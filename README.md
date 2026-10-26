@@ -166,6 +166,7 @@ echo "$PASSWORD" | "$OSMATES" vm create win --image windows --iso Win11_Arm64.is
 "$OSMATES" vm set win --share code=$HOME/Projects/code    # Z:\code in the guest; --read-only, --unshare code
 "$OSMATES" vm set win --shortcuts pc                      # ⌘ is the Windows key in the window; mac is the default
 "$OSMATES" vm set dev --cpus 4 --memory 8G --network shared:lab   # while it is shut down, within this Mac's limits
+"$OSMATES" vm set dev --forward 8080:80 --forward 15353:53/udp   # localhost:8080 on the Mac reaches port 80 of the guest's localhost
 "$OSMATES" vm clipboard read win                         # the guest's clipboard; --image, --files <folder>
 echo hello | "$OSMATES" vm clipboard write win           # or --text, --image, --files <paths>
 ```
@@ -294,6 +295,17 @@ Server, which OSMates does not install: `osmates vm exec win -- powershell -NoPr
 Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Any"`, whose last command lets the server's firewall rule
 cover OSMates' network, which Windows counts as public. There the key opens administrators' accounts only. ssh
 connects from the app that runs it, which macOS may ask about Local Network once ([ADR-0056](docs/adr/0056-ssh.md)).
+When it cannot connect directly, as without an address, behind the guest's firewall, a VPN or a denied Local Network,
+ssh goes through the guest agent instead and says so.
+
+`vm set --forward 8080:80` makes `localhost:8080` on the Mac, on 127.0.0.1 and ::1, reach port 80 of the guest's own
+localhost, while the machine runs and at its next starts. Each connection goes through the guest agent, so a server
+that listens only on the guest's loopback is reached, and no guest firewall rule or address is needed. `--forward
+15353:53/udp` forwards UDP, `--forward 9000:[::1]:9000` names a guest address, and `--unforward 8080` removes one;
+`vm info` lists them. Only the Mac reaches these ports, never the LAN, and ports below 1024 are refused: macOS lets
+only root bind them on loopback. A Mac program that binds the same port later loses its localhost clients to the
+forward until it goes. Clones and `osmates run` get none, and agents add one only with the person's answer each time
+([ADR-0084](docs/adr/0084-port-forwards-through-the-guest-agent.md)).
 
 `vm create` makes a Linux machine from a vendor cloud image (Debian 13, Ubuntu 26.04 or Fedora 44), configured by
 cloud-init: an account named after you, with sudo and the SSH keys you pass. The first machine from an image
@@ -340,9 +352,9 @@ to it ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)):
 "$OSMATES" vm undo-session dev                      # asks first; --yes does not
 ```
 
-The 34 tools cover machines, snapshots, programs, files and the clipboard in the guest, the screen, the lease and jobs
-([ADR-0036](docs/adr/0036-mcp-surface.md)). In a Windows or macOS guest, `screen_elements` lists the controls of its
-windows with refs and boxes, and `element_action` acts on a ref
+The 35 tools cover machines, snapshots, programs, files and the clipboard in the guest, the screen, forwards of the
+Mac's ports, the lease and jobs ([ADR-0036](docs/adr/0036-mcp-surface.md)). In a Windows or macOS guest,
+`screen_elements` lists the controls of its windows with refs and boxes, and `element_action` acts on a ref
 ([ADR-0058](docs/adr/0058-windows-accessibility-tree.md), [ADR-0081](docs/adr/0081-macos-accessibility-tree.md)). In
 macOS a person allows OSMates Agent once in the guest's Accessibility settings, at macOS's request; clones of the
 machine keep it, and an agent leaves that request to the person. A long operation answers within 30 seconds or returns a

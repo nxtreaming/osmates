@@ -13,7 +13,9 @@
   is the agent's.
   Points 5 and 7 are also amended by [ADR-0079](0079-snapshots-and-machine-settings.md): an ephemeral clone and a
   throwaway run take no automatic snapshot, another clone keeps its source's snapshot policy, and a clone is checked
-  against the host's limits.
+  against the host's limits. Points 3 and 7 are amended by
+  [ADR-0084](0084-port-forwards-through-the-guest-agent.md): a clone and a throwaway run get no forwards, and `vm clone`
+  says so.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

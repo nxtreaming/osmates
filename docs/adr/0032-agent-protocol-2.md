@@ -7,7 +7,9 @@
   [ADR-0049](0049-shut-down-through-the-guest-agent.md). [ADR-0058](0058-windows-accessibility-tree.md) adds
   `accessibility/tree` and `accessibility/act`, `-32010` for a stale ref and `-32008` for a User Account Control prompt.
   [ADR-0062](0062-share-reads-that-viofs-fails.md) adds to point 4: the Windows agent reads again a read that fails
-  with `ERROR_SWAPERROR`, three reads in all.
+  with `ERROR_SWAPERROR`, three reads in all. [ADR-0084](0084-port-forwards-through-the-guest-agent.md) adds
+  `tunnel/open`, `tunnel/send`, `tunnel/read` and `tunnel/close`, `-32012` for a connect that failed and `-32013` for
+  no such tunnel.
   Points 3, 7 and 8 are amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): `process/start` takes
   the host's id and `again` and answers the PID, `process/input` takes an offset and answers `taken`, an ended program
   is kept 70 minutes, and the host checks the id and `taken`. [ADR-0078](0078-network-start-and-readiness.md) adds

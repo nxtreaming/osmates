@@ -7,7 +7,9 @@
   ([ADR-0063](0063-a-creations-worker-ends-with-its-creation.md)). Point 1 is amended by
   [ADR-0065](0065-windows-clock-keeps-local-time.md): a worker also writes the machine's `clock`. Point 2 is amended by
   [ADR-0079](0079-snapshots-and-machine-settings.md): `config.json` has `snapshotPolicy` and a macOS machine's
-  `requirements`, and a snapshot keeps `screen.png` and its origin, hardware and whether it is kept.
+  `requirements`, and a snapshot keeps `screen.png` and its origin, hardware and whether it is kept. Point 2 is amended
+  by [ADR-0084](0084-port-forwards-through-the-guest-agent.md): `config.json` has `forwards` when the machine has
+  any.
 - Date: 2026-10-07
 - Evidence: the bundle layouts of four open-source tools on Virtualization.framework; probe [P1](../spikes/probes/p1); `IntegrationTests.CloudImages`, `OSMatesStorageTests`
 

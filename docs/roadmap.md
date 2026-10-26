@@ -519,12 +519,34 @@ Chung:
 
 ### M5. Workflow dev và CI
 
-- [ ] **DV-01** (P0, M) Port forward:
-  - Rule vmnet của macOS 26/27 cho TCP và UDP, bind cả `127.0.0.1` và `::1`; tunnel qua agent khi đổi lúc chạy.
-  - Có trên CLI và MCP.
-  - Cổng của Mac dưới 1024 trên loopback bị từ chối kèm lý do: macOS chỉ cho root nghe ở đó.
-  - Không bind địa chỉ khác của Mac để lách.
-  - Xong khi: rule TCP và UDP từ `127.0.0.1` và `::1` của Mac tới guest chạy trên cả hai engine, thêm và bỏ được lúc máy chạy, qua CLI và MCP; cổng dưới 1024 bị từ chối kèm lý do, và không socket nào của OSMates nghe trên địa chỉ khác loopback.
+- [ ] **DV-01** (P0, L) Port forward qua guest agent ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)):
+  - Worker nghe trên `127.0.0.1` và `::1` của Mac (cả hai hoặc không) bằng BSD socket. Network framework không giữ được cả hai địa chỉ cùng một cổng trong một process (đo trên 27.0.1).
+  - Mỗi kết nối TCP và mỗi peer UDP đi qua một tunnel của agent tới chính guest: `localhost` (thử `127.0.0.1` rồi `::1`), địa chỉ loopback, hoặc địa chỉ guest đang có.
+  - Tunnel là `tunnel/open`, `send`, `read` và `close`, id do host chọn và offset như FX-36; `send` không bao giờ chờ.
+  - Cùng một đường trên cả hai engine, lúc start và lúc đổi khi máy chạy. Không đi qua card mạng của guest nên chế độ egress (SF-05) và `--no-network` không ảnh hưởng.
+  - Không dùng rule vmnet, và bỏ `NetworkSpec.portForwards`:
+    - Rule cần địa chỉ guest trước khi có mạng, mà subnet riêng không chạy trên 27.0 (S3).
+    - Rule lúc chạy lỗi trên interface của network (FB24895264), và mạng bỏ rule khi interface cuối dừng (FB24895271).
+    - NAT của Virtualization.framework không có rule.
+    - Header nói rule nhận traffic từ mạng ngoài.
+  - Bind lần đầu không có `SO_REUSEADDR`, nên forward không chiếm client loopback của dịch vụ Mac đang nghe mọi địa chỉ. Cổng chỉ vướng TIME_WAIT (connect bị từ chối) thì bind lại với `SO_REUSEADDR`. Chương trình Mac bind `*:P` sau forward với `SO_REUSEADDR` vẫn chạy nhưng không nhận client localhost; help và ADR nói rõ.
+  - Peer không thuộc loopback của Mac bị bỏ trước khi chiếm slot, vì frame của guest tới `[::1]` vẫn vào được stack của Mac cho tới SF-12.
+  - `osmates vm set --forward 8080:80 --forward 15353:53/udp --forward 9000:[::1]:9000 --unforward 8080` và `vm info`.
+  - Tool MCP `vm_forward`. Một request `changeForwards` dùng chung cho app, CLI và agent. Agent cần scope `network` (SF-01), và người dùng duyệt mỗi lần agent thêm forward.
+  - Lưu trong `config.json`; clone và `osmates run` không mang theo.
+  - Cổng của Mac dưới 1024 bị từ chối kèm lý do: macOS chỉ cho root bind cổng dưới 1024 trên `127.0.0.1` và `::1`. Không bind địa chỉ khác để lách.
+  - Giới hạn:
+    - 32 forward và 24 tunnel mở cho mỗi máy, dùng tối đa 32 trong 64 request của agent.
+    - Peer UDP rảnh 2 phút thì đóng; datagram tối đa 65507 byte.
+  - `osmates ssh` đi qua agent khi không nối thẳng được (không có địa chỉ, `--no-network`, Local Network bị từ chối, VPN, firewall của guest). Đây là phần DV-06 để lại.
+  - Xong khi:
+    - `IntegrationTests.PortForwards` chạy trên máy Debian của thư viện (Virtualization.framework), và bước `forwards` của suite Windows chạy trên clone của base (engine), mỗi lần một máy.
+    - Rule TCP và UDP từ `127.0.0.1` và `::1` của Mac tới dịch vụ chỉ nghe loopback của guest chạy được, thêm và bỏ lúc máy chạy qua CLI và qua MCP.
+    - Bỏ rồi thêm lại cùng cổng ngay sau một kết nối mà guest đóng trước vẫn được.
+    - 1 GiB qua forward TCP khớp SHA-256.
+    - Cổng dưới 1024 bị từ chối kèm lý do trên cả hai đường.
+    - `lsof` trên osmatesd và mọi worker không thấy socket nào nghe ngoài loopback.
+    - `osmates ssh` vẫn vào được qua agent tới máy chặn cổng 22 từ mạng, và tới máy đã tắt link mạng.
 - [ ] **DV-02** (P0, L) Sync workspace:
   - Copy vào, lấy diff ra, hiểu git.
   - Share VirtioFS cho guest VZ có thao tác remount; test với workload git nặng. Tới lúc đó máy VZ (Linux, macOS) từ chối share ([ADR-0043](adr/0043-shared-folders.md)).
@@ -539,7 +561,7 @@ Chung:
 - [ ] **DV-06** (P0, M) `osmates ssh` và include vào `~/.ssh/config`; nút mở VS Code Remote-SSH ([ADR-0056](adr/0056-ssh.md)).
   - Mỗi máy một khóa ed25519 trong bundle, `ssh-keygen` tạo; guest agent thêm vào `authorized_keys` của tài khoản ssh đăng nhập (Windows: `administrators_authorized_keys` với ACL của Microsoft). Clone có khóa và pin riêng; `vm delete` xóa khóa, pin và block `Host` ngay, không chờ `.trash` của FX-21.
   - Host key đọc qua agent ở lần nối đầu rồi ghim trong bundle với `HostKeyAlias`, `StrictHostKeyChecking yes`; guest không thay được; key đổi thì từ chối tới khi người dùng chạy `osmates ssh <máy> --renew-host-key`; không hỏi lần đầu, không đụng `~/.ssh/known_hosts`.
-  - `ssh` nối qua `ProxyCommand` của `osmates` với `ProxyUseFdpass`: IPv4 từ agent trên subnet của Mac, tối đa 4 địa chỉ trong 15 giây, trao socket cho ssh rồi thoát; không daemon mới, không port forward; không với tới được thì báo lý do, DV-01 thêm tunnel qua agent.
+  - `ssh` nối qua `ProxyCommand` của `osmates` với `ProxyUseFdpass`: IPv4 từ agent trên subnet của Mac, tối đa 4 địa chỉ trong 15 giây, trao socket cho ssh rồi thoát; không daemon mới, không port forward; không với tới được thì báo lý do; ssh đi qua agent khi không nối thẳng được (DV-01).
   - `osmates ssh <máy>` chỉ đọc file của OSMates nên chỉ đưa khóa của máy; `osmates ssh-config install` thêm một `Include` có đánh dấu ở đầu `~/.ssh/config` (xem diff, có backup); `uninstall` hay công tắc trong Settings gỡ đúng phần đó. Agent forwarding tắt, chỉ publickey.
   - Tên: luôn có `<máy>.osmates`; `<máy>` trần trừ khi cấu hình ssh của người dùng đã khớp tên đó, là `localhost` hay tên Mac, hoặc (sau SF-01) agent tạo máy.
   - macOS cần Remote Login và agent (MG-01); Windows cần OpenSSH Server, OSMates không cài (first logon chưa có mạng), lỗi đưa đúng lệnh của Microsoft kèm `Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Any`: rule Windows tạo chỉ phủ profile Private, còn mạng của OSMates bị xếp Public; guest Windows không trả lời thì lỗi đưa riêng lệnh đó.
@@ -772,7 +794,7 @@ Chung:
   - P0 dù nằm ở mục QA: là hạ tầng cho workflow của item, vì mọi item Windows về sau đều chạy lại suite.
   - Làm trước các item thêm bước vào suite Windows: WE-03, WE-06, WE-07, WE-08, WE-09, WE-15, WE-17, WE-21, WG-05, WG-06, WG-08, WG-09, WG-10, WG-12, UI-04, UI-05.
   - Làm ([ADR-0055](adr/0055-windows-suite-on-a-base-install.md)):
-    - Suite thành bảng 29 bước có tên (`WindowsSuitePlan.steps`, có cả `keyboard-layouts` của WG-04; FX-21 thêm 8 bước đĩa, thành 37; WG-08 thêm `elements`, thành 38; FX-23 thêm `keyboard-wake`, thành 39; DV-06 thêm `ssh` sau `network`, thành 40; RL-07 thêm `device-ids` sau `smbios`, thành 41; FX-25 thêm `shares-reads` sau `shares`, thành 42; FX-29 thêm `restart-loop` và `servicing-stop`, thành 44; FX-26 thêm `clock` sau `smbios`, thành 45; FX-35 thêm `typing` sau `keyboard-wake`, thành 46; FX-10 thêm `restarts` sau `stops`, thành 47; WE-03 thêm `memory-snapshot` sau `snapshot-revert`, thành 48; FX-36 thêm `agent-silence` và `agent-down` sau `agent-update`, thành 50; WE-06 thêm `trim` sau `disk`, thành 51; WE-17 thêm `processors` sau `smbios` và WE-15 thêm `activity` sau `pause`, thành 53; UI-04 và UI-05 thêm `settings-and-session` sau `memory-snapshot`, thành 54). Chỉ bước `install` cần bản cài mới, và mỗi bước chạy riêng lẻ được và chạy lại được trên cùng máy.
+    - Suite thành bảng 29 bước có tên (`WindowsSuitePlan.steps`, có cả `keyboard-layouts` của WG-04; FX-21 thêm 8 bước đĩa, thành 37; WG-08 thêm `elements`, thành 38; FX-23 thêm `keyboard-wake`, thành 39; DV-06 thêm `ssh` sau `network`, thành 40; RL-07 thêm `device-ids` sau `smbios`, thành 41; FX-25 thêm `shares-reads` sau `shares`, thành 42; FX-29 thêm `restart-loop` và `servicing-stop`, thành 44; FX-26 thêm `clock` sau `smbios`, thành 45; FX-35 thêm `typing` sau `keyboard-wake`, thành 46; FX-10 thêm `restarts` sau `stops`, thành 47; WE-03 thêm `memory-snapshot` sau `snapshot-revert`, thành 48; FX-36 thêm `agent-silence` và `agent-down` sau `agent-update`, thành 50; WE-06 thêm `trim` sau `disk`, thành 51; WE-17 thêm `processors` sau `smbios` và WE-15 thêm `activity` sau `pause`, thành 53; UI-04 và UI-05 thêm `settings-and-session` sau `memory-snapshot`, thành 54; DV-01 thêm `forwards` sau `ssh`, thành 55). Chỉ bước `install` cần bản cài mới, và mỗi bước chạy riêng lẻ được và chạy lại được trên cùng máy.
     - Các bước restart Windows rồi đăng nhập lại (`stops`, `secure-boot`, `keyboard-layouts`, `snapshot-revert`) đăng nhập qua runner, thử tối đa 3 lần như `osmates run`; `shares` đọc 1 MiB một lần và đọc lại khi viofs báo lỗi in-page, tổng cộng tối đa 3 lần đọc, mỗi lỗi là known issue.
     - Runner tắt automatic update trên máy của lần chạy ngay khi agent trả lời lần đầu ("Configure Automatic Updates" tắt qua giá trị registry `NoAutoUpdate` Microsoft ghi trong tài liệu): Windows shutdown chờ việc update đã bắt đầu, có thể quá grace 30 giây (ADR-0049) mà `stops` và `power-button` đo với 28 giây, và lần start đầu của clone làm bù việc của những ngày từ lúc có base. Lần dừng quá 28 giây thì bước chờ worker tắt máy rồi chạy tiếp, không làm các bước sau thành not run. Bước `servicing-stop` của FX-29 cố ý stage một bản cập nhật tích lũy để kiểm lần dừng gặp việc cập nhật.
     - `make windows-base` cài một base từ ISO, giữ dừng và chưa từng start, tên `winbase-<fingerprint>`, có manifest trong bundle; nếu đã có base khớp thì chỉ báo tên.

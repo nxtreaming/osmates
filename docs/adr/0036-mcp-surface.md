@@ -9,7 +9,8 @@
   the person allowed, and `control_acquire` and `control_release` join the machines: 34 tools.
   [ADR-0079](0079-snapshots-and-machine-settings.md) adds to point 2: `vm_snapshots` names each snapshot by its
   identifier first, with why it was taken, what deleting it frees and whether it is kept, and `vm_revert`'s result
-  names the snapshot taken before the revert.
+  names the snapshot taken before the revert. [ADR-0084](0084-port-forwards-through-the-guest-agent.md) adds
+  `vm_forward` to the machines: 35 tools.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests`, `MCPServerTests`, `VirtualMachineToolboxTests`, `OSMatesClientsTests`,
   `VisionTextRecognizerTests`, `IntegrationTests.AgentProtocol`, `IntegrationTests.ClientContract`

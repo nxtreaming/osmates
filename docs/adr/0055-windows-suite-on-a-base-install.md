@@ -39,6 +39,8 @@
   `smbios` and `activity` after `pause` to point 1, 53 steps in all.
   [ADR-0079](0079-snapshots-and-machine-settings.md) adds `settings-and-session` after `memory-snapshot` to point 1,
   54 steps in all, and amends point 11: `vm set` now changes a stopped machine's memory.
+  [ADR-0084](0084-port-forwards-through-the-guest-agent.md) adds `forwards` after `ssh` to point 1, 55 steps in all,
+  and has `ssh` reach Windows through the guest agent while its firewall drops port 22.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -205,7 +207,7 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 54 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 55 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
