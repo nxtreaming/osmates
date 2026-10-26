@@ -1184,6 +1184,7 @@ extension IntegrationTests {
                 "secure-boot-store": { try checksTheSecureBootStore($0) },
                 "first-desktop": { try await showsTheFirstDesktop($0) },
                 "agent": { try await checksTheAgent($0) },
+                "agent-file": { try checksTheAgentFile($0) },
                 "network": { run in
                     try checksTheNetwork(
                         run.name, macAddress: try #require(try run.configuration().network?.macAddress),
@@ -1491,6 +1492,63 @@ extension IntegrationTests {
             } else if let update = updates.last {
                 run.note("\(run.madeHere ? "the base's" : "its") agent was replaced, \(update)")
             }
+        }
+
+        // RL-08: what Windows, Defender and Code Integrity make of the installed agent (ADR-0089).
+        static let agentFile = """
+            $file = 'C:\\Program Files\\OSMates\\osmates-agent.exe'
+            $v = (Get-Item -LiteralPath $file).VersionInfo
+            'version|' + (@($v.ProductName, $v.ProductVersion, $v.FileVersion, $v.OriginalFilename, $v.CompanyName) -join '|')
+            'sha256|' + (Get-FileHash -LiteralPath $file).Hash.ToLower()
+            $s = Get-AuthenticodeSignature -LiteralPath $file
+            $signer = ''
+            $chain = $false
+            if ($s.SignerCertificate) {
+              $signer = $s.SignerCertificate.GetNameInfo('SimpleName', $false)
+              $c = [System.Security.Cryptography.X509Certificates.X509Chain]::new()
+              $null = $c.ChainPolicy.ApplicationPolicy.Add([System.Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3'))
+              $chain = $c.Build($s.SignerCertificate)
+            }
+            'signature|' + $s.Status + '|' + $signer + '|' + [bool]$s.TimeStamperCertificate + '|' + $chain
+            $policy = Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy' -ErrorAction SilentlyContinue
+            'sac|' + $policy.VerifiedAndReputablePolicyState + '|' + (Get-MpComputerStatus).SmartAppControlState
+            try { Start-MpScan -ScanType CustomScan -ScanPath $file -ErrorAction Stop; 'scan|done' } catch { 'scan|' + $_ }
+            'threats|' + @(Get-MpThreatDetection | ? { $_.Resources -match 'osmates-agent' }).Count
+            'blocks|' + @(Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-CodeIntegrity/Operational'; Id=3077} `
+              -ErrorAction SilentlyContinue | ? { $_.Message -match 'osmates-agent' }).Count
+            """
+
+        // RL-08: the app's agent, named for the release, unsigned unless OSMATES_WINDOWS_AGENT_PUBLISHER says (ADR-0089).
+        func checksTheAgentFile(_ run: WindowsRun) throws {
+            let (environment, name) = (run.environment, run.name)
+            let agent = try environment.guestAgent(for: .windows)
+            let info = try #require(
+                NSDictionary(contentsOf: environment.app.appending(path: "Contents/Info.plist")) as? [String: Any])
+            let release = try #require(info["CFBundleShortVersionString"] as? String)
+            let output = try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", Self.agentFile)
+            var fields: [String: [String]] = [:]
+            for line in output.split(whereSeparator: \.isNewline) {
+                let parts = line.trimmingCharacters(in: .whitespaces).split(
+                    separator: "|", omittingEmptySubsequences: false)
+                if let key = parts.first {
+                    fields[String(key)] = parts.dropFirst().map(String.init)
+                }
+            }
+            #expect(
+                fields["version"] == ["OSMates", release, agent.version, "osmates-agent.exe", "Ngo Quoc Dat"],
+                "\(output)")
+            #expect(fields["sha256"] == [agent.sha256], "\(output)")
+            if let publisher = IntegrationEnvironment.windowsAgentPublisher {
+                #expect(fields["signature"] == ["Valid", publisher, "True", "True"], "\(output)")
+            } else {
+                #expect(fields["signature"] == ["NotSigned", "", "False", "False"], "\(output)")
+            }
+            #expect(fields["scan"] == ["done"] && fields["threats"] == ["0"], "\(output)")
+            #expect(fields["blocks"] == ["0"], "\(output)")
+            let state = fields["sac"] ?? []
+            let mode = ["0": "off", "1": "on", "2": "in evaluation"][state.first ?? ""] ?? "not set"
+            let defender = state.dropFirst().first.flatMap { $0.isEmpty ? nil : $0 } ?? "no state from Defender"
+            run.note("Smart App Control \(mode) (\(defender))")
         }
 
         // WE-01: Windows sees the machine's identifier as its UUID, and the serial number made from it; the BIOS is
