@@ -111,10 +111,7 @@ public struct SSHAccess: Sendable {
     }
 
     private func authorizeOnWindows(_ line: String, as user: String) async throws -> String {
-        let script = Data(Self.windowsScript.utf16.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] })
-        let result = try await run(
-            ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", script.base64EncodedString()],
-            input: line + "\n")
+        let result = try await run(GuestCommand.powerShell(Self.windowsScript), input: line + "\n")
         switch result.exitCode {
         case 0: return Self.home("", user: user, system: .windows)
         case 3: throw ServiceError.sshUnavailable(Self.windowsServerMissing(machine))

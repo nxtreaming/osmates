@@ -123,6 +123,11 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // The agent could not open a tunnel, and why; the agent no longer holds a tunnel, in its words.
     case guestConnectFailed(GuestConnectFailure, String)
     case noSuchGuestTunnel(String)
+    // A workspace that cannot go in or come out, and why (ADR-0082).
+    case workspaceRefused(String)
+    case noWorkspace(String)
+    // Neither Xcode nor the Command Line Tools give the Mac a git.
+    case gitUnavailable
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -372,6 +377,13 @@ extension ServiceError: CustomStringConvertible {
                 + ids.map(\.uuidString).joined(separator: ", ") + "."
         case .snapshotNameInUse(let name):
             "A snapshot of this machine is named \"\(name)\" already."
+        case .workspaceRefused(let reason):
+            reason
+        case .noWorkspace(let name):
+            "\(name) has no workspace; copy one in with `osmates workspace push \(name) <folder>`."
+        case .gitUnavailable:
+            "The folder is a git work tree, and this Mac has no git: install the Command Line Tools with "
+                + "`xcode-select --install`, or Xcode."
         }
     }
 }

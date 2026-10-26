@@ -2,6 +2,7 @@ import ArgumentParser
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesMCP
 import OSMatesXPC
 
 extension VirtualMachineCommand {
@@ -134,7 +135,10 @@ extension VirtualMachineCommand {
                 keeps running; it is held while its disk is copied, longer when `vm info` says its disk image is in \
                 many pieces. --ephemeral deletes the clone once it stops; --owner-pid stops it once that process \
                 exits, so `--ephemeral --owner-pid $$` makes a machine for the life of a shell. The clone has none of \
-                the source's forwards of the Mac's ports: a port serves one machine at a time.
+                the source's forwards of the Mac's ports: a port serves one machine at a time. --preset \
+                agent-sandbox makes an ephemeral clone with no shares and the clipboard off, for an agent to work in \
+                on a copy of a folder: start it, then `osmates workspace push`; its stop takes the workspace's diff. \
+                Its network is the source's.
                 """)
 
         @Argument(help: "The machine to clone.")
@@ -155,6 +159,9 @@ extension VirtualMachineCommand {
         @Option(help: "How the clipboard meets the Mac's: off, to-guest, to-mac or both; the source's by default.")
         var clipboard: SharingArgument?
 
+        @Option(help: "Settings the clone takes together: agent-sandbox.")
+        var preset: PresetArgument?
+
         @OptionGroup var output: OutputOptions
 
         func run() async throws {
@@ -163,7 +170,7 @@ extension VirtualMachineCommand {
             let clone = try await service.cloneMachine(
                 CloneRequest(
                     source: source, snapshot: snapshot, name: name, isEphemeral: ephemeral, ownerProcess: owner,
-                    clipboard: clipboard?.sharing))
+                    clipboard: clipboard?.sharing, preset: preset?.preset))
             if output.json {
                 try output.printJSON(clone)
                 return
@@ -173,6 +180,9 @@ extension VirtualMachineCommand {
                 print(
                     "Forwards are not cloned: a Mac port serves one machine at a time. Give the clone its own with "
                         + "`osmates vm set \(clone.name) --forward`.")
+            }
+            if let preset = clone.preset {
+                print(VirtualMachineToolbox.describe(preset))
             }
         }
     }

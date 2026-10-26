@@ -44,6 +44,11 @@ extension VirtualMachineToolbox {
                     fields["network"] = try JSONValue(encoding: readiness.network)
                     fields["clock"] = try JSONValue(encoding: readiness.clock)
                 }
+                if let diff = run.workspace {
+                    let workspace = Self.render(diff)
+                    rendered.content += workspace.content
+                    fields["workspace"] = workspace.structuredContent ?? [:]
+                }
                 rendered.structuredContent = rendered.structuredContent?.merging(.object(fields))
                 return rendered
             default:
@@ -130,6 +135,20 @@ extension VirtualMachineToolbox {
             return MCPToolResult(content: [.text("The program \(Self.ending(of: exit)).")])
         case .run(let run):
             return MCPToolResult(content: [.text("The program \(Self.ending(of: run.exit)).")])
+        case .workspace(let record):
+            var text =
+                "Copied \(record.folder) into \(machine) as its workspace at \(record.guestPath): \(record.files) files, "
+                + "\(record.bytes) bytes."
+            if let reason = record.historyLeftOut {
+                text += " Its .git has no history: \(reason)."
+            }
+            if !record.leftOut.isEmpty {
+                text += " Left out: " + record.leftOut.map { "\($0.path) (\($0.reason))" }.joined(separator: ", ") + "."
+            }
+            text += " Take its changes with vm_workspace_diff."
+            return MCPToolResult(content: [.text(text)], structuredContent: (try? JSONValue(encoding: record)) ?? [:])
+        case .workspaceDiff(let diff):
+            return render(diff)
         case .compaction(let compaction):
             return MCPToolResult(
                 content: [
@@ -139,6 +158,76 @@ extension VirtualMachineToolbox {
                 ],
                 structuredContent: (try? JSONValue(encoding: compaction)) ?? [:])
         }
+    }
+
+    // The report, and as much of the patch as fits in a result, decoded for reading only: the file is exact.
+    static func render(_ diff: WorkspaceDiffResult) -> MCPToolResult {
+        var content: [MCPToolResult.Content] = [.text(describe(diff))]
+        var structured: [String: JSONValue] = [
+            "patch_path": .string(diff.patchPath), "patch_bytes": .number(Double(diff.patchBytes)),
+            "report_path": .string(diff.reportPath), "report": (try? JSONValue(encoding: diff.report)) ?? [:],
+        ]
+        if diff.patchBytes > 0, let handle = FileHandle(forReadingAtPath: diff.patchPath) {
+            let data = (try? handle.read(upToCount: inlinePatch)) ?? Data()
+            try? handle.close()
+            let isCut = diff.patchBytes > UInt64(inlinePatch)
+            content.append(
+                .text(
+                    "The patch, written in the guest, as text\(isCut ? ", cut at \(inlinePatch >> 10) KiB" : ""):\n"
+                        + String(decoding: data, as: UTF8.self)))
+            structured["patch_truncated"] = .bool(isCut)
+        }
+        return MCPToolResult(content: content, structuredContent: .object(structured))
+    }
+
+    static let inlinePatch = 256 << 10
+
+    // The counts, then what can run on the Mac once applied, links, executables, what stayed out and collisions. The
+    // guest named every path, target and reason, which go to a terminal escaped.
+    public static func describe(_ diff: WorkspaceDiffResult) -> String {
+        let report = diff.report
+        let shown = GuestText.escaped
+        var lines = [
+            "\(report.changes) changes (\(report.added) added, \(report.modified) modified, \(report.deleted) deleted) "
+                + "in a patch of \(diff.patchBytes) bytes at \(diff.patchPath); the report is at \(diff.reportPath)."
+        ]
+        if report.returnPaths.isEmpty {
+            lines.append("No return paths changed.")
+        } else {
+            lines.append("Return paths, which can run something on this Mac once applied:")
+            for group in ReturnPathGroup.allCases {
+                let paths = report.returnPaths.filter { $0.group == group }
+                guard !paths.isEmpty else { continue }
+                lines.append(
+                    "  \(group.rawValue): "
+                        + paths.map { "\(shown($0.path)) (\($0.change.rawValue))" }.joined(separator: ", "))
+            }
+        }
+        if !report.links.isEmpty {
+            lines.append(
+                "Links: " + report.links.map { "\(shown($0.path)) -> \(shown($0.target))" }.joined(separator: ", ")
+                    + ".")
+        }
+        if !report.executables.isEmpty {
+            lines.append("Executables added or changed: " + report.executables.map(shown).joined(separator: ", ") + ".")
+        }
+        if !report.leftOut.isEmpty {
+            lines.append(
+                "Left out: "
+                    + report.leftOut.map { "\(shown($0.path)) (\(clause(shown($0.reason))))" }.joined(separator: ", ")
+                    + ".")
+        }
+        if !report.collisions.isEmpty {
+            lines.append(
+                "Names that are one file on this Mac's volumes: "
+                    + report.collisions.map {
+                        "\($0.paths.map(shown).joined(separator: " and ")) (by \($0.by.rawValue))"
+                    }
+                    .joined(separator: "; ") + ".")
+        }
+        lines.append(
+            "Apply it in the folder as it was pushed: git apply \(SSHConfiguration.shellQuoted(diff.patchPath))")
+        return lines.joined(separator: "\n")
     }
 
     // The exit, and as much of the output as fits in a result; the rest stays with the job.

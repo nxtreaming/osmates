@@ -238,9 +238,40 @@ extension VirtualMachineToolbox {
                 return FileCopy(host: host, guest: guest)
             }
         }
+        var workspace: WorkspaceRequest?
+        var diffOutput: String?
+        if let given = arguments["workspace"] {
+            guard let folder = given["host_path"]?.stringValue, folder.hasPrefix("/") else {
+                throw ToolError("workspace needs an absolute host_path.")
+            }
+            workspace = WorkspaceRequest(folder: folder, guestPath: given["guest_path"]?.stringValue)
+            diffOutput = try given["diff_path"]?.stringValue.map(Self.absoluteHostPath)
+        }
         return RunRequest(
             source: try Self.string(arguments, "source"), snapshot: arguments["snapshot"]?.stringValue,
             process: try process(arguments, background: false), copiesIn: try copies("copy_in"),
-            copiesOut: try copies("copy_out"))
+            copiesOut: try copies("copy_out"), workspace: workspace, diffOutput: diffOutput)
+    }
+
+    // MARK: - Workspaces (ADR-0082)
+
+    func workspacePush(_ arguments: [String: JSONValue]) throws -> JobRequest {
+        .workspacePush(
+            machine: try Self.string(arguments, "vm"),
+            request: WorkspaceRequest(
+                folder: try Self.absoluteHostPath(try Self.string(arguments, "host_path")),
+                guestPath: arguments["guest_path"]?.stringValue),
+            replace: arguments["replace"]?.boolValue ?? false)
+    }
+
+    func workspaceDiff(_ arguments: [String: JSONValue]) throws -> JobRequest {
+        .workspaceDiff(
+            machine: try Self.string(arguments, "vm"),
+            output: try arguments["output_path"]?.stringValue.map(Self.absoluteHostPath))
+    }
+
+    static func absoluteHostPath(_ path: String) throws -> String {
+        guard path.hasPrefix("/") else { throw ToolError("\(path) is not an absolute path on this Mac.") }
+        return path
     }
 }

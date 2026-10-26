@@ -68,6 +68,9 @@ public enum WindowsSuitePlan {
         Step("clock", needs: [.agent]),
         Step("device-ids", needs: [.agent]),
         Step("file-copy", needs: [.agent]),
+        // DV-02: a repository in and its changes out as a patch, links as files the account owns, and `git status`
+        // as the account at the screen (ADR-0082).
+        Step("workspace", needs: [.desktop]),
         Step("agent-update", needs: [.agent], setting: "OSMATES_AGENT_VARIANT"),
         // A program outlives 45 s of a held agent, and exec answers while the agent's service is stopped (ADR-0071).
         Step("agent-silence", needs: [.agent]),
@@ -88,6 +91,8 @@ public enum WindowsSuitePlan {
         Step("elements", needs: [.desktop]),
         Step("shares", needs: [.desktop]),
         Step("shares-reads", needs: [.agent]),
+        // DV-02: a Mac edit reaches a watcher in Windows within a second, and keeps its time (ADR-0082).
+        Step("share-events", needs: [.agent]),
         Step("click", needs: [.desktop]),
         Step("keyboard-wake", needs: [.desktop]),
         Step("typing", needs: [.desktop]),

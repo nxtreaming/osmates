@@ -49,6 +49,9 @@ public enum JobRequest: Codable, Hashable, Sendable {
     case clipboard(ClipboardFileTransfer)
     // Rewrites a stopped machine's disk image in fewer pieces (ADR-0053).
     case compactDisk(machine: String)
+    // A folder of the Mac copied into a running machine as its workspace, and the workspace's diff taken (ADR-0082).
+    case workspacePush(machine: String, request: WorkspaceRequest, replace: Bool)
+    case workspaceDiff(machine: String, output: String?)
 
     public var kind: JobKind {
         switch self {
@@ -64,6 +67,8 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .transfer: .transfer
         case .clipboard: .clipboard
         case .compactDisk: .compactDisk
+        case .workspacePush: .workspacePush
+        case .workspaceDiff: .workspaceDiff
         }
     }
 
@@ -95,6 +100,11 @@ public enum JobRequest: Codable, Hashable, Sendable {
             case (.toMac, _): "Copy the files on \(transfer.machine)'s clipboard to \(transfer.paths.first ?? "")"
             }
         case .compactDisk(let machine): "Compact the disk of \(machine)"
+        case .workspacePush(let machine, let request, _):
+            "Copy \(request.folder) into \(machine) as its workspace"
+                + (request.guestPath.map { " at \($0)" } ?? "")
+        case .workspaceDiff(let machine, let output):
+            "Take the diff of \(machine)'s workspace" + (output.map { " to \($0)" } ?? "")
         }
     }
 
@@ -110,6 +120,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .transfer(let transfer): transfer.machine
         case .clipboard(let transfer): transfer.machine
         case .compactDisk(let machine): machine
+        case .workspacePush(let machine, _, _), .workspaceDiff(let machine, _): machine
         }
     }
 }
@@ -133,6 +144,8 @@ public enum JobKind: String, Codable, Hashable, Sendable {
     case transfer
     case clipboard
     case compactDisk = "compact"
+    case workspacePush = "workspace-push"
+    case workspaceDiff = "workspace-diff"
 }
 
 public enum MachineReadiness: String, Codable, Hashable, Sendable, CaseIterable {
@@ -180,6 +193,8 @@ public enum JobResult: Codable, Hashable, Sendable {
     case transfer(TransferResult)
     case clipboard(ClipboardFileCopy)
     case compaction(DiskCompaction)
+    case workspace(WorkspaceRecord)
+    case workspaceDiff(WorkspaceDiffResult)
 }
 
 // A revert, with the snapshot taken of the machine before it, or why there is none (ADR-0079).
@@ -242,23 +257,28 @@ public struct ServiceFailure: Error, Codable, Hashable, Sendable, CustomStringCo
 }
 
 // Clones a machine for one command: copies files in, runs it, copies files out, and deletes the clone whatever
-// happens.
+// happens. A workspace goes in before the copies and its diff comes out after them (ADR-0082).
 public struct RunRequest: Codable, Hashable, Sendable {
     public var source: String
     public var snapshot: String?
     public var process: GuestProcessRequest
     public var copiesIn: [FileCopy]
     public var copiesOut: [FileCopy]
+    public var workspace: WorkspaceRequest?
+    // Where the workspace's patch goes; nil puts it in OSMates' folder of diffs.
+    public var diffOutput: String?
 
     public init(
         source: String, snapshot: String? = nil, process: GuestProcessRequest, copiesIn: [FileCopy] = [],
-        copiesOut: [FileCopy] = []
+        copiesOut: [FileCopy] = [], workspace: WorkspaceRequest? = nil, diffOutput: String? = nil
     ) {
         self.source = source
         self.snapshot = snapshot
         self.process = process
         self.copiesIn = copiesIn
         self.copiesOut = copiesOut
+        self.workspace = workspace
+        self.diffOutput = diffOutput
     }
 }
 
@@ -279,14 +299,17 @@ public struct RunResult: Codable, Hashable, Sendable {
     public var copiedOut: [TransferResult]
     // The clone's network and clock when the command started; the run goes on whatever they are (ADR-0078).
     public var readiness: GuestReadiness?
+    public var workspace: WorkspaceDiffResult?
 
     public init(
-        clone: String, exit: GuestProcessState, copiedOut: [TransferResult], readiness: GuestReadiness? = nil
+        clone: String, exit: GuestProcessState, copiedOut: [TransferResult], readiness: GuestReadiness? = nil,
+        workspace: WorkspaceDiffResult? = nil
     ) {
         self.clone = clone
         self.exit = exit
         self.copiedOut = copiedOut
         self.readiness = readiness
+        self.workspace = workspace
     }
 }
 

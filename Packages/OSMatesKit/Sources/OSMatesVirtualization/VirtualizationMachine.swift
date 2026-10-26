@@ -49,6 +49,9 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     // The scale of the last size asked for, which the display shows once it ends its reconfiguration.
     private var requestedScale: Int?
     private var diskChanges: DiskImageChanges
+    private let checkShareFolder: VirtualizationEngine.ShareFolderCheck
+    // What the share device serves, which a restore sets again before the guest runs (ADR-0082).
+    private var servedShares: VZMultipleDirectoryShare?
 
     init(
         name: String,
@@ -60,8 +63,10 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         guestAgent: VirtualizationEngine.GuestAgentEndpoint? = nil,
         provisioning: GuestProvisioning? = nil,
         keyboard: FrameworkKeyboard,
-        pointer: FrameworkPointer
+        pointer: FrameworkPointer,
+        checkShareFolder: @escaping VirtualizationEngine.ShareFolderCheck
     ) {
+        self.checkShareFolder = checkShareFolder
         self.name = name
         self.persistentFiles = persistentFiles
         self.keyboard = keyboard
@@ -191,7 +196,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
 
     // 15 s plus 15 s per GiB of the saved state. The guest renews its address on the new run's network (ADR-0078).
     // Apple: a state that does not load leaves the machine as it was, so that it can boot instead; one that loads
-    // and does not resume is stopped (ADR-0079).
+    // and does not resume is stopped (ADR-0079). The shares go on the device between the restore and the resume, so
+    // the guest finds the current ones (ADR-0082).
     func restore(from savedState: SavedStateFiles) async throws {
         let size = (try? savedState.virtualizationState.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         let limit = Self.restoreLimit + Self.restoreLimitPerGiB * (Double(size) / Double(1 << 30))
@@ -208,6 +214,9 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             throw await notStarted(within: passed.after)
         } catch {
             throw MachineRestoreFailure.notRestored(error.localizedDescription)
+        }
+        if let servedShares, let sharesDevice {
+            sharesDevice.share = servedShares
         }
         do {
             try await virtualMachine.resume()
@@ -267,7 +276,18 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         var splitting = Duration.zero
         do {
             if includingMemory {
-                try await virtualMachine.saveMachineStateTo(url: SavedStateFiles(url: directory).virtualizationState)
+                do {
+                    try await virtualMachine.saveMachineStateTo(
+                        url: SavedStateFiles(url: directory).virtualizationState)
+                } catch {
+                    // Apple documents no save of a machine whose shares are in use; such a failure names them
+                    // (ADR-0082 point 1).
+                    let shares = servedShares?.directories.keys.sorted() ?? []
+                    guard shares.isEmpty else {
+                        throw VirtualizationError.saveRefusedWithShares(shares, error.localizedDescription)
+                    }
+                    throw error
+                }
             }
             splitting = try await copyPersistentFiles(into: directory)
         } catch {
@@ -409,10 +429,48 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         return .acknowledged
     }
 
-    // Shares come to Virtualization.framework with DV-02; validation keeps them from these machines until then.
+    // One folder of the Mac per share under the device's tag, each checked as the engine's file server checks it,
+    // off the main actor since macOS may ask the person about it (ADR-0082). Set before the start, at a restore and
+    // while the machine runs.
     func setShares(_ shares: [SharedFolder], outside protected: [URL]) async throws -> [ShareStatus] {
-        guard shares.isEmpty else { throw VirtualizationError.sharesUnavailable }
-        return []
+        guard let sharesDevice else { throw VirtualizationError.sharesUnavailable }
+        let check = checkShareFolder
+        let checked = await Task.detached {
+            var accepted: [URL] = []
+            return shares.map { share -> (SharedFolder, Result<URL, any Error>) in
+                let result = Result { try check(share, protected, accepted) }
+                if case .success(let folder) = result { accepted.append(folder) }
+                return (share, result)
+            }
+        }.value
+        var directories: [String: VZSharedDirectory] = [:]
+        var statuses: [ShareStatus] = []
+        for (share, result) in checked {
+            let folder: URL
+            do {
+                folder = try result.get()
+            } catch {
+                statuses.append(ShareStatus(share: share, problem: String(describing: error)))
+                continue
+            }
+            do {
+                try VZMultipleDirectoryShare.validateName(share.name)
+            } catch {
+                statuses.append(ShareStatus(share: share, problem: error.localizedDescription))
+                continue
+            }
+            directories[share.name] = VZSharedDirectory(url: folder, readOnly: share.readOnly)
+            statuses.append(ShareStatus(share: share))
+        }
+        let served = VZMultipleDirectoryShare(directories: directories)
+        sharesDevice.share = served
+        servedShares = served
+        return statuses
+    }
+
+    private var sharesDevice: VZVirtioFileSystemDevice? {
+        virtualMachine.directorySharingDevices.lazy.compactMap { $0 as? VZVirtioFileSystemDevice }
+            .first { $0.tag == SharedFolder.tag }
     }
 
     func setRealTimeClock(_ offset: RealTimeClockOffset) async throws {

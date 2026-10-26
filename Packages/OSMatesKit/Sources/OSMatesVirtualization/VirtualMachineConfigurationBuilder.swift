@@ -9,6 +9,20 @@ struct VirtualMachineConfigurationBuilder {
         for spec: VirtualMachineSpec,
         networkAttachment: VZNetworkDeviceAttachment?
     ) throws -> VZVirtualMachineConfiguration {
+        let configuration = try assemble(for: spec, networkAttachment: networkAttachment)
+        do {
+            try configuration.validate()
+        } catch {
+            throw VirtualizationError.configurationRejected(error.localizedDescription)
+        }
+        return configuration
+    }
+
+    // The configuration before the framework checks it, which needs the virtualization entitlement.
+    func assemble(
+        for spec: VirtualMachineSpec,
+        networkAttachment: VZNetworkDeviceAttachment?
+    ) throws -> VZVirtualMachineConfiguration {
         let configuration = VZVirtualMachineConfiguration()
         configuration.label = spec.name
         configuration.cpuCount = spec.cpuCount
@@ -55,13 +69,6 @@ struct VirtualMachineConfigurationBuilder {
             configuration.graphicsDevices = [graphics]
             configuration.keyboards = [VZMacKeyboardConfiguration()]
             configuration.pointingDevices = [VZMacTrackpadConfiguration()]
-            if let macGuestTools {
-                // macOS mounts a share with this tag at /Volumes/My Shared Files by itself.
-                let share = VZVirtioFileSystemDeviceConfiguration(
-                    tag: VZVirtioFileSystemDeviceConfiguration.macOSGuestAutomountTag)
-                share.share = VZSingleDirectoryShare(directory: VZSharedDirectory(url: macGuestTools, readOnly: true))
-                configuration.directorySharingDevices = [share]
-            }
         } else if let display = spec.display {
             // A Linux guest drives a virtio-gpu display and USB input devices with in-kernel drivers.
             let graphics = VZVirtioGraphicsDeviceConfiguration()
@@ -73,19 +80,32 @@ struct VirtualMachineConfigurationBuilder {
             configuration.pointingDevices = [VZUSBScreenCoordinatePointingDeviceConfiguration()]
         }
 
+        configuration.directorySharingDevices = directorySharingDevices(for: spec)
+
         // The channel to the guest agent (ADR-0016).
         configuration.socketDevices = [VZVirtioSocketDeviceConfiguration()]
 
         if let log = spec.serialConsoleLog {
             configuration.serialPorts = [try makeConsole(writingTo: log)]
         }
-
-        do {
-            try configuration.validate()
-        } catch {
-            throw VirtualizationError.configurationRejected(error.localizedDescription)
-        }
         return configuration
+    }
+
+    // A macOS guest's tools, and the shares' device, whose shares the worker sets on the running machine so that the
+    // configuration never depends on them (ADR-0082).
+    func directorySharingDevices(for spec: VirtualMachineSpec) -> [VZDirectorySharingDeviceConfiguration] {
+        var devices: [VZDirectorySharingDeviceConfiguration] = []
+        if spec.display != nil, case .macOS = spec.boot, let macGuestTools {
+            // macOS mounts a share with this tag at /Volumes/My Shared Files by itself.
+            let tools = VZVirtioFileSystemDeviceConfiguration(
+                tag: VZVirtioFileSystemDeviceConfiguration.macOSGuestAutomountTag)
+            tools.share = VZSingleDirectoryShare(directory: VZSharedDirectory(url: macGuestTools, readOnly: true))
+            devices.append(tools)
+        }
+        let shares = VZVirtioFileSystemDeviceConfiguration(tag: SharedFolder.tag)
+        shares.share = VZMultipleDirectoryShare()
+        devices.append(shares)
+        return devices
     }
 
     private func makeMacPlatform(_ boot: MacOSBoot, identifiedBy file: URL?) throws -> VZMacPlatformConfiguration {

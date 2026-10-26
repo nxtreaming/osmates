@@ -60,7 +60,10 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try await GuestAgentClient.connect(over: connection, frozenTime: frozenTime)
             },
             macGuestTools: resources.appending(path: "MacGuestTools", directoryHint: .isDirectory),
-            diskImages: diskImages
+            diskImages: diskImages,
+            checkShareFolder: { share, protected, others in
+                try FUSEServer.checkFolder(share, outside: protected, others: others).get()
+            }
         )
         raiseOpenFileLimit()
         let power = HostPowerSource()
@@ -113,7 +116,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             log: { logger.notice("\($0, privacy: .public)") }, clipboardHost: clipboard,
             screenReader: VisionTextRecognizer(), capacity: FileMachineStore.volume(holding:),
             listening: LoopbackListeners(), socketPairs: SocketPairs.make,
-            showWindow: { [weak self] in await self?.personAskedForTheWindow() })
+            showWindow: { [weak self] in await self?.personAskedForTheWindow() },
+            shareEvents: ShareEventReplay.Host(watcher: FSEventsFolderWatcher(), files: files))
         activations = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] notification in

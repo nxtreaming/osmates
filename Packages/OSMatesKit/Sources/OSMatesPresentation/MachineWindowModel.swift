@@ -120,12 +120,30 @@ public final class MachineWindowModel {
         try await runner.resume()
     }
 
+    // A throwaway clone with a workspace stops through osmatesd, whose stop takes the diff first and keeps the clone
+    // when it cannot (ADR-0082 point 11).
     public func shutDown() async throws {
+        if await stopsThroughOsmatesd() {
+            _ = try await service.stop(spec.id, force: false, workspace: .take)
+            return
+        }
         try await runner.requestShutDown()
     }
 
+    // When osmatesd does not take it, the worker turns the machine off itself.
     public func forceStop() async {
+        if await stopsThroughOsmatesd() {
+            do {
+                _ = try await service.stop(spec.id, force: true, workspace: .take)
+                return
+            } catch {}
+        }
         await runner.forceStop()
+    }
+
+    private func stopsThroughOsmatesd() async -> Bool {
+        guard case .library(isEphemeral: true) = try? await learnTraits() else { return false }
+        return (try? await service.info(of: spec.id.description))?.configuration?.workspace != nil
     }
 
     public func send(_ keys: SendKeys) async throws {

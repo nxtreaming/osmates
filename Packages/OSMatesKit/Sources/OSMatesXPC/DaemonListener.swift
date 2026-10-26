@@ -173,9 +173,8 @@ struct Router: Sendable {
                 return (.status(try await service.status()), nil)
             case .start(let spec):
                 return (.virtualMachine(try await service.start(spec)), nil)
-            case .stop(let id, let force):
-                try await service.stop(id, force: force)
-                return (.done, nil)
+            case .stop(let id, let force, let workspace):
+                return (.stopped(workspaceDiff: try await service.stop(id, force: force, workspace: workspace)), nil)
             case .pause(let id):
                 try await service.pause(id)
                 return (.done, nil)
@@ -188,6 +187,8 @@ struct Router: Sendable {
                 return (.info(try await service.info(of: machine)), nil)
             case .changeSetting(let change, let machine):
                 return (.info(try await service.change(change, of: machine)), nil)
+            case .remountShares(let machine):
+                return (.shareMount(try await service.remountShares(of: machine)), nil)
             case .screenshot(let id):
                 return (.screenshot(try await service.screenshot(of: id)), nil)
             case .displayState(let id):

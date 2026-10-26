@@ -114,6 +114,10 @@ public actor VirtualMachineSupervisor {
         public var signInUndrawnAfter: Duration
         // How long a start waits for the worker of the last run that said it ends (ADR-0078).
         public var endingWorkerWait: Duration
+        // How long the agent of an ephemeral machine with a workspace has to answer before its stop keeps it, and
+        // how long the diff at its stop may take (ADR-0082).
+        public var workspaceAgentWait: Duration
+        public var workspaceDiffAtStop: Duration
 
         public init(
             setupBootTimeout: Duration = .seconds(60), signInSettle: Duration = .seconds(10),
@@ -130,8 +134,11 @@ public actor VirtualMachineSupervisor {
             screenshotAnswer: Duration = .seconds(30), quickAnswer: Duration = .seconds(10),
             logAnswer: Duration = .seconds(5 * 60), answerScale: Double = 1,
             signInUndrawnBefore: Duration = .seconds(1), signInUndrawnAfter: Duration = .seconds(3),
-            endingWorkerWait: Duration = .seconds(5)
+            endingWorkerWait: Duration = .seconds(5), workspaceAgentWait: Duration = .seconds(10),
+            workspaceDiffAtStop: Duration = .seconds(30 * 60)
         ) {
+            self.workspaceAgentWait = workspaceAgentWait
+            self.workspaceDiffAtStop = workspaceDiffAtStop
             self.sshAddressWait = sshAddressWait
             self.sshAccess = sshAccess
             self.screenshotAnswer = screenshotAnswer
@@ -167,6 +174,8 @@ public actor VirtualMachineSupervisor {
     private let processes: any ProcessMonitor
     // Grants and questions of agents' sessions, which End Session, Undo and deletions change (ADR-0077).
     private let access: AgentAccess?
+    // What a workspace's push and diff need of the Mac; nil leaves machines without workspaces (ADR-0082).
+    private let workspaceTools: WorkspaceSync.Tools?
     private let identity: (processIdentifier: Int32, version: String, startedAt: Date)
     private let timing: Timing
     private var records: [VirtualMachineID: Record] = [:]
@@ -208,6 +217,11 @@ public actor VirtualMachineSupervisor {
     private var leaseStarts: [VirtualMachineID: Task<MachineLease, any Error>] = [:]
     // The machines each client's caller sent a key or button down to, which hear of its end (ADR-0074).
     private var leftDown: [InputCaller: Set<VirtualMachineID>] = [:]
+    // Ephemeral machines whose stop takes their workspace's diff first, and why one that stopped is kept (ADR-0082).
+    private var takingDiffs: [VirtualMachineID: String] = [:]
+    private var keepReasons: [VirtualMachineID: String] = [:]
+    // A push or a diff under way, one at a time per machine, as they share its bundle's workspace folder.
+    private var workspaceWork: [VirtualMachineID: String] = [:]
 
     static let retainedEvents = 2000
     // Also how long an installation's worker waits for a daemon that takes it back (ADR-0063).
@@ -223,8 +237,10 @@ public actor VirtualMachineSupervisor {
         processIdentifier: Int32,
         version: String,
         startedAt: Date = .now,
-        timing: Timing = Timing()
+        timing: Timing = Timing(),
+        workspaceTools: WorkspaceSync.Tools? = nil
     ) {
+        self.workspaceTools = workspaceTools
         self.networks = networks
         self.launcher = launcher
         self.library = library
@@ -344,7 +360,11 @@ public actor VirtualMachineSupervisor {
         if record.status.state == .paused, !allowingPaused {
             throw ServiceError.machinePaused(id, record.status.detail ?? "it waits for its host")
         }
-        guard record.status.state == .running || record.status.state == .paused, let control = record.control else {
+        // The stop of an ephemeral machine with a workspace runs its diff in the guest first (ADR-0082).
+        let takesDiff = record.status.state == .stopping && takingDiffs[id] != nil
+        guard record.status.state == .running || record.status.state == .paused || takesDiff,
+            let control = record.control
+        else {
             throw ServiceError.workerNotReady(id)
         }
         return control
@@ -440,7 +460,7 @@ public actor VirtualMachineSupervisor {
             return
         }
         if await isEphemeral(id) {
-            _ = try? await stopDiscarding(id)
+            _ = try? await stop(id, force: false, workspace: .take)
             return
         }
         update(id) { $0.state = .stopping }
@@ -451,10 +471,20 @@ public actor VirtualMachineSupervisor {
         (try? await library.machines().first { $0.id == id })?.isEphemeral ?? false
     }
 
+    // One whose workspace's diff was not taken stays until `workspace diff` or a delete (ADR-0082).
     private func removeIfEphemeral(_ id: VirtualMachineID) async {
         guard !isActive(id), let machine = try? await library.machines().first(where: { $0.id == id }),
             machine.isEphemeral
         else { return }
+        if let workspace = machine.workspace {
+            guard !reverting.contains(id), !deleting.contains(id), takingDiffs[id] == nil, workspaceWork[id] == nil
+            else { return }
+            let reason = keepReasons.removeValue(forKey: id) ?? "it stopped without OSMates stopping it"
+            guard workspace.outstanding == nil else { return }
+            _ = try? await library.updateWorkspace(workspace.id, of: machine) { $0.outstanding = reason }
+            append(.workspaceKept(reason: reason), for: id, name: machine.name)
+            return
+        }
         try? await remove(machine)
     }
 
@@ -467,6 +497,7 @@ public actor VirtualMachineSupervisor {
             throw ServiceError.machineRunning(machine.name)
         }
         try refuseWhileBusy(machine.id, name: machine.name)
+        try refuseDuringWorkspaceWork(machine)
         deleting.insert(machine.id)
         defer { deleting.remove(machine.id) }
         if isStopping {
@@ -568,14 +599,100 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return records[spec.id]?.status ?? status
     }
 
-    // An ephemeral machine's stop is forced once it outlasts ADR-0049's old bound (ADR-0060).
-    public func stop(_ id: VirtualMachineID, force: Bool) async throws {
+    // An ephemeral machine's stop is forced once it outlasts ADR-0049's old bound (ADR-0060). One with a workspace
+    // takes its diff first, and the bound starts after it; a forced stop keeps it with its workspace (ADR-0082).
+    public func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop) async throws -> String? {
+        if let machine = try? await library.machines().first(where: { $0.id == id }), machine.isEphemeral,
+            machine.workspace != nil
+        {
+            switch (workspace, force) {
+            case (.taken, _), (.discard, _):
+                try? await forgetWorkspace(of: machine)
+            case (.take, false):
+                if let path = try await stopTakingDiff(of: machine) { return path }
+            case (.take, true):
+                keepReasons[id] = "it was turned off by a forced stop"
+            }
+        }
         if force {
-            return try await forceStop(id)
+            try await forceStop(id)
+            return nil
         }
         try await requestStop(id)
         if await isEphemeral(id) {
             Task { _ = try? await self.forceUnlessStopped(id) }
+        }
+        return nil
+    }
+
+    // Nil when the stop goes on without a diff: no tools for it, or one under way already, which this stop joins.
+    private func stopTakingDiff(of machine: MachineConfiguration) async throws -> String? {
+        reapExitedWorkers()
+        guard let record = records[machine.id], !record.status.state.isFinal else {
+            throw ServiceError.unknownMachine(machine.id)
+        }
+        guard record.status.workerProcessIdentifier != nil else { throw ServiceError.workerNotReady(machine.id) }
+        guard let sync = workspaceSync else { return nil }
+        if let path = takingDiffs[machine.id] { return path }
+        let path = sync.defaultOutput(for: machine)
+        takingDiffs[machine.id] = path
+        await keepFinalThumbnail(of: machine.id)
+        update(machine.id) { status in
+            status.state = .stopping
+            status.detail = "taking the workspace's diff before it stops"
+        }
+        Task { await self.finishStop(of: machine, diffTo: path, with: sync) }
+        return path
+    }
+
+    // After a push or diff under way, within `workspaceDiffAtStop`, or the machine stops and is kept.
+    private func finishStop(of machine: MachineConfiguration, diffTo path: String, with sync: WorkspaceSync) async {
+        let (wait, whole) = (timing.workspaceAgentWait, timing.workspaceDiffAtStop)
+        do {
+            let result = try await withDeadline(whole) { () -> WorkspaceDiffResult? in
+                while await self.isWorkingOnWorkspace(machine.id) {
+                    try await Task.sleep(for: .milliseconds(250))
+                }
+                // A diff that ended meanwhile may have been a throwaway run's, which let the workspace go.
+                guard try await self.library.machine(named: machine.name).workspace != nil else { return nil }
+                do {
+                    _ = try await withDeadline(wait) { try await self.guestInfo(of: machine.id) }
+                } catch is DeadlineExceeded {
+                    throw ServiceError.guestAgentUnavailable("its agent did not answer within \(wait.spoken)")
+                }
+                return try await sync.diff(of: machine, in: machine.id, output: path) { _ in }
+            }
+            if let result {
+                noteDiff(result, of: machine, atStop: true)
+                try await forgetWorkspace(of: machine)
+            }
+        } catch is DeadlineExceeded {
+            keepReasons[machine.id] = "its workspace's diff took longer than \(whole.spoken)"
+        } catch {
+            keepReasons[machine.id] = "its workspace's diff could not be taken: \(error)"
+        }
+        takingDiffs[machine.id] = nil
+        guard records[machine.id]?.status.state.isFinal == false else {
+            return await removeIfEphemeral(machine.id)
+        }
+        update(machine.id) { $0.detail = nil }
+        try? await requestStop(machine.id)
+        _ = try? await forceUnlessStopped(machine.id)
+    }
+
+    private func isWorkingOnWorkspace(_ id: VirtualMachineID) -> Bool {
+        workspaceWork[id] != nil
+    }
+
+    private nonisolated var workspaceSync: WorkspaceSync? {
+        workspaceTools.map { WorkspaceSync(service: self, library: library, tools: $0) }
+    }
+
+    private func forgetWorkspace(of machine: MachineConfiguration) async throws {
+        if let workspaceSync {
+            try await workspaceSync.forget(machine)
+        } else {
+            try await library.recordWorkspace(nil, of: machine)
         }
     }
 
@@ -1980,6 +2097,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
+        let request = request.applyingPreset
         let source = try await library.machine(named: request.source)
         try refuseWhileBusy(source.id, name: source.name)
         var owner: MachineOwner?
@@ -1996,7 +2114,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 try await library.clone(
                     source, files: library.snapshotFiles(snapshot, of: source), snapshot: snapshot.name,
                     as: request.name, isEphemeral: request.isEphemeral, owner: owner, clipboard: request.clipboard,
-                    shares: request.shares, creator: request.creator)
+                    shares: request.shares, creator: request.creator,
+                    preset: request.preset)
             }
         } else if isActive(source.id) {
             // A running machine's disks are cloned as for a snapshot: once its agent, if it answers, has written the
@@ -2009,6 +2128,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     try await library.clone(
                         source, files: files, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
                         owner: owner, clipboard: request.clipboard, shares: request.shares, creator: request.creator,
+                        preset: request.preset,
                         staging: { _ = try await control.snapshot(into: files.url, includingMemory: false) })
                 }
             } catch {
@@ -2020,7 +2140,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             clone = try await namingCreations {
                 try await library.clone(
                     source, files: nil, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
-                    owner: owner, clipboard: request.clipboard, shares: request.shares, creator: request.creator)
+                    owner: owner, clipboard: request.clipboard, shares: request.shares, creator: request.creator,
+                    preset: request.preset)
             }
         }
         if let owner {
@@ -2195,6 +2316,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         _ machine: MachineConfiguration, to target: SnapshotRecord, undoing session: AgentSessionMark? = nil
     ) async throws -> RevertResult {
         try refuseWhileBusy(machine.id, name: machine.name)
+        try refuseDuringWorkspaceWork(machine)
         reverting.insert(machine.id)
         await library.beginRevert(to: target)
         let saved: (before: SnapshotRecord?, notBecause: String?)
@@ -2217,6 +2339,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         reverting.remove(machine.id)
         await library.endRevert(to: target)
         append(.snapshotsChanged, for: machine.id, name: machine.name)
+        // The guest goes back to before its workspace was copied in (ADR-0082).
+        if let workspace = reverted.workspace, workspace.snapshotsBefore.contains(target.id) {
+            try? await forgetWorkspace(of: reverted)
+            append(
+                .workspaceForgotten(reason: "reverted to snapshot \(target.name), taken before the push"),
+                for: machine.id, name: machine.name)
+        }
         var spec = library.spec(for: reverted)
         let status: VirtualMachineStatus
         if target.includesMemory {
@@ -2340,6 +2469,140 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return records[id].flatMap { $0.status.state.isFinal ? nil : $0.status }
     }
 
+    // MARK: - Workspaces (ADR-0082)
+
+    // Into a running library machine.
+    public func pushWorkspace(
+        _ request: WorkspaceRequest, to name: String, replace: Bool, progress: @escaping WorkspaceSync.Progress
+    ) async throws -> WorkspaceRecord {
+        let machine = try await library.machine(named: name)
+        guard let sync = workspaceSync else { throw ServiceError.workspaceRefused("osmatesd has no workspaces.") }
+        try refuseWhileBusy(machine.id, name: machine.name)
+        return try await withWorkspaceWork(on: machine, "copying in a workspace") {
+            _ = try await startedMachine(machine.id)
+            let record = try await sync.push(
+                request, to: machine, in: machine.id, replace: replace, progress: progress)
+            append(
+                .workspacePushed(folder: record.folder, guestPath: record.guestPath), for: machine.id,
+                name: machine.name)
+            return record
+        }
+    }
+
+    // From a running machine; a stopped one starts for it and stops after, and a kept ephemeral one is deleted then.
+    public func diffWorkspace(of name: String, output: String?, progress: @escaping WorkspaceSync.Progress)
+        async throws -> WorkspaceDiffResult
+    {
+        let machine = try await library.machine(named: name)
+        guard machine.workspace != nil else { throw ServiceError.noWorkspace(machine.name) }
+        guard let sync = workspaceSync else { throw ServiceError.workspaceRefused("osmatesd has no workspaces.") }
+        try refuseWhileBusy(machine.id, name: machine.name)
+        return try await withWorkspaceWork(on: machine, "taking its workspace's diff") {
+            guard !isActive(machine.id) else {
+                let result = try await sync.diff(of: machine, in: machine.id, output: output, progress: progress)
+                noteDiff(result, of: machine, atStop: false)
+                return result
+            }
+            return try await diffStopped(machine, with: sync, output: output, progress: progress)
+        }
+    }
+
+    // Started without a window and waited for until its agent answers, then stopped as any stop (ADR-0060).
+    private func diffStopped(
+        _ machine: MachineConfiguration, with sync: WorkspaceSync, output: String?,
+        progress: @escaping WorkspaceSync.Progress
+    ) async throws -> WorkspaceDiffResult {
+        await progress(JobProgress(message: "Starting \(machine.name) to take its workspace's diff"))
+        let started = try await startMachine(named: machine.name, options: StartOptions(opensWindow: false))
+        let result: WorkspaceDiffResult
+        do {
+            var status = started
+            let deadline = ContinuousClock.now + Self.workspaceStartTimeout
+            while status.state == .starting, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(250))
+                status = records[machine.id]?.status ?? status
+            }
+            guard status.state == .running else {
+                throw ServiceError.launchFailed(
+                    "\(machine.name) did not start: \(status.detail ?? status.state.rawValue)")
+            }
+            // The diff needs the agent only, not the guest's network.
+            try await waitForGuest(machine.id, rule: .readiness(Self.workspaceStartTimeout))
+            result = try await sync.diff(of: machine, in: machine.id, output: output, progress: progress)
+        } catch {
+            // The machine stops and stays with its workspace, as before.
+            keepReasons[machine.id] = "its workspace's diff could not be taken: \(error)"
+            if isActive(machine.id) {
+                try? await requestStop(machine.id)
+                if machine.isEphemeral {
+                    Task { _ = try? await self.forceUnlessStopped(machine.id) }
+                }
+            }
+            throw error
+        }
+        noteDiff(result, of: machine, atStop: false)
+        await progress(JobProgress(message: "Stopping \(machine.name)"))
+        _ = try await stop(machine.id, force: false, workspace: .taken)
+        return result
+    }
+
+    // Whether an agent's diff of the machine starts and stops it, and deletes it then (ADR-0082 point 13).
+    public func workspaceDiffStarts(_ name: String) async throws -> (starts: Bool, deletes: Bool) {
+        let machine = try await library.machine(named: name)
+        let starts = !isActive(machine.id)
+        return (starts, starts && machine.isEphemeral)
+    }
+
+    // A throwaway clone that stopped meanwhile goes after, or stays as its workspace says.
+    private func withWorkspaceWork<T: Sendable>(
+        on machine: MachineConfiguration, _ what: String, _ body: () async throws -> T
+    ) async throws -> T {
+        if takingDiffs[machine.id] != nil || records[machine.id]?.status.state == .stopping {
+            throw ServiceError.workspaceRefused("\(machine.name) is stopping; its stop takes the diff.")
+        }
+        if let running = workspaceWork[machine.id] {
+            throw ServiceError.workspaceRefused("\(machine.name) is \(running); try again once that ends.")
+        }
+        workspaceWork[machine.id] = what
+        let result: Result<T, any Error>
+        do {
+            result = .success(try await body())
+        } catch {
+            result = .failure(error)
+        }
+        workspaceWork[machine.id] = nil
+        if !isActive(machine.id) {
+            await removeIfEphemeral(machine.id)
+        }
+        return try result.get()
+    }
+
+    private func refuseDuringWorkspaceWork(_ machine: MachineConfiguration) throws {
+        if let running = workspaceWork[machine.id] {
+            throw ServiceError.workspaceRefused("\(machine.name) is \(running); cancel that job first.")
+        }
+    }
+
+    static let workspaceStartTimeout = Duration.seconds(180)
+
+    private func noteDiff(_ result: WorkspaceDiffResult, of machine: MachineConfiguration, atStop: Bool) {
+        append(
+            .workspaceDiffTaken(
+                path: result.patchPath, changes: result.report.changes, returnPaths: result.report.returnPaths.count,
+                atStop: atStop),
+            for: machine.id, name: machine.name)
+    }
+
+    public nonisolated func workspaces() -> WorkspaceSync? {
+        workspaceSync
+    }
+
+    public func remountShares(of name: String) async throws -> ShareMount {
+        let (configuration, record) = try await lookUp(name)
+        guard let id = configuration?.id ?? record?.status.id else { throw ServiceError.noSuchMachine(name) }
+        return try await startedMachine(id).remountShares()
+    }
+
     // MARK: - Disk images in pieces (ADR-0053)
 
     // Only while the machine is stopped; nothing else of it waits meanwhile.
@@ -2365,7 +2628,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // A compaction or a revert counts the disk it leaves, and a delete leaves none.
     private func isBusy(_ id: VirtualMachineID) -> Bool {
-        compacting[id] != nil || reverting.contains(id) || deleting.contains(id)
+        compacting[id] != nil || reverting.contains(id) || deleting.contains(id) || workspaceWork[id] != nil
     }
 
     private func refuseWhileBusy(_ id: VirtualMachineID, name: String) throws {

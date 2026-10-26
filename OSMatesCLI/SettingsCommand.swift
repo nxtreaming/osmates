@@ -16,6 +16,17 @@ struct SharingArgument: ExpressibleByArgument {
     static var allValueStrings: [String] { ClipboardSharing.allCases.map(\.rawValue) }
 }
 
+struct PresetArgument: ExpressibleByArgument {
+    var preset: MachinePreset
+
+    init?(argument: String) {
+        guard let preset = MachinePreset(rawValue: argument) else { return nil }
+        self.preset = preset
+    }
+
+    static var allValueStrings: [String] { MachinePreset.allCases.map(\.rawValue) }
+}
+
 // How Command reaches a Windows or Linux guest from the window, as an option takes it.
 struct ShortcutsArgument: ExpressibleByArgument {
     var profile: ShortcutProfile
@@ -103,9 +114,11 @@ extension VirtualMachineCommand {
                 Windows or Super key. Agents' keys go as named either way. macOS machines get the Mac's keys as they are.
 
                 --share gives a machine a folder of the Mac, which Windows shows under its share drive, such as \
-                Z:\\name. A share of the same name is replaced, which is how --read-only goes on or off for one. \
-                --read-only keeps the guest from changing the shares the command gives. --unshare takes one away. \
-                Machines on Virtualization.framework, the library's Linux and macOS ones, have no shares until DV-02.
+                Z:\\name, and Linux and macOS under /mnt/osmates/name and /Volumes/osmates/name once the guest agent \
+                has mounted them. A share of the same name is replaced, which is how --read-only goes on or off for \
+                one. --read-only keeps the guest from changing the shares the command gives. The Mac's changes to a \
+                writable share reach the guest's file watchers as changes; --no-events leaves them out for the shares \
+                the command gives. --unshare takes one away.
 
                 --forward listens on the Mac's 127.0.0.1 and ::1 and carries each connection through the guest agent \
                 to the guest: to its localhost unless an address it has is given, such as 8080:80, 15353:53/udp or \
@@ -137,6 +150,9 @@ extension VirtualMachineCommand {
 
         @Flag(help: "The guest only reads the shares this command gives.")
         var readOnly = false
+
+        @Flag(help: "The Mac's changes to the shares this command gives do not reach the guest's watchers.")
+        var noEvents = false
 
         @Option(help: ArgumentHelp("The name of a share to take away.", valueName: "name"))
         var unshare: [String] = []
@@ -170,12 +186,15 @@ extension VirtualMachineCommand {
                     || memory != nil || network != nil || !forward.isEmpty || !unforward.isEmpty
             else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --forward.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
+            guard !noEvents || !share.isEmpty else { throw ValidationError("--no-events goes with --share.") }
         }
 
         func run() async throws {
             let changes =
                 unshare.map { MachineSettingChange.unshare(name: $0) }
-                + share.map { .share(SharedFolder(name: $0.name, folder: $0.folder, readOnly: readOnly)) }
+                + share.map {
+                    .share(SharedFolder(name: $0.name, folder: $0.folder, readOnly: readOnly, events: !noEvents))
+                }
                 + [
                     clipboard.map { MachineSettingChange.clipboard($0.sharing) },
                     shortcuts.map { MachineSettingChange.shortcuts($0.profile) },

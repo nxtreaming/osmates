@@ -95,6 +95,10 @@ struct XPCMachineControl: MachineControl {
         }
     }
 
+    func remountShares() async throws -> ShareMount {
+        try await send(.remountShares) { if case .shareMount(let mount) = $0 { mount } else { nil } }
+    }
+
     func pause() async throws {
         try await send(.pause) { if case .done = $0 { () } else { nil } }
     }

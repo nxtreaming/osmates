@@ -54,12 +54,14 @@ public enum DaemonCaller: String, Hashable, Sendable, CaseIterable {
 public enum DaemonRequest: Codable, Sendable {
     case status
     case start(VirtualMachineSpec)
-    case stop(VirtualMachineID, force: Bool)
+    // An ephemeral machine with a workspace takes its diff first unless `workspace` says otherwise (ADR-0082).
+    case stop(VirtualMachineID, force: Bool, workspace: WorkspaceAtStop)
     case pause(VirtualMachineID)
     case resume(VirtualMachineID)
     case listVirtualMachines
     case info(machine: String)
     case changeSetting(MachineSettingChange, machine: String)
+    case remountShares(machine: String)
     case screenshot(VirtualMachineID)
     case displayState(VirtualMachineID)
     case waitForDisplay(VirtualMachineID, until: DisplayCondition, timeout: Duration)
@@ -133,7 +135,7 @@ public enum DaemonRequest: Codable, Sendable {
             [.app, .person]
         case .openAgentSession:
             [.person]
-        case .start, .pause, .resume, .changeSetting, .setPassword, .personControl, .undoAgentSession:
+        case .start, .pause, .resume, .changeSetting, .remountShares, .setPassword, .personControl, .undoAgentSession:
             [.app, .person, .worker]
         // Only the library and the machine's window ask for it for the person (ADR-0074 point 8).
         case .showWindow:
@@ -157,6 +159,9 @@ public enum DaemonReply: Codable, Sendable {
     case virtualMachine(VirtualMachineStatus)
     case virtualMachines([VirtualMachineStatus])
     case info(MachineInfo)
+    // Where the diff of a stopping machine's workspace goes, when its stop takes one (ADR-0082).
+    case stopped(workspaceDiff: String?)
+    case shareMount(ShareMount)
     case screenshot(Screenshot)
     case displayState(DisplayState)
     case displayWait(DisplayWait)
@@ -221,6 +226,7 @@ public enum WorkerRequest: Codable, Sendable {
     case clipboardStatus
     case shares
     case activity
+    case remountShares
     case pause
     case resume
     // A forced stop, and a creation's end, turn the machine off at once (ADR-0060, ADR-0063).
@@ -240,6 +246,7 @@ public enum WorkerReply: Codable, Sendable {
     case clipboardStatus(ClipboardStatus)
     case shares([ShareStatus])
     case activity(MachineActivity?)
+    case shareMount(ShareMount)
     case log(String)
     case snapshot(isWhole: Bool)
     case controlBegan(pausedByPerson: Bool)

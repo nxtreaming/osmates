@@ -149,8 +149,8 @@ public final class GuestAgentClient: GuestAgent {
 
     public func info() async throws -> GuestInfo {
         let message: InfoMessage = try await channel.call("guest/info", Empty())
-        if let root = message.sharesRoot, !SharePaths.isDriveRoot(root) {
-            throw channel.violation("The agent named \(GuestText.quoted(root)) as the shares' drive.")
+        if let root = message.sharesRoot, !SharePaths.isRoot(root) {
+            throw channel.violation("The agent named \(GuestText.quoted(root)) as the shares' root.")
         }
         // Checked before any conversion, which a time far off would trap in (ADR-0078).
         var time: Date?
@@ -217,6 +217,39 @@ public final class GuestAgentClient: GuestAgent {
             lookups.append(NameLookup(server: lookup.server, outcome: outcome, rcode: lookup.rcode))
         }
         return NetworkCheck(probes: probes, lookups: lookups)
+    }
+
+    // MARK: - Shares (ADR-0082)
+
+    // A mount waits for the guest to let go of the one it replaces.
+    public func mountShares(generation: String, names: [String], force: Bool) async throws -> ShareMount {
+        let mount: Mount = try await channel.call(
+            "share/mount", MountParams(generation: generation, names: names, force: force), timeout: .seconds(30))
+        if let root = mount.root, !SharePaths.isRoot(root) {
+            throw channel.violation("The agent mounted the shares at \(GuestText.quoted(root)).")
+        }
+        guard mount.root != nil || !mount.mounted else {
+            throw channel.violation("The agent mounted the shares nowhere.")
+        }
+        return ShareMount(root: mount.root, mounted: mount.mounted, remounted: mount.remounted)
+    }
+
+    public func replayShareChanges(_ items: [ShareReplay]) async throws -> ShareReplayResult {
+        let params = ReplayParams(
+            items: items.map {
+                ReplayItem(path: $0.path, seconds: $0.seconds, nanoseconds: $0.nanoseconds, readOnly: $0.readOnly)
+            })
+        let result: Replayed = try await channel.call("share/replay", params, timeout: .seconds(60))
+        // Each count is bounded before they are added, as a guest's could overflow.
+        guard (0...items.count).contains(result.replayed), (0...items.count).contains(result.unchanged),
+            result.failed.count <= items.count, result.replayed + result.unchanged + result.failed.count <= items.count
+        else { throw channel.violation("The agent replayed more changes than it was given.") }
+        return ShareReplayResult(
+            replayed: result.replayed, unchanged: result.unchanged,
+            failed: result.failed.map {
+                ShareReplayResult.Failure(path: GuestText.printable($0.path), error: GuestText.printable($0.error))
+            },
+            fresh: result.fresh)
     }
 
     public func sessionState() async throws -> GuestSessionState {
@@ -660,6 +693,41 @@ private struct TunnelRead: Decodable {
 private struct TunnelCloseParams: Encodable {
     let tunnel: String
     let reset: Bool
+}
+
+private struct MountParams: Encodable {
+    let generation: String
+    let names: [String]
+    let force: Bool
+}
+
+private struct Mount: Decodable {
+    let root: String?
+    let mounted: Bool
+    let remounted: Bool
+}
+
+private struct ReplayParams: Encodable {
+    let items: [ReplayItem]
+}
+
+private struct ReplayItem: Encodable {
+    let path: String
+    let seconds: Int64
+    let nanoseconds: UInt32
+    let readOnly: Bool
+}
+
+private struct Replayed: Decodable {
+    struct Failure: Decodable {
+        let path: String
+        let error: String
+    }
+
+    let replayed: Int
+    let unchanged: Int
+    let failed: [Failure]
+    let fresh: Bool
 }
 
 private struct StartParams: Encodable {

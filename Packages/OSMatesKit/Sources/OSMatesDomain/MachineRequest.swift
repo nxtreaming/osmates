@@ -69,10 +69,13 @@ public struct CloneRequest: Codable, Hashable, Sendable {
     public var shares: [SharedFolder]?
     // Set by osmatesd for an agent's session, never by a client.
     public var creator: String?
+    // Settings the clone takes together, over the ones above (ADR-0082).
+    public var preset: MachinePreset?
 
     public init(
         source: String, snapshot: String? = nil, name: String, isEphemeral: Bool = false, ownerProcess: Int32? = nil,
-        clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil, creator: String? = nil
+        clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil, creator: String? = nil,
+        preset: MachinePreset? = nil
     ) {
         self.source = source
         self.snapshot = snapshot
@@ -82,6 +85,12 @@ public struct CloneRequest: Codable, Hashable, Sendable {
         self.clipboard = clipboard
         self.shares = shares
         self.creator = creator
+        self.preset = preset
+    }
+
+    // The request as its preset leaves it.
+    public var applyingPreset: CloneRequest {
+        preset.map { $0.apply(to: self) } ?? self
     }
 }
 

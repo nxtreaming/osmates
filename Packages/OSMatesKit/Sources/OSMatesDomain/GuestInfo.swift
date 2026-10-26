@@ -5,7 +5,8 @@ public struct GuestInfo: Codable, Hashable, Sendable {
     public var operatingSystem: String
     public var kernel: String
     public var addresses: [GuestAddress]
-    // Where Windows mounted the share device, such as Z:\, once it has (ADR-0043).
+    // Where the guest mounted the share device: a Windows drive such as Z:\ once virtiofs.exe has (ADR-0043), the
+    // mount point in Linux and macOS once the agent has (ADR-0082).
     public var sharesRoot: String?
     // The guest's clock as it answered (ADR-0078).
     public var time: Date?

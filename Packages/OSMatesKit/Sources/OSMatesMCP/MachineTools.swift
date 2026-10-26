@@ -68,8 +68,14 @@ extension VirtualMachineToolbox {
             if let origin = machine.origin {
                 lines.append("Cloned from \(origin.name)" + (origin.snapshot.map { " at snapshot \($0)" } ?? "") + ".")
             }
+            if let preset = machine.preset {
+                lines.append(describe(preset))
+            }
             if machine.isEphemeral {
                 lines.append("Ephemeral: it is deleted when it stops.")
+            }
+            if let workspace = machine.workspace {
+                lines.append(describe(workspace, of: machine.name))
             }
             if let owner = machine.owner {
                 lines.append("It stops when host process \(owner.processIdentifier) exits.")
@@ -167,6 +173,37 @@ extension VirtualMachineToolbox {
             + "busy, and the machine took \(percent(activity.macCPU)) CPU\(power) on the Mac."
     }
 
+    public static func describe(_ preset: MachinePreset) -> String {
+        switch preset {
+        case .agentSandbox:
+            "Agent sandbox: ephemeral, no shares, the clipboard off; its network is its source's until SF-09."
+        }
+    }
+
+    // Where the workspace came from and went, and its last diff, or why the machine was kept for it (ADR-0082).
+    public static func describe(_ workspace: WorkspaceRecord, of machine: String) -> String {
+        var line =
+            "Workspace: \(workspace.folder) at \(workspace.guestPath), pushed \(workspace.pushedAt.formatted(.iso8601)), "
+            + "\(workspace.files) files"
+        if let commit = workspace.commit {
+            line += " at commit \(commit.prefix(12))"
+        }
+        if let reason = workspace.historyLeftOut {
+            line += "; without history: \(clause(reason))"
+        }
+        if let diff = workspace.lastDiff {
+            line +=
+                ". Last diff \(diff.patchPath) at \(diff.takenAt.formatted(.iso8601)): \(diff.changes) changes, "
+                + "\(diff.returnPaths) return paths"
+        }
+        if let outstanding = workspace.outstanding {
+            line +=
+                ". Kept with its diff not taken, \(clause(outstanding)); take it with `osmates workspace diff "
+                + "\(machine)` or delete the machine"
+        }
+        return line + "."
+    }
+
     public static func describe(_ shortcuts: ShortcutProfile) -> String {
         switch shortcuts {
         case .mac: "Mac Style"
@@ -180,14 +217,24 @@ extension VirtualMachineToolbox {
         guard !statuses.isEmpty else { return "No shares." }
         let root = info.agent?.guest?.sharesRoot
         func named(_ share: SharedFolder) -> String {
-            "\(share.name) (\(share.folder.path(percentEncoded: false))\(share.readOnly ? ", read-only" : ""))"
+            "\(share.name) (\(share.folder.path(percentEncoded: false))\(share.readOnly ? ", read-only" : "")"
+                + "\(share.events || share.readOnly ? "" : ", without the Mac's changes as events"))"
         }
-        let seen = statuses.filter { $0.problem == nil }.map { named($0.share) }
+        let served = statuses.filter { $0.problem == nil }
         let unseen = statuses.compactMap { status in status.problem.map { "\(status.share.name) (\(clause($0)))" } }
         var line = "Shares" + (root.map { ", under \($0) in the guest" } ?? "") + ": "
-        line += seen.isEmpty ? "none the guest sees" : seen.joined(separator: ", ")
+        line += served.isEmpty ? "none the guest sees" : served.map { named($0.share) }.joined(separator: ", ")
         if !unseen.isEmpty {
             line += "; the guest does not see " + unseen.joined(separator: ", ")
+        }
+        let unmounted = served.filter { $0.unmounted != nil }
+        if let reason = unmounted.first?.unmounted {
+            line +=
+                "; the guest has not mounted " + unmounted.map(\.share.name).joined(separator: ", ") + " ("
+                + clause(reason) + ")"
+        }
+        if let reason = served.lazy.compactMap(\.eventsOff).first {
+            line += "; the Mac's changes no longer reach the guest's watchers (\(clause(reason)))"
         }
         return line + "."
     }
@@ -289,7 +336,7 @@ extension VirtualMachineToolbox {
     }
 
     // A reason is a sentence, and goes inside a longer one here.
-    private static func clause(_ reason: String) -> String {
+    static func clause(_ reason: String) -> String {
         reason.hasSuffix(".") ? String(reason.dropLast()) : reason
     }
 
@@ -343,13 +390,20 @@ extension VirtualMachineToolbox {
     }
 
     func cloneMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        var preset: MachinePreset?
+        if let name = arguments["preset"]?.stringValue {
+            guard let named = MachinePreset(rawValue: name) else { throw ToolError("\(name) is not a preset.") }
+            preset = named
+        }
         let request = CloneRequest(
             source: try Self.string(arguments, "source"), snapshot: arguments["snapshot"]?.stringValue,
             name: try Self.string(arguments, "name"), isEphemeral: arguments["ephemeral"]?.boolValue ?? false,
-            ownerProcess: arguments["bind_to_session"]?.boolValue == true ? session : nil, clipboard: .off)
+            ownerProcess: arguments["bind_to_session"]?.boolValue == true ? session : nil, clipboard: .off,
+            preset: preset)
         let forwards = try? await service.info(of: request.source).configuration?.forwards
         let clone = try await service.cloneMachine(request)
         var notes: [String] = []
+        if let preset = clone.preset { notes.append(Self.describe(preset)) }
         if clone.isEphemeral { notes.append("It is deleted when it stops.") }
         if clone.owner != nil { notes.append("It stops when this MCP session ends.") }
         if let forwards, !forwards.isEmpty {
@@ -371,9 +425,14 @@ extension VirtualMachineToolbox {
     func stopMachine(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let machine = try await machine(named: arguments)
         let force = arguments["force"]?.boolValue ?? false
-        try await service.stop(machine.id, force: force)
+        let diff = try await service.stop(machine.id, force: force, workspace: .take)
         guard !force else { return MCPToolResult(content: [.text("Powered \(machine.name) off.")]) }
         var text = "Asked \(machine.name) to shut down."
+        if let diff {
+            text +=
+                " It takes its workspace's diff first, to \(diff), with the report beside it; vm_events names them "
+                + "once taken."
+        }
         let status = try? await service.virtualMachines().first { $0.id == machine.id }
         if status?.shutdownWait != nil, let detail = status?.detail {
             text += " " + detail

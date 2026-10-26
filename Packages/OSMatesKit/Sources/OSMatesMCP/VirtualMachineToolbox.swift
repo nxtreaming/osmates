@@ -103,6 +103,8 @@ public struct VirtualMachineToolbox: MCPToolbox {
             case "vm_write_clipboard": return .result(try await writeClipboard(arguments))
             case "vm_push", "vm_pull": return try await runJob(transfer(name, arguments), arguments, context)
             case "vm_run": return try await runJob(.run(try runRequest(arguments)), arguments, context)
+            case "vm_workspace_push": return try await runJob(try workspacePush(arguments), arguments, context)
+            case "vm_workspace_diff": return try await runJob(try workspaceDiff(arguments), arguments, context)
             case "vm_logs": return .result(try await logs(arguments))
             case "vm_events": return .result(try await events(arguments))
             case "screen_capture": return .result(try await captureScreen(arguments))

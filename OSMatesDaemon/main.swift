@@ -79,7 +79,8 @@ let library = MachineLibrary(
     personSSH: SSHUserConfiguration(
         home: FileManager.default.homeDirectoryForCurrentUser, excluding: sshConfiguration),
     macName: LocalHostName.current(),
-    hostBuild: ProcessInfo.processInfo.operatingSystemVersionString
+    hostBuild: ProcessInfo.processInfo.operatingSystemVersionString,
+    hostUserID: getuid()
 )
 let processes = SystemProcessMonitor()
 let hostFiles = HostFiles()
@@ -98,7 +99,11 @@ let supervisor = VirtualMachineSupervisor(
     processes: processes,
     access: access,
     processIdentifier: getpid(),
-    version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+    version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
+    // The Mac's git reads a workspace's repository; the diffs no output names go beside the library (ADR-0082).
+    workspaceTools: WorkspaceSync.Tools(
+        git: SystemGit(), host: HostFiles(),
+        diffs: URL.applicationSupportDirectory.appending(path: "OSMates/Workspaces", directoryHint: .isDirectory))
 )
 let jobs = JobQueue(service: supervisor, output: FileJobOutputStore(), host: hostFiles)
 // The snapshots taken by schedule (ADR-0079).

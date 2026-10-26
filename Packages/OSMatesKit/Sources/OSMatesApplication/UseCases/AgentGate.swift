@@ -81,10 +81,11 @@ extension AgentGate: VirtualMachineService {
         throw Self.personOnly("Starting a machine from a spec file")
     }
 
-    public func stop(_ id: VirtualMachineID, force: Bool) async throws {
+    // An ephemeral machine's workspace is taken at the stop, whatever an agent's session says (ADR-0082 point 11).
+    public func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop) async throws -> String? {
         let facts = try await lookUp(id.description)
         try await authorize(.stop(facts), facts)
-        try await supervisor.stop(id, force: force)
+        return try await supervisor.stop(id, force: force, workspace: .take)
     }
 
     public func pause(_ id: VirtualMachineID) async throws {
@@ -110,6 +111,10 @@ extension AgentGate: VirtualMachineService {
 
     public func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo {
         throw Self.personOnly("Changing a machine's settings or shares")
+    }
+
+    public func remountShares(of machine: String) async throws -> ShareMount {
+        throw Self.personOnly("Mounting a machine's shares again")
     }
 
     public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
@@ -377,16 +382,27 @@ extension AgentGate: JobService {
         for name in Self.machines(of: request) {
             facts[name] = try await self.lookUp(name)
         }
-        let operations: [AgentOperation]
+        var operations: [AgentOperation]
         do {
             operations = try AgentOperation.classify(
-                request, by: session.client.key, media: media.flatMap(files.path(of:))
+                request, by: session.client.key, media: media.flatMap(files.path(of:)),
+                diffs: supervisor.workspaces()?.diffs.path(percentEncoded: false) ?? ""
             ) { name in
                 guard let found = facts[name] else { throw ServiceError.noSuchMachine(name) }
                 return found
             }
         } catch AgentOperationError.personOnly(let what) {
             throw Self.personOnly(what)
+        }
+        // A diff of a stopped machine starts and stops it, and deletes a throwaway clone then (ADR-0082 point 13).
+        if case .workspaceDiff(let name, _) = request, let machine = facts[name] {
+            let diff = try await supervisor.workspaceDiffStarts(name)
+            if diff.starts {
+                operations += [.start(machine), .stop(machine)]
+            }
+            if diff.deletes {
+                operations.append(.delete(machine, by: session.client.key))
+            }
         }
         try await authorize(operations, facts)
         let status = try await queue.startJob(request, media: media)
@@ -418,7 +434,17 @@ extension AgentGate: JobService {
         case .run(var run):
             run.copiesIn = try run.copiesIn.map { FileCopy(host: try resolved($0.host), guest: $0.guest) }
             run.copiesOut = try run.copiesOut.map { FileCopy(host: try resolved($0.host), guest: $0.guest) }
+            if var workspace = run.workspace {
+                workspace.folder = try resolved(workspace.folder)
+                run.workspace = workspace
+            }
+            run.diffOutput = try run.diffOutput.map(resolved)
             return .run(run)
+        case .workspacePush(let machine, var workspace, let replace):
+            workspace.folder = try resolved(workspace.folder)
+            return .workspacePush(machine: machine, request: workspace, replace: replace)
+        case .workspaceDiff(let machine, let output):
+            return .workspaceDiff(machine: machine, output: try output.map(resolved))
         case .clipboard(var transfer):
             transfer.paths = try transfer.paths.map(resolved)
             return .clipboard(transfer)

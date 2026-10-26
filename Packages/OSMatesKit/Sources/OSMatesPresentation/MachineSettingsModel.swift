@@ -30,6 +30,8 @@ public final class MachineSettingsModel {
         public var share: SharedFolder
         public var isApplying: Bool
         public var problem: String?
+        // Why the guest has not mounted it, on Virtualization.framework (ADR-0082).
+        public var unmounted: String?
 
         public var id: String { share.name.lowercased() }
     }
@@ -294,16 +296,18 @@ public final class MachineSettingsModel {
         await change(.clipboard(sharing), field: .clipboard)
     }
 
-    // Shares on Virtualization.framework machines come with DV-02.
+    // Every library machine has a share device: the engine's, or Virtualization.framework's (ADR-0082).
     public var offersShares: Bool {
-        configuration?.engine == .hypervisor
+        configuration != nil
     }
 
     // What the worker serves while the machine runs, else the configuration's; the one being added last.
     public var shares: [ShareRow] {
         var rows: [ShareRow] =
             if let served = info?.shares, isRunning {
-                served.map { ShareRow(share: $0.share, isApplying: false, problem: $0.problem) }
+                served.map {
+                    ShareRow(share: $0.share, isApplying: false, problem: $0.problem, unmounted: $0.unmounted)
+                }
             } else {
                 (configuration?.shares ?? []).map { ShareRow(share: $0, isApplying: false, problem: nil) }
             }

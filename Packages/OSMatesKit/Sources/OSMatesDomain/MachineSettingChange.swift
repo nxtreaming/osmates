@@ -41,7 +41,6 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .clipboard(let sharing):
             try sharing.validate(for: spec.guestSystem)
         case .share:
-            guard spec.boot.engine == .hypervisor else { throw SharedFolderError.notOnThisEngine }
             try SharedFolder.validate(applied(to: spec.shares ?? []))
         case .unshare(let name):
             guard (spec.shares ?? []).contains(where: { $0.name.lowercased() == name.lowercased() }) else {
@@ -129,6 +128,7 @@ extension MachineSettingChange: CustomStringConvertible {
         case .clipboard(let sharing): "clipboard \(sharing.rawValue)"
         case .share(let share):
             "share \(share.name) at \(share.folder.path(percentEncoded: false))" + (share.readOnly ? ", read-only" : "")
+                + (share.events ? "" : ", without events")
         case .unshare(let name): "unshare \(name)"
         case .shortcuts(let profile): "shortcuts \(profile.rawValue)"
         case .cpuCount(let count): "\(count) processors"

@@ -34,6 +34,15 @@ public protocol HostFileSystem: Sendable {
     func contains(_ folder: String, _ item: String) -> Bool
     // Where a handed file is, from its descriptor.
     func path(of file: HandedFile) -> String?
+
+    // Through descriptors that follow no link (ADR-0082 point 7); nil `names` takes everything, and each SHA-256 is
+    // read from the clone.
+    func cloneTree(_ names: [String]?, from folder: String, into staging: String) throws -> ClonedTree
+    func cloneGitFolder(_ plan: GitFolderPlan, into folder: String) throws
+    func read(_ path: String, limit: UInt64) throws -> [UInt8]
+    func makeFolder(_ path: String) throws
+    // As lstat sees it; nil when nothing is there.
+    func status(of path: String) -> HostItemStatus?
 }
 
 public struct ResolvedHostPath: Hashable, Sendable {
@@ -47,6 +56,63 @@ public struct ResolvedHostPath: Hashable, Sendable {
 
     public var path: String {
         missing.reduce(existing) { ($0.hasSuffix("/") ? $0 : $0 + "/") + $1 }
+    }
+}
+
+public struct HostItemStatus: Hashable, Sendable {
+    public enum Kind: Sendable {
+        case file, folder, link, other
+    }
+
+    public var kind: Kind
+    public var size: UInt64
+    public var modifiedSeconds: Int64
+    public var modifiedNanoseconds: UInt32
+
+    public init(kind: Kind, size: UInt64, modifiedSeconds: Int64, modifiedNanoseconds: UInt32) {
+        self.kind = kind
+        self.size = size
+        self.modifiedSeconds = modifiedSeconds
+        self.modifiedNanoseconds = modifiedNanoseconds
+    }
+}
+
+public struct ClonedTree: Hashable, Sendable {
+    public var entries: [WorkspaceEntry]
+    public var leftOut: [WorkspaceLeftOut]
+
+    public init(entries: [WorkspaceEntry] = [], leftOut: [WorkspaceLeftOut] = []) {
+        self.entries = entries
+        self.leftOut = leftOut
+    }
+
+    public var bytes: UInt64 { entries.reduce(0) { $0 + $1.size } }
+}
+
+// A guest's .git, below the folder it is built in: items of the Mac's git folders, folders git needs that the items
+// may not have, and files of OSMates' own.
+public struct GitFolderPlan: Hashable, Sendable {
+    public struct Item: Hashable, Sendable {
+        public var gitDir: String
+        // Below `gitDir`, reached from it without following a link.
+        public var name: String
+        public var destination: String
+
+        public init(gitDir: String, name: String, destination: String) {
+            self.gitDir = gitDir
+            self.name = name
+            self.destination = destination
+        }
+    }
+
+    public var items: [Item]
+    public var folders: [String]
+    public var files: [String: Data]
+
+    public init(items: [Item] = [], folders: [String] = [], files: [String: Data] = [:]) {
+        self.items = items
+        self.folders = folders
+        self.files = files
     }
 }
 

@@ -5,8 +5,10 @@ public protocol VirtualMachineService: Sendable {
     func status() async throws -> ServiceStatus
     // Returns status `starting` until the worker reports otherwise.
     func start(_ spec: VirtualMachineSpec) async throws -> VirtualMachineStatus
-    // Asks the guest to shut down; with `force`, turns the machine off at once, as a power cut (ADR-0060).
-    func stop(_ id: VirtualMachineID, force: Bool) async throws
+    // Asks the guest to shut down; with `force`, turns the machine off at once, as a power cut (ADR-0060). An
+    // ephemeral machine with a workspace takes its diff first, unless `workspace` says it is taken or discarded, and
+    // the answer names where the diff goes (ADR-0082).
+    func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop) async throws -> String?
     // The person's pause of a running machine, and its end; neither is an agent's tool (ADR-0048).
     func pause(_ id: VirtualMachineID) async throws
     func resume(_ id: VirtualMachineID) async throws
@@ -14,6 +16,8 @@ public protocol VirtualMachineService: Sendable {
     func info(of machine: String) async throws -> MachineInfo
     // Applied to the running machine first, then recorded; a machine from a spec file changes while it runs only.
     func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo
+    // The guest mounts its shares again, for content it keeps stale (ADR-0082).
+    func remountShares(of machine: String) async throws -> ShareMount
 
     func screenshot(of id: VirtualMachineID) async throws -> Screenshot
     func displayState(of id: VirtualMachineID) async throws -> DisplayState
@@ -107,6 +111,10 @@ public protocol JobService: Sendable {
 }
 
 extension VirtualMachineService {
+    public func stop(_ id: VirtualMachineID, force: Bool) async throws {
+        _ = try await stop(id, force: force, workspace: .take)
+    }
+
     public func stop(_ id: VirtualMachineID) async throws {
         try await stop(id, force: false)
     }
