@@ -28,6 +28,10 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var generation: MachineGeneration?
     // The key of the agent's client that made it, by a creation or a clone; nil for the person's (ADR-0077 point 4).
     public var creator: String?
+    // When osmatesd snapshots the machine by itself (ADR-0079).
+    public var snapshotPolicy: SnapshotPolicy
+    // A macOS machine's restore image's minimums; nil when none was recorded (ADR-0079).
+    public var requirements: MachineRequirements?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -48,6 +52,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         shares: [SharedFolder] = [],
         shortcuts: ShortcutProfile? = nil,
         generation: MachineGeneration? = nil,
+        snapshotPolicy: SnapshotPolicy = .standard,
+        requirements: MachineRequirements? = nil,
         creator: String? = nil
     ) {
         version = Self.currentVersion
@@ -70,7 +76,28 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.shares = shares
         self.shortcuts = shortcuts
         self.generation = generation
+        self.snapshotPolicy = snapshotPolicy
+        self.requirements = requirements
         self.creator = creator
+    }
+
+    // What a snapshot records and a memory snapshot's revert puts back (ADR-0079).
+    public var hardware: MachineHardware {
+        get { MachineHardware(cpuCount: cpuCount, memorySize: memorySize, diskSize: diskSize, display: display) }
+        set {
+            cpuCount = newValue.cpuCount
+            memorySize = newValue.memorySize
+            diskSize = newValue.diskSize
+            display = newValue.display
+        }
+    }
+
+    // Windows boots its firmware on OSMates' engine (ADR-0018), as `bootSpec` builds it.
+    public var engine: VirtualMachineEngineKind {
+        switch operatingSystem {
+        case .windows: .hypervisor
+        case .linux, .macOS: .virtualization
+        }
     }
 
     public func spec(in bundle: MachineBundle) -> VirtualMachineSpec {
@@ -137,6 +164,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         guard diskSize >= Self.minimumDiskSize, diskSize % 512 == 0 else {
             throw MachineConfigurationError.invalidDiskSize(diskSize)
         }
+        try snapshotPolicy.validate()
     }
 
     public static let minimumDiskSize: UInt64 = 4 << 30

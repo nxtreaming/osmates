@@ -107,10 +107,14 @@ extension VirtualMachineToolbox {
                             + (snapshot.caveat.map { " \($0)" } ?? ""))
                 ],
                 structuredContent: (try? JSONValue(encoding: snapshot)) ?? [:])
-        case .reverted(let status):
+        case .reverted(let result):
+            let saved =
+                result.savedBefore.map {
+                    " The machine as it was before is snapshot \"\($0.name)\" (\($0.id))."
+                } ?? result.notSavedBecause.map { " Nothing was saved first: \($0)" } ?? ""
             return MCPToolResult(
-                content: [.text("Reverted \(status.name); it is \(status.state.rawValue).")],
-                structuredContent: (try? JSONValue(encoding: status)) ?? [:])
+                content: [.text("Reverted \(result.status.name); it is \(result.status.state.rawValue).\(saved)")],
+                structuredContent: (try? JSONValue(encoding: result)) ?? [:])
         case .transfer(let transfer):
             return MCPToolResult(
                 content: [.text("Copied \(transfer.bytes) bytes to \(transfer.destination). \(transfer.verification)")],

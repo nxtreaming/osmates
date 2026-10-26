@@ -116,7 +116,7 @@ extension VirtualMachineSupervisorTests {
         #expect(launcher.launched.isEmpty)
 
         await store.releaseReverts()
-        #expect(try await revert.value.state == .stopped)
+        #expect(try await revert.value.status.state == .stopped)
         #expect(await store.reverts.map(\.machine) == [machine.id])
         _ = try await supervisor.compactDisk(named: "dev", job: JobID()) { _ in }
         #expect(await store.compactions == [machine.id])
@@ -139,7 +139,7 @@ extension VirtualMachineSupervisorTests {
             try await supervisor.compactDisk(named: "dev", job: JobID()) { _ in }
         }
         await store.releaseReverts()
-        #expect(try await revert.value.state == .starting)
+        #expect(try await revert.value.status.state == .starting)
         #expect(launcher.launched == [machine.id, machine.id])
         #expect(await store.compactions.isEmpty)
     }

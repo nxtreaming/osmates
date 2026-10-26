@@ -43,6 +43,8 @@ public actor VirtualMachineSupervisor {
         // A worker that said it ends with its report, as with a machine still starting that it could not stop; the
         // next start waits for it (ADR-0078).
         var endingWorker: Int32?
+        // Why the run started otherwise than asked, which its first report of running says (ADR-0079).
+        var startNote: String?
 
         // The pid it reported, or the one osmatesd launched.
         func isWorker(_ worker: Int32) -> Bool {
@@ -170,8 +172,9 @@ public actor VirtualMachineSupervisor {
     private var records: [VirtualMachineID: Record] = [:]
     private var events: [VirtualMachineEvent] = []
     private var lastSequence: UInt64 = 0
-    // The machines a setting change is under way for, with the changes that wait their turn.
-    private var changeWaiters: [VirtualMachineID: [CheckedContinuation<Void, Never>]] = [:]
+    // What goes one at a time for a machine, with what waits its turn: its setting changes and starts, so that a start
+    // reads the hardware a change recorded, and the edits of its snapshots' manifests.
+    private var turns: [Turn: [CheckedContinuation<Void, Never>]] = [:]
     private var activeCreations: [VirtualMachineID: ActiveCreation] = [:]
     // Why recorded creations that nothing works on stopped.
     private var interruptions: [VirtualMachineID: CreationInterruption] = [:]
@@ -510,7 +513,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             processIdentifier: identity.processIdentifier,
             startedAt: identity.startedAt,
             version: identity.version,
-            sharedNetworks: await networks.networkNames(),
+            sharedNetworks: await networks.networks(),
             host: library.host
         )
     }
@@ -520,7 +523,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     private func launch(
-        _ spec: VirtualMachineSpec, installation: MachineAssignment.Installation?, opensWindow: Bool = true
+        _ spec: VirtualMachineSpec, installation: MachineAssignment.Installation?, opensWindow: Bool = true,
+        startNote: String? = nil
     ) async throws -> VirtualMachineStatus {
         do {
             try spec.validate()
@@ -545,7 +549,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         let status = VirtualMachineStatus(id: spec.id, name: spec.name, state: .starting, display: spec.display)
         records[spec.id] = Record(
-            spec: spec, status: status, installation: installation, opensWindow: opensWindow)
+            spec: spec, status: status, installation: installation, opensWindow: opensWindow, startNote: startNote)
         append(.state(.starting, detail: nil), for: spec.id, name: spec.name)
         do {
             let worker = try await launcher.launch(spec.id)
@@ -754,21 +758,35 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         guard !isWorkedOn(id) else {
             throw ServiceError.creationExists(record?.status.name ?? name, interrupted: false)
         }
-        if changeWaiters[id] == nil {
-            changeWaiters[id] = []
-        } else {
-            await withCheckedContinuation { changeWaiters[id, default: []].append($0) }
-        }
-        defer {
-            if let next = changeWaiters[id]?.first {
-                changeWaiters[id]?.removeFirst()
-                next.resume()
-            } else {
-                changeWaiters[id] = nil
-            }
-        }
+        let turn = Turn(machine: id, kind: .settings)
+        await waitForTurn(turn)
+        defer { endTurn(turn) }
         try await apply(change, of: name)
         return try await info(of: name)
+    }
+
+    private struct Turn: Hashable {
+        enum Kind { case settings, manifests }
+
+        var machine: VirtualMachineID
+        var kind: Kind
+    }
+
+    private func waitForTurn(_ turn: Turn) async {
+        if turns[turn] == nil {
+            turns[turn] = []
+        } else {
+            await withCheckedContinuation { turns[turn, default: []].append($0) }
+        }
+    }
+
+    private func endTurn(_ turn: Turn) {
+        if let next = turns[turn]?.first {
+            turns[turn]?.removeFirst()
+            next.resume()
+        } else {
+            turns[turn] = nil
+        }
     }
 
     private func apply(_ change: MachineSettingChange, of name: String) async throws {
@@ -780,16 +798,53 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.noSuchMachine(name)
         }
         do {
-            try change.validate(for: current)
+            try change.validate(for: current, limits: configuration.map(library.resourceLimits(of:)))
         } catch let error as ClipboardError {
             throw ServiceError.clipboardNotOnThisGuest(error.description)
         } catch let error as SharedFolderError {
             throw ServiceError.invalidShare(error.description)
         } catch let error as ShortcutProfileError {
             throw ServiceError.shortcutsNotOnThisGuest(error.description)
+        } catch let error as ResourceLimitsError {
+            throw ServiceError.settingOutOfRange(error.description)
+        } catch {
+            throw ServiceError.invalidSpecification(String(describing: error))
         }
         if case .share(let share) = change {
             try library.checkShares([share])
+        }
+        // Hardware and the network only while the machine is stopped, so that memory snapshots stay consistent with
+        // the hardware they record; the policy is only recorded (ADR-0079).
+        switch change.timing {
+        case .live: break
+        case .whileStopped, .anyTime:
+            guard let configuration else {
+                throw ServiceError.invalidSpecification(
+                    "A machine from a spec file changes only its clipboard, shares and shortcuts.")
+            }
+            if change.timing == .whileStopped {
+                if isActive(configuration.id) {
+                    throw ServiceError.settingNeedsStoppedMachine(configuration.name)
+                }
+                // A revert writes the hardware of a memory snapshot back.
+                if reverting.contains(configuration.id) {
+                    throw ServiceError.machineBeingReverted(configuration.name)
+                }
+            }
+            // The machine's next start would be refused by a network of that name made with other settings.
+            if case .network(.shared(let name)) = change,
+                let running = await networks.networks().first(where: { $0.name == name }),
+                running != NetworkSpec(name: name)
+            {
+                throw ServiceError.invalidSpecification(
+                    "A network named \"\(name)\" already exists with a different configuration.")
+            }
+            let recorded = try await library.record(change, for: configuration)
+            append(.settingsChanged, for: configuration.id, name: configuration.name)
+            if case .snapshotPolicy = change {
+                await prune(recorded, kinds: SnapshotOrigin.Kind.allCases)
+            }
+            return
         }
         // A paused machine's worker takes the change at once, and its guest sees it once it runs (ADR-0046).
         if let record, !record.status.state.isFinal {
@@ -803,6 +858,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         if let configuration {
             try await library.record(change, for: configuration)
+        }
+        if let id = configuration?.id ?? record?.status.id {
+            append(.settingsChanged, for: id, name: configuration?.name ?? record?.status.name ?? name)
         }
     }
 
@@ -996,6 +1054,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             // A stopped machine's record says what it starts with.
             records[configuration.id]?.spec.display = display
             records[configuration.id]?.status.display = display
+            append(.settingsChanged, for: configuration.id, name: configuration.name)
             return DisplayResizeResult(display: display, outcome: .pending(reason: .machineStopped))
         }
         let id = active.spec.id
@@ -1011,6 +1070,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         records[id]?.spec.display = display
         if let configuration {
             try await library.setDisplay(display, of: configuration)
+            append(.settingsChanged, for: configuration.id, name: configuration.name)
         }
         return result
     }
@@ -1025,8 +1085,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         records[id]?.status.display = shown
         guard shown != current else { return }
         records[id]?.spec.display = shown
-        guard let configuration = try? await library.machines().first(where: { $0.id == id }) else { return }
-        try? await library.setDisplay(shown, of: configuration)
+        guard let configuration = try? await library.machines().first(where: { $0.id == id }),
+            (try? await library.setDisplay(shown, of: configuration)) != nil
+        else { return }
+        append(.settingsChanged, for: id, name: configuration.name)
     }
 
     public func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {
@@ -1838,10 +1900,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return clone
     }
 
-    // Without its network for this run only: the configuration keeps it (ADR-0078).
+    // Without its network for this run only: the configuration keeps it (ADR-0078). A change of its hardware is
+    // recorded before the start reads it, or finds the machine running.
     public func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
+        let turn = Turn(machine: try await library.machine(named: name).id, kind: .settings)
+        await waitForTurn(turn)
+        defer { endTurn(turn) }
         let machine = try await library.machine(named: name)
         try refuseWhileBusy(machine.id, name: machine.name)
+        try library.checkLimits(of: machine)
         try await refreshSeed(of: machine)
         var spec = try await library.startSpec(for: machine)
         if options.withoutNetwork {
@@ -1894,21 +1961,51 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         append(.deleted, for: id, name: creation.name)
     }
 
+    // MARK: - Snapshots (ADR-0013, ADR-0079)
+
     public func createSnapshot(of name: String, named snapshotName: String?, includingMemory: Bool) async throws
         -> SnapshotRecord
     {
         let machine = try await library.machine(named: name)
-        let snapshot = try await library.newSnapshot(named: snapshotName, includingMemory: includingMemory)
-        return try await take(snapshot, of: machine)
+        if let snapshotName {
+            try await library.checkFreeName(snapshotName, of: machine)
+        }
+        return try await takeSnapshot(
+            of: machine, origin: .manual, named: snapshotName, includingMemory: includingMemory)
     }
 
-    private func take(_ snapshot: SnapshotRecord, of machine: MachineConfiguration) async throws -> SnapshotRecord {
+    public func takeSnapshot(
+        of machine: MachineConfiguration, origin: SnapshotOrigin, named snapshotName: String? = nil,
+        includingMemory: Bool
+    ) async throws -> SnapshotRecord {
         try refuseWhileBusy(machine.id, name: machine.name)
-        var snapshot = snapshot
-        let includingMemory = snapshot.includesMemory
+        return try await snapshot(
+            of: machine, origin: origin, named: snapshotName, includingMemory: includingMemory)
+    }
+
+    // Every snapshot records the hardware it was taken with and keeps the screen as best it can: a running machine's
+    // display right before, else the machine's newest screen, which the store clones. A running machine's hardware is
+    // its run's, which a change recorded meanwhile does not alter. Retention that follows an automatic snapshot leaves
+    // it in place if it fails (ADR-0079).
+    private func snapshot(
+        of machine: MachineConfiguration, origin: SnapshotOrigin, named snapshotName: String?, includingMemory: Bool
+    ) async throws -> SnapshotRecord {
+        let current = try await library.machines().first { $0.id == machine.id } ?? machine
+        var hardware = current.hardware
+        if isActive(machine.id), let spec = records[machine.id]?.spec {
+            hardware.cpuCount = spec.cpuCount
+            hardware.memorySize = spec.memorySize
+            hardware.display = spec.display
+        }
+        var snapshot = try await library.newSnapshot(
+            named: snapshotName, origin: origin, hardware: hardware, includingMemory: includingMemory)
+        var screen: Data?
         if isActive(machine.id) {
             // The worker takes a person's pause into the snapshot and refuses the host's hold (ADR-0048).
             let control = try runningMachine(machine.id, allowingPaused: true)
+            if records[machine.id]?.spec.display != nil {
+                screen = try? await control.screenshot(maxPixelSize: nil).png
+            }
             holdForSnapshot(machine.id, true)
             defer { holdForSnapshot(machine.id, false) }
             // Memory of a run without the network device is restored without it (ADR-0078).
@@ -1927,48 +2024,134 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
             try await library.stageSnapshot(snapshot, of: machine)
         }
-        try await library.commitSnapshot(snapshot, of: machine)
+        try await library.commitSnapshot(snapshot, screen: screen, of: machine)
+        append(.snapshotsChanged, for: machine.id, name: machine.name)
+        if snapshot.origin.isAutomatic {
+            await prune(machine, kinds: [snapshot.origin.kind])
+        }
         return snapshot
     }
 
-    public func snapshots(of name: String) async throws -> [SnapshotRecord] {
+    private func prune(_ machine: MachineConfiguration, kinds: [SnapshotOrigin.Kind]) async {
+        let (pruned, failure) = await library.prune(machine, kinds: kinds)
+        if !pruned.isEmpty {
+            append(.snapshotsChanged, for: machine.id, name: machine.name)
+        }
+        if let failure {
+            append(.retentionFailed(reason: failure), for: machine.id, name: machine.name)
+        }
+    }
+
+    public func snapshots(of name: String) async throws -> [SnapshotDetails] {
+        try await library.snapshotDetails(of: library.machine(named: name))
+    }
+
+    // Without what deleting each frees, which takes a file system call per file.
+    public func snapshotRecords(of name: String) async throws -> [SnapshotRecord] {
         try await library.snapshots(of: library.machine(named: name))
     }
 
-    public func revert(_ name: String, to snapshotName: String) async throws -> VirtualMachineStatus {
+    public func revert(_ name: String, to snapshotName: String) async throws -> RevertResult {
         let machine = try await library.machine(named: name)
         try refuseWhileBusy(machine.id, name: machine.name)
         return try await revert(machine, to: try await library.snapshot(named: snapshotName, of: machine))
     }
 
-    private func revert(_ machine: MachineConfiguration, to snapshot: SnapshotRecord) async throws
-        -> VirtualMachineStatus
-    {
-        let (reverted, wasRunning) = try await revertFiles(of: machine, to: snapshot)
+    // Saves the machine first, as its policy says, then puts the snapshot back (ADR-0079). The machine counts as being
+    // reverted from the start, and the snapshot it goes to stays until the end. Undo Agent Session ends `undoing`
+    // once the machine is saved, so that a save that fails leaves the session as it was.
+    private func revert(
+        _ machine: MachineConfiguration, to target: SnapshotRecord, undoing session: AgentSessionMark? = nil
+    ) async throws -> RevertResult {
+        try refuseWhileBusy(machine.id, name: machine.name)
+        reverting.insert(machine.id)
+        await library.beginRevert(to: target)
+        let saved: (before: SnapshotRecord?, notBecause: String?)
+        let reverted: MachineConfiguration
+        let wasRunning: Bool
+        do {
+            saved = try await saveBeforeRevert(machine, to: target, undoing: session?.clientName)
+            if let session {
+                await endSession(on: machine.id, because: .undone)
+                if session.isLive {
+                    await markSessionEnded(session.session, on: [machine.id])
+                }
+            }
+            (reverted, wasRunning) = try await revertFiles(of: machine, to: target)
+        } catch {
+            reverting.remove(machine.id)
+            await library.endRevert(to: target)
+            throw error
+        }
+        reverting.remove(machine.id)
+        await library.endRevert(to: target)
+        append(.snapshotsChanged, for: machine.id, name: machine.name)
         var spec = library.spec(for: reverted)
-        if snapshot.includesMemory {
-            spec.savedState = library.savedState(of: snapshot, of: machine)
-            if snapshot.withoutNetwork {
+        let status: VirtualMachineStatus
+        if target.includesMemory {
+            spec.savedState = library.savedState(of: target, of: machine)
+            if target.withoutNetwork {
                 spec.network = nil
             }
-            return try await start(spec)
-        }
-        if wasRunning {
+            status = try await start(spec)
+        } else if wasRunning {
             try await refreshSeed(of: machine)
-            return try await start(spec)
+            status = try await start(spec)
+        } else {
+            status = VirtualMachineStatus(
+                id: machine.id, name: machine.name, state: .stopped, display: reverted.display)
         }
-        return VirtualMachineStatus(id: machine.id, name: machine.name, state: .stopped, display: machine.display)
+        return RevertResult(status: status, savedBefore: saved.before, notSavedBecause: saved.notBecause)
     }
 
-    // A compaction that read the old disk would swap it back over the reverted one.
+    // A machine that is starting is waited for, one that shuts down is stopped first, and one the host holds is
+    // reverted unsaved, with an event (ADR-0046).
+    private func saveBeforeRevert(_ machine: MachineConfiguration, to target: SnapshotRecord, undoing: String?)
+        async throws -> (before: SnapshotRecord?, notBecause: String?)
+    {
+        if records[machine.id]?.status.state == .starting {
+            _ = try? await startedMachine(machine.id, allowingPaused: true)
+        }
+        let status = isActive(machine.id) ? records[machine.id]?.status : nil
+        let saved = machine.savedBeforeRevert(state: status?.state ?? .stopped, pauseReason: status?.pauseReason)
+        switch saved {
+        case .notAsked:
+            return (
+                nil,
+                machine.isEphemeral
+                    ? "\(machine.name) is temporary, so nothing is saved before a revert."
+                    : "\(machine.name)'s snapshot policy saves nothing before a revert."
+            )
+        case .nothing(let reason):
+            let refusal = "OSMates can't save \(machine.name) first, because \(reason.cause)."
+            append(.automaticSnapshotFailed(reason: refusal), for: machine.id, name: machine.name)
+            return (nil, refusal)
+        case .disk, .wholeMachine:
+            do {
+                if status?.state == .stopping {
+                    guard try await stopDiscarding(machine.id) else {
+                        throw ServiceError.controlFailed("\(machine.name) did not stop.")
+                    }
+                }
+                let before = try await snapshot(
+                    of: machine, origin: .beforeRevert(target: target.name, undoing: undoing), named: nil,
+                    includingMemory: saved == .wholeMachine)
+                return (before, nil)
+            } catch {
+                throw ServiceError.snapshotFailed(
+                    "\(machine.name) was not reverted, because its current state could not be saved first: "
+                        + ((error as? ServiceError)?.description ?? String(describing: error)))
+            }
+        }
+    }
+
+    // A compaction that read the old disk would swap it back over the reverted one. A machine that was shutting down
+    // stays stopped.
     private func revertFiles(of machine: MachineConfiguration, to snapshot: SnapshotRecord) async throws
         -> (machine: MachineConfiguration, wasRunning: Bool)
     {
-        try refuseWhileBusy(machine.id, name: machine.name)
-        reverting.insert(machine.id)
-        defer { reverting.remove(machine.id) }
-        let wasRunning = isActive(machine.id)
-        if wasRunning {
+        let wasRunning = isActive(machine.id) && records[machine.id]?.status.state != .stopping
+        if isActive(machine.id) {
             guard try await stopDiscarding(machine.id) else {
                 throw ServiceError.controlFailed("\(machine.name) did not stop.")
             }
@@ -1982,6 +2165,48 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     public func deleteSnapshot(_ snapshotName: String, of name: String) async throws {
         let machine = try await library.machine(named: name)
         try await library.deleteSnapshot(library.snapshot(named: snapshotName, of: machine), of: machine)
+        append(.snapshotsChanged, for: machine.id, name: machine.name)
+    }
+
+    // Read and written in the machine's turn, so that an edit and a session's end both land.
+    public func editSnapshot(_ snapshotName: String, of name: String, _ edit: SnapshotEdit) async throws
+        -> SnapshotRecord
+    {
+        let machine = try await library.machine(named: name)
+        let turn = Turn(machine: machine.id, kind: .manifests)
+        await waitForTurn(turn)
+        defer { endTurn(turn) }
+        var snapshot = try await library.snapshot(named: snapshotName, of: machine)
+        if let newName = edit.name {
+            try await library.checkFreeName(newName, of: machine, besides: snapshot.id)
+            snapshot.name = newName
+        }
+        if let isKept = edit.isKept {
+            snapshot.isKept = isKept
+        }
+        try await library.updateSnapshot(snapshot, of: machine)
+        append(.snapshotsChanged, for: machine.id, name: machine.name)
+        return snapshot
+    }
+
+    public func snapshotScreen(_ snapshotName: String, of name: String) async throws -> Data? {
+        let machine = try await library.machine(named: name)
+        return try await library.snapshotScreen(library.snapshot(named: snapshotName, of: machine), of: machine)
+    }
+
+    public func resourceLimits(of name: String) async throws -> ResourceLimits {
+        library.resourceLimits(of: try await library.machine(named: name))
+    }
+
+    // An event of a library machine, which may have no record here.
+    func announce(_ kind: VirtualMachineEvent.Kind, for machine: MachineConfiguration) {
+        append(kind, for: machine.id, name: machine.name)
+    }
+
+    // The machine's state, nil for one that does not run.
+    func state(of id: VirtualMachineID) -> VirtualMachineStatus? {
+        reapExitedWorkers()
+        return records[id].flatMap { $0.status.state.isFinal ? nil : $0.status }
     }
 
     // MARK: - Disk images in pieces (ADR-0053)
@@ -2367,13 +2592,45 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         if report.endsWorker {
             records[id]?.endingWorker = report.worker
         }
+        var detail = report.detail
+        if report.state == .running, let note = record.startNote {
+            detail = detail.map { "\(note) \($0)" } ?? note
+            records[id]?.startNote = nil
+        }
         update(id) { status in
             status.state = report.state
-            status.detail = report.detail
+            status.detail = detail
             status.pauseReason = report.pauseReason
             status.shutdownWait = report.shutdownWait
             if let problem = report.networkProblem {
                 status.networkProblem = problem
+            }
+        }
+        if report.state == .stopped, let failure = report.restoreFailure, record.spec.savedState != nil {
+            Task { await bootFromDisk(id, because: failure) }
+        }
+    }
+
+    // Saved memory the machine did not take left it stopped: it starts from the reverted disk with its configuration,
+    // network included, which a restore's spec may leave out (ADR-0078, ADR-0079).
+    private func bootFromDisk(_ id: VirtualMachineID, because failure: String) async {
+        guard let record = records[id], record.status.state == .stopped else { return }
+        var spec = record.spec
+        spec.savedState = nil
+        do {
+            if let machine = try await library.machines().first(where: { $0.id == id }) {
+                try await refreshSeed(of: machine)
+                spec = try await library.startSpec(for: machine)
+            }
+            _ = try await launch(
+                spec, installation: nil, opensWindow: record.opensWindow,
+                startNote: "\(failure) The machine started from its disk instead.")
+        } catch {
+            update(id) { status in
+                status.state = .failed
+                status.detail =
+                    "\(failure) Starting it from its disk failed too: "
+                    + ((error as? ServiceError)?.description ?? String(describing: error))
             }
         }
     }
@@ -2515,12 +2772,9 @@ extension VirtualMachineSupervisor {
             _ = try? await startedMachine(id, allowingPaused: true)
             if records[id]?.status.state == .starting { throw ServiceError.workerNotReady(id) }
         }
-        let now = Date.now
-        var snapshot = try await library.newSnapshot(
-            named: SnapshotRecord.sessionName(for: holder.name, at: now), includingMemory: false)
-        snapshot.session = AgentSessionMark(
-            clientKey: holder.clientKey, clientName: holder.name, session: holder.session, startedAt: now)
-        _ = try await take(snapshot, of: machine)
+        let mark = AgentSessionMark(
+            clientKey: holder.clientKey, clientName: holder.name, session: holder.session, startedAt: .now)
+        _ = try await takeSnapshot(of: machine, origin: .agentSession(mark), includingMemory: false)
         sessionMachines[holder.session, default: []].insert(id)
         await library.trimSessionSnapshots(of: machine)
     }
@@ -2630,10 +2884,19 @@ extension VirtualMachineSupervisor {
     private func markSessionEnded(_ session: MachineOwner, on machines: Set<VirtualMachineID>) async {
         let now = Date.now
         for machine in (try? await library.machines()) ?? [] where machines.contains(machine.id) {
+            let turn = Turn(machine: machine.id, kind: .manifests)
+            await waitForTurn(turn)
+            defer { endTurn(turn) }
+            var ended = false
             for var snapshot in (try? await library.snapshots(of: machine)) ?? []
             where snapshot.session?.session == session && snapshot.session?.isLive == true {
                 snapshot.session?.endedAt = now
-                try? await library.updateSnapshot(snapshot, of: machine)
+                if (try? await library.updateSnapshot(snapshot, of: machine)) != nil {
+                    ended = true
+                }
+            }
+            if ended {
+                append(.snapshotsChanged, for: machine.id, name: machine.name)
             }
         }
     }
@@ -2692,18 +2955,16 @@ extension VirtualMachineSupervisor {
     }
 
     // Ends the session and reverts the machine's disks to its latest session snapshot, stopping and starting it
-    // again if it runs (ADR-0077 point 10).
-    public func undoAgentSession(of name: String) async throws -> VirtualMachineStatus {
+    // again if it runs (ADR-0077 point 10). The machine is saved first, as its policy says, and a save that fails
+    // leaves the session going (ADR-0079).
+    public func undoAgentSession(of name: String) async throws -> RevertResult {
         let machine = try await library.machine(named: name)
-        guard let snapshot = try await library.snapshots(of: machine).last(where: { $0.session != nil }) else {
+        guard let snapshot = try await library.snapshots(of: machine).last(where: { $0.session != nil }),
+            let session = snapshot.session
+        else {
             throw ServiceError.invalidInput("\(machine.name) has no snapshot of an agent's session to go back to.")
         }
-        try refuseWhileBusy(machine.id, name: machine.name)
-        await endSession(on: machine.id, because: .undone)
-        if let mark = snapshot.session, mark.isLive {
-            await markSessionEnded(mark.session, on: [machine.id])
-        }
-        return try await revert(machine, to: snapshot)
+        return try await revert(machine, to: snapshot, undoing: session)
     }
 
     public func acquireControl(of machine: String, minutes: Int?, waiting wait: Duration) async throws -> MachineLease {

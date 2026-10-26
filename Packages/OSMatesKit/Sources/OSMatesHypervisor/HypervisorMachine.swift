@@ -149,7 +149,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 tpm: TPM(state: state, restoring: volatileState) { [weak self] failure in self?.tpmStalled(failure) })
         }
         self.tpm = tpm
-        try check(hv_vm_create(nil), "hv_vm_create")
+        let addressBits = try HypervisorLimits.host().addressBits(cpuCount: spec.cpuCount, memorySize: spec.memorySize)
+        let addressSpace = hv_vm_config_create()
+        try check(hv_vm_config_set_ipa_size(addressSpace, addressBits), "hv_vm_config_set_ipa_size")
+        try check(hv_vm_create(addressSpace), "hv_vm_create")
         let interruptController = try InterruptController(cpuCount: spec.cpuCount)
         self.interruptController = interruptController
         try check(
@@ -472,12 +475,20 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     // A machine of another shape is refused before anything is made; one that fails later is discarded (ADR-0064).
     public func restore(from savedState: SavedStateFiles) async throws {
-        let state = try MachineState.read(from: savedState.machineState)
-        guard let saved = state.machine else {
-            throw HypervisorError.savedStateUnusable("it holds the processors and memory but no machine")
+        let state: MachineState
+        let saved: MachineState.Machine
+        // Nothing is built yet, so a state that does not fit lets the machine boot instead (ADR-0079).
+        do {
+            state = try MachineState.read(from: savedState.machineState)
+            guard let machine = state.machine else {
+                throw HypervisorError.savedStateUnusable("it holds the processors and memory but no machine")
+            }
+            saved = machine
+            let problems = saved.shape.problems(on: try shape())
+            guard problems.isEmpty else { throw HypervisorError.savedStateUnusable(problems.joined(separator: "; ")) }
+        } catch {
+            throw MachineRestoreFailure.notRestored(String(describing: error))
         }
-        let problems = saved.shape.problems(on: try shape())
-        guard problems.isEmpty else { throw HypervisorError.savedStateUnusable(problems.joined(separator: "; ")) }
         let clock = ContinuousClock()
         let started = clock.now
         gate.change { holds, _ in holds.holdForSnapshot() }

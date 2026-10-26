@@ -147,6 +147,11 @@ public final class MachineWindowModel {
         try await service.createSnapshot(of: spec.id.description, named: name, includingMemory: includingMemory)
     }
 
+    // A library machine's snapshots and settings are the app's windows (ADR-0079).
+    public var hasLibraryWindows: Bool {
+        if case .library = traits.origin { true } else { false }
+    }
+
     // The person's click, scroll or key in the display, or their paste, pauses an agent that drives the machine; the
     // runner stops the agent's input before osmatesd hears of it (ADR-0077 point 9).
     public func personUsedWindow() async {
@@ -158,12 +163,13 @@ public final class MachineWindowModel {
         _ = try await service.control(change, of: spec.id.description)
     }
 
-    // The snapshot Undo Agent Session returns to, for its question.
-    public func sessionSnapshot() async throws -> SnapshotRecord? {
-        try await service.info(of: spec.id.description).sessionSnapshot
+    // The snapshot Undo Agent Session returns to, and what the revert saves first, for its question (ADR-0079).
+    public func sessionUndo() async throws -> (snapshot: SnapshotRecord, savedFirst: SavedBeforeRevert?)? {
+        let info = try await service.info(of: spec.id.description)
+        return info.sessionSnapshot.map { ($0, SnapshotsModel.savedFirst(by: info)) }
     }
 
-    public func undoAgentSession() async throws -> VirtualMachineStatus {
+    public func undoAgentSession() async throws -> RevertResult {
         try await service.undoAgentSession(of: spec.id.description)
     }
 

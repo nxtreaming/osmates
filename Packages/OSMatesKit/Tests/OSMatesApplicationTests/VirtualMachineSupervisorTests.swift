@@ -107,7 +107,7 @@ import Testing
 
         #expect(assignment.sharedNetwork?.networkName == "lab")
         #expect(networks.acquired.map(\.name) == ["lab"])
-        #expect(try await supervisor.status().sharedNetworks == ["lab"])
+        #expect(try await supervisor.status().sharedNetworks.map(\.name) == ["lab"])
     }
 
     // Before the worker ends, so that its exit does not take the reason's place (ADR-0078).
@@ -486,7 +486,7 @@ extension VirtualMachineSupervisorTests {
         let snapshot = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
 
         #expect(snapshot.name == "clean" && !snapshot.includesMemory)
-        #expect(try await supervisor.snapshots(of: "dev") == [snapshot])
+        #expect(try await supervisor.snapshots(of: "dev").map(\.record) == [snapshot])
         #expect(await store.stagedSnapshots[machine.id]?.isEmpty ?? true)
         #expect(control.snapshots.isEmpty)
     }
@@ -523,7 +523,7 @@ extension VirtualMachineSupervisorTests {
 
         #expect(!flushed.isCrashConsistent && flushed.caveat == nil)
         #expect(unflushed.isCrashConsistent && unflushed.contents == "disk, as after a power cut")
-        #expect(try await supervisor.snapshots(of: "dev").map(\.isCrashConsistent) == [false, true])
+        #expect(try await supervisor.snapshots(of: "dev").map(\.record.isCrashConsistent) == [false, true])
     }
 
     @Test func revertingToMemoryStopsTheMachineAndResumesItFromTheSnapshot() async throws {
@@ -536,7 +536,7 @@ extension VirtualMachineSupervisorTests {
         // The worker exits once it has been asked to shut the machine down.
         while launcher.terminated.isEmpty { await Task.yield() }
         launcher.exit(7)
-        let status = try await revert.value
+        let status = try await revert.value.status
 
         #expect(launcher.terminated == [7])
         #expect(await store.reverts.map(\.snapshot) == [snapshot.id])
@@ -550,7 +550,7 @@ extension VirtualMachineSupervisorTests {
         let machine = try await createMachine(in: supervisor)
         let snapshot = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
 
-        let status = try await supervisor.revert("dev", to: snapshot.id.uuidString)
+        let status = try await supervisor.revert("dev", to: snapshot.id.uuidString).status
 
         #expect(status.state == .stopped)
         #expect(launcher.launched.isEmpty)
@@ -1363,8 +1363,31 @@ extension VirtualMachineSupervisorTests {
 
         #expect(try await configuration(of: machine).display == DisplaySpec(width: 2560, height: 1600, scale: 2))
         #expect(try await supervisor.info(of: "win").status.display == DisplaySpec(width: 2560, height: 1600, scale: 2))
+        // The settings change once the size is recorded, so that a Settings window reads it (ADR-0079).
         let events = try await supervisor.events(after: nil, of: machine.id.description, waiting: .zero)
-        #expect(events.last?.kind == .displayChanged(DisplaySpec(width: 2560, height: 1600, scale: 2)))
+        #expect(
+            events.suffix(2).map(\.kind) == [
+                .displayChanged(DisplaySpec(width: 2560, height: 1600, scale: 2)), .settingsChanged,
+            ])
+    }
+
+    // A Settings window shows a size the CLI set (ADR-0079); one the guest refused changes nothing.
+    @Test func aRecordedResizeIsASettingsChange() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        func changes() async throws -> Int {
+            try await supervisor.events(after: nil, of: machine.id.description, waiting: .zero)
+                .filter { $0.kind == .settingsChanged }.count
+        }
+
+        _ = try await resize(supervisor, to: 1600, 1000, scale: 1)
+        #expect(try await changes() == 1)
+        try await run(machine, in: supervisor, worker: 11)
+        _ = try await resize(supervisor, to: 1920, 1200, scale: 1)
+        #expect(try await changes() == 2)
+        control.displayOutcomes = [.failed(reason: "Windows refused it")]
+        _ = try await resize(supervisor, to: 2880, 1800, scale: 2)
+        #expect(try await changes() == 2)
     }
 
     @Test func ignoresGuestSizesBelowTheWindowsFloor() async throws {
@@ -1543,7 +1566,7 @@ extension VirtualMachineSupervisorTests {
         let snapshot = try await supervisor.createSnapshot(of: "dev", named: "paused", includingMemory: false)
 
         #expect(control.snapshots.count == 1)
-        #expect(try await supervisor.snapshots(of: "dev").map(\.name) == ["paused"])
+        #expect(try await supervisor.snapshots(of: "dev").map(\.record.name) == ["paused"])
         #expect(snapshot.name == "paused")
     }
 

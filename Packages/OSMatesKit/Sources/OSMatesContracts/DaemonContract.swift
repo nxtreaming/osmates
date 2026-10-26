@@ -84,6 +84,9 @@ public enum DaemonRequest: Codable, Sendable {
     case listSnapshots(machine: String)
     case revertSnapshot(machine: String, snapshot: String)
     case deleteSnapshot(machine: String, snapshot: String)
+    case editSnapshot(machine: String, snapshot: String, SnapshotEdit)
+    case snapshotScreen(machine: String, snapshot: String)
+    case resourceLimits(machine: String)
     case log(MachineLogSource, machine: String, limit: Int)
     case events(after: UInt64?, machine: String?, wait: Duration)
 
@@ -122,7 +125,7 @@ public enum DaemonRequest: Codable, Sendable {
             [.worker]
         case .approvals, .answerApproval:
             [.app]
-        case .permissions, .grant, .revoke, .sshEndpoint:
+        case .permissions, .grant, .revoke, .sshEndpoint, .editSnapshot:
             [.app, .person]
         case .openAgentSession:
             [.person]
@@ -134,8 +137,9 @@ public enum DaemonRequest: Codable, Sendable {
             .resizeDisplay, .guest, .waitForGuestAgent, .signIn, .listTemplates, .latestRestoreImage, .library,
             .thumbnail,
             .inspectInstallationFile, .storageEstimate, .cloneMachine, .startMachine, .deleteMachine, .createSnapshot,
-            .listSnapshots, .revertSnapshot, .deleteSnapshot, .log, .events, .startJob, .job, .jobOutput, .cancelJob,
-            .listJobs:
+            .listSnapshots, .revertSnapshot, .deleteSnapshot, .snapshotScreen, .resourceLimits, .log, .events,
+            .startJob,
+            .job, .jobOutput, .cancelJob, .listJobs:
             Set(DaemonCaller.allCases)
         }
     }
@@ -162,7 +166,10 @@ public enum DaemonReply: Codable, Sendable {
     case estimate(StorageEstimate)
     case machine(MachineConfiguration)
     case snapshot(SnapshotRecord)
-    case snapshots([SnapshotRecord])
+    case snapshots([SnapshotDetails])
+    case reverted(RevertResult)
+    case screen(Data?)
+    case resourceLimits(ResourceLimits)
     case log(String)
     case events([VirtualMachineEvent])
     case job(JobStatus)

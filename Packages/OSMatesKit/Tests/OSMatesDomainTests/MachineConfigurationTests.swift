@@ -106,6 +106,14 @@ import Testing
         #expect(throws: VirtualMachineSpecError.noDisplay) { try machine.spec(in: bundle).validate() }
     }
 
+    @Test(arguments: [GuestOperatingSystem.linux, .macOS, .windows])
+    func theEngineIsTheOneItsBootRunsOn(system: GuestOperatingSystem) {
+        var machine = configuration()
+        machine.operatingSystem = system
+        let bundle = MachineBundle(library: URL(filePath: "/Library/Machines"), id: machine.id)
+        #expect(machine.engine == machine.spec(in: bundle).boot.engine)
+    }
+
     @Test func provisioningFollowsTheFrameworksRules() {
         #expect(throws: VirtualMachineSpecError.self) {
             try GuestProvisioning(fullName: "Dat", user: "dat", password: "abc").validate()

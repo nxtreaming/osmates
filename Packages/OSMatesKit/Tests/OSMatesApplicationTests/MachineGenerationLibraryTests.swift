@@ -48,7 +48,8 @@ extension MachineLibraryTests {
         let machine = try await windowsMachine()
         let first = try #require(try await library.startSpec(for: machine).generation)
         for includesMemory in [true, false] {
-            let snapshot = SnapshotRecord(name: "before \(includesMemory)", includesMemory: includesMemory)
+            let snapshot = SnapshotRecord(
+                name: "before \(includesMemory)", includesMemory: includesMemory, hardware: machine.hardware)
             let reverted = try await library.revert(try await stored(machine), to: snapshot)
             #expect(reverted.generation != nil && reverted.generation?.value != first.value)
             #expect(try await stored(machine).generation == reverted.generation)
@@ -66,7 +67,8 @@ extension MachineLibraryTests {
         await store.setFailure(Unreadable())
         await #expect(throws: ServiceError.self) { try await library.startSpec(for: try await stored(machine)) }
         await #expect(throws: ServiceError.self) {
-            try await library.revert(try await stored(machine), to: SnapshotRecord(name: "a", includesMemory: true))
+            try await library.revert(
+                try await stored(machine), to: SnapshotRecord(name: "a", includesMemory: true, hardware: .test))
         }
         #expect(await store.reverts.isEmpty, "no files go back without a new generation")
         await store.setFailure(nil)
@@ -76,7 +78,8 @@ extension MachineLibraryTests {
     @Test func givesNoGenerationToLinuxMachines() async throws {
         let machine = try await create(request())
         #expect(try await library.startSpec(for: machine).generation == nil)
-        let reverted = try await library.revert(machine, to: SnapshotRecord(name: "a", includesMemory: false))
+        let reverted = try await library.revert(
+            machine, to: SnapshotRecord(name: "a", includesMemory: false, hardware: .test))
         #expect(reverted.generation == nil)
     }
 }

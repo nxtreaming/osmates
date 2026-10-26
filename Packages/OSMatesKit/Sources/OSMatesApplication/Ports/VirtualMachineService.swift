@@ -53,13 +53,20 @@ public protocol VirtualMachineService: Sendable {
     // Deletes a machine, or a creation, which stops first.
     func deleteMachine(named name: String) async throws
 
-    // Memory can be included only while the machine runs.
+    // Memory can be included only while the machine runs. A name another snapshot has is refused (ADR-0079).
     func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
         -> SnapshotRecord
-    func snapshots(of machine: String) async throws -> [SnapshotRecord]
-    // A snapshot with memory resumes the machine; one without boots it again if it was running.
-    func revert(_ machine: String, to snapshot: String) async throws -> VirtualMachineStatus
+    // Oldest first, with what deleting each frees.
+    func snapshots(of machine: String) async throws -> [SnapshotDetails]
+    // A snapshot with memory resumes the machine, with the hardware it was taken with; one without boots it again if
+    // it was running. The machine's policy has its current state saved first (ADR-0079).
+    func revert(_ machine: String, to snapshot: String) async throws -> RevertResult
     func deleteSnapshot(_ snapshot: String, of machine: String) async throws
+    func editSnapshot(_ snapshot: String, of machine: String, _ edit: SnapshotEdit) async throws -> SnapshotRecord
+    // The display when the snapshot was taken, a PNG; nil when none was kept.
+    func snapshotScreen(_ snapshot: String, of machine: String) async throws -> Data?
+    // The processors and memory the machine may have on this Mac (ADR-0079).
+    func resourceLimits(of machine: String) async throws -> ResourceLimits
 
     func log(_ source: MachineLogSource, of machine: String, limit: Int) async throws -> String
     // Events after `sequence`, of one machine by name or id or of all, waiting up to `wait` for the first. A machine
@@ -73,8 +80,9 @@ public protocol VirtualMachineService: Sendable {
     func releaseControl(of machine: String) async throws
     // The person pauses, resumes or ends the agent's lease; nil once none is left.
     func control(_ change: PersonControl, of machine: String) async throws -> MachineLease?
-    // Ends the agent's session on the machine and reverts it to the snapshot the session began with.
-    func undoAgentSession(of machine: String) async throws -> VirtualMachineStatus
+    // Ends the agent's session on the machine and reverts it to the snapshot the session began with, after saving it
+    // as its policy says (ADR-0079).
+    func undoAgentSession(of machine: String) async throws -> RevertResult
 }
 
 public protocol JobService: Sendable {
@@ -109,11 +117,11 @@ public struct ServiceStatus: Codable, Hashable, Sendable {
     public var processIdentifier: Int32
     public var startedAt: Date
     public var version: String
-    public var sharedNetworks: [String]
+    public var sharedNetworks: [NetworkSpec]
     public var host: HostCapacity
 
     public init(
-        processIdentifier: Int32, startedAt: Date, version: String, sharedNetworks: [String], host: HostCapacity
+        processIdentifier: Int32, startedAt: Date, version: String, sharedNetworks: [NetworkSpec], host: HostCapacity
     ) {
         self.processIdentifier = processIdentifier
         self.startedAt = startedAt

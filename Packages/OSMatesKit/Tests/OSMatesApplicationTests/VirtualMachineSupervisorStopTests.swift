@@ -111,7 +111,7 @@ extension VirtualMachineSupervisorTests {
         try await eventually { control.powerOffCount == 1 }
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
         launcher.exit(7)
-        let status = try await revert.value
+        let status = try await revert.value.status
 
         #expect(status.state == .starting)
         #expect(await store.reverts.map(\.machine) == [machine.id])

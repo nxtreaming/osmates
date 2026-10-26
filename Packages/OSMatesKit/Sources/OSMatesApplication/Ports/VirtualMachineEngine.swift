@@ -27,7 +27,9 @@ public protocol RunningMachine: Sendable {
     // machine. The engine's press waits out a hold of its vCPUs.
     var canRequestStop: Bool { get async }
     func start() async throws
-    // Starts the machine where a save of it left it instead of booting it (ADR-0013, ADR-0064).
+    // Starts the machine where a save of it left it instead of booting it (ADR-0013, ADR-0064). Throws
+    // `MachineRestoreFailure.notRestored` when the state did not load and the machine is as it was, so that osmatesd
+    // can boot its disk instead (ADR-0079).
     func restore(from savedState: SavedStateFiles) async throws
     func requestStop() async throws
     func stop() async throws
@@ -57,6 +59,16 @@ public protocol RunningMachine: Sendable {
     // The real-time clock counts `offset` from the Mac's UTC clock from now on, and the machine keeps it as it keeps
     // what the guest sets (ADR-0065). Throws on an engine whose clock the host does not keep.
     func setRealTimeClock(_ offset: RealTimeClockOffset) async throws
+}
+
+public enum MachineRestoreFailure: Error, Equatable, Sendable, CustomStringConvertible {
+    case notRestored(String)
+
+    public var description: String {
+        switch self {
+        case .notRestored(let reason): "The saved memory did not load: \(reason)"
+        }
+    }
 }
 
 // The host could not give the machine its network; the runner adds the firewall's state and the Mac's route before it

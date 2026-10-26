@@ -2,12 +2,15 @@ import ArgumentParser
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesMCP
 
 struct SnapshotCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "snapshot",
-        abstract: "Take, list, revert to and delete snapshots of library machines.",
-        subcommands: [Create.self, List.self, Revert.self, Delete.self]
+        abstract: "Take, list, revert to, edit and delete snapshots of library machines.",
+        subcommands: [
+            Create.self, List.self, Revert.self, Delete.self, Edit.self, Automatic.self,
+        ]
     )
 
     struct Create: AsyncParsableCommand {
@@ -44,7 +47,12 @@ struct SnapshotCommand: AsyncParsableCommand {
     }
 
     struct List: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "List a machine's snapshots, oldest first.")
+        static let configuration = CommandConfiguration(
+            abstract: "List a machine's snapshots, oldest first.",
+            discussion: """
+                Each line gives the snapshot's identifier, its name, what it holds, when and why it was taken, what \
+                deleting it frees at least, whether it is kept from automatic deletion, and whether it keeps the screen.
+                """)
 
         @Argument(help: "The machine's name or identifier.")
         var machine: String
@@ -57,10 +65,8 @@ struct SnapshotCommand: AsyncParsableCommand {
                 try output.printJSON(snapshots)
                 return
             }
-            for snapshot in snapshots {
-                print(
-                    "\(snapshot.id)  \(snapshot.createdAt.formatted(.iso8601))  \(snapshot.name) (\(snapshot.contents))"
-                )
+            for details in snapshots {
+                print(VirtualMachineToolbox.describe(details) + (details.hasScreen ? "" : ", no screen"))
             }
         }
     }
@@ -69,8 +75,10 @@ struct SnapshotCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Return a machine to a snapshot.",
             discussion: """
-                A running machine is shut down first. A snapshot with memory resumes the machine where it was; one \
-                without boots it again if it was running. What the machine wrote since the snapshot is lost.
+                A running machine is shut down first. A snapshot with memory resumes the machine where it was, with \
+                the processors, memory and display it had; one without boots it again if it was running. The \
+                machine as it is now is saved first, unless its policy says not to (`snapshot auto`). What the \
+                machine wrote since the snapshot is lost.
                 """
         )
 
@@ -81,8 +89,13 @@ struct SnapshotCommand: AsyncParsableCommand {
         var snapshot: String
 
         func run() async throws {
-            let status = try await makeService().revert(machine, to: snapshot)
-            print("Reverted \(status.name) to \"\(snapshot)\"; it is \(status.state.rawValue).")
+            let result = try await makeService().revert(machine, to: snapshot)
+            print("Reverted \(result.status.name) to \"\(snapshot)\"; it is \(result.status.state.rawValue).")
+            if let saved = result.savedBefore {
+                print("The machine as it was is snapshot \"\(saved.name)\" (\(saved.id)).")
+            } else if let reason = result.notSavedBecause {
+                print("Nothing was saved first: \(reason)")
+            }
         }
     }
 
@@ -100,4 +113,101 @@ struct SnapshotCommand: AsyncParsableCommand {
             print("Deleted snapshot \"\(snapshot)\" of \(machine).")
         }
     }
+
+    struct Edit: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Rename a snapshot, or keep it from automatic deletion.",
+            discussion: "Automatic snapshots beyond the machine's policy go oldest first; a kept one never does.")
+
+        @Argument(help: "The machine's name or identifier.")
+        var machine: String
+
+        @Argument(help: "The snapshot's name or identifier.")
+        var snapshot: String
+
+        @Option(help: "A new name, which no other snapshot of the machine has.")
+        var name: String?
+
+        @Flag(inversion: .prefixedNo, help: "Keep the snapshot from automatic deletion.")
+        var keep: Bool?
+
+        @OptionGroup var output: OutputOptions
+
+        func validate() throws {
+            guard name != nil || keep != nil else { throw ValidationError("Give --name, --keep or --no-keep.") }
+        }
+
+        func run() async throws {
+            let edited = try await makeService().editSnapshot(
+                snapshot, of: machine, SnapshotEdit(name: name, isKept: keep))
+            if output.json {
+                try output.printJSON(edited)
+                return
+            }
+            print(
+                "Snapshot \"\(edited.name)\" of \(machine)\(edited.isKept ? " is kept" : " may be deleted automatically")."
+            )
+        }
+    }
+
+    struct Automatic: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "auto",
+            abstract: "Show or change when a machine is snapshotted by itself.",
+            discussion: """
+                By default OSMates snapshots a machine's disk before a revert and keeps 5; --every takes snapshots \
+                while the machine runs, and keeps as many. Lowering --keep deletes the oldest beyond it at once. The \
+                snapshot an agent's session begins with is always taken, and the last 3 are kept.
+                """)
+
+        @Argument(help: "The machine's name or identifier.")
+        var machine: String
+
+        @Flag(inversion: .prefixedNo, help: "Snapshot the machine before each revert.")
+        var beforeReverting: Bool?
+
+        @Option(help: "never, hourly or daily.")
+        var every: ScheduleArgument?
+
+        @Flag(inversion: .prefixedNo, help: "Save memory too while the machine runs.")
+        var memory: Bool?
+
+        @Option(help: "Automatic snapshots kept of each kind, 1 to 50.")
+        var keep: Int?
+
+        @OptionGroup var output: OutputOptions
+
+        func run() async throws {
+            let service = makeService()
+            guard var policy = try await service.info(of: machine).configuration?.snapshotPolicy else {
+                throw ValidationError("\(machine) is not a machine of the library.")
+            }
+            let before = policy
+            beforeReverting.map { policy.beforeReverting = $0 }
+            every.map { policy.schedule = $0.schedule }
+            memory.map { policy.includesMemory = $0 }
+            keep.map { policy.keep = $0 }
+            if policy != before {
+                guard let changed = try await service.change(.snapshotPolicy(policy), of: machine).configuration
+                else { return }
+                policy = changed.snapshotPolicy
+            }
+            if output.json {
+                try output.printJSON(policy)
+                return
+            }
+            print("\(machine): \(policy).")
+        }
+    }
+}
+
+struct ScheduleArgument: ExpressibleByArgument {
+    var schedule: SnapshotSchedule
+
+    init?(argument: String) {
+        guard let schedule = SnapshotSchedule(rawValue: argument) else { return nil }
+        self.schedule = schedule
+    }
+
+    static var allValueStrings: [String] { SnapshotSchedule.allCases.map(\.rawValue) }
 }

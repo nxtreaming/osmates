@@ -1,0 +1,483 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import Observation
+
+// One machine's Settings window: the panes with a backend, each change through osmatesd's one settings path, kept
+// current by its events, so that a change from the CLI shows (ADR-0045, ADR-0079).
+@MainActor
+@Observable
+public final class MachineSettingsModel {
+    // Where an error shows: under its control, or for a share under its row.
+    public enum Field: Hashable, Sendable {
+        case processors, memory, display, network, clipboard, policy
+        case share(String)
+        case newShare
+    }
+
+    public struct Timing: Sendable {
+        public var eventWait: Duration
+        public var retry: Duration
+
+        public init(eventWait: Duration = .seconds(30), retry: Duration = .seconds(2)) {
+            self.eventWait = eventWait
+            self.retry = retry
+        }
+    }
+
+    // A share as its row shows it: applying, or why the guest does not see it.
+    public struct ShareRow: Identifiable, Hashable, Sendable {
+        public var share: SharedFolder
+        public var isApplying: Bool
+        public var problem: String?
+
+        public var id: String { share.name.lowercased() }
+    }
+
+    // A lower keep deletes snapshots at once, so the window asks first.
+    public struct KeepConfirmation: Hashable, Sendable {
+        public var policy: SnapshotPolicy
+        public var deletes: Int
+
+        public init(policy: SnapshotPolicy, deletes: Int) {
+            self.policy = policy
+            self.deletes = deletes
+        }
+    }
+
+    public let machine: VirtualMachineID
+    public private(set) var info: MachineInfo?
+    public private(set) var limits: ResourceLimits?
+    // The shared networks osmatesd runs that the machine can join, and its own.
+    public var knownSharedNetworks: [String] {
+        var networks = Set(runningSharedNetworks)
+        if case .shared(let name) = network {
+            networks.insert(name)
+        }
+        return networks.sorted()
+    }
+    public private(set) var snapshots: [SnapshotDetails] = []
+    public private(set) var errors: [Field: any Error] = [:]
+    public private(set) var applying: Set<Field> = []
+    // A share being added, by its name, until the worker opened its folder.
+    public private(set) var addingShare: SharedFolder?
+    public private(set) var isLoaded = false
+    // Why osmatesd does not answer, while it does not, as while it restarts; the model tries again without an alert.
+    public private(set) var connectionProblem: (any Error)?
+    // The machine was deleted: the model follows it no more and the window closes.
+    public private(set) var isGone = false
+    public var keepConfirmation: KeepConfirmation?
+    // A change that failed other than by osmatesd's refusal, which an alert shows.
+    public var failure: (any Error)?
+    public var pane: MachineSettingsPane {
+        didSet { memory.remember(pane, of: machine) }
+    }
+
+    private let service: any VirtualMachineService
+    private let memory: MachineSettingsMemory
+    private let timing: Timing
+    private var lastSequence: UInt64?
+    private var startedAt: Date?
+    private var runningSharedNetworks: [String] = []
+
+    // A pane a link asks for wins over the one the person left the window on.
+    public init(
+        machine: VirtualMachineID, service: any VirtualMachineService, memory: MachineSettingsMemory,
+        requestedPane: MachineSettingsPane? = nil, timing: Timing = Timing()
+    ) {
+        self.machine = machine
+        self.service = service
+        self.memory = memory
+        self.timing = timing
+        pane = requestedPane ?? memory.lastPane(of: machine) ?? .hardware
+        if let requestedPane {
+            memory.remember(requestedPane, of: machine)
+        }
+    }
+
+    public var configuration: MachineConfiguration? {
+        info?.configuration
+    }
+
+    public var name: String {
+        configuration?.name ?? info?.status.name ?? machine.description
+    }
+
+    // MARK: - Following osmatesd
+
+    // Loads, then follows the machine's events until cancelled or the machine is deleted.
+    public func run() async {
+        while !Task.isCancelled, !isGone {
+            if await load() {
+                await follow()
+            } else if !isGone {
+                try? await Task.sleep(for: timing.retry)
+            }
+        }
+    }
+
+    @discardableResult
+    public func load() async -> Bool {
+        do {
+            startedAt = try await service.status().startedAt
+            lastSequence = try await service.events(after: nil, of: machine.description, waiting: .zero).last?.sequence
+            try await reload()
+            isLoaded = true
+            connectionProblem = nil
+            return true
+        } catch ServiceError.noSuchMachine {
+            isGone = true
+            return false
+        } catch {
+            connectionProblem = error
+            return false
+        }
+    }
+
+    private func reload() async throws {
+        let info = try await service.info(of: machine.description)
+        self.info = info
+        guard info.configuration != nil else { return }
+        limits = try await service.resourceLimits(of: machine.description)
+        snapshots = try await service.snapshots(of: machine.description)
+        // A network a spec file's machine made with its own settings would refuse this machine at its start.
+        runningSharedNetworks = try await service.status().sharedNetworks.filter { $0 == NetworkSpec(name: $0.name) }
+            .map(\.name)
+    }
+
+    private func follow() async {
+        while !Task.isCancelled {
+            do {
+                let events = try await service.events(
+                    after: lastSequence ?? 0, of: machine.description, waiting: timing.eventWait)
+                // A daemon that restarted numbers its events from 1 again.
+                guard try await service.status().startedAt == startedAt else { return }
+                lastSequence = events.last?.sequence ?? lastSequence
+                if events.contains(where: { $0.kind == .deleted }) {
+                    isGone = true
+                    return
+                }
+                if !events.isEmpty {
+                    try await reload()
+                }
+            } catch {
+                return
+            }
+        }
+    }
+
+    // MARK: - Hardware
+
+    public var isRunning: Bool {
+        guard let state = info?.status.state else { return false }
+        return !state.isFinal
+    }
+
+    // Processors, memory and the network change only while the machine is stopped.
+    public var isHardwareEditable: Bool {
+        configuration != nil && !isRunning
+    }
+
+    public var processorRange: ClosedRange<Int> {
+        limits?.cpuCounts ?? 1...1
+    }
+
+    public var memoryRange: ClosedRange<UInt64> {
+        limits?.memorySizes ?? VirtualMachineSpec.minimumMemorySize...VirtualMachineSpec.minimumMemorySize
+    }
+
+    public func setProcessors(_ count: Int) async {
+        await change(.cpuCount(count), field: .processors)
+    }
+
+    // A text field's value, on Return or when it loses focus.
+    public func commitMemory(_ text: String) async {
+        guard let bytes = ByteSizeInput.memory(text) else {
+            errors[.memory] = SettingsInputProblem.memory(text)
+            return
+        }
+        await setMemory(bytes)
+    }
+
+    public func setMemory(_ bytes: UInt64) async {
+        guard bytes != configuration?.memorySize else {
+            errors[.memory] = nil
+            return
+        }
+        await change(.memorySize(bytes), field: .memory)
+    }
+
+    // The memory one step up or down, to a whole GiB, within the range.
+    public func steppedMemory(by steps: Int) -> UInt64 {
+        let gibibyte: UInt64 = 1 << 30
+        let current = configuration?.memorySize ?? memoryRange.lowerBound
+        let whole = steps > 0 ? current / gibibyte : (current + gibibyte - 1) / gibibyte
+        let bytes = UInt64(max(Int64(whole) + Int64(steps), 0)) * gibibyte
+        return min(max(bytes, memoryRange.lowerBound), memoryRange.upperBound)
+    }
+
+    // MARK: - Display (ADR-0044)
+
+    // Sizes that fit a screen of `width` by `height` points at the machine's scale.
+    public func displaySizes(screenWidth width: Int, screenHeight height: Int) -> [DisplaySpec] {
+        guard let configuration, let display = configuration.display else { return [] }
+        return DisplayPreset.sizes(
+            engine: configuration.engine, system: configuration.operatingSystem, scale: display.scale,
+            fittingPoints: width, height: height)
+    }
+
+    // Retina, two pixels a point, on Windows, whose engine takes a new scale and Windows at its next sign-in. A macOS
+    // machine's window sets its own scale (ADR-0048).
+    public var offersRetina: Bool {
+        configuration.map { $0.engine == .hypervisor && $0.operatingSystem == .windows } ?? false
+    }
+
+    // The same size in points at the other scale, fitted to the engine's rule (ADR-0044).
+    public func setRetina(_ retina: Bool) async {
+        guard let configuration, let display = configuration.display else { return }
+        let scale = retina ? 2 : 1
+        guard scale != display.scale else { return }
+        let size = DisplaySpec.fitted(
+            width: display.width / display.scale * scale, height: display.height / display.scale * scale,
+            scale: scale, engine: configuration.engine, system: configuration.operatingSystem)
+        await setDisplay(width: size.width, height: size.height, scale: scale)
+    }
+
+    // The Custom… sheet's fields, at the display's scale.
+    public func commitDisplay(width: String, height: String) async {
+        guard let pixelsWide = Int(width.trimmingCharacters(in: .whitespaces)),
+            let pixelsHigh = Int(height.trimmingCharacters(in: .whitespaces))
+        else {
+            errors[.display] = SettingsInputProblem.displaySize(width: width, height: height)
+            return
+        }
+        await setDisplay(width: pixelsWide, height: pixelsHigh, scale: configuration?.display?.scale ?? 1)
+    }
+
+    public func setDisplay(width: Int, height: Int, scale: Int) async {
+        applying.insert(.display)
+        defer { applying.remove(.display) }
+        do {
+            _ = try await service.resizeDisplay(of: machine.description, width: width, height: height, scale: scale)
+            errors[.display] = nil
+            try await reload()
+        } catch {
+            errors[.display] = error
+        }
+    }
+
+    // MARK: - Network (ADR-0010)
+
+    public var network: NetworkChoice {
+        NetworkChoice(configuration?.network)
+    }
+
+    public func setNetwork(_ choice: NetworkChoice) async {
+        guard choice != network else { return }
+        await change(.network(choice), field: .network)
+    }
+
+    // MARK: - Sharing (ADR-0043, ADR-0045)
+
+    public var offersClipboard: Bool {
+        configuration?.operatingSystem == .windows
+    }
+
+    public func setClipboard(_ sharing: ClipboardSharing) async {
+        await change(.clipboard(sharing), field: .clipboard)
+    }
+
+    // Shares on Virtualization.framework machines come with DV-02.
+    public var offersShares: Bool {
+        configuration?.engine == .hypervisor
+    }
+
+    // What the worker serves while the machine runs, else the configuration's; the one being added last.
+    public var shares: [ShareRow] {
+        var rows: [ShareRow] =
+            if let served = info?.shares, isRunning {
+                served.map { ShareRow(share: $0.share, isApplying: false, problem: $0.problem) }
+            } else {
+                (configuration?.shares ?? []).map { ShareRow(share: $0, isApplying: false, problem: nil) }
+            }
+        for index in rows.indices where applying.contains(.share(rows[index].id)) {
+            rows[index].isApplying = true
+        }
+        if let adding = addingShare, !rows.contains(where: { $0.id == adding.name.lowercased() }) {
+            rows.append(ShareRow(share: adding, isApplying: true, problem: nil))
+        }
+        return rows
+    }
+
+    // The folder's name, made unique among the machine's shares.
+    public func shareName(for folder: URL) -> String {
+        let base = folder.lastPathComponent.isEmpty ? "Share" : folder.lastPathComponent
+        let taken = Set(shares.map(\.id))
+        var name = base
+        var number = 2
+        while taken.contains(name.lowercased()) {
+            name = "\(base) \(number)"
+            number += 1
+        }
+        return name
+    }
+
+    // The worker opens the folder, so macOS may ask the person for it; a denial shows under the new row's place.
+    public func addShare(folder: URL, readOnly: Bool = false) async {
+        let share = SharedFolder(name: shareName(for: folder), folder: folder, readOnly: readOnly)
+        addingShare = share
+        defer { addingShare = nil }
+        await change(.share(share), field: .newShare)
+    }
+
+    public func removeShare(_ name: String) async {
+        await change(.unshare(name: name), field: .share(name.lowercased()))
+    }
+
+    // The share again with the flag, which the worker switches live.
+    public func setReadOnly(_ readOnly: Bool, of name: String) async {
+        guard var share = shares.first(where: { $0.id == name.lowercased() })?.share else { return }
+        share.readOnly = readOnly
+        await change(.share(share), field: .share(name.lowercased()))
+    }
+
+    // MARK: - Snapshots (ADR-0079)
+
+    public var policy: SnapshotPolicy {
+        configuration?.snapshotPolicy ?? .standard
+    }
+
+    // What automatic snapshots take, at least.
+    public var automaticSnapshotsSize: UInt64 {
+        snapshots.filter { $0.record.origin.isAutomatic }.compactMap(\.reclaimableBytes).reduce(0, +)
+    }
+
+    // A lower keep asks first, with how many snapshots go.
+    public func setPolicy(_ policy: SnapshotPolicy) async {
+        let deletes = policy.prunable(snapshots.map(\.record)).count
+        if policy.keep < self.policy.keep, deletes > 0 {
+            keepConfirmation = KeepConfirmation(policy: policy, deletes: deletes)
+            return
+        }
+        await change(.snapshotPolicy(policy), field: .policy)
+    }
+
+    public func confirmKeep() async {
+        guard let confirmation = keepConfirmation else { return }
+        keepConfirmation = nil
+        await change(.snapshotPolicy(confirmation.policy), field: .policy)
+    }
+
+    // MARK: - Changes
+
+    private func change(_ change: MachineSettingChange, field: Field) async {
+        applying.insert(field)
+        defer { applying.remove(field) }
+        do {
+            info = try await service.change(change, of: machine.description)
+            errors[field] = nil
+            if case .snapshotPolicy = change {
+                snapshots = try await service.snapshots(of: machine.description)
+            }
+        } catch let error as ServiceError {
+            errors[field] = error
+        } catch {
+            failure = error
+        }
+    }
+
+    public func error(of field: Field) -> (any Error)? {
+        errors[field]
+    }
+}
+
+// The pane each machine's Settings window last showed, which outlives the window, kept in the user's defaults
+// (ADR-0079).
+public struct MachineSettingsMemory: Sendable {
+    private let suite: String?
+
+    // Nil is the app's standard defaults.
+    public init(suite: String? = nil) {
+        self.suite = suite
+    }
+
+    private var defaults: UserDefaults {
+        suite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
+    }
+
+    static let prefix = "MachineSettings.lastPane."
+
+    public func lastPane(of machine: VirtualMachineID) -> MachineSettingsPane? {
+        defaults.string(forKey: Self.prefix + machine.description).flatMap(MachineSettingsPane.init)
+    }
+
+    public func remember(_ pane: MachineSettingsPane, of machine: VirtualMachineID) {
+        defaults.set(pane.rawValue, forKey: Self.prefix + machine.description)
+    }
+
+    // A deleted machine's pane goes.
+    public func forget(besides machines: Set<VirtualMachineID>) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.prefix) {
+            guard let machine = VirtualMachineID(String(key.dropFirst(Self.prefix.count))), machines.contains(machine)
+            else {
+                defaults.removeObject(forKey: key)
+                continue
+            }
+        }
+    }
+}
+
+// A field's text that is not a value of its kind.
+public enum SettingsInputProblem: Error, Hashable, Sendable {
+    case memory(String)
+    case displaySize(width: String, height: String)
+}
+
+// Memory as a person types it: a number of GB, or with GB or MB, rounded to whole MiB.
+public enum ByteSizeInput {
+    public static func memory(_ text: String) -> UInt64? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces).uppercased()
+        let gibibyte = Double(UInt64(1) << 30)
+        let mebibyte = Double(UInt64(1) << 20)
+        let units: [(suffix: String, scale: Double)] = [
+            ("GIB", gibibyte), ("GB", gibibyte), ("G", gibibyte), ("MIB", mebibyte), ("MB", mebibyte), ("M", mebibyte),
+        ]
+        var number = trimmed
+        var scale = gibibyte
+        for unit in units where trimmed.hasSuffix(unit.suffix) {
+            number = String(trimmed.dropLast(unit.suffix.count)).trimmingCharacters(in: .whitespaces)
+            scale = unit.scale
+            break
+        }
+        guard let value = Double(number), value > 0, value.isFinite else { return nil }
+        let mebibytes = (value * scale / mebibyte).rounded()
+        guard mebibytes >= 1, mebibytes < Double(UInt64.max >> 21) else { return nil }
+        return UInt64(mebibytes) << 20
+    }
+}
+
+// What a link or a menu asks a machine's window for, which the window takes once it shows (ADR-0079).
+@MainActor
+@Observable
+public final class WindowRequests {
+    public private(set) var panes: [VirtualMachineID: MachineSettingsPane] = [:]
+    public private(set) var snapshotSheets: Set<VirtualMachineID> = []
+
+    public init() {}
+
+    public func requestPane(_ pane: MachineSettingsPane, of machine: VirtualMachineID) {
+        panes[machine] = pane
+    }
+
+    public func takePane(of machine: VirtualMachineID) -> MachineSettingsPane? {
+        panes.removeValue(forKey: machine)
+    }
+
+    public func requestSnapshotSheet(of machine: VirtualMachineID) {
+        snapshotSheets.insert(machine)
+    }
+
+    public func takeSnapshotSheet(of machine: VirtualMachineID) -> Bool {
+        snapshotSheets.remove(machine) != nil
+    }
+}

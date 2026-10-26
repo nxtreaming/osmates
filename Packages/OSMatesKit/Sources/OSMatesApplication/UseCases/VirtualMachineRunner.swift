@@ -363,11 +363,18 @@ public actor VirtualMachineRunner {
                     agent: { [weak self] in await self?.readyAgent() },
                     placePointer: { [weak self] display in await self?.placePointer(on: display) }, log: log)
             }
+            // Saved memory the machine does not take leaves it as it was. This machine has the restore's shape, which
+            // may lack the network, so osmatesd starts the reverted disk in a new one (ADR-0079).
             if let savedState = assignment.spec.savedState {
                 takesRestoredDisplay = true
                 linkChanges()
-                try await machine.restore(from: SavedStateFiles(url: savedState))
-                startConnectStep()
+                do {
+                    try await machine.restore(from: SavedStateFiles(url: savedState))
+                    startConnectStep()
+                } catch let failure as MachineRestoreFailure {
+                    log("\(failure) osmatesd starts the machine from its disk instead.")
+                    return await report(.stopped, detail: "\(failure)", restoreFailure: "\(failure)")
+                }
             } else {
                 try await machine.start()
             }
@@ -893,7 +900,7 @@ public actor VirtualMachineRunner {
 
     func report(
         _ state: VirtualMachineState, detail: String? = nil, networkProblem: HostNetworkProblem? = nil,
-        endsWorker: Bool = false
+        endsWorker: Bool = false, restoreFailure: String? = nil
     ) async {
         // A lost network's, a rejoin's or a pause's report would show a machine that is stopping as running or paused
         // again.
@@ -917,7 +924,7 @@ public actor VirtualMachineRunner {
         try? await coordinator.report(
             WorkerReport(
                 state, detail: detail, pauseReason: pauseReason, shutdownWait: wait, networkProblem: networkProblem,
-                worker: worker, endsWorker: endsWorker),
+                worker: worker, endsWorker: endsWorker, restoreFailure: restoreFailure),
             for: id)
     }
 
@@ -2085,6 +2092,8 @@ extension VirtualMachineRunner: MachineControl {
             try await applyShares(change, to: current.spec.shares ?? [], outside: current.protectedFolders)
         case .shortcuts(let profile):
             publish { $0.shortcuts = ShortcutProfile.effective(profile, for: current.spec.system) }
+        case .cpuCount, .memorySize, .network, .snapshotPolicy:
+            throw ServiceError.invalidInput("A running machine does not take \(change); osmatesd records it.")
         }
         if var spec = assignment?.spec {
             change.apply(to: &spec)

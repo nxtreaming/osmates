@@ -316,30 +316,64 @@ public actor FakeMachineStore: MachineStore {
         snapshotRecords[id] ?? []
     }
 
+    // The screens of snapshots, by snapshot, and what deleting each frees, which a test sets.
+    public private(set) var screens: [UUID: Data] = [:]
+    public private(set) var reclaimable: [UUID: UInt64] = [:]
+
+    public func setReclaimable(_ bytes: UInt64, of snapshot: UUID) {
+        reclaimable[snapshot] = bytes
+    }
+
+    // A stopped machine's snapshot keeps its newest thumbnail as its screen.
     public func stageSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws {
         if let failure { throw failure }
         stagedSnapshots[id, default: []].insert(snapshot)
+        if let thumbnail = thumbnails[id] {
+            screens[snapshot] = thumbnail.png
+        }
     }
 
-    public func commitSnapshot(_ record: SnapshotRecord, of id: VirtualMachineID) async throws {
+    public func commitSnapshot(_ record: SnapshotRecord, screen: Data?, of id: VirtualMachineID) async throws {
         if let failure { throw failure }
         stagedSnapshots[id]?.remove(record.id)
+        if let screen {
+            screens[record.id] = screen
+        }
         snapshotRecords[id, default: []].append(record)
+    }
+
+    public func updateSnapshot(_ record: SnapshotRecord, of id: VirtualMachineID) async throws {
+        if let failure { throw failure }
+        guard let index = snapshotRecords[id]?.firstIndex(where: { $0.id == record.id }) else {
+            throw ServiceError.noSuchSnapshot(record.id.uuidString)
+        }
+        snapshotRecords[id]?[index] = record
+    }
+
+    public func snapshotScreen(_ snapshot: UUID, of id: VirtualMachineID) async throws -> Data? {
+        screens[snapshot]
+    }
+
+    public func details(of record: SnapshotRecord, of id: VirtualMachineID) async -> SnapshotDetails {
+        SnapshotDetails(
+            record: record, reclaimableBytes: reclaimable[record.id], hasScreen: screens[record.id] != nil)
     }
 
     public func discardStagedSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async {
         stagedSnapshots[id]?.remove(snapshot)
     }
 
-    public func deleteSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws {
-        snapshotRecords[id]?.removeAll { $0.id == snapshot }
+    // A deletion fails with this until it is cleared, as a move into the trash that fails.
+    public private(set) var snapshotDeleteFailure: (any Error)?
+
+    public func failSnapshotDeletes(with error: (any Error)?) {
+        snapshotDeleteFailure = error
     }
 
-    public func updateSnapshot(_ record: SnapshotRecord, of id: VirtualMachineID) async throws {
-        guard let index = snapshotRecords[id]?.firstIndex(where: { $0.id == record.id }) else {
-            throw ServiceError.noSuchSnapshot(record.name)
-        }
-        snapshotRecords[id]?[index] = record
+    public func deleteSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws {
+        if let snapshotDeleteFailure { throw snapshotDeleteFailure }
+        snapshotRecords[id]?.removeAll { $0.id == snapshot }
+        screens[snapshot] = nil
     }
 
     private var holdsReverts = false

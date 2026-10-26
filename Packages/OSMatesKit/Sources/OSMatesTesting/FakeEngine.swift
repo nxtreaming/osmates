@@ -11,9 +11,16 @@ public final class FakeEngine: VirtualMachineEngine {
     private let unopenable = Mutex<Set<URL>>([])
     private let startsHeld = Mutex(false)
     private let restoresDisplay = Mutex<DisplaySpec?>(nil)
+    private let restoreFails = Mutex<(any Error)?>(nil)
     private let startFailure = Mutex<(error: any Error, staysRunning: Bool)?>(nil)
 
     public init() {}
+
+    // What restores of new machines throw: `MachineRestoreFailure.notRestored` leaves the machine as it was (ADR-0079).
+    public var restoreFailure: (any Error)? {
+        get { restoreFails.withLock { $0 } }
+        set { restoreFails.withLock { $0 = newValue } }
+    }
 
     // What new machines show once restored, as the engine announces a restored scanout (ADR-0064).
     public var restoredDisplay: DisplaySpec? {
@@ -141,6 +148,7 @@ public final class FakeEngine: VirtualMachineEngine {
         }
         machine.unopenableFolders = unopenableFolders
         machine.restoredDisplay = restoredDisplay
+        machine.restoreFailure = restoreFailure
         if holdsStarts {
             machine.holdStart()
         }
@@ -170,6 +178,7 @@ public final class FakeMachine: RunningMachine {
         var performed: [InputAction] = []
         var restoredFrom: URL?
         var restoredDisplay: DisplaySpec?
+        var restoreFailure: (any Error)?
         var snapshots: [(directory: URL, includingMemory: Bool)] = []
         var guestAgentConnections = 0
         var refusedGuestAgentConnections = 0
@@ -326,6 +335,13 @@ public final class FakeMachine: RunningMachine {
     public func restore(from savedState: SavedStateFiles) async throws {
         state.withLock { $0.starting += 1 }
         await pass(\.startHold)
+        if let failure = state.withLock({ state -> (any Error)? in
+            guard let failure = state.restoreFailure else { return nil }
+            state.starting -= 1
+            return failure
+        }) {
+            throw failure
+        }
         try endStart(restoring: savedState.url)
         if let display = restoredDisplay {
             continuation.yield(.displayChanged(display))
@@ -335,6 +351,11 @@ public final class FakeMachine: RunningMachine {
     public var restoredDisplay: DisplaySpec? {
         get { state.withLock { $0.restoredDisplay } }
         set { state.withLock { $0.restoredDisplay = newValue } }
+    }
+
+    public var restoreFailure: (any Error)? {
+        get { state.withLock { $0.restoreFailure } }
+        set { state.withLock { $0.restoreFailure = newValue } }
     }
 
     public var restoredFrom: URL? {

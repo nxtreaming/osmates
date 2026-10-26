@@ -107,6 +107,7 @@ import Testing
         for request: DaemonRequest in [
             .setPassword("x", machine: "dev"), .permissions, .changeSetting(.clipboard(.off), machine: "dev"),
             .personControl(.end, machine: "dev"), .sshEndpoint(machine: "dev", user: nil, renewHostKey: false),
+            .editSnapshot(machine: "dev", snapshot: "x", SnapshotEdit(isKept: true)),
             .start(
                 VirtualMachineSpec(
                     name: "x", cpuCount: 1, memorySize: 512 << 20,

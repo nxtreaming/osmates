@@ -6,12 +6,13 @@ extension VirtualMachineSupervisor {
     public func report(
         _ state: VirtualMachineState, detail: String?, pauseReason: PauseReason? = nil,
         shutdownWait: ShutdownWait? = nil, networkProblem: HostNetworkProblem? = nil, endsWorker: Bool = false,
-        for id: VirtualMachineID
+        restoreFailure: String? = nil, for id: VirtualMachineID
     ) async throws {
         try await report(
             WorkerReport(
                 state, detail: detail, pauseReason: pauseReason, shutdownWait: shutdownWait,
-                networkProblem: networkProblem, worker: try await worker(of: id), endsWorker: endsWorker),
+                networkProblem: networkProblem, worker: try await worker(of: id), endsWorker: endsWorker,
+                restoreFailure: restoreFailure),
             for: id)
     }
 

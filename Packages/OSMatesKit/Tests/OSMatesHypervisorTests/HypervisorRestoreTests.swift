@@ -1,0 +1,63 @@
+import CryptoKit
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesTesting
+import Testing
+
+@testable import OSMatesHypervisor
+
+// A saved state the machine cannot take is refused as notRestored before anything is built, so that osmatesd boots
+// the reverted disk instead (ADR-0079).
+@Suite(.timeLimit(.minutes(1))) struct HypervisorRestoreTests {
+    let folder = FileManager.default.temporaryDirectory.appending(
+        path: "HypervisorRestoreTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+
+    func machine(cpuCount: Int) throws -> HypervisorMachine {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let firmware = folder.appending(path: "firmware.fd")
+        try Data("firmware".utf8).write(to: firmware)
+        let boot = FirmwareBoot(code: firmware, variables: folder.appending(path: "nvram.bin"))
+        let spec = VirtualMachineSpec(
+            name: "win", cpuCount: cpuCount, memorySize: 64 << 20, boot: .firmware(boot), disks: [],
+            guestSystem: .windows)
+        return try HypervisorMachine(
+            spec: spec, boot: boot, powerSource: HypervisorEngine.PowerSource(battery: { nil }, onChange: { _ in }),
+            diskImages: FakeDiskImageCopier(), serialPortID: DeviceIdentifiers.serialPort)
+    }
+
+    func reason(_ restore: () async throws -> Void) async -> String? {
+        do {
+            try await restore()
+        } catch MachineRestoreFailure.notRestored(let reason) {
+            return reason
+        } catch {
+            Issue.record("expected notRestored, got \(error)")
+        }
+        return nil
+    }
+
+    @Test func aStateOfAnotherShapeIsNotRestored() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let machine = try machine(cpuCount: 1)
+        let files = SavedStateFiles(url: folder)
+        var state = SavedStates.state(cpuCount: 2)
+        state.machine = MachineState.Machine(
+            shape: MachineState.Shape(
+                cpuCount: 2, memorySize: 64 << 20, disks: [], hasDisplay: false, macAddress: nil, hasTPM: false,
+                hasGenerationCounter: false, firmware: Data(SHA256.hash(data: Data("firmware".utf8)))),
+            devices: [], display: nil, generation: nil)
+        try state.write(to: files.machineState)
+
+        let reason = await reason { try await machine.restore(from: files) }
+
+        #expect(reason?.contains("vCPUs") == true, "\(reason ?? "")")
+    }
+
+    @Test func aStateItCannotReadIsNotRestored() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let machine = try machine(cpuCount: 1)
+
+        #expect(await reason { try await machine.restore(from: SavedStateFiles(url: folder)) } != nil)
+    }
+}

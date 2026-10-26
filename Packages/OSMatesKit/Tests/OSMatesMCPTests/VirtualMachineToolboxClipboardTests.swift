@@ -101,7 +101,7 @@ extension VirtualMachineToolboxTests {
         let store = FakeMachineStore()
         let harness = Harness(control: control, store: store)
         var source = try await harness.supervisor.createMachine(
-            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 4 << 30, diskSize: 8 << 30))
         source.operatingSystem = .windows
         source.clipboard = .both
         try await store.update(source)

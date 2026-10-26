@@ -880,8 +880,9 @@ extension IntegrationTests {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             let snapshots = try decoder.decode(
-                [SnapshotRecord].self,
-                from: Data(environment.run(environment.cli, "snapshot", "list", name, "--json").utf8))
+                [SnapshotDetails].self,
+                from: Data(environment.run(environment.cli, "snapshot", "list", name, "--json").utf8)
+            ).map(\.record)
             #expect(snapshots.first { $0.name == "paused" }?.isCrashConsistent == true)
             try environment.run(environment.cli, "snapshot", "delete", name, "paused")
             // Without a load: the agent's answer within 10 seconds of the resume is the check above.
@@ -1224,6 +1225,7 @@ extension IntegrationTests {
                 "power-button": { try await pressesThePowerButton($0) },
                 "snapshot-revert": { try await revertsASnapshot($0) },
                 "memory-snapshot": { try await revertsASnapshotWithMemory($0) },
+                "settings-and-session": { try await changesHardwareAndUndoesASession($0) },
                 "clone": { try await clonesWhileItWrites($0) },
                 "keyboard-bugcheck": { try await bugchecksFromTheKeyboard($0) },
                 "moved-bundle": { try await unlocksAMovedBundle($0) },
@@ -1990,6 +1992,98 @@ extension IntegrationTests {
             #expect(pressed.lowercased().contains("winlogon.exe"), "\(pressed)")
         }
 
+        // ADR-0079: a running machine's snapshot keeps the desktop's screen; Undo Agent Session saves the machine
+        // first, so that a revert to that snapshot brings the agent's work back (ADR-0077 point 10); processors and
+        // memory changed while the machine is stopped reach Windows.
+        func changesHardwareAndUndoesASession(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            let clock = ContinuousClock()
+            func snapshots() throws -> [SnapshotRecord] {
+                try run.decoder.decode(
+                    [SnapshotDetails].self,
+                    from: Data(environment.run(environment.cli, "snapshot", "list", name, "--json").utf8)
+                ).map(\.record)
+            }
+            let before = Set(try snapshots().map(\.id))
+            defer {
+                for snapshot in (try? snapshots()) ?? [] where !before.contains(snapshot.id) {
+                    _ = try? environment.run(environment.cli, "snapshot", "delete", name, snapshot.id.uuidString)
+                }
+            }
+            let screenName = "screen-\(run.id)"
+            try environment.run(environment.cli, "snapshot", "create", name, "--name", screenName)
+            let screen = try #require(try snapshots().first { $0.name == screenName })
+            let png = try Data(contentsOf: try run.bundle.snapshot(screen.id).screen)
+            #expect(png.count > 20_000, "a desktop's screen in \(png.count) bytes")
+
+            let file = "agent-session-\(run.id).txt"
+            func hasFile() throws -> Bool {
+                try environment.run(
+                    environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "dir /b C:\\Users\\Public"
+                ).contains(file)
+            }
+            let shown = environment.workDirectory.appending(path: "\(name)-session-screen.png")
+            defer { try? FileManager.default.removeItem(at: shown) }
+            var started = clock.now
+            try environment.run(environment.cli, "vm", "screenshot", name, "--output", shown.path)
+            let screenshot = clock.now - started
+            let agent = try MCPSession(environment: environment, machine: name)
+            let write: [String: Any] = [
+                "vm": name, "argv": ["cmd.exe", "/c", "echo agent>C:\\Users\\Public\\\(file)"], "wait_seconds": 30,
+            ]
+            // The first change waits for the session snapshot and its full-size screen; the second takes none.
+            started = clock.now
+            let made = try agent.call("vm_exec", write)
+            let first = clock.now - started
+            #expect(made["isError"] as? Bool != true, "\(MCPSession.text(of: made))")
+            started = clock.now
+            let again = try agent.call("vm_exec", write)
+            let second = clock.now - started
+            #expect(again["isError"] as? Bool != true, "\(MCPSession.text(of: again))")
+            agent.close()
+            #expect(try snapshots().filter { $0.session != nil && !before.contains($0.id) }.count == 1)
+            print(
+                "An agent's first vm_exec took \(first) with the session snapshot, the second \(second); "
+                    + "a full-size vm screenshot took \(screenshot).")
+            try await run.keepsOneGuest(starting: name)
+            let undone = clock.now
+            try environment.run(environment.cli, "vm", "undo-session", name, "--yes")
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) { try !hasFile() }, "the undone session's file"
+            )
+            print("Undo Agent Session took \(clock.now - undone) to the agent's answer.")
+            let saved = try #require(
+                try snapshots().last {
+                    if case .beforeRevert(_, let undoing) = $0.origin { undoing != nil } else { false }
+                })
+            try await run.keepsOneGuest(starting: name)
+            try environment.run(environment.cli, "snapshot", "revert", name, saved.id.uuidString)
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) { try hasFile() }, "the saved session's file")
+
+            let configuration = try MachineConfiguration.decode(Data(contentsOf: try run.bundle.configuration))
+            let cpus = configuration.cpuCount > 2 ? configuration.cpuCount - 1 : configuration.cpuCount + 1
+            let memory = configuration.memorySize == 6 << 30 ? 5 : 6
+            try await environment.stopsAndWaits(name)
+            try environment.run(
+                environment.cli, "vm", "set", name, "--cpus", String(cpus), "--memory", "\(memory)G")
+            try await run.keepsOneGuest(starting: name)
+            try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            #expect(
+                try powerLog(
+                    "(Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors", of: name, in: environment)
+                    == String(cpus))
+            let total = UInt64(
+                try powerLog("(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory", of: name, in: environment))
+            #expect(total.map { $0 > UInt64(memory - 1) << 30 && $0 <= UInt64(memory) << 30 } == true, "\(total ?? 0)")
+            try await environment.stopsAndWaits(name)
+            try environment.run(
+                environment.cli, "vm", "set", name, "--cpus", String(configuration.cpuCount), "--memory",
+                "\(configuration.memorySize >> 20)M")
+            try await run.keepsOneGuest(starting: name)
+            try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+        }
+
         // A snapshot of the running machine's disk, which the agent flushes Windows' cache for first; returning to it
         // boots the disk as it was, without the file written or the zone set after it, and puts its clock back
         // (ADR-0065). The flush leaves the shares' drive alone, whose service a flush of its volume would end
@@ -2013,8 +2107,9 @@ extension IntegrationTests {
             #expect(!snapshot.contains("power cut"), "\(snapshot)")
             // FX-26: the snapshot holds the clock as the bundle keeps it, but for the second the bundle's file waits.
             let listed = try run.decoder.decode(
-                [SnapshotRecord].self,
-                from: Data(environment.run(environment.cli, "snapshot", "list", name, "--json").utf8))
+                [SnapshotDetails].self,
+                from: Data(environment.run(environment.cli, "snapshot", "list", name, "--json").utf8)
+            ).map(\.record)
             let files = try run.bundle.snapshot(try #require(listed.first { $0.name == copied }).id)
             let held = try Self.clock(at: files.realTimeClock)
             let kept = try Self.clock(at: try run.bundle.realTimeClock)

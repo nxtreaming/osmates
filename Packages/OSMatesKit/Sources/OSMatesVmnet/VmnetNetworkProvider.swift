@@ -64,8 +64,8 @@ public final class VmnetNetworkProvider: NetworkProvider {
         }
     }
 
-    public func networkNames() async -> [String] {
-        state.withLock { $0.networks.keys.sorted() }
+    public func networks() async -> [NetworkSpec] {
+        state.withLock { $0.networks.values.map(\.spec).sorted { $0.name < $1.name } }
     }
 
     // The serialised network behind `lease`, for the worker that holds it.

@@ -131,12 +131,30 @@ import Testing
 
     @Test func learnsWhetherItIsALibraryMachine() async throws {
         let (model, machine, run) = try await running()
-        #expect(model.traits.origin == nil && !model.commands.canTakeSnapshot)
+        #expect(model.traits.origin == nil && !model.commands.canTakeSnapshot && !model.hasLibraryWindows)
 
         try await model.learnTraits()
 
         #expect(model.traits.origin == .library(isEphemeral: false))
-        #expect(model.commands.canTakeSnapshot)
+        #expect(model.commands.canTakeSnapshot && model.hasLibraryWindows)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // Undo Agent Session's question names the session's snapshot and what the revert saves first (ADR-0079).
+    @Test func sessionUndoNamesTheSnapshotAndWhatIsSavedFirst() async throws {
+        let (model, machine, run) = try await running()
+        #expect(try await model.sessionUndo()?.snapshot == nil)
+        let configuration = try #require(try await supervisor.info(of: "dev").configuration)
+        let mark = AgentSessionMark(
+            clientKey: "k", clientName: "claude-code",
+            session: MachineOwner(processIdentifier: 4242, startedAt: .now), startedAt: .now)
+        let session = try await supervisor.takeSnapshot(
+            of: configuration, origin: .agentSession(mark), includingMemory: false)
+
+        let undo = try #require(try await model.sessionUndo())
+
+        #expect(undo.snapshot.id == session.id && undo.savedFirst == .disk(runningWorkIsLost: true))
         machine.finish(with: .stopped)
         await run.value
     }
@@ -221,6 +239,7 @@ import Testing
         _ = try await supervisor.start(spec)
         let (model, machine, run) = try await window(of: spec)
         #expect(try await model.learnTraits() == .specFile)
+        #expect(!model.hasLibraryWindows)
         try await stop(model, machine, run)
 
         let start = Task { try await model.start() }

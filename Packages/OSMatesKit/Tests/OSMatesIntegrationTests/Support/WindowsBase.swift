@@ -113,9 +113,9 @@ struct WindowsLibrary {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             snapshots = try decoder.decode(
-                [SnapshotRecord].self,
+                [SnapshotDetails].self,
                 from: Data(environment.run(environment.cli, "snapshot", "list", base.name, "--json").utf8)
-            ).map(\.name)
+            ).map(\.record.name)
         } else {
             snapshots = []
         }

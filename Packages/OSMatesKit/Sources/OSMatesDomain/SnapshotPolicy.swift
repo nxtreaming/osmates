@@ -1,0 +1,129 @@
+import Foundation
+
+// When osmatesd takes a machine's snapshots by itself, beside an agent session's (ADR-0077 point 10), and how many of
+// each origin it keeps (ADR-0079).
+public struct SnapshotPolicy: Codable, Hashable, Sendable {
+    public var beforeReverting: Bool
+    public var schedule: SnapshotSchedule
+    // Automatic snapshots of a running machine save its memory too.
+    public var includesMemory: Bool
+    // Automatic snapshots kept of each origin.
+    public var keep: Int
+
+    public init(beforeReverting: Bool, schedule: SnapshotSchedule, includesMemory: Bool, keep: Int) {
+        self.beforeReverting = beforeReverting
+        self.schedule = schedule
+        self.includesMemory = includesMemory
+        self.keep = keep
+    }
+
+    public static let standard = SnapshotPolicy(beforeReverting: true, schedule: .never, includesMemory: false, keep: 5)
+    // Ephemeral machines and throwaway runs take none.
+    public static let none = SnapshotPolicy(beforeReverting: false, schedule: .never, includesMemory: false, keep: 5)
+
+    public static let keepRange = 1...50
+
+    public func validate() throws {
+        guard Self.keepRange.contains(keep) else { throw SnapshotPolicyError.keepOutOfRange(keep) }
+    }
+
+    // The automatic snapshots retention deletes: of each origin, the oldest beyond `keep`, never a manual or kept one or
+    // the newest of an origin. Agent sessions' snapshots follow their own rule (ADR-0077 point 10).
+    public func prunable(_ snapshots: [SnapshotRecord]) -> [SnapshotRecord] {
+        SnapshotOrigin.Kind.allCases.flatMap { prunable(snapshots, of: $0) }
+    }
+
+    public func prunable(_ snapshots: [SnapshotRecord], of kind: SnapshotOrigin.Kind) -> [SnapshotRecord] {
+        guard kind == .beforeRevert || kind == .schedule else { return [] }
+        let counted = snapshots.filter { $0.origin.kind == kind && !$0.isKept }.sorted { $0.createdAt < $1.createdAt }
+        guard counted.count > keep else { return [] }
+        return Array(counted.dropLast(max(keep, 1)))
+    }
+}
+
+// What a revert saves before it puts a snapshot back, which osmatesd, the app, the worker and the CLI all say from
+// this one rule (ADR-0079).
+public enum SavedBeforeRevert: Hashable, Sendable {
+    // The disks: of a stopped machine, or of one whose policy saves no memory or that is shutting down, which is
+    // stopped first, so that work not on its disks is lost.
+    case disk(runningWorkIsLost: Bool)
+    // The machine as it is, with its memory; one that is starting is waited for.
+    case wholeMachine
+    // The host holds the guest, as when its disk is full, so the worker takes no snapshot (ADR-0046).
+    case nothing(PauseReason)
+    // Its policy saves nothing first, or it is temporary.
+    case notAsked
+}
+
+extension MachineConfiguration {
+    public func savedBeforeRevert(state: VirtualMachineState, pauseReason: PauseReason?) -> SavedBeforeRevert {
+        guard !isEphemeral, snapshotPolicy.beforeReverting else { return .notAsked }
+        switch state {
+        case .stopped, .failed:
+            return .disk(runningWorkIsLost: false)
+        case .stopping:
+            return .disk(runningWorkIsLost: true)
+        case .starting, .running, .paused:
+            if state == .paused, let pauseReason, pauseReason != .person {
+                return .nothing(pauseReason)
+            }
+            return snapshotPolicy.includesMemory ? .wholeMachine : .disk(runningWorkIsLost: true)
+        }
+    }
+}
+
+extension SavedBeforeRevert: CustomStringConvertible {
+    public var description: String {
+        switch self {
+        case .disk(runningWorkIsLost: true): "OSMates saves the disk first. Unsaved work in open apps is lost."
+        case .disk(runningWorkIsLost: false): "OSMates saves the disk first."
+        case .wholeMachine: "OSMates saves the machine as it is first."
+        case .nothing(let reason): "OSMates can't save the current state first, because \(reason.cause)."
+        case .notAsked: "Nothing is saved first."
+        }
+    }
+}
+
+extension SnapshotPolicy: CustomStringConvertible {
+    public var description: String {
+        [
+            "before reverting \(beforeReverting ? "on" : "off")",
+            "every \(schedule.rawValue)",
+            "memory \(includesMemory ? "on" : "off")",
+            "keep \(keep)",
+        ].joined(separator: ", ")
+    }
+}
+
+public enum SnapshotSchedule: String, Codable, Hashable, Sendable, CaseIterable {
+    case never, hourly, daily
+
+    public var interval: TimeInterval? {
+        switch self {
+        case .never: nil
+        case .hourly: 60 * 60
+        case .daily: 24 * 60 * 60
+        }
+    }
+
+    // Counted from the newest scheduled snapshot, so that a restart of the machine or of osmatesd does not reset it,
+    // or else from when the machine started running.
+    public func isDue(lastScheduled: Date?, runningSince: Date, now: Date) -> Bool {
+        guard let interval else { return false }
+        return now.timeIntervalSince(lastScheduled ?? runningSince) >= interval
+    }
+}
+
+public enum SnapshotPolicyError: Error, Equatable, Sendable {
+    case keepOutOfRange(Int)
+}
+
+extension SnapshotPolicyError: CustomStringConvertible {
+    public var description: String {
+        switch self {
+        case .keepOutOfRange(let keep):
+            "\(keep) is not a number of snapshots to keep: keep \(SnapshotPolicy.keepRange.lowerBound) to "
+                + "\(SnapshotPolicy.keepRange.upperBound) of each kind."
+        }
+    }
+}

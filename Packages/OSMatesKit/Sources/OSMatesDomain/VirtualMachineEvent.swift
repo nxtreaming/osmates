@@ -39,6 +39,12 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case restarted(inARow: Int?)
         // What Windows' screen showed before it restarted, read once the restart was counted or later (ADR-0060).
         case stopCodeShown(WindowsStopCode)
+        // Snapshots were taken, edited or deleted; the machine's settings changed; an automatic snapshot could not be
+        // taken, or older ones deleted (ADR-0079).
+        case snapshotsChanged
+        case settingsChanged
+        case automaticSnapshotFailed(reason: String)
+        case retentionFailed(reason: String)
         // An agent's lease of the machine, by the client's name from its signature (ADR-0077 point 9).
         case controlStarted(holder: String)
         case controlPaused(holder: String)
@@ -98,6 +104,10 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
             "the guest restarted (\(inARow) quick restart\(inARow == 1 ? "" : "s") in a row)"
         case .restarted: "the guest restarted"
         case .stopCodeShown(let code): "Windows' screen showed \(code) before it restarted"
+        case .snapshotsChanged: "its snapshots changed"
+        case .settingsChanged: "its settings changed"
+        case .automaticSnapshotFailed(let reason): "an automatic snapshot could not be taken: \(reason)"
+        case .retentionFailed(let reason): "older automatic snapshots could not be deleted: \(reason)"
         case .controlStarted(let holder): "\(holder) is driving it"
         case .controlPaused(let holder): "\(holder) is paused; the person has it"
         case .controlResumed(let holder): "\(holder) drives it again"

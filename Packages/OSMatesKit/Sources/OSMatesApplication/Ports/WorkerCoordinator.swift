@@ -38,11 +38,13 @@ public struct WorkerReport: Codable, Hashable, Sendable {
     public var worker: Int32
     // The worker ends with this report, as with a machine it could not stop that is still starting (ADR-0078).
     public var endsWorker: Bool
+    // Why saved memory did not load, which leaves the machine stopped for osmatesd to start from its disk (ADR-0079).
+    public var restoreFailure: String?
 
     public init(
         _ state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,
         shutdownWait: ShutdownWait? = nil, networkProblem: HostNetworkProblem? = nil, worker: Int32,
-        endsWorker: Bool = false
+        endsWorker: Bool = false, restoreFailure: String? = nil
     ) {
         self.state = state
         self.detail = detail
@@ -51,6 +53,7 @@ public struct WorkerReport: Codable, Hashable, Sendable {
         self.networkProblem = networkProblem
         self.worker = worker
         self.endsWorker = endsWorker
+        self.restoreFailure = restoreFailure
     }
 }
 

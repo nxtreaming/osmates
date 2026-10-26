@@ -241,7 +241,7 @@ extension VirtualMachineSupervisorTests {
         }
 
         launcher.exit(8)
-        #expect(try await revert.value.state == .starting)
+        #expect(try await revert.value.status.state == .starting)
         #expect(await store.configurations[machine.id] != nil && control.powerOffCount == 0)
     }
 

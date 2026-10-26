@@ -18,9 +18,9 @@ extension FileMachineStoreTests {
         -> SnapshotRecord
     {
         let store = store ?? self.store
-        let record = SnapshotRecord(name: name, includesMemory: false)
+        let record = SnapshotRecord(name: name, includesMemory: false, hardware: .test)
         try await store.stageSnapshot(record.id, of: id)
-        try await store.commitSnapshot(record, of: id)
+        try await store.commitSnapshot(record, screen: nil, of: id)
         return record
     }
 

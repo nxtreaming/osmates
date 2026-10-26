@@ -250,27 +250,46 @@ extension AgentGate: VirtualMachineService {
         return try await supervisor.createSnapshot(of: machine, named: name, includingMemory: includingMemory)
     }
 
-    public func snapshots(of machine: String) async throws -> [SnapshotRecord] {
+    public func snapshots(of machine: String) async throws -> [SnapshotDetails] {
         let facts = try await lookUp(machine)
         try await authorize(.observe(facts), facts)
         return try await supervisor.snapshots(of: machine)
     }
 
-    public func revert(_ machine: String, to snapshot: String) async throws -> VirtualMachineStatus {
+    public func revert(_ machine: String, to snapshot: String) async throws -> RevertResult {
         let facts = try await lookUp(machine)
         try await authorize(.revert(facts), facts)
         return try await supervisor.revert(machine, to: snapshot)
     }
 
-    // A session's snapshot is the person's way back (ADR-0077 point 11).
+    // A session's snapshot is the person's way back (ADR-0077 point 11). A name several snapshots share finds none here
+    // and is refused by the supervisor.
     public func deleteSnapshot(_ snapshot: String, of machine: String) async throws {
         let facts = try await lookUp(machine)
-        let found = SnapshotRecord.named(snapshot, in: try await supervisor.snapshots(of: machine))
+        let found = try? await supervisor.snapshotRecords(of: machine).find(snapshot)
         if found?.session != nil {
             throw Self.personOnly("Deleting the snapshot an agent's session began with")
         }
         try await authorize(.snapshot(facts), facts)
         try await supervisor.deleteSnapshot(found?.id.uuidString ?? snapshot, of: machine)
+    }
+
+    public func editSnapshot(_ snapshot: String, of machine: String, _ edit: SnapshotEdit) async throws
+        -> SnapshotRecord
+    {
+        throw Self.personOnly("Renaming or keeping a snapshot")
+    }
+
+    public func snapshotScreen(_ snapshot: String, of machine: String) async throws -> Data? {
+        let facts = try await lookUp(machine)
+        try await authorize(.observe(facts), facts)
+        return try await supervisor.snapshotScreen(snapshot, of: machine)
+    }
+
+    public func resourceLimits(of machine: String) async throws -> ResourceLimits {
+        let facts = try await lookUp(machine)
+        try await authorize(.observe(facts), facts)
+        return try await supervisor.resourceLimits(of: machine)
     }
 
     public func log(_ source: MachineLogSource, of machine: String, limit: Int) async throws -> String {
@@ -325,7 +344,7 @@ extension AgentGate: VirtualMachineService {
         throw Self.personOnly("Pausing, resuming or ending an agent's session")
     }
 
-    public func undoAgentSession(of machine: String) async throws -> VirtualMachineStatus {
+    public func undoAgentSession(of machine: String) async throws -> RevertResult {
         throw Self.personOnly("Undo Agent Session")
     }
 }

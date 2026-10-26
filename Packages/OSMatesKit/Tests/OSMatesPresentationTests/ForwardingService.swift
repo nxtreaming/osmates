@@ -3,16 +3,25 @@ import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 
-// osmatesd as a client sees it across a restart: the supervisor it reaches changes, and counts its requests.
+// osmatesd as a client sees it across a restart: the supervisor it reaches changes, requests fail while it is gone,
+// and it counts its requests.
 final class ForwardingService: VirtualMachineService {
-    private let state: Mutex<(service: any VirtualMachineService, calls: [String: Int])>
+    private let state: Mutex<(service: any VirtualMachineService, calls: [String: Int], outage: (any Error)?)>
 
     init(_ service: any VirtualMachineService) {
-        state = Mutex((service, [:]))
+        state = Mutex((service, [:], nil))
     }
 
     func restart(as service: any VirtualMachineService) {
-        state.withLock { $0.service = service }
+        state.withLock {
+            $0.service = service
+            $0.outage = nil
+        }
+    }
+
+    // Until `restart(as:)`.
+    func interrupt(with error: any Error) {
+        state.withLock { $0.outage = error }
     }
 
     func calls(_ name: String) -> Int {
@@ -34,9 +43,10 @@ final class ForwardingService: VirtualMachineService {
         inspections.withLock { $0.waiting.popLast() }?.resume()
     }
 
-    private func current(_ name: String) -> any VirtualMachineService {
-        state.withLock { state in
+    private func current(_ name: String) throws -> any VirtualMachineService {
+        try state.withLock { state in
             state.calls[name, default: 0] += 1
+            if let outage = state.outage { throw outage }
             return state.service
         }
     }
@@ -128,14 +138,23 @@ final class ForwardingService: VirtualMachineService {
     {
         try await current("createSnapshot").createSnapshot(of: machine, named: name, includingMemory: includingMemory)
     }
-    func snapshots(of machine: String) async throws -> [SnapshotRecord] {
+    func snapshots(of machine: String) async throws -> [SnapshotDetails] {
         try await current("snapshots").snapshots(of: machine)
     }
-    func revert(_ machine: String, to snapshot: String) async throws -> VirtualMachineStatus {
+    func revert(_ machine: String, to snapshot: String) async throws -> RevertResult {
         try await current("revert").revert(machine, to: snapshot)
     }
     func deleteSnapshot(_ snapshot: String, of machine: String) async throws {
         try await current("deleteSnapshot").deleteSnapshot(snapshot, of: machine)
+    }
+    func editSnapshot(_ snapshot: String, of machine: String, _ edit: SnapshotEdit) async throws -> SnapshotRecord {
+        try await current("editSnapshot").editSnapshot(snapshot, of: machine, edit)
+    }
+    func snapshotScreen(_ snapshot: String, of machine: String) async throws -> Data? {
+        try await current("snapshotScreen").snapshotScreen(snapshot, of: machine)
+    }
+    func resourceLimits(of machine: String) async throws -> ResourceLimits {
+        try await current("resourceLimits").resourceLimits(of: machine)
     }
     func log(_ source: MachineLogSource, of machine: String, limit: Int) async throws -> String {
         try await current("log").log(source, of: machine, limit: limit)
@@ -154,7 +173,7 @@ final class ForwardingService: VirtualMachineService {
     func control(_ change: PersonControl, of machine: String) async throws -> MachineLease? {
         try await current("control").control(change, of: machine)
     }
-    func undoAgentSession(of machine: String) async throws -> VirtualMachineStatus {
+    func undoAgentSession(of machine: String) async throws -> RevertResult {
         try await current("undoAgentSession").undoAgentSession(of: machine)
     }
 }

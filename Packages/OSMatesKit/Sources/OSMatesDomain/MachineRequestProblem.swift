@@ -29,6 +29,7 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case tooManyCPUs(maximum: Int)
         case tooLittleMemory(minimum: UInt64)
         case tooMuchMemory(maximum: UInt64)
+        case memoryNotInMebibytes
         case diskTooSmall(minimum: UInt64)
         case diskTooLarge(maximum: UInt64)
         case diskNotInBlocks
@@ -87,6 +88,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
             "The machine needs at least \(Self.gibibytes(minimum)) of memory."
         case .tooMuchMemory(let maximum):
             "This Mac gives a machine at most \(Self.gibibytes(maximum)) of memory."
+        case .memoryNotInMebibytes:
+            "The memory is a whole number of MiB."
         case .diskTooSmall(let minimum):
             "The disk needs at least \(Self.gibibytes(minimum))."
         case .diskTooLarge(let maximum):
@@ -141,22 +144,18 @@ extension MachineRequest {
         }
         problems += passwordProblems(template: template, restoreImage: restoreImage)
 
-        var minimums = template.minimums
-        if let restoreImage {
-            minimums.cpuCount = max(minimums.cpuCount, restoreImage.minimumCPUCount)
-            minimums.memorySize = max(minimums.memorySize, restoreImage.minimumMemorySize)
-        }
-        let limits = host.limits(for: template.engine)
-        if cpuCount < max(minimums.cpuCount, limits.cpuCounts.lowerBound) {
-            problems.append(
-                MachineRequestProblem(
-                    .cpuCount, .tooFewCPUs(minimum: max(minimums.cpuCount, limits.cpuCounts.lowerBound))))
+        // The rule every later clone, start and change checks (ADR-0079).
+        let limits = ResourceLimits(of: template, restoreImage: restoreImage, host: host)
+        if cpuCount < limits.cpuCounts.lowerBound {
+            problems.append(MachineRequestProblem(.cpuCount, .tooFewCPUs(minimum: limits.cpuCounts.lowerBound)))
         } else if cpuCount > limits.cpuCounts.upperBound {
             problems.append(MachineRequestProblem(.cpuCount, .tooManyCPUs(maximum: limits.cpuCounts.upperBound)))
         }
-        let memoryMinimum = max(minimums.memorySize, limits.memorySizes.lowerBound)
-        if memorySize < memoryMinimum {
-            problems.append(MachineRequestProblem(.memorySize, .tooLittleMemory(minimum: memoryMinimum)))
+        if memorySize % ResourceLimits.mebibyte != 0 {
+            problems.append(MachineRequestProblem(.memorySize, .memoryNotInMebibytes))
+        } else if memorySize < limits.memorySizes.lowerBound {
+            problems.append(
+                MachineRequestProblem(.memorySize, .tooLittleMemory(minimum: limits.memorySizes.lowerBound)))
         } else if memorySize > limits.memorySizes.upperBound {
             problems.append(MachineRequestProblem(.memorySize, .tooMuchMemory(maximum: limits.memorySizes.upperBound)))
         } else if host.memorySize < memorySize + HostCapacity.memoryKeptForTheMac {
@@ -164,8 +163,8 @@ extension MachineRequest {
                 MachineRequestProblem(
                     .memorySize, .memoryLeavesTheMacLittle(left: host.memorySize - min(memorySize, host.memorySize))))
         }
-        if diskSize < minimums.diskSize {
-            problems.append(MachineRequestProblem(.diskSize, .diskTooSmall(minimum: minimums.diskSize)))
+        if diskSize < template.minimums.diskSize {
+            problems.append(MachineRequestProblem(.diskSize, .diskTooSmall(minimum: template.minimums.diskSize)))
         } else if diskSize > MachineConfiguration.maximumDiskSize {
             problems.append(
                 MachineRequestProblem(.diskSize, .diskTooLarge(maximum: MachineConfiguration.maximumDiskSize)))

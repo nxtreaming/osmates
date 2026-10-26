@@ -103,6 +103,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var canShutDown: Bool { hasRunningWorker }
     // A machine that shuts down keeps its window, and its stop can be forced (ADR-0060).
     public var canShowWindow: Bool { (hasRunningWorker || canForceStop) && hasDisplay }
+    // A library machine's Snapshots and Settings windows (ADR-0079).
+    public var hasLibraryWindows: Bool { isInLibrary && !isCreation }
     public var canForceStop: Bool { state == .stopping && worker != nil }
     public var waitsForWindows: Bool { state == .stopping && shutdownWait != nil }
     // ssh reaches a running library machine; a paused guest answers nothing.

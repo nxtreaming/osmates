@@ -593,32 +593,29 @@ public struct FileMachineStore: MachineStore {
             if FileManager.default.fileExists(atPath: bundle.realTimeClock.path) {
                 try FileManager.default.copyItem(at: bundle.realTimeClock, to: staged.realTimeClock)
             }
+            // A stopped machine's snapshot keeps the screen the machine showed last (ADR-0079).
+            if FileManager.default.fileExists(atPath: bundle.thumbnail.path) {
+                try FileManager.default.copyItem(at: bundle.thumbnail, to: staged.screen)
+            }
         } catch {
             await discardStagedSnapshot(snapshot, of: id)
             throw (error as? StorageError) ?? StorageError.writeFailed(staged.url.path, error.localizedDescription)
         }
     }
 
-    public func commitSnapshot(_ record: SnapshotRecord, of id: VirtualMachineID) async throws {
+    public func commitSnapshot(_ record: SnapshotRecord, screen: Data?, of id: VirtualMachineID) async throws {
         let bundle = bundle(for: id)
         let staged = bundle.stagedSnapshot(record.id)
         do {
+            if let screen {
+                try screen.write(to: staged.screen, options: .atomic)
+            }
             try record.encoded().write(to: staged.manifest, options: .atomic)
             try FileManager.default.moveItem(at: staged.url, to: bundle.snapshot(record.id).url)
         } catch {
             await discardStagedSnapshot(record.id, of: id)
             throw StorageError.writeFailed(staged.url.path, error.localizedDescription)
         }
-    }
-
-    public func discardStagedSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async {
-        try? trash.discard(bundle(for: id).stagedSnapshot(snapshot).url)
-    }
-
-    public func deleteSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws {
-        let files = bundle(for: id).snapshot(snapshot)
-        guard FileManager.default.fileExists(atPath: files.url.path) else { throw StorageError.noSnapshot(snapshot) }
-        try trash.discard(files.url)
     }
 
     public func updateSnapshot(_ record: SnapshotRecord, of id: VirtualMachineID) async throws {
@@ -631,6 +628,42 @@ public struct FileMachineStore: MachineStore {
         } catch {
             throw StorageError.writeFailed(files.manifest.path, error.localizedDescription)
         }
+    }
+
+    public func snapshotScreen(_ snapshot: UUID, of id: VirtualMachineID) async throws -> Data? {
+        let files = bundle(for: id).snapshot(snapshot)
+        guard FileManager.default.fileExists(atPath: files.manifest.path) else {
+            throw StorageError.noSnapshot(snapshot)
+        }
+        guard FileManager.default.fileExists(atPath: files.screen.path) else { return nil }
+        do {
+            return try Data(contentsOf: files.screen)
+        } catch {
+            throw StorageError.readFailed(files.screen.path, error.localizedDescription)
+        }
+    }
+
+    public func details(of record: SnapshotRecord, of id: VirtualMachineID) async -> SnapshotDetails {
+        let files = bundle(for: id).snapshot(record.id)
+        let state = files.savedState
+        let stateFiles = [state.virtualizationState, state.memory, state.machineState]
+        let stateSizes = stateFiles.compactMap {
+            try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? UInt64
+        }
+        return SnapshotDetails(
+            record: record, reclaimableBytes: PrivateSize.ofFiles(in: files.url),
+            savedStateBytes: stateSizes.isEmpty ? nil : stateSizes.reduce(0, +),
+            hasScreen: FileManager.default.fileExists(atPath: files.screen.path))
+    }
+
+    public func discardStagedSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async {
+        try? trash.discard(bundle(for: id).stagedSnapshot(snapshot).url)
+    }
+
+    public func deleteSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws {
+        let files = bundle(for: id).snapshot(snapshot)
+        guard FileManager.default.fileExists(atPath: files.url.path) else { throw StorageError.noSnapshot(snapshot) }
+        try trash.discard(files.url)
     }
 
     public func revert(_ id: VirtualMachineID, to snapshot: UUID) async throws {

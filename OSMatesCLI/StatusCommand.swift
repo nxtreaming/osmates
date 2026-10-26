@@ -14,7 +14,8 @@ struct StatusCommand: AsyncParsableCommand {
             try output.printJSON(status)
             return
         }
-        let networks = status.sharedNetworks.isEmpty ? "none" : status.sharedNetworks.joined(separator: ", ")
+        let networks =
+            status.sharedNetworks.isEmpty ? "none" : status.sharedNetworks.map(\.name).joined(separator: ", ")
         print("osmatesd \(status.version), pid \(status.processIdentifier), since \(status.startedAt.formatted())")
         print("Shared networks: \(networks)")
     }

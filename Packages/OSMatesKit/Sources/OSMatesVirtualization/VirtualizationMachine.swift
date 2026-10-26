@@ -190,6 +190,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     }
 
     // 15 s plus 15 s per GiB of the saved state. The guest renews its address on the new run's network (ADR-0078).
+    // Apple: a state that does not load leaves the machine as it was, so that it can boot instead; one that loads
+    // and does not resume is stopped (ADR-0079).
     func restore(from savedState: SavedStateFiles) async throws {
         let size = (try? savedState.virtualizationState.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         let limit = Self.restoreLimit + Self.restoreLimitPerGiB * (Double(size) / Double(1 << 30))
@@ -202,10 +204,17 @@ final class VirtualizationMachine: NSObject, RunningMachine {
                     answer(error.map { .failure($0) } ?? .success(()))
                 }
             }
-            try await virtualMachine.resume()
         } catch let passed as FrameworkDeadline.Passed {
             throw await notStarted(within: passed.after)
         } catch {
+            throw MachineRestoreFailure.notRestored(error.localizedDescription)
+        }
+        do {
+            try await virtualMachine.resume()
+        } catch {
+            if virtualMachine.canStop {
+                try? await virtualMachine.stop()
+            }
             throw VirtualizationError.restoreFailed(error.localizedDescription)
         }
         Self.logger.notice(

@@ -324,9 +324,18 @@ public final class FakeMachineControl: MachineControl {
         set { pauses.withLock { $0.snapshotRefusal = newValue } }
     }
 
+    // What the worker answers snapshots with memory with, as when the volume has no room for it (ADR-0064).
+    public var memorySnapshotRefusal: ServiceError? {
+        get { memoryRefusal.withLock { $0 } }
+        set { memoryRefusal.withLock { $0 = newValue } }
+    }
+
+    private let memoryRefusal = Mutex<ServiceError?>(nil)
+
     public func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool {
         await pass("snapshot")
         if let refusal = pauses.withLock({ $0.snapshotRefusal }) { throw refusal }
+        if includingMemory, let refusal = memoryRefusal.withLock({ $0 }) { throw refusal }
         state.withLock { $0.snapshots.append(directory) }
         guard !includingMemory else { return true }
         return (try? await guest.flushDisks()) != nil

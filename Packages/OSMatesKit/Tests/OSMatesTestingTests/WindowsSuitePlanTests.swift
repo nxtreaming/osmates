@@ -129,7 +129,8 @@ struct WindowsSuitePlanTests {
                 "throughput", "disk", "trim", "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot",
                 "disk-clone-delete", "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop",
                 "bitlocker", "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert",
-                "memory-snapshot", "clone", "keyboard-bugcheck", "moved-bundle", "servicing-stop",
+                "memory-snapshot", "settings-and-session", "clone", "keyboard-bugcheck", "moved-bundle",
+                "servicing-stop",
             ])
         #expect(steps.filter { $0.kind == .install }.map(\.id) == ["install"])
         func step(_ id: String) throws -> Plan.Step { try #require(steps.first { $0.id == id }) }

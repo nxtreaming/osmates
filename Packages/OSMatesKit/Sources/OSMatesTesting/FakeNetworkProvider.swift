@@ -45,7 +45,8 @@ public final class FakeNetworkProvider: NetworkProvider {
         return NetworkLease(networkName: spec.name)
     }
 
-    public func networkNames() async -> [String] {
-        Set(acquired.map(\.name)).sorted()
+    public func networks() async -> [NetworkSpec] {
+        Dictionary(acquired.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first }).values
+            .sorted { $0.name < $1.name }
     }
 }

@@ -146,6 +146,24 @@ struct MachineRequestValidationTests {
                 ])
     }
 
+    @Test func refusesMemoryNotInWholeMebibytes() {
+        var request = windows()
+        request.memorySize = (3 << 30) + 1024
+        #expect(problems(request) == [MachineRequestProblem(.memorySize, .memoryNotInMebibytes)])
+    }
+
+    @Test func refusesMemoryAboveTheMacs() {
+        let small = HostCapacity(
+            processorCount: 10, memorySize: 16 << 30,
+            virtualization: EngineLimits(cpuCounts: 1...10, memorySizes: (128 << 20)...(64 << 30)))
+        var request = linux()
+        request.memorySize = 20 << 30
+        #expect(
+            request.problems(template: .named("debian-13")!, host: small) == [
+                MachineRequestProblem(.memorySize, .tooMuchMemory(maximum: 16 << 30))
+            ])
+    }
+
     @Test func refusesDisksOutsideTheLimitsOrNotIn512ByteBlocks() {
         var request = windows()
         request.diskSize = 32 << 30

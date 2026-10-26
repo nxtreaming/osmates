@@ -124,12 +124,14 @@ extension IntegrationTests {
             #expect(
                 again.components(separatedBy: "Before ").count == snapshots.components(separatedBy: "Before ").count)
 
-            try environment.run(environment.cli, "vm", "undo-session", name, "--yes")
+            let undone = try environment.run(environment.cli, "vm", "undo-session", name, "--yes")
 
             #expect(
                 try await environment.eventually(timeout: .seconds(120)) {
                     (try? environment.exec(name, ["test", "-e", "/root/agent-was-here"]))?.exitCode == 1
                 })
+            // ADR-0079: the machine as the agent left it is saved first.
+            #expect(undone.contains("The machine as it was is snapshot \"Before undoing "), "\(undone)")
             let next = try session.call("vm_exec", ["vm": name, "argv": ["true"], "wait_seconds": 0])
             #expect(text(next).contains("asking the person"), "\(text(next))")
         }
