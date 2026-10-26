@@ -312,7 +312,7 @@ public final class GuestAgentChannel: GuestAgentUpdater {
                 }
                 throw ServiceError.staleElement(ref: ref, reason: GuestText.escaped(GuestText.printable(reason)))
             case RPCError.permission:
-                guard error.data == RPCError.Details(permission: "accessibility") else {
+                guard error.dataNames == ["permission"], error.data?.permission == "accessibility" else {
                     throw violation("The agent named a missing permission other than accessibility.")
                 }
                 throw ServiceError.guestAccessibilityNotAllowed
@@ -469,7 +469,7 @@ private struct RPCError: Decodable {
     static let connectFailed = -32012
     static let noSuchTunnel = -32013
 
-    struct Details: Decodable, Equatable {
+    struct Details: Decodable {
         var available: UInt64?
         var user: String?
         var locked: Bool?
@@ -482,6 +482,34 @@ private struct RPCError: Decodable {
     let code: Int
     let message: String
     let data: Details?
+    // The names in `data`, which Details alone does not tell from names it does not know.
+    let dataNames: Set<String>
+
+    private enum CodingKeys: String, CodingKey {
+        case code, message, data
+    }
+
+    private struct Name: CodingKey {
+        let stringValue: String
+        var intValue: Int? { nil }
+
+        init(stringValue: String) {
+            self.stringValue = stringValue
+        }
+
+        init?(intValue: Int) {
+            nil
+        }
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        code = try container.decode(Int.self, forKey: .code)
+        message = try container.decode(String.self, forKey: .message)
+        data = try container.decodeIfPresent(Details.self, forKey: .data)
+        let names = data == nil ? nil : try container.nestedContainer(keyedBy: Name.self, forKey: .data).allKeys
+        dataNames = Set(names?.map(\.stringValue) ?? [])
+    }
 }
 
 struct Empty: Codable {}
