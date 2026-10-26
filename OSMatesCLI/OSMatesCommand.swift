@@ -9,9 +9,11 @@ import OSMatesXPC
 // Entry point of `osmates`, the command-line client of `osmatesd`.
 @main
 struct OSMatesCommand: AsyncParsableCommand {
+    // ArgumentParser answers --version before any command reaches osmatesd (ADR-0087).
     static let configuration = CommandConfiguration(
         commandName: "osmates",
         abstract: "Run and manage OSMates virtual machines.",
+        version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
         subcommands: [
             StatusCommand.self, VirtualMachineCommand.self, SnapshotCommand.self, JobCommand.self, RunCommand.self,
             WorkspaceCommand.self, SSHCommand.self, SSHConfigCommand.self, SSHProxyCommand.self, MCPCommand.self,

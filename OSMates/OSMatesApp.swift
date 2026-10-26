@@ -103,6 +103,7 @@ struct OSMatesApp: App {
         .commands {
             UpdateCommands(updater: appDelegate.updater)
             LibraryCommands()
+            HelpCommands()
         }
 
         WindowGroup("Snapshots", id: SnapshotsWindow.id, for: VirtualMachineID.self) { $machine in
@@ -124,6 +125,15 @@ struct OSMatesApp: App {
             }
         }
         .defaultSize(width: 760, height: 520)
+        .handlesExternalEvents(matching: [])
+        .commandsRemoved()
+
+        // Opened from the Help menu only (ADR-0087).
+        Window("Acknowledgments", id: AcknowledgmentsWindow.id) {
+            AcknowledgmentsWindow()
+        }
+        .defaultSize(width: 820, height: 560)
+        .windowResizability(.contentMinSize)
         .handlesExternalEvents(matching: [])
         .commandsRemoved()
 

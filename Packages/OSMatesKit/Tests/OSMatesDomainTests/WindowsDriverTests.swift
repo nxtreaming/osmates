@@ -55,11 +55,30 @@ import Testing
         let folder = repository.appending(path: "ThirdParty/\(package.folder)")
         #expect(
             try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
-                == (package.files.keys + ["README.md"]).sorted())
+                == (package.files.keys + ["README.md", "component.json"]).sorted())
         #expect(package.files[package.installer] != nil)
         for (name, digest) in package.files {
             let hash = SHA256.hash(data: try Data(contentsOf: folder.appending(path: name)))
             #expect(hash.map { String(format: "%02x", $0) }.joined() == digest, "\(name)")
         }
+    }
+
+    // An update that changes the code and not the manifest, which the SBOM reads, fails here (ADR-0087).
+    @Test func matchesTheComponentManifest() throws {
+        let virtioWin = try Self.manifestFiles("virtio-win")
+        let drivers = WindowsDriver.all.flatMap { driver in
+            driver.files.map { ("\(driver.folder)/\($0.key)", $0.value) }
+        }
+        #expect(Dictionary(uniqueKeysWithValues: drivers) == virtioWin.filter { $0.key.contains("/") })
+
+        #expect(try Self.manifestFiles("winfsp") == WindowsInstaller.winFsp.files)
+    }
+
+    static func manifestFiles(_ component: String) throws -> [String: String] {
+        let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: repository.appending(path: "ThirdParty/\(component)/component.json"))
+        let manifest = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        return try #require(manifest["files"] as? [String: String])
     }
 }

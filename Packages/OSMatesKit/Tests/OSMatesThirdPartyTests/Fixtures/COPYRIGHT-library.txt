@@ -1,0 +1,2 @@
+Copyright notices for The Rust Standard Library
+The Rust Standard Library is dual-licensed under Apache 2.0 and MIT terms.

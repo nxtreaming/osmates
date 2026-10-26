@@ -7,7 +7,7 @@ APP           := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)/OSMates.app
 PACKAGE       := Packages/OSMatesKit
 TEST_GUEST    := .cache/guest-images/test-guest
 LIBTPMS       := $(PACKAGE)/Frameworks/CLibTPMS.xcframework
-SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesUITests $(PACKAGE)/Package.swift \
+SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesSBOMTool OSMatesUITests $(PACKAGE)/Package.swift \
 	$(PACKAGE)/Sources $(PACKAGE)/Tests
 AGENT         := osmates-agent
 AGENT_VARIANT := .build/agent-variant
@@ -31,8 +31,12 @@ INTEGRATION_FILTER ?= OSMatesIntegrationTests
 VERSION       ?=
 CHANNEL       ?=
 
+# The disk image `make sbom` writes a release's SPDX document for, and the folder it goes in (ADR-0087).
+DMG           ?=
+SBOM_OUTPUT   ?= $(dir $(DMG))
+
 .PHONY: all build build-tests agent agent-variant libtpms test integration windows-base uitest contract format lint \
-	check clean integration-locked windows-base-locked uitest-locked contract-locked release publish
+	check clean integration-locked windows-base-locked uitest-locked contract-locked release publish sbom
 
 all: build
 
@@ -73,7 +77,7 @@ agent-variant:
 ## libtpms and OpenSSL's libcrypto, which the TPM of the Hypervisor.framework engine links (ADR-0022).
 libtpms: $(LIBTPMS)
 
-$(LIBTPMS): scripts/build-libtpms.sh
+$(LIBTPMS): scripts/build-libtpms.sh ThirdParty/openssl/component.json ThirdParty/libtpms/component.json
 	scripts/build-libtpms.sh $@
 
 test: $(LIBTPMS)
@@ -173,6 +177,11 @@ contract-locked: build
 release: $(LIBTPMS)
 	@test -n "$(VERSION)" || { echo "Set VERSION to MARKETING_VERSION, such as make release VERSION=0.2.0." >&2; exit 64; }
 	scripts/release.sh $(VERSION) $(CHANNEL)
+
+## A disk image's SPDX document and the source archives beside it, as `make release` writes them (ADR-0087).
+sbom: $(LIBTPMS)
+	@test -n "$(DMG)" || { echo "Set DMG to a disk image with OSMates.app, such as make sbom DMG=OSMates-0.2.0.dmg." >&2; exit 64; }
+	scripts/sbom.sh write "$(DMG)" "$(SBOM_OUTPUT)"
 
 ## Uploads a release to downloads.osmates.com with the R2_* credentials in the environment (ADR-0083).
 publish:

@@ -9,7 +9,9 @@
   what a paused machine does with shares, drops, drags and the window's input. Point 11 is amended by
   [ADR-0048](0048-the-machine-window.md): the view takes the person's keys too, modifiers among them, in the same input
   turns, so Shift and Control select several files. Point 6 is amended by [ADR-0056](0056-ssh.md): the folder of
-  OSMates' ssh configuration is protected too. The read failure in Consequences is
+  OSMates' ssh configuration is protected too. The consequence on WinFsp's notices and source is
+  [ADR-0087](0087-open-source-notices-and-sbom.md)'s: Help > Acknowledgments shows the notice and the link, and each
+  release puts GitHub's archive of the tag `v2.1` beside its disk image. The read failure in Consequences is
   [ADR-0062](0062-share-reads-that-viofs-fails.md)'s: the guest agent reads again, and the suite records it, until
   virtio-win ships its fix. Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves the FUSE session, nodes
   and open files with a snapshot's memory and opens them again at its restore. The clone rule is amended by

@@ -1,0 +1,17 @@
+{
+  "name": "Sparkle",
+  "supplier": "Organization: Sparkle Project",
+  "version": {"packageResolved": "sparkle"},
+  "homepage": "https://sparkle-project.org",
+  "source": {
+    "url": "https://github.com/sparkle-project/Sparkle"
+  },
+  "files": {
+    "LICENSE": "389a4e4e9a32f059775b13a06e25a591445ba229d2838d26dd3e7c0c45127cfe"
+  },
+  "purl": "pkg:swift/github.com/sparkle-project/Sparkle",
+  "license": "MIT AND BSD-2-Clause AND Zlib",
+  "copyright": "Copyright (c) 2006-2013 Andy Matuschak, and the other holders its license names",
+  "notices": ["LICENSE"],
+  "usage": ["loadedByOSMates"]
+}

@@ -1,0 +1,3 @@
+[package]
+name = "terms-only"
+license-file = "docs/TERMS.txt"

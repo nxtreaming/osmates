@@ -1,0 +1,303 @@
+import CryptoKit
+import Foundation
+import OSMatesDomain
+import OSMatesSBOM
+import OSMatesThirdParty
+import Testing
+
+// The repository's manifests and Package.resolved, with fixture crates, agents and Rust notice.
+@Suite struct SBOMBuilderTests {
+    static let created = Date(timeIntervalSince1970: 1_793_001_600)
+    static let identifier = UUID(uuidString: "6F1C1F4E-0F1D-4A43-9D35-1F0A35A5B0A1") ?? UUID()
+
+    static func fixture(_ path: String) throws -> URL {
+        try #require(Bundle.module.url(forResource: "Fixtures/\(path)", withExtension: nil))
+    }
+
+    static func crate(_ name: String, _ version: String, _ license: String) throws -> Crate {
+        let folder = try fixture("crates/\(name)-\(version)")
+        return Crate(
+            name: name, version: version, license: try LicenseExpression(cargo: license),
+            notices: try CargoMetadata.licenseFiles(in: folder, licenseFile: nil, crate: name))
+    }
+
+    static func inputs(crates extra: [Crate] = []) throws -> SBOMBuilder.Inputs {
+        let repository = ComponentManifestTests.repository
+        let serde = try crate("serde", "1.0.229", "MIT OR Apache-2.0")
+        let memchr = try crate("memchr", "2.8.3", "Unlicense/MIT")
+        return SBOMBuilder.Inputs(
+            app: .init(
+                version: "0.1.0", commit: "fafaafd", license: "MIT", copyright: "Copyright © 2026 Ngo Quoc Dat",
+                supplier: "Person: Ngo Quoc Dat"),
+            manifests: try ComponentManifest.load(from: repository.appending(path: "ThirdParty")),
+            thirdParty: repository.appending(path: "ThirdParty"),
+            packageResolved: try PackageResolved.decoded(
+                from: Data(contentsOf: repository.appending(path: PackageResolved.path))),
+            agents: try JSONDecoder().decode(
+                GuestAgentManifest.self, from: Data(contentsOf: fixture("GuestAgents.json"))),
+            crates: [
+                .linux: [memchr, serde] + extra, .macOS: [serde],
+                .windows: [serde, try crate("windows-link", "0.2.1", "MIT OR Apache-2.0")],
+            ],
+            toolchains: [.rust: "1.98.1", .rustLLVM: "22.1.8", .llvmMingwLLVM: "23.1.2"],
+            toolchainNotices: [.rust: try fixture("COPYRIGHT-library.txt")])
+    }
+
+    static let builder = SBOMBuilder(uuid: { identifier }, clock: { created })
+
+    static func bundle() throws -> SBOMBuilder.Bundle {
+        try builder.bundle(inputs())
+    }
+
+    static func related(_ document: SPDXDocument, _ element: String, _ type: SPDXDocument.RelationshipType) -> Set<
+        String
+    > {
+        Set(
+            document.relationships.filter { $0.spdxElementId == element && $0.relationshipType == type }.map(
+                \.relatedSpdxElement))
+    }
+
+    @Test func describesOSMatesAndItsAgents() throws {
+        let document = try Self.bundle().document
+        let app = try #require(document.package(OSMatesElement.app))
+        let macOS = try #require(document.package(OSMatesElement.agent(.macOS)))
+
+        #expect(Self.related(document, SPDXDocument.identifier, .describes) == [OSMatesElement.app])
+        #expect(app.versionInfo == "0.1.0" && app.downloadLocation == "git+https://github.com/osmates/osmates@fafaafd")
+        #expect(app.comment == "From commit fafaafd.")
+        #expect(macOS.versionInfo == "0.2.0")
+        // The executable's SHA-256, not the package's, which changes with every pkgbuild, so no file name.
+        #expect(macOS.checksum("SHA256") == String(repeating: "4", count: 64))
+        #expect(macOS.packageFileName == nil)
+        let linux = try #require(document.package(OSMatesElement.agent(.linux)))
+        #expect(linux.checksum("SHA256") == String(repeating: "1", count: 64))
+        #expect(linux.packageFileName == "osmates-agent-linux-arm64")
+        #expect(
+            Self.related(document, OSMatesElement.app, .contains).isSuperset(of: [
+                OSMatesElement.agent(.linux), OSMatesElement.agent(.macOS), OSMatesElement.agent(.windows),
+            ]))
+    }
+
+    @Test func linksAreStaticOrDynamic() throws {
+        let document = try Self.bundle().document
+
+        #expect(
+            Self.related(document, OSMatesElement.app, .staticLink)
+                == [
+                    "SPDXRef-Component-openssl", "SPDXRef-Component-libtpms", "SPDXRef-Component-swift-argument-parser",
+                ])
+        #expect(Self.related(document, OSMatesElement.app, .dynamicLink) == ["SPDXRef-Component-sparkle"])
+        #expect(
+            Self.related(document, OSMatesElement.agent(.linux), .staticLink) == [
+                "SPDXRef-Component-rust-std", "SPDXRef-Component-musl", "SPDXRef-Component-llvm-libunwind-22.1.8",
+                "SPDXRef-Component-llvm-compiler-rt-22.1.8", "SPDXRef-Crate-memchr-2.8.3",
+                "SPDXRef-Crate-serde-1.0.229",
+            ])
+        #expect(
+            Self.related(document, OSMatesElement.agent(.windows), .staticLink) == [
+                "SPDXRef-Component-rust-std", "SPDXRef-Component-mingw-w64-runtime",
+                "SPDXRef-Component-llvm-libunwind-23.1.2", "SPDXRef-Component-llvm-compiler-rt-22.1.8",
+                "SPDXRef-Component-llvm-compiler-rt-23.1.2", "SPDXRef-Crate-serde-1.0.229",
+                "SPDXRef-Crate-windows-link-0.2.1",
+            ])
+        #expect(
+            Self.related(document, OSMatesElement.agent(.macOS), .staticLink) == [
+                "SPDXRef-Component-rust-std", "SPDXRef-Component-llvm-compiler-rt-22.1.8",
+                "SPDXRef-Crate-serde-1.0.229",
+            ])
+        let libunwind = document.packages.filter { $0.name == "LLVM libunwind" }
+        #expect(libunwind.map(\.versionInfo) == ["22.1.8", "23.1.2"])
+        #expect(document.package("SPDXRef-Component-rust-std")?.versionInfo == "1.98.1")
+        let mingw = try #require(document.package("SPDXRef-Component-mingw-w64-runtime"))
+        #expect(mingw.versionInfo == "57b595039040eaa15bece85b7cc71d952281b269")
+        #expect(mingw.purl == "pkg:github/mingw-w64/mingw-w64@57b595039040eaa15bece85b7cc71d952281b269")
+        #expect(
+            document.package("SPDXRef-Component-sparkle")?.purl == "pkg:swift/github.com/sparkle-project/Sparkle@2.10.0"
+        )
+        #expect(document.package("SPDXRef-Crate-memchr-2.8.3")?.licenseDeclared == "Unlicense OR MIT")
+    }
+
+    @Test func theAnswerDiscIsGeneratedAndContainsItsComponents() throws {
+        let document = try Self.bundle().document
+
+        #expect(Self.related(document, OSMatesElement.app, .generates) == [OSMatesElement.answerDisc])
+        #expect(
+            Self.related(document, OSMatesElement.answerDisc, .contains)
+                == ["SPDXRef-Component-virtio-win", "SPDXRef-Component-winfsp", OSMatesElement.agent(.windows)])
+    }
+
+    @Test func edk2IsARuntimeDependencyWithoutAVersion() throws {
+        let document = try Self.bundle().document
+        let edk2 = try #require(document.package("SPDXRef-Component-edk2"))
+
+        #expect(edk2.versionInfo == nil)
+        #expect(edk2.purl == "pkg:deb/debian/qemu-efi-aarch64?arch=all&distro=debian-13")
+        #expect(
+            document.relationships.contains(.init("SPDXRef-Component-edk2", .runtimeDependencyOf, OSMatesElement.app)))
+    }
+
+    @Test func everyPackageHasFilesAnalyzedFalse() throws {
+        let document = try Self.bundle().document
+
+        #expect(!document.packages.isEmpty)
+        #expect(document.packages.allSatisfy { !$0.filesAnalyzed })
+    }
+
+    @Test func noticesDocumentTheirPackages() throws {
+        let bundle = try Self.bundle()
+        let document = bundle.document
+
+        for file in document.files {
+            let path = String(file.fileName.dropFirst(2))
+            let data = try Data(contentsOf: try #require(bundle.files[path]))
+            #expect(file.checksum("SHA1") == Insecure.SHA1.hash(data: data).map { String(format: "%02x", $0) }.joined())
+            #expect(file.checksum("SHA256") == SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
+            #expect(!Self.related(document, file.spdxID, .documentationOf).isEmpty, "\(file.fileName)")
+        }
+        #expect(
+            Self.related(document, "SPDXRef-File-llvm-libunwind-LICENSE.TXT", .documentationOf) == [
+                "SPDXRef-Component-llvm-libunwind-22.1.8", "SPDXRef-Component-llvm-libunwind-23.1.2",
+            ])
+        #expect(bundle.files["rust-std/COPYRIGHT-library.txt"] != nil)
+        #expect(bundle.files["crates/memchr-2.8.3/UNLICENSE"] != nil)
+        #expect(
+            document.hasExtractedLicensingInfos.map(\.licenseId).sorted() == [
+                "LicenseRef-WinFsp", "LicenseRef-edk2-debian", "LicenseRef-libtpms-TCG", "LicenseRef-mingw-w64-runtime",
+            ])
+    }
+
+    @Test func eachBuildGetsANewNamespace() throws {
+        let inputs = try Self.inputs()
+        let first = try SBOMBuilder().bundle(inputs).document
+        let second = try SBOMBuilder().bundle(inputs).document
+
+        #expect(first.documentNamespace != second.documentNamespace)
+        #expect(first.packages == second.packages && first.relationships == second.relationships)
+        #expect(try Self.builder.bundle(inputs).document.encoded() == Self.builder.bundle(inputs).document.encoded())
+        #expect(
+            try Self.bundle().document.documentNamespace
+                == "https://osmates.com/spdx/OSMates-0.1.0-6f1c1f4e-0f1d-4a43-9d35-1f0a35a5b0a1")
+    }
+
+    @Test func usesTheLicenseOfDecisionOne() throws {
+        let document = try Self.bundle().document
+
+        #expect(document.package(OSMatesElement.app)?.licenseDeclared == "MIT")
+        #expect(document.package(OSMatesElement.app)?.copyrightText == "Copyright © 2026 Ngo Quoc Dat")
+    }
+
+    @Test func refusesAComponentOutsideThePolicy() throws {
+        let gpl = Crate(
+            name: "copyleft", version: "1.0.0", license: try LicenseExpression(parsing: "GPL-3.0-only"),
+            notices: try Self.crate("serde", "1.0.229", "MIT").notices)
+
+        #expect(
+            throws: ThirdPartyError.licenseOutsidePolicy(
+                package: "copyleft 1.0.0", expression: "GPL-3.0-only", relationship: "STATIC_LINK")
+        ) {
+            try Self.builder.bundle(Self.inputs(crates: [gpl]))
+        }
+    }
+
+    @Test func refusesAnEmptyToolchainVersion() throws {
+        var inputs = try Self.inputs()
+        inputs.toolchains[.llvmMingwLLVM] = ""
+
+        #expect(throws: ThirdPartyError.missingInput("the llvm-mingw-llvm version")) {
+            try Self.builder.bundle(inputs)
+        }
+    }
+
+    @Test func spellsLicensesAsThePolicyDoes() throws {
+        let lower = Crate(
+            name: "lower", version: "1.0.0", license: try LicenseExpression(cargo: "mit/apache-2.0"),
+            notices: try Self.crate("serde", "1.0.229", "MIT").notices)
+
+        let document = try Self.builder.bundle(Self.inputs(crates: [lower])).document
+
+        #expect(document.package("SPDXRef-Crate-lower-1.0.0")?.licenseDeclared == "MIT OR Apache-2.0")
+    }
+
+    @Test func roundTripsThroughTheReader() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "acknowledgments-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let inputs = try Self.inputs()
+        try Self.builder.bundle(inputs).write(to: folder)
+
+        let acknowledgments = try Acknowledgments(contentsOf: folder)
+        let byName = Dictionary(grouping: acknowledgments.components, by: \.name)
+
+        #expect(byName["OpenSSL libcrypto"]?.first?.usages == [.linkedIntoOSMates])
+        #expect(byName["Sparkle"]?.first?.usages == [.loadedByOSMates])
+        #expect(byName["Microsoft Secure Boot objects"]?.first?.usages == [.inOSMates])
+        #expect(byName["WinFsp"]?.first?.usages == [.onAnswerDisc])
+        #expect(byName["virtio-win"]?.first?.section == .answerDisc)
+        #expect(byName["EDK2 (Debian trixie's qemu-efi-aarch64)"]?.first?.usages == [.downloadedOnFirstUse])
+        #expect(byName["musl"]?.first?.usages == [.linkedIntoAgent(.linux)])
+        #expect(byName["LLVM libunwind"]?.count == 2)
+        #expect(
+            byName["serde"]?.first?.usages == [
+                .linkedIntoAgent(.linux), .linkedIntoAgent(.macOS), .linkedIntoAgent(.windows),
+            ])
+        #expect(Set(acknowledgments.components.map(\.name)).isSuperset(of: inputs.manifests.map(\.name)))
+        for component in acknowledgments.components {
+            #expect(!(try acknowledgments.notices(of: component)).isEmpty, "\(component.name)")
+        }
+        let winFsp = try #require(byName["WinFsp"]?.first)
+        #expect(winFsp.copyright == "WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos")
+        #expect(winFsp.homepage == URL(string: "https://github.com/winfsp/winfsp"))
+    }
+
+    @Test func releaseDocumentWrapsTheDiskImage() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "release-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let dmg = folder.appending(path: "OSMates-0.1.0.dmg")
+        try Data("a disk image".utf8).write(to: dmg)
+        let source = folder.appending(path: "winfsp-2.1-source.tar.gz")
+        try Data("WinFsp's source".utf8).write(to: source)
+        var winFsp = try #require(try Self.inputs().manifests.first { $0.id == "winfsp" })
+        winFsp.sourceArchive?.sha256 = SHA256.hash(data: Data("WinFsp's source".utf8)).map {
+            String(format: "%02x", $0)
+        }.joined()
+        let bundle = try Self.bundle().document
+        let later = SBOMBuilder(uuid: { UUID() }, clock: { Self.created.addingTimeInterval(60) })
+
+        let release = try later.release(
+            of: bundle, diskImage: dmg, sources: [(winFsp, source)],
+            downloads: try #require(URL(string: "https://downloads.osmates.com/")))
+
+        let image = try #require(release.package(OSMatesElement.diskImage))
+        #expect(
+            image.checksum("SHA256")
+                == SHA256.hash(data: Data("a disk image".utf8)).map { String(format: "%02x", $0) }.joined())
+        #expect(image.downloadLocation == "https://downloads.osmates.com/OSMates-0.1.0.dmg")
+        #expect(Self.related(release, SPDXDocument.identifier, .describes) == [OSMatesElement.diskImage])
+        #expect(Self.related(release, OSMatesElement.diskImage, .contains) == [OSMatesElement.app])
+        #expect(Self.related(release, "SPDXRef-Component-winfsp", .distributionArtifact) == ["SPDXRef-Source-winfsp"])
+        let archive = try #require(release.package("SPDXRef-Source-winfsp"))
+        #expect(archive.packageFileName == "winfsp-2.1-source.tar.gz")
+        #expect(archive.downloadLocation == "https://downloads.osmates.com/winfsp-2.1-source.tar.gz")
+        #expect(archive.comment?.contains("ddca7bd5481857a65ba552f643b8776fd070836f") == true)
+        #expect(release.documentNamespace != bundle.documentNamespace)
+        #expect(release.creationInfo.created == Self.created.addingTimeInterval(60))
+        #expect(release.files.allSatisfy { $0.fileName.hasPrefix("./OSMates.app/Contents/Resources/Acknowledgments/") })
+    }
+
+    @Test func refusesASourceArchiveOfOtherBytes() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "release-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let dmg = folder.appending(path: "OSMates-0.1.0.dmg")
+        try Data("a disk image".utf8).write(to: dmg)
+        let source = folder.appending(path: "winfsp-2.1-source.tar.gz")
+        try Data("other bytes".utf8).write(to: source)
+        let winFsp = try #require(try Self.inputs().manifests.first { $0.id == "winfsp" })
+
+        #expect(throws: ThirdPartyError.self) {
+            try Self.builder.release(
+                of: Self.bundle().document, diskImage: dmg, sources: [(winFsp, source)],
+                downloads: try #require(URL(string: "https://downloads.osmates.com/")))
+        }
+    }
+}

@@ -1,0 +1,58 @@
+# Third-party components
+
+A component is code or data from another project that OSMates links, carries in the app, puts on a guest's disc or
+into its firmware, or downloads to run a machine ([ADR-0087](../docs/adr/0087-open-source-notices-and-sbom.md)).
+Test-only tools, the guest systems people install, the vendors' OpenPGP keys OSMates checks downloads with, and
+toolchains that add nothing of their own to the output are not components; what a toolchain links in is.
+
+Each component has a folder here:
+
+- its license and notice files as upstream ships them, unchanged;
+- `README.md`: where it comes from and how to update it;
+- `component.json`: the one place for its facts, which the build reads into the app's SPDX document and
+  Help > Acknowledgments.
+
+## component.json
+
+| Field | What it holds |
+| --- | --- |
+| `name` | the name the window shows |
+| `supplier` | SPDX's `Organization: <name>` or `Person: <name>` |
+| `version` | a version or a commit, `{"packageResolved": "<identity>"}` for a Swift package, or `{"toolchain": "rust"}`, `"rust-llvm"` or `"llvm-mingw-llvm"` for what the build reads from the pinned toolchains; absent when nobody pins one |
+| `homepage` | the project's page |
+| `source` | `url` and, for a file OSMates downloads or carries, its `sha256` |
+| `sourceArchive` | `name`, `url`, `sha256` and `commit` of the source each release puts beside its disk image |
+| `files` | every file of the folder but `README.md` and `component.json`, with its SHA-256 |
+| `carried` | what OSMates carries of the component in its own code, such as certificates, with their SHA-256 |
+| `purl` | the package URL; the build adds the version unless it names one |
+| `license` | an SPDX license expression; terms outside SPDX's list are one `LicenseRef-`, whose text is the notices |
+| `licenseComments` | why the expression is what it is, when that is not plain |
+| `copyright` | the copyright notice |
+| `notices` | the files the window shows, in order, or `{"toolchain": "rust"}` for Rust's `COPYRIGHT-library` |
+| `usage` | `linkedIntoOSMates`, `loadedByOSMates`, `inOSMates`, `onAnswerDisc`, `downloadedOnFirstUse`, or `{"linkedIntoAgent": [<systems>]}` with a `version` of its own when the agents link it at another |
+| `binaryTarget` | the binary target of `Packages/OSMatesKit/Package.swift` it feeds |
+| `checkedWith` | the `rust` and `llvm-mingw` releases its facts were last checked with |
+
+A script that downloads what the app links or carries reads the pin from the manifest, as `scripts/build-libtpms.sh`
+reads OpenSSL's and libtpms'. `ComponentManifestTests` fails when a folder has no manifest, a notice or a listed file
+is missing or changed, a binary target or a `Package.resolved` pin has no component, `build-libtpms.sh` pins a version
+of its own, the Rust or llvm-mingw pin moves before `checkedWith` does, or the agent's `Cargo.lock` gains a crate that
+compiles C. `WindowsDriverTests` and `SecureBootCertificateTests` compare the code's digests with `virtio-win`'s,
+`winfsp`'s and `secureboot_objects`', and `FirmwarePackageTests` EDK2's Debian suite and package with `edk2`'s.
+
+## License policy
+
+The build fails, in CI too, when code linked into anything OSMates ships is under anything but MIT, Apache-2.0,
+BSD-2-Clause, BSD-3-Clause, BSD-2-Clause-Patent, ISC, Zlib, Unicode-3.0, Apache-2.0 WITH LLVM-exception,
+Apache-2.0 WITH Swift-exception, `LicenseRef-libtpms-TCG` or `LicenseRef-mingw-w64-runtime`. OR passes when one side
+does, AND when both do. A crate of the agent comes in through `Cargo.lock`, so a new dependency needs no manifest here,
+only an allowed license and a license file in its package.
+
+- WinFsp's `LicenseRef-WinFsp` is allowed only for a component OSMates carries unlinked: its exception lets an MIT
+  program hand on the unmodified installer when the program names WinFsp with a link to its repository in its UI and
+  documentation and is not linked or distributed with proprietary software. Official builds are MIT too.
+- What OSMates downloads on first use, EDK2, is not checked.
+- The mingw-w64 runtime's headers and IDLs taken from Wine are LGPL-2.1-or-later. None reaches the agent, which
+  compiles no C and imports Windows through `windows-link`'s `raw-dylib`, so no library built from an IDL is linked.
+- Identifiers match in any case, as SPDX 2.3 annex D.2 says; the document spells a term the policy names as the policy
+  does.

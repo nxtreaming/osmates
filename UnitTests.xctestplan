@@ -85,6 +85,13 @@
     {
       "target" : {
         "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesSBOMTests",
+        "name" : "OSMatesSBOMTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesSSHTests",
         "name" : "OSMatesSSHTests"
       }
@@ -108,6 +115,13 @@
         "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesTestingTests",
         "name" : "OSMatesTestingTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesThirdPartyTests",
+        "name" : "OSMatesThirdPartyTests"
       }
     },
     {

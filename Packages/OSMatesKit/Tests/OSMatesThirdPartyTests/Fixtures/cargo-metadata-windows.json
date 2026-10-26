@@ -1,0 +1,1773 @@
+{
+  "packages": [
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#block-buffer@0.12.1",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/block-buffer-0.12.1/Cargo.toml",
+      "name": "block-buffer",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "block_buffer"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "mod"
+        }
+      ],
+      "version": "0.12.1"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#cfg-if@1.0.5",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cfg-if-1.0.5/Cargo.toml",
+      "name": "cfg-if",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "cfg_if"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "xcrate"
+        }
+      ],
+      "version": "1.0.5"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#cpufeatures@0.3.1",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cpufeatures-0.3.1/Cargo.toml",
+      "name": "cpufeatures",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "cpufeatures"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "aarch64"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "loongarch64"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "x86"
+        }
+      ],
+      "version": "0.3.1"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#crypto-common@0.2.2",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/crypto-common-0.2.2/Cargo.toml",
+      "name": "crypto-common",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "crypto_common"
+        }
+      ],
+      "version": "0.2.2"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#digest@0.11.3",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/digest-0.11.3/Cargo.toml",
+      "name": "digest",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "digest"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "dummy_fixed"
+        }
+      ],
+      "version": "0.11.3"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#hybrid-array@0.4.15",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hybrid-array-0.4.15/Cargo.toml",
+      "name": "hybrid-array",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "hybrid_array"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "ctutils"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "mod"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "subtle"
+        }
+      ],
+      "version": "0.4.15"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#itoa@1.0.18",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/itoa-1.0.18/Cargo.toml",
+      "name": "itoa",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "itoa"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test"
+        },
+        {
+          "kind": [
+            "bench"
+          ],
+          "name": "bench"
+        }
+      ],
+      "version": "1.0.18"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#memchr@2.8.3",
+      "license": "Unlicense OR MIT",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/memchr-2.8.3/Cargo.toml",
+      "name": "memchr",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "memchr"
+        }
+      ],
+      "version": "2.8.3"
+    },
+    {
+      "id": "path+file:///osmates/osmates-agent#0.2.0",
+      "license": "MIT",
+      "license_file": null,
+      "manifest_path": "/osmates/osmates-agent/Cargo.toml",
+      "name": "osmates-agent",
+      "source": null,
+      "targets": [
+        {
+          "kind": [
+            "bin"
+          ],
+          "name": "osmates-agent"
+        }
+      ],
+      "version": "0.2.0"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/proc-macro2-1.0.107/Cargo.toml",
+      "name": "proc-macro2",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "proc_macro2"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "comments"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "features"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "marker"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_fmt"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_size"
+        },
+        {
+          "kind": [
+            "custom-build"
+          ],
+          "name": "build-script-build"
+        }
+      ],
+      "version": "1.0.107"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/quote-1.0.47/Cargo.toml",
+      "name": "quote",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "quote"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "compiletest"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test"
+        },
+        {
+          "kind": [
+            "custom-build"
+          ],
+          "name": "build-script-build"
+        }
+      ],
+      "version": "1.0.47"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/Cargo.toml",
+      "name": "serde",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "serde"
+        },
+        {
+          "kind": [
+            "custom-build"
+          ],
+          "name": "build-script-build"
+        }
+      ],
+      "version": "1.0.229"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.229",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/Cargo.toml",
+      "name": "serde_core",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "serde_core"
+        },
+        {
+          "kind": [
+            "custom-build"
+          ],
+          "name": "build-script-build"
+        }
+      ],
+      "version": "1.0.229"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#serde_derive@1.0.229",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_derive-1.0.229/Cargo.toml",
+      "name": "serde_derive",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "proc-macro"
+          ],
+          "name": "serde_derive"
+        }
+      ],
+      "version": "1.0.229"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.151",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.151/Cargo.toml",
+      "name": "serde_json",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "serde_json"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "compiletest"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "debug"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "lexical"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "map"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "regression"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "stream"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test"
+        },
+        {
+          "kind": [
+            "custom-build"
+          ],
+          "name": "build-script-build"
+        }
+      ],
+      "version": "1.0.151"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#sha2@0.11.0",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sha2-0.11.0/Cargo.toml",
+      "name": "sha2",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "sha2"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "mod"
+        },
+        {
+          "kind": [
+            "bench"
+          ],
+          "name": "mod"
+        }
+      ],
+      "version": "0.11.0"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#syn@2.0.119",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/syn-2.0.119/Cargo.toml",
+      "name": "syn",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "syn"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "regression"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_asyncness"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_attribute"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_derive_input"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_expr"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_generics"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_grouping"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_ident"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_item"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_lit"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_meta"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_parse_buffer"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_parse_quote"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_parse_stream"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_pat"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_path"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_precedence"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_punctuated"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_receiver"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_round_trip"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_shebang"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_size"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_stmt"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_token_trees"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_ty"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_unparenthesize"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_visibility"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "zzz_stable"
+        },
+        {
+          "kind": [
+            "bench"
+          ],
+          "name": "file"
+        },
+        {
+          "kind": [
+            "bench"
+          ],
+          "name": "rust"
+        }
+      ],
+      "version": "2.0.119"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#syn@3.0.6",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/syn-3.0.6/Cargo.toml",
+      "name": "syn",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "syn"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "regression"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_attribute"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_derive_input"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_expr"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_generics"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_grouping"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_ident"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_item"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_lit"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_meta"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_parse_buffer"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_parse_quote"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_parse_stream"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_pat"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_path"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_precedence"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_punctuated"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_receiver"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_round_trip"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_shebang"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_size"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_stmt"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_token_trees"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_ty"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_unparenthesize"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test_visibility"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "zzz_stable"
+        },
+        {
+          "kind": [
+            "bench"
+          ],
+          "name": "file"
+        },
+        {
+          "kind": [
+            "bench"
+          ],
+          "name": "rust"
+        }
+      ],
+      "version": "3.0.6"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#typenum@1.20.1",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/typenum-1.20.1/Cargo.toml",
+      "name": "typenum",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "typenum"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "generated"
+        }
+      ],
+      "version": "1.20.1"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#unicode-ident@1.0.26",
+      "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-ident-1.0.26/Cargo.toml",
+      "name": "unicode-ident",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "unicode_ident"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "compare"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "static_size"
+        },
+        {
+          "kind": [
+            "bench"
+          ],
+          "name": "xid"
+        }
+      ],
+      "version": "1.0.26"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#windows@0.62.2",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-0.62.2/Cargo.toml",
+      "name": "windows",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "windows"
+        }
+      ],
+      "version": "0.62.2"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#windows-collections@0.3.2",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-collections-0.3.2/Cargo.toml",
+      "name": "windows-collections",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "windows_collections"
+        }
+      ],
+      "version": "0.3.2"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#windows-core@0.62.2",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-core-0.62.2/Cargo.toml",
+      "name": "windows-core",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "windows_core"
+        }
+      ],
+      "version": "0.62.2"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#windows-future@0.3.2",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-future-0.3.2/Cargo.toml",
+      "name": "windows-future",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "windows_future"
+        }
+      ],
+      "version": "0.3.2"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#windows-implement@0.60.2",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-implement-0.60.2/Cargo.toml",
+      "name": "windows-implement",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "proc-macro"
+          ],
+          "name": "windows_implement"
+        }
+      ],
+      "version": "0.60.2"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#windows-interface@0.59.3",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-interface-0.59.3/Cargo.toml",
+      "name": "windows-interface",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "proc-macro"
+          ],
+          "name": "windows_interface"
+        }
+      ],
+      "version": "0.59.3"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#windows-link@0.2.1",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-link-0.2.1/Cargo.toml",
+      "name": "windows-link",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "windows_link"
+        }
+      ],
+      "version": "0.2.1"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#windows-numerics@0.3.1",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-numerics-0.3.1/Cargo.toml",
+      "name": "windows-numerics",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "windows_numerics"
+        }
+      ],
+      "version": "0.3.1"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#windows-result@0.4.1",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-result-0.4.1/Cargo.toml",
+      "name": "windows-result",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "windows_result"
+        }
+      ],
+      "version": "0.4.1"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#windows-strings@0.5.1",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-strings-0.5.1/Cargo.toml",
+      "name": "windows-strings",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "windows_strings"
+        }
+      ],
+      "version": "0.5.1"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#windows-sys@0.61.2",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-sys-0.61.2/Cargo.toml",
+      "name": "windows-sys",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "windows_sys"
+        }
+      ],
+      "version": "0.61.2"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#windows-threading@0.2.1",
+      "license": "MIT OR Apache-2.0",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/windows-threading-0.2.1/Cargo.toml",
+      "name": "windows-threading",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "windows_threading"
+        }
+      ],
+      "version": "0.2.1"
+    },
+    {
+      "id": "registry+https://github.com/rust-lang/crates.io-index#zmij@1.0.23",
+      "license": "MIT",
+      "license_file": null,
+      "manifest_path": "/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zmij-1.0.23/Cargo.toml",
+      "name": "zmij",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        {
+          "kind": [
+            "lib"
+          ],
+          "name": "zmij"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "exhaustive"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "ryu_comparison"
+        },
+        {
+          "kind": [
+            "test"
+          ],
+          "name": "test"
+        },
+        {
+          "kind": [
+            "bench"
+          ],
+          "name": "bench"
+        },
+        {
+          "kind": [
+            "custom-build"
+          ],
+          "name": "build-script-build"
+        }
+      ],
+      "version": "1.0.23"
+    }
+  ],
+  "resolve": {
+    "nodes": [
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#hybrid-array@0.4.15"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#block-buffer@0.12.1"
+      },
+      {
+        "deps": [],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#cfg-if@1.0.5"
+      },
+      {
+        "deps": [],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#cpufeatures@0.3.1"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#hybrid-array@0.4.15"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#crypto-common@0.2.2"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#block-buffer@0.12.1"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#crypto-common@0.2.2"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#digest@0.11.3"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#typenum@1.20.1"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#hybrid-array@0.4.15"
+      },
+      {
+        "deps": [],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#itoa@1.0.18"
+      },
+      {
+        "deps": [],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#memchr@2.8.3"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.151"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#sha2@0.11.0"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows@0.62.2"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-sys@0.61.2"
+          }
+        ],
+        "id": "path+file:///osmates/osmates-agent#0.2.0"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#unicode-ident@1.0.26"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.229"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#serde_derive@1.0.229"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229"
+      },
+      {
+        "deps": [],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.229"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#syn@3.0.6"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#serde_derive@1.0.229"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#itoa@1.0.18"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#memchr@2.8.3"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.229"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#zmij@1.0.23"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.151"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#cfg-if@1.0.5"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#cpufeatures@0.3.1"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#digest@0.11.3"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#sha2@0.11.0"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#unicode-ident@1.0.26"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#syn@2.0.119"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#unicode-ident@1.0.26"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#syn@3.0.6"
+      },
+      {
+        "deps": [],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#typenum@1.20.1"
+      },
+      {
+        "deps": [],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#unicode-ident@1.0.26"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-collections@0.3.2"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-core@0.62.2"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-future@0.3.2"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-numerics@0.3.1"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#windows@0.62.2"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-core@0.62.2"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#windows-collections@0.3.2"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-implement@0.60.2"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-interface@0.59.3"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-link@0.2.1"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-result@0.4.1"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-strings@0.5.1"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#windows-core@0.62.2"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-core@0.62.2"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-link@0.2.1"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-threading@0.2.1"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#windows-future@0.3.2"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#syn@2.0.119"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#windows-implement@0.60.2"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#syn@2.0.119"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#windows-interface@0.59.3"
+      },
+      {
+        "deps": [],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#windows-link@0.2.1"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-core@0.62.2"
+          },
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-link@0.2.1"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#windows-numerics@0.3.1"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-link@0.2.1"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#windows-result@0.4.1"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-link@0.2.1"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#windows-strings@0.5.1"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-link@0.2.1"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#windows-sys@0.61.2"
+      },
+      {
+        "deps": [
+          {
+            "dep_kinds": [
+              {
+                "kind": null
+              }
+            ],
+            "pkg": "registry+https://github.com/rust-lang/crates.io-index#windows-link@0.2.1"
+          }
+        ],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#windows-threading@0.2.1"
+      },
+      {
+        "deps": [],
+        "id": "registry+https://github.com/rust-lang/crates.io-index#zmij@1.0.23"
+      }
+    ],
+    "root": "path+file:///osmates/osmates-agent#0.2.0"
+  },
+  "version": 1
+}

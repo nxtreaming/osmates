@@ -1,0 +1,221 @@
+{
+  "SPDXID" : "SPDXRef-DOCUMENT",
+  "creationInfo" : {
+    "created" : "2026-10-26T08:00:00Z",
+    "creators" : [
+      "Tool: osmates-sbom"
+    ],
+    "licenseListVersion" : "3.29"
+  },
+  "dataLicense" : "CC0-1.0",
+  "documentNamespace" : "https://osmates.com/spdx/OSMates-0.1.0-6f1c1f4e-0f1d-4a43-9d35-1f0a35a5b0a1",
+  "files" : [
+    {
+      "SPDXID" : "SPDXRef-File-openssl-LICENSE.txt",
+      "checksums" : [
+        { "algorithm" : "SHA1", "checksumValue" : "7f2fc33d54aac675200bfb5511f216e647d12ba7" },
+        { "algorithm" : "SHA256", "checksumValue" : "da0a45ba8ade58d6156fe561dbaa8ea664725ab65ec9c9dfc0812b1a1c815b1d" }
+      ],
+      "copyrightText" : "NOASSERTION",
+      "fileName" : "./openssl/LICENSE.txt",
+      "fileTypes" : [ "DOCUMENTATION", "TEXT" ],
+      "licenseConcluded" : "NOASSERTION"
+    },
+    {
+      "SPDXID" : "SPDXRef-File-sparkle-LICENSE",
+      "checksums" : [
+        { "algorithm" : "SHA1", "checksumValue" : "d7b0ecdb3cc4c6fc25cfd394f5547936f6bd2e72" },
+        { "algorithm" : "SHA256", "checksumValue" : "c25218ca1d39f40f749482c62bd3f0e1c024b8d0ae79c70243cb53b90070e867" }
+      ],
+      "copyrightText" : "NOASSERTION",
+      "fileName" : "./sparkle/LICENSE",
+      "fileTypes" : [ "DOCUMENTATION", "TEXT" ],
+      "licenseConcluded" : "NOASSERTION"
+    },
+    {
+      "SPDXID" : "SPDXRef-File-secureboot-objects-License.txt",
+      "checksums" : [
+        { "algorithm" : "SHA1", "checksumValue" : "0000000000000000000000000000000000000000" },
+        { "algorithm" : "SHA256", "checksumValue" : "840a8918b28ff140fa720bd3d1b4845a74047914d16883ea74df6977234845fb" }
+      ],
+      "copyrightText" : "NOASSERTION",
+      "fileName" : "./secureboot_objects/License.txt",
+      "fileTypes" : [ "DOCUMENTATION", "TEXT" ],
+      "licenseConcluded" : "NOASSERTION"
+    },
+    {
+      "SPDXID" : "SPDXRef-File-winfsp-License.txt",
+      "checksums" : [
+        { "algorithm" : "SHA1", "checksumValue" : "c59c04ae0734e8d0f4e148645bbb1218edb2d85a" },
+        { "algorithm" : "SHA256", "checksumValue" : "5290f82a1e3bb9468a6446f6a68c3acb5cdeea6e16e2b0135d98f9e8c6972419" }
+      ],
+      "copyrightText" : "NOASSERTION",
+      "fileName" : "./winfsp/License.txt",
+      "fileTypes" : [ "DOCUMENTATION", "TEXT" ],
+      "licenseConcluded" : "NOASSERTION"
+    },
+    {
+      "SPDXID" : "SPDXRef-File-edk2-copyright",
+      "checksums" : [
+        { "algorithm" : "SHA1", "checksumValue" : "e6e44c995f9dbe644492d96a390c8007f7d1a9ba" },
+        { "algorithm" : "SHA256", "checksumValue" : "d5e45f611cf654adcd3c0efcef4a3fdd27f48d412337677144347ea25d6a9d18" }
+      ],
+      "copyrightText" : "NOASSERTION",
+      "fileName" : "./edk2/copyright",
+      "fileTypes" : [ "DOCUMENTATION", "TEXT" ],
+      "licenseConcluded" : "NOASSERTION"
+    },
+    {
+      "SPDXID" : "SPDXRef-File-crates-serde-1.0.229-LICENSE-APACHE",
+      "checksums" : [
+        { "algorithm" : "SHA1", "checksumValue" : "4e520640f941d648e3323ebe5ab4bf2c82bdb902" },
+        { "algorithm" : "SHA256", "checksumValue" : "4037bd3dec2b7a4ad2e609290f0be9ee3d64738190db987950c73ee38aa6b5d3" }
+      ],
+      "copyrightText" : "NOASSERTION",
+      "fileName" : "./crates/serde-1.0.229/LICENSE-APACHE",
+      "fileTypes" : [ "DOCUMENTATION", "TEXT" ],
+      "licenseConcluded" : "NOASSERTION"
+    },
+    {
+      "SPDXID" : "SPDXRef-File-crates-serde-1.0.229-LICENSE-MIT",
+      "checksums" : [
+        { "algorithm" : "SHA1", "checksumValue" : "2bf04619a145ce8883f23a023bb0855821848170" },
+        { "algorithm" : "SHA256", "checksumValue" : "267f7a2e19dfa9df99af774520985a0e521925293ea5b7e767ab06969d06bf91" }
+      ],
+      "copyrightText" : "NOASSERTION",
+      "fileName" : "./crates/serde-1.0.229/LICENSE-MIT",
+      "fileTypes" : [ "DOCUMENTATION", "TEXT" ],
+      "licenseConcluded" : "NOASSERTION"
+    }
+  ],
+  "hasExtractedLicensingInfos" : [
+    { "extractedText" : "WinFsp - Windows File System Proxy, ...", "licenseId" : "LicenseRef-WinFsp", "name" : "WinFsp license" },
+    { "extractedText" : "Files: * ...", "licenseId" : "LicenseRef-edk2-debian", "name" : "EDK2 (Debian trixie's qemu-efi-aarch64) license" }
+  ],
+  "name" : "OSMates 0.1.0",
+  "packages" : [
+    {
+      "SPDXID" : "SPDXRef-OSMates",
+      "copyrightText" : "Copyright © 2026 Ngo Quoc Dat",
+      "downloadLocation" : "NOASSERTION",
+      "filesAnalyzed" : false,
+      "licenseConcluded" : "NOASSERTION",
+      "licenseDeclared" : "MIT",
+      "name" : "OSMates",
+      "primaryPackagePurpose" : "APPLICATION",
+      "versionInfo" : "0.1.0"
+    },
+    {
+      "SPDXID" : "SPDXRef-Agent-linux",
+      "downloadLocation" : "NOASSERTION",
+      "filesAnalyzed" : false,
+      "licenseDeclared" : "MIT",
+      "name" : "OSMates guest agent for Linux",
+      "versionInfo" : "0.2.0"
+    },
+    {
+      "SPDXID" : "SPDXRef-Agent-macOS",
+      "downloadLocation" : "NOASSERTION",
+      "filesAnalyzed" : false,
+      "licenseDeclared" : "MIT",
+      "name" : "OSMates guest agent for macOS",
+      "versionInfo" : "0.2.0"
+    },
+    {
+      "SPDXID" : "SPDXRef-Agent-windows",
+      "downloadLocation" : "NOASSERTION",
+      "filesAnalyzed" : false,
+      "licenseDeclared" : "MIT",
+      "name" : "OSMates guest agent for Windows",
+      "versionInfo" : "0.2.0"
+    },
+    {
+      "SPDXID" : "SPDXRef-WindowsAnswerDisc",
+      "downloadLocation" : "NOASSERTION",
+      "filesAnalyzed" : false,
+      "name" : "Windows answer disc"
+    },
+    {
+      "SPDXID" : "SPDXRef-Component-openssl",
+      "copyrightText" : "Copyright (c) 1998-2026 The OpenSSL Project Authors",
+      "downloadLocation" : "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz",
+      "filesAnalyzed" : false,
+      "homepage" : "https://www.openssl.org",
+      "licenseDeclared" : "Apache-2.0",
+      "name" : "OpenSSL libcrypto",
+      "versionInfo" : "3.5.9"
+    },
+    {
+      "SPDXID" : "SPDXRef-Component-sparkle",
+      "copyrightText" : "Copyright (c) 2011-2014 Kornel Lesiński",
+      "downloadLocation" : "https://github.com/sparkle-project/Sparkle",
+      "filesAnalyzed" : false,
+      "homepage" : "https://sparkle-project.org",
+      "licenseDeclared" : "MIT AND BSD-2-Clause AND Zlib",
+      "name" : "Sparkle",
+      "versionInfo" : "2.10.0"
+    },
+    {
+      "SPDXID" : "SPDXRef-Component-secureboot-objects",
+      "copyrightText" : "Copyright (C) Microsoft Corporation",
+      "downloadLocation" : "https://github.com/microsoft/secureboot_objects",
+      "filesAnalyzed" : false,
+      "licenseDeclared" : "BSD-2-Clause-Patent",
+      "name" : "Microsoft Secure Boot objects"
+    },
+    {
+      "SPDXID" : "SPDXRef-Component-winfsp",
+      "copyrightText" : "WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos",
+      "downloadLocation" : "https://github.com/winfsp/winfsp/releases/download/v2.1/winfsp-2.1.25156.msi",
+      "filesAnalyzed" : false,
+      "homepage" : "https://github.com/winfsp/winfsp",
+      "licenseDeclared" : "LicenseRef-WinFsp",
+      "name" : "WinFsp",
+      "versionInfo" : "2.1.25156"
+    },
+    {
+      "SPDXID" : "SPDXRef-Component-edk2",
+      "copyrightText" : "Copyright 2019 TianoCore and contributors",
+      "downloadLocation" : "https://packages.debian.org/trixie/qemu-efi-aarch64",
+      "filesAnalyzed" : false,
+      "homepage" : "https://github.com/tianocore/edk2",
+      "licenseDeclared" : "LicenseRef-edk2-debian",
+      "name" : "EDK2 (Debian trixie's qemu-efi-aarch64)",
+      "supplier" : "Organization: Debian"
+    },
+    {
+      "SPDXID" : "SPDXRef-Crate-serde-1.0.229",
+      "copyrightText" : "NOASSERTION",
+      "downloadLocation" : "https://static.crates.io/crates/serde/serde-1.0.229.crate",
+      "filesAnalyzed" : false,
+      "homepage" : "https://crates.io/crates/serde",
+      "licenseDeclared" : "MIT OR Apache-2.0",
+      "name" : "serde",
+      "versionInfo" : "1.0.229"
+    }
+  ],
+  "relationships" : [
+    { "relatedSpdxElement" : "SPDXRef-OSMates", "relationshipType" : "DESCRIBES", "spdxElementId" : "SPDXRef-DOCUMENT" },
+    { "relatedSpdxElement" : "SPDXRef-Agent-linux", "relationshipType" : "CONTAINS", "spdxElementId" : "SPDXRef-OSMates" },
+    { "relatedSpdxElement" : "SPDXRef-Agent-macOS", "relationshipType" : "CONTAINS", "spdxElementId" : "SPDXRef-OSMates" },
+    { "relatedSpdxElement" : "SPDXRef-Agent-windows", "relationshipType" : "CONTAINS", "spdxElementId" : "SPDXRef-OSMates" },
+    { "relatedSpdxElement" : "SPDXRef-Agent-windows", "relationshipType" : "CONTAINS", "spdxElementId" : "SPDXRef-WindowsAnswerDisc" },
+    { "relatedSpdxElement" : "SPDXRef-WindowsAnswerDisc", "relationshipType" : "GENERATES", "spdxElementId" : "SPDXRef-OSMates" },
+    { "relatedSpdxElement" : "SPDXRef-Component-openssl", "relationshipType" : "STATIC_LINK", "spdxElementId" : "SPDXRef-OSMates" },
+    { "relatedSpdxElement" : "SPDXRef-Component-openssl", "relationshipType" : "DOCUMENTATION_OF", "spdxElementId" : "SPDXRef-File-openssl-LICENSE.txt" },
+    { "relatedSpdxElement" : "SPDXRef-Component-sparkle", "relationshipType" : "DYNAMIC_LINK", "spdxElementId" : "SPDXRef-OSMates" },
+    { "relatedSpdxElement" : "SPDXRef-Component-sparkle", "relationshipType" : "DOCUMENTATION_OF", "spdxElementId" : "SPDXRef-File-sparkle-LICENSE" },
+    { "relatedSpdxElement" : "SPDXRef-Component-secureboot-objects", "relationshipType" : "CONTAINS", "spdxElementId" : "SPDXRef-OSMates" },
+    { "relatedSpdxElement" : "SPDXRef-Component-secureboot-objects", "relationshipType" : "DOCUMENTATION_OF", "spdxElementId" : "SPDXRef-File-secureboot-objects-License.txt" },
+    { "relatedSpdxElement" : "SPDXRef-Component-winfsp", "relationshipType" : "CONTAINS", "spdxElementId" : "SPDXRef-OSMates" },
+    { "relatedSpdxElement" : "SPDXRef-Component-winfsp", "relationshipType" : "CONTAINS", "spdxElementId" : "SPDXRef-WindowsAnswerDisc" },
+    { "relatedSpdxElement" : "SPDXRef-Component-winfsp", "relationshipType" : "DOCUMENTATION_OF", "spdxElementId" : "SPDXRef-File-winfsp-License.txt" },
+    { "relatedSpdxElement" : "SPDXRef-OSMates", "relationshipType" : "RUNTIME_DEPENDENCY_OF", "spdxElementId" : "SPDXRef-Component-edk2" },
+    { "relatedSpdxElement" : "SPDXRef-Component-edk2", "relationshipType" : "DOCUMENTATION_OF", "spdxElementId" : "SPDXRef-File-edk2-copyright" },
+    { "relatedSpdxElement" : "SPDXRef-Crate-serde-1.0.229", "relationshipType" : "STATIC_LINK", "spdxElementId" : "SPDXRef-Agent-linux" },
+    { "relatedSpdxElement" : "SPDXRef-Crate-serde-1.0.229", "relationshipType" : "STATIC_LINK", "spdxElementId" : "SPDXRef-Agent-windows" },
+    { "relatedSpdxElement" : "SPDXRef-Crate-serde-1.0.229", "relationshipType" : "DOCUMENTATION_OF", "spdxElementId" : "SPDXRef-File-crates-serde-1.0.229-LICENSE-APACHE" },
+    { "relatedSpdxElement" : "SPDXRef-Crate-serde-1.0.229", "relationshipType" : "DOCUMENTATION_OF", "spdxElementId" : "SPDXRef-File-crates-serde-1.0.229-LICENSE-MIT" }
+  ],
+  "spdxVersion" : "SPDX-2.3"
+}

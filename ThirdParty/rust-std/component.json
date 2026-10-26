@@ -1,0 +1,16 @@
+{
+  "name": "Rust standard library",
+  "supplier": "Organization: The Rust Project",
+  "version": {"toolchain": "rust"},
+  "homepage": "https://www.rust-lang.org",
+  "source": {
+    "url": "https://github.com/rust-lang/rust"
+  },
+  "purl": "pkg:github/rust-lang/rust",
+  "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
+  "licenseComments": "COPYRIGHT-library covers the standard library of every target. The agents' three targets link none of the crates it lists for SGX or UEFI alone.",
+  "copyright": "Copyright The Rust Project Developers",
+  "notices": [{"toolchain": "rust"}],
+  "usage": [{"linkedIntoAgent": ["linux", "windows", "macOS"]}],
+  "checkedWith": {"rust": "1.98.1"}
+}
