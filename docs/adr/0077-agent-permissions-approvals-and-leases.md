@@ -34,19 +34,28 @@
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,
-  `SSHHostNamesTests.anAgentsMachineHasNoBareName`, `AgentAccessTests`, `AgentGateTests`, `ClientLocatorTests`,
-  `VirtualMachineSupervisorLeaseTests`, `VirtualMachineRunnerTests` (`refusesAnAgentsInputWhileThePersonHasTheMachine`,
-  `stopsABatchAtThePersonsInput`, `letsGoOfWhatTheAgentHeldWhenThePersonTakesOver`,
-  `reportsThePersonsInputOncePerPause`, `answersBeginControlWithRecentInput`, `rejoinsWithItsLease`,
-  `theWindowShowsTheLease`), `KeyRouterTests.aKeyForTheGuestIsThePersonsInput`,
+  `SSHHostNamesTests.anAgentsMachineHasNoBareName`, `AgentAccessTests` (point 4's answers:
+  `aGrantFromTheCommandLineAnswersWhatItCovers`, `aFolderAllowedFromTheCommandLineAnswersTheCopiesInIt`,
+  `aReadOnlyFolderAnswersOnlyTheCopiesOutOfIt`, `twoGrantsThatEachCoverPartOfAQuestionAnswerIt`,
+  `aSharesQuestionIsAnsweredOnlyWithItsFolder`, `aGrantAnswersTheQuestionsOnTheMachinesTheClientMadeFromIt`,
+  `aGrantElsewhereLeavesAMachineThatWaitsForThePerson`, `aGrantLeavesAForwardQuestionOpen`), `AgentGateTests`,
+  `ClientLocatorTests`, `VirtualMachineSupervisorLeaseTests`, `VirtualMachineRunnerTests`
+  (`refusesAnAgentsInputWhileThePersonHasTheMachine`, `stopsABatchAtThePersonsInput`,
+  `letsGoOfWhatTheAgentHeldWhenThePersonTakesOver`, `reportsThePersonsInputOncePerPause`,
+  `answersBeginControlWithRecentInput`, `rejoinsWithItsLease`, `theWindowShowsTheLease`),
+  `KeyRouterTests.aKeyForTheGuestIsThePersonsInput`,
   `ClipboardSyncTests.guestToMacStopsWhileAnAgentDrives`, `FilePermissionStoreTests`, `SystemCodeIdentityTests`,
   `SystemProcessMonitorTests`, `HostPathTests`, `HostFilesTests`, `WindowFramesTests`, `ApprovalModelTests`,
   `PeerRoleTests`, `MCPApprovalTests`, `ToolSchemaTests`, the guest agent's `process::unix` tests
   (`an_account_is_named_by_its_short_name`, `another_name_of_an_account_is_refused`);
   `IntegrationTests.AgentSafety`, `IntegrationTests.CodeIdentity`,
   `IntegrationTests.DaemonRestart.aLeaseOutlivesADaemonRestart`, and the suites that now allow their runner first
-  (`AgentProtocol`, `AgentCore`, `ClientContract`, the MCP steps of `Windows`). None of the integration suites and none
-  of the hand checks has run on this change yet.
+  (`AgentProtocol`, `AgentCore`, `ClientContract`, the MCP steps of `Windows`). Group run 1, on main 5f576a0 on
+  2026-10-26: `CodeIdentity`, `AgentSafety` without Accessibility 4/4, `AgentProtocol` and `AgentCore` with 16 tests,
+  `DaemonRestart.aLeaseOutlivesADaemonRestart`, and no step of `Windows` asked; Undo Agent Session took the disk back
+  on a Windows clone (13/13) and on macOS 27.0.1 (10/10); the Linux scenario through the command line and
+  `osmates mcp` ran 43/46, with the copy question `allow --folder` covers left open (point 4's answers above) and two
+  steps its script misread. The hand checks have not run.
 - Builds on [ADR-0010](0010-workers-rejoin-a-restarted-daemon.md) for the lease a worker hands back,
   [ADR-0013](0013-live-snapshots.md) and [ADR-0029](0029-hypervisor-snapshots.md) for the snapshot a session starts
   with, [ADR-0032](0032-agent-protocol-2.md) for the guest's flush before it, and
@@ -169,11 +178,13 @@ user cannot already do.
    - The app's sheet and `osmates agents allow` grant; `allow` names a client by its key, by a name only one client
      has, or by its program's path, whose signature osmatesd reads, so the build there now. An ad hoc program gets a
      new key with each build and keeps its name, so `allow` refuses a name several clients have, and `revoke` takes
-     every client a name or a path names. A grant from `allow` answers the client's open questions it covers, and on a
-     machine stands for the person's answer after End Session or Undo. The app's Agents settings, `osmates agents
-     revoke` and deleting the machine take grants away, at the client's next call. An unidentified client is never
-     kept, but shows with its session's grants while the session runs. End Session and Undo make every client ask
-     again for that machine.
+     every client a name or a path names. A grant from `allow` answers each open question of the client that what the
+     client then holds covers, by the test the operation's next try makes, as a client waits for the answer before it
+     calls again: a copy in an allowed folder too, and a question on a machine the client made from the grant's
+     target. On a machine it stands for the person's answer after End Session or Undo, on that machine only. The
+     app's Agents settings, `osmates agents revoke` and deleting the machine take grants away, at the client's next
+     call. An unidentified client is never kept, but shows with its session's grants while the session runs. End
+     Session and Undo make every client ask again for that machine.
    - Grants and the clients seen are kept in `~/Library/Application Support/OSMates/Permissions.json`, written whole.
      It is not secret: a process of the person could change it, as it could run `osmates`.
 5. **Profiles.** `openAgentSession` carries the profile `osmates mcp` was started with. The daemon refuses what the
