@@ -84,6 +84,13 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case sshUnavailable(String)
     // The guest reports host keys other than those pinned at the machine's first connection.
     case sshHostKeyChanged(String)
+    // A machine's processors or memory outside what it may have on this Mac, with the range.
+    case settingOutOfRange(String)
+    // Hardware and the network change only while the machine is stopped.
+    case settingNeedsStoppedMachine(String)
+    // Several snapshots have the name; their identifiers tell them apart.
+    case ambiguousSnapshot(String, [UUID])
+    case snapshotNameInUse(String)
     // Nothing was sent into an agent that does not answer, or its answer did not come; a follower asks again
     // (ADR-0071).
     case guestAgentSilent(GuestSilence)
@@ -335,6 +342,15 @@ extension ServiceError: CustomStringConvertible {
             "The host key of \(name) is not the one pinned at its first connection, so ssh refuses it. If the guest's "
                 + "keys were made again, as by a revert to a snapshot from before they were, renew the pin with "
                 + "`osmates ssh \(name) --renew-host-key`."
+        case .settingOutOfRange(let reason):
+            reason
+        case .settingNeedsStoppedMachine(let name):
+            "Shut down \(name) to change its processors, memory or network."
+        case .ambiguousSnapshot(let name, let ids):
+            "\(ids.count) snapshots are named \"\(name)\"; name one by its identifier: "
+                + ids.map(\.uuidString).joined(separator: ", ") + "."
+        case .snapshotNameInUse(let name):
+            "A snapshot of this machine is named \"\(name)\" already."
         }
     }
 }

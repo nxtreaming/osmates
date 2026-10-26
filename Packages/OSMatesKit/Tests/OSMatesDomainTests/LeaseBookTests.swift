@@ -176,7 +176,9 @@ import Testing
             clientKey: "k", clientName: "claude-code",
             session: MachineOwner(processIdentifier: 9, startedAt: Date(timeIntervalSince1970: 50)),
             startedAt: Date(timeIntervalSince1970: 1_000.7), endedAt: Date(timeIntervalSince1970: 2_000.2))
-        let record = SnapshotRecord(name: "Before claude-code", includesMemory: false, session: mark)
+        let record = SnapshotRecord(
+            name: "Before claude-code", includesMemory: false, origin: .agentSession(mark),
+            hardware: MachineHardware(cpuCount: 2, memorySize: 4 << 30, diskSize: 32 << 30, display: nil))
 
         let decoded = try SnapshotRecord.decode(try record.encoded())
 
@@ -191,6 +193,9 @@ import Testing
         #expect(SnapshotRecord.sessionName(for: "claude-code", at: date) == "Before claude-code, 2026-10-24 10:41")
         let long = SnapshotRecord.sessionName(for: String(repeating: "x", count: 300), at: date)
         #expect(long.count <= 100 && long.hasSuffix(", 2026-10-24 10:41"))
-        #expect(throws: Never.self) { try SnapshotRecord(name: long, includesMemory: false).validate() }
+        let hardware = MachineHardware(cpuCount: 2, memorySize: 4 << 30, diskSize: 32 << 30, display: nil)
+        #expect(throws: Never.self) {
+            try SnapshotRecord(name: long, includesMemory: false, hardware: hardware).validate()
+        }
     }
 }

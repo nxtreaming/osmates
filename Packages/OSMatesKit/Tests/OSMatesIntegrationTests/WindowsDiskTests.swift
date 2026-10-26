@@ -170,7 +170,7 @@ extension IntegrationTests.Windows {
     // Oldest first.
     func diskSnapshots(of run: WindowsRun) throws -> [String] {
         let listed = try run.environment.run(run.environment.cli, "snapshot", "list", run.name, "--json")
-        return try run.decoder.decode([SnapshotRecord].self, from: Data(listed.utf8))
+        return try run.decoder.decode([SnapshotDetails].self, from: Data(listed.utf8)).map(\.record)
             .filter { $0.name.hasPrefix(Self.diskSnapshot) }.sorted { $0.createdAt < $1.createdAt }.map(\.name)
     }
 

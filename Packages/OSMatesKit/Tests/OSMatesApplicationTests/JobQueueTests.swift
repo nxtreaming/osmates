@@ -389,9 +389,10 @@ import Testing
         #expect(await store.configurations[source.id] != nil)
     }
 
+    // Windows needs 4 GiB, which a clone checks (ADR-0079).
     func source(_ system: GuestOperatingSystem, password: String? = "secret") async throws -> MachineConfiguration {
         var source = try await supervisor.createMachine(
-            MachineRequest(name: "base", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+            MachineRequest(name: "base", image: "debian-13", cpuCount: 2, memorySize: 4 << 30, diskSize: 8 << 30))
         source.operatingSystem = system
         source.display = DisplaySpec(width: 1024, height: 768)
         try await store.update(source)

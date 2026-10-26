@@ -13,7 +13,10 @@ enum Confirmation {
         case withoutDefault
     }
 
-    static func ask(_ message: String, detail: String, action: String, style: Style = .destructive) async -> Bool {
+    // On `window`, else the library window: a machine's Snapshots and Settings windows ask on themselves.
+    static func ask(
+        _ message: String, detail: String, action: String, style: Style = .destructive, on window: NSWindow? = nil
+    ) async -> Bool {
         let alert = NSAlert()
         alert.alertStyle = style == .destructive ? .warning : .informational
         alert.messageText = message
@@ -30,10 +33,10 @@ enum Confirmation {
         }
         let cancel = alert.addButton(withTitle: String(localized: "Cancel"))
         cancel.keyEquivalent = "\u{1b}"
-        // Every confirmation comes from the library window, which is neither key nor main while another app is
-        // active. SwiftUI names the window after its scene.
+        // The library window is neither key nor main while another app is active. SwiftUI names the window after its
+        // scene.
         let library = NSApp.windows.first { $0.identifier?.rawValue == OSMatesApp.libraryWindow }
-        guard let window = library ?? NSApp.keyWindow else {
+        guard let window = window ?? library ?? NSApp.keyWindow else {
             return alert.runModal() == .alertFirstButtonReturn
         }
         return await withCheckedContinuation { continuation in
@@ -140,17 +143,21 @@ enum Confirmation {
         await model.forceStop(item)
     }
 
-    // The machine's disks go back to the session's snapshot, the person's changes since then too (ADR-0077 point 10).
-    static func undoAgentSession(_ item: LibraryEntry, to snapshot: SnapshotRecord, in model: LibraryModel) async {
+    // The machine's disks go back to the session's snapshot, the person's changes since then too (ADR-0077 point 10),
+    // after the machine is saved as its policy says (ADR-0079).
+    static func undoAgentSession(
+        _ item: LibraryEntry, to snapshot: SnapshotRecord, info: MachineInfo?, in model: LibraryModel
+    ) async {
         let agent = snapshot.session?.clientName ?? String(localized: "the agent")
         let time = snapshot.createdAt.formatted(date: .omitted, time: .shortened)
+        let saved = info.flatMap(SnapshotsModel.savedFirst(by:)).map { " " + SnapshotText.savedFirst($0) } ?? ""
         guard
             await ask(
                 String(localized: "Undo \(agent)’s session on \(item.name)?"),
                 detail: String(
                     localized:
                         "\(item.name)’s disks return to \(time). Changes since then are lost, yours included. Shared folders and copies on this Mac stay as they are."
-                ),
+                ) + saved,
                 action: String(localized: "Undo Session"), style: .withoutDefault)
         else { return }
         await model.undoAgentSession(of: item)

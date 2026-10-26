@@ -140,19 +140,15 @@ public final class MachineCreatorModel {
         template.map(DisplayPreset.presets(for:)) ?? []
     }
 
-    // The engine's limits and the template's minimums, what the steppers allow.
+    // What the steppers allow: the rule osmatesd checks the request and the machine's later changes with (ADR-0079).
     public var cpuRange: ClosedRange<Int> {
         guard let template else { return 1...1 }
-        let limits = host.limits(for: template.engine).cpuCounts
-        let minimum = max(template.minimums.cpuCount, limits.lowerBound, restoreImage?.minimumCPUCount ?? 0)
-        return min(minimum, limits.upperBound)...limits.upperBound
+        return ResourceLimits(of: template, restoreImage: restoreImage, host: host).cpuCounts
     }
 
     public var memoryRange: ClosedRange<UInt64> {
         guard let template else { return 1...1 }
-        let limits = host.limits(for: template.engine).memorySizes
-        let minimum = max(template.minimums.memorySize, limits.lowerBound, restoreImage?.minimumMemorySize ?? 0)
-        return min(minimum, limits.upperBound)...limits.upperBound
+        return ResourceLimits(of: template, restoreImage: restoreImage, host: host).memorySizes
     }
 
     public var minimumDiskSize: UInt64 {

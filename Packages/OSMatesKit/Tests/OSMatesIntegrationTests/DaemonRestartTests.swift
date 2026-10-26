@@ -24,6 +24,15 @@ extension IntegrationTests {
             address[..<(address.lastIndex(of: ".") ?? address.endIndex)]
         }
 
+        func snapshots(of name: String, in environment: IntegrationEnvironment) throws -> [SnapshotRecord] {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return try decoder.decode(
+                [SnapshotDetails].self,
+                from: Data(environment.run(environment.cli, "snapshot", "list", name, "--json").utf8)
+            ).map(\.record)
+        }
+
         // The worker hands a restarted osmatesd the lease its window shows, while the session's process runs; the
         // session takes no second snapshot (ADR-0077).
         @Test(.timeLimit(.minutes(10))) func aLeaseOutlivesADaemonRestart() async throws {
@@ -36,7 +45,8 @@ extension IntegrationTests {
             let session = try MCPSession(environment: environment, machine: name)
             defer { session.close() }
             #expect(try session.call("control_acquire", ["vm": name])["isError"] == nil)
-            let snapshots = try environment.run(environment.cli, "snapshot", "list", name)
+            let before = try snapshots(of: name, in: environment)
+            #expect(before.filter { $0.session != nil }.count == 1)
 
             try environment.killDaemon()
 
@@ -45,7 +55,11 @@ extension IntegrationTests {
                     (try? environment.run(environment.cli, "vm", "control", name))?.contains("is driving") == true
                 })
             #expect(try session.call("vm_exec", ["vm": name, "argv": ["true"]])["isError"] == nil)
-            #expect(try environment.run(environment.cli, "snapshot", "list", name) == snapshots)
+            // What a snapshot frees grows as the guest writes to the disk it shares (ADR-0079), so only the snapshots
+            // and their session marks count.
+            let after = try snapshots(of: name, in: environment)
+            #expect(after.map(\.id) == before.map(\.id))
+            #expect(after.map(\.session) == before.map(\.session))
         }
 
         @Test func aRestartedDaemonLearnsTheRunningMachinesAgain() async throws {

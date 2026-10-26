@@ -85,7 +85,7 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
             id: image.id, title: image.title, system: .linux, engine: .virtualization, source: .cloudImage,
             defaults: MachineResources(cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30),
             minimums: MachineResources(
-                cpuCount: 1, memorySize: 512 << 20,
+                cpuCount: MachineRequirements.linux.cpuCount, memorySize: MachineRequirements.linux.memorySize,
                 diskSize: max(figures.minimumDisk, MachineConfiguration.minimumDiskSize)),
             display: nil, downloadSize: figures.download, unpackedSize: figures.unpacked, installedSize: 1 << 30)
     }

@@ -10,6 +10,8 @@ public enum HypervisorError: Error, Equatable, Sendable {
     case snapshotFailed(String)
     case savedStateUnusable(String)
     case cpuStopped(Int)
+    // More than this Mac's engine gives a machine, with the limit (ADR-0079).
+    case overLimit(String)
 }
 
 extension HypervisorError: CustomStringConvertible {
@@ -30,6 +32,8 @@ extension HypervisorError: CustomStringConvertible {
             "The guest agent cannot be reached: \(reason)."
         case .snapshotFailed(let reason):
             "The snapshot failed: \(reason)"
+        case .overLimit(let what):
+            "The machine asks for \(what)."
         case .savedStateUnusable(let reason):
             "The saved state cannot be restored: \(reason)"
         case .cpuStopped(let index):

@@ -404,3 +404,20 @@ public struct MachineThumbnail: Codable, Hashable, Sendable {
         return (max(1, Int((Double(width) * scale).rounded())), max(1, Int((Double(height) * scale).rounded())))
     }
 }
+
+extension DisplayPreset {
+    // Common 16:10 and 16:9 sizes the engine's rule takes for the system at `scale`, which fit a screen of `width` by
+    // `height` points, for a machine's settings (ADR-0079).
+    public static func sizes(
+        engine: VirtualMachineEngineKind, system: GuestOperatingSystem, scale: Int, fittingPoints width: Int,
+        height: Int
+    ) -> [DisplaySpec] {
+        let points = [
+            (1280, 800), (1440, 900), (1680, 1050), (1920, 1200), (2560, 1600),
+            (1280, 720), (1600, 900), (1920, 1080), (2560, 1440),
+        ]
+        return points.filter { $0.0 <= width && $0.1 <= height }
+            .map { DisplaySpec(width: $0.0 * scale, height: $0.1 * scale, scale: scale) }
+            .filter { (try? $0.validate(engine: engine, system: system)) != nil }
+    }
+}

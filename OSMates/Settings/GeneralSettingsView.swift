@@ -16,7 +16,8 @@ struct GeneralSettingsView: View {
                     LabeledContent(
                         "Shared Networks",
                         value: status.sharedNetworks.isEmpty
-                            ? String(localized: "None") : status.sharedNetworks.formatted(.list(type: .and)))
+                            ? String(localized: "None")
+                            : status.sharedNetworks.map(\.name).formatted(.list(type: .and)))
                 }
                 HStack {
                     Spacer()

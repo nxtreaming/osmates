@@ -24,6 +24,8 @@ public actor MachineLibrary {
     private var reservedNames: Set<String> = []
     private var latest: (image: RestoreImage, at: ContinuousClock.Instant)?
     private var downloadSizes: [URL: UInt64] = [:]
+    // The snapshots reverts go to, which retention and deletion leave alone until the revert ends (ADR-0079).
+    private var revertTargets: Set<UUID> = []
 
     public init(
         store: any MachineStore,
@@ -299,6 +301,7 @@ public actor MachineLibrary {
         try validate(request, restoreImage: image)
         var machine = try newMachine(for: creation, template: template)
         machine.source = ImageSource(image: RestoreImage.catalogID, build: image.build)
+        machine.requirements = MachineRequirements(image)
         creation.phase = .install
         try await update(creation)
         let bundle = try await storing { try await store.stage(machine) }
@@ -593,8 +596,11 @@ public actor MachineLibrary {
         }
     }
 
-    // A change osmatesd has checked, and the machine's worker has applied if it runs.
-    public func record(_ change: MachineSettingChange, for machine: MachineConfiguration) async throws {
+    // A change osmatesd has checked, and the machine's worker has applied if it runs. Returns the machine as recorded.
+    @discardableResult
+    public func record(_ change: MachineSettingChange, for machine: MachineConfiguration) async throws
+        -> MachineConfiguration
+    {
         guard var current = try await machines().first(where: { $0.id == machine.id }) else {
             throw ServiceError.noSuchMachine(machine.name)
         }
@@ -604,7 +610,23 @@ public actor MachineLibrary {
         } catch {
             throw ServiceError.invalidSpecification(String(describing: error))
         }
-        try await storing { try await store.update(current) }
+        try await storing { [current] in try await store.update(current) }
+        return current
+    }
+
+    // MARK: - Limits (ADR-0079)
+
+    public nonisolated func resourceLimits(of machine: MachineConfiguration) -> ResourceLimits {
+        ResourceLimits(of: machine, host: host)
+    }
+
+    // Before a clone or a start: a bundle from another Mac, or a request a newer rule refuses.
+    public nonisolated func checkLimits(of machine: MachineConfiguration) throws {
+        do {
+            try resourceLimits(of: machine).check(cpuCount: machine.cpuCount, memorySize: machine.memorySize)
+        } catch {
+            throw ServiceError.settingOutOfRange("\(machine.name): \(error)")
+        }
     }
 
     // MARK: - Clones (ADR-0033)
@@ -626,6 +648,8 @@ public actor MachineLibrary {
         clone.name = name
         clone.createdAt = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
         clone.isEphemeral = isEphemeral
+        // A throwaway clone takes no automatic snapshots; another keeps its source's policy (ADR-0079).
+        clone.snapshotPolicy = isEphemeral ? .none : source.snapshotPolicy
         clone.owner = owner
         clone.origin = MachineOrigin(machine: source.id, name: source.name, snapshot: snapshot)
         // A clone is another machine that may run again what its source ran (ADR-0064).
@@ -642,6 +666,7 @@ public actor MachineLibrary {
         } catch {
             throw ServiceError.invalidSpecification(String(describing: error))
         }
+        try checkLimits(of: clone)
         try await reserve(name)
         defer { reservedNames.remove(name) }
         try await staging?()
@@ -747,24 +772,51 @@ public actor MachineLibrary {
         return servedSSH.names
     }
 
-    // MARK: - Snapshots (ADR-0013)
+    // MARK: - Snapshots (ADR-0013, ADR-0079)
 
     public func snapshots(of machine: MachineConfiguration) async throws -> [SnapshotRecord] {
         try await storing { try await store.snapshots(of: machine.id) }
     }
 
-    public func snapshot(named name: String, of machine: MachineConfiguration) async throws -> SnapshotRecord {
-        guard let snapshot = SnapshotRecord.named(name, in: try await snapshots(of: machine)) else {
-            throw ServiceError.noSuchSnapshot(name)
+    public func snapshotDetails(of machine: MachineConfiguration) async throws -> [SnapshotDetails] {
+        var details: [SnapshotDetails] = []
+        for record in try await snapshots(of: machine) {
+            details.append(await store.details(of: record, of: machine.id))
         }
-        return snapshot
+        return details
     }
 
-    public func newSnapshot(named name: String?, includingMemory: Bool) throws -> SnapshotRecord {
+    // By identifier, or by a name only one snapshot has.
+    public func snapshot(named name: String, of machine: MachineConfiguration) async throws -> SnapshotRecord {
+        do {
+            return try await snapshots(of: machine).find(name)
+        } catch SnapshotError.ambiguousName(let name, let ids) {
+            throw ServiceError.ambiguousSnapshot(name, ids)
+        } catch SnapshotError.noSuchSnapshot(let name) {
+            throw ServiceError.noSuchSnapshot(name)
+        }
+    }
+
+    // Take Snapshot and Rename give a name no other snapshot of the machine has.
+    public func checkFreeName(_ name: String, of machine: MachineConfiguration, besides id: UUID? = nil) async throws {
+        do {
+            try SnapshotRecord.validate(name: name)
+        } catch {
+            throw ServiceError.invalidSpecification(String(describing: error))
+        }
+        if try await snapshots(of: machine).contains(where: { $0.name == name && $0.id != id }) {
+            throw ServiceError.snapshotNameInUse(name)
+        }
+    }
+
+    public func newSnapshot(
+        named name: String?, origin: SnapshotOrigin = .manual, hardware: MachineHardware, includingMemory: Bool
+    ) throws -> SnapshotRecord {
         let now = Date.now
         let record = SnapshotRecord(
-            name: name ?? now.formatted(.iso8601), createdAt: now, includesMemory: includingMemory,
-            hostBuild: includingMemory ? hostBuild : nil)
+            name: name ?? origin.automaticName ?? now.formatted(.iso8601), createdAt: now,
+            includesMemory: includingMemory, hostBuild: includingMemory ? hostBuild : nil, origin: origin,
+            hardware: hardware)
         do {
             try record.validate()
         } catch {
@@ -785,8 +837,18 @@ public actor MachineLibrary {
         try await storing { try await store.stageSnapshot(snapshot.id, of: machine.id) }
     }
 
-    public func commitSnapshot(_ snapshot: SnapshotRecord, of machine: MachineConfiguration) async throws {
-        try await storing { try await store.commitSnapshot(snapshot, of: machine.id) }
+    public func commitSnapshot(_ snapshot: SnapshotRecord, screen: Data? = nil, of machine: MachineConfiguration)
+        async throws
+    {
+        try await storing { try await store.commitSnapshot(snapshot, screen: screen, of: machine.id) }
+    }
+
+    public func updateSnapshot(_ snapshot: SnapshotRecord, of machine: MachineConfiguration) async throws {
+        try await storing { try await store.updateSnapshot(snapshot, of: machine.id) }
+    }
+
+    public func snapshotScreen(_ snapshot: SnapshotRecord, of machine: MachineConfiguration) async throws -> Data? {
+        try await storing { try await store.snapshotScreen(snapshot.id, of: machine.id) }
     }
 
     public func discardStagedSnapshot(_ snapshot: SnapshotRecord, of machine: MachineConfiguration) async {
@@ -794,20 +856,51 @@ public actor MachineLibrary {
     }
 
     public func deleteSnapshot(_ snapshot: SnapshotRecord, of machine: MachineConfiguration) async throws {
+        guard !revertTargets.contains(snapshot.id) else { throw ServiceError.machineBeingReverted(machine.name) }
         try await storing { try await store.deleteSnapshot(snapshot.id, of: machine.id) }
     }
 
-    // A session's end, written into its snapshot's record.
-    public func updateSnapshot(_ snapshot: SnapshotRecord, of machine: MachineConfiguration) async throws {
-        try await storing { try await store.updateSnapshot(snapshot, of: machine.id) }
+    // Until `endRevert`, so that no retention or deletion takes the snapshot from under the revert.
+    public func beginRevert(to snapshot: SnapshotRecord) {
+        revertTargets.insert(snapshot.id)
+    }
+
+    public func endRevert(to snapshot: SnapshotRecord) {
+        revertTargets.remove(snapshot.id)
+    }
+
+    // After an automatic snapshot or a lower keep: the oldest of each of `kinds` beyond the policy's keep, leaving the
+    // revert targets alone. Returns those deleted, and why it stopped if a deletion failed, which leaves the snapshot
+    // that caused it in place (ADR-0079).
+    public func prune(_ machine: MachineConfiguration, kinds: [SnapshotOrigin.Kind]) async
+        -> (pruned: [SnapshotRecord], failure: String?)
+    {
+        let current = (try? await machines().first { $0.id == machine.id }) ?? machine
+        let snapshots: [SnapshotRecord]
+        do {
+            snapshots = try await self.snapshots(of: current).filter { !revertTargets.contains($0.id) }
+        } catch {
+            return ([], String(describing: error))
+        }
+        var pruned: [SnapshotRecord] = []
+        for snapshot in kinds.flatMap({ current.snapshotPolicy.prunable(snapshots, of: $0) })
+        where !revertTargets.contains(snapshot.id) {
+            do {
+                try await deleteSnapshot(snapshot, of: current)
+            } catch {
+                return (pruned, (error as? ServiceError)?.description ?? String(describing: error))
+            }
+            pruned.append(snapshot)
+        }
+        return (pruned, nil)
     }
 
     public static let keptSessionSnapshots = 3
 
-    // The last 3 snapshots of agents' sessions stay, and the latest of every session still live; older ones go once a
-    // new one is taken (ADR-0077 point 10).
+    // The last 3 snapshots of agents' sessions stay, the latest of every session still live, and those the person keeps;
+    // older ones go once a new one is taken (ADR-0077 point 10, ADR-0079).
     public func trimSessionSnapshots(of machine: MachineConfiguration) async {
-        let sessions = ((try? await snapshots(of: machine)) ?? []).filter { $0.session != nil }
+        let sessions = ((try? await snapshots(of: machine)) ?? []).filter { $0.session != nil && !$0.isKept }
             .sorted { $0.createdAt < $1.createdAt }
         var kept = Set(sessions.suffix(Self.keptSessionSnapshots).map(\.id))
         for snapshot in sessions.reversed() {
@@ -822,18 +915,30 @@ public actor MachineLibrary {
     }
 
     // Every revert gives a Windows machine a new VM generation, with memory or without: the guest runs again from a
-    // state it ran from before. Returns the machine as it is now.
+    // state it ran from before. A memory snapshot puts back the processors, memory and display it was saved with, so
+    // that the memory meets its configuration; a disk snapshot keeps today's. The disk's size follows the disk
+    // (ADR-0079). Returns the machine as it is now.
     public func revert(_ machine: MachineConfiguration, to snapshot: SnapshotRecord) async throws
         -> MachineConfiguration
     {
-        guard machine.operatingSystem == .windows else {
-            try await storing { try await store.revert(machine.id, to: snapshot.id) }
-            return machine
-        }
         // Read before the files go back, so that a reverted machine never keeps its generation.
-        let volume = try await storing { try await store.volumeIdentifier(of: machine.id) }
+        let volume =
+            machine.operatingSystem == .windows
+            ? try await storing { try await store.volumeIdentifier(of: machine.id) } : nil
         try await storing { try await store.revert(machine.id, to: snapshot.id) }
-        return try await renewGeneration(of: machine, onVolume: volume)
+        guard var current = try await machines().first(where: { $0.id == machine.id }) else {
+            throw ServiceError.noSuchMachine(machine.name)
+        }
+        let hardware = current.hardware
+        if snapshot.includesMemory {
+            current.hardware = snapshot.hardware
+        }
+        current.diskSize = snapshot.hardware.diskSize
+        if current.hardware != hardware {
+            try await storing { [current] in try await store.update(current) }
+        }
+        guard machine.operatingSystem == .windows else { return current }
+        return try await renewGeneration(of: current, onVolume: volume)
     }
 
     // MARK: - Disk images in pieces (ADR-0053)

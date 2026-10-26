@@ -53,6 +53,9 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
   the next call waits for it. With `include_memory`, on any machine, the revert resumes it where it was instead; its
   processes from before run on, but the job and process ids of before are gone, and the screen may differ, so take a
   new screenshot.
+- `vm_revert` first snapshots the machine as it is, unless its policy says not to, and its result names that snapshot.
+  `vm_snapshots` lists each snapshot's identifier, why it was taken and whether the user keeps it; name one by its
+  identifier when names repeat.
 - A snapshot, a clone or `vm_run` of a running machine holds it while its disk is copied: up to tens of seconds when
   `vm_info` says the disk image is in many pieces. Compacting it is the user's call, with `osmates vm compact` while
   the machine is stopped.

@@ -68,6 +68,24 @@ enum MachineText {
         }
     }
 
+    // What Undo Agent Session saves first, by osmatesd's rule, as the app's alerts say it (ADR-0079).
+    static func savedFirst(_ saved: SavedBeforeRevert) -> String {
+        switch saved {
+        case .disk(runningWorkIsLost: true):
+            String(localized: "OSMates saves the disk first. Unsaved work in open apps is lost.")
+        case .disk(runningWorkIsLost: false):
+            String(localized: "OSMates saves the disk first.")
+        case .wholeMachine:
+            String(localized: "OSMates saves the machine as it is first.")
+        case .nothing(.volumeFull):
+            String(localized: "OSMates can’t save the current state first, because the disk is full.")
+        case .nothing(let reason):
+            String(localized: "OSMates can’t save the current state first, because \(reason.cause).")
+        case .notAsked:
+            String(localized: "Nothing is saved first.")
+        }
+    }
+
     static func pause(_ reason: PauseReason?) -> String {
         switch reason {
         case .volumeFull: String(localized: "Paused: the Mac’s disk is full")

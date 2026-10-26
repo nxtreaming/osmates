@@ -1,5 +1,6 @@
 import AppKit
 import OSMatesApplication
+import OSMatesContracts
 import OSMatesDomain
 import OSMatesPlatform
 import OSMatesPresentation
@@ -31,6 +32,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     var showsForLease = true
     // Once its Start has the machine running in a new worker, the window goes and hands the person over to it.
     var handOver: (_ worker: Int32) -> Void = { _ in }
+    // Opens a link in the app the worker belongs to (ADR-0079).
+    var openLink: (AppLink) -> Void = { _ in }
 
     init(
         model: MachineWindowModel, showing view: NSView, input: any DisplayInput, pasteboard: SystemPasteboard,
@@ -210,15 +213,18 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     // does not undo by habit.
     @objc func undoAgentSession(_ sender: Any?) {
         Task { [weak self] in
-            guard let self, let snapshot = try? await model.sessionSnapshot(), machineWindow.attachedSheet == nil
-            else { return }
+            guard let self, let way = try? await model.sessionUndo(), machineWindow.attachedSheet == nil else { return }
+            let snapshot = way.snapshot
             let holder = model.report.control?.holder ?? snapshot.session?.clientName ?? String(localized: "the agent")
             let alert = NSAlert()
             alert.messageText = String(localized: "Undo \(holder)’s session on \(model.spec.name)?")
-            alert.informativeText = String(
-                localized:
-                    "\(model.spec.name)’s disks return to \(snapshot.createdAt.formatted(date: .omitted, time: .shortened)). Changes since then are lost, yours included. Shared folders and copies on this Mac stay as they are."
-            )
+            alert.informativeText = [
+                String(
+                    localized:
+                        "\(model.spec.name)’s disks return to \(snapshot.createdAt.formatted(date: .omitted, time: .shortened)). Changes since then are lost, yours included. Shared folders and copies on this Mac stay as they are."
+                ),
+                way.savedFirst.map(MachineText.savedFirst),
+            ].compactMap(\.self).joined(separator: " ")
             let undo = alert.addButton(withTitle: String(localized: "Undo Session"))
             undo.keyEquivalent = ""
             alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"
@@ -553,6 +559,15 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
+    // The app's windows for the machine, opened by link; a link never changes the machine (ADR-0079).
+    @objc func showSnapshots(_ sender: Any?) {
+        openLink(AppLink(machine: model.spec.id, destination: .snapshots))
+    }
+
+    @objc func showMachineSettings(_ sender: Any?) {
+        openLink(AppLink(machine: model.spec.id, destination: .settings(pane: nil)))
+    }
+
     @objc func sendKeys(_ sender: NSMenuItem) {
         guard let keys = sender.representedObject as? SendKeys else { return }
         run(failure: String(localized: "The keys did not reach \(model.spec.name)")) { try await $0.send(keys) }
@@ -640,6 +655,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             return commands.canForceStop
         case #selector(takeSnapshot(_:)):
             return commands.canTakeSnapshot && machineWindow.attachedSheet == nil
+        case #selector(showSnapshots(_:)), #selector(showMachineSettings(_:)):
+            return model.hasLibraryWindows
         case #selector(sendKeys(_:)):
             return commands.canSendKeys
         case #selector(chooseShortcuts(_:)):

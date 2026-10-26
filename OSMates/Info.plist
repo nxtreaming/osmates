@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-    Only what has no INFOPLIST_KEY_ build setting: the osmates URL scheme, which brings a question for the person
-    forward and does nothing else (ADR-0077), and Sparkle's feed, its key and its checks (ADR-0083).
+    Only what has no INFOPLIST_KEY_ build setting: the osmates URL scheme, whose links bring a question for the person
+    forward (ADR-0077) or open a machine's Snapshots or Settings window (ADR-0079) and do nothing else, and Sparkle's
+    feed, its key and its checks (ADR-0083).
 -->
 <plist version="1.0">
 <dict>
@@ -10,7 +11,7 @@
     <array>
         <dict>
             <key>CFBundleURLName</key>
-            <string>com.osmates.OSMates.approval</string>
+            <string>com.osmates.OSMates</string>
             <key>CFBundleTypeRole</key>
             <string>Editor</string>
             <key>CFBundleURLSchemes</key>

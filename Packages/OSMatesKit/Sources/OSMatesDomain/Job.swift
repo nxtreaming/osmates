@@ -174,12 +174,25 @@ public enum JobResult: Codable, Hashable, Sendable {
     case deleted(creation: Bool)
     case started(VirtualMachineStatus, guest: GuestInfo?, readiness: GuestReadiness?)
     case snapshot(SnapshotRecord)
-    case reverted(VirtualMachineStatus)
+    case reverted(RevertResult)
     case process(GuestProcessState)
     case run(RunResult)
     case transfer(TransferResult)
     case clipboard(ClipboardFileCopy)
     case compaction(DiskCompaction)
+}
+
+// A revert, with the snapshot taken of the machine before it, or why there is none (ADR-0079).
+public struct RevertResult: Codable, Hashable, Sendable {
+    public var status: VirtualMachineStatus
+    public var savedBefore: SnapshotRecord?
+    public var notSavedBecause: String?
+
+    public init(status: VirtualMachineStatus, savedBefore: SnapshotRecord? = nil, notSavedBecause: String? = nil) {
+        self.status = status
+        self.savedBefore = savedBefore
+        self.notSavedBecause = notSavedBecause
+    }
 }
 
 // What clients see of a job. It never holds the request itself, which can carry a password.

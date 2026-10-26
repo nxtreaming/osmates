@@ -221,10 +221,16 @@ struct Router: Sendable {
             case .listSnapshots(let machine):
                 return (.snapshots(try await service.snapshots(of: machine)), nil)
             case .revertSnapshot(let machine, let snapshot):
-                return (.virtualMachine(try await service.revert(machine, to: snapshot)), nil)
+                return (.reverted(try await service.revert(machine, to: snapshot)), nil)
             case .deleteSnapshot(let machine, let snapshot):
                 try await service.deleteSnapshot(snapshot, of: machine)
                 return (.done, nil)
+            case .editSnapshot(let machine, let snapshot, let edit):
+                return (.snapshot(try await service.editSnapshot(snapshot, of: machine, edit)), nil)
+            case .snapshotScreen(let machine, let snapshot):
+                return (.screen(try await service.snapshotScreen(snapshot, of: machine)), nil)
+            case .resourceLimits(let machine):
+                return (.resourceLimits(try await service.resourceLimits(of: machine)), nil)
             case .log(let source, let machine, let limit):
                 return (.log(try await service.log(source, of: machine, limit: limit)), nil)
             case .events(let sequence, let machine, let wait):
@@ -272,7 +278,7 @@ struct Router: Sendable {
             case .personControl(let change, let machine):
                 return (.lease(try await service.control(change, of: machine)), nil)
             case .undoAgentSession(let machine):
-                return (.virtualMachine(try await service.undoAgentSession(of: machine)), nil)
+                return (.reverted(try await service.undoAgentSession(of: machine)), nil)
             case .approvals(let sequence, let wait):
                 return (.approvals(try await access.approvals(after: sequence, waiting: wait)), nil)
             case .answerApproval(let id, let answer):

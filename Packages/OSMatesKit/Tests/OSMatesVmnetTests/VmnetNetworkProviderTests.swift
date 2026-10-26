@@ -40,7 +40,7 @@ import Testing
         while creates.waiting == 0 {
             try await Task.sleep(for: .milliseconds(5))
         }
-        #expect(await provider.networkNames().isEmpty)
+        #expect(await provider.networks().isEmpty)
         creates.release()
         let results = await [first, second]
         #expect(creates.count.withLock { $0 } == 1)

@@ -362,9 +362,7 @@ extension VirtualMachineToolbox {
     func listSnapshots(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let name = try Self.string(arguments, "vm")
         let snapshots = try await service.snapshots(of: name)
-        let lines = snapshots.map {
-            "\($0.name) (\($0.contents), \($0.createdAt.formatted(.iso8601)))"
-        }
+        let lines = snapshots.map(Self.describe)
         return MCPToolResult(
             content: [.text(lines.isEmpty ? "\(name) has no snapshots." : lines.joined(separator: "\n"))],
             structuredContent: ["snapshots": try JSONValue(encoding: snapshots)])
@@ -404,5 +402,32 @@ extension VirtualMachineToolbox {
                         + "\nAsk for later ones with after \(last).")
             ],
             structuredContent: ["events": try JSONValue(encoding: events), "after": .number(Double(last))])
+    }
+}
+
+// Snapshots as tools word them (ADR-0079).
+extension VirtualMachineToolbox {
+    // Its identifier first, as a name several automatic snapshots share does not tell them apart.
+    public static func describe(_ details: SnapshotDetails) -> String {
+        let snapshot = details.record
+        var parts = [snapshot.contents, snapshot.createdAt.formatted(.iso8601), origin(of: snapshot)]
+        if let bytes = details.reclaimableBytes {
+            parts.append("frees about \(bytes.formatted(.byteCount(style: .file)))")
+        }
+        if snapshot.isKept {
+            parts.append("kept")
+        }
+        return "\(snapshot.id) \(snapshot.name) (" + parts.joined(separator: ", ") + ")"
+    }
+
+    public static func origin(of snapshot: SnapshotRecord) -> String {
+        switch snapshot.origin {
+        case .manual: "taken by hand"
+        case .agentSession(let mark):
+            "as \(mark.clientName)'s session began" + (mark.isLive ? ", live" : ", ended")
+        case .beforeRevert(let target, nil): "before a revert to \(target)"
+        case .beforeRevert(_, let client?): "before undoing \(client)'s session"
+        case .schedule(let schedule): "\(schedule.rawValue) schedule"
+        }
     }
 }

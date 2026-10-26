@@ -113,6 +113,8 @@ public enum WindowsSuitePlan {
         Step("snapshot-revert", needs: [.agent]),
         // A snapshot with memory and its revert (ADR-0064).
         Step("memory-snapshot", needs: [.desktop]),
+        // A running snapshot's screen, an agent session undone, and hardware changed while stopped (ADR-0079).
+        Step("settings-and-session", needs: [.desktop]),
         Step("clone", needs: [.agent]),
         Step("keyboard-bugcheck", needs: [.agent]),
         Step("moved-bundle", needs: [.bitLocker]),

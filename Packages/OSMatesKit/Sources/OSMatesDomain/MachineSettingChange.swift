@@ -1,16 +1,38 @@
 import Foundation
 
-// osmatesd checks it, the running machine's worker applies it, and then osmatesd records it (ADR-0045).
+// osmatesd checks it, the running machine's worker applies it, and then osmatesd records it (ADR-0045). Hardware and
+// the network change only while the machine is stopped, the snapshot policy at any time (ADR-0079).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
     case clipboard(ClipboardSharing)
-    // Adds a share, or replaces the one of its name (ADR-0043).
+    // Adds a share, or replaces the one of its name, as its Read Only flag does (ADR-0043).
     case share(SharedFolder)
     case unshare(name: String)
     // How Command reaches a Windows or Linux guest from its window (ADR-0054).
     case shortcuts(ShortcutProfile)
+    case cpuCount(Int)
+    case memorySize(UInt64)
+    case network(NetworkChoice)
+    case snapshotPolicy(SnapshotPolicy)
 
-    // Against the machine as it is before the change.
-    public func validate(for spec: VirtualMachineSpec) throws {
+    public enum Timing: String, Codable, Hashable, Sendable {
+        // The running machine's worker applies it first.
+        case live
+        // Refused while the machine runs.
+        case whileStopped
+        // Only recorded.
+        case anyTime
+    }
+
+    public var timing: Timing {
+        switch self {
+        case .clipboard, .share, .unshare, .shortcuts: .live
+        case .cpuCount, .memorySize, .network: .whileStopped
+        case .snapshotPolicy: .anyTime
+        }
+    }
+
+    // Against the machine as it is before the change; `limits` are the machine's on this Mac, for its hardware.
+    public func validate(for spec: VirtualMachineSpec, limits: ResourceLimits? = nil) throws {
         switch self {
         case .clipboard(let sharing):
             try sharing.validate(for: spec.guestSystem)
@@ -23,6 +45,14 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             }
         case .shortcuts:
             try ShortcutProfile.validate(for: spec.system)
+        case .cpuCount(let count):
+            try limits?.check(cpuCount: count)
+        case .memorySize(let size):
+            try limits?.check(memorySize: size)
+        case .network(let choice):
+            try choice.validate()
+        case .snapshotPolicy(let policy):
+            try policy.validate()
         }
     }
 
@@ -31,22 +61,26 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .clipboard(let sharing): configuration.clipboard = sharing
         case .share, .unshare: configuration.shares = applied(to: configuration.shares)
         case .shortcuts(let profile): configuration.shortcuts = profile
+        case .cpuCount(let count): configuration.cpuCount = count
+        case .memorySize(let size): configuration.memorySize = size
+        case .network(let choice): configuration.network = choice.attachment(keeping: configuration.network)
+        case .snapshotPolicy(let policy): configuration.snapshotPolicy = policy
         }
     }
 
+    // What a running machine's worker takes; the others never reach one.
     public func apply(to spec: inout VirtualMachineSpec) {
         switch self {
         case .clipboard(let sharing): spec.clipboard = sharing
         case .share, .unshare: spec.shares = applied(to: spec.shares ?? [])
         case .shortcuts(let profile): spec.shortcuts = profile
+        case .cpuCount, .memorySize, .network, .snapshotPolicy: break
         }
     }
 
     // A replaced share keeps its place.
     public func applied(to shares: [SharedFolder]) -> [SharedFolder] {
         switch self {
-        case .clipboard, .shortcuts:
-            return shares
         case .share(let share):
             var shares = shares
             if let index = shares.firstIndex(where: { $0.name.lowercased() == share.name.lowercased() }) {
@@ -57,6 +91,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             return shares
         case .unshare(let name):
             return shares.filter { $0.name.lowercased() != name.lowercased() }
+        default:
+            return shares
         }
     }
 }
@@ -69,6 +105,45 @@ extension MachineSettingChange: CustomStringConvertible {
             "share \(share.name) at \(share.folder.path(percentEncoded: false))" + (share.readOnly ? ", read-only" : "")
         case .unshare(let name): "unshare \(name)"
         case .shortcuts(let profile): "shortcuts \(profile.rawValue)"
+        case .cpuCount(let count): "\(count) processors"
+        case .memorySize(let size): "\(ResourceLimitsError.size(size)) of memory"
+        case .network(let choice): "network \(choice)"
+        case .snapshotPolicy(let policy): "snapshot policy \(policy)"
+        }
+    }
+}
+
+// A library machine's network: private NAT, or a shared network osmatesd keeps by name (ADR-0010, ADR-0079).
+public enum NetworkChoice: Codable, Hashable, Sendable, CustomStringConvertible {
+    case nat
+    case shared(name: String)
+
+    public init(_ attachment: NetworkAttachment?) {
+        switch attachment {
+        case .vmnet(let network, _, _): self = .shared(name: network.name)
+        case .nat, nil: self = .nat
+        }
+    }
+
+    public func validate() throws {
+        if case .shared(let name) = self {
+            try NetworkSpec(name: name).validate()
+        }
+    }
+
+    // The machine keeps its MAC address, so its guest keeps its interface.
+    public func attachment(keeping current: NetworkAttachment?) -> NetworkAttachment {
+        let address = current?.macAddress ?? .randomLocallyAdministered()
+        return switch self {
+        case .nat: .nat(macAddress: address)
+        case .shared(let name): .vmnet(network: NetworkSpec(name: name), ownership: .daemon, macAddress: address)
+        }
+    }
+
+    public var description: String {
+        switch self {
+        case .nat: "nat"
+        case .shared(let name): "shared:\(name)"
         }
     }
 }

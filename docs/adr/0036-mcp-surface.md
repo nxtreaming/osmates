@@ -7,6 +7,9 @@
   argument. Point 8 and the last consequence are superseded by
   [ADR-0077](0077-agent-permissions-approvals-and-leases.md): osmatesd holds the session to its profile and to what
   the person allowed, and `control_acquire` and `control_release` join the machines: 34 tools.
+  [ADR-0079](0079-snapshots-and-machine-settings.md) adds to point 2: `vm_snapshots` names each snapshot by its
+  identifier first, with why it was taken, what deleting it frees and whether it is kept, and `vm_revert`'s result
+  names the snapshot taken before the revert.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests`, `MCPServerTests`, `VirtualMachineToolboxTests`, `OSMatesClientsTests`,
   `VisionTextRecognizerTests`, `IntegrationTests.AgentProtocol`, `IntegrationTests.ClientContract`

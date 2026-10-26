@@ -1,0 +1,6 @@
+import Foundation
+
+// The panes of a machine's Settings window, which the window and the links to it share (ADR-0079).
+public enum MachineSettingsPane: String, CaseIterable, Hashable, Sendable {
+    case hardware, display, network, sharing, snapshots
+}

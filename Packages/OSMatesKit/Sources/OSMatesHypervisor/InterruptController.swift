@@ -14,10 +14,14 @@ struct InterruptController: Sendable {
     init(cpuCount: Int) throws {
         var distributorSize = 0
         var redistributorSize = 0
+        var redistributorRegionSize = 0
         var distributorAlignment = 0
         var redistributorAlignment = 0
         try check(hv_gic_get_distributor_size(&distributorSize), "hv_gic_get_distributor_size")
         try check(hv_gic_get_redistributor_size(&redistributorSize), "hv_gic_get_redistributor_size")
+        // Every vCPU the framework supports has its redistributor there, whatever this machine has.
+        try check(
+            hv_gic_get_redistributor_region_size(&redistributorRegionSize), "hv_gic_get_redistributor_region_size")
         try check(hv_gic_get_distributor_base_alignment(&distributorAlignment), "hv_gic_get_distributor_base_alignment")
         try check(
             hv_gic_get_redistributor_base_alignment(&redistributorAlignment), "hv_gic_get_redistributor_base_alignment")
@@ -30,7 +34,7 @@ struct InterruptController: Sendable {
         try check(hv_gic_get_spi_interrupt_range(&firstSPI, &count), "hv_gic_get_spi_interrupt_range")
         guard MemoryMap.gicDistributor % UInt64(distributorAlignment) == 0,
             MemoryMap.gicRedistributors % UInt64(redistributorAlignment) == 0,
-            MemoryMap.gicRedistributors + UInt64(redistributorSize * cpuCount) <= MemoryMap.uart,
+            HypervisorLimits.redistributorsFit(UInt64(redistributorRegionSize)),
             MemoryMap.gicMessageFrame % UInt64(messageFrameAlignment) == 0,
             MemoryMap.gicMessageFrame + UInt64(messageFrameSize) <= MemoryMap.gicRedistributors,
             MemoryMap.gicDistributor + UInt64(distributorSize) <= MemoryMap.gicMessageFrame,

@@ -11,6 +11,9 @@
   clone of a Windows machine gets a new VM generation. Point 7 is amended by
   [ADR-0077](0077-agent-permissions-approvals-and-leases.md): an agent's clone has no shares and its clipboard off, and
   is the agent's.
+  Points 5 and 7 are also amended by [ADR-0079](0079-snapshots-and-machine-settings.md): an ephemeral clone and a
+  throwaway run take no automatic snapshot, another clone keeps its source's snapshot policy, and a clone is checked
+  against the host's limits.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

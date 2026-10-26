@@ -15,6 +15,8 @@
   and open files with a snapshot's memory and opens them again at its restore. The clone rule is amended by
   [ADR-0077](0077-agent-permissions-approvals-and-leases.md): shares are `host_transfer` for an agent, and an agent's
   clone gets none.
+  [ADR-0079](0079-snapshots-and-machine-settings.md) puts shares in the Settings window, whose Read Only switch replaces
+  a share with the same name.
 - Date: 2026-10-11
 - Evidence: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`,
   `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`,

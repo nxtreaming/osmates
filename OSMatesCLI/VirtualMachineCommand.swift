@@ -296,17 +296,31 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 guard isatty(STDIN_FILENO) != 0 else {
                     throw ValidationError("Pass --yes to undo without a terminal to ask on.")
                 }
+                // As the app's alerts say it, by osmatesd's rule (ADR-0079).
+                let savedFirst = info.configuration.map {
+                    " "
+                        + $0.savedBeforeRevert(state: info.status.state, pauseReason: info.status.pauseReason)
+                        .description
+                }
                 print(
                     "\(info.status.name)'s disks return to \(snapshot.name). Changes since then are lost, yours "
-                        + "included. Shared folders and copies on this Mac stay as they are. Undo the session? [y/N] ",
+                        + "included. Shared folders and copies on this Mac stay as they are.\(savedFirst ?? "") Undo "
+                        + "the session? [y/N] ",
                     terminator: "")
                 guard readLine()?.lowercased().hasPrefix("y") == true else {
                     print("Nothing changed.")
                     return
                 }
             }
-            let status = try await service.undoAgentSession(of: machine)
-            print("\(status.name) is back at \(snapshot.name) and \(VirtualMachineToolbox.state(of: status)).")
+            let result = try await service.undoAgentSession(of: machine)
+            print(
+                "\(result.status.name) is back at \(snapshot.name) and \(VirtualMachineToolbox.state(of: result.status))."
+            )
+            if let saved = result.savedBefore {
+                print("The machine as it was is snapshot \"\(saved.name)\" (\(saved.id)).")
+            } else if let reason = result.notSavedBecause {
+                print("Nothing was saved first: \(reason)")
+            }
         }
     }
 

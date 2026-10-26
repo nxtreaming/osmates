@@ -179,20 +179,40 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         ) { if case .snapshot(let snapshot) = $0 { snapshot } else { nil } }
     }
 
-    public func snapshots(of machine: String) async throws -> [SnapshotRecord] {
+    public func snapshots(of machine: String) async throws -> [SnapshotDetails] {
         try await send(.listSnapshots(machine: machine), "listSnapshots") {
             if case .snapshots(let snapshots) = $0 { snapshots } else { nil }
         }
     }
 
-    public func revert(_ machine: String, to snapshot: String) async throws -> VirtualMachineStatus {
+    public func revert(_ machine: String, to snapshot: String) async throws -> RevertResult {
         try await send(.revertSnapshot(machine: machine, snapshot: snapshot), "revertSnapshot") {
-            if case .virtualMachine(let status) = $0 { status } else { nil }
+            if case .reverted(let result) = $0 { result } else { nil }
         }
     }
 
     public func deleteSnapshot(_ snapshot: String, of machine: String) async throws {
         try await perform(.deleteSnapshot(machine: machine, snapshot: snapshot), "deleteSnapshot")
+    }
+
+    public func editSnapshot(_ snapshot: String, of machine: String, _ edit: SnapshotEdit) async throws
+        -> SnapshotRecord
+    {
+        try await send(.editSnapshot(machine: machine, snapshot: snapshot, edit), "editSnapshot") {
+            if case .snapshot(let snapshot) = $0 { snapshot } else { nil }
+        }
+    }
+
+    public func snapshotScreen(_ snapshot: String, of machine: String) async throws -> Data? {
+        try await send(.snapshotScreen(machine: machine, snapshot: snapshot), "snapshotScreen") {
+            if case .screen(let png) = $0 { .some(png) } else { nil }
+        }
+    }
+
+    public func resourceLimits(of machine: String) async throws -> ResourceLimits {
+        try await send(.resourceLimits(machine: machine), "resourceLimits") {
+            if case .resourceLimits(let limits) = $0 { limits } else { nil }
+        }
     }
 
     public func log(_ source: MachineLogSource, of machine: String, limit: Int) async throws -> String {
@@ -225,9 +245,9 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         }
     }
 
-    public func undoAgentSession(of machine: String) async throws -> VirtualMachineStatus {
+    public func undoAgentSession(of machine: String) async throws -> RevertResult {
         try await send(.undoAgentSession(machine: machine), "undoAgentSession") {
-            if case .virtualMachine(let status) = $0 { status } else { nil }
+            if case .reverted(let result) = $0 { result } else { nil }
         }
     }
 

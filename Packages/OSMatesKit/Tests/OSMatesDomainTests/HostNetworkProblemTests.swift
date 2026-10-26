@@ -75,7 +75,10 @@ import Testing
             step: .startMachine, cause: .refused(status: 1001, meaning: "general failure"), firewall: ["a"],
             internet: .through(HostRoute(interface: "en0", isTunnel: false)))
         #expect(try JSONDecoder().decode(HostNetworkProblem.self, from: JSONEncoder().encode(problem)) == problem)
-        let snapshot = SnapshotRecord(name: "off", includesMemory: true, withoutNetwork: true)
+        let snapshot = SnapshotRecord(
+            name: "off", includesMemory: true,
+            hardware: MachineHardware(cpuCount: 2, memorySize: 4 << 30, diskSize: 32 << 30, display: nil),
+            withoutNetwork: true)
         #expect(try SnapshotRecord.decode(snapshot.encoded()) == snapshot)
     }
 

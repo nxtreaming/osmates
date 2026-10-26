@@ -47,6 +47,12 @@ extension IntegrationTests {
                 #expect(FileManager.default.fileExists(atPath: file.path), "missing \(file.lastPathComponent)")
             }
             #expect(!FileManager.default.fileExists(atPath: bundle.seed.path))
+            // ADR-0079: the restore image's minimums stay with the machine, and nothing below them is taken.
+            let requirements = try #require(machine.requirements, "the restore image's minimums")
+            #expect(requirements.cpuCount >= 2 && requirements.memorySize >= 4 << 30)
+            #expect(throws: (any Error).self) {
+                try environment.run(environment.cli, "vm", "set", name, "--cpus", String(requirements.cpuCount - 1))
+            }
 
             // The set-up's own boot installed the agent, which answered before the machine joined the library.
             let events = try environment.events(of: spec)

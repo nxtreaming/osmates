@@ -47,6 +47,12 @@ import Testing
         Call(name: "snapshots", asked: .grant(.observe), leases: false) { gate, machine in
             _ = try await gate.snapshots(of: machine.name)
         },
+        Call(name: "snapshot screen", asked: .grant(.observe), leases: false) { gate, machine in
+            _ = try await gate.snapshotScreen("x", of: machine.name)
+        },
+        Call(name: "resource limits", asked: .grant(.observe), leases: false) { gate, machine in
+            _ = try await gate.resourceLimits(of: machine.name)
+        },
         Call(name: "log", asked: .grant(.observe), leases: false) { gate, machine in
             _ = try await gate.log(.events, of: machine.name, limit: 10)
         },
@@ -211,7 +217,8 @@ import Testing
         try await world.grant([.snapshots], on: .machine("dev"))
         let gate = world.gate(try await world.session())
         _ = try await gate.createSnapshot(of: machine.name, named: "mine", includingMemory: false)
-        let began = try #require(try await world.supervisor.snapshots(of: "dev").first { $0.session != nil })
+        let began = try #require(
+            try await world.supervisor.snapshots(of: "dev").map(\.record).first { $0.session != nil })
         _ = try await gate.createSnapshot(of: machine.name, named: began.id.uuidString, includingMemory: false)
 
         for reference in [began.name, began.id.uuidString] {
@@ -255,6 +262,7 @@ import Testing
             { _ = try await gate.sshEndpoint(of: machine.name, user: nil, renewHostKey: false) },
             { _ = try await gate.control(.resume, of: machine.name) },
             { _ = try await gate.undoAgentSession(of: machine.name) },
+            { _ = try await gate.editSnapshot("x", of: machine.name, SnapshotEdit(isKept: true)) },
             { try await gate.pause(machine.id) },
             { _ = try await gate.startJob(.compactDisk(machine: machine.name), media: nil) },
             {

@@ -95,6 +95,9 @@ import Testing
         #expect(item(model, "desk")?.hasDisplay == true && item(model, "dev")?.hasDisplay == false)
         #expect(item(model, "dl")?.isCreation == true && item(model, "dl")?.canCancel == true)
         #expect(item(model, "spec")?.isInLibrary == false && item(model, "spec")?.state == .starting)
+        // Snapshots and Machine Settings are a library machine's windows (ADR-0079).
+        #expect(item(model, "dev")?.hasLibraryWindows == true)
+        #expect(item(model, "dl")?.hasLibraryWindows == false && item(model, "spec")?.hasLibraryWindows == false)
         running.cancel()
         await images.release()
         _ = try await creating.value

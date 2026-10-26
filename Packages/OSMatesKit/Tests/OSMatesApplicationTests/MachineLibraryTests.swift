@@ -693,3 +693,39 @@ import Testing
         }
     }
 }
+
+// Limits, the policy of clones and retention (ADR-0079).
+extension MachineLibraryTests {
+    @Test func limitsCombineHostEngineAndRequirements() async throws {
+        let linux = try await create(request())
+        #expect(library.resourceLimits(of: linux).cpuCounts == 1...10)
+        var windows = linux
+        windows.operatingSystem = .windows
+        #expect(library.resourceLimits(of: windows).cpuCounts == 2...10)
+        #expect(library.resourceLimits(of: windows).memorySizes.lowerBound == 4 << 30)
+    }
+
+    @Test func macOSRecordsItsRequirements() async throws {
+        let (machine, _) = try await stageMacOS(macOSRequest())
+        #expect(machine.requirements == MachineRequirements(FakeRestoreImageCatalog.latest))
+    }
+
+    @Test func ephemeralClonesAndThrowawayRunsTakeNone() async throws {
+        let source = try await create(request())
+        let kept = try await library.clone(
+            source, files: nil, snapshot: nil, as: "copy", isEphemeral: false, owner: nil)
+        let throwaway = try await library.clone(
+            source, files: nil, snapshot: nil, as: "scratch", isEphemeral: true, owner: nil)
+        #expect(kept.snapshotPolicy == source.snapshotPolicy)
+        #expect(throwaway.snapshotPolicy == .none)
+    }
+
+    @Test func aCloneOverTheLimitsIsRefused() async throws {
+        var source = try await create(request())
+        source.memorySize = 64 << 30
+        try await store.update(source)
+        await #expect(throws: ServiceError.self) {
+            _ = try await library.clone(source, files: nil, snapshot: nil, as: "copy", isEphemeral: false, owner: nil)
+        }
+    }
+}

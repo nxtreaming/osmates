@@ -1,0 +1,313 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesPresentation
+import OSMatesTesting
+import Testing
+
+// The Settings window's model over the real supervisor with fakes (ADR-0079).
+@MainActor
+@Suite(.timeLimit(.minutes(1))) struct MachineSettingsModelTests {
+    let launcher = FakeWorkerLauncher()
+    let networks = FakeNetworkProvider()
+    let store = FakeMachineStore()
+    let control = FakeMachineControl(display: DisplaySpec(width: 1280, height: 800))
+    let library: MachineLibrary
+    let supervisor: VirtualMachineSupervisor
+    let service: ForwardingService
+    let memory = MachineSettingsMemory(suite: "com.osmates.tests.settings.\(UUID().uuidString)")
+
+    init() {
+        library = .fake(store: store)
+        supervisor = VirtualMachineSupervisor(
+            networks: networks, launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
+            processes: FakeProcessMonitor(),
+            processIdentifier: 1, version: "1", timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(10)))
+        service = ForwardingService(supervisor)
+    }
+
+    func machine(_ name: String = "dev") async throws -> MachineConfiguration {
+        try await supervisor.createMachine(
+            MachineRequest(name: name, image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+    }
+
+    // On the engine, at 200%.
+    func windows(_ name: String = "dev", display: DisplaySpec = DisplaySpec(width: 2048, height: 1280, scale: 2))
+        async throws -> MachineConfiguration
+    {
+        var machine = try await machine(name)
+        machine.operatingSystem = .windows
+        machine.memorySize = 4 << 30
+        machine.display = display
+        try await store.update(machine)
+        return machine
+    }
+
+    func run(_ machine: MachineConfiguration) async throws {
+        _ = try await supervisor.startMachine(named: machine.name)
+        _ = try await supervisor.checkIn(machine.id, worker: 9, control: control)
+        try await supervisor.report(.running, detail: nil, for: machine.id)
+    }
+
+    func model(_ machine: MachineConfiguration, pane: MachineSettingsPane? = nil) async throws
+        -> MachineSettingsModel
+    {
+        let model = MachineSettingsModel(
+            machine: machine.id, service: service, memory: memory, requestedPane: pane,
+            timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)))
+        #expect(await model.load())
+        return model
+    }
+
+    func until(_ condition: @MainActor () async throws -> Bool) async throws {
+        for _ in 0..<300 where !(try await condition()) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(try await condition())
+    }
+
+    @Test func hardwareIsEditableOnlyWhileStopped() async throws {
+        let machine = try await machine()
+        #expect(try await model(machine).isHardwareEditable)
+        try await run(machine)
+        let running = try await model(machine)
+        #expect(!running.isHardwareEditable && running.isRunning)
+
+        await running.setProcessors(4)
+        #expect(running.error(of: .processors) as? ServiceError == .settingNeedsStoppedMachine("dev"))
+    }
+
+    @Test func stepperRangesComeFromTheLimits() async throws {
+        let model = try await model(try await machine())
+        #expect(model.processorRange == 1...10)
+        #expect(model.memoryRange.upperBound == 28 << 30)
+    }
+
+    @Test func memoryInputParsesAndRounds() {
+        #expect(ByteSizeInput.memory("8") == 8 << 30)
+        #expect(ByteSizeInput.memory("8 GB") == 8 << 30)
+        #expect(ByteSizeInput.memory("8192 MB") == 8 << 30)
+        #expect(ByteSizeInput.memory("2.5") == (2 << 30) + (512 << 20))
+        #expect(ByteSizeInput.memory("1.0000001 GB") == 1 << 30)
+        #expect(ByteSizeInput.memory("lots") == nil && ByteSizeInput.memory("0") == nil)
+    }
+
+    @Test func commitsOnReturnOrFocusLoss() async throws {
+        let model = try await model(try await machine())
+
+        await model.commitMemory("3 GB")
+        await model.setProcessors(3)
+
+        let changed = try await library.machine(named: "dev")
+        #expect(changed.memorySize == 3 << 30 && changed.cpuCount == 3)
+        #expect(model.configuration?.memorySize == 3 << 30)
+        #expect(model.steppedMemory(by: 1) == 4 << 30 && model.steppedMemory(by: -1) == 2 << 30)
+    }
+
+    @Test func showsTheErrorUnderItsControl() async throws {
+        let model = try await model(try await machine())
+
+        await model.setProcessors(64)
+        await model.commitMemory("many")
+        await model.commitDisplay(width: "wide", height: "900")
+
+        #expect(model.error(of: .processors) != nil)
+        #expect(model.error(of: .memory) as? SettingsInputProblem == .memory("many"))
+        #expect(model.error(of: .display) as? SettingsInputProblem == .displaySize(width: "wide", height: "900"))
+        #expect(model.error(of: .network) == nil && model.failure == nil)
+        await model.setProcessors(3)
+        #expect(model.error(of: .processors) == nil)
+    }
+
+    // Not one a spec file's machine made with other settings, which would refuse this machine at its start.
+    @Test func offersKnownSharedNetworks() async throws {
+        _ = try await networks.acquire(NetworkSpec(name: "build"))
+        _ = try await networks.acquire(NetworkSpec(name: "private", mode: .hostOnly))
+        let model = try await model(try await machine())
+        #expect(model.network == .nat && model.knownSharedNetworks == ["build"])
+
+        await model.setNetwork(.shared(name: "lab"))
+
+        #expect(model.network == .shared(name: "lab"))
+        #expect(model.knownSharedNetworks == ["build", "lab"])
+        await model.setNetwork(.shared(name: "private"))
+        #expect(model.error(of: .network) != nil && model.network == .shared(name: "lab"))
+    }
+
+    @Test func displayUsesResizeDisplay() async throws {
+        var machine = try await machine()
+        machine.display = DisplaySpec(width: 1280, height: 800)
+        try await store.update(machine)
+        let model = try await model(machine)
+
+        await model.setDisplay(width: 1920, height: 1200, scale: 1)
+
+        #expect(try await library.machine(named: "dev").display == DisplaySpec(width: 1920, height: 1200))
+        #expect(service.calls("resizeDisplay") == 1)
+        #expect(!model.displaySizes(screenWidth: 1512, screenHeight: 945).isEmpty)
+    }
+
+    @Test func clipboardOnlyForWindows() async throws {
+        #expect(try await !model(try await machine()).offersClipboard)
+        #expect(try await model(try await windows("win")).offersClipboard)
+    }
+
+    @Test func sharesOnlyOnEngineMachines() async throws {
+        let model = try await model(try await machine())
+        #expect(!model.offersShares && model.shares.isEmpty)
+        #expect(model.shareName(for: URL(filePath: "/Users/dat/src")) == "src")
+        #expect(try await self.model(try await windows("win")).offersShares)
+    }
+
+    // A macOS machine's window sets its scale, and osmatesd refuses one from elsewhere (ADR-0048).
+    @Test func retinaOnlyOnTheEngine() async throws {
+        var mac = try await machine()
+        mac.operatingSystem = .macOS
+        mac.display = DisplaySpec(width: 2880, height: 1800, scale: 2)
+        try await store.update(mac)
+        #expect(try await !model(mac).offersRetina)
+        #expect(try await model(try await windows("win")).offersRetina)
+    }
+
+    // The same points at the other scale, in the engine's steps of 8 pixels and within its 4088.
+    @Test func retinaKeepsThePointsWithinTheEnginesRule() async throws {
+        let model = try await model(try await windows(display: DisplaySpec(width: 2568, height: 1604, scale: 2)))
+
+        await model.setRetina(false)
+
+        #expect(model.error(of: .display) == nil)
+        #expect(try await library.machine(named: "dev").display == DisplaySpec(width: 1280, height: 802))
+        var machine = try await library.machine(named: "dev")
+        machine.display = DisplaySpec(width: 2560, height: 1440)
+        try await store.update(machine)
+        _ = await model.load()
+
+        await model.setRetina(true)
+
+        #expect(model.error(of: .display) == nil)
+        #expect(try await library.machine(named: "dev").display == DisplaySpec(width: 4088, height: 2299, scale: 2))
+    }
+
+    @Test func showsAPendingShareAndItsDenial() async throws {
+        let machine = try await windows(display: DisplaySpec(width: 2048, height: 1280))
+        try await run(machine)
+        let model = try await model(machine)
+        control.settingDelay = .milliseconds(300)
+
+        let adding = Task { await model.addShare(folder: URL(filePath: "/Users/dat/Documents")) }
+        try await until { model.shares.first?.isApplying == true }
+        #expect(model.shares.map(\.share.name) == ["Documents"])
+        await adding.value
+        #expect(model.shares.first?.isApplying == false)
+
+        control.settingDelay = .zero
+        control.settingRefusal = .shareUnavailable("The worker cannot open /Users/dat/Desktop: not permitted")
+        await model.addShare(folder: URL(filePath: "/Users/dat/Desktop"))
+        #expect(model.error(of: .newShare) != nil)
+        #expect(!model.shares.contains { $0.share.name == "Desktop" })
+    }
+
+    @Test func loweringKeepAsksFirst() async throws {
+        let machine = try await machine()
+        for _ in 0..<3 {
+            _ = try await supervisor.takeSnapshot(of: machine, origin: .schedule(.hourly), includingMemory: false)
+        }
+        let model = try await model(machine)
+        var policy = model.policy
+        policy.keep = 1
+
+        await model.setPolicy(policy)
+        #expect(model.keepConfirmation == MachineSettingsModel.KeepConfirmation(policy: policy, deletes: 2))
+        #expect(try await supervisor.snapshots(of: "dev").count == 3, "nothing goes before the person agrees")
+
+        await model.confirmKeep()
+        #expect(try await supervisor.snapshots(of: "dev").count == 1)
+        #expect(model.policy.keep == 1)
+    }
+
+    @Test func restoresTheLastPanePerMachine() async throws {
+        let machine = try await machine()
+        let first = try await model(machine)
+        #expect(first.pane == .hardware)
+        first.pane = .network
+
+        #expect(try await model(machine).pane == .network)
+        memory.forget(besides: [])
+        #expect(try await model(machine).pane == .hardware, "a deleted machine's pane goes")
+    }
+
+    @Test func aPaneLinkWinsOverTheLastPane() async throws {
+        let machine = try await machine()
+        let first = try await model(machine)
+        first.pane = .network
+
+        #expect(try await model(machine, pane: .sharing).pane == .sharing)
+        #expect(try await model(machine).pane == .sharing)
+    }
+
+    @Test func followsChangesFromTheCLI() async throws {
+        let machine = try await machine()
+        let model = try await model(machine)
+        let running = Task { await model.run() }
+        defer { running.cancel() }
+
+        _ = try await supervisor.change(.cpuCount(5), of: "dev")
+
+        try await until { model.configuration?.cpuCount == 5 }
+    }
+
+    @Test func aDeletedMachineEndsTheRunWithoutAnAlert() async throws {
+        let machine = try await machine()
+        let model = try await model(machine)
+        let asked = service.calls("events")
+        let running = Task { await model.run() }
+        try await until { service.calls("events") >= asked + 2 }
+
+        try await supervisor.deleteMachine(named: "dev")
+
+        await running.value
+        #expect(model.isGone && model.failure == nil)
+    }
+
+    // As for a window restored after its machine was deleted.
+    @Test func aMachineDeletedBeforeTheFirstLoadEndsTheRun() async throws {
+        let machine = try await machine()
+        try await supervisor.deleteMachine(named: "dev")
+        let model = MachineSettingsModel(
+            machine: machine.id, service: service, memory: memory,
+            timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)))
+
+        await model.run()
+
+        #expect(model.isGone && !model.isLoaded && model.failure == nil)
+    }
+
+    @Test func waitsQuietlyWhileTheConnectionIsInterrupted() async throws {
+        let machine = try await machine()
+        let model = try await model(machine)
+        let asked = service.calls("events")
+        let running = Task { await model.run() }
+        defer { running.cancel() }
+        try await until { service.calls("events") >= asked + 2 }
+
+        service.interrupt(with: TestFailure())
+        try await until { model.connectionProblem != nil }
+        let tries = service.calls("status")
+        try await until { service.calls("status") >= tries + 3 }
+        #expect(model.failure == nil && model.isLoaded && !model.isGone)
+        _ = try await supervisor.change(.cpuCount(3), of: "dev")
+        service.restart(as: supervisor)
+
+        try await until { model.connectionProblem == nil && model.configuration?.cpuCount == 3 }
+        #expect(model.failure == nil)
+    }
+
+    @Test func windowRequestsAreTakenOnce() {
+        let requests = WindowRequests()
+        let machine = VirtualMachineID()
+        requests.requestPane(.network, of: machine)
+        requests.requestSnapshotSheet(of: machine)
+        #expect(requests.takePane(of: machine) == .network && requests.takePane(of: machine) == nil)
+        #expect(requests.takeSnapshotSheet(of: machine) && !requests.takeSnapshotSheet(of: machine))
+    }
+}

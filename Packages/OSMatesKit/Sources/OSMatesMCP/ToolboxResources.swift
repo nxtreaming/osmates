@@ -150,7 +150,8 @@ extension VirtualMachineToolbox {
         pause.
         - Work on a copy when you may break things: `vm_clone` (with `ephemeral` and `bind_to_session` it disappears \
         when it stops or this session ends), or `vm_run` to run one command in a throwaway clone and collect files.
-        - Take a snapshot before risky changes (`vm_snapshot`), and go back with `vm_revert`.
+        - Take a snapshot before risky changes (`vm_snapshot`), and go back with `vm_revert`, which first snapshots \
+        the machine as it is unless its policy says not to.
 
         ## Long operations
         - Creating, starting, reverting, deleting a machine that is shutting down, copying and running programs can \

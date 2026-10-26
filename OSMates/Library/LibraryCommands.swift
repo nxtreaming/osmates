@@ -4,6 +4,7 @@ import SwiftUI
 // What the menus act on: the library window's selection, while that window is focused.
 struct LibraryFocus {
     var model: LibraryModel
+    var requests: WindowRequests
     var newMachine: () -> Void
     var find: () -> Void
 }
@@ -16,6 +17,7 @@ extension FocusedValues {
 // on the selection.
 struct LibraryCommands: Commands {
     @FocusedValue(\.library) private var library
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -57,6 +59,31 @@ struct LibraryCommands: Commands {
                 }
             }
             .disabled(selected?.canCompact != true)
+            Divider()
+            // A machine's snapshots and settings are windows of their own (ADR-0079).
+            Button("Take Snapshot…") {
+                if let library, let selected {
+                    library.requests.requestSnapshotSheet(of: selected.id)
+                    openWindow(id: SnapshotsWindow.id, value: selected.id)
+                }
+            }
+            .disabled(selected?.hasLibraryWindows != true || selected?.state == .starting)
+            Button("Show Snapshots") {
+                if let selected { openWindow(id: SnapshotsWindow.id, value: selected.id) }
+            }
+            .disabled(selected?.hasLibraryWindows != true)
+            Button("Undo Agent Session…") {
+                if let library, let selected, let info = library.model.selectedInfo, let snapshot = info.sessionSnapshot
+                {
+                    Task { await Confirmation.undoAgentSession(selected, to: snapshot, info: info, in: library.model) }
+                }
+            }
+            .disabled(library?.model.selectedInfo?.sessionSnapshot == nil)
+            Button("Machine Settings…") {
+                if let selected { openWindow(id: MachineSettingsWindow.id, value: selected.id) }
+            }
+            .keyboardShortcut(",", modifiers: [.command, .option])
+            .disabled(selected?.hasLibraryWindows != true)
             Divider()
             Button("Delete…") {
                 if let library, let selected {

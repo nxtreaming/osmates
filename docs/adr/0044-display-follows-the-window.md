@@ -11,7 +11,8 @@
   sizing covers both engines and asks for nothing on opening, and `displayRequested` goes (8, 9), and
   Virtualization.framework machines resize (12). Amended by part 2 of
   [ADR-0064](0064-hypervisor-memory-and-suspend.md): a restored display keeps its saved size and scale, which the
-  machine's configuration takes before the agent answers.
+  machine's configuration takes before the agent answers. [ADR-0079](0079-snapshots-and-machine-settings.md) offers the
+  sizes of the display rule that fit the screen in the Settings window.
 - Date: 2026-10-11
 - Evidence: `EDIDTests`, `VirtioGPUTests`, `MachineDisplayTests`, `USBInputTests`, `DisplayWindowSizingTests`,
   `DisplayTests`, `InputActionTests`, `MachineConfigurationTests`, `WindowsAnswerFileTests`, `MachineLibraryTests`,

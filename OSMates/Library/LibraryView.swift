@@ -1,11 +1,16 @@
+import OSMatesContracts
 import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
+import os
 
 // The library window: machines and creations in the sidebar, the selected one in the detail (ADR-0047).
 struct LibraryView: View {
     @Environment(LibraryModel.self) private var model
     @Environment(BackgroundService.self) private var background
+    @Environment(WindowRequests.self) private var requests
+    @Environment(ApprovalModel.self) private var approvals
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.scenePhase) private var scenePhase
     @SceneStorage("library.selection") private var storedSelection = ""
     @State private var showsCreator = false
@@ -62,8 +67,16 @@ struct LibraryView: View {
         }
         .focusedSceneValue(
             \.library,
-            LibraryFocus(model: model, newMachine: { showsCreator = true }, find: { searchFocused = true })
+            LibraryFocus(
+                model: model, requests: requests, newMachine: { showsCreator = true }, find: { searchFocused = true })
         )
+        .onOpenURL { open($0) }
+        // A deleted machine's Settings window forgets its last pane (ADR-0079).
+        .onChange(of: model.items.map(\.id)) { _, ids in
+            if model.isLoaded {
+                MachineSettingsMemory().forget(besides: Set(ids))
+            }
+        }
         .task {
             background.refresh()
             await model.run()
@@ -179,6 +192,29 @@ struct LibraryView: View {
             .disabled(model.status == nil)
             .help("Create a machine")
             .accessibilityIdentifier("toolbar.newMachine")
+        }
+    }
+
+    // A question's link brings it forward (ADR-0077); a machine's link only opens its window (ADR-0079). Anything else
+    // is dropped.
+    private func open(_ url: URL) {
+        if ApprovalID(url: url) != nil {
+            approvals.open(url)
+            return
+        }
+        guard let link = AppLink(url) else {
+            Logger(subsystem: "com.osmates.OSMates", category: "app").notice(
+                "Dropped a link the app does not take: \(url.absoluteString, privacy: .public)")
+            return
+        }
+        switch link.destination {
+        case .snapshots:
+            openWindow(id: SnapshotsWindow.id, value: link.machine)
+        case .settings(let pane):
+            if let pane {
+                requests.requestPane(pane, of: link.machine)
+            }
+            openWindow(id: MachineSettingsWindow.id, value: link.machine)
         }
     }
 

@@ -101,6 +101,8 @@ let supervisor = VirtualMachineSupervisor(
     version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
 )
 let jobs = JobQueue(service: supervisor, output: FileJobOutputStore(), host: hostFiles)
+// The snapshots taken by schedule (ADR-0079).
+let automaticSnapshots = AutomaticSnapshots(supervisor: supervisor, library: library)
 // Downloads an earlier osmatesd left go on by themselves; an installation goes on once its worker rejoins. What an
 // earlier osmatesd left to delete goes first (ADR-0053).
 Task {
@@ -108,6 +110,7 @@ Task {
     await supervisor.resume()
     await jobs.resumeCreations()
 }
+Task { await automaticSnapshots.run() }
 // ssh reads OSMates' file before its ProxyCommand asks osmatesd anything.
 Task {
     do {

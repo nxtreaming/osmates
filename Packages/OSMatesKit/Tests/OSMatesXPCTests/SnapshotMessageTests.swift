@@ -1,0 +1,127 @@
+import Foundation
+import OSMatesApplication
+import OSMatesContracts
+import OSMatesDomain
+import Testing
+
+@testable import OSMatesXPC
+
+// The requests and replies of snapshots and settings (ADR-0079).
+@Suite struct SnapshotMessageTests {
+    static let hardware = MachineHardware(cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, display: nil)
+
+    func roundTrip<Message: Codable>(_ message: Message) throws -> Message {
+        try MessageEnvelope.decode(Message.self, from: MessageEnvelope.encode(message)).body
+    }
+
+    @Test func roundTripsTheNewRequests() throws {
+        let edit = SnapshotEdit(name: "fresh", isKept: true)
+        guard
+            case .editSnapshot("dev", "clean", let decoded) = try roundTrip(
+                DaemonRequest.editSnapshot(machine: "dev", snapshot: "clean", edit))
+        else {
+            Issue.record("expected editSnapshot")
+            return
+        }
+        #expect(decoded == edit)
+        guard
+            case .snapshotScreen("dev", "clean") = try roundTrip(
+                DaemonRequest.snapshotScreen(machine: "dev", snapshot: "clean")),
+            case .resourceLimits("dev") = try roundTrip(DaemonRequest.resourceLimits(machine: "dev"))
+        else {
+            Issue.record("expected snapshotScreen and resourceLimits")
+            return
+        }
+        let change = MachineSettingChange.network(.shared(name: "lab"))
+        guard
+            case .changeSetting(let decodedChange, "dev") = try roundTrip(
+                DaemonRequest.changeSetting(change, machine: "dev"))
+        else {
+            Issue.record("expected changeSetting")
+            return
+        }
+        #expect(decodedChange == change)
+    }
+
+    @Test func roundTripsTheNewReplies() throws {
+        let record = SnapshotRecord(
+            name: "Before claude-code", includesMemory: false,
+            origin: .agentSession(
+                AgentSessionMark(
+                    clientKey: "k", clientName: "claude-code",
+                    session: MachineOwner(processIdentifier: 1, startedAt: .now), startedAt: .now)),
+            hardware: Self.hardware)
+        let details = [
+            SnapshotDetails(record: record, reclaimableBytes: 1 << 20, savedStateBytes: nil, hasScreen: true)
+        ]
+        guard case .snapshots(let decoded) = try roundTrip(DaemonReply.snapshots(details)) else {
+            Issue.record("expected snapshots")
+            return
+        }
+        #expect(decoded == details)
+        let result = RevertResult(
+            status: VirtualMachineStatus(id: VirtualMachineID(), name: "dev", state: .stopped), savedBefore: record)
+        guard case .reverted(let reverted) = try roundTrip(DaemonReply.reverted(result)) else {
+            Issue.record("expected reverted")
+            return
+        }
+        #expect(reverted == result)
+        guard case .screen(let png) = try roundTrip(DaemonReply.screen(Data([1, 2]))), png == Data([1, 2]),
+            case .screen(nil) = try roundTrip(DaemonReply.screen(nil))
+        else {
+            Issue.record("expected a screen")
+            return
+        }
+        let limits = ResourceLimits(
+            cpuCounts: 2...12, memorySizes: (4 << 30)...(24 << 30), hostProcessors: 12, hostMemory: 24 << 30)
+        guard case .resourceLimits(let decodedLimits) = try roundTrip(DaemonReply.resourceLimits(limits)) else {
+            Issue.record("expected resourceLimits")
+            return
+        }
+        #expect(decodedLimits == limits)
+    }
+}
+
+@Suite struct AppLinkTests {
+    let machine = VirtualMachineID()
+
+    @Test func parsesSnapshotsAndSettingsLinks() throws {
+        let base = "osmates://machine/\(machine)"
+        #expect(AppLink(try #require(URL(string: "\(base)/snapshots")))?.destination == .snapshots)
+        #expect(AppLink(try #require(URL(string: "\(base)/settings")))?.destination == .settings(pane: nil))
+        #expect(
+            AppLink(try #require(URL(string: "\(base)/settings?pane=network")))?.destination
+                == .settings(pane: .network))
+        #expect(AppLink(try #require(URL(string: "\(base)/snapshots")))?.machine == machine)
+    }
+
+    @Test func buildsWhatItParses() {
+        for destination in [AppLink.Destination.snapshots, .settings(pane: nil)]
+            + MachineSettingsPane.allCases.map({ .settings(pane: $0) })
+        {
+            let link = AppLink(machine: machine, destination: destination)
+            #expect(AppLink(link.url) == link)
+            #expect(link.url.scheme == "osmates" && ApprovalID(url: link.url) == nil)
+        }
+    }
+
+    @Test(arguments: [
+        "osmates://machine/snapshots",
+        "osmates://machine/\(VirtualMachineID())/snapshots/extra",
+        "osmates://machine/\(VirtualMachineID())/settings?pane=usb",
+        "osmates://machine/\(VirtualMachineID())/settings?pane=network&x=1",
+        "osmates://machine/\(VirtualMachineID())/snapshots?delete=all",
+        "osmates://library/\(VirtualMachineID())/snapshots",
+        "other://machine/\(VirtualMachineID())/snapshots",
+        "osmates://dev/screen",
+        "osmates://machine/info",
+        "osmates://approval/apr-0123456789ab",
+        "osmates://machine/\(VirtualMachineID())/undo-agent-session",
+        "osmates://machine/\(VirtualMachineID())/revert",
+        "osmates://user@machine/\(VirtualMachineID())/snapshots",
+        "osmates://machine/\(VirtualMachineID())/snapshots#top",
+    ])
+    func refusesMalformedLinks(_ text: String) throws {
+        #expect(AppLink(try #require(URL(string: text))) == nil)
+    }
+}

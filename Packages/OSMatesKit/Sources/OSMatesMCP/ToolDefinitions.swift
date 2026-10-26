@@ -312,13 +312,19 @@ extension VirtualMachineToolbox {
             annotations: annotations(readOnly: false), supportsTasks: true),
         MCPTool(
             name: "vm_snapshots", title: "List a virtual machine's snapshots",
-            description: "Lists a machine's snapshots, oldest first.",
+            description: """
+                Lists a machine's snapshots, oldest first: identifier, name, contents, date, why it was taken, what \
+                deleting it frees and whether it is kept. OSMates takes some itself: before your first change of a \
+                machine in this session, and before a revert. Name a snapshot by its identifier when names repeat.
+                """,
             inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
         MCPTool(
             name: "vm_revert", title: "Revert a virtual machine to a snapshot",
             description: """
                 Returns a machine to a snapshot, as a job. Everything the machine wrote since the snapshot is lost. \
-                A snapshot with memory resumes the machine where it was.
+                A snapshot with memory resumes the machine where it was, with the processors, memory and display it \
+                had then. OSMates first snapshots the machine as it is, unless its policy says not to; the result \
+                names that snapshot.
                 """,
             inputSchema: object(
                 ["vm": vm, "snapshot": string("The snapshot's name or identifier."), "wait_seconds": waitSeconds],

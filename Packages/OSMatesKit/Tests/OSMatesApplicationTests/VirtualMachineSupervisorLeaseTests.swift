@@ -17,7 +17,7 @@ import Testing
     }
 
     func sessionSnapshots(_ machine: MachineConfiguration) async throws -> [SnapshotRecord] {
-        try await supervisor.snapshots(of: machine.name).filter { $0.session != nil }
+        try await supervisor.snapshots(of: machine.name).map(\.record).filter { $0.session != nil }
     }
 
     func eventually(_ condition: () async throws -> Bool) async throws {
@@ -215,6 +215,22 @@ import Testing
         #expect(await world.store.reverts.last?.snapshot == latest.id)
     }
 
+    // The machine is saved before the session ends, so a save that fails leaves the session and the disks as they were
+    // (ADR-0079).
+    @Test func anUndoWhoseSaveFailsKeepsTheSession() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        let holder = holder()
+        _ = try await supervisor.takeControl(of: machine.id, for: holder)
+        world.control.snapshotRefusal = .snapshotFailed("the guest did not flush")
+
+        await #expect(throws: ServiceError.self) { _ = try await supervisor.undoAgentSession(of: "dev") }
+
+        #expect(await world.store.reverts.isEmpty)
+        #expect(try await supervisor.info(of: "dev").control?.holder == holder)
+        #expect(try await sessionSnapshots(machine).first?.session?.isLive == true)
+    }
+
     @Test func undoStopsAndStartsARunningMachine() async throws {
         let machine = try await world.machine()
         try await world.run(machine, worker: 8)
@@ -225,7 +241,7 @@ import Testing
         try await eventually { world.launcher.terminated == [8] }
         world.launcher.exit(8)
 
-        #expect(try await undo.value.state == .starting)
+        #expect(try await undo.value.status.state == .starting)
         #expect(await world.store.reverts.last?.snapshot == snapshot.id)
         #expect(world.launcher.launched == [machine.id, machine.id])
     }
@@ -300,5 +316,12 @@ import Testing
 
         try await eventually { try await supervisor.info(of: "dev").control == nil }
         #expect(try await sessionSnapshots(machine).first?.session?.isLive == false)
+        try await eventually {
+            let kinds = try await supervisor.events(after: nil, of: "dev", waiting: .zero).map(\.kind)
+            guard let ended = kinds.lastIndex(of: .controlEnded(holder: "“claude”", reason: .sessionEnded)) else {
+                return false
+            }
+            return kinds[ended...].contains(.snapshotsChanged)
+        }
     }
 }

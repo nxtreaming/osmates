@@ -79,6 +79,16 @@ closes when the installation ends; Start in the library opens the new machine in
 ([ADR-0063](docs/adr/0063-a-creations-worker-ends-with-its-creation.md)). Settings shows the background service
 ([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md)).
 
+Each machine has a Snapshots window and a Machine Settings… window, from the Machine menu of the app and of the
+machine's own window. Snapshots lists them newest first, with the screen when each was taken, what it holds, why it was
+taken and what deleting it frees: Take Snapshot…, Revert…, Rename, Keep, Quick Look (Space) and Delete…. A revert saves
+the machine first, and a snapshot with memory brings back the processors, memory and display it was taken with. After an
+agent's session, Undo Session… there takes back everything since its snapshot in one step, and the machine as it was is
+kept too. OSMates keeps 5 snapshots taken before reverts and the last 3 of agents' sessions; the Snapshots pane of the
+settings changes the 5 and adds hourly or daily ones. The settings change processors, memory and the network while the
+machine is shut down, and the display, the clipboard and a Windows machine's shared folders at any time
+([ADR-0079](docs/adr/0079-snapshots-and-machine-settings.md)).
+
 A machine's window has the machine's menus and a toolbar: Start, Pause or Resume, Shut Down, Take Snapshot, Keys and,
 for Windows, Clipboard. Click into the display and every key goes to the guest, ⌘Q and ⌘W too; ⌘V still pastes the
 Mac's clipboard into a Windows guest. Control-Option, or Machine > Release Keyboard, gives the keyboard back to the
@@ -135,8 +145,10 @@ tar c src | "$OSMATES" vm exec -i dev -- tar x -C /srv   # input and output stre
 "$OSMATES" vm clone dev scratch --ephemeral              # a copy with its own identity, deleted when it stops
 "$OSMATES" run dev --copy-in src:/srv/src -- make -C /srv/src test   # one command in a throwaway clone
 "$OSMATES" snapshot create dev --name clean --memory   # the machine keeps running
-"$OSMATES" snapshot list dev
-"$OSMATES" snapshot revert dev clean
+"$OSMATES" snapshot list dev                            # ids, why each was taken, what deleting it frees
+"$OSMATES" snapshot revert dev clean                    # saves the machine first, unless its policy says not to
+"$OSMATES" snapshot edit dev clean --name fresh --keep  # a kept snapshot is never deleted automatically
+"$OSMATES" snapshot auto dev --every daily --memory     # automatic snapshots; without options, the policy
 "$OSMATES" vm pause dev                                  # holds the guest; vm resume lets it run on
 "$OSMATES" vm stop dev
 "$OSMATES" vm delete dev                                 # also stops and deletes a creation
@@ -150,6 +162,7 @@ echo "$PASSWORD" | "$OSMATES" vm create win --image windows --iso Win11_Arm64.is
 "$OSMATES" vm set win --clipboard to-guest               # or off, to-mac, both; at once while it runs
 "$OSMATES" vm set win --share code=$HOME/Projects/code    # Z:\code in the guest; --read-only, --unshare code
 "$OSMATES" vm set win --shortcuts pc                      # ⌘ is the Windows key in the window; mac is the default
+"$OSMATES" vm set dev --cpus 4 --memory 8G --network shared:lab   # while it is shut down, within this Mac's limits
 "$OSMATES" vm clipboard read win                         # the guest's clipboard; --image, --files <folder>
 echo hello | "$OSMATES" vm clipboard write win           # or --text, --image, --files <paths>
 ```
@@ -340,7 +353,7 @@ a keyboard and a pointer. Coordinates are guest pixels from the top-left corner,
 
 | Path | Contents |
 |---|---|
-| `OSMates/` | the app: the library, the creator and Settings |
+| `OSMates/` | the app: the library, the creator, Settings, and each machine's Snapshots and Settings windows |
 | `OSMatesUITests/` | the app's UI tests |
 | `OSMatesWorker/` | the worker app; one instance runs one VM |
 | `OSMatesDaemon/` | `osmatesd`, the per-user LaunchAgent |

@@ -4,6 +4,10 @@ import OSMatesDomain
 import OSMatesStorage
 import Testing
 
+extension MachineHardware {
+    static let test = MachineHardware(cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, display: nil)
+}
+
 extension FileMachineStore {
     // A Linux machine in the library, as a finished creation leaves it.
     func create(_ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed)
@@ -390,10 +394,10 @@ extension FileMachineStoreTests {
         let configuration = configuration()
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
         try Data("nvram before".utf8).write(to: bundle.variableStore)
-        let record = SnapshotRecord(name: "clean", includesMemory: false)
+        let record = SnapshotRecord(name: "clean", includesMemory: false, hardware: .test)
 
         try await store.stageSnapshot(record.id, of: configuration.id)
-        try await store.commitSnapshot(record, of: configuration.id)
+        try await store.commitSnapshot(record, screen: nil, of: configuration.id)
         #expect(try await store.snapshots(of: configuration.id) == [record])
         let files = bundle.snapshot(record.id)
         #expect(FileManager.default.fileExists(atPath: files.rootDisk.path))
@@ -417,10 +421,12 @@ extension FileMachineStoreTests {
         let configuration = configuration()
         _ = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
         let second = Date(timeIntervalSince1970: 1_791_955_993)
-        let records = (1...8).map { SnapshotRecord(name: "taken-\($0)", createdAt: second, includesMemory: false) }
+        let records = (1...8).map {
+            SnapshotRecord(name: "taken-\($0)", createdAt: second, includesMemory: false, hardware: .test)
+        }
         for record in records {
             try await store.stageSnapshot(record.id, of: configuration.id)
-            try await store.commitSnapshot(record, of: configuration.id)
+            try await store.commitSnapshot(record, screen: nil, of: configuration.id)
         }
         #expect(try await store.snapshots(of: configuration.id).map(\.name) == records.map(\.name))
     }
@@ -431,11 +437,13 @@ extension FileMachineStoreTests {
         let started = Date(timeIntervalSince1970: 1_791_955_993)
         var record = SnapshotRecord(
             name: "Before claude", includesMemory: false,
-            session: AgentSessionMark(
-                clientKey: "c", clientName: "claude",
-                session: MachineOwner(processIdentifier: 500, startedAt: started), startedAt: started))
+            origin: .agentSession(
+                AgentSessionMark(
+                    clientKey: "c", clientName: "claude",
+                    session: MachineOwner(processIdentifier: 500, startedAt: started), startedAt: started)),
+            hardware: .test)
         try await store.stageSnapshot(record.id, of: configuration.id)
-        try await store.commitSnapshot(record, of: configuration.id)
+        try await store.commitSnapshot(record, screen: nil, of: configuration.id)
 
         record.session?.endedAt = started.addingTimeInterval(600)
         try await store.updateSnapshot(record, of: configuration.id)
@@ -449,7 +457,8 @@ extension FileMachineStoreTests {
         let configuration = configuration()
         _ = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
         await #expect(throws: StorageError.self) {
-            try await store.updateSnapshot(SnapshotRecord(name: "gone", includesMemory: false), of: configuration.id)
+            try await store.updateSnapshot(
+                SnapshotRecord(name: "gone", includesMemory: false, hardware: .test), of: configuration.id)
         }
     }
 
@@ -460,10 +469,10 @@ extension FileMachineStoreTests {
         let permanent = bundle.tpmState.appending(path: "permanent")
         try FileManager.default.createDirectory(at: bundle.tpmState, withIntermediateDirectories: true)
         try Data("sealed before".utf8).write(to: permanent)
-        let record = SnapshotRecord(name: "sealed", includesMemory: false)
+        let record = SnapshotRecord(name: "sealed", includesMemory: false, hardware: .test)
 
         try await store.stageSnapshot(record.id, of: configuration.id)
-        try await store.commitSnapshot(record, of: configuration.id)
+        try await store.commitSnapshot(record, screen: nil, of: configuration.id)
         try Data("sealed after".utf8).write(to: permanent)
         try Data("new".utf8).write(to: bundle.tpmState.appending(path: "volatile"))
         try await store.revert(configuration.id, to: record.id)
@@ -478,9 +487,9 @@ extension FileMachineStoreTests {
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
         try FileManager.default.createDirectory(at: bundle.tpmState, withIntermediateDirectories: true)
         try Data("B".utf8).write(to: bundle.tpmState.appending(path: "b"))
-        let record = SnapshotRecord(name: "b", includesMemory: false)
+        let record = SnapshotRecord(name: "b", includesMemory: false, hardware: .test)
         try await store.stageSnapshot(record.id, of: configuration.id)
-        try await store.commitSnapshot(record, of: configuration.id)
+        try await store.commitSnapshot(record, screen: nil, of: configuration.id)
         try FileManager.default.removeItem(at: bundle.tpmState.appending(path: "b"))
         try Data("A".utf8).write(to: bundle.tpmState.appending(path: "a"))
 
@@ -499,9 +508,9 @@ extension FileMachineStoreTests {
         let configuration = configuration()
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
         try FileManager.default.createDirectory(at: bundle.tpmState, withIntermediateDirectories: true)
-        let record = SnapshotRecord(name: "b", includesMemory: false)
+        let record = SnapshotRecord(name: "b", includesMemory: false, hardware: .test)
         try await store.stageSnapshot(record.id, of: configuration.id)
-        try await store.commitSnapshot(record, of: configuration.id)
+        try await store.commitSnapshot(record, screen: nil, of: configuration.id)
         try Data("A".utf8).write(to: bundle.tpmState.appending(path: "a"))
         // A file the clone cannot read makes it fail partway.
         let unreadable = bundle.snapshot(record.id).tpmState.appending(path: "b")
@@ -521,14 +530,14 @@ extension FileMachineStoreTests {
         let configuration = configuration()
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
         #expect(!FileManager.default.fileExists(atPath: bundle.realTimeClock.path), "a Linux machine keeps none")
-        let withoutClock = SnapshotRecord(name: "before", includesMemory: false)
+        let withoutClock = SnapshotRecord(name: "before", includesMemory: false, hardware: .test)
         try await store.stageSnapshot(withoutClock.id, of: configuration.id)
-        try await store.commitSnapshot(withoutClock, of: configuration.id)
+        try await store.commitSnapshot(withoutClock, screen: nil, of: configuration.id)
         #expect(!FileManager.default.fileExists(atPath: bundle.snapshot(withoutClock.id).realTimeClock.path))
         try Data("25200\n".utf8).write(to: bundle.realTimeClock)
-        let withClock = SnapshotRecord(name: "after", includesMemory: false)
+        let withClock = SnapshotRecord(name: "after", includesMemory: false, hardware: .test)
         try await store.stageSnapshot(withClock.id, of: configuration.id)
-        try await store.commitSnapshot(withClock, of: configuration.id)
+        try await store.commitSnapshot(withClock, screen: nil, of: configuration.id)
         #expect(try Data(contentsOf: bundle.snapshot(withClock.id).realTimeClock) == Data("25200\n".utf8))
 
         try Data("-28800\n".utf8).write(to: bundle.realTimeClock)
@@ -547,17 +556,17 @@ extension FileMachineStoreTests {
         let bundle = try await store.create(source, rootDiskFrom: baseImage, seed: seed)
         let withoutClock = try await store.clone(configuration(name: "plain"), from: source.id, files: nil, seed: nil)
         #expect(!FileManager.default.fileExists(atPath: withoutClock.realTimeClock.path))
-        let before = SnapshotRecord(name: "before", includesMemory: false)
+        let before = SnapshotRecord(name: "before", includesMemory: false, hardware: .test)
         try await store.stageSnapshot(before.id, of: source.id)
-        try await store.commitSnapshot(before, of: source.id)
+        try await store.commitSnapshot(before, screen: nil, of: source.id)
 
         try Data("25200\n".utf8).write(to: bundle.realTimeClock)
         let fromBefore = try await store.clone(
             configuration(name: "early"), from: source.id, files: bundle.snapshot(before.id), seed: nil)
         #expect(!FileManager.default.fileExists(atPath: fromBefore.realTimeClock.path))
-        let record = SnapshotRecord(name: "kept", includesMemory: false)
+        let record = SnapshotRecord(name: "kept", includesMemory: false, hardware: .test)
         try await store.stageSnapshot(record.id, of: source.id)
-        try await store.commitSnapshot(record, of: source.id)
+        try await store.commitSnapshot(record, screen: nil, of: source.id)
         try Data("-28800\n".utf8).write(to: bundle.realTimeClock)
 
         let clone = try await store.clone(configuration(name: "web"), from: source.id, files: nil, seed: nil)
@@ -570,10 +579,10 @@ extension FileMachineStoreTests {
     @Test func deletesSnapshotsAndDiscardsStagedOnes() async throws {
         let configuration = configuration()
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
-        let kept = SnapshotRecord(name: "kept", includesMemory: false)
+        let kept = SnapshotRecord(name: "kept", includesMemory: false, hardware: .test)
         try await store.stageSnapshot(kept.id, of: configuration.id)
-        try await store.commitSnapshot(kept, of: configuration.id)
-        let abandoned = SnapshotRecord(name: "abandoned", includesMemory: false)
+        try await store.commitSnapshot(kept, screen: nil, of: configuration.id)
+        let abandoned = SnapshotRecord(name: "abandoned", includesMemory: false, hardware: .test)
         try await store.stageSnapshot(abandoned.id, of: configuration.id)
         await store.discardStagedSnapshot(abandoned.id, of: configuration.id)
 

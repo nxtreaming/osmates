@@ -1,5 +1,6 @@
 import AppKit
 import OSMatesApplication
+import OSMatesContracts
 import OSMatesDomain
 import OSMatesFUSE
 import OSMatesGuestAgent
@@ -284,10 +285,25 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             host: SymbolicHotKeys(), engine: model.traits.engine, system: model.traits.system)
         let controller = MachineWindowController(
             model: model, showing: view, input: input, pasteboard: pasteboard, systemShortcuts: systemShortcuts)
+        controller.openLink = { link in Self.open(link) }
         windowController = controller
         controller.showsForLease = opensWindow
         if opensWindow {
             controller.show(activating: false)
+        }
+    }
+
+    // In the OSMates.app the worker sits in, never another copy that registered the same scheme (ADR-0079).
+    private static func open(_ link: AppLink) {
+        let app = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        NSWorkspace.shared.open([link.url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) {
+            _, error in
+            if let error {
+                Logger(subsystem: "com.osmates.OSMates", category: "worker").error(
+                    "The app did not open \(link.url, privacy: .public): \(error.localizedDescription, privacy: .public)"
+                )
+            }
         }
     }
 

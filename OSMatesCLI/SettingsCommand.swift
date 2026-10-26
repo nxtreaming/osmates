@@ -28,6 +28,21 @@ struct ShortcutsArgument: ExpressibleByArgument {
     static var allValueStrings: [String] { ShortcutProfile.allCases.map(\.rawValue) }
 }
 
+// A network as --network takes it: nat, or shared: and a network's name.
+struct NetworkArgument: ExpressibleByArgument {
+    var choice: NetworkChoice
+
+    init?(argument: String) {
+        if argument == "nat" {
+            choice = .nat
+        } else if argument.hasPrefix("shared:"), argument.count > "shared:".count {
+            choice = .shared(name: String(argument.dropFirst("shared:".count)))
+        } else {
+            return nil
+        }
+    }
+}
+
 // A share as --share takes it: its name, then = and the folder, which may start with ~ or be relative to the current
 // directory. `.` and `..` go by their names, as the shell's `cd` has them, without looking at the disk.
 struct ShareArgument: ExpressibleByArgument {
@@ -67,11 +82,16 @@ extension VirtualMachineCommand {
                 Windows or Super key. Agents' keys go as named either way. macOS machines get the Mac's keys as they are.
 
                 --share gives a machine a folder of the Mac, which Windows shows under its share drive, such as \
-                Z:\\name. A share of the same name is replaced. --read-only keeps the guest from changing the shares \
-                the command gives. --unshare takes one away. Machines on Virtualization.framework, the library's \
-                Linux and macOS ones, have no shares until DV-02.
+                Z:\\name. A share of the same name is replaced, which is how --read-only goes on or off for one. \
+                --read-only keeps the guest from changing the shares the command gives. --unshare takes one away. \
+                Machines on Virtualization.framework, the library's Linux and macOS ones, have no shares until DV-02.
 
-                A machine from a spec file changes while it runs only.
+                --cpus, --memory and --network change only while the machine is shut down. They stay within what the \
+                machine may have on this Mac: the Mac's processors and memory, its engine's limits and its system's \
+                minimums. --network is nat, or shared:<name>, a network machines share; the machine keeps its MAC \
+                address. Machines on a shared network get new addresses for a moment when osmatesd restarts.
+
+                A machine from a spec file changes while it runs only, and only its clipboard, shortcuts and shares.
                 """)
 
         @Argument(help: "The machine's name or identifier.")
@@ -92,12 +112,22 @@ extension VirtualMachineCommand {
         @Option(help: ArgumentHelp("The name of a share to take away.", valueName: "name"))
         var unshare: [String] = []
 
+        @Option(help: "The number of processors.")
+        var cpus: Int?
+
+        @Option(help: "The memory, such as 8G or 6144M.")
+        var memory: ByteCount?
+
+        @Option(help: ArgumentHelp("nat, or shared:<name>.", valueName: "network"))
+        var network: NetworkArgument?
+
         @OptionGroup var output: OutputOptions
 
         func validate() throws {
-            guard clipboard != nil || shortcuts != nil || !share.isEmpty || !unshare.isEmpty else {
-                throw ValidationError("Name a setting to change, such as --clipboard or --share.")
-            }
+            guard
+                clipboard != nil || shortcuts != nil || !share.isEmpty || !unshare.isEmpty || cpus != nil
+                    || memory != nil || network != nil
+            else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --share.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
         }
 
@@ -108,6 +138,9 @@ extension VirtualMachineCommand {
                 + [
                     clipboard.map { MachineSettingChange.clipboard($0.sharing) },
                     shortcuts.map { MachineSettingChange.shortcuts($0.profile) },
+                    cpus.map { MachineSettingChange.cpuCount($0) },
+                    memory.map { MachineSettingChange.memorySize($0.bytes) },
+                    network.map { MachineSettingChange.network($0.choice) },
                 ].compactMap(\.self)
             let service = makeService()
             var info: MachineInfo?
@@ -128,6 +161,11 @@ extension VirtualMachineCommand {
             }
             if !share.isEmpty || !unshare.isEmpty {
                 lines.append(VirtualMachineToolbox.describeShares(info))
+            }
+            if let machine = info.configuration, cpus != nil || memory != nil || network != nil {
+                lines.append(
+                    "\(machine.cpuCount) processors, \(ByteCount(machine.memorySize)) of memory, network "
+                        + "\(NetworkChoice(machine.network)).")
             }
             print(lines.isEmpty ? "Changed \(machine)." : lines.joined(separator: "\n"))
         }

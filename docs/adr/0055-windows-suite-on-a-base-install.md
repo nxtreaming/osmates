@@ -37,6 +37,8 @@
   `agent-update` to point 1, 50 steps in all. [ADR-0075](0075-disks-give-freed-blocks-back.md) adds `trim` after
   `disk` to point 1, 51 steps in all. [ADR-0076](0076-processors-caches-and-activity.md) adds `processors` after
   `smbios` and `activity` after `pause` to point 1, 53 steps in all.
+  [ADR-0079](0079-snapshots-and-machine-settings.md) adds `settings-and-session` after `memory-snapshot` to point 1,
+  54 steps in all, and amends point 11: `vm set` now changes a stopped machine's memory.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
@@ -203,7 +205,7 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
 
 ## Decision
 
-1. **Named steps.** `checksWindows` runs the 53 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
+1. **Named steps.** `checksWindows` runs the 54 steps of `WindowsSuitePlan.steps` in order, each with an id, a kind,
    what it needs and the setting it needs, if any; the integration tests give each its body.
    - `install` is the only step a clone cannot run: `vm create` from the ISO, the bundle's files, Setup's discs gone,
      the firmware's first boot from the answer disc, the ISO unchanged, the CLI's clipboard default.
@@ -264,6 +266,12 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
      clone, then stops it ([ADR-0057](0057-device-ids.md)).
    - `activity`, after `pause`, spins every vCPU for 40 s and reads `vm info` every 5 s, then takes and deletes a
      snapshot with memory, so it needs `memory-snapshot`'s room ([ADR-0076](0076-processors-caches-and-activity.md)).
+   - `settings-and-session`, after `memory-snapshot`, takes a snapshot and checks its screen, has an MCP session
+     write a file, undoes the session with `vm undo-session` and checks the file is gone, reverts to the snapshot the
+     undo saved and checks the file is back. It then stops the machine, changes its CPUs and memory with `vm set`,
+     starts it and checks what Windows sees, stops it, puts both back and starts it again. It prints how long the
+     agent's first and second `vm_exec`, a full-size `vm screenshot` and the undo took. It deletes the snapshots it
+     took and leaves the clone running with its own hardware ([ADR-0079](0079-snapshots-and-machine-settings.md)).
    - `restarts`, after `stops`, has Windows restart itself 20 times, about 7 minutes. Each restart must start
      Windows Boot Manager on the console within 120 seconds, and the agent must answer again. When Boot Manager
      does not start, the step forces the machine off, so the steps after it start it again
@@ -377,7 +385,8 @@ at once is the running machine's writes while a copy of it boots, which FX-21 me
       that restart and the agent's answer after it before it copies.
     - `disk-clone-boot` and `disk-desktop-run` boot a copy beside the running machine, since their check is the
       machine's writes while the copy boots. The table gives each its reason, which the run prints when it starts the
-      copy. The copy has its source's memory, 8 GiB for a clone of a base: no command changes a machine's memory.
+      copy. The copy has its source's memory, 8 GiB for a clone of a base, which `settings-and-session` changes with
+      `vm set` and puts back ([ADR-0079](0079-snapshots-and-machine-settings.md)).
     - So `osmates run --desktop` while the machine writes, which `desktop-run` also checked, and a clone's start
       while it writes, which `clone` also checked, are left to those two steps, on a fragmented disk and within
       FX-21's bounds.

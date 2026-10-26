@@ -10,14 +10,17 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
     // Taken of a running machine, without its memory, whose guest agent did not write the guest's cached data to its
     // disks first: it holds what was on the disks, as after a power cut.
     public var isCrashConsistent: Bool
-    // Taken as an agent's session began on the machine, which Undo Agent Session returns to (ADR-0077 point 10).
-    public var session: AgentSessionMark?
+    // Why it was taken, the machine's hardware then, and whether retention leaves it alone (ADR-0079).
+    public var origin: SnapshotOrigin
+    public var hardware: MachineHardware
+    public var isKept: Bool
     // Its memory was saved from a run without the machine's network device, and is restored without it (ADR-0078).
     public var withoutNetwork: Bool
 
     public init(
         id: UUID = UUID(), name: String, createdAt: Date = .now, includesMemory: Bool, hostBuild: String? = nil,
-        isCrashConsistent: Bool = false, session: AgentSessionMark? = nil, withoutNetwork: Bool = false
+        isCrashConsistent: Bool = false, origin: SnapshotOrigin = .manual, hardware: MachineHardware,
+        isKept: Bool = false, withoutNetwork: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -26,8 +29,22 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
         self.includesMemory = includesMemory
         self.hostBuild = hostBuild
         self.isCrashConsistent = isCrashConsistent
-        self.session = session
+        self.origin = origin
+        self.hardware = hardware
+        self.isKept = isKept
         self.withoutNetwork = withoutNetwork
+    }
+
+    // Taken as an agent's session began on the machine, which Undo Agent Session returns to (ADR-0077 point 10).
+    public var session: AgentSessionMark? {
+        get { origin.session }
+        set {
+            if let newValue {
+                origin = .agentSession(newValue)
+            } else if origin.session != nil {
+                origin = .manual
+            }
+        }
     }
 
     // Before claude-code, 2026-10-24 10:41
@@ -56,16 +73,16 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
             : nil
     }
 
+    public static let maximumNameLength = 100
+
     public func validate() throws {
-        guard !name.trimmingCharacters(in: .whitespaces).isEmpty, name.count <= 100 else {
-            throw SnapshotError.invalidName(name)
-        }
+        try Self.validate(name: name)
     }
 
-    // The snapshot whose id this is, else the latest so named: a name can repeat another's id.
-    public static func named(_ reference: String, in snapshots: [SnapshotRecord]) -> SnapshotRecord? {
-        snapshots.first { $0.id.uuidString.caseInsensitiveCompare(reference) == .orderedSame }
-            ?? snapshots.last { $0.name == reference }
+    public static func validate(name: String) throws {
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty, name.count <= maximumNameLength else {
+            throw SnapshotError.invalidName(name)
+        }
     }
 
     public func encoded() throws -> Data {
@@ -79,6 +96,110 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode(SnapshotRecord.self, from: data)
+    }
+}
+
+// Why a snapshot was taken. Every origin but `manual` is automatic, and retention keeps a number of each (ADR-0079).
+public enum SnapshotOrigin: Codable, Hashable, Sendable {
+    case manual
+    // As an agent's session took the machine's lease: whose session, and when it ended (ADR-0077 point 10).
+    case agentSession(AgentSessionMark)
+    // Before a revert to `target`; `undoing` names the client whose session the revert undoes.
+    case beforeRevert(target: String, undoing: String?)
+    case schedule(SnapshotSchedule)
+
+    public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
+        case manual, agentSession, beforeRevert, schedule
+    }
+
+    public var kind: Kind {
+        switch self {
+        case .manual: .manual
+        case .agentSession: .agentSession
+        case .beforeRevert: .beforeRevert
+        case .schedule: .schedule
+        }
+    }
+
+    public var isAutomatic: Bool {
+        kind != .manual
+    }
+
+    public var session: AgentSessionMark? {
+        if case .agentSession(let mark) = self { mark } else { nil }
+    }
+
+    // The name an automatic snapshot gets, within a snapshot name's length.
+    public var automaticName: String? {
+        let name: String? =
+            switch self {
+            case .manual: nil
+            case .agentSession(let mark): SnapshotRecord.sessionName(for: mark.clientName, at: mark.startedAt)
+            case .beforeRevert(_, let client?): "Before undoing \(client) session"
+            case .beforeRevert(let target, nil): "Before reverting to \(target)"
+            case .schedule(.hourly): "Hourly snapshot"
+            case .schedule(.daily): "Daily snapshot"
+            case .schedule(.never): "Scheduled snapshot"
+            }
+        return name.map { String($0.prefix(SnapshotRecord.maximumNameLength)) }
+    }
+}
+
+// The hardware a machine had when a snapshot was taken, from its configuration (ADR-0079).
+public struct MachineHardware: Codable, Hashable, Sendable {
+    public var cpuCount: Int
+    public var memorySize: UInt64
+    public var diskSize: UInt64
+    public var display: DisplaySpec?
+
+    public init(cpuCount: Int, memorySize: UInt64, diskSize: UInt64, display: DisplaySpec?) {
+        self.cpuCount = cpuCount
+        self.memorySize = memorySize
+        self.diskSize = diskSize
+        self.display = display
+    }
+}
+
+// A snapshot as a listing gives it: what deleting it frees, at least, the size of its saved memory, and whether it
+// keeps the screen (ADR-0079).
+public struct SnapshotDetails: Codable, Hashable, Sendable, Identifiable {
+    public var record: SnapshotRecord
+    // Blocks no other file shares; blocks two snapshots share count for neither, so it is a lower bound.
+    public var reclaimableBytes: UInt64?
+    public var savedStateBytes: UInt64?
+    public var hasScreen: Bool
+
+    public init(record: SnapshotRecord, reclaimableBytes: UInt64?, savedStateBytes: UInt64? = nil, hasScreen: Bool) {
+        self.record = record
+        self.reclaimableBytes = reclaimableBytes
+        self.savedStateBytes = savedStateBytes
+        self.hasScreen = hasScreen
+    }
+
+    public var id: UUID { record.id }
+}
+
+// A change of a snapshot's name or of whether it is kept.
+public struct SnapshotEdit: Codable, Hashable, Sendable {
+    public var name: String?
+    public var isKept: Bool?
+
+    public init(name: String? = nil, isKept: Bool? = nil) {
+        self.name = name
+        self.isKept = isKept
+    }
+}
+
+extension Array where Element == SnapshotRecord {
+    // By identifier, or by a name only one snapshot has (ADR-0079).
+    public func find(_ name: String) throws -> SnapshotRecord {
+        if let byID = first(where: { $0.id.uuidString.caseInsensitiveCompare(name) == .orderedSame }) {
+            return byID
+        }
+        let named = filter { $0.name == name }
+        guard let snapshot = named.first else { throw SnapshotError.noSuchSnapshot(name) }
+        guard named.count == 1 else { throw SnapshotError.ambiguousName(name, named.map(\.id)) }
+        return snapshot
     }
 }
 
@@ -115,6 +236,8 @@ public struct SnapshotFiles: Hashable, Sendable {
     public var auxiliaryStorage: URL { url.appending(path: "auxiliary-storage.bin") }
     public var tpmState: URL { url.appending(path: "tpm", directoryHint: .isDirectory) }
     public var realTimeClock: URL { url.appending(path: "clock") }
+    // The display when it was taken, in the host's encoding (ADR-0079).
+    public var screen: URL { url.appending(path: "screen.png") }
 }
 
 // A running machine's saved state, in a snapshot's folder: each engine's own files (ADR-0013, ADR-0064).
@@ -149,12 +272,18 @@ extension MachineBundle {
 
 public enum SnapshotError: Error, Equatable, Sendable {
     case invalidName(String)
+    case noSuchSnapshot(String)
+    case ambiguousName(String, [UUID])
 }
 
 extension SnapshotError: CustomStringConvertible {
     public var description: String {
         switch self {
         case .invalidName(let name): "\"\(name)\" is not a valid snapshot name: use 1 to 100 characters."
+        case .noSuchSnapshot(let name): "There is no snapshot \(name)."
+        case .ambiguousName(let name, let ids):
+            "\(ids.count) snapshots are named \"\(name)\"; name one by its identifier: "
+                + ids.map(\.uuidString).joined(separator: ", ") + "."
         }
     }
 }
