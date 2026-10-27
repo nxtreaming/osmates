@@ -51,6 +51,11 @@ extension VirtualMachineToolbox {
         return MCPToolResult(content: [.text(Self.describe(info))], structuredContent: try JSONValue(encoding: info))
     }
 
+    public static func describe(_ processor: ProcessorModel) -> String {
+        "Processor: \(processor.name) by \(processor.manufacturer), \(processor.clockSpeed) MHz, ID "
+            + String(format: "%08X", processor.midr) + "."
+    }
+
     public static func describe(_ info: MachineInfo) -> String {
         var lines = [
             "\(info.status.name) (\(info.status.id)) is \(state(of: info.status))."
@@ -81,6 +86,9 @@ extension VirtualMachineToolbox {
                     "Its disk image is in \(extents.formatted(.number.locale(Locale(identifier: "en_US")))) pieces on "
                         + "the Mac, so snapshots and clones pause it longer. Run `osmates vm compact \(machine.name)` "
                         + "while it is stopped to rewrite it.")
+            }
+            if let processor = machine.processor {
+                lines.append(describe(processor))
             }
             if let origin = machine.origin {
                 lines.append("Cloned from \(origin.name)" + (origin.snapshot.map { " at snapshot \($0)" } ?? "") + ".")

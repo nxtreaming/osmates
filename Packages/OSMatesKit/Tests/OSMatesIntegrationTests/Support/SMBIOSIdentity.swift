@@ -28,3 +28,60 @@ extension VirtualMachineID {
         return hex[0..<8].joined(separator: " ") + "-" + hex[8..<16].joined(separator: " ")
     }
 }
+
+// Type 4 of a raw SMBIOS table, as Linux gives it in /sys/firmware/dmi/tables/DMI (DSP0134 7.5).
+struct SMBIOSProcessor: Equatable {
+    var manufacturer: String
+    var version: String
+    var processorID: UInt64
+    var maxSpeed: UInt16
+    var currentSpeed: UInt16
+
+    init(manufacturer: String, version: String, processorID: UInt64, maxSpeed: UInt16, currentSpeed: UInt16) {
+        self.manufacturer = manufacturer
+        self.version = version
+        self.processorID = processorID
+        self.maxSpeed = maxSpeed
+        self.currentSpeed = currentSpeed
+    }
+
+    // Nil without a type 4 before the end of the table.
+    init?(tables: [UInt8]) {
+        var offset = 0
+        while offset + 4 <= tables.count {
+            let type = tables[offset]
+            let length = Int(tables[offset + 1])
+            guard length >= 4, offset + length + 2 <= tables.count else { return nil }
+            var strings: [String] = []
+            var cursor = offset + length
+            if tables[cursor] == 0 {
+                cursor += 2
+            } else {
+                while cursor < tables.count, tables[cursor] != 0 {
+                    guard let end = tables[cursor...].firstIndex(of: 0) else { return nil }
+                    strings.append(String(decoding: tables[cursor..<end], as: UTF8.self))
+                    cursor = end + 1
+                }
+                cursor += 1
+            }
+            if type == 4, length >= 0x18 {
+                let structure = Array(tables[offset..<offset + length])
+                func integer(at field: Int, size: Int) -> UInt64 {
+                    (0..<size).reduce(0) { $0 | UInt64(structure[field + $1]) << (8 * $1) }
+                }
+                func string(at field: Int) -> String {
+                    let number = Int(structure[field])
+                    return number == 0 || number > strings.count ? "" : strings[number - 1]
+                }
+                self.init(
+                    manufacturer: string(at: 0x07), version: string(at: 0x10),
+                    processorID: integer(at: 0x08, size: 8), maxSpeed: UInt16(integer(at: 0x14, size: 2)),
+                    currentSpeed: UInt16(integer(at: 0x16, size: 2)))
+                return
+            }
+            guard type != 127 else { return nil }
+            offset = cursor
+        }
+        return nil
+    }
+}

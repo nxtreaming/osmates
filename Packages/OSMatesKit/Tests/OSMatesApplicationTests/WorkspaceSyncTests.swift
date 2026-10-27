@@ -40,6 +40,7 @@ import Testing
             MachineRequest(name: name, image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
         if system != .linux {
             machine.operatingSystem = system
+            machine.processor = ProcessorModel.standard(for: machine.engine)
             machine.display = DisplaySpec(width: 1024, height: 768)
             // Windows' minimum, which a start checks (ADR-0079).
             machine.memorySize = 4 << 30

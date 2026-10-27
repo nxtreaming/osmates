@@ -145,7 +145,9 @@ import Testing
         let id = try #require(VirtualMachineID(text))
         var machine = spec()
         machine.boot = .firmware(
-            FirmwareBoot(code: URL(filePath: "/vm/firmware.fd"), variables: URL(filePath: "/vm/nvram.bin")))
+            FirmwareBoot(
+                code: URL(filePath: "/vm/firmware.fd"), variables: URL(filePath: "/vm/nvram.bin"), processor: .standard)
+        )
         machine.id = id
         #expect(throws: VirtualMachineSpecError.invalidIdentifier(id)) { try machine.validate() }
         machine.id = VirtualMachineID()
@@ -169,6 +171,61 @@ import Testing
             FirmwareBoot(
                 code: boot.code, variables: boot.variables, realTimeClock: URL(filePath: "/vm/clock")))
         #expect(try JSONDecoder().decode(VirtualMachineSpec.self, from: JSONEncoder().encode(machine)) == machine)
+    }
+
+    // ADR-0096: an engine machine's guest is told the processor its spec names, and none is a refusal.
+    @Test func firmwareSpecsNeedAProcessor() throws {
+        var machine = spec()
+        machine.boot = .firmware(
+            FirmwareBoot(code: URL(filePath: "/vm/firmware.fd"), variables: URL(filePath: "/vm/nvram.bin")))
+        #expect(throws: VirtualMachineSpecError.noProcessor) { try machine.validate() }
+        #expect(
+            VirtualMachineSpecError.noProcessor.description
+                == "A machine on OSMates' engine names its processor, with its maker, name, speed and MIDR_EL1, in "
+                + "its configuration or in its spec file's firmware boot (ADR-0096).")
+    }
+
+    @Test func refusesAnInvalidProcessor() {
+        var processor = ProcessorModel.standard
+        processor.clockSpeed = 0
+        var machine = spec()
+        machine.boot = .firmware(
+            FirmwareBoot(
+                code: URL(filePath: "/vm/firmware.fd"), variables: URL(filePath: "/vm/nvram.bin"), processor: processor)
+        )
+        #expect(throws: VirtualMachineSpecError.invalidProcessor(.unknownClockSpeed)) { try machine.validate() }
+    }
+
+    @Test func aSpecFileNamesItsProcessorInItsFirmwareBoot() throws {
+        let json = """
+            {
+              "id": "3B4A6F0E-1C2D-4E5F-8A9B-0C1D2E3F4A5B",
+              "name": "engine",
+              "cpuCount": 2,
+              "memorySize": 1073741824,
+              "boot": {
+                "firmware": {
+                  "code": "file:///vm/firmware.fd",
+                  "variables": "file:///vm/nvram.bin",
+                  "processor": {
+                    "manufacturer": "OSMates Test", "name": "Engine Test CPU", "clockSpeed": 2468, "midr": 1628372993
+                  }
+                }
+              },
+              "disks": []
+            }
+            """
+        let decoded = try JSONDecoder().decode(VirtualMachineSpec.self, from: Data(json.utf8))
+
+        guard case .firmware(let boot) = decoded.boot else {
+            Issue.record("\(decoded.boot) is not a firmware boot")
+            return
+        }
+        #expect(
+            boot.processor
+                == ProcessorModel(
+                    manufacturer: "OSMates Test", name: "Engine Test CPU", clockSpeed: 2468, midr: 0x610F_0001))
+        try decoded.validate()
     }
 
     @Test func keepsOpticalDiscsReadOnly() {

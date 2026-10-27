@@ -66,20 +66,27 @@ import Testing
 
     // DSP0134's example of a UUID (7.2.1).
     static let example = "00112233-4455-6677-8899-AABBCCDDEEFF"
-    static let midr: UInt64 = 0x610F_0000
+    static let test = ProcessorModel(
+        manufacturer: "OSMates Test", name: "Test CPU 2468", clockSpeed: 2468, midr: 0x610F_0001)
 
-    func spec(_ id: VirtualMachineID, cpuCount: Int = 4, memorySize: UInt64 = 4 << 30) -> VirtualMachineSpec {
+    func spec(
+        _ id: VirtualMachineID, cpuCount: Int = 4, memorySize: UInt64 = 4 << 30, processor: ProcessorModel = .standard
+    ) -> VirtualMachineSpec {
         VirtualMachineSpec(
             id: id, name: "windows", cpuCount: cpuCount, memorySize: memorySize,
-            boot: .firmware(FirmwareBoot(code: URL(filePath: "/firmware.fd"), variables: URL(filePath: "/nvram.bin"))))
+            boot: .firmware(
+                FirmwareBoot(
+                    code: URL(filePath: "/firmware.fd"), variables: URL(filePath: "/nvram.bin"), processor: processor)))
     }
 
     func files(
-        cpuCount: Int = 4, memorySize: UInt64 = 4 << 30, caches: [ProcessorCache] = []
+        cpuCount: Int = 4, memorySize: UInt64 = 4 << 30, caches: [ProcessorCache] = [],
+        processor: ProcessorModel = .standard
     ) throws -> (tables: [UInt8], anchor: [UInt8]) {
         let id = try #require(VirtualMachineID(Self.example))
         let files = SMBIOSTables(
-            spec: spec(id, cpuCount: cpuCount, memorySize: memorySize), processorID: Self.midr, caches: caches
+            spec: spec(id, cpuCount: cpuCount, memorySize: memorySize, processor: processor), processor: processor,
+            caches: caches
         ).files()
         let tables = try #require(files.first { $0.name == SMBIOSTables.tablesFile })
         let anchor = try #require(files.first { $0.name == SMBIOSTables.anchorFile })
@@ -87,9 +94,10 @@ import Testing
     }
 
     func installed(
-        cpuCount: Int = 4, memorySize: UInt64 = 4 << 30, caches: [ProcessorCache] = []
+        cpuCount: Int = 4, memorySize: UInt64 = 4 << 30, caches: [ProcessorCache] = [],
+        processor: ProcessorModel = .standard
     ) throws -> Installed {
-        try Installed(files(cpuCount: cpuCount, memorySize: memorySize, caches: caches).tables)
+        try Installed(files(cpuCount: cpuCount, memorySize: memorySize, caches: caches, processor: processor).tables)
     }
 
     // DetectSmbiosVersionLib takes a 24-byte SMBIOS 3 entry point whose maximum size is the size of the tables.
@@ -152,16 +160,18 @@ import Testing
                 ] + Array("OSMates\0489E70FC5533\0\0".utf8))
     }
 
+    // The machine's processor names the maker, the version, the ID and both speeds (ADR-0096).
     @Test func describesTheProcessor() throws {
-        let processor = try #require(try installed()[4])
+        let processor = try #require(try installed(processor: Self.test)[4])
         #expect(processor.string(at: 0x04) == "CPU 0")
         #expect(processor.bytes[0x05] == 0x03, "central processor")
         #expect(processor.bytes[0x06] == 0xFE, "see Processor Family 2")
         #expect(processor.word(at: 0x28) == 0x0101, "ARMv8")
-        #expect(processor.string(at: 0x07) == "OSMates")
-        #expect(processor.dword(at: 0x08) == 0x610F_0000 && processor.dword(at: 0x0C) == 0)
-        #expect(processor.string(at: 0x10) == "OSMates Virtual CPU")
-        #expect([0x12, 0x14, 0x16].map { processor.word(at: $0) } == [0, 0, 0], "clock and speeds unknown")
+        #expect(processor.string(at: 0x07) == "OSMates Test")
+        #expect(processor.dword(at: 0x08) == 0x610F_0001 && processor.dword(at: 0x0C) == 0, "MIDR_EL1, then zero")
+        #expect(processor.string(at: 0x10) == "Test CPU 2468")
+        #expect(processor.word(at: 0x12) == 0, "External Clock unknown")
+        #expect([0x14, 0x16].map { processor.word(at: $0) } == [2468, 2468], "Max Speed and Current Speed")
         #expect(processor.bytes[0x18] == 0x41, "populated and enabled")
         #expect(processor.bytes[0x19] == 0x06, "no upgrade")
         #expect([0x1A, 0x1C, 0x1E].map { processor.word(at: $0) } == [0xFFFF, 0xFFFF, 0xFFFF], "no cache structures")
@@ -174,6 +184,18 @@ import Testing
         #expect([0x2A, 0x2C, 0x2E].map { large.word(at: $0) } == [0x012C, 0x012C, 0x012C])
         let single = try #require(try installed(cpuCount: 1)[4])
         #expect(single.word(at: 0x26) == 0x0024, "not multi-core")
+    }
+
+    // Type 4 as machines had it before ADR-0096, speeds aside: only an ADR changes it (ADR-0096 decision 3).
+    @Test func describesTheStandardProcessorByteForByte() throws {
+        let processor = try #require(try installed()[4])
+        #expect(
+            processor.bytes
+                == [
+                    0x04, 0x30, 0x00, 0x04, 0x01, 0x03, 0xFE, 0x02, 0x00, 0x00, 0x0F, 0x61, 0x00, 0x00, 0x00, 0x00,
+                    0x03, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x00, 0x0C, 0x41, 0x06, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                    0x00, 0x00, 0x00, 0x04, 0x04, 0x04, 0x2C, 0x00, 0x01, 0x01, 0x04, 0x00, 0x04, 0x00, 0x04, 0x00,
+                ] + Array("CPU 0\0OSMates\0OSMates Virtual CPU\0\0".utf8))
     }
 
     // One type 7 for each cache, level by level and instruction before data, as EDK2's processor driver for Arm
@@ -280,40 +302,50 @@ import Testing
 
     @Test func givesTheFilesQEMUsNames() throws {
         let id = try #require(VirtualMachineID(Self.example))
-        let files = SMBIOSTables(spec: spec(id), processorID: Self.midr, caches: []).files()
+        let files = SMBIOSTables(spec: spec(id), processor: .standard, caches: []).files()
         #expect(Set(files.map(\.name)) == ["etc/smbios/smbios-tables", "etc/smbios/smbios-anchor"])
         #expect(files.allSatisfy { $0.written == nil }, "read-only")
     }
 
-    // The identity is the identifier in config.json, so a bundle that moves keeps it, and a clone has its own.
+    // The identity is the identifier in config.json, so a bundle that moves keeps it, and a clone has its own. Both
+    // keep the configuration's processor (ADR-0096).
     @Test func keepsTheIdentityWhereverTheBundleIs() throws {
         let configuration = MachineConfiguration(
             name: "windows", operatingSystem: .windows, cpuCount: 4, memorySize: 4 << 30, diskSize: 64 << 30,
-            network: nil, account: GuestAccount(user: "osmates"))
+            network: nil, account: GuestAccount(user: "osmates"), processor: Self.test)
         let library = URL(filePath: "/Users/someone/Library/Application Support/OSMates/Machines")
-        let here = SMBIOSTables(
-            spec: configuration.spec(in: MachineBundle(library: library, id: configuration.id)), processorID: Self.midr,
-            caches: [])
-        let there = SMBIOSTables(
-            spec: configuration.spec(
-                in: MachineBundle(library: URL(filePath: "/Volumes/Archive"), id: configuration.id)),
-            processorID: Self.midr, caches: [])
+        let here = try tables(of: configuration, in: library)
+        let there = try tables(of: configuration, in: URL(filePath: "/Volumes/Archive"))
         #expect(here.files().map(\.data) == there.files().map(\.data))
 
         var clone = configuration
         clone.id = VirtualMachineID()
-        let cloned = SMBIOSTables(
-            spec: clone.spec(in: MachineBundle(library: library, id: clone.id)), processorID: Self.midr, caches: [])
-        let system = try systemInformation(in: here)
-        let clonedSystem = try systemInformation(in: cloned)
+        let cloned = try tables(of: clone, in: library)
+        let system = try structure(1, in: here)
+        let clonedSystem = try structure(1, in: cloned)
         #expect(system.bytes[0x08..<0x18] != clonedSystem.bytes[0x08..<0x18], "UUID")
         #expect(system.string(at: 0x07) == here.serialNumber)
         #expect(clonedSystem.string(at: 0x07) == cloned.serialNumber)
         #expect(here.serialNumber != cloned.serialNumber)
+        for type: UInt8 in [1, 2, 3] {
+            #expect(try structure(type, in: here).bytes != structure(type, in: cloned).bytes, "type \(type)")
+        }
+        let processor = try structure(4, in: cloned)
+        #expect(processor.bytes == (try structure(4, in: here)).bytes)
+        #expect(processor.string(at: 0x10) == "Test CPU 2468")
     }
 
-    private func systemInformation(in tables: SMBIOSTables) throws -> Installed.Structure {
+    // As HypervisorMachine builds them: from the processor of the spec's firmware boot.
+    private func tables(of configuration: MachineConfiguration, in library: URL) throws -> SMBIOSTables {
+        let spec = configuration.spec(in: MachineBundle(library: library, id: configuration.id))
+        guard case .firmware(let boot) = spec.boot, let processor = boot.processor else {
+            throw VirtualMachineSpecError.noProcessor
+        }
+        return SMBIOSTables(spec: spec, processor: processor, caches: [])
+    }
+
+    private func structure(_ type: UInt8, in tables: SMBIOSTables) throws -> Installed.Structure {
         let file = try #require(tables.files().first { $0.name == SMBIOSTables.tablesFile })
-        return try #require(try Installed([UInt8](file.data))[1])
+        return try #require(try Installed([UInt8](file.data))[type])
     }
 }

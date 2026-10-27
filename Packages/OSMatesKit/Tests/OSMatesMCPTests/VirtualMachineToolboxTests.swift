@@ -725,7 +725,9 @@ import Testing
         var spec = VirtualMachineSpec(
             name: "win", cpuCount: 4, memorySize: 4 << 30,
             boot: .firmware(
-                FirmwareBoot(code: URL(filePath: "/win/firmware.fd"), variables: URL(filePath: "/win/nvram"))),
+                FirmwareBoot(
+                    code: URL(filePath: "/win/firmware.fd"), variables: URL(filePath: "/win/nvram"),
+                    processor: .standard)),
             disks: [DiskSpec(image: URL(filePath: "/win/disk.img"))],
             display: DisplaySpec(width: 2880, height: 1800, scale: 2), guestSystem: .windows)
         spec.id = VirtualMachineID()

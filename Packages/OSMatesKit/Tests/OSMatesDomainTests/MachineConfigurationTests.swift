@@ -5,10 +5,13 @@ import Testing
 @Suite struct MachineConfigurationTests {
     let mac = MACAddress("02:05:a7:de:00:01")!
 
-    func configuration(name: String = "dev", diskSize: UInt64 = 16 << 30) -> MachineConfiguration {
+    func configuration(
+        name: String = "dev", system: GuestOperatingSystem = .linux, diskSize: UInt64 = 16 << 30
+    ) -> MachineConfiguration {
         MachineConfiguration(
             id: VirtualMachineID(UUID(uuidString: "6F9619FF-8B86-D011-B42D-00C04FC964FF")!),
             name: name,
+            operatingSystem: system,
             cpuCount: 4,
             memorySize: 4 << 30,
             diskSize: diskSize,
@@ -58,8 +61,7 @@ import Testing
     }
 
     @Test func keepsClipboardSharing() throws {
-        var machine = configuration()
-        machine.operatingSystem = .windows
+        var machine = configuration(system: .windows)
         machine.clipboard = .toGuest
 
         let decoded = try MachineConfiguration.decode(try machine.encoded())
@@ -68,13 +70,13 @@ import Testing
         #expect(
             decoded.spec(in: MachineBundle(library: URL(filePath: "/Machines"), id: machine.id)).clipboard == .toGuest)
         machine.operatingSystem = .linux
+        machine.processor = nil
         #expect(throws: VirtualMachineSpecError.invalidClipboard(.notOnThisGuest(.linux))) { try machine.validate() }
     }
 
     // An optional field, not compatibility decoding: unset means the system's own style (ADR-0054).
     @Test func decodesAConfigurationWithoutShortcuts() throws {
-        var machine = configuration()
-        machine.operatingSystem = .windows
+        var machine = configuration(system: .windows)
         var object = try #require(JSONSerialization.jsonObject(with: try machine.encoded()) as? [String: Any])
         #expect(object["shortcuts"] == nil, "nothing writes it until it is set")
         object["clipboard"] = "both"
@@ -87,8 +89,7 @@ import Testing
     }
 
     @Test func runsWindowsOnItsOwnFirmwareWithATPM() throws {
-        var machine = configuration()
-        machine.operatingSystem = .windows
+        var machine = configuration(system: .windows)
         machine.network = nil
         machine.display = DisplaySpec(width: 1280, height: 800)
         let bundle = MachineBundle(library: URL(filePath: "/Library/Machines"), id: machine.id)
@@ -102,7 +103,7 @@ import Testing
                         code: bundle.url.appending(path: "firmware.fd"),
                         variables: bundle.url.appending(path: "nvram.bin"),
                         tpmState: bundle.url.appending(path: "tpm", directoryHint: .isDirectory),
-                        realTimeClock: bundle.url.appending(path: "clock"))))
+                        realTimeClock: bundle.url.appending(path: "clock"), processor: .standard)))
         #expect(bundle.realTimeClock.lastPathComponent == "clock")
         #expect(spec.disks == [DiskSpec(image: bundle.rootDisk)])
         #expect(spec.serialConsoleLog == bundle.serialLog)
@@ -165,13 +166,13 @@ import Testing
         machine.display = DisplaySpec(width: 2880, height: 1800, scale: 2)
         #expect(throws: VirtualMachineSpecError.invalidDisplay(.scaleNeedsWindowsOrMacOS(2))) { try machine.validate() }
         machine.operatingSystem = .windows
+        machine.processor = .standard
         machine.network = nil
         try machine.validate()
     }
 
     @Test func windowsDisplaysNeedTheEffectiveFloor() throws {
-        var machine = configuration()
-        machine.operatingSystem = .windows
+        var machine = configuration(system: .windows)
         machine.display = DisplaySpec(width: 2048, height: 1440, scale: 2)
         try machine.validate()
         machine.display = DisplaySpec(width: 1920, height: 1200, scale: 2)
@@ -181,8 +182,7 @@ import Testing
     }
 
     @Test func engineDisplaysFollowTheEngineRule() throws {
-        var machine = configuration()
-        machine.operatingSystem = .windows
+        var machine = configuration(system: .windows)
         machine.display = DisplaySpec(width: 1601, height: 1000)
         #expect(throws: VirtualMachineSpecError.self) { try machine.validate() }
         machine.display = DisplaySpec(width: 4096, height: 2160)
@@ -196,8 +196,7 @@ import Testing
     }
 
     @Test func displayWithScaleRoundTrips() throws {
-        var machine = configuration()
-        machine.operatingSystem = .windows
+        var machine = configuration(system: .windows)
         machine.display = DisplaySpec(width: 2880, height: 1800, scale: 2)
         let decoded = try MachineConfiguration.decode(machine.encoded())
         #expect(decoded.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
@@ -291,5 +290,75 @@ import Testing
         #expect(throws: MachineConfigurationError.invalidDiskSize((8 << 30) + 1)) {
             try configuration(diskSize: (8 << 30) + 1).validate()
         }
+    }
+}
+
+// An engine machine's processor is written when it is made and never at a start (ADR-0096).
+extension MachineConfigurationTests {
+    func firmwareBoot(of machine: MachineConfiguration) -> FirmwareBoot? {
+        let spec = machine.spec(in: MachineBundle(library: URL(filePath: "/Machines"), id: machine.id))
+        guard case .firmware(let boot) = spec.boot else { return nil }
+        return boot
+    }
+
+    // config.json as an earlier build wrote it, with the processor it was made with or none.
+    func windowsJSON(processor: [String: Any]?) throws -> Data {
+        var object = try #require(
+            JSONSerialization.jsonObject(with: try configuration(system: .windows).encoded()) as? [String: Any])
+        object["processor"] = processor
+        return try JSONSerialization.data(withJSONObject: object)
+    }
+
+    @Test func newEngineMachinesGetTheStandardProcessor() {
+        #expect(configuration(system: .windows).processor == .standard)
+        #expect(configuration(system: .linux).processor == nil)
+        #expect(configuration(system: .macOS).processor == nil)
+    }
+
+    // A build with another standard leaves a machine made before it as it was.
+    @Test func keepsTheProcessorItWasMadeWith() throws {
+        let data = try windowsJSON(processor: [
+            "manufacturer": "OSMates", "name": "Older Default CPU", "clockSpeed": 2000, "midr": 0x610F_0001,
+        ])
+
+        let machine = try MachineConfiguration.decode(data)
+
+        let older = ProcessorModel(
+            manufacturer: "OSMates", name: "Older Default CPU", clockSpeed: 2000, midr: 0x610F_0001)
+        #expect(machine.processor == older)
+        try machine.validate()
+        #expect(firmwareBoot(of: machine)?.processor == older)
+        #expect(try MachineConfiguration.decode(try machine.encoded()).processor == older)
+    }
+
+    // No compatibility path: such a machine lists, and then refuses to start or clone (ADR-0096 point 9).
+    @Test func aWindowsMachineWithoutAProcessorDoesNotValidate() throws {
+        let machine = try MachineConfiguration.decode(try windowsJSON(processor: nil))
+
+        #expect(machine.processor == nil)
+        #expect(throws: VirtualMachineSpecError.noProcessor) { try machine.validate() }
+    }
+
+    @Test func aVirtualizationMachineCannotCarryAProcessor() {
+        var machine = configuration()
+        machine.processor = .standard
+
+        #expect(throws: ProcessorModelError.notOnThisEngine) { try machine.validate() }
+        let made = MachineConfiguration(
+            name: "dev", cpuCount: 2, memorySize: 2 << 30, diskSize: 16 << 30, network: nil,
+            account: GuestAccount(user: "dat"), processor: .standard)
+        #expect(throws: ProcessorModelError.notOnThisEngine) { try made.validate() }
+    }
+
+    @Test func hardwareCarriesTheProcessor() {
+        var machine = configuration(system: .windows)
+        #expect(machine.hardware.processor == .standard)
+
+        var hardware = machine.hardware
+        hardware.processor?.name = "Renamed CPU"
+        machine.hardware = hardware
+
+        #expect(machine.processor?.name == "Renamed CPU")
+        #expect(machine.processor?.midr == ProcessorModel.standard.midr)
     }
 }

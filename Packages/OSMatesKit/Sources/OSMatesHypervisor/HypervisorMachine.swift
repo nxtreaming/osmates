@@ -154,6 +154,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     // Writes nothing into guest memory: a restore reads the saved image into memory nothing touched (ADR-0064).
     private func build(restoring: Bool = false, tpmVolatileState volatileState: Data? = nil) async throws {
+        // A start and a restore alike make the vCPUs and SMBIOS from the machine's processor (ADR-0096).
+        guard let processor = boot.processor else { throw VirtualMachineSpecError.noProcessor }
         // A TPM whose state is damaged stops the start before any VM exists (ADR-0051).
         let tpm = try boot.tpmState.map { state in
             try TPMInterface(
@@ -266,15 +268,14 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             hasTPM: tpm != nil
         ).deviceTree().encoded()
 
-        cpus = (0..<spec.cpuCount).map { VirtualCPU(index: $0, machine: self) }
+        cpus = (0..<spec.cpuCount).map { VirtualCPU(index: $0, processorID: processor.midr, machine: self) }
         running.withLock { $0 = true }
         try await startThreads()
-        // SMBIOS needs vCPU 0's MIDR_EL1, which only a created vCPU has. Nothing below throws: the vCPUs wait for
-        // vCPU 0 to power on.
+        // Nothing below throws: the vCPUs wait for vCPU 0 to power on.
         let configuration = FirmwareConfiguration(
             base: MemoryMap.firmwareConfiguration, memory: ram,
             files: [ramfb?.file].compactMap(\.self) + tables.files() + (generationCounter?.files ?? [])
-                + SMBIOSTables(spec: spec, processorID: cpus[0].midr, caches: caches).files())
+                + SMBIOSTables(spec: spec, processor: processor, caches: caches).files())
         let trustedPlatform: [any MMIODevice] = tpm.map { [$0, PhysicalPresence()] } ?? []
         bus = MMIOBus(
             devices: [

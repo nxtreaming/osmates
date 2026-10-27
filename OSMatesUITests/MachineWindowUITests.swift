@@ -131,7 +131,7 @@ class MachineWindowUITestCase: XCTestCase {
         try start(
             VirtualMachineSpec(
                 name: UITestSupport.uniqueName("uiengine"), cpuCount: 2, memorySize: 1 << 30,
-                boot: .firmware(FirmwareBoot(code: firmware.code, variables: variables)),
+                boot: .firmware(FirmwareBoot(code: firmware.code, variables: variables, processor: .standard)),
                 display: DisplaySpec(width: 1280, height: 800), serialConsoleLog: work.appending(path: "console.log"),
                 suspension: suspension))
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.console.hasSuffix("Shell> ") })

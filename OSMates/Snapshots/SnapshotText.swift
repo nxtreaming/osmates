@@ -93,7 +93,14 @@ enum SnapshotText {
         case .staysStopped: break
         }
         if let change = plan.hardware {
-            lines.append(String(localized: "\(plan.machine) goes back to \(hardware(change.to))."))
+            if let name = change.to.processor?.name, name != change.from.processor?.name {
+                lines.append(
+                    String(
+                        localized:
+                            "\(plan.machine) goes back to \(hardware(change.to)), and the processor name “\(name)”."))
+            } else {
+                lines.append(String(localized: "\(plan.machine) goes back to \(hardware(change.to))."))
+            }
         }
         lines.append(savedFirst(plan.savedFirst))
         if plan.undoes != nil, plan.savedFirst != .notAsked {

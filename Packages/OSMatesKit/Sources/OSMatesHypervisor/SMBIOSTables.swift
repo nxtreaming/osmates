@@ -9,16 +9,15 @@ struct SMBIOSTables {
     let serialNumber: String
     let cpuCount: Int
     let memorySize: UInt64
-    // vCPU 0's MIDR_EL1.
-    let processorID: UInt64
+    let processor: ProcessorModel
     let caches: [ProcessorCache]
 
-    init(spec: VirtualMachineSpec, processorID: UInt64, caches: [ProcessorCache]) {
+    init(spec: VirtualMachineSpec, processor: ProcessorModel, caches: [ProcessorCache]) {
         machine = spec.id
         serialNumber = MachineIdentity(machine: spec.id).serial(of: "system")
         cpuCount = spec.cpuCount
         memorySize = spec.memorySize
-        self.processorID = processorID
+        self.processor = processor
         self.caches = caches
     }
 
@@ -30,11 +29,10 @@ struct SMBIOSTables {
     static let manufacturer = "OSMates"
     static let family = "Virtual Machine"
     static let product = "Virtual Machine Arm64"
-    static let processorVersion = "OSMates Virtual CPU"
 
     func files() -> [FirmwareConfiguration.File] {
         let structures =
-            [system(), baseboard(), chassis(), processor()] + caches.indices.map(cache(at:))
+            [system(), baseboard(), chassis(), processorInformation()] + caches.indices.map(cache(at:))
             + [memoryArray(), memoryDevice(), mappedAddress(), boot(), Structure(type: 127)]
         let tables = structures.flatMap(\.encoded)
         return [
@@ -114,23 +112,25 @@ struct SMBIOSTables {
         return chassis
     }
 
-    // Processor Information (7.5): one ARMv8 socket with a core for each vCPU, whose speeds are unknown.
-    private func processor() -> Structure {
-        var processor = Structure(type: 4)
-        let socket = processor.string("CPU 0")
-        let maker = processor.string(Self.manufacturer)
-        let version = processor.string(Self.processorVersion)
+    // Processor Information (7.5): one ARMv8 socket with a core for each vCPU, as the machine's processor names it
+    // (ADR-0096). Processor ID is MIDR_EL1 and then zero (7.5.3.3); External Clock is unknown.
+    private func processorInformation() -> Structure {
+        var structure = Structure(type: 4)
+        let socket = structure.string("CPU 0")
+        let maker = structure.string(processor.manufacturer)
+        let version = structure.string(processor.name)
         let count = UInt8(clamping: cpuCount)
         let wideCount = UInt16(clamping: cpuCount)
         // 64-bit capable, multi-core, execute protection.
         let characteristics: UInt16 = 1 << 2 | (cpuCount > 1 ? 1 << 3 : 0) | 1 << 5
-        processor.fields = [socket, 0x03, 0xFE, maker]
-        processor.fields += AML.bytes(UInt32(truncatingIfNeeded: processorID)) + AML.bytes(UInt32(0)) + [version, 0]
-        processor.fields += AML.bytes(UInt16(0)) + AML.bytes(UInt16(0)) + AML.bytes(UInt16(0)) + [0x41, 0x06]
-        processor.fields += (1...3).flatMap { AML.bytes(cacheHandle(ofLevel: $0)) } + [0, 0, 0]
-        processor.fields += [count, count, count] + AML.bytes(characteristics) + AML.bytes(UInt16(0x0101))
-        processor.fields += AML.bytes(wideCount) + AML.bytes(wideCount) + AML.bytes(wideCount)
-        return processor
+        structure.fields = [socket, 0x03, 0xFE, maker]
+        structure.fields += AML.bytes(processor.midr) + AML.bytes(UInt32(0)) + [version, 0]
+        structure.fields += AML.bytes(UInt16(0)) + AML.bytes(processor.clockSpeed) + AML.bytes(processor.clockSpeed)
+        structure.fields += [0x41, 0x06]
+        structure.fields += (1...3).flatMap { AML.bytes(cacheHandle(ofLevel: $0)) } + [0, 0, 0]
+        structure.fields += [count, count, count] + AML.bytes(characteristics) + AML.bytes(UInt16(0x0101))
+        structure.fields += AML.bytes(wideCount) + AML.bytes(wideCount) + AML.bytes(wideCount)
+        return structure
     }
 
     // The last structure of the level, its data cache when it has one, as EDK2's processor driver ends up with; FFFFh

@@ -369,7 +369,8 @@ extension IntegrationTests {
         }
 
         // A throwaway clone of a Windows base suspends under A with Notepad's text and a PowerShell process, and
-        // resumes under B with both, its clock set and its agent replaced.
+        // resumes under B with both, its clock set and its agent replaced. Its processor stays as A saw it after B's
+        // cold start, also when B is built with another `ProcessorModel.standard`, as CONTRIBUTING.md says (ADR-0096).
         @Test(
             .enabled(if: IntegrationEnvironment.setting("OSMATES_WINDOWS_BASE") != nil, "Set OSMATES_WINDOWS_BASE."),
             .timeLimit(.minutes(60)))
@@ -387,6 +388,8 @@ extension IntegrationTests {
             func power(_ script: String, in copy: IntegrationEnvironment) throws -> String {
                 try copy.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", script)
             }
+            let processor = try #require(try earlier.info(of: name).configuration?.processor)
+            let underA = try windows.hardware(of: name, in: earlier)
             _ = try earlier.exec(
                 name, ["explorer.exe", "shell:AppsFolder\\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"],
                 options: ["--desktop"])
@@ -446,6 +449,19 @@ extension IntegrationTests {
             try await next.stopsAndWaits(name)
             try next.run(next.cli, "vm", "start", name, "--wait", "agent", timeout: .seconds(900))
             #expect(try UpdateSwap.beforeUpdateSnapshots(of: name, to: swap.nextVersion, in: next).count == 1)
+            #expect(try next.info(of: name).configuration?.processor == processor)
+            var underB: IntegrationTests.Windows.Hardware?
+            _ = try await next.eventually(timeout: .seconds(120)) {
+                underB = try? windows.hardware(of: name, in: next)
+                return underB != nil
+            }
+            let after = try #require(underB)
+            #expect(
+                [after.processor, after.processorManufacturer, after.processorID]
+                    == [underA.processor, underA.processorManufacturer, underA.processorID], "\(after)")
+            #expect(
+                after.maxClockSpeeds == underA.maxClockSpeeds, "A \(underA.maxClockSpeeds), B \(after.maxClockSpeeds)")
+            #expect(after.processorNameStrings == underA.processorNameStrings && after.midrs == underA.midrs)
         }
 
         // How Windows took the boot from a disk its suspend left, as after a power cut, newest first: Kernel-Power 41,

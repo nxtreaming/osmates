@@ -57,7 +57,8 @@ final class MachineSettingsUITests: XCTestCase {
         let (_, window) = try settingsWindow(of: name)
 
         XCTAssertFalse(window.steppers["settings.processors"].isEnabled)
-        XCTAssertTrue(window.staticTexts["Shut down \(name) to change its processors and memory."].exists)
+        XCTAssertTrue(window.staticTexts["Shut down \(name) to change its hardware."].exists)
+        XCTAssertFalse(window.textFields["settings.processorName"].exists, "only an engine machine has one")
     }
 
     @MainActor

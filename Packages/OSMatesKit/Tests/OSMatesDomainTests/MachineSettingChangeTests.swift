@@ -174,4 +174,53 @@ import Testing
         #expect(throws: PortForwardError.tooMany) { try MachineSettingChange.forward(web).validate(for: spec) }
         try MachineSettingChange.forward(PortForward(hostPort: 20_000, guestPort: 81)).validate(for: spec)
     }
+
+    // ADR-0096: an engine machine's processor is renamed while the machine is stopped; its maker, speed and MIDR_EL1
+    // stay.
+    @Test func processorNameWaitsForAStop() {
+        #expect(MachineSettingChange.processorName("Lab CPU").timing == .whileStopped)
+    }
+
+    @Test(arguments: [GuestOperatingSystem.linux, .macOS])
+    func refusesARenameOffTheEngine(system: GuestOperatingSystem) {
+        #expect(throws: ProcessorModelError.notOnThisEngine) {
+            try MachineSettingChange.processorName("Lab CPU").validate(for: Self.spec(of: Self.machine(system)))
+        }
+    }
+
+    @Test func refusesARenameWithoutAProcessor() {
+        var machine = Self.machine(.windows)
+        machine.processor = nil
+        #expect(throws: VirtualMachineSpecError.noProcessor) {
+            try MachineSettingChange.processorName("Lab CPU").validate(for: Self.spec(of: machine))
+        }
+    }
+
+    @Test(arguments: ["", "x\u{0}"])
+    func refusesInvalidNames(name: String) {
+        #expect(throws: ProcessorModelError.invalidName(name)) {
+            try MachineSettingChange.processorName(name).validate(for: Self.spec(of: Self.machine(.windows)))
+        }
+    }
+
+    @Test func renamingKeepsTheRest() throws {
+        var machine = Self.machine(.windows)
+        var spec = Self.spec(of: machine)
+        let before = spec
+        let change = MachineSettingChange.processorName("Lab CPU")
+
+        try change.validate(for: spec)
+        change.apply(to: &machine)
+        change.apply(to: &spec)
+
+        #expect(
+            machine.processor
+                == ProcessorModel(manufacturer: "OSMates", name: "Lab CPU", clockSpeed: 3072, midr: 0x610F_0000))
+        #expect(spec == before, "a running worker never takes it")
+        try machine.validate()
+    }
+
+    @Test func describesTheChange() {
+        #expect(MachineSettingChange.processorName("Lab CPU").description == "processor name Lab CPU")
+    }
 }

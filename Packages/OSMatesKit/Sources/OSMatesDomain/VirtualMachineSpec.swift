@@ -90,11 +90,17 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         switch boot {
         case .uefi, .macOS:
             guard disks.contains(where: { $0.media == .disk }) else { throw VirtualMachineSpecError.noBootDisk }
-        case .firmware:
+        case .firmware(let boot):
             // The identifier is the machine's SMBIOS UUID, where all zeros and all ones mean none (ADR-0039).
             let bytes = withUnsafeBytes(of: id.rawValue.uuid, Array.init)
             guard bytes.contains(where: { $0 != 0 }), bytes.contains(where: { $0 != 0xFF }) else {
                 throw VirtualMachineSpecError.invalidIdentifier(id)
+            }
+            guard let processor = boot.processor else { throw VirtualMachineSpecError.noProcessor }
+            do {
+                try processor.validate()
+            } catch let error as ProcessorModelError {
+                throw VirtualMachineSpecError.invalidProcessor(error)
             }
         case .linuxKernel:
             break
@@ -203,12 +209,18 @@ public struct FirmwareBoot: Codable, Hashable, Sendable {
     // Where the real-time clock keeps what the guest set it to (ADR-0065); without it the clock counts UTC from each
     // start.
     public var realTimeClock: URL?
+    // What the guest is told of its processor, in SMBIOS and every vCPU's MIDR_EL1; a machine without one does not
+    // start (ADR-0096).
+    public var processor: ProcessorModel?
 
-    public init(code: URL, variables: URL, tpmState: URL? = nil, realTimeClock: URL? = nil) {
+    public init(
+        code: URL, variables: URL, tpmState: URL? = nil, realTimeClock: URL? = nil, processor: ProcessorModel? = nil
+    ) {
         self.code = code
         self.variables = variables
         self.tpmState = tpmState
         self.realTimeClock = realTimeClock
+        self.processor = processor
     }
 }
 
@@ -389,6 +401,8 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case invalidShortcuts(ShortcutProfileError)
     case invalidForwards(PortForwardError)
     case noSuspensionPlace
+    case noProcessor
+    case invalidProcessor(ProcessorModelError)
 }
 
 extension VirtualMachineSpecError: CustomStringConvertible {
@@ -424,6 +438,11 @@ extension VirtualMachineSpecError: CustomStringConvertible {
             error.description
         case .noSuspensionPlace:
             "A machine resumes from a suspension only with a place for it."
+        case .noProcessor:
+            "A machine on OSMates' engine names its processor, with its maker, name, speed and MIDR_EL1, in its "
+                + "configuration or in its spec file's firmware boot (ADR-0096)."
+        case .invalidProcessor(let error):
+            error.description
         }
     }
 }

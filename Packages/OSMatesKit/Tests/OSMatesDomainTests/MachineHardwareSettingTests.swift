@@ -89,12 +89,15 @@ import Testing
         #expect(replaced == [SharedFolder(name: "src", folder: folder, readOnly: true)])
     }
 
-    @Test func hardwareReadsAndWritesFourFields() {
+    @Test func hardwareReadsAndWritesFiveFields() {
         var machine = MachineSettingChangeTests.machine(.windows)
+        let processor = ProcessorModel(manufacturer: "OSMates", name: "Lab CPU", clockSpeed: 3072, midr: 0x610F_0000)
         let hardware = MachineHardware(
-            cpuCount: 6, memorySize: 12 << 30, diskSize: 128 << 30, display: DisplaySpec(width: 1920, height: 1200))
+            cpuCount: 6, memorySize: 12 << 30, diskSize: 128 << 30, display: DisplaySpec(width: 1920, height: 1200),
+            processor: processor)
         machine.hardware = hardware
         #expect(machine.cpuCount == 6 && machine.memorySize == 12 << 30 && machine.diskSize == 128 << 30)
+        #expect(machine.processor == processor)
         #expect(machine.hardware == hardware)
     }
 

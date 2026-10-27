@@ -17,7 +17,9 @@ extension IntegrationTests {
         let environment = IntegrationEnvironment.current
         static let password = "osmates-integration"
 
-        // What WMI reads from the machine's SMBIOS tables (ADR-0039).
+        // What WMI reads from the machine's SMBIOS tables (ADR-0039), and the processor as WMI and the registry give
+        // it: every Win32_Processor's MaxClockSpeed and every CPU's ProcessorNameString and MIDR_EL1, `CP 4000`
+        // (ADR-0096).
         struct Hardware: Decodable, Equatable {
             var uuid: String
             var identifyingNumber: String
@@ -30,6 +32,11 @@ extension IntegrationTests {
             var model: String
             var family: String
             var processor: String
+            var processorManufacturer: String
+            var processorID: String
+            var maxClockSpeeds: [Int]
+            var processorNameStrings: [String]
+            var midrs: [UInt64]
             var enabledCores: Int
             var memory: UInt64
         }
@@ -1063,17 +1070,24 @@ extension IntegrationTests {
         func hardware(of machine: String, in environment: IntegrationEnvironment) throws -> Hardware {
             let script = """
                 $p=Get-CimInstance Win32_ComputerSystemProduct;$b=Get-CimInstance Win32_BIOS;\
-                $s=Get-CimInstance Win32_ComputerSystem;$c=@(Get-CimInstance Win32_Processor)[0];\
+                $s=Get-CimInstance Win32_ComputerSystem;$cs=@(Get-CimInstance Win32_Processor);$c=$cs[0];\
+                $k=@(Get-ChildItem 'HKLM:\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor'|\
+                %{Get-ItemProperty $_.PSPath});\
                 [pscustomobject]@{uuid=$p.UUID;identifyingNumber=$p.IdentifyingNumber;\
                 biosSerialNumber=$b.SerialNumber;boardSerialNumber=(Get-CimInstance Win32_BaseBoard).SerialNumber;\
                 chassisTypes=@((Get-CimInstance Win32_SystemEnclosure).ChassisTypes);biosVersion=$b.SMBIOSBIOSVersion;\
                 smbiosVersion=[string]$b.SMBIOSMajorVersion+'.'+$b.SMBIOSMinorVersion;\
                 manufacturer=$s.Manufacturer;model=$s.Model;family=$s.SystemFamily;\
-                processor=$c.Name;enabledCores=$c.NumberOfEnabledCore;\
+                processor=$c.Name;processorManufacturer=$c.Manufacturer;processorID=$c.ProcessorId;\
+                maxClockSpeeds=@($cs|%{$_.MaxClockSpeed});currentClockSpeeds=@($cs|%{$_.CurrentClockSpeed});\
+                processorNameStrings=@($k|%{$_.ProcessorNameString});midrs=@($k|%{$_.'CP 4000'});\
+                megahertz=@($k|%{$_.'~MHz'});enabledCores=$c.NumberOfEnabledCore;\
                 memory=[uint64](Get-CimInstance Win32_PhysicalMemory|Measure-Object Capacity -Sum).Sum}|\
                 ConvertTo-Json -Compress
                 """
             let output = try environment.guestOutput(machine, "powershell.exe", "-NoProfile", "-Command", script)
+            // CurrentClockSpeed and ~MHz are printed, not compared: Windows measures them (ADR-0096).
+            print("The hardware \(machine) sees: \(output.trimmingCharacters(in: .whitespacesAndNewlines))")
             return try JSONDecoder().decode(Hardware.self, from: Data(output.utf8))
         }
 
@@ -1558,7 +1572,8 @@ extension IntegrationTests {
         }
 
         // WE-01: Windows sees the machine's identifier as its UUID, and the serial number made from it; the BIOS is
-        // the firmware the machine was installed with.
+        // the firmware the machine was installed with. WE-21: the processor is the one config.json names, its ID the
+        // MIDR_EL1 and then zero, every CPU's `CP 4000` that MIDR_EL1, and its speed known (ADR-0096).
         func checksTheSMBIOS(_ run: WindowsRun) throws {
             let machine = try run.configuration()
             let installed = try hardware(of: run.name, in: run.environment)
@@ -1569,8 +1584,15 @@ extension IntegrationTests {
             #expect(
                 [installed.manufacturer, installed.model, installed.family]
                     == ["OSMates", "Virtual Machine Arm64", "Virtual Machine"])
-            #expect(installed.processor == "OSMates Virtual CPU" && installed.enabledCores == machine.cpuCount)
+            #expect(installed.enabledCores == machine.cpuCount)
             #expect(installed.memory == machine.memorySize, "\(installed)")
+            let processor = try #require(machine.processor, "config.json names the processor")
+            #expect(installed.processor == processor.name && installed.processorManufacturer == processor.manufacturer)
+            #expect(installed.processorID == String(format: "00000000%08X", processor.midr), "\(installed)")
+            #expect(installed.processorNameStrings == Array(repeating: processor.name, count: machine.cpuCount))
+            #expect(installed.midrs == Array(repeating: UInt64(processor.midr), count: machine.cpuCount))
+            #expect(
+                installed.maxClockSpeeds.count == 1 && installed.maxClockSpeeds.allSatisfy { $0 > 0 }, "\(installed)")
         }
 
         // ADR-0057: each present PCI, USB and display device without its instance, its service and its problem code.
@@ -2394,6 +2416,9 @@ extension IntegrationTests {
             #expect(typedBefore == control, "typed before the snapshot: \(Self.firstDifference(typedBefore, control))")
             let size = try shownSize(of: name, in: environment)
             let tpmReady = try powerLog("(Get-Tpm).TpmReady", of: name, in: environment)
+            // The processor its saved guest saw comes back with it (ADR-0096).
+            let identity = try hardware(of: name, in: environment)
+            let processor = try environment.info(of: name).configuration?.processor
             let snapshotName = "memory-\(run.id)"
             let clock = ContinuousClock()
             // Windows PowerShell's .NET has no TickCount64; TickCount's 32 bits hold 24 days of uptime.
@@ -2450,6 +2475,8 @@ extension IntegrationTests {
                 }, "the network after the link's bounce")
             #expect(try powerLog("(Get-Tpm).TpmReady", of: name, in: environment) == tpmReady)
             #expect(try shownSize(of: name, in: environment) == size)
+            #expect(try hardware(of: name, in: environment) == identity, "after the revert to memory")
+            #expect(try environment.info(of: name).configuration?.processor == processor)
             let text = SeededText.printable(count: 100, seed: 6401)
             do {
                 let (typed, focus) = try await typedInNotepad(text, on: name, in: environment)
@@ -2468,10 +2495,18 @@ extension IntegrationTests {
         }
 
         // A clone is another machine to Windows. FX-19: it is taken and deleted while the source writes;
-        // disk-clone-boot boots a copy while the source writes (FX-21, FX-40).
+        // disk-clone-boot boots a copy while the source writes (FX-21, FX-40). WE-21: it keeps the source's processor,
+        // whose name the person changes only while a machine is shut down (ADR-0096).
         func clonesWhileItWrites(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
             let source = try hardware(of: name, in: environment)
+            let sourceFile = try run.bundle.configuration
+            let recorded = try Data(contentsOf: sourceFile)
+            let refusal = environment.failure(["vm", "set", name, "--processor-name", "X"])
+            #expect(
+                refusal?.contains("Shut down \(name) to change its processors, memory, processor name or network.")
+                    == true, "\(refusal ?? "changed")")
+            #expect(try Data(contentsOf: sourceFile) == recorded, "config.json as it was")
             var load = try await startsADiskLoad(in: name, environment)
             var mark = try marksTheSource(name, in: environment)
             let clone = try run.decoder.decode(
@@ -2480,6 +2515,18 @@ extension IntegrationTests {
             defer { environment.remove(clone.name) }
             try await checksTheSource(name, since: mark, loaded: true, after: "vm clone", in: environment)
             try stopsTheDiskLoad(load, in: name, environment)
+            let processor = try #require(try run.configuration().processor)
+            #expect(clone.processor == processor, "the source's processor")
+            let renamed = try environment.run(
+                environment.cli, "vm", "set", clone.name, "--processor-name", "OSMates Test CPU")
+            #expect(
+                renamed.contains(
+                    "Processor: OSMates Test CPU by \(processor.manufacturer), \(processor.clockSpeed) MHz, ID "
+                        + String(format: "%08X", processor.midr) + "."), "\(renamed)")
+            let empty = environment.failure(["vm", "set", clone.name, "--processor-name", ""])
+            #expect(
+                empty?.contains(ProcessorModelError.invalidName("").description) == true
+                    && empty?.contains("specification is invalid") == false, "\(empty ?? "renamed")")
             try await run.stops()
             try await run.startsAlone(clone.name, "--wait", "agent")
             // Windows may restart the agent while it takes in the clone's new devices.
@@ -2490,6 +2537,13 @@ extension IntegrationTests {
             }
             #expect(cloned?.uuid == clone.id.description && cloned?.biosSerialNumber == clone.id.smbiosSerialNumber)
             #expect(cloned?.uuid != source.uuid && cloned?.biosSerialNumber != source.biosSerialNumber)
+            #expect(cloned?.processor == "OSMates Test CPU", "\(String(describing: cloned))")
+            #expect(cloned?.processorNameStrings.allSatisfy { $0 == "OSMates Test CPU" } == true)
+            #expect(
+                [cloned?.processorManufacturer, cloned?.processorID] == [
+                    source.processorManufacturer, source.processorID,
+                ])
+            #expect(cloned?.maxClockSpeeds == source.maxClockSpeeds && cloned?.midrs == source.midrs)
             try await environment.stopsAndWaits(clone.name)
             try await run.answers()
             load = try await startsADiskLoad(in: name, environment)
@@ -2935,10 +2989,12 @@ extension IntegrationTests {
             }
         }
 
-        // WE-12: nothing measured names where the machine's files are, so BitLocker unlocks a moved bundle.
+        // WE-12: nothing measured names where the machine's files are, so BitLocker unlocks a moved bundle. WE-21: the
+        // processor, which config.json holds, stays as it was (ADR-0096).
         func unlocksAMovedBundle(_ run: WindowsRun) async throws {
             let (environment, name, spec) = (run.environment, run.name, try run.spec)
             let (machine, bundle) = (try run.configuration(), try run.bundle)
+            let before = try hardware(of: name, in: environment)
             try environment.run(environment.cli, "vm", "stop", name)
             #expect(
                 try await environment.eventually(timeout: .seconds(60)) {
@@ -2965,6 +3021,12 @@ extension IntegrationTests {
                     try environment.run(environment.cli, "vm", "info", name).contains("Screen: the login screen shows")
                 }, "the login screen after the move")
             #expect(try encryption(of: name, in: environment).protection == "On")
+            var after: Hardware?
+            _ = try await environment.eventually(timeout: .seconds(120)) {
+                after = try? hardware(of: name, in: environment)
+                return after != nil
+            }
+            #expect(after == before, "the hardware after the move: \(String(describing: after)), before: \(before)")
             try environment.run(environment.cli, "vm", "stop", name)
             #expect(
                 try await environment.eventually(timeout: .seconds(60)) {

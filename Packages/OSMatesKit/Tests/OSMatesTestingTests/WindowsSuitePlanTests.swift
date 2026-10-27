@@ -314,6 +314,31 @@ struct WindowsSuitePlanTests {
             base.staleness(against: Self.inputs, observed: edited, now: now) == [
                 "it has 6 CPUs, a new machine gets 4", "its config.json changed since it was made",
             ])
+        // A base made before ADR-0096 has no processor in its config.json, and one renamed by hand another.
+        #expect(Manifest.Machine.windows.processor == .standard)
+        var older = Self.observed(base)
+        older.machine.processor = nil
+        #expect(
+            base.staleness(against: Self.inputs, observed: older, now: now) == [
+                "its processor is none, a new machine gets OSMates Virtual CPU by OSMates, 3072 MHz, ID 610F0000",
+                "its config.json changed since it was made",
+            ])
+        var renamed = Self.observed(base)
+        renamed.machine.processor?.name = "Lab CPU"
+        #expect(
+            base.staleness(against: Self.inputs, observed: renamed, now: now) == [
+                "its processor is Lab CPU by OSMates, 3072 MHz, ID 610F0000, a new machine gets OSMates Virtual CPU "
+                    + "by OSMates, 3072 MHz, ID 610F0000",
+                "its config.json changed since it was made",
+            ])
+        // Both files edited by hand with the standard processor: fresh again.
+        var unedited = base
+        unedited.inputs.machine.processor = nil
+        var olderObserved = Self.observed(unedited)
+        #expect(unedited.staleness(against: Self.inputs, observed: olderObserved, now: now).count == 1)
+        olderObserved.machine.processor = .standard
+        unedited.inputs.machine.processor = .standard
+        #expect(unedited.staleness(against: Self.inputs, observed: olderObserved, now: now).isEmpty)
         var unlisted = Self.observed(base)
         unlisted.isListed = false
         #expect(
@@ -410,6 +435,7 @@ struct WindowsSuitePlanTests {
             { $0.firmware.version = "2025.02-9" }, { $0.firmware.sha256 = String(repeating: "e", count: 64) },
             { $0.variableStore = "other" }, { $0.answerDisc = "other" }, { $0.machine.cpuCount = 6 },
             { $0.machine.memorySize = 16 << 30 }, { $0.machine.diskSize = 128 << 30 }, { $0.machine.display = nil },
+            { $0.machine.processor = nil },
         ]
         for change in changes {
             var other = Self.inputs

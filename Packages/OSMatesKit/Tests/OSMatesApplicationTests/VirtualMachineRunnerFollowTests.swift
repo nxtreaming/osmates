@@ -251,7 +251,9 @@ extension VirtualMachineRunnerTests {
         spec.guestSystem = system
         if engine == .hypervisor {
             spec.boot = .firmware(
-                FirmwareBoot(code: URL(filePath: "/firmware/code.fd"), variables: URL(filePath: "/machine/nvram.bin")))
+                FirmwareBoot(
+                    code: URL(filePath: "/firmware/code.fd"), variables: URL(filePath: "/machine/nvram.bin"),
+                    processor: .standard))
         }
         let (runner, machine, run, _) = try await runningMachine(spec) {
             $0.identity = FakeGuestAgent.identity(system: system)

@@ -10,7 +10,7 @@ import Observation
 public final class MachineSettingsModel {
     // Where an error shows: under its control, or for a share under its row.
     public enum Field: Hashable, Sendable {
-        case processors, memory, display, network, clipboard, policy
+        case processors, memory, processorName, display, network, clipboard, policy
         case share(String)
         case newShare
     }
@@ -187,7 +187,7 @@ public final class MachineSettingsModel {
         info?.status.state == .suspended
     }
 
-    // Processors, memory and the network change only while the machine is stopped.
+    // Processors, memory, the processor's name and the network change only while the machine is stopped.
     public var isHardwareEditable: Bool {
         configuration != nil && !isRunning && !isSuspended
     }
@@ -219,6 +219,21 @@ public final class MachineSettingsModel {
             return
         }
         await change(.memorySize(bytes), field: .memory)
+    }
+
+    // Only an engine machine has a processor to name (ADR-0096).
+    public var processorName: String? {
+        configuration?.processor?.name
+    }
+
+    // A text field's value, on Return or when it loses focus.
+    public func commitProcessorName(_ text: String) async {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name != processorName else {
+            errors[.processorName] = nil
+            return
+        }
+        await change(.processorName(name), field: .processorName)
     }
 
     // The memory one step up or down, to a whole GiB, within the range.
