@@ -18,6 +18,7 @@ the agent's by Cargo from `osmates-agent/Cargo.lock`; rustup installs the Rust t
 make build          # build and sign OSMates.app
 make check          # lint and unit tests; run before every push
 make integration    # end-to-end tests with real VMs
+make update-variant # the next build of this tree, which IntegrationTests.Update swaps in
 make windows-base   # the Windows suite's base install, made once per change of what it installs from
 make uitest         # the app's UI tests; needs Automation Mode
 make contract       # real MCP clients against a machine; they call models
@@ -320,6 +321,17 @@ When you try a build by hand, register it and restart the daemon first:
 launchctl kickstart -k gui/$(id -u)/com.osmates.OSMates.Daemon
 ```
 
+A rebuilt app is another build of OSMates
+([ADR-0093](docs/adr/0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md)): every process tells its
+build by the signature of the `OSMates.app` it runs from, and the messages between processes of two builds are only the
+bootstrap's, so the `osmates` of one checkout exits 75 against the `osmatesd` of another. An `osmatesd` whose app was
+rebuilt under it restarts at the new build's first request when it runs nothing; while it runs machines or jobs it
+refuses new launches until the new app finishes the update: run the app, or
+`"$APP/Contents/MacOS/OSMates" --finish-update`. After the kickstart above, machines that ran keep their
+workers of the earlier build: the new `osmatesd` lists them with that build and ends them only through `vm suspend`,
+`vm stop` or a finish. Any change to the engine's sources changes its revision (`scripts/engine-revision.sh`, written
+into the app's Info.plist by the last build phase), and the engine refuses memory another revision saved.
+
 ## Where code goes
 
 | Change | Place |
@@ -328,7 +340,7 @@ launchctl kickstart -k gui/$(id -u)/com.osmates.OSMates.Daemon
 | An ID a guest sees, such as a USB or PCI ID | `OSMatesHypervisor/DeviceIdentifiers.swift` and the table of [ADR-0057](docs/adr/0057-device-ids.md); the serial port's product string is also part of the bootstrap |
 | Behaviour that coordinates machines, workers or networks | a use case in `OSMatesApplication/UseCases` |
 | Something a use case needs from the outside world | a port in `OSMatesApplication/Ports`, implemented by an adapter and faked in `OSMatesTesting` |
-| A message between processes | `OSMatesContracts` (increment `DaemonContract.version` if its meaning changes) |
+| A message between processes | `OSMatesContracts`; the bootstrap of [ADR-0093](docs/adr/0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) in `UpdateBootstrap.swift`, `BootstrapMessages.swift` and `Packages/OSMatesKit/Tests/OSMatesXPCTests/Fixtures/update-bootstrap.json` stays as it is from the first release on |
 | Code that calls an Apple framework | the adapter module for that framework |
 | Code that runs in a guest | `osmates-agent/` (Rust); its protocol changes with `OSMatesGuestAgent` and ADR-0032, except the bootstrap of ADR-0040 and `osmates-agent/tests/fixtures/bootstrap.json`, which stay as they are from the first release on |
 | An MCP tool | its definition in `OSMatesMCP/ToolDefinitions.swift`, which `ToolSchemaTests` checks, the operations it may do in `ToolOperations.swift`, by which profiles list it, and the `AgentOperation` osmatesd classifies its requests as ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)), and the skill in `plugins/osmates` if it changes how tools are used |
@@ -471,8 +483,18 @@ machine and opens `OSMATES_RELEASE_APP`, the app `make release` exported, for th
 German, Japanese and English; `OSMATES_RELEASE_DMG`, the notarized disk image, adds Gatekeeper's checks of a download
 dragged to Applications in Finder, offline too, Register, a machine's worker launched from that copy, and a second
 account that registers its own `osmatesd`. `OSMATES_RELEASE_PREVIOUS_DMG`, a release older than the feed's newest beta,
-runs `updatesThroughSparkle` on a machine of its own: that release installed, then updated through Sparkle from
-`downloads.osmates.com`.
+runs `updatesThroughSparkle` and `anUpdateGoesOnWithADownload`, each on a machine of its own: that release installed,
+then updated through Sparkle from `downloads.osmates.com`, idle or with a creation's download going at 1 MB/s. With
+`OSMATES_RELEASE_DMG` too, `updatesByDraggingOverTheOldCopy` drags the later release over the earlier one while it runs,
+and `copiesElsewhereLeaveTheDaemonAlone` opens a copy of the earlier one from another folder.
+
+`IntegrationTests.Update` updates the build under test while machines run: `make update-variant` builds the next build
+of this tree, its version's patch 99 and its guest agents of another build, into `.build/xcode-update-variant`, and
+`make integration` passes it as `OSMATES_UPDATE_VARIANT` once it is there. The suite installs the build under test in
+its work folder, swaps the variant over it with `RENAME_SWAP` and deletes the earlier copy, as Sparkle does, on library
+Debian 13 machines it makes; `OSMATES_WINDOWS_BASE` adds a throwaway clone of that base, and
+`OSMATES_UPDATE_MACOS_SOURCE`, a stopped macOS library machine, a clone of it. It registers `OSMATES_APP`'s `osmatesd`
+again at the end of each test.
 
 ## Commits and pull requests
 

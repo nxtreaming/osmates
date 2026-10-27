@@ -15,6 +15,9 @@
   a macOS disk's growth leaves `.disk.img.growing` while it works. Points 1 and 2 are amended by part 3 of
   [ADR-0064](0064-hypervisor-memory-and-suspend.md): a bundle holds `suspended/`, a suspended machine's saved state with
   `suspension.json`, which its worker writes and deletes.
+  Amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): the worker of a running
+  library machine holds `worker.lock`, which names its process, build and machine, and a bundle may hold
+  `after-update.json`; clones and snapshots leave both out.
 - Date: 2026-10-07
 - Evidence: the bundle layouts of four open-source tools on Virtualization.framework; probe [P1](../spikes/probes/p1); `IntegrationTests.CloudImages`, `OSMatesStorageTests`
 

@@ -17,6 +17,9 @@
   38 tools. Part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds `vm_suspend` to the machines and
   `discard_memory` to `vm_stop`: 39 tools. [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md) adds paths
   and https URLs to `vm_create`'s `image`, and `checksum` and `user_data`; no tool is added.
+  Point 10 is amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): `osmates
+  mcp` of an earlier build hands its session to the installed build through `execv`, and the session goes on across an
+  update.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests`, `MCPServerTests`, `VirtualMachineToolboxTests`, `OSMatesClientsTests`,
   `VisionTextRecognizerTests`, `IntegrationTests.AgentProtocol`, `IntegrationTests.ClientContract`

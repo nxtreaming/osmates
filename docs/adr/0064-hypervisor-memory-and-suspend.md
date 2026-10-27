@@ -100,6 +100,11 @@
   Point 20 was amended on 2026-10-27, after part 4's review: a revert of a machine whose worker has not checked in
   force-quits that worker, where it failed for want of the worker's session, and an ephemeral machine that stops
   during a revert waits for the revert's end to be deleted.
+
+  Points 1, 7 and 16 are amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md):
+  the engine's saved state records the engine's revision, and before 1.0 a restore refuses another revision as another
+  format; memory that an update saved and that does not load, or whose record cannot be read, is discarded and the
+  machine boots from its disk.
 - Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26; part 4 2026-10-27
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which

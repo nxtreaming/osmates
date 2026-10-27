@@ -12,6 +12,8 @@
   stopped `uefi-ids` machines after `IntegrationTests.HypervisorEngine.carriesItsOwnDeviceIDs`. Point 3 is amended by
   part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a worker asked to quit suspends its machine, and the
   supervisor stops a machine through the worker's session.
+  Point 2 is amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): an
+  `osmatesd` whose bundle was replaced launches no worker, and exits once nothing it runs holds the update.
 - Date: 2026-10-06
 
 ## Context

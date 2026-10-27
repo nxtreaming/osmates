@@ -36,6 +36,8 @@ osmates mcp clients --json
 
 That's what `timeout` does too. Control-C interrupts the program. Before the program starts, it cancels the start and exits 130.
 
+A command that reaches the earlier osmatesd exits 75 while an update of OSMates isn't finished, and says what it waits for; `osmates mcp` answers each call with an error instead. Open OSMates to finish it, then run the command again. `osmates status` shows both versions and each machine and job the update waits for, with its id.
+
 A program keeps running through a guest agent that's slow or silent for a while. `vm exec` and jobs say so, and wait up to 10 minutes without an answer or a disk write. Then they leave the program running, and name its PID.
 
 ## Run long work as a job

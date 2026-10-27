@@ -18,6 +18,9 @@
   sandbox preset this ADR starts. Point 12 is amended by
   [ADR-0085](0085-the-agents-pointer-and-taking-control.md): a run's clone the person took from the agent stops only
   once they let it go, and that stop takes the diff its run did not take.
+  Amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): a macOS machine gets
+  the `MacGuestTools` share only at a cold boot whose last run saw no answer from its agent; a suspension and a snapshot
+  with memory record whether their run had it.
 - Date: 2026-10-26
 - Evidence: `ReturnPathTests`, `WorkspaceCollisionsTests`, `GitPatchTests`, `Base85Tests` (lines of git 2.54.0's `git
   diff --binary`), `LineDiffTests`, `WorkspaceStreamTests` (`refusesAStreamPastWhatTheAgentSends`), `WorkspaceTests`,

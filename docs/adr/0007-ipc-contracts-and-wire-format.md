@@ -3,6 +3,10 @@
 - Status: accepted. The Mach service and the peer requirement are amended by
   [ADR-0077](0077-agent-permissions-approvals-and-leases.md): one service per program, each held to that program's
   signing identifier, and clients hold osmatesd to its own.
+  Amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): the envelope carries
+  `build`, the sender's signature, instead of `DaemonContract.version`; a message of another build is answered with the
+  bootstrap's `otherBuild` before its body is read, and the bootstrap's messages are plain XPC values that stay as they
+  are from the first release on.
 - Date: 2026-10-06
 
 ## Context

@@ -11,6 +11,9 @@
   `com.osmates.agent.session` run, and that app reads the accessibility tree once a person allows it.
   [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds `disk/grow`, which grows the boot
   volume's APFS container with `diskutil apfs resizeContainer`.
+  Point 3 is amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): a machine
+  gets the tools share only at a cold boot whose last run saw no answer from its agent, and a resume or a revert to
+  memory keeps what its run had.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.MacOS` (opt-in), the agent's tests on macOS
 

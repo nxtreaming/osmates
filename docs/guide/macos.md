@@ -17,7 +17,7 @@ Remote Login stays off unless you pass `--remote-login`.
 
 ## Install an older macOS
 
-An IPSW older than macOS 27 runs Setup Assistant at the first start. Once you're through it, open `/Volumes/My Shared Files` in the guest and install `OSMates Agent.pkg`. After that, `vm exec` and `vm copy` work there.
+An IPSW older than macOS 27 runs Setup Assistant at the first start. Once you're through it, open `/Volumes/My Shared Files` in the guest and install `OSMates Agent.pkg`. After that, `vm exec` and `vm copy` work there. Once the agent answers, the next start no longer shares that folder. It's shared again after a run in which the agent never answered.
 
 ## Change the display
 

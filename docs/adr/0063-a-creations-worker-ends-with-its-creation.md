@@ -14,6 +14,9 @@
   still counts as Setup done is amended by [ADR-0072](0072-guest-side-faults.md): such a stop fails the creation.
   Amended by [ADR-0080](0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md): the worker of a macOS
   creation's set-up boot is the creation's, holds its lock and is taken back like an install worker.
+  Point 2 is amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): the worker
+  of a running library machine holds `worker.lock` too, and an installation's worker that meets a daemon of another
+  build ends as when no daemon takes it back.
 - Date: 2026-10-19
 - Evidence: `VirtualMachineSupervisorTests` (the install worker's tests, in
   `VirtualMachineSupervisorInstallWorkerTests.swift`, `cancellingAnInstallKillsAWorkerThatOutlastsItsForceQuit` among
