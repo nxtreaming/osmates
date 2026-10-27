@@ -11,6 +11,12 @@
   `accessibility` to the `session/state` of [ADR-0034](0034-signing-in.md) point 3. Amends
   [ADR-0080](0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md) point 5: the set-up's binary on
   the share is built from the same source and signed on its own as a bare executable, not a copy of the package's.
+  Points 2, 14 and 16 were amended on 2026-10-27, after group run 4 on macOS 27.2: macOS 27 lists OSMates Agent under
+  Device Control and Data Access, which the host's text names for that version, and a process keeps its first answer
+  to `AXIsProcessTrusted()`, so the helper learns of a grant from a new process of its code and ends for launchd to
+  start the next. That amendment also amends [ADR-0054](0054-keyboard-shortcuts-and-layouts.md) point 8: the
+  worker's alert names the host's list the same way, Device Control and Data Access, since every host runs macOS 27
+  or later.
 - Date: 2026-10-26
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`): the tests ADR-0058 lists for a fake tree, the UI
   Automation ones through `uia.rs`; its Windows tests (as LocalSystem and with `--ignored`) only compile here, in clippy
@@ -27,16 +33,17 @@
   `the_daemon_takes_a_helper_of_its_own_code_and_a_user`, `the_daemon_reads_its_peers_code_through_the_socket`,
   `a_socket_folder_of_another_owner_mode_or_a_link_is_made_again`,
   `a_helper_whose_executable_changed_ends_before_it_connects`, `ax_that_does_not_load_answers_what_is_missing`,
-  `a_grant_seen_at_any_check_restarts_the_helper_before_ax`, `calls_pending_at_a_restart_go_to_the_next_helper`,
+  `a_grant_seen_at_any_check_restarts_the_helper_before_ax`, `a_grant_only_a_new_process_sees_restarts_the_helper`,
+  `calls_pending_at_a_restart_go_to_the_next_helper`,
   `answers_go_back_only_on_the_connection_that_asked`, `a_stuck_ax_call_answers_then_ends_the_helper`,
   `refs_are_dropped_a_keep_after_the_last_request` and the rest of the file; in `cf.rs` `reads_the_values_it_makes`,
   `a_long_text_stops_one_character_past_what_the_walk_keeps` and `a_file_url_reads_as_its_path`;
   `finds_the_current_account_by_name_and_uid`, `macos_stages_beside_the_bundle`,
   `session_state_reports_the_helpers_permission`, `errors_carry_their_data`, `linux_cannot_read_the_tree`,
   `main_takes_setup_and_session_on_macos_only`, and `every_symbol_loads`, which loads AX and CoreGraphics on the Mac
-  without calling AX. `AccessibilityTests` (`rolesIncludeHeadingAndSwitch`), `GuestAgentClientAccessibilityTests`
-  (`aMissingPermissionIsItsOwnError`, `otherPermissionDataClosesTheConnection`, `macOSRolesPass`,
-  `readsTheGuestsAccessibilityPermission`), `ElementToolsTests.aMacGuestAsksForThePermission`,
+  without calling AX. `AccessibilityTests` (`rolesIncludeHeadingAndSwitch`), `MacAccessibilityPaneTests`,
+  `GuestAgentClientAccessibilityTests` (`aMissingPermissionIsItsOwnError`, `otherPermissionDataClosesTheConnection`,
+  `macOSRolesPass`, `readsTheGuestsAccessibilityPermission`), `ElementToolsTests.aMacGuestAsksForThePermission`,
   `VirtualMachineToolboxTests.describesTheAccessibilityPermission`,
   `ToolSchemaTests.theElementToolsNameWindowsAndMacOS`. On guests: `IntegrationTests.MacOS` (`elementsOnMacOS`,
   `updatesKeepingTheGrant`, the lock and resize steps, `cloneIsAllowed`) from `OSMATES_MACOS_IPSW=latest`, and
@@ -53,9 +60,10 @@ What Apple documents:
 
 - `AXIsProcessTrustedWithOptions` says whether the process is a trusted accessibility client, and with
   `kAXTrustedCheckOptionPrompt` macOS informs the user, asynchronously.
-- The trust is a privacy decision a person makes in System Settings > Privacy & Security > Accessibility. It is
-  recorded for the responsible code: an app, or the app a helper is embedded in. A launchd job that is not attributed
-  to its app should name it with `AssociatedBundleIdentifiers` (Apple DTS, forum threads 678819 and 694948).
+- The trust is a privacy decision a person makes in System Settings > Privacy & Security > Accessibility (Device
+  Control and Data Access from macOS 27, below). It is recorded for the responsible code: an app, or the app a helper is
+  embedded in. A launchd job that is not attributed to its app should name it with `AssociatedBundleIdentifiers` (Apple
+  DTS, forum threads 678819 and 694948).
 - macOS recognises code across versions by its designated requirement. codesign's default requirement keeps a
   privilege across new versions and keeps other teams out; one written by hand is easy to get wrong. An Apple
   Development build and a Developer ID build have different defaults, so the second asks again. Ad hoc code's
@@ -86,6 +94,18 @@ What OSMates had:
 - A new macOS machine's display is 2880 x 1800 at scale 2, and which mode the guest draws in is its choice
   (ADR-0048).
 
+What macOS 27 does, from group run 4 and the probe of 2026-10-27 on macOS 27.2:
+
+- System Settings lists the apps allowed to control the Mac under Privacy & Security > Device Control and Data
+  Access, the list that was Accessibility. The host's macOS 27.0.1 names it the same in System Settings' own strings.
+  The URL `x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility` opens it. The request reads
+  "Device Control and Data Access" over '"OSMates Agent" would like to control this Mac and access your data.', with
+  no word "accessibility", and its Open System Settings shows the list.
+- After the switch and the password, tccd published the change for `com.osmates.agent` and no sheet followed. The
+  running helper had asked tccd once, at its start, and its `AXIsProcessTrusted()` still answered false 105 seconds
+  later, so `vm info` said not allowed in both suite runs. A new process with the same responsible code answered
+  true, and a helper launchd started after `launchctl kickstart -k` was allowed at once and read the tree.
+
 The owner gave no answer to the design's two questions, so both take their default: macOS's request shows at the first
 element read while OSMates Agent is not allowed, once per helper life and never at login; and the grant shows in the
 machine's details, `vm info`, `vm_info` and the error's text, with no notice in the machine's window.
@@ -96,18 +116,23 @@ machine's details, `vm info`, `vm_info` and the error's text, with no notice in 
    bundle id and the designated requirement, on its own disk, so a clone, a snapshot, a reinstall and every later
    build signed the same way keep it. A template allowed once makes every clone ready. OSMates never writes the
    privacy database, never turns SIP off and never answers macOS's request itself.
-2. **Asking.** The helper reads `AXIsProcessTrusted()` at every call. While it is false, the first read or action in
-   the helper's life calls `AXIsProcessTrustedWithOptions` with the prompt, and every read and action answers
-   `-32011`, `data {permission: "accessibility"}`. After asking, the helper also checks every 2 seconds for 10
-   minutes. A helper that started untrusted and sees the grant executes itself again before it touches AX, and the
-   agent sends what was pending to the new one. The helper never asks at login.
+2. **Asking.** The helper reads `AXIsProcessTrusted()` at every call, which on macOS 27.2 keeps the process's first
+   answer. While it is false, the first read or action in the helper's life calls `AXIsProcessTrustedWithOptions` with
+   the prompt, and every read and action answers `-32011`, `data {permission: "accessibility"}`. A helper that started
+   untrusted learns of a grant from a new process of its code, `osmates-agent session trusted`, which it starts as a
+   child, so with its responsible code, and which answers in its exit status within 2 seconds: at each read and
+   action, and every 2 seconds for 10 minutes after asking. A state read answers at once with the helper's own
+   answer, since the daemon waits only a second for it, and starts that process on a thread of its own at most every
+   10 seconds. Once its own answer or a new process says yes, the helper ends with 0 before it touches AX, and
+   launchd's `KeepAlive` starts the next within its `ThrottleInterval`, as for a changed executable. The agent sends
+   what was pending to the new one. The helper never asks at login.
 3. **The helper app.** The package installs `/Library/Application Support/OSMates/OSMates Agent.app`, bundle id
    `com.osmates.agent`, named OSMates Agent, with OSMates' icon compiled from `Icon/OSMates.icon` (ADR-0061), and
    `LSUIElement`. Its one executable runs as the LaunchDaemon `com.osmates.agent` (root, no argument, as before) and
    as the LaunchAgent `com.osmates.agent.session` with `session`, in every Aqua session (`KeepAlive`,
    `ThrottleInterval` 1). Both plists name the bundle in `AssociatedBundleIdentifiers`. launchd starts the helper, so
-   the bundle is its own responsible code, and macOS's request and the Accessibility list name OSMates Agent. One file
-   means one build for both.
+   the bundle is its own responsible code, and macOS's request and the list in Privacy & Security name OSMates Agent.
+   One file means one build for both.
 4. **Signing.** The build signs the bundle with the hardened runtime and codesign's default designated requirement.
    Development builds of one developer's certificate share a grant, and Developer ID builds of the team share one; a
    guest moved between the two asks once. Ad hoc builds ask after every build. `make agent-variant` signs its package
@@ -206,16 +231,22 @@ machine's details, `vm info`, `vm_info` and the error's text, with no notice in 
     The resident helper's wire moves to `helper/wire.rs`. Linux keeps `-32007` until LX-05 adds AT-SPI to the same
     walk.
 14. **Host.** `-32011` with exactly that data is `ServiceError.guestAccessibilityNotAllowed`, which tells the person
-    where to allow OSMates Agent and that clones keep it; other data closes the connection. `session/state` says
-    whether it is allowed, read live from the helper within a second, and `vm info`, `vm_info` and the machine's
-    details show it for a macOS guest. The domain takes the two roles.
+    where to allow OSMates Agent and that clones keep it; other data closes the connection. It names the pane the
+    guest's macOS shows, `MacAccessibilityPane`, from the version the guest's agent names: System Settings > Privacy &
+    Security > Device Control and Data Access from macOS 27, Accessibility before, and both while the version is not
+    known. The agent's error does not carry it, so the host's read and action ask the guest's info once they meet
+    it. `session/state` says whether it is allowed, read live from the helper within a second, and `vm info`,
+    `vm_info` and the machine's details show it for a macOS guest, naming the same pane. The domain takes the two
+    roles.
 15. **Surfaces.** `screen_elements` and `element_action` describe Windows and macOS, and tell agents to leave macOS's
     request to the person. No tool, flag or setting is added.
 16. **Suite.** `IntegrationTests.MacOS` has the step `elements`. It allows OSMates Agent through the screen as a
-    person, reads Finder's and System Settings' trees against OCR, sets System Settings' search field and reads it
-    back, invokes a sidebar row and checks a closed window's ref is stale. The update step installs a variant signed
-    the same way after the grant, and its helper is allowed; the reinstalled package is too. The lock step answers
-    locked, the resize step checks boxes, and a clone of the stopped machine is allowed without asking.
+    person, in the pane of the guest's version, and knows the request by OSMates Agent with "would like to control
+    this" or the title Device Control and Data Access. It reads Finder's and System Settings' trees against OCR, sets
+    System Settings' search field and reads it back, invokes a sidebar row and checks a closed window's ref is stale.
+    The update step installs a variant signed the same way after the grant, and its helper is allowed; the reinstalled
+    package is too. The lock step answers locked, the resize step checks boxes, and a clone of the stopped machine is
+    allowed without asking.
 17. **MG-03.** The same helper and connection take the clipboard and desktop programs in MG-03, which replaces
     ADR-0041's and ADR-0045's macOS paths.
 
@@ -236,6 +267,14 @@ machine's details, `vm info`, `vm_info` and the error's text, with no notice in 
 - Scaling a tree of the frame's aspect in the worker: a tree read before a resize would be scaled, not read again.
 - Window names through Screen Recording: a second permission, for what AX gives.
 - Telling the lock in `session/state` from the shield window: a wrong guess there would type a password.
+- Executing the helper again in its own process, as point 2 first did: a new process and a helper launchd started again
+  read the grant, but an image executed again in the same process was not measured, and one that kept the old answer
+  would restart at every check.
+- A new process at every state read: the daemon reads the state every 2 seconds, and each check costs a process.
+- Waiting for that process within the state read: it can take longer than the daemon's second, and the read would
+  then lose its answer.
+- Waiting for macOS to tell the helper: no documented notification follows a privacy decision.
+- One text naming both panes: the person reads the name the guest's System Settings shows.
 - A long value through `AXStringForRange`: the one read already carries `AXValue`, so a second call would read again
   what is in hand.
 
@@ -256,6 +295,12 @@ machine's details, `vm info`, `vm_info` and the error's text, with no notice in 
 - An app that does not answer AX costs its probe, 250 ms, and is listed `unresponsive`. One that blocks past the
   messaging timeout ends the helper and its refs, as on Windows.
 - `session/state`, the worker's heartbeat, waits up to a second for the helper of the user at the screen.
+- A helper that started untrusted starts a process of about 10 ms at each read, every 2 seconds for 10 minutes after
+  asking, and at most every 10 seconds while the host reads its state. A grant shows within about 15 seconds, also
+  one a person makes in System Settings with no request on the screen: the state read that starts the process says
+  not allowed, and a later one reads the next helper. The read or action that meets the grant goes to the next
+  helper.
+- A read refused for the permission costs one more request for the guest's info.
 - The helper reads a process's user and executable with libproc's `proc_pidinfo` and `proc_pidpath`, which the SDK
   documents in its header only, as the agent's `session/state` already does with `proc_listallpids` and `proc_name`.
   The daemon's peer check uses only Security's documented calls.

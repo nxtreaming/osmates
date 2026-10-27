@@ -251,15 +251,16 @@ its window shown and never shown, and its disk image's modification time around 
 
 `make uitest` builds and signs the app, registers its daemon, runs `UITests.xctestplan` and unregisters the daemon. UI
 tests drive the app, which needs Automation Mode without authentication: `make uitest` stops first while
-`automationmodetool` says it asks for authentication, which hangs the test runner, until you run `sudo
-automationmodetool enable-automationmode-without-authentication` once and allow Xcode Helper under Privacy & Security >
-Accessibility. Keep the screen unlocked while they run. They use your library, with machines of their own that they
-delete, and close a worker's window through Accessibility, which the test runner needs. `OSMATES_WINDOWS_ISO` and
-`OSMATES_MACOS_IPSW`, naming files in `~/Downloads`, add `InstallUITests`, which install through the app once per item
-and check the privacy log as `IntegrationTests.Library` does. `VirtualizationWindowUITests` and `EngineWindowUITests`
-run the Linux test guest, which `make uitest` builds, and the engine's firmware in a machine's window; they skip while
-another machine's worker runs, so stop every other running machine first. A window the tests start with the CLI opens
-released and takes no keys until it is clicked while key, so a test clicks its display twice to type in it
+`automationmodetool` says it asks for authentication, which hangs the test runner, until you run
+`sudo automationmodetool enable-automationmode-without-authentication` once and allow Xcode Helper under Privacy &
+Security > Device Control and Data Access. Keep the screen unlocked while they run. They use your library, with machines
+of their own that they delete, and close a worker's window through Accessibility, which the test runner needs.
+`OSMATES_WINDOWS_ISO` and `OSMATES_MACOS_IPSW`, naming files in `~/Downloads`, add `InstallUITests`, which install
+through the app once per item and check the privacy log as `IntegrationTests.Library` does.
+`VirtualizationWindowUITests` and `EngineWindowUITests` run the Linux test guest, which `make uitest` builds, and the
+engine's firmware in a machine's window; they skip while another machine's worker runs, so stop every other running
+machine first. A window the tests start with the CLI opens released and takes no keys until it is clicked while key, so
+a test clicks its display twice to type in it
 ([ADR-0074](docs/adr/0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md)).
 `EngineQuitUITests`, `TestGuestQuitUITests` and `HeadlessQuitUITests` skip the same way; the two that quit as a logout
 does send the worker a quit Apple event, and skip, naming the consent, unless the test runner may already send Apple
@@ -268,17 +269,17 @@ events to the worker, which they never ask for ([ADR-0091](docs/adr/0091-quittin
 allows the test runner on its machine and runs an agent session through `osmates mcp`
 ([ADR-0079](docs/adr/0079-snapshots-and-machine-settings.md)). `KeyboardShortcutsUITests` posts ⌘Tab and ⌘Space as a
 keyboard does, which needs the test runner trusted for Accessibility too, and checks what the worker's trust gives: run
-it once before allowing OSMates in Privacy & Security > Accessibility, through Machine > Keyboard Shortcuts > Allow
-System Shortcuts…, and once after. `BackgroundWindowUITests` posts clicks, keys and ⌘Tab the same way, moves the
-library's window off the machine's display through Accessibility, and needs the same trust.
+it once before allowing OSMates in Privacy & Security > Device Control and Data Access, through Machine > Keyboard
+Shortcuts > Allow System Shortcuts…, and once after. `BackgroundWindowUITests` posts clicks, keys and ⌘Tab the same way,
+moves the library's window off the machine's display through Accessibility, and needs the same trust.
 `VirtualizationAgentControlUITests` and `EngineAgentControlUITests` drive the same two machines through a real
-`osmates mcp` session, which allows the test runner on its machine with `osmates agents allow`, bring Finder to the front
-and click the display as a person does, and read the worker's debug lines of the agent's pointer and its input with
-`log stream --level debug`. They never touch the display before the agent's first call, since a lease that starts
+`osmates mcp` session, which allows the test runner on its machine with `osmates agents allow`, bring Finder to the
+front and click the display as a person does, and read the worker's debug lines of the agent's pointer and its input
+with `log stream --level debug`. They never touch the display before the agent's first call, since a lease that starts
 within 30 seconds of the person's input starts paused. `LibraryAgentControlUITests` runs only with
-`OSMATES_UITEST_AGENT_MACHINE` naming a running Windows machine, signed in with Notepad in front, which it leaves running
-([ADR-0085](docs/adr/0085-the-agents-pointer-and-taking-control.md)). The plan ends a UI test after 20 minutes and an
-install after 2 hours. CI compiles the UI tests with `make build-tests` and does not run them.
+`OSMATES_UITEST_AGENT_MACHINE` naming a running Windows machine, signed in with Notepad in front, which it leaves
+running ([ADR-0085](docs/adr/0085-the-agents-pointer-and-taking-control.md)). The plan ends a UI test after 20 minutes
+and an install after 2 hours. CI compiles the UI tests with `make build-tests` and does not run them.
 
 The agent's Windows tests need a Windows guest with a user signed in, and LocalSystem outside the agent's job: a
 process in that job cannot start one in the user's session. Build them with
@@ -292,10 +293,10 @@ for 10 and 20 seconds, then end them ([ADR-0058](docs/adr/0058-windows-accessibi
 Suites that start `osmates mcp` first allow the test runner on their machine with `osmates agents allow <runner>
 --for 24h`, on every run: the runner is signed ad hoc, and Xcode changes its code. `IntegrationTests.AgentSafety` also
 answers OSMates' questions in the app's sheet and presses the lease's controls through Accessibility; allow the
-terminal that runs `make integration` in Privacy & Security > Accessibility, or those tests are off and the sheet is
-checked by hand ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)). Its pause test moves the real
-pointer and clicks a machine's window through the window server, on whatever is in front there: run it only at an
-otherwise idle Mac. `make contract` allows each client by its program the same way.
+terminal that runs `make integration` in Privacy & Security > Device Control and Data Access, or those tests are off
+and the sheet is checked by hand ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)). Its pause test
+moves the real pointer and clicks a machine's window through the window server, on whatever is in front there: run it
+only at an otherwise idle Mac. `make contract` allows each client by its program the same way.
 
 `make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor` by default), each through its
 own command-line tool, which must be installed and signed in. The first `screen_text` or `vm text` of a new build
