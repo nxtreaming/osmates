@@ -199,20 +199,34 @@ extension MacOSSetUp {
             try await quitTerminal()
             try await closeFinderWindow()
             try await waitOutHold()
+            let current = try await agentAtTheStop(else: agent)
             do {
-                try await agent.flushDisks()
+                try await current.flushDisks()
             } catch {
                 setUp.log("The guest agent did not flush the guest's disks before the shutdown: \(error)")
             }
-            guard let request = try await shutDown(through: agent) else { return }
+            guard let request = try await shutDown(through: current) else { return }
             let stopped = await now() + timing.stopWait
             while await !setUp.isStopped() {
                 guard await now() < stopped else {
                     try await waitOutHold()
-                    _ = await read()
+                    // A screen that cannot be read now shows none, not the one from before the request.
+                    screen = await setUp.readScreen()
                     throw failure("macOS did not shut down within \(timing.stopWait.spoken) of \(request)")
                 }
                 try await Task.sleep(for: .milliseconds(250))
+            }
+        }
+
+        // As `vm stop`, the agent the runner holds now: launchd may have restarted the one of the proof since.
+        private func agentAtTheStop(else held: any GuestAgent) async throws -> any GuestAgent {
+            do {
+                return try await waiting(min(timing.agentProbe, await left()), for: setUp.guestAgent)
+            } catch let cancelled as CancellationError {
+                throw cancelled
+            } catch {
+                setUp.log("No guest agent answered before the shutdown; the set-up asks the one it had: \(error)")
+                return held
             }
         }
 
