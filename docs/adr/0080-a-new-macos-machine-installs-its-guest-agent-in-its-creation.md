@@ -7,10 +7,13 @@
   [ADR-0047](0047-library-window-and-machine-creator.md) point 10: the creator asks for the macOS password unless an
   IPSW is chosen. Amends [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md): the set-up boot's worker is
   the creation's, and is taken back like an install worker. Amends [ADR-0072](0072-guest-side-faults.md): the
-  set-up's own stop request, after its last step, makes the machine. Point 5 and the consequence on the app's
+  set-up's own shutdown, after its last step, makes the machine. Point 5 and the consequence on the app's
   second Mach-O are amended by [ADR-0081](0081-macos-accessibility-tree.md): the package installs an app bundle, so
   the binary on the share is built from the same source and signed on its own as a bare executable, not a copy of
   the package's. Its SHA-256 is not the one `GuestAgents.json` names, and the set-up does not check its build.
+  Point 10 was amended on 2026-10-27, after group run 3: the set-up shuts macOS down through the agent's `power/off`
+  of [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) point 3, and presses the power button only
+  when that fails.
 - Date: 2026-10-24
 - Evidence: `RestoreImageTests.providesAnAccountFromMacOS27`, `MachineRequestValidationTests`
   (`theNewestMacOSNeedsAPassword`, `aHandedIPSWIsCheckedOnceItsVersionIsKnown`, `refusesALineBreakInThePassword`),
@@ -20,10 +23,14 @@
   `typesTheCommandOnlyAtTheAccountsPrompt`, `neverTypesThePassword`, `skipsTheKeyboardWhenTheAgentAlreadyAnswers`,
   `failsWithTheScreenWhenTheSetUpAgentDoesNotListen`, `keepsTheLast4KiBOfTheInstallersOutput`,
   `failsWhenTheRootAgentDoesNotAnswer`, `failsAtItsBudgetNamingTheStep`, `failsWhenMacOSDoesNotShutDown`,
-  `runsLaterGuestStepsBeforeTheStop`, `waitsOutAPauseWithoutCountingIt`, `reportsItsSteps`),
-  `GuestQuietTests.addsUpEveryHold`, `VirtualMachineRunnerTests` (in `VirtualMachineRunnerSetUpTests.swift`:
-  `runsTheSetUpForASetUpInstallation`, `theSetUpsStopReportsNoStopping`, `aFailedSetUpTurnsTheMachineOffAsFailed`,
-  `theSetUpWaitsOutAPause`, `readiesVisionForTheSetUp`, `aLibraryMachineRunsNoSetUp`),
+  `aShutdownPastItsWaitShowsTheScreenAfterTheRequest`, `pressesThePowerButtonWhenPowerOffFails`,
+  `aPressThatMeetsAStoppedMachineEndsTheSetUp`, `failsWhenThePowerButtonCannotBePressed`,
+  `pressesNothingOnceTheGuestPowersOffBeforeItAnswers`, `runsLaterGuestStepsBeforeTheStop`,
+  `waitsOutAPauseWithoutCountingIt`, `reportsItsSteps`), `GuestQuietTests.addsUpEveryHold`,
+  `VirtualMachineRunnerTests` (in `VirtualMachineRunnerSetUpTests.swift`: `runsTheSetUpForASetUpInstallation`,
+  `theSetUpsStopReportsNoStopping`, `theSetUpPressesThePowerButtonWhenPowerOffFails`,
+  `aFailedSetUpTurnsTheMachineOffAsFailed`, `theSetUpWaitsOutAPause`, `readiesVisionForTheSetUp`,
+  `aLibraryMachineRunsNoSetUp`),
   `VirtualMachineSupervisorTests` (in `VirtualMachineSupervisorSetUpTests.swift`:
   `aMacOSCreationJoinsTheLibraryOnlyAfterItsSetUpStopped`, `theSetUpBootCarriesTheAccountAndRemoteLogin`,
   `skipsTheSetUpForAnImageBeforeMacOS27`, `anAdoptedMacOSInstallGoesOnToItsSetUp`, `adoptsASetUpWorkerThatRejoins`,
@@ -62,6 +69,10 @@
   prompt. ADR-0034 types a password only where the screen asks for it.
 - A macOS guest lets only root listen on a vsock port below 1024, so the agent's port 1023 is root's. An account's
   process can listen on 1024. vsock reaches only this machine.
+- macOS guests can ignore Virtualization.framework's `requestStop`, the power button, which `vm stop` met on
+  2026-10-20 and 25 ([ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md)). Point 10 first pressed it:
+  in group run 3 on 2026-10-27, from restore image 26B123, five creations, a Resume among them, failed at Finishing
+  with "macOS did not shut down within 2 minutes of the request" after the agent was installed.
 
 ## Decision
 
@@ -97,16 +108,22 @@
    region, time zone and layout there, before the stop.
 10. **End.** The set-up reports `finishing`, quits Terminal with cmd+q when the menu bar shows it, closes the
     Finder window Go > Utilities opened with cmd+w when the menu bar shows Finder, so that the first start shows the
-    desktop alone, has the agent flush the disks, and calls the machine's `requestStop()` itself, as the power button
-    macOS takes ([ADR-0049](0049-shut-down-through-the-guest-agent.md)), outside the runner's shutdown. The runner
-    reports no `stopping`, so the stop is the guest's own; it waits up to 2 minutes for it. The supervisor counts a
-    stopped set-up as done only after `finishing`. `vm create` returns a stopped machine whose first start logs in
-    with the agent running.
+    desktop alone, has the agent flush the disks, and sends the agent `power/off` itself, which runs
+    `shutdown -h now` as for `vm stop` ([ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) point 3),
+    outside the runner's shutdown. Only when `power/off` fails, a closed connection included, does it press the power
+    button, the machine's `requestStop()`, and its log says why, with the agent's error cut to 1 KiB as in `vm stop`.
+    A machine that has stopped by then gets no press, and a press that throws once it has stopped ends the set-up; a
+    press that throws while it runs and is not held fails it. The runner reports no `stopping`, so the stop is the
+    guest's own; it waits up to 2 minutes for it. A guest still running then fails the set-up with what it was sent,
+    "macOS did not shut down within 2 minutes of the guest agent's power/off" or, after a failed `power/off`, "of
+    the power button, pressed when the guest agent's power/off failed:" and that error, and the screen read at that
+    moment. The supervisor counts a stopped set-up as done only after `finishing`. `vm create` returns a stopped
+    machine whose first start logs in with the agent running.
 11. **Progress and limits.** The steps are Starting macOS for the first time, Installing the guest agent, and
     Finishing, which the worker reports through `reportStep` with its pid; `osmatesd` takes a step only from the
     machine's current worker, as it does a report ([ADR-0078](0078-network-start-and-readiness.md) point 3). The
     library shows the set-up as an installation, with its live screen and a confirmation before Cancel. The set-up
-    has 15 minutes from its boot to the stop request, and `osmatesd` 30 minutes; neither counts the Mac's sleep or
+    has 15 minutes from its boot to the shutdown, and `osmatesd` 30 minutes; neither counts the Mac's sleep or
     the time the machine is paused. Windows and macOS installs' `installTimeout` now leaves out the Mac's sleep too,
     as the set-up's bound does. While the machine is held the set-up types nothing and reads no screen, and input a
     pause refused goes once the pause ends. A failure names what the set-up waited for and what the screen
@@ -159,4 +176,10 @@ Not chosen:
   moves only if notarization flags it.
 - A person typing into the creation's window during the set-up can disturb it; the failure then says what the screen
   showed.
+- The set-up sends the agent the same `power/off` as `vm stop`; the power button stays only as the fallback
+  for an agent that cannot shut macOS down, which macOS may ignore too, and then the creation fails at Finishing.
+- macOS can end the agent before its answer to `power/off` goes out, as `vm stop` meets too. The set-up then presses
+  the power button after the closed connection, which changes nothing, and its log says so. A creation from 26B123 on
+  2026-10-27 did this: the connection closed about 4 seconds after the root agent answered, and the machine stopped
+  about 6 seconds later, where the press alone had left the guests of group run 3 running for 2 minutes.
 - An image older than macOS 27 behaves as before.
