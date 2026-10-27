@@ -39,6 +39,12 @@ struct LibraryView: View {
             .searchFocused($searchFocused)
             .navigationSplitViewColumnWidth(min: 240, ideal: 280)
             .accessibilityIdentifier("library.sidebar")
+            // A bar, so that rows scrolling under it fade as under the toolbar.
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                if BetaFooter.isShown {
+                    BetaFooter()
+                }
+            }
         } detail: {
             detail
         }

@@ -357,6 +357,9 @@
     "A restore image you downloaded" : {
 
     },
+    "About OSMates" : {
+
+    },
     "Accessibility" : {
 
     },
@@ -971,6 +974,9 @@
     "Kept" : {
 
     },
+    "Known Issues" : {
+
+    },
     "Last checked" : {
 
     },
@@ -1152,6 +1158,9 @@
 
     },
     "OSMates" : {
+
+    },
+    "OSMates %@ beta" : {
 
     },
     "OSMates Help" : {
@@ -1855,6 +1864,9 @@
 
     },
     "Version" : {
+
+    },
+    "Version %@ beta" : {
 
     },
     "Waiting for You" : {

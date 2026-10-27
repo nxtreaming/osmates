@@ -101,6 +101,7 @@ struct OSMatesApp: App {
         .defaultSize(width: 1040, height: 700)
         .handlesExternalEvents(matching: [AppLink.scheme])
         .commands {
+            AboutCommands()
             UpdateCommands(updater: appDelegate.updater)
             LibraryCommands()
             HelpCommands()

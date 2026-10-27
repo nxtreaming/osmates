@@ -20,6 +20,8 @@ While a Windows machine runs, its detail shows how busy the guest keeps its CPUs
 
 A machine that's shutting down keeps Show Window and gets Force Stop…, which warns you while Windows installs updates.
 
+Help > Known Issues opens the [known issues](known-issues.md). Before 1.0, and on the beta channel, About OSMates says beta after the version, and the sidebar ends with the version and a Known Issues link.
+
 ## Create a machine
 
 New Machine… (⌘N) asks which system you want:

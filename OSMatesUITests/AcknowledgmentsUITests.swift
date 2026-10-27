@@ -1,6 +1,8 @@
+import OSMatesPresentation
 import XCTest
 
-// Help > Acknowledgments and the About panel's credits, from the build's SPDX document (ADR-0087).
+// Help > Acknowledgments and the About panel's credits, from the build's SPDX document (ADR-0087); Help > Known
+// Issues and the About panel's version (ADR-0092).
 final class AcknowledgmentsUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -14,14 +16,14 @@ final class AcknowledgmentsUITests: XCTestCase {
     }
 
     @MainActor
-    func testHelpMenuOffersHelpAndAcknowledgments() {
+    func testHelpMenuOffersHelpKnownIssuesAndAcknowledgments() {
         let help = app.menuBars.menuBarItems["Help"]
         help.click()
         let items = help.menus.firstMatch.children(matching: .menuItem)
         let titles = (0..<items.count).map { items.element(boundBy: $0).title }
 
         // A separator is a menu item without a title.
-        XCTAssertEqual(Array(titles.suffix(3)), ["OSMates Help", "", "Acknowledgments"])
+        XCTAssertEqual(Array(titles.suffix(4)), ["OSMates Help", "", "Known Issues", "Acknowledgments"])
         app.typeKey(.escape, modifierFlags: [])
     }
 
@@ -101,6 +103,20 @@ final class AcknowledgmentsUITests: XCTestCase {
         XCTAssertTrue(copyright.waitForExistence(timeout: 5))
         let credits = app.textViews.matching(NSPredicate(format: "value CONTAINS 'Help > Acknowledgments'")).firstMatch
         XCTAssertTrue(credits.exists)
+        app.typeKey("w", modifierFlags: .command)
+    }
+
+    // The build number equals the version, so the panel shows the version once.
+    @MainActor
+    func testAboutPanelSaysBeta() throws {
+        let version = try XCTUnwrap(UITestSupport.appBundle).releaseVersion
+        let menu = app.menuBars.menuBarItems["OSMates"]
+        menu.click()
+        menu.menuItems["About OSMates"].click()
+
+        XCTAssertTrue(app.staticTexts[try UITestSupport.aboutVersion()].waitForExistence(timeout: 5))
+        XCTAssertFalse(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "(\(version))")).firstMatch.exists)
         app.typeKey("w", modifierFlags: .command)
     }
 

@@ -2,6 +2,7 @@ import AppKit
 import Darwin
 import OSMatesDomain
 import OSMatesImages
+import OSMatesPresentation
 import XCTest
 
 // Every worker has one bundle identifier, so these run only while no other worker does (ADR-0048).
@@ -371,6 +372,21 @@ class EngineWindowUITestCase: MachineWindowUITestCase {
 }
 
 final class EngineWindowUITests: EngineWindowUITestCase {
+    // The worker's About OSMates shows the library's panel without credits (ADR-0092).
+    func testAboutPanelSaysBeta() throws {
+        let version = try XCTUnwrap(UITestSupport.appBundle).releaseVersion
+        worker.menuBars.menuBarItems.element(boundBy: 1).click()
+        worker.menuBars.menuItems["About OSMates"].click()
+
+        XCTAssertTrue(worker.staticTexts[try UITestSupport.aboutVersion()].waitForExistence(timeout: 5))
+        XCTAssertTrue(worker.staticTexts["OSMates"].exists)
+        XCTAssertFalse(worker.staticTexts["OSMatesWorker"].exists)
+        XCTAssertFalse(
+            worker.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "(\(version))")).firstMatch.exists)
+        XCTAssertTrue(worker.staticTexts["Copyright © 2026 Ngo Quoc Dat. Released under the MIT License."].exists)
+        worker.typeKey("w", modifierFlags: .command)
+    }
+
     func testTypesIntoTheShellAfterAClick() {
         capture()
 

@@ -3,6 +3,7 @@ import ApplicationServices
 import CoreGraphics
 import OSMatesDomain
 import OSMatesImages
+import OSMatesPresentation
 import OSMatesTesting
 import XCTest
 
@@ -21,6 +22,16 @@ enum UITestSupport {
 
     static var cli: URL {
         products.appending(path: "OSMates.app/Contents/Helpers/osmates")
+    }
+
+    static var appBundle: Bundle? {
+        Bundle(url: products.appending(path: "OSMates.app"))
+    }
+
+    // What About in the library and in a machine's window says of the version (ADR-0092).
+    static func aboutVersion() throws -> String {
+        let app = try XCTUnwrap(appBundle)
+        return app.releaseStage == .beta ? "Version \(app.releaseVersion) beta" : "Version \(app.releaseVersion)"
     }
 
     @MainActor
