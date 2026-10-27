@@ -119,7 +119,7 @@ Until then, `osmates vm info` shows the growth and why it waits. `osmates vm eve
 
 When the volume that holds a Windows machine's disk fills, the machine pauses. `osmates vm list` and `vm info` show it `paused`, and why. Requests to the guest are refused until there's room again. Then it carries on by itself, with the programs it was running. `vm resume` can't lift that pause, and `vm stop` turns the machine off at once.
 
-Linux and macOS machines pause earlier, with about 4 GiB still free, and show why in the same places. They carry on once the volume has had about 6 GiB free for a few seconds. Finder counts purgeable space too, so it can show more. `vm stop` and Shut Down let such a guest shut down cleanly on the room it kept.
+Linux and macOS machines pause earlier, with about 4 GiB still free. They show why in the same places and refuse requests to the guest too. They carry on once the volume has had about 6 GiB free for a few seconds. Finder counts purgeable space too, so it can show more. `vm stop` and Shut Down let such a guest shut down cleanly on the room it kept.
 
 `vm start`, `vm clone`, `snapshot create` and `osmates run` refuse while the library's volume has less than 6 GiB free. They say how much to free.
 

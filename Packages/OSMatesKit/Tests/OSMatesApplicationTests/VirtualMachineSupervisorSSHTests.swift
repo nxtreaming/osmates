@@ -160,6 +160,22 @@ extension VirtualMachineSupervisorTests {
         }
     }
 
+    // The worker refuses the wait for the agent once the host holds the machine (ADR-0073 point 2).
+    @Test func endsAtOnceWhenTheHostHoldsTheMachineDuringTheWait() async throws {
+        let supervisor = makeSupervisor(sshAddressWait: .seconds(30))
+        let machine = try await sshMachine(supervisor)
+        let hold = PauseReason.volumeLow(path: "/Volumes/Low/disk.img", resumesAt: 6 << 30)
+        let paused = ServiceError.machinePaused(machine.id, hold.description)
+        control.agentWaitRefusal = paused
+
+        let asked = ContinuousClock.now
+        await #expect(throws: paused) {
+            _ = try await supervisor.sshEndpoint(of: "dev", user: nil, renewHostKey: false)
+        }
+        #expect(ContinuousClock.now - asked < .seconds(5), "at the hold, not at the wait's end")
+        #expect(authorizations.isEmpty)
+    }
+
     // A deleted machine waits in the trash, where nothing answers ssh; its key, pin and Host go with the delete.
     @Test func refusesAMachineWhoseDeleteWaitsAndForgetsItOnceDeleted() async throws {
         let supervisor = makeSupervisor()

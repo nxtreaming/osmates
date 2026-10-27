@@ -37,6 +37,13 @@ import Testing
         #expect(!PauseReason.tpmStateUnsaved(path: "/v/tpm", reason: "Permission denied").letsTheGuestShutDown)
     }
 
+    @Test func onlyThePersonsPauseKeepsAWaitForTheGuest() {
+        #expect(!PauseReason.person.refusesWaitsForTheGuest)
+        #expect(PauseReason.volumeLow(path: "/v/disk.img", resumesAt: 6 << 30).refusesWaitsForTheGuest)
+        #expect(PauseReason.volumeFull(path: "/v/disk.img").refusesWaitsForTheGuest)
+        #expect(PauseReason.tpmStateUnsaved(path: "/v/tpm", reason: "Permission denied").refusesWaitsForTheGuest)
+    }
+
     @Test func aPauseForRoomCrossesProcesses() throws {
         let status = VirtualMachineStatus(
             id: VirtualMachineID(), name: "dev", state: .paused,

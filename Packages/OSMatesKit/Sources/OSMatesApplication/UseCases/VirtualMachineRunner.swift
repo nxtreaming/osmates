@@ -2636,7 +2636,8 @@ extension VirtualMachineRunner: MachineControl {
     }
 
     // A first start goes once. A start sent again goes as the first when the first never left this worker, and
-    // otherwise asks the agent for the program the first started (ADR-0071).
+    // otherwise asks the agent for the program the first started (ADR-0071). Only one that goes as the first is
+    // refused by a hold of the host's: the other may have started a program (ADR-0073 point 2).
     private func start(_ request: GuestProcessRequest, id: String, again: Bool) async throws -> GuestProcessStart {
         if let started = startedProcesses[id] {
             startedProcesses[id]?.askedAt = timing.programClock()
@@ -2647,7 +2648,8 @@ extension VirtualMachineRunner: MachineControl {
             if let lost = started.lost { throw ServiceError.guestProcessLost(lost) }
             if let pid = started.pid { return GuestProcessStart(process: id, pid: pid) }
         }
-        return try await withAnsweringAgent(isAboutAProgram: false) { agent in
+        let isNew = startedProcesses[id] == nil
+        return try await withAnsweringAgent(isAboutAProgram: false, refusingHostHolds: isNew) { agent in
             let sentBefore = startedProcesses[id] != nil
             if !sentBefore {
                 startedProcesses[id] = StartedProcess(
@@ -2723,11 +2725,12 @@ extension VirtualMachineRunner: MachineControl {
 
     // An agent that serves no requests loses a program it was asked about.
     private func withAnsweringAgent<Result: Sendable>(
-        isAboutAProgram: Bool, _ body: (any GuestAgent) async throws -> Result
+        isAboutAProgram: Bool, refusingHostHolds: Bool = false, _ body: (any GuestAgent) async throws -> Result
     ) async throws -> Result {
         let answering = try await answeringAgent(
             until: .now + timing.answerWait, stopped: ServiceError.guestProcessLost,
-            refused: { isAboutAProgram ? .guestProcessLost(Self.notServed($0)) : .guestAgentUnavailable($0) })
+            refused: { isAboutAProgram ? .guestProcessLost(Self.notServed($0)) : .guestAgentUnavailable($0) },
+            refusingHostHolds: refusingHostHolds)
         guard let answering else { throw ServiceError.guestAgentSilent(silence()) }
         do {
             return try await body(answering.agent)
@@ -2760,21 +2763,25 @@ extension VirtualMachineRunner: MachineControl {
     public func waitForAgent(upTo wait: Duration) async throws -> GuestAgentWait {
         let answering = try await answeringAgent(
             until: .now + min(wait, Self.longestAgentWait), stopped: ServiceError.guestAgentUnavailable,
-            refused: ServiceError.guestAgentUnavailable)
+            refused: ServiceError.guestAgentUnavailable, refusingHostHolds: true)
         return GuestAgentWait(agent: answering?.identity, silence: silence())
     }
 
     // The agent once it answers, connecting as needed, or nil at `deadline`. `stopped` and `refused` make the error for
-    // a machine that stopped and for an agent that serves no requests, from their reason.
+    // a machine that stopped and for an agent that serves no requests, from their reason. With `refusingHostHolds`, a
+    // hold of the host's ends the wait with its reason (ADR-0073 point 2).
     private func answeringAgent(
         until deadline: ContinuousClock.Instant, stopped: (String) -> ServiceError,
-        refused: (String) -> ServiceError
+        refused: (String) -> ServiceError, refusingHostHolds: Bool = false
     ) async throws -> (agent: any GuestAgent, identity: GuestAgentIdentity)? {
         guard let machine else { throw ServiceError.workerNotReady(id) }
         let steps = finishedConnectSteps
         while true {
             guard await machine.isRunning else {
                 throw stopped("\(assignment?.spec.name ?? id.description) has stopped.")
+            }
+            if refusingHostHolds, let pauseReason, pauseReason.refusesWaitsForTheGuest {
+                throw ServiceError.machinePaused(id, pauseReason.description)
             }
             hearAgent()
             switch agent {

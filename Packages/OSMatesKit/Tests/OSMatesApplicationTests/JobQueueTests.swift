@@ -622,4 +622,28 @@ import Testing
 
         #expect(status.state == .succeeded, "\(String(describing: status.failure))")
     }
+
+    // The worker refuses the wait for the agent while the host holds the clone (ADR-0073 point 2).
+    @Test func aHoldOfTheHostsEndsTheSettleAtOnce() async throws {
+        let source = try await source(.windows)
+        let jobs = JobQueue(service: supervisor, output: output, host: host, startTimeout: .seconds(2))
+        control.guest.session = GuestSessionState(isGraphical: true)
+        let reason = PauseReason.volumeLow(path: "/Volumes/Low/disk.img", resumesAt: 6 << 30).description
+        let holding = Task {
+            for _ in 0..<500 where !control.guest.answered.contains("guest/info") {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            control.agentWaitRefusal = .machinePaused(VirtualMachineID(), reason)
+        }
+        defer { holding.cancel() }
+
+        let status = try await run(
+            RunRequest(source: "base", process: GuestProcessRequest(["winver.exe"], runsOnDesktop: true)),
+            from: source, in: jobs)
+
+        #expect(status.state == .failed)
+        let failure = String(describing: status.failure)
+        #expect(failure.contains(reason) && !failure.contains("did not settle"), "\(failure)")
+        #expect(control.guest.commands.isEmpty)
+    }
 }

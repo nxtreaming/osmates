@@ -203,7 +203,14 @@ public struct DisposableRun: Sendable {
             } catch {
                 reason = String(describing: error)
             }
-            silence = try? await service.waitForGuestAgent(of: clone.id, upTo: .zero).silence
+            do {
+                silence = try await service.waitForGuestAgent(of: clone.id, upTo: .zero).silence
+            } catch ServiceError.machinePaused(let id, let reason) {
+                // Only a hold of the host's, which may outlast the settle, refuses the wait (ADR-0073 point 2).
+                throw ServiceError.machinePaused(id, reason)
+            } catch {
+                silence = nil
+            }
             let now = ContinuousClock.now
             let wrote = silence?.sinceWrite.map { $0 < max(now - last, Self.writeWindow) } ?? false
             if !changed, !wrote {

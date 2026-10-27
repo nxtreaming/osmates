@@ -13,6 +13,10 @@
   [ADR-0046](0046-hypervisor-disk-io.md): a request about a program waits for a held guest through its follower, which
   asks again, instead of in the agent's channel. Adds `agent-silence` and `agent-down` after `agent-update` to point 1
   of [ADR-0055](0055-windows-suite-on-a-base-install.md).
+  Points 7 and 9 were amended on 2026-10-27, after group run 4, where `vm exec` on a machine paused for room waited
+  as long as the hold: a hold of the host's, for room or the TPM, ends a wait for the agent and refuses a start that
+  would run a new program, with its reason; the person's pause and a snapshot's hold keep the wait standing still
+  ([ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) point 2).
 - Date: 2026-10-22
 - Evidence: the agent's tests (`a_repeated_start_answers_without_starting`, `a_first_start_refuses_an_id_in_use`,
   `a_repeated_start_never_spawns`, `a_repeated_start_waits_for_the_first`,
@@ -26,10 +30,13 @@
   `anUndrawnDisplayMakesNoGuestUnresponsive`, `forgetsAProgramNobodyAsksAbout`,
   `neverStartsAProgramTwice`, `refusesAStartWithAnIdInUse`, `refusesARepeatWithAnotherRequest`,
   `namesWhyAProgramIsLostWhenTheAgentRestarts`, `namesTheGuestsRestartAndAnUnknownLoss`,
-  `waitsForTheAgentWithProgress`, `refusesTheGuestsClipboardRequestsWhilePaused`), `JobQueueTests`
+  `waitsForTheAgentWithProgress`, `refusesTheGuestsClipboardRequestsWhilePaused`,
+  `refusesAWaitForTheAgentWhilePausedForRoom`, `refusesANewProgramWhilePausedForRoom`,
+  `aWaitForTheAgentStandsStillWhileThePersonPauses`, `aWaitForTheAgentStandsStillWhileASnapshotHolds`),
+  `JobQueueTests`
   (`aJobOutlivesASilentAgent`, `aJobLeavesAStalledProgramRunning`, `aJobSaysWhyItsProgramWasLost`,
   `anExecJobWaitsForAStartingMachine`, `waitsForAnAgentWhileTheCloneBoots`,
-  `aCloneThatWritesNothingFailsAtItsStartTimeout`, `settlesWhileTheGuestWrites`,
+  `aCloneThatWritesNothingFailsAtItsStartTimeout`, `settlesWhileTheGuestWrites`, `aHoldOfTheHostsEndsTheSettleAtOnce`,
   `cancellingAJobWhileItsProgramStartsKillsIt`, `anExecJobEndsNinetySecondsAfterTheStartWithoutAnAgent`),
   `VirtualMachineSupervisorTests` (`answersWhenAWorkerDoesNot`, `waitsForAWorkersLogPastAQuickAnswer`,
   `aWaitForTheAgentEndsAtItsBound`,
@@ -37,8 +44,10 @@
   `repeatableRequestsToAStoppedMachineAnswerLost`, `signsInWithFixedWaitsWhileUndrawn`,
   `refusesSignInWhereInputIsRefused`, `thumbnailsServeTheKeptOneWhileUndrawn`,
   `thumbnailsServeTheKeptOneWhenTheWorkerDoesNotAnswer`, `assignsAWorkerItsWindowAsAsked`,
-  `readinessWaitsPastItsTimeoutWhileTheGuestWrites`, `readinessEndsAtItsTimeoutWithoutWrites`), `DisplayStreamTests`
-  (`aScreenshotEndsAtTheCapturesDeadline`, `aThumbnailEndsAtTheCapturesDeadline`,
+  `readinessWaitsPastItsTimeoutWhileTheGuestWrites`, `readinessEndsAtItsTimeoutWithoutWrites`,
+  `endsAtOnceWhenTheHostHoldsTheMachineDuringTheWait`),
+  `VirtualMachineSupervisorWorkspaceTests.workspaceDiffEndsAtOnceWhenTheHostHoldsTheMachineItStarted`,
+  `DisplayStreamTests` (`aScreenshotEndsAtTheCapturesDeadline`, `aThumbnailEndsAtTheCapturesDeadline`,
   `samplesSayWhetherMacOSDrawsTheWindow`), `DrawWatchTests`, `HostDisplaysTests`, `VirtualizationDiskWritesTests`,
   `VirtualMachineToolboxTests` (`saysWhenItCannotSeeTheScreen`, `aScreenshotSaysWhyItCannotBeTaken`,
   `startsAMachineWithItsWindowClosed`); `IntegrationTests.AgentCore` (`aJobOutlivesASilentAgent`,
@@ -146,7 +155,12 @@ session is on the console, but nothing public says the screen is locked.
    the agent answers. `vm exec` ends with its program, so it asks for the release once, and Control-C before the start
    ended cancels it and exits 130. A helper the host started for one transfer that failed is released once the agent
    answers. `vm exec` and `osmates run` exit 125 for every failure of their own, as timeout(1) does; usage errors found
-   before they start keep 64.
+   before they start keep 64. A paused machine refuses a first start, as it refuses other new guest requests
+   ([ADR-0046](0046-hypervisor-disk-io.md) point 10). A start sent again whose first never left the worker would run a
+   new program: a hold of the host's, for room or the TPM, refuses it with its reason
+   ([ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) point 2), and it waits through the person's pause
+   and a snapshot's hold. One whose first left the worker may have started its program, and waits for the guest as the
+   program's other requests do.
 8. **A lost program is named.** When the agent does not hold the program, the worker says why: the guest restarted,
    the agent restarted (on Linux systemd ends its programs with it; on Windows and macOS one may still run,
    unfollowed), the machine stopped or was suspended, or nothing the worker saw. Virtualization.framework does not say
@@ -159,9 +173,11 @@ session is on the console, but nothing public says the screen is locked.
    every exec job and `vm exec` wait this way, but an exec job and `vm exec` wait for a first answer at most 90
    seconds from the start: a booted guest whose agent is gone writes to its disks as a booting one does, and
    Virtualization.framework refuses the agent's port the same way before the guest boots and after. `vm exec` says
-   why after 5 seconds and every 30 after. A throwaway run's wait for the desktop counts its time
-   only while the guest writes nothing and its session stays as it was, at most 10 minutes. Other requests keep their
-   60-second wait and say what the guest did when it ends.
+   why after 5 seconds and every 30 after. A hold of the host's, for room or the TPM, ends the wait at once with its
+   reason, which only the Mac's room or the TPM's save lifts; the person's pause, which the person ends, and a
+   snapshot's hold count as no time, so the wait stands still through them. A throwaway run's wait for the desktop
+   counts its time only while the guest writes nothing and its session stays as it was, at most 10 minutes. Other
+   requests keep their 60-second wait and say what the guest did when it ends.
 10. **One way to run a command.** The guest request that ran a command to its end goes. A command is a program the
     caller starts by id and follows like any other.
 11. **A display macOS does not draw is not waited on.** The display is drawn while a frame came within 2 seconds,
@@ -215,5 +231,9 @@ session is on the console, but nothing public says the screen is locked.
 - A guest command takes a few more round trips through XPC than before.
 - Requests about a program on a paused machine answer every 10 seconds with the hold, which their followers wait out,
   instead of waiting in the agent's channel.
+- `vm exec`, an exec job, `osmates run` and `vm start --wait agent` on a machine the host holds for room fail at once
+  with the reason, which names the room the machine continues at, where they waited as long as the hold; a program
+  they started before the hold goes on after it. `workspace diff` of a stopped machine fails the same way, and stops
+  the machine it started, which keeps its workspace as before.
 - `IntegrationTests.Unattended` needs 10 minutes without input on the Mac, sleeps its displays and may wake them to
   the lock screen, so it runs on request.
