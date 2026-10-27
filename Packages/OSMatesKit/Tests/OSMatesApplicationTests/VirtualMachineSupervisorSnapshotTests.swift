@@ -197,22 +197,115 @@ extension VirtualMachineSupervisorTests {
         #expect(result.status.state == .starting && launcher.launched == [machine.id, machine.id])
     }
 
-    @Test func revertsWithNothingSavedFirstByTurningItOffAtOnce() async throws {
-        let supervisor = makeSupervisor()
+    enum NothingSavedFirst: CaseIterable, Sendable {
+        case policyOff
+        case ephemeral
+    }
+
+    // A machine whose revert saves nothing first, as its policy or its being temporary has it.
+    func machineSavingNothingBeforeARevert(_ reason: NothingSavedFirst, in supervisor: VirtualMachineSupervisor)
+        async throws -> MachineConfiguration
+    {
         let machine = try await createMachine(in: supervisor)
+        switch reason {
+        case .policyOff:
+            var policy = SnapshotPolicy.standard
+            policy.beforeReverting = false
+            _ = try await supervisor.change(.snapshotPolicy(policy), of: machine.name)
+            return machine
+        case .ephemeral:
+            _ = try await supervisor.createSnapshot(of: machine.name, named: "base", includingMemory: false)
+            return try await supervisor.cloneMachine(
+                CloneRequest(source: machine.name, snapshot: "base", name: "scratch", isEphemeral: true))
+        }
+    }
+
+    @Test(arguments: NothingSavedFirst.allCases)
+    func revertsWithNothingSavedFirstByTurningItOffAtOnce(_ reason: NothingSavedFirst) async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await machineSavingNothingBeforeARevert(reason, in: supervisor)
         _ = try await runMachine(machine, in: supervisor)
-        let target = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
-        var policy = SnapshotPolicy.standard
-        policy.beforeReverting = false
-        _ = try await supervisor.change(.snapshotPolicy(policy), of: "dev")
+        let target = try await supervisor.createSnapshot(of: machine.name, named: "clean", includingMemory: false)
         let taken = control.snapshots.count
 
-        let result = try await reverting(supervisor, "dev", to: "clean")
+        let result = try await reverting(supervisor, machine.name, to: "clean")
 
-        #expect(result.savedBefore == nil && control.snapshots.count == taken)
+        #expect(result.savedBefore == nil && result.notSavedBecause != nil && control.snapshots.count == taken)
         #expect(control.powerOffCount == 1 && control.stopCount == 0)
         #expect(await store.reverts.map(\.snapshot) == [target.id])
         #expect(result.status.state == .starting)
+    }
+
+    // A worker that has not checked in, as one whose start outlasted its wait, has no session to ask: it is force-quit,
+    // never quit as the Dock does (ADR-0064 point 20).
+    @Test func revertsAMachineWhoseWorkerHasNotCheckedInByForceQuittingIt() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await machineSavingNothingBeforeARevert(.policyOff, in: supervisor)
+        let target = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+        _ = try await supervisor.startMachine(named: "dev")
+        try await supervisor.report(.running, detail: nil, for: machine.id)
+
+        let result = try await supervisor.revert("dev", to: "clean")
+
+        let worker = FakeWorkerLauncher.firstWorker
+        #expect(launcher.forceTerminated == [worker] && launcher.terminated.isEmpty)
+        #expect(control.powerOffCount == 0 && control.stopCount == 0)
+        #expect(await store.reverts.map(\.snapshot) == [target.id])
+        #expect(result.status.state == .starting && launcher.launched == [machine.id, machine.id])
+        let events = try await supervisor.events(after: nil, of: "dev", waiting: .zero).map(\.kind)
+        #expect(events.contains(.state(.stopped, detail: "osmatesd force-quit the worker, which had not checked in.")))
+    }
+
+    enum LeftStopped: CaseIterable, Sendable {
+        case filesFailed
+        case noRoomToStart
+        case wasShuttingDown
+
+        var error: ServiceError? {
+            switch self {
+            case .filesFailed: .storageFailed(TestFailure().description)
+            case .noRoomToStart: VirtualMachineSupervisorTests.refusal(.start)
+            case .wasShuttingDown: nil
+            }
+        }
+    }
+
+    // Its stop was left for the revert to start it again; once the revert does not, it goes as at any stop (ADR-0033,
+    // ADR-0064 point 20).
+    @Test(arguments: LeftStopped.allCases)
+    func deletesAnEphemeralMachineARevertLeavesStopped(_ reason: LeftStopped) async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await machineSavingNothingBeforeARevert(.ephemeral, in: supervisor)
+        _ = try await runMachine(machine, in: supervisor)
+        _ = try await supervisor.createSnapshot(of: machine.name, named: "clean", includingMemory: false)
+        switch reason {
+        case .filesFailed: await store.failReverts(with: TestFailure())
+        case .noRoomToStart: await store.setVolume(Self.short)
+        case .wasShuttingDown: try await supervisor.report(.stopping, detail: nil, for: machine.id)
+        }
+
+        if let error = reason.error {
+            await #expect(throws: error) { try await reverting(supervisor, machine.name, to: "clean") }
+        } else {
+            #expect(try await reverting(supervisor, machine.name, to: "clean").status.state == .stopped)
+        }
+
+        #expect(launcher.launched == [machine.id], "not started again")
+        #expect(try await supervisor.virtualMachines().map(\.name) == ["dev"])
+        let events = try await supervisor.events(after: nil, of: machine.name, waiting: .zero).map(\.kind)
+        #expect(events.last == .deleted)
+    }
+
+    // Only a revert that leaves it stopped deletes it; one never started is still there to start.
+    @Test func keepsAStoppedEphemeralMachineItReverts() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await machineSavingNothingBeforeARevert(.ephemeral, in: supervisor)
+        _ = try await supervisor.createSnapshot(of: machine.name, named: "clean", includingMemory: false)
+
+        let result = try await supervisor.revert(machine.name, to: "clean")
+
+        #expect(result.status.state == .stopped)
+        #expect(Set(try await supervisor.virtualMachines().map(\.name)) == ["dev", "scratch"])
     }
 
     @Test func revertsAStartingMachineOnceItRuns() async throws {

@@ -13,7 +13,9 @@
   the package's. Its SHA-256 is not the one `GuestAgents.json` names, and the set-up does not check its build.
   Point 10 was amended on 2026-10-27, after group run 3: the set-up shuts macOS down through the agent's `power/off`
   of [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) point 3, and presses the power button only
-  when that fails.
+  when that fails. It was amended again the same day, after that change's review: the set-up asks the agent the
+  runner holds at the stop, which answers `power/off` before it runs `shutdown -h now`, and a stop past its wait shows
+  the screen read then, or none.
 - Date: 2026-10-24
 - Evidence: `RestoreImageTests.providesAnAccountFromMacOS27`, `MachineRequestValidationTests`
   (`theNewestMacOSNeedsAPassword`, `aHandedIPSWIsCheckedOnceItsVersionIsKnown`, `refusesALineBreakInThePassword`),
@@ -23,9 +25,11 @@
   `typesTheCommandOnlyAtTheAccountsPrompt`, `neverTypesThePassword`, `skipsTheKeyboardWhenTheAgentAlreadyAnswers`,
   `failsWithTheScreenWhenTheSetUpAgentDoesNotListen`, `keepsTheLast4KiBOfTheInstallersOutput`,
   `failsWhenTheRootAgentDoesNotAnswer`, `failsAtItsBudgetNamingTheStep`, `failsWhenMacOSDoesNotShutDown`,
-  `aShutdownPastItsWaitShowsTheScreenAfterTheRequest`, `pressesThePowerButtonWhenPowerOffFails`,
+  `aShutdownPastItsWaitShowsTheScreenAfterTheRequest`, `aShutdownPastItsWaitShowsNoScreenWhenItCannotBeRead`,
+  `cutsTheGuestAgentsErrorToGuestText`, `pressesThePowerButtonWhenPowerOffFails`,
   `aPressThatMeetsAStoppedMachineEndsTheSetUp`, `failsWhenThePowerButtonCannotBePressed`,
-  `pressesNothingOnceTheGuestPowersOffBeforeItAnswers`, `runsLaterGuestStepsBeforeTheStop`,
+  `pressesNothingOnceTheGuestPowersOffBeforeItAnswers`, `shutsDownThroughTheAgentTheRunnerHoldsAtTheStop`,
+  `asksTheAgentItHadWhenNoneAnswersAtTheStop`, `runsLaterGuestStepsBeforeTheStop`, `aFailedGuestStepAsksNothingToStop`,
   `waitsOutAPauseWithoutCountingIt`, `reportsItsSteps`), `GuestQuietTests.addsUpEveryHold`,
   `VirtualMachineRunnerTests` (in `VirtualMachineRunnerSetUpTests.swift`: `runsTheSetUpForASetUpInstallation`,
   `theSetUpsStopReportsNoStopping`, `theSetUpPressesThePowerButtonWhenPowerOffFails`,
@@ -106,19 +110,22 @@
    default over SSH (Not chosen, below).
 9. **Order.** After the proof the set-up runs its guest steps from one list, empty here. MG-11 adds its language,
    region, time zone and layout there, before the stop.
-10. **End.** The set-up reports `finishing`, quits Terminal with cmd+q when the menu bar shows it, closes the
-    Finder window Go > Utilities opened with cmd+w when the menu bar shows Finder, so that the first start shows the
-    desktop alone, has the agent flush the disks, and sends the agent `power/off` itself, which runs
-    `shutdown -h now` as for `vm stop` ([ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) point 3),
+10. **End.** The set-up reports `finishing`, quits Terminal with cmd+q when the menu bar shows it, closes the Finder
+    window Go > Utilities opened with cmd+w when the menu bar shows Finder, so that the first start shows the desktop
+    alone, and takes the agent the runner holds then, as `vm stop` does, since launchd may have restarted the one of
+    point 7 meanwhile: it waits up to 5 seconds for one, as for an agent that answers already, and keeps the one of
+    point 7 when none answers. It has that agent flush the disks and sends it `power/off` itself, which answers and then
+    runs `shutdown -h now` as for `vm stop` ([ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) point 3),
     outside the runner's shutdown. Only when `power/off` fails, a closed connection included, does it press the power
-    button, the machine's `requestStop()`, and its log says why, with the agent's error cut to 1 KiB as in `vm stop`.
-    A machine that has stopped by then gets no press, and a press that throws once it has stopped ends the set-up; a
-    press that throws while it runs and is not held fails it. The runner reports no `stopping`, so the stop is the
-    guest's own; it waits up to 2 minutes for it. A guest still running then fails the set-up with what it was sent,
-    "macOS did not shut down within 2 minutes of the guest agent's power/off" or, after a failed `power/off`, "of
-    the power button, pressed when the guest agent's power/off failed:" and that error, and the screen read at that
-    moment. The supervisor counts a stopped set-up as done only after `finishing`. `vm create` returns a stopped
-    machine whose first start logs in with the agent running.
+    button, the machine's `requestStop()`, and its log says why, with the agent's error cut to 1 KiB of printable
+    characters as in `vm stop`. A machine that has stopped by then gets no press, and a press that throws once it has
+    stopped ends the set-up; a press that throws while it runs and is not held fails it. The runner reports no
+    `stopping`, so the stop is the guest's own; it waits up to 2 minutes for it. A guest still running then fails the
+    set-up with what it was sent, "macOS did not shut down within 2 minutes of the guest agent's power/off" or, after a
+    failed `power/off`, "of the power button, pressed when the guest agent's power/off failed:" and that error, and the
+    screen read at that moment, or none when it cannot be read, never one from before the request. The supervisor counts
+    a stopped set-up as done only after `finishing`. `vm create` returns a stopped machine whose first start logs in
+    with the agent running.
 11. **Progress and limits.** The steps are Starting macOS for the first time, Installing the guest agent, and
     Finishing, which the worker reports through `reportStep` with its pid; `osmatesd` takes a step only from the
     machine's current worker, as it does a report ([ADR-0078](0078-network-start-and-readiness.md) point 3). The

@@ -216,6 +216,11 @@ fn serve_connection(
             .unwrap_or_else(|_| Err(RpcError::new(RpcError::INTERNAL_ERROR, "the agent failed")));
             send(&writer, &id, &outcome);
             in_flight.fetch_sub(1, Ordering::SeqCst);
+            // launchd ends the agent as macOS shuts down, so the answer goes out first (ADR-0073).
+            #[cfg(target_os = "macos")]
+            if request.method == "power/off" && outcome.is_ok() {
+                power::shut_down();
+            }
         });
     }
 }

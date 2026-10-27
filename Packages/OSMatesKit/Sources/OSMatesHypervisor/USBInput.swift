@@ -14,13 +14,18 @@ final class USBInput: Sendable {
     private let keyInterval: Duration
     // How long input waits for a device while the guest resumes its port (ADR-0059).
     private let wakeTimeout: Duration
+    private let idleTimeout: Duration
     // The count of each device's reports the guest had taken when input last stopped waiting for it.
     private let stalls = Mutex<[ObjectIdentifier: Int]>([:])
     private let keyboardSlot = Mutex<ContinuousClock.Instant?>(nil)
 
-    init(keyInterval: Duration = InputAction.keyInterval, wakeTimeout: Duration = .seconds(1)) {
+    init(
+        keyInterval: Duration = InputAction.keyInterval, wakeTimeout: Duration = .seconds(1),
+        idleTimeout: Duration = USBInput.idleTimeout
+    ) {
         self.keyInterval = keyInterval
         self.wakeTimeout = wakeTimeout
+        self.idleTimeout = idleTimeout
     }
 
     private struct Held {
@@ -327,7 +332,7 @@ final class USBInput: Sendable {
             }
             last = backlog
             wasWaking = isWaking
-            if now - progress >= (isWaking ? wakeTimeout : Self.idleTimeout) {
+            if now - progress >= (isWaking ? wakeTimeout : idleTimeout) {
                 stalls.withLock { $0[id] = backlog.taken }
                 return
             }
