@@ -46,7 +46,8 @@ use std::process::ExitCode;
 
 // Without an argument it serves on vsock; `workspace changes <root>` lists a workspace's changes for the host
 // (ADR-0082). In macOS, `setup` serves the host once on port 1024 as the account while a new machine is created
-// (ADR-0080), and the LaunchAgent runs `session` in each user's session for the accessibility tree (ADR-0081).
+// (ADR-0080), the LaunchAgent runs `session` in each user's session for the accessibility tree, and that helper runs
+// `session trusted` to learn whether a new process of its code is trusted (ADR-0081).
 #[cfg(unix)]
 fn main() -> ExitCode {
     #[cfg(feature = "build-variant")]
@@ -59,6 +60,8 @@ fn main() -> ExitCode {
         Some(Mode::SetUp) => setup::run(),
         #[cfg(target_os = "macos")]
         Some(Mode::Session) => ExitCode::from(helper::serve_session()),
+        #[cfg(target_os = "macos")]
+        Some(Mode::Trusted) => ExitCode::from(helper::report_trust()),
         Some(Mode::Workspace(rest)) => match workspace::run(rest) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
@@ -81,6 +84,8 @@ enum Mode<'a> {
     SetUp,
     #[cfg(target_os = "macos")]
     Session,
+    #[cfg(target_os = "macos")]
+    Trusted,
     Workspace(&'a [&'a str]),
 }
 
@@ -92,13 +97,15 @@ fn mode<'a>(arguments: &'a [&'a str]) -> Option<Mode<'a>> {
         ["setup"] => Some(Mode::SetUp),
         #[cfg(target_os = "macos")]
         ["session"] => Some(Mode::Session),
+        #[cfg(target_os = "macos")]
+        ["session", "trusted"] => Some(Mode::Trusted),
         ["workspace", rest @ ..] => Some(Mode::Workspace(rest)),
         _ => None,
     }
 }
 
 #[cfg(target_os = "macos")]
-const USAGE: &str = "osmates-agent [setup | session | workspace changes <root>]";
+const USAGE: &str = "osmates-agent [setup | session [trusted] | workspace changes <root>]";
 #[cfg(all(unix, not(target_os = "macos")))]
 const USAGE: &str = "osmates-agent [workspace changes <root>]";
 
@@ -216,10 +223,14 @@ mod tests {
         assert_eq!(mode(&["setup"]), Some(Mode::SetUp));
         #[cfg(target_os = "macos")]
         assert_eq!(mode(&["session"]), Some(Mode::Session));
+        #[cfg(target_os = "macos")]
+        assert_eq!(mode(&["session", "trusted"]), Some(Mode::Trusted));
         #[cfg(not(target_os = "macos"))]
         assert_eq!(mode(&["setup"]), None);
         #[cfg(not(target_os = "macos"))]
         assert_eq!(mode(&["session"]), None);
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(mode(&["session", "trusted"]), None);
         assert_eq!(mode(&["setup", "now"]), None);
         assert_eq!(mode(&["session", "now"]), None);
         assert_eq!(mode(&["install"]), None);
