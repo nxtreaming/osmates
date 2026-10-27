@@ -22,6 +22,7 @@ extension IntegrationTests {
             decoder.dateDecodingStrategy = .iso8601
             // ADR-0080: the account is the Mac's user's, and nothing turns Remote Login on.
             let created = ContinuousClock.now
+            let createdAt = Date.now
             let machine = try decoder.decode(
                 MachineConfiguration.self,
                 from: Data(
@@ -63,8 +64,15 @@ extension IntegrationTests {
             let joined = events.firstIndex { $0.hasSuffix("  created") }
             #expect(connected != nil && joined != nil && connected! < joined!, "agentConnected before created")
             #expect(!events.contains { $0.contains("stopping") }, "the set-up's stop is the guest's own")
-            // How long the set-up took, and whether Vision readied its model first.
-            let workerLog = try environment.run(environment.cli, "vm", "logs", name, "--source", "worker")
+            // Whether Vision readied its model first, and whether the set-up pressed the power button after power/off.
+            // `vm logs` reads a worker's log only while its machine runs, so this is the unified log's copy.
+            let seconds = Int(Date.now.timeIntervalSince(createdAt).rounded(.up)) + 5
+            let workerLog = try IntegrationEnvironment.run(
+                URL(filePath: "/usr/bin/log"),
+                [
+                    "show", "--last", "\(seconds)s", "--style", "compact", "--predicate",
+                    "subsystem == \"com.osmates.OSMates\" AND process == \"OSMatesWorker\"",
+                ])
             print(
                 "The set-up's worker log:\n"
                     + workerLog.split(separator: "\n").filter {

@@ -4,7 +4,7 @@ import OSMatesDomain
 // A macOS creation's set-up boot, in its worker (ADR-0080). Each key waits until the menu bar shows the app it is for.
 public struct MacOSSetUp: Sendable {
     public struct Timing: Sendable {
-        // From the boot to the stop request, on the suspending clock less the host's holds; each wait ends with it.
+        // From the boot to the shutdown, on the suspending clock less the host's holds; each wait ends with it.
         public var budget: Duration
         public var screenPoll: Duration
         public var utilitiesWait: Duration
@@ -73,7 +73,7 @@ public struct MacOSSetUp: Sendable {
     public var connectSetUpAgent: @Sendable () async throws -> GuestAgentConnection
     // The root agent of the app's build, within the wait given.
     public var guestAgent: @Sendable (Duration) async throws -> any GuestAgent
-    // The machine's power button, which macOS guests take (ADR-0049).
+    // The machine's power button, only when the agent's power/off fails: macOS guests can ignore it (ADR-0073).
     public var requestStop: @Sendable () async throws -> Void
     public var isStopped: @Sendable () async -> Bool
     // Paused, or held for a snapshot: the set-up waits, and no wait counts the time (ADR-0046).
@@ -204,14 +204,35 @@ extension MacOSSetUp {
             } catch {
                 setUp.log("The guest agent did not flush the guest's disks before the shutdown: \(error)")
             }
-            try await requestStop()
+            guard let request = try await shutDown(through: agent) else { return }
             let stopped = await now() + timing.stopWait
             while await !setUp.isStopped() {
                 guard await now() < stopped else {
-                    throw failure("macOS did not shut down within \(timing.stopWait.spoken) of the request")
+                    try await waitOutHold()
+                    _ = await read()
+                    throw failure("macOS did not shut down within \(timing.stopWait.spoken) of \(request)")
                 }
                 try await Task.sleep(for: .milliseconds(250))
             }
+        }
+
+        // As `vm stop` (ADR-0073). Returns what asked macOS to shut down, or nil once the machine has stopped.
+        private func shutDown(through agent: any GuestAgent) async throws -> String? {
+            try await waitOutHold()
+            let reason: String
+            do {
+                try await agent.powerOff()
+                return "the guest agent's power/off"
+            } catch let cancelled as CancellationError {
+                throw cancelled
+            } catch {
+                // The guest can close the agent's connection as it powers off, before the answer goes out.
+                guard await !setUp.isStopped() else { return nil }
+                reason = GuestText.printable(String(describing: error))
+            }
+            setUp.log("The set-up presses the power button; power/off failed: \(reason)")
+            try await pressPowerButton()
+            return "the power button, pressed when the guest agent's power/off failed: \(reason)"
         }
 
         // The next login shows the desktop alone, not Terminal's window again.
@@ -243,12 +264,13 @@ extension MacOSSetUp {
         }
 
         // The power button does nothing while the machine is paused.
-        private func requestStop() async throws {
+        private func pressPowerButton() async throws {
             while true {
                 try await waitOutHold()
                 do {
                     return try await setUp.requestStop()
                 } catch {
+                    if await setUp.isStopped() { return }
                     guard await setUp.isHeld() else { throw failure("macOS could not be asked to shut down: \(error)") }
                 }
             }

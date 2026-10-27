@@ -84,7 +84,7 @@ public actor VirtualMachineSupervisor {
         public var finalThumbnail: Duration
         // How long an installation may run, leaving out the time its machine is paused and the Mac sleeps (ADR-0046).
         public var installTimeout: Duration
-        // The worker's 15 minutes to the stop request, and the stop, with room to spare, counted as installTimeout.
+        // The worker's 15 minutes to the shutdown, and the stop, with room to spare, counted as installTimeout.
         public var setUpTimeout: Duration
         // A deleted machine's or a creation's worker gets this from the stop to exit (ADR-0063).
         public var workerExit: Duration

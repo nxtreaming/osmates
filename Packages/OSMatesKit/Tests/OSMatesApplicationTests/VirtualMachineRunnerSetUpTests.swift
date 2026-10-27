@@ -59,7 +59,8 @@ extension VirtualMachineRunnerTests {
         #expect(machine.setUpGuest.commands.map(\.arguments) == [MacGuestTools.installArguments])
         #expect(machine.setUpGuest.commands.first?.standardInput == Data("s3cret-pass\n".utf8))
         #expect(coordinator.events.contains { if case .agentConnected = $0 { true } else { false } })
-        #expect(machine.guest.diskFlushes == 1 && machine.stopRequests == 1)
+        #expect(machine.guest.diskFlushes == 1)
+        #expect(machine.guest.powerOffs == 1 && machine.stopRequests == 0, "through the agent's power/off")
         #expect(machine.performed.contains(.type(MacGuestTools.setUpCommand)))
         #expect(await runner.installation?.setUpStep == .finishing, "a rejoin carries the set-up's step")
     }
@@ -72,6 +73,22 @@ extension VirtualMachineRunnerTests {
         await run.value
 
         #expect(coordinator.reports == [.init(state: .running), .init(state: .stopped)])
+    }
+
+    // Still the guest's own stop, with no `stopping`.
+    @Test func theSetUpPressesThePowerButtonWhenPowerOffFails() async throws {
+        let (_, coordinator, _, run) = settingUp(
+            MachineAssignment(spec: setUpSpec, installation: Self.setUpInstallation), holdingTheStart: true)
+        try await eventually { engine.machines.count == 1 }
+        let machine = try #require(engine.machines.first)
+        machine.guest.powerOffOutcome = .refused("shutdown failed (exit status: 1): it said nothing")
+        machine.releaseStart()
+
+        await run.value
+
+        #expect(machine.guest.powerOffs == 1 && machine.stopRequests == 1)
+        #expect(coordinator.reports == [.init(state: .running), .init(state: .stopped)])
+        #expect(coordinator.steps == [.startingMacOS, .installingGuestAgent, .finishing])
     }
 
     @Test func aFailedSetUpTurnsTheMachineOffAsFailed() async throws {
