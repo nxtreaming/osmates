@@ -1,6 +1,7 @@
 use crate::protocol::RpcError;
 
-// Answers once Windows has taken the shutdown, or already shuts down (ADR-0049).
+// Answers once Windows has taken the shutdown, or already shuts down (ADR-0049). The call returns before Windows ends
+// the services, this one among them, so the answer gets out.
 #[cfg(windows)]
 pub fn off() -> Result<(), RpcError> {
     use std::time::{Duration, Instant};
@@ -47,13 +48,34 @@ pub fn off() -> Result<(), RpcError> {
 }
 
 // macOS kept running past the grace after Virtualization.framework's press of the power button (ADR-0073). launchd
-// ends every process for shutdown(8), apps without asking to save, as Windows' close at power/off.
+// ends every process for shutdown(8), apps without asking to save, as Windows' close at power/off, and this agent with
+// them, before an answer sent after it: so power/off answers first, and the server runs `shut_down` once it is out.
 #[cfg(target_os = "macos")]
 pub fn off() -> Result<(), RpcError> {
-    shut_down_with(std::path::Path::new("/sbin/shutdown"))
+    // SAFETY: `geteuid` cannot fail.
+    can_shut_down(unsafe { libc::geteuid() })
 }
 
-// Answers once `program` has taken the shutdown.
+// shutdown(8) takes the request from root only.
+#[cfg(target_os = "macos")]
+fn can_shut_down(uid: libc::uid_t) -> Result<(), RpcError> {
+    if uid == 0 {
+        return Ok(());
+    }
+    Err(RpcError::new(
+        RpcError::SYSTEM_ERROR,
+        format!("only root can shut macOS down, and the agent runs as user {uid}"),
+    ))
+}
+
+// Once power/off's answer is out, so a failure reaches only the agent's log.
+#[cfg(target_os = "macos")]
+pub fn shut_down() {
+    if let Err(error) = shut_down_with(std::path::Path::new("/sbin/shutdown")) {
+        eprintln!("power/off: {}", error.message);
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn shut_down_with(program: &std::path::Path) -> Result<(), RpcError> {
     use std::process::{Command, Stdio};
@@ -90,11 +112,22 @@ pub fn off() -> Result<(), RpcError> {
 mod tests {
     use std::path::Path;
 
-    use super::shut_down_with;
+    use super::{can_shut_down, shut_down_with};
     use crate::protocol::RpcError;
 
     #[test]
-    fn answers_once_shutdown_takes_it() {
+    fn only_root_can_shut_down() {
+        assert_eq!(can_shut_down(0), Ok(()));
+        let refused = can_shut_down(501).unwrap_err();
+        assert_eq!(refused.code, RpcError::SYSTEM_ERROR);
+        assert_eq!(
+            refused.message,
+            "only root can shut macOS down, and the agent runs as user 501"
+        );
+    }
+
+    #[test]
+    fn shuts_down_once_shutdown_takes_it() {
         assert_eq!(shut_down_with(Path::new("/usr/bin/true")), Ok(()));
     }
 
