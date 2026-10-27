@@ -58,7 +58,8 @@ extension VirtualMachineSupervisorTests {
 
     @Test func adoptsARejoiningInstallWorkerAndCommitsWhenItStops() async throws {
         let (id, assignment) = try await installationLeftBehind()
-        #expect(assignment.installation == MachineAssignment.Installation(lock: library.workerLock(of: id)))
+        #expect(assignment.installation == MachineAssignment.Installation())
+        #expect(assignment.lock == library.workerLock(of: id))
 
         let restarted = makeSupervisor()
         await restarted.resume()
@@ -71,9 +72,12 @@ extension VirtualMachineSupervisorTests {
         try await Task.sleep(for: .milliseconds(200))
         #expect(await store.configurations[id] == nil, "the worker still runs")
         launcher.exit(9)
-        try await until { try await restarted.creations().isEmpty }
+        // The creation leaves the list as the library commits it, and the event follows the commit.
+        try await until {
+            try await restarted.events(after: nil, of: id.description, waiting: .zero).last?.kind == .created
+        }
+        #expect(try await restarted.creations().isEmpty)
         #expect(await store.configurations[id]?.name == "win")
-        #expect(try await restarted.events(after: nil, of: id.description, waiting: .zero).last?.kind == .created)
     }
 
     @Test func listsDownloadPhaseCreationsAsResumableAtStart() async throws {

@@ -64,6 +64,11 @@ public final class FakeMachineControl: MachineControl {
         held.withLock { $0.holds = true }
     }
 
+    // Screenshots that wait for `releaseScreenshots()`.
+    public var screenshotsHeld: Int {
+        held.withLock { $0.waiting.count }
+    }
+
     public func releaseScreenshots() {
         let waiting = held.withLock { held in
             held.holds = false
@@ -781,6 +786,18 @@ public final class FakeMachineControl: MachineControl {
             return state.onSuspend
         }
         return try action()
+    }
+
+    private let refusal = Mutex<SuspendRefusal?>(nil)
+
+    // What the worker says when an update's plan asks whether it can suspend (ADR-0093).
+    public var suspendRefusalAnswer: SuspendRefusal? {
+        get { refusal.withLock { $0 } }
+        set { refusal.withLock { $0 = newValue } }
+    }
+
+    public func suspendRefusal() async throws -> SuspendRefusal? {
+        refusal.withLock { $0 }
     }
 }
 

@@ -8,12 +8,18 @@ public actor AutomaticSnapshots {
     private let supervisor: VirtualMachineSupervisor
     private let library: MachineLibrary
     private let interval: Duration
+    // None while an update drains (ADR-0093 point 7).
+    private let gate: UpdateGate
     // When each machine was first seen running, for one without a scheduled snapshot yet.
     private var runningSince: [VirtualMachineID: Date] = [:]
     // A failed attempt waits a whole interval too, so that a failure that lasts is one event an interval.
     private var failedAt: [VirtualMachineID: Date] = [:]
 
-    public init(supervisor: VirtualMachineSupervisor, library: MachineLibrary, interval: Duration = .seconds(60)) {
+    public init(
+        supervisor: VirtualMachineSupervisor, library: MachineLibrary, interval: Duration = .seconds(60),
+        gate: UpdateGate = UpdateGate()
+    ) {
+        self.gate = gate
         self.supervisor = supervisor
         self.library = library
         self.interval = interval
@@ -27,7 +33,9 @@ public actor AutomaticSnapshots {
         }
     }
 
+    // A machine in a worker of another build has no state here, so it waits too (ADR-0093 point 14).
     public func check(now: Date) async {
+        guard gate.allowsAutomaticSnapshots else { return }
         let machines = (try? await library.machines()) ?? []
         var running: Set<VirtualMachineID> = []
         for machine in machines where machine.snapshotPolicy.schedule != .never && !machine.isEphemeral {

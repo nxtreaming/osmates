@@ -106,6 +106,10 @@ public final class LibraryModel {
     public private(set) var isLoaded = false
     // Why osmatesd does not answer, while it does not.
     public private(set) var connectionProblem: (any Error)?
+    // osmatesd of another build answered, which the update's model words instead; the library asks it nothing more
+    // until `updateFinished()` (ADR-0093 point 8).
+    public private(set) var otherBuild: ServiceIdentity?
+    private var updateWait: CheckedContinuation<Void, Never>?
     public private(set) var windowRequest: WindowRequest?
     public var failure: Failure?
     public var searchText = ""
@@ -224,7 +228,11 @@ public final class LibraryModel {
 
     private func followSession() async {
         guard await load() else {
-            try? await Task.sleep(for: timing.retry)
+            if otherBuild != nil {
+                await waitForTheUpdate()
+            } else {
+                try? await Task.sleep(for: timing.retry)
+            }
             return
         }
         await withTaskGroup(of: Void.self) { group in
@@ -235,6 +243,30 @@ public final class LibraryModel {
             await group.next()
             group.cancelAll()
         }
+    }
+
+    public func updateFinished() {
+        otherBuild = nil
+        endUpdateWait()
+    }
+
+    private func waitForTheUpdate() async {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if otherBuild == nil {
+                    continuation.resume()
+                } else {
+                    updateWait = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in self.endUpdateWait() }
+        }
+    }
+
+    private func endUpdateWait() {
+        updateWait?.resume()
+        updateWait = nil
     }
 
     // Loads everything again; false when osmatesd does not answer.
@@ -252,11 +284,17 @@ public final class LibraryModel {
             noteNetworks(in: events)
             try await reloadListing()
             connectionProblem = nil
+            otherBuild = nil
             isLoaded = true
             refreshSSHSetup()
             return true
+        } catch ServiceError.otherBuild(let identity) {
+            otherBuild = identity
+            connectionProblem = nil
+            return false
         } catch {
             connectionProblem = error
+            otherBuild = nil
             return false
         }
     }

@@ -49,6 +49,8 @@ use std::process::ExitCode;
 // (ADR-0080), and the LaunchAgent runs `session` in each user's session for the accessibility tree (ADR-0081).
 #[cfg(unix)]
 fn main() -> ExitCode {
+    #[cfg(feature = "build-variant")]
+    std::hint::black_box(&protocol::BUILD_VARIANT);
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match mode(&arguments) {
@@ -145,6 +147,8 @@ fn serve() -> ExitCode {
 // and `workspace` for its changes. Without an argument it serves from the console.
 #[cfg(windows)]
 fn main() -> ExitCode {
+    #[cfg(feature = "build-variant")]
+    std::hint::black_box(&protocol::BUILD_VARIANT);
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let outcome = match arguments.as_slice() {

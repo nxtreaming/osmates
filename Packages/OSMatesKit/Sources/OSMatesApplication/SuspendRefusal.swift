@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 
 // Why a machine cannot suspend now, which a quit's question words for the person (ADR-0064, ADR-0091).
-public enum SuspendRefusal: Hashable, Sendable, CustomStringConvertible {
+public enum SuspendRefusal: Codable, Hashable, Sendable, CustomStringConvertible {
     // A throwaway clone, an installation or a spec without a suspension place.
     case noPlace
     // The engine cannot save this machine's configuration, with its reason.

@@ -13,7 +13,10 @@
   `docs/releases/<version>.md`, and its notes carry the known issues of `docs/guide` (6); `make release` sets the build
   setting `OSMATES_RELEASE_CHANNEL` to its channel (8), and the release checks it as `OSMatesReleaseChannel` in the
   app's and the worker's Info.plist (3); the release workflow skips the build of the version published last and moves
-  the branch `site` to the tag (8). Amends:
+  the branch `site` to the tag (8). The last consequence, that `osmatesd` keeps the earlier build until it restarts, is
+  replaced by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): an `osmatesd` whose
+  bundle was replaced launches nothing, the new app drains it and registers the LaunchAgent again, and the machines come
+  back; point 10's drag over a running copy and copies elsewhere are checked there. Amends:
   - the build settings and CI of [ADR-0006](0006-project-structure-and-tooling.md): `CFBundleVersion` is the release
     version, the app's Info.plist file also holds Sparkle's keys, and a tag runs the release workflow;
   - the consequence of [ADR-0019](0019-macos-guest-agent.md) on releases, and point 11 of

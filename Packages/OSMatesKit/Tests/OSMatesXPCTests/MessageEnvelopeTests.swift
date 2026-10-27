@@ -50,7 +50,8 @@ import XPC
             name: "win", cpuCount: 4, memorySize: 8 << 30,
             boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/m/nvram.bin"))))
         let assignment = MachineAssignment(
-            spec: spec, installation: MachineAssignment.Installation(lock: URL(filePath: "/m/.x.creating/worker.lock")))
+            spec: spec, lock: URL(filePath: "/m/.x.creating/worker.lock"),
+            installation: MachineAssignment.Installation())
 
         let reply = try MessageEnvelope.decode(
             DaemonReply.self, from: MessageEnvelope.encode(DaemonReply.assignment(assignment)))
@@ -83,9 +84,8 @@ import XPC
             boot: .macOS(MacOSBoot(hardwareModel: URL(filePath: "/m/hw"), auxiliaryStorage: URL(filePath: "/m/aux"))),
             provisioning: GuestProvisioning(fullName: "ana", user: "ana", password: "secret"))
         let assignment = MachineAssignment(
-            spec: spec,
-            installation: MachineAssignment.Installation(
-                lock: URL(filePath: "/m/.x.creating/worker.lock"), setUpStep: .installingGuestAgent))
+            spec: spec, lock: URL(filePath: "/m/.x.creating/worker.lock"),
+            installation: MachineAssignment.Installation(setUpStep: .installingGuestAgent))
         let id = VirtualMachineID()
 
         let reply = try MessageEnvelope.decode(
@@ -99,18 +99,54 @@ import XPC
         guard case .reportStep(.finishing, 10, id) = step.body else { throw XPCTransportError.malformedMessage("") }
     }
 
-    @Test func rejectsAnotherProtocolVersion() throws {
-        var dictionary = try MessageEnvelope.encode(DaemonRequest.status)
-        dictionary[MessageEnvelope.versionKey] = Int64(DaemonContract.version + 1)
+    // ADR-0093 point 3: the other build's enums are never read, so a body that does not decode is no error here.
+    @Test func aMessageOfAnotherBuildIsAnsweredBeforeItsBodyIsRead() throws {
+        var dictionary = XPCDictionary()
+        dictionary[UpdateBootstrap.buildKey] = "other"
+        dictionary[MessageEnvelope.bodyKey] = xpc_data_create([0xFF, 0x00], 2)
 
-        #expect(throws: XPCTransportError.incompatibleVersion(DaemonContract.version + 1)) {
-            try MessageEnvelope.decode(DaemonRequest.self, from: dictionary)
-        }
+        #expect(MessageEnvelope.peek(dictionary, build: MessageEnvelope.testBuild) == .otherBuild("other"))
+        #expect(MessageEnvelope.peek(XPCDictionary(), build: MessageEnvelope.testBuild) == .otherBuild(""))
+    }
+
+    @Test func twoReplacedProcessesAreNotOneBuild() {
+        var dictionary = XPCDictionary()
+        dictionary[UpdateBootstrap.buildKey] = AppBuild.replacedSignature
+
+        #expect(
+            MessageEnvelope.peek(dictionary, build: AppBuild.replacedSignature)
+                == .otherBuild(AppBuild.replacedSignature))
+    }
+
+    @Test func aBootstrapMessageIsReadWhateverItsBuild() throws {
+        let message = BootstrapMessages.message(.identity, build: "other")
+
+        #expect(MessageEnvelope.peek(message, build: MessageEnvelope.testBuild) == .bootstrap("identity"))
+        let ours = try MessageEnvelope.encode(DaemonRequest.status)
+        #expect(MessageEnvelope.peek(ours, build: MessageEnvelope.testBuild) == .ours)
+    }
+
+    @Test func encodesSuspendRefusalAndBringBackStatus() throws {
+        let refusal = WorkerReply.suspendRefusal(.memoryRefused(.controllersWithoutDriver(["0000:00:05.0"])))
+        guard
+            case .suspendRefusal(let decoded) = try MessageEnvelope.decode(
+                WorkerReply.self, from: MessageEnvelope.encode(refusal)
+            ).body
+        else { throw XPCTransportError.malformedMessage("") }
+        #expect(decoded == .memoryRefused(.controllersWithoutDriver(["0000:00:05.0"])))
+
+        let machines = [BringBack(name: "debian", step: .started, detail: "Resumed from memory.")]
+        guard
+            case .bringBack(let back) = try MessageEnvelope.decode(
+                DaemonReply.self, from: MessageEnvelope.encode(DaemonReply.bringBack(machines))
+            ).body
+        else { throw XPCTransportError.malformedMessage("") }
+        #expect(back == machines)
     }
 
     @Test func rejectsAMessageWithoutBody() {
         var dictionary = XPCDictionary()
-        dictionary[MessageEnvelope.versionKey] = Int64(DaemonContract.version)
+        dictionary[UpdateBootstrap.buildKey] = MessageEnvelope.testBuild
 
         #expect(throws: XPCTransportError.self) { try MessageEnvelope.decode(DaemonRequest.self, from: dictionary) }
     }

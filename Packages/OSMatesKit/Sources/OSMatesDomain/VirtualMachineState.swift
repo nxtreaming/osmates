@@ -84,6 +84,8 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
     public var networkProblem: HostNetworkProblem?
     // What a suspended machine saved, which its bundle keeps (ADR-0064).
     public var suspension: Suspension?
+    // The version of a worker of another build that runs it (ADR-0093 point 14).
+    public var workerBuild: String?
     public var updatedAt: Date
 
     public init(
@@ -98,6 +100,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         control: ControlSummary? = nil,
         networkProblem: HostNetworkProblem? = nil,
         suspension: Suspension? = nil,
+        workerBuild: String? = nil,
         updatedAt: Date = .now
     ) {
         self.id = id
@@ -111,6 +114,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         self.control = control
         self.networkProblem = networkProblem
         self.suspension = suspension
+        self.workerBuild = workerBuild
         self.updatedAt = updatedAt
     }
 }

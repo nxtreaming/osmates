@@ -78,6 +78,16 @@
         }
       }
     },
+    "%@ in OSMates %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ in OSMates %2$@"
+          }
+        }
+      }
+    },
     "%@ is suspended: resume it and shut it down to change its disk size." : {
 
     },
@@ -461,6 +471,9 @@
     "Allow OSMates in Login Items, so that it can run your machines in the background." : {
 
     },
+    "Allow OSMates in System Settings > General > Login Items & Extensions. Your machines come back once it runs." : {
+
+    },
     "Allowed" : {
 
     },
@@ -548,6 +561,12 @@
 
     },
     "Built into the guest agent for macOS" : {
+
+    },
+    "Cancelling…" : {
+
+    },
+    "Change…" : {
 
     },
     "Checking the image…" : {
@@ -747,6 +766,9 @@
     "End Agent Session" : {
 
     },
+    "Ended" : {
+
+    },
     "Every day" : {
 
     },
@@ -762,7 +784,19 @@
     "Find" : {
 
     },
+    "Finish Update" : {
+
+    },
+    "Finish Update…" : {
+
+    },
+    "Finish Updating OSMates" : {
+
+    },
     "Finishing" : {
+
+    },
+    "Finishing the Update" : {
 
     },
     "For 24 Hours" : {
@@ -826,6 +860,9 @@
 
     },
     "Give sha256:<hex>, sha512:<hex>, a 64- or 128-digit digest, or the https URL of a checksum file." : {
+
+    },
+    "Goes on after the update" : {
 
     },
     "Grow" : {
@@ -983,6 +1020,9 @@
     "Last checked" : {
 
     },
+    "Later" : {
+
+    },
     "Let ssh Reach Your Machines by Name?" : {
 
     },
@@ -1047,6 +1087,9 @@
 
     },
     "Machines on “%@”" : {
+
+    },
+    "Machines or jobs still run in the earlier OSMates. Choose what happens to them." : {
 
     },
     "Measuring the space it needs…" : {
@@ -1163,7 +1206,30 @@
     "OSMates" : {
 
     },
+    "OSMates %@ at %@ runs the service. Open that copy to finish its update." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OSMates %1$@ at %2$@ runs the service. Open that copy to finish its update."
+          }
+        }
+      }
+    },
     "OSMates %@ beta" : {
+
+    },
+    "OSMates %@ is installed, and version %@ still runs these machines and jobs. Choose what happens to each; the machines you suspend or shut down come back once the update is finished." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OSMates %1$@ is installed, and version %2$@ still runs these machines and jobs. Choose what happens to each; the machines you suspend or shut down come back once the update is finished."
+          }
+        }
+      }
+    },
+    "OSMates ends what you chose, then starts its new service and brings the machines back." : {
 
     },
     "OSMates Help" : {
@@ -1199,7 +1265,13 @@
     "OSMates needs %@ again. Resume, and choose the file again." : {
 
     },
+    "OSMates Needs Your Approval" : {
+
+    },
     "OSMates rewrites the disk image in larger pieces, so snapshots and clones pause it for less time." : {
+
+    },
+    "OSMates runs from a disk image or a read-only volume, so it does not finish the update. Move OSMates to the Applications folder and open it from there." : {
 
     },
     "OSMates saves the disk first." : {
@@ -1212,6 +1284,12 @@
 
     },
     "OSMates stopped while it read %@. Resume, and choose the file again." : {
+
+    },
+    "OSMates Was Updated" : {
+
+    },
+    "OSMates was updated. Choose what happens to what still runs." : {
 
     },
     "OSMatesWorker may ask for access to a folder you add." : {
@@ -1301,6 +1379,9 @@
     "Register OSMates' background service, which runs your machines while this window is closed." : {
 
     },
+    "Relaunch" : {
+
+    },
     "Remote Login (SSH)" : {
 
     },
@@ -1372,6 +1453,12 @@
 
     },
     "sha256:… or the URL of the vendor's checksum file" : {
+
+    },
+    "Shut down" : {
+
+    },
+    "Shutting down…" : {
 
     },
     "SSH" : {
@@ -1548,6 +1635,9 @@
     "Suspended" : {
 
     },
+    "Suspending…" : {
+
+    },
     "System" : {
 
     },
@@ -1697,6 +1787,12 @@
 
     },
     "The system volume did not grow: %@." : {
+
+    },
+    "The Update Is Not Finished" : {
+
+    },
+    "This copy of OSMates was replaced while it ran. Relaunch to use the new one." : {
 
     },
     "This Copy Only" : {
@@ -1872,6 +1968,9 @@
     "Version %@ beta" : {
 
     },
+    "Wait" : {
+
+    },
     "Waiting for You" : {
 
     },
@@ -1890,6 +1989,9 @@
           }
         }
       }
+    },
+    "What happens" : {
+
     },
     "What it made so far is deleted. You can’t undo this." : {
 

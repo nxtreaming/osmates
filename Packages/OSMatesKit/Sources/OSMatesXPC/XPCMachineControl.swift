@@ -7,6 +7,8 @@ import XPC
 // Uses the session the worker opened to the daemon, so the worker needs no listener of its own.
 struct XPCMachineControl: MachineControl {
     let session: XPCSession
+    // osmatesd's, which every request carries.
+    let build: String
 
     func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
         try await send(.screenshot(maxPixelSize: maxPixelSize)) {
@@ -119,6 +121,12 @@ struct XPCMachineControl: MachineControl {
         try await send(.suspend) { if case .suspended(let suspension) = $0 { suspension } else { nil } }
     }
 
+    func suspendRefusal() async throws -> SuspendRefusal? {
+        try await send(.suspendRefusal) { reply -> SuspendRefusal?? in
+            if case .suspendRefusal(let refusal) = reply { refusal } else { nil }
+        }
+    }
+
     func forwards() async throws -> [ForwardStatus] {
         try await send(.forwards) { if case .forwards(let statuses) = $0 { statuses } else { nil } }
     }
@@ -127,7 +135,8 @@ struct XPCMachineControl: MachineControl {
     func openGuestStream(port: UInt16) async throws -> FileHandle {
         let response: (reply: WorkerReply, attachment: XPCObject?)
         do {
-            response = try await session.request(WorkerRequest.openGuestStream(port: port), replyType: WorkerReply.self)
+            response = try await session.request(
+                WorkerRequest.openGuestStream(port: port), replyType: WorkerReply.self, build: build)
         } catch {
             throw ServiceError.controlFailed(String(describing: error))
         }
@@ -150,7 +159,7 @@ struct XPCMachineControl: MachineControl {
     private func send<Value>(_ request: WorkerRequest, _ extract: (WorkerReply) -> Value?) async throws -> Value {
         let reply: WorkerReply
         do {
-            reply = try await session.request(request, replyType: WorkerReply.self).reply
+            reply = try await session.request(request, replyType: WorkerReply.self, build: build).reply
         } catch {
             throw ServiceError.controlFailed(String(describing: error))
         }

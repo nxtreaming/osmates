@@ -61,12 +61,15 @@ let package = Package(
             exclude: ["OSMatesStateProbe.entitlements"]),
         // osmatesd's unpacker child, which ImageUnpackerTests run as its parent does (ADR-0090).
         .executableTarget(name: "OSMatesUnpackerProbe", dependencies: ["OSMatesImages"]),
+        // A process in an app whose bundle AppSignatureTests replace (ADR-0093).
+        .executableTarget(name: "OSMatesSignatureProbe", dependencies: ["OSMatesPlatform"]),
 
         .testTarget(name: "OSMatesDomainTests", dependencies: ["OSMatesDomain", "OSMatesTesting"]),
         .testTarget(name: "OSMatesApplicationTests", dependencies: ["OSMatesApplication", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesXPCTests",
-            dependencies: ["OSMatesXPC", "OSMatesContracts", "OSMatesApplication", "OSMatesTesting"]),
+            dependencies: ["OSMatesXPC", "OSMatesContracts", "OSMatesApplication", "OSMatesMCP", "OSMatesTesting"],
+            resources: [.copy("Fixtures")]),
         .testTarget(
             name: "OSMatesMCPTests", dependencies: ["OSMatesMCP", "OSMatesApplication", "OSMatesTesting"]),
         .testTarget(name: "OSMatesClientsTests", dependencies: ["OSMatesClients", "OSMatesDomain"]),
@@ -74,7 +77,8 @@ let package = Package(
             name: "OSMatesStorageTests",
             dependencies: ["OSMatesStorage", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(
-            name: "OSMatesPlatformTests", dependencies: ["OSMatesPlatform", "OSMatesApplication", "OSMatesDomain"],
+            name: "OSMatesPlatformTests",
+            dependencies: ["OSMatesPlatform", "OSMatesApplication", "OSMatesDomain", "OSMatesSignatureProbe"],
             resources: [.copy("Fixtures")]),
         .testTarget(
             name: "OSMatesImagesTests",

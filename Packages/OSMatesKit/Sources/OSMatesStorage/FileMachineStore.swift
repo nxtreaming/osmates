@@ -790,6 +790,37 @@ public struct FileMachineStore: MachineStore {
         try trash.discard(place.url)
     }
 
+    // MARK: - After an update (ADR-0093)
+
+    public func afterUpdate(of id: VirtualMachineID) async throws -> AfterUpdate? {
+        let file = bundle(for: id).afterUpdate
+        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        do {
+            return try AfterUpdate.decode(Data(contentsOf: file))
+        } catch {
+            throw StorageError.readFailed(file.path, String(describing: error))
+        }
+    }
+
+    // On permanent storage before the step it announces begins: a Mac that loses power in the drain still has it.
+    public func setAfterUpdate(_ afterUpdate: AfterUpdate, of id: VirtualMachineID) async throws {
+        let file = bundle(for: id).afterUpdate
+        let data: Data
+        do {
+            data = try afterUpdate.encoded()
+        } catch {
+            throw StorageError.writeFailed(file.path, String(describing: error))
+        }
+        try DurableFile.replace(file, with: data)
+    }
+
+    public func removeAfterUpdate(of id: VirtualMachineID) async throws {
+        let file = bundle(for: id).afterUpdate
+        guard unlink(file.path) == 0 || errno == ENOENT else {
+            throw StorageError.writeFailed(file.path, String(cString: strerror(errno)))
+        }
+    }
+
     // MARK: - Disk images in pieces (ADR-0053)
 
     public func diskUsage(of id: VirtualMachineID) async -> DiskUsage? {

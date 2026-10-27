@@ -66,6 +66,22 @@ import Testing
             input, into: folder, options: ImageUnpacker.Options(format: nil, limit: 1 << 30, check: false))
     }
 
+    // An outdated osmatesd runs nothing of its bundle, which an update replaced (ADR-0093 point 5).
+    @Test func runsNoChildWhatTheDaemonDoesNotAllow() async throws {
+        let (child, pids) = try sleeper()
+        let input = try FileHandle(forReadingFrom: try file(Data(count: 512)))
+        defer { try? input.close() }
+        let unpacker = ImageUnpacker(executable: child, allow: { throw ImageError.unpackerFailed("updating") })
+
+        await #expect(throws: ImageError.unpackerFailed("updating")) {
+            _ = try await unpacker.run(
+                input, into: try self.folder(),
+                options: ImageUnpacker.Options(format: nil, limit: 1 << 30, check: false))
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(!FileManager.default.fileExists(atPath: pids.path), "no child ran")
+    }
+
     @Test func theParentReadsTheChildsLine() async throws {
         let info = DiskImageInfo(
             format: .qcow2, fileSize: 512, virtualSize: 1 << 30, allocated: 1 << 20, bootLoader: "x")

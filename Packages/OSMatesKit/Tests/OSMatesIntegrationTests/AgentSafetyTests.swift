@@ -38,9 +38,8 @@ extension IntegrationTests {
             revoke(environment)
             let session = try MCPSession(environment: environment, machine: name, allowing: false)
             defer { session.close() }
-            let signature = try SystemCodeIdentity(
-                processes: SystemProcessMonitor(), commandLineIdentifier: "com.osmates.OSMates.CLI"
-            ).signature(ofExecutable: IntegrationEnvironment.runner)
+            let signature = try SystemCodeIdentity(processes: SystemProcessMonitor())
+                .signature(ofExecutable: IntegrationEnvironment.runner)
             let runner = AgentClient(signature: signature)
 
             let asked = try session.call("screen_capture", ["vm": name, "max_long_edge": 256])

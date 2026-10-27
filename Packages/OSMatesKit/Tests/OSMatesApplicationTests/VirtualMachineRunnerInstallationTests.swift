@@ -7,8 +7,8 @@ import Testing
 
 // ADR-0063: an installation's worker ends with its creation.
 extension VirtualMachineRunnerTests {
-    static let installation = MachineAssignment.Installation(
-        lock: URL(filePath: "/fake/Machines/.install.creating/worker.lock"))
+    static let installation = MachineAssignment.Installation()
+    static let installationLock = URL(filePath: "/fake/Machines/.install.creating/worker.lock")
     static let refusal = ServiceError.installationEnded("win's creation ended")
 
     func installingRunner(
@@ -28,7 +28,7 @@ extension VirtualMachineRunnerTests {
     func runningInstallation(
         retryDelays: [Duration] = [.milliseconds(1)], installRejoinLimit: Duration = .seconds(60)
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
-        let assignment = MachineAssignment(spec: spec, installation: Self.installation)
+        let assignment = MachineAssignment(spec: spec, lock: Self.installationLock, installation: Self.installation)
         let coordinator = FakeWorkerCoordinator(assignment: assignment)
         let runner = installingRunner(
             coordinator, retryDelays: retryDelays, installRejoinLimit: installRejoinLimit)
@@ -50,7 +50,8 @@ extension VirtualMachineRunnerTests {
 
     // An installer that has reported half of its progress and goes on until released.
     func installingMacOS() async throws -> (VirtualMachineRunner, Task<Void, Never>, FakeWorkerCoordinator) {
-        let assignment = MachineAssignment(spec: macOSInstall, installation: Self.installation)
+        let assignment = MachineAssignment(
+            spec: macOSInstall, lock: Self.installationLock, installation: Self.installation)
         let coordinator = FakeWorkerCoordinator(assignment: assignment)
         engine.holdInstallations()
         let runner = installingRunner(coordinator)
@@ -61,15 +62,15 @@ extension VirtualMachineRunnerTests {
 
     @Test func anInstallationHoldsItsBundleLockBeforeItBuildsTheMachine() async throws {
         let lock = FakeBundleLock()
-        let assignment = MachineAssignment(spec: spec, installation: Self.installation)
+        let assignment = MachineAssignment(spec: spec, lock: Self.installationLock, installation: Self.installation)
         let coordinator = FakeWorkerCoordinator(assignment: assignment)
         engine.holdMachines()
 
         let run = Task { await installingRunner(coordinator, bundleLock: lock).run(assignment) }
 
         try await eventually { !lock.acquisitions.isEmpty }
-        #expect(lock.acquisitions.map(\.file) == [Self.installation.lock])
-        #expect(lock.acquisitions.map(\.holder) == [77])
+        #expect(lock.acquisitions.map(\.file) == [Self.installationLock])
+        #expect(lock.acquisitions.map(\.holder.pid) == [77])
         #expect(engine.machines.isEmpty)
         engine.releaseMachines()
         try await eventually { coordinator.reportedStates == [.running] }
@@ -81,8 +82,9 @@ extension VirtualMachineRunnerTests {
     @Test(arguments: [false, true])
     func anInstallationWhoseStagedFilesAnotherWorkerHoldsFails(installsMacOS: Bool) async throws {
         let lock = FakeBundleLock()
-        lock.setHolder(21, at: Self.installation.lock)
-        let assignment = MachineAssignment(spec: installsMacOS ? macOSInstall : spec, installation: Self.installation)
+        lock.setHolder(21, at: Self.installationLock)
+        let assignment = MachineAssignment(
+            spec: installsMacOS ? macOSInstall : spec, lock: Self.installationLock, installation: Self.installation)
         let coordinator = FakeWorkerCoordinator(assignment: assignment)
 
         await installingRunner(coordinator, bundleLock: lock).run(assignment)
@@ -97,7 +99,7 @@ extension VirtualMachineRunnerTests {
     @Test func anInstallationRunsWithoutItsLockOnAVolumeWithoutLocks() async throws {
         let lock = FakeBundleLock()
         lock.isUnsupported = true
-        let assignment = MachineAssignment(spec: spec, installation: Self.installation)
+        let assignment = MachineAssignment(spec: spec, lock: Self.installationLock, installation: Self.installation)
         let coordinator = FakeWorkerCoordinator(assignment: assignment)
 
         let run = Task { await installingRunner(coordinator, bundleLock: lock).run(assignment) }
@@ -192,7 +194,7 @@ extension VirtualMachineRunnerTests {
     // From its check-in on, before its machine is built.
     @Test func anInstallationThatLosesItsDaemonBeforeItsMachineRunsEndsAtTheLimit() async throws {
         let coordinator = FakeWorkerCoordinator(
-            assignment: MachineAssignment(spec: spec, installation: Self.installation))
+            assignment: MachineAssignment(spec: spec, lock: Self.installationLock, installation: Self.installation))
         let runner = installingRunner(coordinator, installRejoinLimit: .milliseconds(100))
         let window = LatestReport(await runner.reports())
         let assignment = try await runner.checkIn()

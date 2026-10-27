@@ -84,12 +84,11 @@ public actor AgentAccess {
 
     // MARK: - Sessions
 
-    // A restarted osmatesd learns it again from the same hello.
+    // A restarted osmatesd learns it again from the same hello; the CLI's service vouches for the sender (ADR-0093).
     public func openSession(_ hello: AgentSessionHello) throws -> AgentSession {
-        guard let process = processes.owner(hello.processIdentifier), identities.isCommandLineTool(process) else {
+        guard let process = processes.owner(hello.processIdentifier) else {
             throw ServiceError.invalidInput(
-                "Process \(hello.processIdentifier) is not OSMates' command-line tool, which alone opens an agent's "
-                    + "session.")
+                "Process \(hello.processIdentifier) does not run, so it opens no agent's session.")
         }
         if let session = sessions[process] { return session }
         let client = ClientLocator(processes: processes, identities: identities)

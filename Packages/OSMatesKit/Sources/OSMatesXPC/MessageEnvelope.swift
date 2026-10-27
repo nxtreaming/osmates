@@ -1,22 +1,31 @@
 import Foundation
 import OSMatesApplication
 import OSMatesContracts
+import OSMatesDomain
 import XPC
 
-// The wire format of ADR-0007: an XPC dictionary holding the contract version, a binary property list of a `Codable`
-// body, and an optional XPC object that cannot be encoded as a value.
+// The wire format of ADR-0007 and ADR-0093; two builds share only the bootstrap, so a message is peeked at first.
 enum MessageEnvelope {
-    static let versionKey = "version"
     static let bodyKey = "body"
     static let attachmentKey = "attachment"
 
-    static func encode(_ body: some Encodable, attachment: xpc_object_t? = nil) throws -> XPCDictionary {
+    enum Kind: Equatable {
+        // Read whatever its build, as BootstrapMessages has it.
+        case bootstrap(String)
+        // Of another build, named; its body is not read.
+        case otherBuild(String)
+        case ours
+    }
+
+    static func encode(_ body: some Encodable, attachment: xpc_object_t? = nil, build: String) throws
+        -> XPCDictionary
+    {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         let data = try encoder.encode(body)
 
         var dictionary = XPCDictionary()
-        dictionary[versionKey] = Int64(DaemonContract.version)
+        dictionary[UpdateBootstrap.buildKey] = build
         dictionary[bodyKey] = data.withUnsafeBytes { buffer in xpc_data_create(buffer.baseAddress, buffer.count) }
         if let attachment {
             dictionary[attachmentKey] = attachment
@@ -24,14 +33,22 @@ enum MessageEnvelope {
         return dictionary
     }
 
+    static func peek(_ dictionary: XPCDictionary, build: String) -> Kind {
+        if let name = BootstrapMessages.name(of: dictionary) {
+            return .bootstrap(name)
+        }
+        let sender: String? = dictionary[UpdateBootstrap.buildKey]
+        // Two processes replaced before they read their build are no one build.
+        guard let sender, sender == build, sender != AppBuild.replacedSignature else {
+            return .otherBuild(sender ?? "")
+        }
+        return .ours
+    }
+
     static func decode<Body: Decodable>(
         _ type: Body.Type,
         from dictionary: XPCDictionary
     ) throws -> (body: Body, attachment: xpc_object_t?) {
-        let version: Int64? = dictionary[versionKey]
-        guard version == Int64(DaemonContract.version) else {
-            throw XPCTransportError.incompatibleVersion(version.map(Int.init))
-        }
         guard let object: xpc_object_t = dictionary[bodyKey], xpc_get_type(object) == XPC_TYPE_DATA else {
             throw XPCTransportError.malformedMessage("the message has no body")
         }

@@ -3,7 +3,7 @@ import OSMatesDomain
 import Synchronization
 
 // A `WorkerCoordinator` that assigns one machine and records every check-in, rejoin and state report.
-public final class FakeWorkerCoordinator: WorkerCoordinator {
+public final class FakeWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
     public struct Report: Equatable, Sendable {
         public var state: VirtualMachineState
         public var detail: String?
@@ -53,6 +53,9 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
         var holdsRejoins = false
         var answered: [MachineAssignment] = []
         var order: EventOrder?
+        var announcements: [ForeignWorker] = []
+        var end: (@Sendable (QuitWay) async throws -> Void)?
+        var servesForeign = false
     }
 
     private let assignment: MachineAssignment
@@ -240,5 +243,50 @@ public final class FakeWorkerCoordinator: WorkerCoordinator {
     // Where the events it hears go besides, in the order of a takeover's steps (ADR-0085).
     public func record(into order: EventOrder) {
         state.withLock { $0.order = order }
+    }
+
+    // MARK: - An osmatesd of another build (ADR-0093 point 14)
+
+    public var announcements: [ForeignWorker] {
+        state.withLock { $0.announcements }
+    }
+
+    public var servesForeign: Bool {
+        state.withLock { $0.servesForeign }
+    }
+
+    // osmatesd's end, as it reaches the worker that serves it.
+    public func end(_ way: QuitWay) async throws {
+        guard let end = state.withLock({ $0.end }) else { throw Unreachable() }
+        try await end(way)
+    }
+
+    // Announces at once and then every 10 ms, which stands for the 10 s, until the machine ends; `acceptRejoins()`
+    // stands for an osmatesd of the worker's own build again.
+    public func serveAsForeign(
+        _ worker: @escaping @Sendable () async -> ForeignWorker, isRunning: @escaping @Sendable () async -> Bool,
+        end: @escaping @Sendable (QuitWay) async throws -> Void
+    ) async throws {
+        state.withLock { state in
+            state.end = end
+            state.servesForeign = true
+        }
+        defer {
+            state.withLock { state in
+                state.end = nil
+                state.servesForeign = false
+            }
+        }
+        while await isRunning() {
+            let announcement = await worker()
+            let isOwnBuildAgain = state.withLock { state in
+                state.announcements.append(announcement)
+                return state.rejoinRefusal == nil
+            }
+            if isOwnBuildAgain { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let last = await worker()
+        state.withLock { $0.announcements.append(last) }
     }
 }

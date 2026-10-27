@@ -7,8 +7,8 @@ import Testing
 
 // ADR-0080: the worker of a macOS creation's set-up boot runs MacOSSetUp on its machine.
 extension VirtualMachineRunnerTests {
-    static let setUpInstallation = MachineAssignment.Installation(
-        lock: URL(filePath: "/fake/Machines/.mac.creating/worker.lock"), setUpStep: .startingMacOS)
+    static let setUpInstallation = MachineAssignment.Installation(setUpStep: .startingMacOS)
+    static let setUpLock = URL(filePath: "/fake/Machines/.mac.creating/worker.lock")
 
     var setUpSpec: VirtualMachineSpec {
         var spec = spec
@@ -50,7 +50,7 @@ extension VirtualMachineRunnerTests {
 
     @Test func runsTheSetUpForASetUpInstallation() async throws {
         let (runner, coordinator, _, run) = settingUp(
-            MachineAssignment(spec: setUpSpec, installation: Self.setUpInstallation))
+            MachineAssignment(spec: setUpSpec, lock: Self.setUpLock, installation: Self.setUpInstallation))
 
         await run.value
 
@@ -68,7 +68,7 @@ extension VirtualMachineRunnerTests {
     // The guest's own stop goes from running to stopped, which the supervisor counts after `finishing` (ADR-0072).
     @Test func theSetUpsStopReportsNoStopping() async throws {
         let (_, coordinator, _, run) = settingUp(
-            MachineAssignment(spec: setUpSpec, installation: Self.setUpInstallation))
+            MachineAssignment(spec: setUpSpec, lock: Self.setUpLock, installation: Self.setUpInstallation))
 
         await run.value
 
@@ -78,7 +78,8 @@ extension VirtualMachineRunnerTests {
     // Still the guest's own stop, with no `stopping`.
     @Test func theSetUpPressesThePowerButtonWhenPowerOffFails() async throws {
         let (_, coordinator, _, run) = settingUp(
-            MachineAssignment(spec: setUpSpec, installation: Self.setUpInstallation), holdingTheStart: true)
+            MachineAssignment(spec: setUpSpec, lock: Self.setUpLock, installation: Self.setUpInstallation),
+            holdingTheStart: true)
         try await eventually { engine.machines.count == 1 }
         let machine = try #require(engine.machines.first)
         machine.guest.powerOffOutcome = .refused("shutdown failed (exit status: 1): it said nothing")
@@ -93,7 +94,8 @@ extension VirtualMachineRunnerTests {
 
     @Test func aFailedSetUpTurnsTheMachineOffAsFailed() async throws {
         let (_, coordinator, _, run) = settingUp(
-            MachineAssignment(spec: setUpSpec, installation: Self.setUpInstallation), holdingTheStart: true)
+            MachineAssignment(spec: setUpSpec, lock: Self.setUpLock, installation: Self.setUpInstallation),
+            holdingTheStart: true)
         try await eventually { engine.machines.count == 1 }
         let machine = try #require(engine.machines.first)
         machine.installerResult = GuestCommandResult(
@@ -118,7 +120,8 @@ extension VirtualMachineRunnerTests {
         var timing = MacOSSetUpTests.timing
         timing.promptWait = .seconds(1)
         let (runner, coordinator, screen, run) = settingUp(
-            MachineAssignment(spec: setUpSpec, installation: Self.setUpInstallation), holdingTheStart: true,
+            MachineAssignment(spec: setUpSpec, lock: Self.setUpLock, installation: Self.setUpInstallation),
+            holdingTheStart: true,
             timing: timing)
         screen.showsPrompt = false
         try await eventually { engine.machines.count == 1 }
@@ -140,7 +143,8 @@ extension VirtualMachineRunnerTests {
     }
 
     @Test func readiesVisionForTheSetUp() async throws {
-        let (_, _, screen, run) = settingUp(MachineAssignment(spec: setUpSpec, installation: Self.setUpInstallation))
+        let (_, _, screen, run) = settingUp(
+            MachineAssignment(spec: setUpSpec, lock: Self.setUpLock, installation: Self.setUpInstallation))
 
         await run.value
 

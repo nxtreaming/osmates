@@ -490,6 +490,32 @@ public actor FakeMachineStore: MachineStore {
         }
     }
 
+    // MARK: - After an update (ADR-0093)
+
+    public private(set) var afterUpdates: [VirtualMachineID: AfterUpdate] = [:]
+    // Every write and removal, in order, as (machine, action or nil for a removal).
+    public private(set) var afterUpdateChanges: [(machine: VirtualMachineID, action: AfterUpdate.Action?)] = []
+    public var afterUpdateFailure: (any Error)?
+
+    public func afterUpdate(of id: VirtualMachineID) async throws -> AfterUpdate? {
+        afterUpdates[id]
+    }
+
+    public func setAfterUpdate(_ afterUpdate: AfterUpdate, of id: VirtualMachineID) async throws {
+        if let afterUpdateFailure { throw afterUpdateFailure }
+        afterUpdates[id] = afterUpdate
+        afterUpdateChanges.append((id, afterUpdate.action))
+    }
+
+    public func removeAfterUpdate(of id: VirtualMachineID) async throws {
+        guard afterUpdates.removeValue(forKey: id) != nil else { return }
+        afterUpdateChanges.append((id, nil))
+    }
+
+    public func failAfterUpdates(_ error: (any Error)?) {
+        afterUpdateFailure = error
+    }
+
     // MARK: - Disk images in pieces (ADR-0053)
 
     // A disk's layout until a test sets one.
@@ -1136,12 +1162,12 @@ extension MachineLibrary {
         host: HostCapacity = .fake,
         defaultUser: String = "dat",
         personSSH: FakePersonSSHConfiguration = FakePersonSSHConfiguration(),
-        macName: String = "dats-mac", bundleLock: FakeBundleLock = FakeBundleLock()
+        macName: String = "dats-mac", bundleLock: FakeBundleLock = FakeBundleLock(), gate: UpdateGate = UpdateGate()
     ) -> MachineLibrary {
         MachineLibrary(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
             bundleLock: bundleLock, host: host, defaultUser: defaultUser, sshCommand: FakeSSHKeys.command,
-            personSSH: personSSH, macName: macName)
+            personSSH: personSSH, macName: macName, gate: gate)
     }
 }
 

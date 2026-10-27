@@ -48,6 +48,10 @@
   machine's guest is refused, naming how it resumes, before the session takes its lease.
   The Accounts paragraph is amended by [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md): where a Linux
   image has doas, the account also gets a doas rule.
+  Points 1, 2 and 7 are amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md):
+  each end of a session holds the other to a requirement of its running process, an agent's session needs no check of
+  the command-line tool's file, and an outdated `osmatesd` opens the app once when an update holds and a newer client
+  was refused.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

@@ -14,7 +14,7 @@ public struct GuestUSBController: Codable, Hashable, Sendable {
 // Virtualization.framework fails to restore, with "invalid argument", the saved memory of a Linux guest that left a
 // USB controller without a driver, and the keyboard and pointer of a display sit on one; so such memory is never saved
 // (ADR-0079). Each reason reads after "cannot be saved:", "cannot be suspended:" and "because".
-public enum SavedMemoryRefusal: Hashable, Sendable, CustomStringConvertible {
+public enum SavedMemoryRefusal: Codable, Hashable, Sendable, CustomStringConvertible {
     case controllersWithoutDriver([String])
     case noControllerSeen
     // Only the guest's agent can tell, and it has not.
@@ -22,14 +22,20 @@ public enum SavedMemoryRefusal: Hashable, Sendable, CustomStringConvertible {
 
     // Nil when the guest drives every controller it has.
     public init?(controllers: [GuestUSBController]) {
-        let undriven = controllers.filter { $0.driver == nil }.map(\.address)
+        // The addresses come from the guest, so only the PCI form reaches the person (ADR-0093 point 17).
+        let undriven = controllers.filter { $0.driver == nil }.map(\.address).filter(Self.isPCIAddress)
         if controllers.isEmpty {
             self = .noControllerSeen
-        } else if !undriven.isEmpty {
+        } else if controllers.contains(where: { $0.driver == nil }) {
             self = .controllersWithoutDriver(undriven)
         } else {
             return nil
         }
+    }
+
+    // dddd:bb:dd.f in lowercase hexadecimal, as Linux names a PCI function.
+    static func isPCIAddress(_ address: String) -> Bool {
+        address.wholeMatch(of: /[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]/) != nil
     }
 
     private static let framework =
@@ -37,6 +43,8 @@ public enum SavedMemoryRefusal: Hashable, Sendable, CustomStringConvertible {
 
     public var description: String {
         switch self {
+        case .controllersWithoutDriver(let addresses) where addresses.isEmpty:
+            "its guest has no driver for the USB controller its keyboard and pointer use, and \(Self.framework)"
         case .controllersWithoutDriver(let addresses):
             "its guest has no driver for the USB controller its keyboard and pointer use "
                 + "(\(addresses.joined(separator: ", "))), and \(Self.framework)"

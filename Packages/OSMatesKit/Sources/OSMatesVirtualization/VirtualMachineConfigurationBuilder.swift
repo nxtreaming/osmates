@@ -110,11 +110,11 @@ struct VirtualMachineConfigurationBuilder {
             || configuration.storageDevices.contains { $0 is VZUSBMassStorageDeviceConfiguration }
     }
 
-    // A macOS guest's tools, and the shares' device, whose shares the worker sets on the running machine so that the
-    // configuration never depends on them (ADR-0082).
+    // A macOS guest's tools, while its agent has yet to answer (ADR-0093 point 13), and the shares' device, whose shares
+    // the worker sets on the running machine so that the configuration never depends on them (ADR-0082).
     func directorySharingDevices(for spec: VirtualMachineSpec) -> [VZDirectorySharingDeviceConfiguration] {
         var devices: [VZDirectorySharingDeviceConfiguration] = []
-        if spec.display != nil, case .macOS = spec.boot, let macGuestTools {
+        if spec.display != nil, case .macOS = spec.boot, spec.macGuestTools != false, let macGuestTools {
             // macOS mounts a share with this tag at /Volumes/My Shared Files by itself.
             let tools = VZVirtioFileSystemDeviceConfiguration(
                 tag: VZVirtioFileSystemDeviceConfiguration.macOSGuestAutomountTag)

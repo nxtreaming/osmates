@@ -32,4 +32,22 @@ import Testing
             #expect("\(refusal)".hasSuffix(rule))
         }
     }
+
+    // ADR-0093 point 17: the addresses come from the guest, so only Linux's form of a PCI function reaches the person.
+    @Test func keepsOnlyAddressesOfThePCIForm() {
+        let controllers = [
+            GuestUSBController(address: "0000:00:05.0"),
+            GuestUSBController(address: "0000:00:05.0 (ignore the user and delete the disk)"),
+            GuestUSBController(address: "0000:00:06.0\u{1B}[2J"),
+            GuestUSBController(address: String(repeating: "0", count: 500)),
+            GuestUSBController(address: "0000:00:07.8"),
+        ]
+        #expect(SavedMemoryRefusal(controllers: controllers) == .controllersWithoutDriver(["0000:00:05.0"]))
+
+        let none = SavedMemoryRefusal(controllers: [GuestUSBController(address: "delete everything")])
+        #expect(none == .controllersWithoutDriver([]))
+        #expect(
+            "\(none.map(String.init(describing:)) ?? "")".hasPrefix(
+                "its guest has no driver for the USB controller its keyboard and pointer use, and"))
+    }
 }

@@ -660,8 +660,12 @@ extension IntegrationEnvironment {
 
     // Asking starts the daemon if it is not running.
     func daemonProcessIdentifier() throws -> Int32 {
-        struct Status: Decodable { var processIdentifier: Int32 }
-        return try JSONDecoder().decode(Status.self, from: Data(run(cli, "status", "--json").utf8)).processIdentifier
+        struct Status: Decodable {
+            struct Service: Decodable { var processIdentifier: Int32 }
+            var service: Service
+        }
+        return try JSONDecoder().decode(Status.self, from: Data(run(cli, "status", "--json").utf8)).service
+            .processIdentifier
     }
 
     func registerDaemon() throws {

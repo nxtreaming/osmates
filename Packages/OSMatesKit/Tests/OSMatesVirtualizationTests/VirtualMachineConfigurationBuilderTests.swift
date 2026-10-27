@@ -53,6 +53,41 @@ import Virtualization
         #expect((tools.first?.share as? VZSingleDirectoryShare)?.directory.isReadOnly == true)
     }
 
+    // ADR-0093 point 13: the tools share only at a cold boot whose last run saw no agent, which the spec carries; a spec
+    // file that says nothing keeps it.
+    @Test func attachesTheToolsShareOnlyWhenTheSpecAsks() throws {
+        var spec = VirtualMachineSpec(
+            name: "mac", cpuCount: 4, memorySize: 8 << 30,
+            boot: .macOS(
+                MacOSBoot(hardwareModel: URL(filePath: "/vm/model"), auxiliaryStorage: URL(filePath: "/vm/aux"))),
+            display: DisplaySpec(width: 1920, height: 1200), guestSystem: .macOS)
+        let builder = VirtualMachineConfigurationBuilder(macGuestTools: URL(filePath: "/Applications/OSMates.app"))
+        func hasTools() -> Bool {
+            builder.directorySharingDevices(for: spec).compactMap { $0 as? VZVirtioFileSystemDeviceConfiguration }
+                .contains { $0.tag == VZVirtioFileSystemDeviceConfiguration.macOSGuestAutomountTag }
+        }
+
+        #expect(hasTools())
+        spec.macGuestTools = true
+        #expect(hasTools())
+        spec.macGuestTools = false
+        #expect(!hasTools())
+    }
+
+    @Test func theSharesDeviceStaysOnEveryMachine() throws {
+        var spec = VirtualMachineSpec(
+            name: "mac", cpuCount: 4, memorySize: 8 << 30,
+            boot: .macOS(
+                MacOSBoot(hardwareModel: URL(filePath: "/vm/model"), auxiliaryStorage: URL(filePath: "/vm/aux"))),
+            display: DisplaySpec(width: 1920, height: 1200), guestSystem: .macOS, macGuestTools: false)
+        let builder = VirtualMachineConfigurationBuilder(macGuestTools: URL(filePath: "/Applications/OSMates.app"))
+
+        try Self.expectEmptySharesDevice(builder.directorySharingDevices(for: spec))
+        #expect(builder.directorySharingDevices(for: spec).count == 1)
+        spec.macGuestTools = true
+        try Self.expectEmptySharesDevice(builder.directorySharingDevices(for: spec))
+    }
+
     // ADR-0079: a Linux display's keyboard and pointer are USB devices, whose controller the guest must drive for its
     // saved memory to load; a headless machine has none, and a macOS guest's keyboard and trackpad are not USB.
     @Test func aLinuxDisplaysUSBDevicesNeedTheGuestsDriverForSavedMemory() throws {

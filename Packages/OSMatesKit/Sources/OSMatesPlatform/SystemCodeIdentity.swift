@@ -7,20 +7,9 @@ import Security
 // before and after, or of a file (ADR-0077 point 2).
 public struct SystemCodeIdentity: CodeIdentityReader {
     private let processes: SystemProcessMonitor
-    // The requirement OSMates' command-line tool satisfies: this process's team and the tool's identifier.
-    private let commandLine: String?
 
-    // The team is OSMates' own, from this process's signature.
-    public init(processes: SystemProcessMonitor, commandLineIdentifier: String) {
-        self.init(processes: processes, commandLineIdentifier: commandLineIdentifier, team: Self.ownTeam())
-    }
-
-    // Another build's team, which a test that this process is not signed by names.
-    init(processes: SystemProcessMonitor, commandLineIdentifier: String, team: String?) {
+    public init(processes: SystemProcessMonitor) {
         self.processes = processes
-        commandLine = team.map { team in
-            "identifier \"\(commandLineIdentifier)\" and anchor apple generic and certificate leaf[subject.OU] = \"\(team)\""
-        }
     }
 
     public func signature(of process: MachineOwner) -> CodeSignature? {
@@ -30,15 +19,6 @@ public struct SystemCodeIdentity: CodeIdentityReader {
         let signature = Self.signature(of: code)
         guard processes.owner(process.processIdentifier) == process else { return nil }
         return signature
-    }
-
-    public func isCommandLineTool(_ process: MachineOwner) -> Bool {
-        guard let requirement = commandLine.flatMap(Self.requirement),
-            processes.owner(process.processIdentifier) == process,
-            let code = Self.code(of: process)
-        else { return false }
-        let satisfies = SecCodeCheckValidity(code, [], requirement) == errSecSuccess
-        return satisfies && processes.owner(process.processIdentifier) == process
     }
 
     public func signature(ofExecutable path: String) throws -> CodeSignature {
@@ -133,19 +113,6 @@ public struct SystemCodeIdentity: CodeIdentityReader {
             bundle.pathExtension == "app", let info = Bundle(url: bundle)?.infoDictionary
         else { return nil }
         return (info["CFBundleDisplayName"] as? String) ?? (info["CFBundleName"] as? String)
-    }
-
-    private static func ownTeam() -> String? {
-        var code: SecCode?
-        var staticCode: SecStaticCode?
-        var information: CFDictionary?
-        guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
-            SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
-            SecCodeCopySigningInformation(
-                staticCode, SecCSFlags(rawValue: UInt32(kSecCSSigningInformation)), &information)
-                == errSecSuccess
-        else { return nil }
-        return (information as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String
     }
 
     private static func hexadecimal(_ data: Data) -> String {

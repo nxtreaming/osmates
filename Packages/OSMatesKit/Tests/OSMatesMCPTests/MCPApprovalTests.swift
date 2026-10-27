@@ -42,7 +42,6 @@ struct GatedHarness {
             as: FakeCodeIdentity.team(
                 "/usr/local/bin/claude", identifier: "com.anthropic.claude-code", team: "Q6L2SF6YDW",
                 organization: "Anthropic PBC"))
-        identities.markCommandLineTool(try #require(processes.owner(500)))
         let session = try await access.openSession(AgentSessionHello(processIdentifier: 500, profile: profile))
         let gate = AgentGate(session: session, supervisor: supervisor, queue: queue, access: access, files: files)
         _ = try await supervisor.createMachine(

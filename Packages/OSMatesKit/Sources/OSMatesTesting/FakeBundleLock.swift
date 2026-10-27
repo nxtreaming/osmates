@@ -6,7 +6,7 @@ import Synchronization
 // Locks by file in memory: a test sets a holder as another process, and an acquisition holds until its lease goes.
 public final class FakeBundleLock: BundleLock {
     private struct State {
-        var holders: [URL: Int32] = [:]
+        var holders: [URL: WorkerLock] = [:]
         var acquisitions: [Acquisition] = []
         var unsupported = false
         var heldQuestions: [CheckedContinuation<Void, Never>]?
@@ -14,7 +14,7 @@ public final class FakeBundleLock: BundleLock {
 
     public struct Acquisition: Equatable, Sendable {
         public var file: URL
-        public var holder: Int32
+        public var holder: WorkerLock
     }
 
     private let state = Mutex(State())
@@ -27,6 +27,11 @@ public final class FakeBundleLock: BundleLock {
 
     // A process that holds `file`, or none.
     public func setHolder(_ holder: Int32?, at file: URL) {
+        state.withLock { $0.holders[file] = holder.map { WorkerLock(pid: $0) } }
+    }
+
+    // A worker that names its build and machine, as one of another build does (ADR-0093).
+    public func setHolder(_ holder: WorkerLock?, at file: URL) {
         state.withLock { $0.holders[file] = holder }
     }
 
@@ -36,14 +41,14 @@ public final class FakeBundleLock: BundleLock {
         set { state.withLock { $0.unsupported = newValue } }
     }
 
-    public func acquire(at file: URL, holder: Int32) async throws -> any BundleLease {
+    public func acquire(at file: URL, holder: WorkerLock) async throws -> any BundleLease {
         try state.withLock { state in
             if state.unsupported { throw BundleLockError.unsupported(file) }
-            if let held = state.holders[file] { throw BundleLockError.held(WorkerLock(pid: held)) }
+            if let held = state.holders[file] { throw BundleLockError.held(held) }
             state.holders[file] = holder
             state.acquisitions.append(Acquisition(file: file, holder: holder))
         }
-        return Lease { [weak self] in self?.setHolder(nil, at: file) }
+        return Lease { [weak self] in self?.setHolder(Int32?.none, at: file) }
     }
 
     // Questions for a holder wait until released, as a reader does while a holder writes its pid.
@@ -73,7 +78,7 @@ public final class FakeBundleLock: BundleLock {
             }
             if !waits { continuation.resume() }
         }
-        return state.withLock { $0.holders[file].map(WorkerLock.init(pid:)) }
+        return state.withLock { $0.holders[file] }
     }
 
     private final class Lease: BundleLease {

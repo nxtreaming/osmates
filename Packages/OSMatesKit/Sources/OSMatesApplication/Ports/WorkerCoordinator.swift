@@ -61,14 +61,12 @@ public struct WorkerReport: Codable, Hashable, Sendable {
 }
 
 public struct MachineAssignment: Codable, Hashable, Sendable {
-    // The worker installs a creation's system, holds `lock` until it ends and ends with the creation (ADR-0063).
+    // The worker installs a creation's system and ends with the creation (ADR-0063).
     public struct Installation: Codable, Hashable, Sendable {
-        public var lock: URL
         // A macOS set-up's last step, which a rejoin carries to a restarted osmatesd (ADR-0080).
         public var setUpStep: CreationStep?
 
-        public init(lock: URL, setUpStep: CreationStep? = nil) {
-            self.lock = lock
+        public init(setUpStep: CreationStep? = nil) {
             self.setUpStep = setUpStep
         }
 
@@ -76,6 +74,9 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
     }
 
     public var spec: VirtualMachineSpec
+    // The bundle's `worker.lock`, which the worker holds from before it builds the machine until it exits: a library
+    // machine's, or an installation's staging bundle's (ADR-0063, ADR-0093 point 14).
+    public var lock: URL?
     // Set when the machine joins a network that the supervisor owns (`NetworkOwnership.daemon`).
     public var sharedNetwork: NetworkLease?
     // Folders no share may hold or be inside, as osmatesd has them: the machine library and the image cache
@@ -93,11 +94,12 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
     public var networkProblem: HostNetworkProblem?
 
     public init(
-        spec: VirtualMachineSpec, sharedNetwork: NetworkLease? = nil, protectedFolders: [URL] = [],
+        spec: VirtualMachineSpec, lock: URL? = nil, sharedNetwork: NetworkLease? = nil, protectedFolders: [URL] = [],
         installation: Installation? = nil, opensWindow: Bool = true, control: MachineLease? = nil,
         canUndo: Bool = false, keptForThePerson: Bool = false, networkProblem: HostNetworkProblem? = nil
     ) {
         self.spec = spec
+        self.lock = lock
         self.sharedNetwork = sharedNetwork
         self.protectedFolders = protectedFolders
         self.installation = installation

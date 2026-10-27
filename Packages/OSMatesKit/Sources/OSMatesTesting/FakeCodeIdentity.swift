@@ -5,9 +5,7 @@ import Synchronization
 
 // Signatures of running processes and of files, as tests script them.
 public final class FakeCodeIdentity: CodeIdentityReader {
-    private let state = Mutex<
-        (running: [MachineOwner: CodeSignature], files: [String: CodeSignature], commandLine: Set<MachineOwner>)
-    >(([:], [:], []))
+    private let state = Mutex<(running: [MachineOwner: CodeSignature], files: [String: CodeSignature])>(([:], [:]))
 
     public init() {}
 
@@ -19,17 +17,8 @@ public final class FakeCodeIdentity: CodeIdentityReader {
         state.withLock { $0.files[path] = signature }
     }
 
-    // OSMates' command-line tool, as `osmates mcp` is.
-    public func markCommandLineTool(_ process: MachineOwner) {
-        state.withLock { _ = $0.commandLine.insert(process) }
-    }
-
     public func signature(of process: MachineOwner) -> CodeSignature? {
         state.withLock { $0.running[process] }
-    }
-
-    public func isCommandLineTool(_ process: MachineOwner) -> Bool {
-        state.withLock { $0.commandLine.contains(process) }
     }
 
     public func signature(ofExecutable path: String) throws -> CodeSignature {

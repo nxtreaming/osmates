@@ -20,11 +20,33 @@ struct OSMatesCommand: AsyncParsableCommand {
             AgentsCommand.self,
         ]
     )
+
+    // A command that meets osmatesd of another build, or that started while OSMates was replaced, exits 75 with what
+    // to do (ADR-0093 point 15).
+    static func main() async {
+        do {
+            var command = try parseAsRoot()
+            guard CommandBuild.own.build != nil else { throw CommandBuild.Updated() }
+            if var asynchronous = command as? any AsyncParsableCommand {
+                try await asynchronous.run()
+            } else {
+                try command.run()
+            }
+        } catch ServiceError.otherBuild(let daemon) {
+            printError("osmates: \(await CommandBuild.explain(daemon))")
+            Foundation.exit(CommandBuild.updating)
+        } catch let updated as CommandBuild.Updated {
+            printError("osmates: \(updated)")
+            Foundation.exit(CommandBuild.updating)
+        } catch {
+            exit(withError: error)
+        }
+    }
 }
 
 // The composition root of every command: the service, reached over XPC as the person, but for `osmates mcp`.
 func makeService() -> XPCVirtualMachineService {
-    XPCVirtualMachineService(connection: .commandLine())
+    XPCVirtualMachineService(connection: .commandLine(build: CommandBuild.signature))
 }
 
 // Runs `action` once on the first Control-C, instead of ending the command at once.
@@ -124,6 +146,10 @@ func exitingOnOwnFailure(_ body: () async throws -> Void) async throws {
         throw error
     } catch let error as CleanExit {
         throw error
+    } catch ServiceError.otherBuild(let daemon) {
+        throw ServiceError.otherBuild(daemon)
+    } catch let updated as CommandBuild.Updated {
+        throw updated
     } catch {
         printError("osmates: \(error)")
         throw ExitCode(ownFailure)

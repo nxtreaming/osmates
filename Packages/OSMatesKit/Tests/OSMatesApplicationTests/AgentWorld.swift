@@ -66,8 +66,7 @@ struct AgentWorld {
         if let client, let owner = processes.owner(clientProcess) {
             identities.sign(owner, as: client)
         }
-        guard let owner = processes.owner(process) else { throw TestFailure() }
-        identities.markCommandLineTool(owner)
+        guard processes.owner(process) != nil else { throw TestFailure() }
         return try await access.openSession(
             AgentSessionHello(processIdentifier: process, profile: profile, reportedName: reportedName))
     }

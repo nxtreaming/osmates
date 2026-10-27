@@ -32,6 +32,11 @@ pub const VERSIONS: [u32; 1] = [2];
 #[cfg(feature = "other-protocol")]
 pub const VERSIONS: [u32; 1] = [1];
 
+// For `make update-variant` only: an agent whose executable, and so whose build, differs from this one's (ADR-0093).
+// `main` reads it, since a linker drops a static nothing reads, as Windows' does even with #[used].
+#[cfg(feature = "build-variant")]
+pub static BUILD_VARIANT: [u8; 13] = *b"build-variant";
+
 // A message's JSON and the bytes it carries, each at most this long.
 pub const MAX_MESSAGE: usize = 1 << 20;
 

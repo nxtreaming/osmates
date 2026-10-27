@@ -31,8 +31,10 @@ import Testing
         queue = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: files)
     }
 
+    let host = FakeUpdateHost()
+
     var router: Router {
-        let (access, supervisor, queue, files) = (access, supervisor, queue, files)
+        let (access, supervisor, queue, files, host) = (access, supervisor, queue, files, host)
         return Router(
             person: DaemonListener.Services(
                 service: supervisor, jobs: queue, access: PersonAccess(access, machines: supervisor),
@@ -44,7 +46,7 @@ import Testing
                     session: session, supervisor: supervisor, queue: queue, access: access, files: files)
                 return DaemonListener.Services(service: gate, jobs: gate, access: gate, sessions: gate)
             },
-            networkObject: { _ in nil })
+            networkObject: { _ in nil }, build: MessageEnvelope.testBuild, host: host, restart: Restart(exit: {}))
     }
 
     func peer(_ role: PeerRole) -> Peer {
@@ -63,9 +65,8 @@ import Testing
     func agentPeer(profile: AgentProfile = .full) async -> Peer {
         processes.run(300, startedAt: Date(timeIntervalSince1970: 300), parent: 1)
         processes.run(500, startedAt: Date(timeIntervalSince1970: 500), parent: 300)
-        if let client = processes.owner(300), let session = processes.owner(500) {
+        if let client = processes.owner(300) {
             identities.sign(client, as: Self.claude)
-            identities.markCommandLineTool(session)
         }
         let peer = self.peer(.commandLine)
         _ = await send(.openAgentSession(AgentSessionHello(processIdentifier: 500, profile: profile)), from: peer)
@@ -236,5 +237,67 @@ import Testing
         }
         #expect(denial.reason == .personOnly)
         #expect(Self.refusal(await send(request, from: peer(.commandLine))) != nil)
+    }
+
+    // ADR-0093 points 7 and 14: only the app drains, and only a worker announces a machine of another build.
+    @Test func theBootstrapTakesADrainOnlyFromTheAppAndAnAnnouncementOnlyFromAWorker() async {
+        let drain = BootstrapMessages.drain(
+            ["job-0123456789ab": .cancel], application: "/Applications/OSMates.app", build: "bbbb2222")
+        let worker = ForeignWorker(
+            machine: VirtualMachineID(), name: "windows", pid: 900, version: "0.1.0", signature: "cccc3333",
+            engineRevision: "e1", state: .running, engine: true, memory: 8 << 30, refusal: nil)
+        let announcement = BootstrapMessages.foreignWorker(worker)
+        let refused = UpdateBootstrap.Message.refused.rawValue
+
+        for role in [PeerRole.commandLine, .worker] {
+            let reply = await router.reply(to: BootstrapRequest(name: "drain", message: drain), from: peer(role))
+            #expect(BootstrapMessages.name(of: reply) == refused, "a drain from the \(role)")
+        }
+        for role in [PeerRole.commandLine, .app] {
+            let reply = await router.reply(
+                to: BootstrapRequest(name: "foreignWorker", message: announcement), from: peer(role))
+            #expect(BootstrapMessages.name(of: reply) == refused, "an announcement from the \(role)")
+        }
+        #expect(host.drains.isEmpty && host.announcements.isEmpty)
+
+        let reply = await router.reply(to: BootstrapRequest(name: "drain", message: drain), from: peer(.app))
+        #expect(BootstrapMessages.name(of: reply) == UpdateBootstrap.Message.plan.rawValue)
+        #expect(host.drains.map(\.caller) == ["bbbb2222"])
+    }
+}
+
+// ADR-0093 point 5: osmatesd that answered restarting exits once that session ends, or 2 seconds after.
+@Suite(.timeLimit(.minutes(1))) struct RestartTests {
+    @Test func exitsOnceTheSessionEnds() async throws {
+        let exits = Locked(0)
+        let restart = Restart(exit: { exits.withLock { $0 += 1 } })
+        let peer = Peer(role: .commandLine, sessions: FakeClientSessions())
+
+        restart.begin(after: peer)
+        restart.begin(after: peer)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(exits.withLock { $0 } == 0, "the session still runs")
+        peer.end()
+
+        let deadline = ContinuousClock.now + .seconds(1)
+        while exits.withLock({ $0 }) == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(exits.withLock { $0 } == 1)
+    }
+
+    @Test func exitsAfterTwoSecondsWithoutTheSessionsEnd() async throws {
+        let exits = Locked<ContinuousClock.Instant?>(nil)
+        let restart = Restart(exit: { exits.withLock { $0 = .now } })
+        let began = ContinuousClock.now
+
+        restart.begin(after: Peer(role: .commandLine, sessions: FakeClientSessions()))
+
+        let deadline = ContinuousClock.now + .seconds(10)
+        while exits.withLock({ $0 }) == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let exited = try #require(exits.withLock { $0 })
+        #expect(exited - began >= Restart.sessionWait)
     }
 }

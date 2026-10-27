@@ -1,16 +1,18 @@
+import Foundation
 import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
 import XPC
 import os
 
-// A connection to `osmatesd` on the Mach service of the caller's program. It only connects to osmatesd signed by the
-// caller's team.
+// A connection to `osmatesd` on the Mach service of the caller's program. Each end requires the other's team and signing
+// identifier of its running process, which an update's deletion of the bundle leaves (ADR-0093 point 11).
 //
 // launchd starts the daemon on the first message if it is registered and not running. An XPC session ends for
 // good when the daemon exits, so the connection reports each lost session on `interruptions` and opens a new
 // session for the next message, which starts the daemon again. An opening request, such as `osmates mcp`'s agent
-// session, goes first on every session, and the other messages wait for its answer (ADR-0077 point 1).
+// session, goes first on every session, and the other messages wait for its answer (ADR-0077 point 1). Every message
+// carries this process's build; an osmatesd of another build answers it with the bootstrap's otherBuild (ADR-0093).
 public actor DaemonConnection {
     struct Response: Sendable {
         var reply: DaemonReply
@@ -19,38 +21,73 @@ public actor DaemonConnection {
 
     // A reply may carry an attachment, such as a stream's socket.
     typealias RequestHandler = @Sendable (WorkerRequest) async -> (WorkerReply, XPCObject?)
+    // A worker of another build ends its machine this way when osmatesd asks (ADR-0093 point 14).
+    typealias EndHandler = @Sendable (QuitWay) async throws -> Void
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
+    // An app that finishes an update meets an unregistered LaunchAgent for a moment (ADR-0093 point 9).
+    static let lookupRetry = (every: Duration.milliseconds(500), within: Duration.seconds(10))
+    // osmatesd that answered restarting ends with this session; the next one starts.
+    static let restartPause = Duration.milliseconds(500)
 
     // Yields once for every session that ended while the connection was in use, for example because the daemon
     // exited. Finishes when the connection is released.
     public nonisolated let interruptions: AsyncStream<Void>
+    public nonisolated let build: String
 
     private let machServiceName: String
     private let opening: (@Sendable () -> DaemonRequest)?
+    private let retriesLookup: Bool
+    private let lookupRetry: (every: Duration, within: Duration)
     private let interruptionContinuation: AsyncStream<Void>.Continuation
     private var current: XPCSession?
     private var opened: Task<Void, any Error>?
-    // Counts sessions, so that a late cancellation of an old session does not discard its successor.
+    // Counts sessions, so that a late cancellation of an old session does not discard its successor, and the messages
+    // sent on the current one.
     private var generation = 0
+    private var sentOnSession = 0
     private var requestHandler: RequestHandler?
+    private var endHandler: EndHandler?
 
-    // The first message opens the session.
-    // `opening` is made again for every session, so that it says what is known by then.
-    public init(role: PeerRole, opening: (@Sendable () -> DaemonRequest)? = nil) {
-        machServiceName = role.machServiceName
+    // The first message opens the session; `opening` is made again for every session, so that it says what is known
+    // by then. `build` is this process's signature.
+    public init(
+        role: PeerRole, build: String, opening: (@Sendable () -> DaemonRequest)? = nil, retryingLookup: Bool = false
+    ) {
+        self.init(
+            machServiceName: role.machServiceName, build: build, opening: opening, retryingLookup: retryingLookup)
+    }
+
+    init(
+        machServiceName: String, build: String, opening: (@Sendable () -> DaemonRequest)? = nil,
+        retryingLookup: Bool = false, lookupRetry: (every: Duration, within: Duration) = DaemonConnection.lookupRetry
+    ) {
+        self.machServiceName = machServiceName
+        self.build = build
         self.opening = opening
+        retriesLookup = retryingLookup
+        self.lookupRetry = lookupRetry
         (interruptions, interruptionContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
 
     // Each program's connection, for clients that name no contract.
-    public static func app() -> DaemonConnection { DaemonConnection(role: .app) }
-    public static func commandLine() -> DaemonConnection { DaemonConnection(role: .commandLine) }
-    public static func worker() -> DaemonConnection { DaemonConnection(role: .worker) }
+    public static func app(build: String, retryingLookup: Bool = false) -> DaemonConnection {
+        DaemonConnection(role: .app, build: build, retryingLookup: retryingLookup)
+    }
+
+    public static func commandLine(build: String) -> DaemonConnection {
+        DaemonConnection(role: .commandLine, build: build)
+    }
+
+    public static func worker(build: String) -> DaemonConnection {
+        DaemonConnection(role: .worker, build: build)
+    }
 
     // `osmates mcp`'s: each session opens as its agent session first.
-    public static func agentSession(_ hello: @escaping @Sendable () -> AgentSessionHello) -> DaemonConnection {
-        DaemonConnection(role: .commandLine) { .openAgentSession(hello()) }
+    public static func agentSession(build: String, _ hello: @escaping @Sendable () -> AgentSessionHello)
+        -> DaemonConnection
+    {
+        DaemonConnection(role: .commandLine, build: build) { .openAgentSession(hello()) }
     }
 
     deinit {
@@ -62,17 +99,31 @@ public actor DaemonConnection {
     private func session() throws -> XPCSession {
         if let current { return current }
         generation += 1
+        sentOnSession = 0
         let generation = generation
+        let build = build
         let session: XPCSession
         do {
             session = try XPCSession(
                 machService: machServiceName,
-                requirement: .isFromSameTeam(andMatchesSigningIdentifier: DaemonContract.daemonIdentifier),
+                requirement: PeerRequirements.process(signingIdentifier: DaemonContract.daemonIdentifier),
                 incomingMessageHandler: { [weak self] (message: XPCDictionary) -> XPCDictionary? in
-                    let request = Result { try MessageEnvelope.decode(WorkerRequest.self, from: message).body }
                     let pending = PendingReply(message: message)
-                    // At the vCPUs' QoS, or a guest that fills the Mac holds up its worker's answers (ADR-0070).
-                    Task(priority: .userInitiated) { await self?.respond(to: request, replyingTo: pending) }
+                    switch MessageEnvelope.peek(message, build: build) {
+                    case .ours:
+                        let request = Result { try MessageEnvelope.decode(WorkerRequest.self, from: message).body }
+                        // At the vCPUs' QoS, or a guest that fills the Mac holds up its worker's answers (ADR-0070).
+                        Task(priority: .userInitiated) { await self?.respond(to: request, replyingTo: pending) }
+                    case .bootstrap(let name) where name == UpdateBootstrap.Message.end.rawValue:
+                        let way = BootstrapMessages.way(from: message)
+                        Task(priority: .userInitiated) { await self?.end(way, replyingTo: pending) }
+                    case .bootstrap(let name):
+                        message.reply(BootstrapMessages.refused("This process takes no \(name).", build: build))
+                    case .otherBuild(let other):
+                        message.reply(
+                            BootstrapMessages.refused(
+                                "This worker is another build than osmatesd's \(other).", build: build))
+                    }
                     return nil
                 },
                 cancellationHandler: { [weak self] _ in
@@ -86,7 +137,7 @@ public actor DaemonConnection {
         opened = opening.map { make in
             let opening = make()
             return Task {
-                let (reply, _) = try await session.request(opening, replyType: DaemonReply.self)
+                let (reply, _) = try await session.request(opening, replyType: DaemonReply.self, build: build)
                 switch reply {
                 case .failure(let error): throw error
                 case .rejected(let reason): throw XPCTransportError.rejected(reason)
@@ -105,25 +156,53 @@ public actor DaemonConnection {
     }
 
     // A session whose opening request failed is given up, so that the next message tries again.
-    private func openedSession() async throws -> XPCSession {
+    private func openedSession() async throws -> (session: XPCSession, isFirst: Bool) {
         let session = try session()
-        guard let opened else { return session }
+        sentOnSession += 1
+        let isFirst = sentOnSession == 1
+        guard let opened else { return (session, isFirst) }
         do {
             try await opened.value
         } catch {
-            if current === session {
-                current = nil
-                self.opened = nil
-                session.cancel(reason: "The opening request failed.")
-            }
+            drop(session, because: "The opening request failed.")
             throw error
         }
-        return session
+        return (session, isFirst)
+    }
+
+    private func drop(_ session: XPCSession, because reason: String) {
+        guard current === session else { return }
+        current = nil
+        opened = nil
+        session.cancel(reason: reason)
+    }
+
+    private func retrying<Result: Sendable>(
+        repeatable: Bool, _ attempt: (XPCSession) async throws -> Result
+    ) async throws -> Result {
+        var rule = RetryRule(
+            retriesLookup: retriesLookup, lookup: lookupRetry, restartPause: Self.restartPause, repeatable: repeatable)
+        while true {
+            var opened: (session: XPCSession, isFirst: Bool)?
+            do {
+                let session = try await openedSession()
+                opened = session
+                return try await attempt(session.session)
+            } catch {
+                guard let pause = rule.retry(after: error, isFirst: opened?.isFirst ?? true) else { throw error }
+                if let session = opened?.session {
+                    drop(session, because: "The session failed: \(error)")
+                }
+                try await Task.sleep(for: pause)
+            }
+        }
     }
 
     func send(_ request: DaemonRequest, attachment: XPCObject? = nil) async throws -> Response {
-        let (reply, attachment) = try await openedSession().request(
-            request, replyType: DaemonReply.self, attachment: attachment)
+        let build = build
+        let (reply, attachment) = try await retrying(repeatable: request.isReadOnly) { session in
+            try await session.request(request, replyType: DaemonReply.self, attachment: attachment, build: build)
+        }
         switch reply {
         case .failure(let error):
             throw error
@@ -134,10 +213,22 @@ public actor DaemonConnection {
         }
     }
 
+    // A request of the bootstrap, which any build of osmatesd reads.
+    func sendBootstrap<Reply: Sendable>(
+        _ make: @escaping @Sendable () -> XPCDictionaryBox,
+        _ decode: @escaping @Sendable (XPCDictionary) throws -> Reply
+    ) async throws -> Reply {
+        try await retrying(repeatable: true) { session in try await session.bootstrap(make().dictionary, decode) }
+    }
+
     // Answers the requests that `osmatesd` sends on this connection, which a worker serves for its machine.
     // Without a handler, such requests are rejected.
     func handleRequests(with handler: @escaping RequestHandler) {
         requestHandler = handler
+    }
+
+    func handleEnd(with handler: EndHandler?) {
+        endHandler = handler
     }
 
     private func respond(to request: Result<WorkerRequest, any Error>, replyingTo pending: PendingReply) async {
@@ -152,9 +243,72 @@ public actor DaemonConnection {
             reply = .rejected(String(describing: error))
         }
         do {
-            pending.message.reply(try MessageEnvelope.encode(reply, attachment: attachment?.object))
+            pending.message.reply(try MessageEnvelope.encode(reply, attachment: attachment?.object, build: build))
         } catch {
             Self.logger.error("Cannot encode a reply: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    private func end(_ way: QuitWay, replyingTo pending: PendingReply) async {
+        guard let endHandler else {
+            return pending.message.reply(
+                BootstrapMessages.refused("This worker serves osmatesd's build.", build: build))
+        }
+        do {
+            try await endHandler(way)
+            pending.message.reply(BootstrapMessages.message(.ending, build: build))
+        } catch {
+            let reason = (error as? ServiceError)?.description ?? String(describing: error)
+            pending.message.reply(BootstrapMessages.refused(reason, build: build))
+        }
+    }
+}
+
+// A dictionary made in a closure that runs where it is sent, since XPCDictionary is not Sendable.
+struct XPCDictionaryBox: @unchecked Sendable {
+    // Sendable because the dictionary is made by the closure that returns it and only read after.
+    let dictionary: XPCDictionary
+}
+
+// When a request goes once more on a new session (ADR-0093 points 5, 9 and 15).
+struct RetryRule {
+    let retriesLookup: Bool
+    let lookup: (every: Duration, within: Duration)
+    let restartPause: Duration
+    // The request changes nothing, so that it may go again whether or not osmatesd took it.
+    let repeatable: Bool
+    private let deadline: ContinuousClock.Instant
+    private var restarted = false
+    private var retriedCut = false
+
+    init(
+        retriesLookup: Bool, lookup: (every: Duration, within: Duration), restartPause: Duration, repeatable: Bool
+    ) {
+        self.retriesLookup = retriesLookup
+        self.lookup = lookup
+        self.restartPause = restartPause
+        self.repeatable = repeatable
+        deadline = .now + lookup.within
+    }
+
+    // The pause before the next attempt, or nil to give up with the error.
+    mutating func retry(after error: any Error, isFirst: Bool) -> Duration? {
+        switch error {
+        case ServiceError.otherBuild(let identity) where identity.phase == .restarting && !restarted:
+            restarted = true
+            return restartPause
+        case XPCTransportError.connectionFailed where retriesLookup && ContinuousClock.now < deadline:
+            return lookup.every
+        case XPCTransportError.transportFailed:
+            if retriesLookup, ContinuousClock.now < deadline {
+                return lookup.every
+            }
+            // A cut reply looks like a message that never came, so only these go again.
+            guard isFirst, !retriedCut, restarted || repeatable else { return nil }
+            retriedCut = true
+            return .zero
+        default:
+            return nil
         }
     }
 }

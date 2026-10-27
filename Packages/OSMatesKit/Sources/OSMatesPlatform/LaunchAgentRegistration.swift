@@ -1,29 +1,11 @@
 import Foundation
+import OSMatesApplication
 import ServiceManagement
 
-// osmatesd's LaunchAgent. Only the app uses it: SMAppService looks the property list up in the caller's bundle.
-public struct LaunchAgentRegistration: Sendable {
-    public enum Status: Sendable {
-        case notRegistered
-        case enabled
-        case requiresApproval
-        case notFound
-    }
-
-    public enum RegistrationError: LocalizedError, CustomStringConvertible {
-        case readOnlyVolume(URL)
-
-        public var description: String {
-            switch self {
-            case .readOnlyVolume(let app):
-                "\(app.path) is on a read-only volume, a disk image or where macOS runs a downloaded app that was "
-                    + "not moved with Finder, so osmatesd would run from a place that goes away. Move OSMates to the "
-                    + "Applications folder and open it from there."
-            }
-        }
-
-        public var errorDescription: String? { description }
-    }
+// osmatesd's LaunchAgent. Only the app uses it: SMAppService looks the property list up in the caller's bundle. The app
+// records the build that registered it, which an update registers again (ADR-0093 point 9).
+public struct LaunchAgentRegistration: LaunchAgentControl {
+    static let registeredBuildKey = "RegisteredDaemonBuild"
 
     private let plistName: String
     private let bundleURL: URL
@@ -41,8 +23,12 @@ public struct LaunchAgentRegistration: Sendable {
         SMAppService.agent(plistName: plistName)
     }
 
-    public var status: Status {
-        switch service.status {
+    public var status: LaunchAgentStatus {
+        Self.status(of: service.status)
+    }
+
+    static func status(of status: SMAppService.Status) -> LaunchAgentStatus {
+        switch status {
         case .enabled: .enabled
         case .requiresApproval: .requiresApproval
         case .notFound: .notFound
@@ -59,11 +45,43 @@ public struct LaunchAgentRegistration: Sendable {
         (try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) ?? false
     }
 
+    // launchd may still remove the job an unregister ended, which the caller retries (ADR-0093 point 9).
     public func register() throws {
         if isOnReadOnlyVolume {
-            throw RegistrationError.readOnlyVolume(bundleURL)
+            throw LaunchAgentError.readOnlyVolume(bundleURL.path(percentEncoded: false))
         }
-        try service.register()
+        var failure: NSError?
+        do {
+            try service.register()
+        } catch {
+            failure = error as NSError
+        }
+        if let error = Self.error(registering: failure, then: status) {
+            throw error
+        }
+    }
+
+    // A registration macOS made can still wait for the person, as one they turned off in Login Items does.
+    static func error(registering failure: NSError?, then status: LaunchAgentStatus) -> LaunchAgentError? {
+        if let failure, failure.domain == SMAppServiceErrorDomain, failure.code == kSMErrorAlreadyRegistered {
+            return .alreadyRegistered
+        }
+        if status == .requiresApproval {
+            return .requiresApproval
+        }
+        guard let failure else { return nil }
+        if failure.domain == SMAppServiceErrorDomain, failure.code == kSMErrorLaunchDeniedByUser {
+            return .requiresApproval
+        }
+        return .failed(failure.localizedDescription)
+    }
+
+    public var registeredBuild: String? {
+        UserDefaults.standard.string(forKey: Self.registeredBuildKey)
+    }
+
+    public func recordRegistration(by build: String) {
+        UserDefaults.standard.set(build, forKey: Self.registeredBuildKey)
     }
 
     public func unregister() async throws {
@@ -72,16 +90,5 @@ public struct LaunchAgentRegistration: Sendable {
 
     public func openLoginItemsSettings() {
         SMAppService.openSystemSettingsLoginItems()
-    }
-}
-
-extension LaunchAgentRegistration.Status: CustomStringConvertible {
-    public var description: String {
-        switch self {
-        case .notRegistered: "not registered"
-        case .enabled: "enabled"
-        case .requiresApproval: "waiting for approval in Login Items"
-        case .notFound: "missing from the app bundle"
-        }
     }
 }

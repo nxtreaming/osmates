@@ -12,14 +12,20 @@ public struct Suspension: Codable, Hashable, Sendable {
     public var flushed: Bool
     // Saved from a run without the machine's network device, so it resumes without it (ADR-0078).
     public var withoutNetwork: Bool
+    // Whether a macOS machine's run had the tools share, which its resume needs to have too; nil had it (ADR-0093).
+    public var macGuestTools: Bool?
 
-    public init(savedAt: Date, hostBuild: String?, bytes: UInt64, flushed: Bool, withoutNetwork: Bool = false) {
+    public init(
+        savedAt: Date, hostBuild: String?, bytes: UInt64, flushed: Bool, withoutNetwork: Bool = false,
+        macGuestTools: Bool? = nil
+    ) {
         // suspension.json keeps whole seconds.
         self.savedAt = Date(timeIntervalSince1970: savedAt.timeIntervalSince1970.rounded(.down))
         self.hostBuild = hostBuild
         self.bytes = bytes
         self.flushed = flushed
         self.withoutNetwork = withoutNetwork
+        self.macGuestTools = macGuestTools
     }
 
     // "saved 2026-10-26T09:12:40Z, 5.2 GB, its disks flushed"

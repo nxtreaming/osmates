@@ -3,6 +3,7 @@ import Darwin
 import Foundation
 import OSMatesDomain
 import OSMatesMCP
+import OSMatesPlatform
 import OSMatesVision
 import OSMatesXPC
 import Synchronization
@@ -26,12 +27,14 @@ struct MCPCommand: AsyncParsableCommand {
         var profile = ProfileArgument(.full)
 
         // Every session to osmatesd opens as this process's agent session, which osmatesd holds to the profile and
-        // to what the person allowed the program that started it (ADR-0077 point 1).
+        // to what the person allowed the program that started it (ADR-0077 point 1). A session that meets the build
+        // installed after this one goes on in that build's server, in this process (ADR-0093 point 15).
         func run() async throws {
             let process = getpid()
             let reported = ReportedName()
             let profile = profile.profile
-            let connection = DaemonConnection.agentSession {
+            let resuming = Handoff.take()
+            let connection = DaemonConnection.agentSession(build: CommandBuild.signature) {
                 AgentSessionHello(processIdentifier: process, profile: profile, reportedName: reported.name)
             }
             let service = XPCVirtualMachineService(connection: connection)
@@ -39,8 +42,9 @@ struct MCPCommand: AsyncParsableCommand {
             let toolbox = VirtualMachineToolbox(
                 service: service, jobs: service, access: service, recognizer: VisionTextRecognizer(), profile: profile,
                 session: getpid(),
-                openFile: { path in try HandedFiles.open(URL(filePath: (path as NSString).expandingTildeInPath)) })
-            try await StdioTransport.serve { send in
+                openFile: { path in try HandedFiles.open(URL(filePath: (path as NSString).expandingTildeInPath)) },
+                otherBuild: { daemon in await Handoff.outcome(meeting: daemon, resumed: resuming != nil) })
+            try await StdioTransport.serve(resuming: resuming, handOver: Handoff.exec) { send in
                 MCPServer(
                     toolbox: toolbox, name: "osmates", version: version,
                     instructions: VirtualMachineToolbox.instructions, clientName: { reported.name = $0 }, send: send)
@@ -74,4 +78,61 @@ struct ProfileArgument: ExpressibleByArgument {
     static var allValueStrings: [String] { AgentProfile.allCases.map(\.rawValue) }
 
     var defaultValueDescription: String { profile.rawValue }
+}
+
+// The session handed to the build now at this path, through a file only its user reads (ADR-0093 point 15).
+enum Handoff {
+    static let variable = MCPHandoff.variable
+
+    // A process takes a handoff once, and deletes its file.
+    static func take() -> MCPHandoff? {
+        guard let path = ProcessInfo.processInfo.environment[variable] else { return nil }
+        unsetenv(variable)
+        defer { unlink(path) }
+        guard let data = FileManager.default.contents(atPath: path) else { return nil }
+        return try? MCPHandoff.decode(data)
+    }
+
+    // The next build at this path hands the session on; any other answers with what to do.
+    static func outcome(meeting daemon: ServiceIdentity, resumed: Bool) async -> MCPToolOutcome {
+        if !resumed, let installed = AppSignature.build(ofApp: CommandBuild.launchPath), installed == daemon.build {
+            return .handOver
+        }
+        return .result(.failure(await CommandBuild.explain(daemon)))
+    }
+
+    // Returns only when the exec failed, with why.
+    @Sendable static func exec(_ handoff: MCPHandoff) async -> String {
+        guard let executable = Bundle.main.executableURL?.path(percentEncoded: false) else {
+            return "The session could not go to the updated OSMates: this process has no path."
+        }
+        let file = FileManager.default.temporaryDirectory.appending(path: "osmates-mcp-\(getpid())-\(UUID()).json")
+        do {
+            let data = try handoff.encoded()
+            let descriptor = open(file.path, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0o600)
+            guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            let written = data.withUnsafeBytes { write(descriptor, $0.baseAddress, $0.count) }
+            close(descriptor)
+            guard written == data.count else { throw POSIXError(.EIO) }
+        } catch {
+            unlink(file.path)
+            return "The session could not go to the updated OSMates: \(error)."
+        }
+        setenv(variable, file.path, 1)
+        let arguments = CommandLine.arguments.map { strdup($0) } + [nil]
+        // A pool thread blocks SIGTERM, SIGINT and SIGHUP, and the next process would start with that mask.
+        var none = sigset_t()
+        var mask = sigset_t()
+        sigemptyset(&none)
+        pthread_sigmask(SIG_SETMASK, &none, &mask)
+        execv(executable, arguments)
+        let reason = String(cString: strerror(errno))
+        pthread_sigmask(SIG_SETMASK, &mask, nil)
+        unsetenv(variable)
+        unlink(file.path)
+        for argument in arguments {
+            free(argument)
+        }
+        return "The session could not go to the updated OSMates at \(executable): \(reason)."
+    }
 }

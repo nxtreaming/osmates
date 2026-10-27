@@ -43,12 +43,18 @@ public struct VirtualMachineToolbox: MCPToolbox {
     let session: Int32
     // Opens a host file to hand to osmatesd, which reads it through the descriptor alone (ADR-0047).
     let openFile: @Sendable (String) throws -> HandedFile
+    // A call that met osmatesd of another build: handed to the next build's server, or answered with why (ADR-0093).
+    let otherBuild: @Sendable (ServiceIdentity) async -> MCPToolOutcome
 
     public init(
         service: any VirtualMachineService, jobs: any JobService, access: (any AgentAccessService)? = nil,
         recognizer: any TextRecognizer, profile: AgentProfile = .full, session: Int32,
-        openFile: @escaping @Sendable (String) throws -> HandedFile
+        openFile: @escaping @Sendable (String) throws -> HandedFile,
+        otherBuild: @escaping @Sendable (ServiceIdentity) async -> MCPToolOutcome = {
+            .result(.failure(ServiceError.otherBuild($0).description))
+        }
     ) {
+        self.otherBuild = otherBuild
         self.service = service
         self.jobs = jobs
         self.access = access
@@ -126,6 +132,8 @@ public struct VirtualMachineToolbox: MCPToolbox {
             }
         } catch ServiceError.approvalPending(let ticket) where asking {
             return await ask(ticket, name, arguments, context)
+        } catch ServiceError.otherBuild(let identity) {
+            return await otherBuild(identity)
         } catch let error as ToolError {
             return .result(.failure(error.message))
         } catch {

@@ -17,6 +17,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     public let windowInputs: AsyncStream<InputAction>
     private let windowInputContinuation: AsyncStream<InputAction>.Continuation
     private let spec: VirtualMachineSpec
+    // What the machine's saved state records and a restore needs to be the same (ADR-0093 point 12).
+    private let engineRevision: String?
     private let boot: FirmwareBoot
     // No device touches a file on a vCPU thread: the console appends to its log, which a thread of its own writes
     // (ADR-0073).
@@ -85,9 +87,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         spec: VirtualMachineSpec, boot: FirmwareBoot, powerSource: HypervisorEngine.PowerSource,
         diskImages: any DiskImageCopier, network: Network? = nil, fileServer: HypervisorEngine.FileServer? = nil,
         connectGuestAgent: HypervisorEngine.GuestAgentConnector? = nil,
-        serialPortID: USBDeviceID, consoleLogs: any ConsoleLogs
+        serialPortID: USBDeviceID, consoleLogs: any ConsoleLogs, engineRevision: String?
     ) throws {
         self.spec = spec
+        self.engineRevision = engineRevision
         self.boot = boot
         self.powerSource = powerSource
         self.diskImages = diskImages
@@ -498,6 +501,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         // Nothing is built yet, so a state that does not fit lets the machine boot instead (ADR-0079).
         do {
             state = try MachineState.read(from: savedState.machineState)
+            if let problem = state.formatProblem(engineRevision: engineRevision) {
+                throw HypervisorError.savedStateUnusable(problem)
+            }
             guard let machine = state.machine else {
                 throw HypervisorError.savedStateUnusable("it holds the processors and memory but no machine")
             }
@@ -607,7 +613,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             processor: try ProcessorIdentity.host(midr: cpus[0].midr, features: try processors.features()),
             cpuCount: cpus.count, interrupts: interruptController.layout,
             streamingVectorLength: VirtualCPU.streamingVectorLength,
-            systemRegisters: Set(cpus[0].acceptedRegisters.map { UInt32($0.rawValue) }))
+            systemRegisters: Set(cpus[0].acceptedRegisters.map { UInt32($0.rawValue) }), engineRevision: engineRevision)
         let offset = gate.continueCounter(from: state.guestCounter)
         return try processors.restore(state, on: host, counterOffset: offset)
     }
@@ -881,7 +887,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             shape: try shape(), devices: try bus.devices.map { try $0.capture() }, display: display?.saved,
             generation: generationCounter?.saved)
         let state = MachineState(
-            savedAt: .now, hostBuild: MachineState.currentHostBuild, processor: saved.processor,
+            engineRevision: engineRevision, savedAt: .now, hostBuild: MachineState.currentHostBuild,
+            processor: saved.processor,
             guestCounter: gate.read { holds, now in holds.guestTicks(at: now) }, resets: resets,
             interruptController: saved.interruptController, cpus: saved.cpus, machine: machine)
         let written = try MemoryImage.write(ram, to: files.memory)

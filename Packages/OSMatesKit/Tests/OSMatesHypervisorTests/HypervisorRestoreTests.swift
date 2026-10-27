@@ -14,7 +14,7 @@ import Testing
     let folder = FileManager.default.temporaryDirectory.appending(
         path: "HypervisorRestoreTests-\(UUID().uuidString)", directoryHint: .isDirectory)
 
-    func machine(cpuCount: Int) throws -> HypervisorMachine {
+    func machine(cpuCount: Int, engineRevision: String? = nil) throws -> HypervisorMachine {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let firmware = folder.appending(path: "firmware.fd")
         try Data("firmware".utf8).write(to: firmware)
@@ -25,7 +25,7 @@ import Testing
         return try HypervisorMachine(
             spec: spec, boot: boot, powerSource: HypervisorEngine.PowerSource(battery: { nil }, onChange: { _ in }),
             diskImages: FakeDiskImageCopier(), serialPortID: DeviceIdentifiers.serialPort,
-            consoleLogs: FakeConsoleLogs())
+            consoleLogs: FakeConsoleLogs(), engineRevision: engineRevision)
     }
 
     func reason(_ restore: () async throws -> Void) async -> String? {
@@ -56,6 +56,22 @@ import Testing
 
         #expect(reason?.contains("vCPUs") == true, "\(reason ?? "")")
         #expect(!read.isMarked, "a suspension's folder stays for a later start or a discard")
+    }
+
+    // Before 1.0 another engine's state is another format, whatever it decodes to (ADR-0093 point 12).
+    @Test func aStateAnotherEngineRevisionSavedIsNotRestored() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let machine = try machine(cpuCount: 1, engineRevision: "r2")
+        let files = SavedStateFiles(url: folder)
+        var state = SavedStates.state(cpuCount: 1)
+        state.engineRevision = "r1"
+        try state.write(to: files.machineState)
+
+        let read = ReadMark()
+        let reason = await reason { _ = try await machine.restore(from: files) { read.mark() } }
+
+        #expect(reason?.contains("engine revision r1") == true && reason?.contains("engine revision r2") == true)
+        #expect(!read.isMarked)
     }
 
     @Test func aStateItCannotReadIsNotRestored() async throws {

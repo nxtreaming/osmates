@@ -26,7 +26,7 @@
     "shouldDisplay": true,
     "subcommands": [
       {
-        "abstract": "Show whether osmatesd is running, and the shared networks it owns.",
+        "abstract": "Show whether osmatesd is running, the build it runs and the shared networks it owns, and what an update of OSMates waits for.",
         "arguments": [
           {
             "abstract": "Print machine-readable JSON.",

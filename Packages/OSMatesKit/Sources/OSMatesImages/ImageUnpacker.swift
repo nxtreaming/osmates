@@ -16,9 +16,12 @@ public struct ImageUnpacker: Sendable {
     }
 
     let mode: Mode
+    // What osmatesd allows before it runs its executable: none once an update replaced it (ADR-0093 point 5).
+    private let allow: @Sendable () async throws -> Void
 
-    public init(executable: URL) {
+    public init(executable: URL, allow: @escaping @Sendable () async throws -> Void = {}) {
         mode = .process(executable)
+        self.allow = allow
     }
 
     // For a tool or a test, which no download resumes at its start.
@@ -26,6 +29,7 @@ public struct ImageUnpacker: Sendable {
 
     init(mode: Mode) {
         self.mode = mode
+        allow = {}
     }
 
     struct Options: Hashable, Sendable {
@@ -73,6 +77,7 @@ public struct ImageUnpacker: Sendable {
         do {
             switch mode {
             case .process(let executable):
+                try await allow()
                 return try await runProcess(executable, input: input, folder: folder, options: options)
             case .inProcess(let diskutil):
                 return try await runHere(input, folder: folder, options: options, diskutil: diskutil)

@@ -1,6 +1,8 @@
 # ADR-0091: Quitting a machine asks first, and a setting can suspend or shut it down without asking
 
-- Status: accepted. Roadmap UI-11.
+- Status: accepted. Roadmap UI-11. Point 4 is amended by
+  [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): a daemon's `end` to a worker of
+  another build during an update is not a quit and asks nothing.
   - Amends point 3 of [ADR-0048](0048-the-machine-window.md) and its consequence on ⌘Q: the worker's Quit has ⌘Q,
     which reaches it while the keyboard is released; and its point 15: a Quit no longer shuts down as `vm stop` does.
   - Amends point 15 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a person's quit asks or follows the setting,

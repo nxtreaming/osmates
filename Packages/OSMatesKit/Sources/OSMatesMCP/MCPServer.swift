@@ -138,6 +138,9 @@ public enum MCPToolOutcome: Sendable {
     // The call waits for the person: a link for them to open, or only the state to retry with.
     case inputRequired(MCPInputRequired)
     case urlElicitationRequired(MCPURLElicitation)
+    // osmatesd is the next build: the call goes, unanswered, to that build's server at the same path (ADR-0093 point
+    // 15).
+    case handOver
 }
 
 public struct MCPInputRequired: Sendable {
@@ -334,6 +337,13 @@ public actor MCPServer {
     // A legacy client's subscriptions, which belong to its connection.
     private var subscribed: Set<String> = []
     private var subscriptionStream: Task<Void, Never>?
+    // What a handoff to the next build takes: the session's lines, the refused calls and the lines that came after;
+    // a process hands over once, and a resumed one drops its answers to the lines already answered (ADR-0093 point 15).
+    private var session = MCPSessionLines()
+    private var handoff: (refused: [(line: Data, id: JSONValue)], after: [Data])?
+    private var handoffReady: CheckedContinuation<Void, Never>?
+    private var handsOver = true
+    private var answeredBefore: Set<JSONValue> = []
 
     // `send` writes one message to the client; the transport keeps the messages whole and in order.
     public init(
@@ -354,6 +364,10 @@ public actor MCPServer {
     // Handles one message from the client. Requests run in their own task, so a slow tool call does not hold up
     // the next message.
     public func receive(_ data: Data) async {
+        if handoff != nil {
+            handoff?.after.append(data)
+            return
+        }
         let message: JSONRPCMessage
         do {
             message = try JSONRPCMessage(parsing: data)
@@ -362,6 +376,7 @@ public actor MCPServer {
             return
         }
         guard let method = message.method else { return }  // Clients do not answer requests; ignore responses.
+        keep(data, method: method, id: message.id, params: message.params)
         guard let id = message.id else {
             notify(method, params: message.params)
             return
@@ -372,14 +387,17 @@ public actor MCPServer {
                 response = try await self.respond(to: method, params: message.params, id: id).map {
                     JSONRPCMessage.result($0, id: id)
                 }
+            } catch is HandOver {
+                self.refuse(data, id: id)
+                return
             } catch let error as JSONRPCError {
                 response = JSONRPCMessage.error(error, id: id)
             } catch {
                 response = JSONRPCMessage.error(
                     JSONRPCError(code: JSONRPCError.internalError, message: String(describing: error)), id: id)
             }
-            // A cancelled request gets no response.
-            if let response, !Task.isCancelled {
+            // A cancelled request gets no response, nor one the process before a handoff gave.
+            if let response, !Task.isCancelled, self.answeredBefore.remove(id) == nil {
                 await self.send(response)
             }
             self.finished(id)
@@ -388,6 +406,123 @@ public actor MCPServer {
 
     private func finished(_ id: JSONValue) {
         running[id] = nil
+        checkHandoff()
+    }
+
+    // MARK: - A handoff to the next build (ADR-0093 point 15)
+
+    private struct HandOver: Error {}
+
+    private func keep(_ data: Data, method: String, id: JSONValue?, params: JSONValue?) {
+        switch method {
+        case "initialize":
+            if let id, let line = try? JSONDecoder().decode(JSONValue.self, from: data) {
+                session.initialize = (line, id)
+            }
+        case "notifications/initialized":
+            session.initialized = data
+        case "logging/setLevel":
+            if let id { session.setLevel = (data, id) }
+        case "resources/subscribe":
+            if let id, let uri = params?["uri"]?.stringValue { session.subscriptions[uri] = (data, id) }
+        case "resources/unsubscribe":
+            if let uri = params?["uri"]?.stringValue { session.subscriptions[uri] = nil }
+        case "subscriptions/listen":
+            if let id { session.listens[id] = data }
+        case "notifications/cancelled":
+            if let id = params?["requestId"] { session.listens[id] = nil }
+        default:
+            break
+        }
+    }
+
+    private func refuse(_ data: Data, id: JSONValue) {
+        running[id] = nil
+        if handoff == nil {
+            handoff = ([], [])
+        }
+        handoff?.refused.append((data, id))
+        checkHandoff()
+    }
+
+    // Once every other call ended; a subscription goes on in the next process.
+    private func checkHandoff() {
+        guard let handoff, let ready = handoffReady else { return }
+        let refused = Set(handoff.refused.map(\.id))
+        let listens = Set(session.listens.keys)
+        guard running.keys.allSatisfy({ refused.contains($0) || listens.contains($0) }) else { return }
+        handoffReady = nil
+        ready.resume()
+    }
+
+    // Returns once a call met the next build and every other call ended.
+    public func waitForHandoff() async {
+        await withCheckedContinuation { continuation in
+            handoffReady = continuation
+            checkHandoff()
+        }
+    }
+
+    // What the next process replays, with the lines received since the handoff began.
+    public func takeHandoff() -> MCPHandoff {
+        let (lines, answered) = session.lines(agreed: legacyVersion)
+        let refused = handoff?.refused ?? []
+        let after = handoff?.after ?? []
+        return MCPHandoff(
+            lines: (lines + refused.map(\.line)).map { String(decoding: $0, as: UTF8.self) }, answered: answered,
+            unread: after.reduce(into: Data()) { $0 += $1 + Data("\n".utf8) })
+    }
+
+    // The next process could not take the session: the refused calls are answered with why, and the lines that came
+    // meanwhile are handled here, which hands over no more.
+    public func abandonHandoff(because reason: String) async {
+        handsOver = false
+        let refused = handoff?.refused ?? []
+        let after = handoff?.after ?? []
+        handoff = nil
+        for (_, id) in refused {
+            await send(
+                JSONRPCMessage.error(
+                    JSONRPCError(code: JSONRPCError.internalError, message: reason), id: id))
+        }
+        for line in after {
+            await receive(line)
+        }
+    }
+
+    // A process started with a handoff replays the session's lines, without the answers given before; when the replayed
+    // initialize does not agree the same version, the refused calls are answered with why instead.
+    public func resume(_ handoff: MCPHandoff) async {
+        handsOver = false
+        answeredBefore = Set(handoff.answered)
+        let lines = handoff.lines.map { Data($0.utf8) }
+        let agreed = session.initialize == nil ? Self.requestedVersion(in: lines.first) : nil
+        for line in lines {
+            let message = try? JSONRPCMessage(parsing: line)
+            let isRefused =
+                message?.id.map { !answeredBefore.contains($0) } ?? false
+                && message?.method != "subscriptions/listen"
+            if isRefused, let agreed, legacyVersion != agreed, let id = message?.id {
+                await send(
+                    JSONRPCMessage.error(
+                        JSONRPCError(
+                            code: JSONRPCError.internalError,
+                            message: "OSMates was updated, and its new MCP server does not speak \(agreed)."),
+                        id: id))
+                continue
+            }
+            await receive(line)
+            if message?.method == "initialize", let id = message?.id {
+                await running[id]?.value
+            }
+        }
+    }
+
+    private static func requestedVersion(in line: Data?) -> String? {
+        guard let line, let message = try? JSONRPCMessage(parsing: line), message.method == "initialize" else {
+            return nil
+        }
+        return message.params?["protocolVersion"]?.stringValue
     }
 
     // Waits for the requests still running, so that a client that closes its end after its last request still
@@ -560,6 +695,12 @@ public actor MCPServer {
         // No progress may follow the response.
         reporter?.close()
         switch outcome {
+        case .handOver where handsOver:
+            throw HandOver()
+        case .handOver:
+            let result = MCPToolResult.failure(
+                "OSMates was updated while this session ran; restart the client's OSMates server.")
+            return complete(result.json, isModern: request.isModern, cached: nil)
         case .result(let result):
             return complete(result.json, isModern: request.isModern, cached: nil)
         case .task(let task) where request.isModern:

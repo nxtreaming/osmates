@@ -138,8 +138,10 @@ public actor VirtualMachineRunner {
     }
 
     let id: VirtualMachineID
-    private let worker: Int32
+    let worker: Int32
     let coordinator: any WorkerCoordinator
+    // Keeps the machine while osmatesd is of another build (ADR-0093 point 14).
+    let foreignLink: (any ForeignWorkerLink)?
     private let engine: any VirtualMachineEngine
     // The Mac's routes, name servers and firewall, which the guest's readiness and a network problem name (ADR-0078).
     let hostNetwork: any HostNetwork
@@ -161,6 +163,10 @@ public actor VirtualMachineRunner {
     let suspensions: (any SuspensionStore)?
     // The Mac's build, which a suspension records as a snapshot's does.
     let hostBuild: String?
+    // The app's build this worker runs, which its bundle lock and an announcement to another build name (ADR-0093).
+    let build: AppBuild?
+    // osmatesd is of another build, named so: it reaches the machine only through `end` (ADR-0093 point 14).
+    var servesOtherBuild: String?
     // A suspend under way, which a stop or a quit waits for, and what it committed.
     var suspending: Task<Suspension, any Error>?
     var suspension: Suspension?
@@ -341,6 +347,7 @@ public actor VirtualMachineRunner {
         id: VirtualMachineID,
         worker: Int32,
         coordinator: any WorkerCoordinator,
+        foreignLink: (any ForeignWorkerLink)? = nil,
         engine: any VirtualMachineEngine,
         hostNetwork: any HostNetwork,
         bundleLock: (any BundleLock)? = nil,
@@ -354,6 +361,7 @@ public actor VirtualMachineRunner {
         capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil,
         suspensions: (any SuspensionStore)? = nil,
         hostBuild: String? = nil,
+        build: AppBuild? = nil,
         listening: (any LoopbackListening)? = nil,
         socketPairs: (@Sendable () throws -> (local: any HostStream, remote: FileHandle))? = nil,
         forwardTiming: PortForwarding.Timing = PortForwarding.Timing(),
@@ -364,6 +372,7 @@ public actor VirtualMachineRunner {
         self.id = id
         self.worker = worker
         self.coordinator = coordinator
+        self.foreignLink = foreignLink
         self.engine = engine
         self.hostNetwork = hostNetwork
         self.bundleLock = bundleLock
@@ -377,6 +386,7 @@ public actor VirtualMachineRunner {
         self.capacity = capacity
         self.suspensions = suspensions
         self.hostBuild = hostBuild
+        self.build = build
         showWindowForThePerson = showWindow
         restarts = GuestRestarts(quickBoot: timing.restartQuickBoot)
         self.listening = listening
@@ -396,7 +406,14 @@ public actor VirtualMachineRunner {
     // Ends with the machine, which it lets go, with the window's reports. A rejoin since the check-in, or while the
     // machine is made, puts it on the restarted daemon's network (ADR-0010).
     public func run(_ assignment: MachineAssignment) async {
-        defer { runEnded = true }
+        defer {
+            runEnded = true
+            // A library machine's lock goes with its run, so that a start from a window kept after the stop finds it
+            // free; an installation's stays until the worker ends (ADR-0063).
+            if installation == nil {
+                bundleLease = nil
+            }
+        }
         var assignment = assignment
         if let renewed = self.assignment {
             assignment.sharedNetwork = renewed.sharedNetwork
@@ -409,7 +426,7 @@ public actor VirtualMachineRunner {
         }
         await startClipboard(assignment.spec.clipboard ?? .off)
         defer { finishReports() }
-        if let installation = assignment.installation, await !holdStagedFiles(installation) {
+        if let lock = assignment.lock, await !holdBundle(lock) {
             return
         }
         if case .macOS(let boot) = assignment.spec.boot, boot.restoreImage != nil {
@@ -671,6 +688,10 @@ public actor VirtualMachineRunner {
                 unanswered = nil
             } catch ServiceError.installationEnded(let reason) where installation != nil {
                 return await endInstallation(ServiceError.installationEnded(reason).description)
+            } catch ServiceError.otherBuild(let daemon) {
+                guard await serveOtherBuild(daemon) else { return }
+                rejoinRequested = true
+                failedAttempts = 0
             } catch {
                 rejoinRequested = true
                 let delay = delay(afterFailedAttempts: failedAttempts)
@@ -693,13 +714,13 @@ public actor VirtualMachineRunner {
 
     // An installation from its check-in until its run ends, a macOS installation under way, or a machine from its
     // check-in until it stops, also before it starts: a daemon that restarts meanwhile would not know it (ADR-0010).
-    private var isAlive: Bool {
+    var isAlive: Bool {
         if installation != nil { return !runEnded }
         guard installerEnd == nil else { return true }
         return !runEnded && !state.isFinal
     }
 
-    private func endInstallation(_ reason: String) async {
+    func endInstallation(_ reason: String) async {
         isDetached = true
         log(reason)
         await turnOff(because: reason)
@@ -718,21 +739,22 @@ public actor VirtualMachineRunner {
         await forceStop()
     }
 
-    // Another worker's lock on the staged files ends the run.
-    private func holdStagedFiles(_ installation: MachineAssignment.Installation) async -> Bool {
+    // Another process's lock on the bundle ends the run before the machine is built: a machine never runs in two
+    // workers (ADR-0063, ADR-0093 point 14).
+    private func holdBundle(_ lock: URL) async -> Bool {
         guard let bundleLock, bundleLease == nil else { return true }
+        let name = assignment?.spec.name ?? id.description
+        let holder = WorkerLock(pid: worker, build: build?.description, machine: id, name: name)
         do {
-            bundleLease = try await bundleLock.acquire(at: installation.lock, holder: worker)
+            bundleLease = try await bundleLock.acquire(at: lock, holder: holder)
             return true
         } catch BundleLockError.unsupported {
-            log(
-                "The volume of \(installation.lock.path) has no advisory locks; the installation runs without its lock."
-            )
+            log("The volume of \(lock.path) has no advisory locks; the machine runs without its lock.")
             return true
         } catch BundleLockError.held(let holder) {
-            let process = holder.map { " (process \($0.pid))" } ?? ""
-            let name = assignment?.spec.name ?? id.description
-            await report(.failed, detail: "Another worker\(process) holds \(name)'s staged files.")
+            let process = holder.map { " (process \($0.pid)\($0.build.map { ", OSMates \($0)" } ?? ""))" } ?? ""
+            let files = installation == nil ? "bundle" : "staged files"
+            await report(.failed, detail: "Another worker\(process) holds \(name)'s \(files).")
             return false
         } catch {
             await report(.failed, detail: String(describing: error))

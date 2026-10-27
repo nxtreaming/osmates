@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// A release on a clean macOS machine from OSMATES_MACOS_IPSW (ADR-0083).
+// A release on a clean macOS machine from OSMATES_MACOS_IPSW (ADR-0083), and its updates (ADR-0093).
 extension IntegrationTests {
     @Suite(
         .enabled(
@@ -57,7 +57,8 @@ extension IntegrationTests {
             }
         }
 
-        // osmatesd keeps running the earlier build until it restarts (ADR-0083).
+        // The relaunched app of a release built after ADR-0093 finishes the update unseen, and osmatesd runs the new
+        // build from the same path.
         @Test(
             .enabled(
                 if: IntegrationEnvironment.setting("OSMATES_RELEASE_PREVIOUS_DMG") != nil,
@@ -69,16 +70,169 @@ extension IntegrationTests {
             let name = "it-update-\(UUID().uuidString.prefix(8).lowercased())"
             defer { environment.remove(name) }
             let guest = try await Self.installsMacOS(name, in: environment)
+            try await guest.installsAndRegisters(previous)
+            let daemon = try guest.service()
 
-            try await guest.dragsToApplications(try guest.downloads(previous))
+            let (earlier, newer) = try await updatesThroughSparkle(guest)
+
+            #expect(try guest.root("codesign --verify --deep --strict \(Self.installed) && echo valid") == "valid")
+            let assessed = try guest.root("spctl --assess --type execute -vv \(Self.installed) 2>&1")
+            #expect(
+                assessed.contains("accepted") && assessed.contains("source=Notarized Developer ID"), "\(assessed)")
+            #expect(try !guest.isTranslocated(), "the updated copy was translocated")
+            let relaunched = try guest.appProcess()
+            let background = try await guest.finishesUnseen(from: daemon, to: newer)
+            #expect(try guest.appProcess() == relaunched, "the updated OSMates quit after it opened")
+            let crashed = try guest.crashReports()
+            #expect(crashed.isEmpty, "crash reports \(crashed.sorted())")
+            let question =
+                try guest.screen.lines().contains { $0.text.contains("Check for updates automatically?") }
+                ? "; Sparkle asked about automatic checks" : ""
+            print(
+                "Sparkle updated OSMates \(earlier) to \(newer); Background Items Added "
+                    + "\(background ? "showed" : "did not show")\(question).")
+        }
+
+        // A creation that downloads does not hold an update: the relaunched app finishes without asking, and the new
+        // osmatesd goes on with the download (ADR-0093 point 6). Downloads in the guest go at 1 MB/s.
+        @Test(
+            .enabled(
+                if: IntegrationEnvironment.setting("OSMATES_RELEASE_PREVIOUS_DMG") != nil,
+                "Set OSMATES_RELEASE_PREVIOUS_DMG to a release older than the feed's newest beta."),
+            .timeLimit(.minutes(150)))
+        func anUpdateGoesOnWithADownload() async throws {
+            let environment = try #require(environment)
+            let previous = try #require(Self.previousDMG)
+            let name = "it-update-dl-\(UUID().uuidString.prefix(8).lowercased())"
+            defer { environment.remove(name) }
+            let guest = try await Self.installsMacOS(name, in: environment)
+            try await guest.installsAndRegisters(previous)
+            let daemon = try guest.service()
+            let cli = "\(Self.installed)/Contents/Helpers/osmates"
+            let creation = "download-check"
+            try guest.limitsDownloads(on: true)
+            try guest.asUser("nohup \(cli) vm create \(creation) --memory 2G --disk 8G >/private/tmp/create.log 2>&1 &")
+            var listed = ""
+            #expect(
+                try await environment.eventually(timeout: .seconds(120)) {
+                    listed = try guest.asUser("\(cli) vm list 2>&1 || true")
+                    return listed.contains("creating     \(creation)")
+                }, "the creation before the update: \(listed)")
+
+            let (_, newer) = try await updatesThroughSparkle(guest)
+
+            _ = try await guest.finishesUnseen(from: daemon, to: newer)
+            listed = try guest.asUser("\(cli) vm list 2>&1 || true")
+            #expect(listed.contains("creating     \(creation)"), "the creation after the update: \(listed)")
+            try guest.limitsDownloads(on: false)
+            var events = ""
+            #expect(
+                try await environment.eventually(timeout: .seconds(1800), every: .seconds(10)) {
+                    events = try guest.asUser("\(cli) vm events \(creation) 2>&1 || true")
+                    return events.contains("created")
+                }, "the creation the new osmatesd went on with: \(events)")
+        }
+
+        // Finder may refuse to replace an app that runs; what it does is recorded, and either way the copy of the newer
+        // release finishes the update (ADR-0083 point 10, ADR-0093 point 8).
+        @Test(
+            .enabled(
+                if: IntegrationEnvironment.setting("OSMATES_RELEASE_PREVIOUS_DMG") != nil
+                    && IntegrationEnvironment.setting("OSMATES_RELEASE_DMG") != nil,
+                "Set OSMATES_RELEASE_PREVIOUS_DMG and OSMATES_RELEASE_DMG, an earlier and a later release."),
+            .timeLimit(.minutes(150)))
+        func updatesByDraggingOverTheOldCopy() async throws {
+            let environment = try #require(environment)
+            let (previous, dmg) = (try #require(Self.previousDMG), try #require(Self.dmg))
+            let name = "it-update-drag-\(UUID().uuidString.prefix(8).lowercased())"
+            defer { environment.remove(name) }
+            let guest = try await Self.installsMacOS(name, in: environment)
+            try await guest.installsAndRegisters(previous)
+            let earlier = try guest.version()
+            let daemon = try guest.service()
+            let image = try guest.downloads(dmg)
+
+            var finder = try await guest.dragsOverTheInstalledCopy(image)
+            let replaced = try guest.version() != earlier
+            if replaced {
+                try guest.asUser("open -a \(Self.installed)")
+                var asked = false
+                let offered = try await guest.screen.shows(timeout: .seconds(60)) { lines in
+                    asked = lines.contains { $0.text.contains("downloaded from the Internet") }
+                    return asked || lines.contains { $0.text == "Relaunch" }
+                }
+                #expect(offered && !asked, "the replaced copy did not offer Relaunch: \(guest.screen.textOrError())")
+                if asked {
+                    finder += " Opening OSMates started the new copy, and Gatekeeper asked."
+                    try await guest.answersGatekeepersQuestion()
+                } else if offered {
+                    try guest.screen.clicks("Relaunch")
+                }
+            } else {
+                try guest.root("pkill -x OSMates; sleep 1; true")
+                finder += " Then, with OSMates quit: " + (try await guest.dragsOverTheInstalledCopy(image))
+                #expect(try guest.version() != earlier, "Finder did not replace OSMates once it quit")
+                try guest.asUser("open -a \(Self.installed)")
+                try await guest.answersGatekeepersQuestion()
+            }
             try guest.asUser("diskutil eject \(Self.volume) >/dev/null")
-            try guest.asUser("open -a \(Self.installed)")
-            try await guest.answersGatekeepersQuestion()
-            #expect(try await guest.showsTheLibrary(), "the earlier release: \(guest.screen.textOrError())")
-            try await guest.registers()
+            _ = try await guest.finishesUnseen(from: daemon, to: try guest.version())
+            print("Dragging \(try guest.version()) over the running \(earlier) in Finder: \(finder)")
+        }
+
+        // An app elsewhere of another build than the one that runs the service says which copy runs it, and leaves its
+        // osmatesd alone (ADR-0093 point 8).
+        @Test(
+            .enabled(
+                if: IntegrationEnvironment.setting("OSMATES_RELEASE_PREVIOUS_DMG") != nil
+                    && IntegrationEnvironment.setting("OSMATES_RELEASE_DMG") != nil,
+                "Set OSMATES_RELEASE_PREVIOUS_DMG and OSMATES_RELEASE_DMG, an earlier and a later release."),
+            .timeLimit(.minutes(150)))
+        func copiesElsewhereLeaveTheDaemonAlone() async throws {
+            let environment = try #require(environment)
+            let (previous, dmg) = (try #require(Self.previousDMG), try #require(Self.dmg))
+            let name = "it-update-copy-\(UUID().uuidString.prefix(8).lowercased())"
+            defer { environment.remove(name) }
+            let guest = try await Self.installsMacOS(name, in: environment)
+            try await guest.installsAndRegisters(dmg)
+            let daemon = try guest.service()
+            let elsewhere = "\(guest.home)/Desktop/Elsewhere/OSMates.app"
+            let image = try guest.downloads(previous)
+            try guest.asUser(
+                "hdiutil attach -nobrowse -readonly '\(image)' >/dev/null && mkdir -p \(guest.home)/Desktop/Elsewhere"
+                    + " && ditto \(Self.volume)/OSMates.app \(elsewhere) && hdiutil detach \(Self.volume) >/dev/null")
+            try guest.root("pkill -x OSMates; sleep 1; true")
+
+            try guest.asUser("open \(elsewhere)")
+            var asked = false
+            var said = false
+            #expect(
+                try await guest.screen.shows(timeout: .seconds(90)) { lines in
+                    asked = asked || lines.contains { $0.text.contains("downloaded from the Internet") }
+                    said = lines.contains { $0.text.contains("runs the service") }
+                    return asked || said
+                }, "the copy elsewhere: \(guest.screen.textOrError())")
+            if asked, !said {
+                try await guest.answersGatekeepersQuestion()
+                said = try await guest.screen.shows(timeout: .seconds(90)) {
+                    $0.contains { $0.text.contains("runs the service") }
+                }
+            }
+            #expect(
+                said, "the copy elsewhere did not name the copy that runs the service: \(guest.screen.textOrError())")
+            try await Task.sleep(for: .seconds(30))
+            let service = try guest.service()
+            #expect(
+                service.processIdentifier == daemon.processIdentifier
+                    && service.build.signature == daemon.build.signature,
+                "osmatesd after the copy elsewhere opened: \(service)")
+        }
+
+        // From the earlier release's library through Sparkle's offer of the feed's newest beta and its notes, to the
+        // relaunch: the versions before and after.
+        func updatesThroughSparkle(_ guest: Guest) async throws -> (earlier: String, newer: String) {
             let earlier = try guest.version()
             let process = try guest.appProcess()
-
             try await guest.includesBetaVersions()
             try await guest.screen.choosesFromAppMenu("Check for Updates", of: "OSMates")
             var offered: String?
@@ -108,7 +262,7 @@ extension IntegrationTests {
             try guest.screen.clicks("Install and Relaunch")
             var relaunched = ""
             #expect(
-                try await environment.eventually(timeout: .seconds(300)) {
+                try await guest.environment.eventually(timeout: .seconds(300)) {
                     relaunched = try guest.appProcess()
                     return try guest.version() == newer && !relaunched.isEmpty && relaunched != process
                 }, "the relaunch: \(guest.screen.textOrError())")
@@ -116,20 +270,7 @@ extension IntegrationTests {
                 lines.contains { $0.text.contains("downloaded from the Internet") }
             }
             #expect(!asked, "Gatekeeper asked about the update: \(guest.screen.textOrError())")
-            #expect(try guest.root("codesign --verify --deep --strict \(Self.installed) && echo valid") == "valid")
-            let assessed = try guest.root("spctl --assess --type execute -vv \(Self.installed) 2>&1")
-            #expect(
-                assessed.contains("accepted") && assessed.contains("source=Notarized Developer ID"), "\(assessed)")
-            #expect(try !guest.isTranslocated(), "the updated copy was translocated")
-            try await Task.sleep(for: .seconds(10))
-            #expect(try guest.appProcess() == relaunched, "the updated OSMates quit after it opened")
-            let crashed = try guest.crashReports()
-            #expect(crashed.isEmpty, "crash reports \(crashed.sorted())")
-            let daemon = try guest.asUser("\(Self.installed)/Contents/Helpers/osmates status 2>&1 || true")
-            let question =
-                try guest.screen.lines().contains { $0.text.contains("Check for updates automatically?") }
-                ? "; Sparkle asked about automatic checks" : ""
-            print("Sparkle updated OSMates \(earlier) to \(newer); \(daemon)\(question).")
+            return (earlier, newer)
         }
 
         static func installsMacOS(_ name: String, in environment: IntegrationEnvironment) async throws -> Guest {
@@ -520,6 +661,16 @@ extension IntegrationTests {
             }
 
             func dragsToApplications(_ image: String) async throws {
+                try await dragsTheApp(from: image)
+                #expect(
+                    try await environment.eventually(timeout: .seconds(180)) {
+                        try root(
+                            "codesign --verify --deep --strict \(ReleaseInstall.installed) 2>/dev/null && echo valid"
+                                + " || true") == "valid"
+                    }, "Finder's copy in Applications: \(screen.textOrError())")
+            }
+
+            func dragsTheApp(from image: String) async throws {
                 try asUser("open '\(image)'")
                 #expect(
                     try await environment.eventually(timeout: .seconds(120)) {
@@ -542,12 +693,94 @@ extension IntegrationTests {
                 try screen.vm(
                     "drag", "\(fromX)", "\(fromY)", "\(fromX + 10)", "\(fromY + 10)", "\(toX)", "\(toY)", "\(toX)",
                     "\(toY)")
+            }
+
+            // Finder asks before it replaces the installed copy, and may then refuse one that runs; its words are
+            // returned. Its copy is done once the installed version changes.
+            func dragsOverTheInstalledCopy(_ image: String) async throws -> String {
+                let before = try version()
+                try await dragsTheApp(from: image)
+                var said: [ScreenText] = []
+                _ = try await screen.shows(timeout: .seconds(60)) { lines in
+                    said = lines
+                    return lines.contains { $0.text == "Replace" }
+                }
+                var words = said.filter { $0.text.contains("already exists") }.map(\.text).joined(separator: " ")
+                if said.contains(where: { $0.text == "Replace" }) {
+                    try screen.clicks("Replace")
+                }
+                let copied = try await environment.eventually(timeout: .seconds(180)) {
+                    try version() != before
+                        || screen.lines().contains { $0.text.contains("in use") || $0.text.contains("can’t be") }
+                }
+                if copied, try version() == before {
+                    let lines = try screen.lines()
+                    words +=
+                        " "
+                        + lines.filter { $0.text.contains("in use") || $0.text.contains("can’t be") }
+                        .map(\.text).joined(separator: " ")
+                    if lines.contains(where: { $0.text == "OK" }) {
+                        try screen.clicks("OK")
+                    }
+                    return words + " Finder did not replace the copy that runs."
+                }
                 #expect(
                     try await environment.eventually(timeout: .seconds(180)) {
                         try root(
                             "codesign --verify --deep --strict \(ReleaseInstall.installed) 2>/dev/null && echo valid"
                                 + " || true") == "valid"
-                    }, "Finder's copy in Applications: \(screen.textOrError())")
+                    }, "Finder's copy over the installed one: \(screen.textOrError())")
+                return words + " Finder replaced it."
+            }
+
+            // The earlier release from its disk image in Applications, opened and registered.
+            func installsAndRegisters(_ dmg: URL) async throws {
+                try await dragsToApplications(try downloads(dmg))
+                try asUser("diskutil eject \(ReleaseInstall.volume) >/dev/null")
+                try asUser("open -a \(ReleaseInstall.installed)")
+                try await answersGatekeepersQuestion()
+                #expect(try await showsTheLibrary(), "\(dmg.lastPathComponent): \(screen.textOrError())")
+                try await registers()
+            }
+
+            // What `osmates status --json` says of osmatesd (ADR-0093 point 15).
+            func service() throws -> UpdateSwap.Report.Service {
+                try JSONDecoder().decode(
+                    UpdateSwap.Report.self,
+                    from: Data(asUser("\(ReleaseInstall.installed)/Contents/Helpers/osmates status --json").utf8)
+                ).service
+            }
+
+            // Nothing holds the update, so the app finishes it without its sheet: osmatesd of `version` from a new
+            // process at the same path. Returns whether macOS showed Background Items Added meanwhile.
+            func finishesUnseen(from earlier: UpdateSwap.Report.Service, to version: String) async throws -> Bool {
+                var background = false
+                let asked = try await screen.shows(timeout: .seconds(30)) { lines in
+                    background = background || lines.contains { $0.text.contains("Background Items Added") }
+                    return lines.contains { $0.text.contains("Finish Updating OSMates") }
+                }
+                #expect(!asked, "the update asked: \(screen.textOrError())")
+                var service: UpdateSwap.Report.Service?
+                #expect(
+                    try await environment.eventually(timeout: .seconds(120)) {
+                        service = try? self.service()
+                        return service?.build.version == version
+                    }, "osmatesd after the update: \(String(describing: service))")
+                #expect(service?.processIdentifier != earlier.processIdentifier, "the earlier osmatesd still runs")
+                #expect(service?.application == ReleaseInstall.installed, "\(String(describing: service?.application))")
+                let shown = try screen.lines().contains { $0.text.contains("Background Items Added") }
+                return background || shown
+            }
+
+            // Downloads from port 443 through a dummynet pipe of 1 MB/s, in an anchor the system's pf.conf loads.
+            func limitsDownloads(on: Bool) throws {
+                if on {
+                    try root(
+                        "dnctl pipe 1 config bw 8Mbit/s && echo 'dummynet in quick proto tcp from any port 443 to any pipe 1'"
+                            + " | pfctl -q -a com.apple/osmates-test -f - && (pfctl -q -E 2>/dev/null; true)")
+                } else {
+                    try root("pfctl -q -a com.apple/osmates-test -F all; dnctl -q flush; true")
+                }
             }
 
             func info(of name: String, cli: String) throws -> MachineInfo {
