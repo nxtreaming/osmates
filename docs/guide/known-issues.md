@@ -1,0 +1,101 @@
+# Known issues
+
+These are the problems you may hit in this release, which machines they affect and what to do about each.
+
+## Updating macOS inside a machine can leave it stuck
+
+A macOS machine updated from inside the guest to 14.8.9, 15.8, 15.8.1 or 26.7.x can hang at a black screen. Or it can use only about 1.75 GB of memory, however much it has. It's Apple's bug, and a host on macOS 27.2 RC still has it.
+
+Workaround: take a snapshot before you update macOS inside a machine, and revert to it if the update breaks. Or install that version in a new machine from its IPSW.
+
+## iCloud Private Relay in a macOS 27 machine shows the IP address of your Mac
+
+By public reports, Private Relay in a macOS 27 guest shows sites the IP address of your Mac ([Apple Developer Forums](https://developer.apple.com/forums/thread/847322)).
+
+No workaround yet.
+
+## A full-tunnel VPN on your Mac cuts machines on NAT off
+
+With a full-tunnel VPN on your Mac, a machine on NAT may get an address while nothing past your Mac answers. By public reports, macOS's NAT doesn't send traffic into the VPN's tunnel without root. The window and `osmates vm info` say so.
+
+No workaround yet.
+
+## macOS network sharing service stops answering
+
+On macOS 27.0, the network sharing service that machines' networks use can stop answering unless the firewall's stealth mode is on. Then a machine stops instead of waiting, or starts without an address. Once it stops answering, only a restart of your Mac brings it back.
+
+Workaround: in System Settings > Network > Firewall, turn the firewall on, choose Options and turn on Enable stealth mode. Then restart your Mac. To start a machine once without its network, use Start Without Network, or `osmates vm start <machine> --no-network`.
+
+## Linux and macOS machines have no battery
+
+Machines on Virtualization.framework don't see the battery of your Mac. Windows machines do.
+
+No workaround yet.
+
+## USB devices from your Mac don't reach a machine
+
+A USB device you plug into your Mac, such as a webcam, a microphone or a drive, stays with your Mac. No machine sees it.
+
+No workaround yet.
+
+## Games with kernel anti-cheat don't run
+
+Games whose anti-cheat runs in the kernel refuse to run in a virtual machine.
+
+No workaround yet.
+
+## The Windows guest agent isn't signed
+
+`osmates-agent.exe`, the guest agent OSMates installs in Windows machines, isn't signed. With Smart App Control on, Windows blocks it unless Microsoft's cloud service predicts it's safe. Without the guest agent, OSMates can't run commands, copy files or read the screen's controls in that machine.
+
+Workaround: [The Windows guest agent](windows-guest-agent.md) says how to allow it, in a domain or with Intune too.
+
+## Reading a shared file in Windows can fail
+
+A program's read of a share in Windows can fail with "Error performing inpage operation". It happens more often with several reads at once, and while your Mac is busy. The file on your Mac isn't affected. It's a bug in virtio-win's viofs driver, and it stays until virtio-win releases a fix ([issue 1659](https://github.com/virtio-win/kvm-guest-drivers-windows/issues/1659)).
+
+`osmates vm copy` of a file, and `osmates vm clipboard read --files`, read again by themselves. A copy of a folder can still fail. From the code alone, a read could rarely return wrong data without an error, though no test has shown it.
+
+Workaround: read the file again, or copy the folder again.
+
+## A busy Windows disk can stall after a snapshot or clone
+
+A snapshot, a clone, `osmates run` or a delete of a busy machine whose disk is in many pieces can stall its disk. Windows rides out a short stall. Past about 40 seconds, Windows fails reads and can end programs. When a critical one ends, Windows stops with bugcheck 0xEF.
+
+Workaround: when `osmates vm info` says the disk is in many pieces, shut the machine down and run `osmates vm compact`. Or shut the machine down before you snapshot, clone or delete it.
+
+## Windows logs TPM attestation errors at each start
+
+Windows logs events 1040 and 1041 of TPM-WMI at every start, saying the TPM can't be attested. The machine's TPM has no endorsement key certificate from a TPM maker that Microsoft trusts. Windows features that need TPM attestation don't work.
+
+No workaround yet.
+
+## Signing in right after a slow start can lose the password
+
+`osmates vm sign-in` right as Windows shows its login screen, after a slow cold start, can lose the password it types.
+
+Workaround: run `osmates vm sign-in` again.
+
+## Pasting into a macOS machine can time out
+
+`osmates vm type --method paste` into a macOS machine can run out of time while your Mac swaps.
+
+Workaround: run it again.
+
+## A new Windows machine can miss a first sign-in step
+
+Windows' first sign-in finishes Setup even when one of its steps failed, such as a driver, WinFsp or the guest agent. The machine then joins the library without that step.
+
+Workaround: delete the machine and create it again.
+
+## A Linux machine with a display may save no memory
+
+A Linux machine with a display saves its memory only while its guest drives the USB controller of the display's keyboard and pointer. Without that driver, Suspend shuts the machine down, and snapshots keep its disks only.
+
+Workaround: use an image from the library, whose kernels have the driver, or a kernel with the xHCI driver.
+
+## Some Linux images keep kernel messages off the console log
+
+With cloud-init, OSMates points the kernel's console at the console log on images that set their kernel's options with grubby or update-grub, as Debian, Ubuntu and Fedora do. That takes effect from the second boot. On other images, such as openSUSE and Alpine, `osmates vm logs --source console` has no kernel messages. A kernel panic then doesn't show in `osmates vm info`, and doesn't leave the machine `failed`. It keeps running, or ends `stopped` if the guest restarts.
+
+Workaround: add `console=hvc0 console=tty0`, in that order, to the kernel's options with the image's own boot loader tools, then restart the machine.

@@ -1,0 +1,10 @@
+[
+  {
+    "title": "Start",
+    "pages": ["index", "requirements", "install", "not-yet", "known-issues", "faq"]
+  },
+  {
+    "title": "Use",
+    "pages": ["app", "windows", "linux", "macos", "snapshots", "files", "network", "agents", "cli", "windows-guest-agent"]
+  }
+]

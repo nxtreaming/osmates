@@ -125,7 +125,7 @@ public struct WindowsAnswerFile: Hashable, Sendable {
     public static let fileName = "autounattend.xml"
     public static let volumeName = "UNATTEND"
     public static let agentFileName = "osmates-agent.exe"
-    // The edition, and the key Microsoft publishes for installing it without activating it.
+    // The edition, and its KMS client key (GVLK), which installs it unactivated.
     static let edition = "Windows 11 Pro"
     static let setupKey = "W269N-WFGWX-YVC9B-4J6C9-T83GX"
     static let locale = "en-US"
