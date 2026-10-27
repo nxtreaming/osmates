@@ -3387,7 +3387,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return String(decoding: tail, as: UTF8.self)
     }
 
-    static let maximumLog = 1 << 20
+    public static let maximumLog = 1 << 20
 
     public func events(after sequence: UInt64?, of name: String?, waiting wait: Duration) async throws
         -> [VirtualMachineEvent]

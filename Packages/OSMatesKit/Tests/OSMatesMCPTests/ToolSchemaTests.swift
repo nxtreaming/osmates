@@ -107,6 +107,15 @@ enum ToolSchemaRules {
         #expect(properties?["user_data"]?["maxLength"] == .number(Double(GuestUserData.maximumSize)))
     }
 
+    @Test func everyToolWithAnImageTakesItsSizeAndFormat() throws {
+        for name in ["screen_capture", "screen_wait", "input_actions", "vm_read_clipboard"] {
+            let properties = try #require(VirtualMachineToolbox.allTools.first { $0.name == name }).inputSchema[
+                "properties"]
+            #expect(properties?["max_long_edge"]?["type"] == "integer", "\(name)")
+            #expect(properties?["format"]?["type"] == "string", "\(name)")
+        }
+    }
+
     // Each tool's operations are what a profile lists it by and what osmatesd holds its session to (ADR-0077).
     @Test func everyToolDeclaresItsOperations() {
         let names = Set(VirtualMachineToolbox.allTools.map(\.name))

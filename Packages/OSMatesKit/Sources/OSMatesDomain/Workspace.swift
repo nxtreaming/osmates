@@ -16,12 +16,15 @@ public struct WorkspaceRequest: Codable, Hashable, Sendable {
         guard SharedFolder.components(of: folder)?.isEmpty == false else {
             throw WorkspaceError.invalidFolder(folder)
         }
-        if let guestPath {
-            do {
-                try GuestFile.validate(path: guestPath)
-            } catch {
-                throw WorkspaceError.invalidGuestPath(guestPath)
-            }
+        try Self.validate(guestPath: guestPath)
+    }
+
+    public static func validate(guestPath: String?) throws {
+        guard let guestPath else { return }
+        do {
+            try GuestFile.validate(path: guestPath)
+        } catch {
+            throw WorkspaceError.invalidGuestPath(guestPath)
         }
     }
 

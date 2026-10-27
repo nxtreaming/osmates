@@ -84,11 +84,12 @@ extension IntegrationTests {
         }
 
         // The person's part: a second user, a file, a line appended at the first boot only, and a host name, in the
-        // form `kind` gives.
+        // form `kind` gives. Fedora's cloud-init prefers the FQDN over `hostname` (ADR-0090 point 10).
         static func userData(_ kind: UserData, in folder: URL) throws -> URL {
             let config = """
                 #cloud-config
                 hostname: person-host
+                prefer_fqdn_over_hostname: false
                 users:
                   - default
                   - name: person
@@ -117,6 +118,7 @@ extension IntegrationTests {
 
                 #cloud-config
                 hostname: person-host
+                prefer_fqdn_over_hostname: false
                 users:
                   - default
                   - name: person
@@ -234,12 +236,12 @@ extension IntegrationTests {
             print("\(image.name): / is \(root) KiB")
             #expect((UInt64(root) ?? 0) * 1024 > 4 << 30, "/ grew with the 8 GiB disk")
 
-            try environment.run(environment.cli, "vm", "stop", name, "--force")
+            try cut(name, in: environment)
             try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
             #expect(
                 try environment.guestOutput(name, "cat", "/var/tmp/osmates-marker") == "ran",
                 "the person's part ran once")
-            try environment.run(environment.cli, "vm", "stop", name, "--force")
+            try cut(name, in: environment)
 
             if image.name == "debian" {
                 try checkCloneRunsNoUserData(of: name, in: environment)
@@ -279,12 +281,20 @@ extension IntegrationTests {
             #expect(config.contains("name: osmates") && config.contains("name: person"), "\(config)")
         }
 
-        // supervise-daemon or systemd starts the agent again within 10 s of a kill, as another process.
+        // A power cut right after a write can lose it: ext4 allocates the write's blocks only when it writes them back.
+        func cut(_ name: String, in environment: IntegrationEnvironment) throws {
+            _ = try environment.guestOutput(name, "sync")
+            try environment.run(environment.cli, "vm", "stop", name, "--force")
+        }
+
+        // supervise-daemon or systemd starts the agent again within 10 s of a kill, as another process. The kill runs
+        // in its own session, since the release of `vm exec`'s program kills its process group (ADR-0032).
         func checkAgentRestarts(_ name: String, image: Image, in environment: IntegrationEnvironment) async throws {
             let find = "pidof osmates-agent || pgrep -x osmates-agent"
             let killed = try environment.guestOutput(name, "/bin/sh", "-c", find)
             try #require(!killed.isEmpty && killed.allSatisfy { $0.isNumber || $0 == " " }, "the agent's process")
-            _ = try environment.exec(name, ["/bin/sh", "-c", "(sleep 1; kill -9 \(killed)) > /dev/null 2>&1 &"])
+            _ = try environment.exec(
+                name, ["/bin/sh", "-c", "setsid sh -c 'sleep 1; kill -9 \(killed)' > /dev/null 2>&1 < /dev/null &"])
             try await Task.sleep(for: .seconds(2))
             let started = ContinuousClock.now
             var running = ""
@@ -305,7 +315,7 @@ extension IntegrationTests {
             #expect(try environment.guestOutput(clone, "cat", "/var/tmp/osmates-marker") == "ran")
             let instance = try environment.guestOutput(clone, "cat", "/var/lib/cloud/instance/user-data.txt")
             #expect(!instance.contains("osmates-marker"), "no person's part in the clone's seed")
-            try environment.run(environment.cli, "vm", "stop", clone, "--force")
+            try cut(clone, in: environment)
         }
 
         // Each refused with the reason before a machine exists.
@@ -368,10 +378,9 @@ extension IntegrationTests {
             let failure = environment.failure(["vm", "start", name, "--wait", "agent"])
             #expect(failure?.contains(CloudInitSeed.manualInstallCommand) == true, "\(failure ?? "it answered")")
             #expect(try environment.info(of: name).agentNeverAnswered)
-            #expect(
-                try await environment.eventually(timeout: .seconds(120), every: .seconds(5)) {
-                    try environment.screenText(of: name).contains("login:")
-                })
+            try #require(
+                try await passFirstBootWizard(of: name, in: environment),
+                "no login prompt: \((try? environment.screenText(of: name)) ?? "no screen text")")
             try environment.run(environment.cli, "vm", "type", name, "root")
             try environment.run(environment.cli, "vm", "key", name, "return")
             try await Task.sleep(for: .seconds(3))
@@ -382,6 +391,32 @@ extension IntegrationTests {
                     try environment.guestOutput(name, "true") == ""
                 })
             #expect(try !environment.info(of: name).agentNeverAnswered)
+        }
+
+        // systemd-firstboot asks before the login prompt; an answered question stays on screen, hence the 15 s.
+        func passFirstBootWizard(of name: String, in environment: IntegrationEnvironment) async throws -> Bool {
+            let deadline = ContinuousClock.now + .seconds(180)
+            var presses = 0
+            var answered: (line: ScreenText, at: ContinuousClock.Instant)?
+            while ContinuousClock.now < deadline {
+                let lines = (try? environment.screenLines(of: name)) ?? []
+                let latest = lines.sorted { $0.y < $1.y }.last { line in
+                    ["login:", "Press any key", "empty to skip"].contains { line.text.contains($0) }
+                }
+                if let latest {
+                    if latest.text.contains("login:") { return true }
+                    let isNew = answered.map { $0.line.text != latest.text || $0.line.y != latest.y } ?? true
+                    let isMissed = answered.map { ContinuousClock.now - $0.at > .seconds(15) } ?? false
+                    if presses < 10, isNew || isMissed {
+                        presses += 1
+                        answered = (latest, ContinuousClock.now)
+                        print("nocloud: Return at \"\(latest.text)\"")
+                        try environment.run(environment.cli, "vm", "key", name, "return")
+                    }
+                }
+                try await Task.sleep(for: .seconds(2))
+            }
+            return false
         }
 
         // An agent's session makes a machine from a URL with its checksum and user-data; one without the checksum

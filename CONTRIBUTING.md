@@ -104,7 +104,8 @@ once nobody has used the Mac for 10 minutes; on a Mac in use it records a known 
 its revert boots the disk ([ADR-0079](docs/adr/0079-snapshots-and-machine-settings.md) point 13).
 `IntegrationTests.CustomImages` makes Linux machines from vendors' arm64 disk images by URL, by a file it downloads and
 from an ASIF image `diskutil` makes of the Debian RAW, one at a time, and downloads about 6.5 GB into the image cache the
-first time; `runsAnImageWithoutCloudInit` types the agent's install command at a Debian nocloud machine's console
+first time; `runsAnImageWithoutCloudInit` presses Return through the image's first-boot questions, then types the
+agent's install command at a Debian nocloud machine's console
 ([ADR-0090](docs/adr/0090-linux-machines-from-any-arm64-disk-image.md)). The unit tests' `ASIFImageTests` run
 `diskutil image create` and attach nothing, and `VendorImageTests` compares vendor images with QEMU's when
 `OSMATES_VENDOR_IMAGES` names a folder of them. `Tests/OSMatesImagesTests/Fixtures/make-qcow2-fixtures.sh` makes the

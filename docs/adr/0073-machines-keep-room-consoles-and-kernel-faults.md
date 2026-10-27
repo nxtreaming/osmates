@@ -19,6 +19,10 @@
   power cut or on a snapshot's disk alone.
   Point 3 was amended on 2026-10-27, after group run 3, where launchd ended the macOS agent before its answer went
   out: the agent answers `power/off` first and runs `shutdown -h now` after.
+  Point 2 was amended on 2026-10-27, after group run 4, where `vm exec` on a Debian 13 machine paused for room was
+  still waiting for its agent after 120 s: a wait for the agent and a start that would run a new program are refused
+  with the hold's reason, which amends points 7 and 9 of
+  [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md); the person's pause and a snapshot's hold keep their wait.
 - Date: 2026-10-24
 - Evidence: `HostRoomTests`, `VolumeWatchTests`, `GuestKernelFaultTests`, `CloudInitSeedTests`
   (`logsTheKernelConsoleFromTheSecondBoot`, `grubTakesOutTheImagesConsoles`), `VirtualMachineStateTests`,
@@ -26,7 +30,9 @@
   (`readsTheLibraryVolumesFreeSpaceAfresh`), `USBMassStorageReaderTests` with `USBMassStorageTests`,
   `DeviceStateTests` and `MachineStateTests`, `VirtualMachineRunnerTests` (in `VirtualMachineRunnerRoomTests.swift`
   and `VirtualMachineRunnerKernelTests.swift`), `MachineLibraryRoomTests`, `VirtualMachineSupervisorTests` (in
-  `VirtualMachineSupervisorRoomTests.swift`), `WindowRulesTests.shutsDownAMachinePausedForRoom`,
+  `VirtualMachineSupervisorRoomTests.swift`, and `endsAtOnceWhenTheHostHoldsTheMachineDuringTheWait`),
+  `VirtualMachineSupervisorWorkspaceTests.workspaceDiffEndsAtOnceWhenTheHostHoldsTheMachineItStarted`,
+  `JobQueueTests.aHoldOfTheHostsEndsTheSettleAtOnce`, `WindowRulesTests.shutsDownAMachinePausedForRoom`,
   `LibraryModelTests.asksTheGuestOfAMachinePausedForRoom`, `VirtualMachineToolboxTests`
   (`listsWhyAMachineIsPausedForRoom`, `saysWhyAStartWasRefused`), the agent's tests (`only_root_can_shut_down`,
   `shuts_down_once_shutdown_takes_it`, `says_why_shutdown_did_not_take_it`, `power_off_takes_no_parameters`);
@@ -109,7 +115,14 @@ already, and read-only disks, the seed among them, with the default. Not seen he
    host holds applies: `paused` with the reason in `vm list`, `vm info`, `vm events`, their MCP tools, the library and
    the window ("Paused: the Mac's disk is nearly full", "It continues by itself once the Mac's disk has <N> free.
    Finder's figure also counts purgeable space."), refused input, guest requests, snapshots and resume, the guest's
-   clock set after the pause. The engine keeps `volumeFull` at the failed write.
+   clock set after the pause. The engine keeps `volumeFull` at the failed write. A guest request is refused at its
+   start, and so is a wait for the agent: `vm exec`, an exec job, `osmates run`, `vm start --wait agent`, ssh and
+   `workspace diff` of a stopped machine end at once with the reason, as a start sent again that would run a new program
+   does; such a diff stops the machine it started, which keeps its workspace as before. Requests about a program the
+   guest may run wait for it ([ADR-0071](0071-guest-programs-outlive-a-silent-agent.md) point 7).
+   `volumeFull` and the TPM's hold refuse the same way, since only the Mac's room or the TPM's save ends them. The
+   person's pause, which the person ends, and a snapshot's hold keep ADR-0071's wait, which stands still through them
+   (`PauseReason`'s `refusesWaitsForTheGuest`).
 3. **Stopping a machine paused for room.** The reserve is there for the guest's shutdown. `vm stop`, `vm_stop` and the
    worker's Quit lift the volume's hold, with the person's, for the rest of the shutdown's grace, once per stop, also a
    hold that comes while the guest shuts down, and the window's Shut Down for the 2 minutes its notice shows, through

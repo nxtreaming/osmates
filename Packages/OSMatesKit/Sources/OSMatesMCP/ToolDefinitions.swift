@@ -655,6 +655,7 @@ extension VirtualMachineToolbox {
                     "actions": ["type": "array", "minItems": 1, "items": actionSchema],
                     "coordinate_space": coordinateSpace, "screenshot_width": screenshotWidth,
                     "screenshot_after": boolean("Return a screenshot taken after the actions."),
+                    "max_long_edge": maxLongEdge, "format": format,
                 ], required: ["vm", "actions"]),
             annotations: annotations(readOnly: false, destructive: true, openWorld: true)),
         MCPTool(

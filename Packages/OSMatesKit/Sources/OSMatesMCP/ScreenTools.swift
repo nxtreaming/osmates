@@ -11,37 +11,30 @@ extension VirtualMachineToolbox {
     }
 
     // The coordinates are of the size the display shows now, which a resize changes.
-    func coordinateSpace(_ arguments: [String: JSONValue], of machine: VirtualMachineStatus) async throws
+    func coordinateSpace(_ kind: CoordinateSpace.Kind, of machine: VirtualMachineStatus) async throws
         -> CoordinateSpace
     {
         _ = try display(of: machine)
         let shown = try await service.displayState(of: machine.id)
-        return try CoordinateSpace(arguments, width: shown.width, height: shown.height)
+        return CoordinateSpace(kind, width: shown.width, height: shown.height)
     }
 
     func captureScreen(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let options = try ScreenshotOptions(arguments)
+        let kind = try CoordinateSpace.Kind(arguments)
+        let corners = try CoordinateSpace.corners(arguments)
         let machine = try await machine(named: arguments)
-        let space = try await coordinateSpace(arguments, of: machine)
-        var region: DisplayRegion?
-        if let values = arguments["region"]?.arrayValue?.compactMap(\.numberValue) {
-            guard values.count == 4 else { throw ToolError("region is [x0, y0, x1, y1].") }
-            region = try space.displayRegion(values[0], values[1], values[2], values[3])
-        }
+        let space = try await coordinateSpace(kind, of: machine)
+        let region = try corners.map(space.displayRegion)
         let shot = try await service.screenshot(of: machine.id)
-        return try screenshotResult(shot, of: machine, arguments: arguments, region: region)
+        return try screenshotResult(shot, of: machine, options: options, region: region)
     }
 
     func screenshotResult(
-        _ shot: Screenshot, of machine: VirtualMachineStatus, arguments: [String: JSONValue], region: DisplayRegion?
+        _ shot: Screenshot, of machine: VirtualMachineStatus, options: ScreenshotOptions, region: DisplayRegion?
     ) throws -> MCPToolResult {
-        let longEdge = arguments["max_long_edge"]?.intValue ?? Self.defaultLongEdge
-        guard Self.longEdges.contains(longEdge) else {
-            throw ToolError("max_long_edge must be within \(Self.longEdges).")
-        }
-        guard let format = ScreenshotEncoding.Format(rawValue: arguments["format"]?.stringValue ?? "jpeg") else {
-            throw ToolError("format must be jpeg or png.")
-        }
-        let encoded = try ScreenshotEncoding.encode(shot, maxLongEdge: longEdge, format: format, region: region)
+        let encoded = try ScreenshotEncoding.encode(
+            shot, maxLongEdge: options.maxLongEdge, format: options.format, region: region)
         let scale = Double(region?.width ?? shot.width) / Double(encoded.width)
         let scaleText = String(format: "%.4g", scale)
         var text =
@@ -55,15 +48,16 @@ extension VirtualMachineToolbox {
         } else if scale != 1 {
             text += " To click from it, pass coordinate_space \"screenshot\" and screenshot_width \(encoded.width)."
         }
-        return MCPToolResult(content: [.image(encoded.data, mimeType: format.mimeType), .text(text)])
+        return MCPToolResult(content: [.image(encoded.data, mimeType: options.format.mimeType), .text(text)])
     }
 
     func waitForScreen(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
-        let machine = try await machine(named: arguments)
         let seconds = arguments["timeout_seconds"]?.intValue ?? 10
         guard (0...Self.maximumWait).contains(seconds) else {
             throw ToolError("timeout_seconds must be between 0 and \(Self.maximumWait).")
         }
+        let options = try ScreenshotOptions(arguments)
+        let machine = try await machine(named: arguments)
         let condition: DisplayCondition
         switch arguments["until"]?.stringValue ?? "changed" {
         case "changed":
@@ -100,21 +94,19 @@ extension VirtualMachineToolbox {
                 ])
         }
         let shot = try await screenshotResult(
-            service.screenshot(of: machine.id), of: machine, arguments: arguments, region: nil)
+            service.screenshot(of: machine.id), of: machine, options: options, region: nil)
         return MCPToolResult(content: [.text(outcome)] + shot.content)
     }
 
     func readScreen(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let kind = try CoordinateSpace.Kind(arguments)
+        let corners = try CoordinateSpace.corners(arguments)
+        let minimum = arguments["min_confidence"]?.numberValue ?? 0.3
         let machine = try await machine(named: arguments)
         _ = try display(of: machine)
         let shot = try await service.screenshot(of: machine.id)
-        let space = try CoordinateSpace(arguments, width: shot.width, height: shot.height)
-        var region: DisplayRegion?
-        if let values = arguments["region"]?.arrayValue?.compactMap(\.numberValue) {
-            guard values.count == 4 else { throw ToolError("region is [x0, y0, x1, y1].") }
-            region = try space.displayRegion(values[0], values[1], values[2], values[3])
-        }
-        let minimum = arguments["min_confidence"]?.numberValue ?? 0.3
+        let space = CoordinateSpace(kind, width: shot.width, height: shot.height)
+        let region = try corners.map(space.displayRegion)
         let lines = try await recognizer.recognizeText(in: shot.png).filter { line in
             guard line.confidence >= minimum else { return false }
             guard let region else { return true }
@@ -151,11 +143,13 @@ extension VirtualMachineToolbox {
     // Runs the actions in order and stops at the first that fails, as the computer-use tools do. Every action is read
     // and the call's typing counted first, so that one malformed or over the bound performs none (ADR-0066).
     func performActions(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
-        let machine = try await machine(named: arguments)
-        let space = try await coordinateSpace(arguments, of: machine)
         guard let actions = arguments["actions"]?.arrayValue, !actions.isEmpty else {
             throw ToolError("actions must be a non-empty array.")
         }
+        let kind = try CoordinateSpace.Kind(arguments)
+        let options = try ScreenshotOptions(arguments)
+        let machine = try await machine(named: arguments)
+        let space = try await coordinateSpace(kind, of: machine)
         let isMac =
             actions.contains { $0["action"]?.stringValue == "type_text_at" }
             ? (try? await service.info(of: machine.name).configuration?.operatingSystem) == .macOS : false
@@ -179,7 +173,7 @@ extension VirtualMachineToolbox {
             do {
                 for step in actionSteps {
                     if step.isInput { inputs += 1 }
-                    content += try await run(step, on: machine, space: space, arguments: arguments)
+                    content += try await run(step, on: machine, space: space, options: options)
                 }
             } catch {
                 let reason = (error as? ToolError)?.message ?? String(describing: error)
@@ -199,7 +193,7 @@ extension VirtualMachineToolbox {
         }
         if arguments["screenshot_after"]?.boolValue == true {
             content += try screenshotResult(
-                try await service.screenshot(of: machine.id), of: machine, arguments: [:], region: nil
+                try await service.screenshot(of: machine.id), of: machine, options: options, region: nil
             ).content
         }
         return MCPToolResult(content: [.text(text)] + content)
@@ -212,7 +206,7 @@ extension VirtualMachineToolbox {
     }
 
     private func run(
-        _ step: InputStep, on machine: VirtualMachineStatus, space: CoordinateSpace, arguments: [String: JSONValue]
+        _ step: InputStep, on machine: VirtualMachineStatus, space: CoordinateSpace, options: ScreenshotOptions
     ) async throws -> [MCPToolResult.Content] {
         switch step {
         case .perform(let actions):
@@ -244,7 +238,7 @@ extension VirtualMachineToolbox {
             return [.text("X=\(position.x), Y=\(position.y)")]
         case .screenshot(let region):
             return try screenshotResult(
-                try await service.screenshot(of: machine.id), of: machine, arguments: arguments, region: region
+                try await service.screenshot(of: machine.id), of: machine, options: options, region: region
             ).content
         }
         return []
@@ -295,5 +289,21 @@ extension VirtualMachineToolbox {
             structuredContent: [
                 "method": .string(method), "verification": try JSONValue(encoding: verification),
             ])
+    }
+}
+
+struct ScreenshotOptions {
+    let maxLongEdge: Int
+    let format: ScreenshotEncoding.Format
+
+    init(_ arguments: [String: JSONValue], format standard: ScreenshotEncoding.Format = .jpeg) throws {
+        let edges = VirtualMachineToolbox.longEdges
+        maxLongEdge = arguments["max_long_edge"]?.intValue ?? VirtualMachineToolbox.defaultLongEdge
+        guard edges.contains(maxLongEdge) else {
+            throw ToolError("max_long_edge must be between \(edges.lowerBound) and \(edges.upperBound).")
+        }
+        guard let format = ScreenshotEncoding.Format(rawValue: arguments["format"]?.stringValue ?? standard.rawValue)
+        else { throw ToolError("format must be jpeg or png.") }
+        self.format = format
     }
 }

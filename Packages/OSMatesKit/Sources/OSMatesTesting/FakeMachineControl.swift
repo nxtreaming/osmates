@@ -195,8 +195,17 @@ public final class FakeMachineControl: MachineControl {
         set { agentWaits.withLock { $0.silentSince = newValue } }
     }
 
+    // What the worker answers waits for the agent with, as for a machine the host holds (ADR-0073 point 2).
+    public var agentWaitRefusal: ServiceError? {
+        get { agentRefusal.withLock { $0 } }
+        set { agentRefusal.withLock { $0 = newValue } }
+    }
+
+    private let agentRefusal = Mutex<ServiceError?>(nil)
+
     public func waitForAgent(upTo wait: Duration) async throws -> GuestAgentWait {
         await pass("waitForAgent")
+        if let refusal = agentWaitRefusal { throw refusal }
         if let since = agentSilentSince {
             try await Task.sleep(for: wait)
             let silent = ContinuousClock.now - since

@@ -46,7 +46,7 @@ extension IntegrationTests.CloudImages {
             // As an agent with the operator profile: the lease and its session's snapshot, then the job (ADR-0077).
             let session = try MCPSession(environment: environment, machine: name, profile: .operator)
             grew = MCPSession.text(
-                of: try session.call("vm_grow_disk", ["vm": name, "size_gib": 40, "wait_seconds": 60]))
+                of: try session.call("vm_grow_disk", ["vm": name, "size_gib": 40, "wait_seconds": 30]))
             session.close()
         } else {
             grew = try environment.run(environment.cli, "vm", "set", name, "--disk", "40G")

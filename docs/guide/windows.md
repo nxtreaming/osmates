@@ -73,7 +73,7 @@ After two failed starts, Windows goes to Windows RE, as a PC does. Windows RE wa
 
 With BitLocker on, Windows RE may ask for the drive's recovery key. While Windows still starts, `manage-bde -protectors -get C:` shows it. A key saved to a Microsoft account is at aka.ms/myrecoverykey.
 
-A machine whose TPM can't save its state pauses until it can. One whose TPM state was changed outside OSMates doesn't start. `vm info` names the file and the two ways out.
+A machine whose TPM can't save its state pauses until it can, and refuses requests to the guest meanwhile. One whose TPM state was changed outside OSMates doesn't start. `vm info` names the file and the two ways out.
 
 ## Take snapshots
 

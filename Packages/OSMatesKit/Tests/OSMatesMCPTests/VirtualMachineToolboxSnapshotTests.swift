@@ -41,6 +41,34 @@ import Testing
         #expect(line.contains("frees about \((3 << 30 as UInt64).formatted(.byteCount(style: .file)))"), "\(line)")
     }
 
+    // A snapshot without memory takes no wait, but a wrong one is still refused.
+    @Test func refusesAWaitPastThirtySecondsBeforeTheSnapshot() async throws {
+        let harness = Harness()
+        _ = try await harness.supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+
+        for memory in [false, true] {
+            let result = try await harness.callTool(
+                "vm_snapshot", ["vm": "dev", "name": "clean", "include_memory": .bool(memory), "wait_seconds": 45])
+            #expect(result["isError"] == true)
+            #expect(text(result) == "wait_seconds must be between 0 and 30; follow longer work with job_status.")
+        }
+        #expect(try await harness.supervisor.snapshots(of: "dev", includingReclaimableBytes: false).isEmpty)
+        #expect(try await harness.jobs.jobs().isEmpty)
+    }
+
+    @Test func refusesASnapshotNameBeforeTheJob() async throws {
+        let harness = Harness()
+        _ = try await harness.supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+
+        let result = try await harness.callTool("vm_snapshot", ["vm": "dev", "name": " ", "include_memory": true])
+
+        #expect(result["isError"] == true)
+        #expect(text(result) == SnapshotError.invalidName(" ").description)
+        #expect(try await harness.jobs.jobs().isEmpty)
+    }
+
     @Test func aRevertNamesTheSnapshotTakenBefore() async throws {
         let harness = Harness()
         _ = try await harness.supervisor.createMachine(

@@ -19,6 +19,11 @@
     [ADR-0068](0068-the-newest-restore-image-is-looked-up-in-a-process-of-its-own.md).
   - Amends the Accounts paragraph of [ADR-0077](0077-agent-permissions-approvals-and-leases.md): where an image has
     doas, the account also gets a doas rule.
+  - Point 10 was amended on 2026-10-27, after group run 4, where Fedora 44 kept the machine's name for its host name
+    under the person's `hostname`: where cloud-init prefers the FQDN, the person sets it, or turns the preference
+    off.
+  - Point 11 was amended on 2026-10-27: Debian 13 nocloud's first boot asks systemd-firstboot's questions before its
+    login prompt.
 - Date: 2026-10-27
 - Evidence:
   - Unit tests: `DiskImageFormatTests`, `EFIBootCheckTests` (disks built in memory: GPT, MBR, hybrid MBR, logical
@@ -42,6 +47,15 @@
     13's genericcloud GNU sparse tar.xz unpacked to the same bytes as `qemu-img convert -O raw` and `tar -xS` (6.6 s
     and 9.8 s).
   - Written, not run yet: `IntegrationTests.CustomImages`. Its results are recorded here after the merge.
+  - A probe on 2026-10-27 on main's build (c91aecb), a Fedora 44 machine from `CustomImages`' URL with its MIME
+    user-data (cloud-init 25.3, NetworkManager 1.56.0, systemd 259.5): `hostname`, `hostnamectl --static` and
+    `/etc/hostname` held the machine's name, not person-host, 60 s after the first boot too; the merged cloud-config
+    held `hostname: person-host`, cloud-init's `set-hostname` record the machine's name as `fqdn` and person-host as
+    `hostname`, and `distros/rhel.py` sets `prefer_fqdn = True`, which `_select_hostname` takes over a `hostname`. The
+    seed held the name in `meta-data`'s `local-hostname` only. `cloud-init status` said `degraded done` for the local
+    stage's `hostnamectl`, which failed without D-Bus before the network stage's took. NetworkManager, at its default
+    hostname mode, left the static name alone. With `prefer_fqdn_over_hostname: false` added to the same user-data, a
+    second machine was person-host.
   - Probes of 2026-10-26 and 2026-10-27 on macOS 27: range reads of ten vendor images (Context); a 256 MiB RAW turned
     into ASIF and back with `diskutil image create from` kept its SHA-256; no volume mounted and no disk node appeared
     while an ASIF was converted; an encrypted image starts with `encrcdsa`, and `--stdinpassphrase` with empty input
@@ -218,6 +232,11 @@ start. The checksum fetch read whole responses of any size and followed any redi
       `merge_how: [{name: list, settings: [append]}, {name: dict, settings: [no_replace, recurse_list]}]`.
     - So lists join: the person's users and OSMates' account, the person's files and OSMates' (written after, so
       OSMates' paths hold OSMates' content). On anything else both set, such as `hostname`, the person's value wins.
+      Where cloud-init prefers the FQDN, as for Fedora and the rest of RHEL's family, FreeBSD, Photon and Mariner, a
+      `hostname` alone gives way to the FQDN cloud-init takes from `meta-data`'s `local-hostname`, the machine's name;
+      the person sets `fqdn`, or `prefer_fqdn_over_hostname: false`, as `cc_set_hostname`'s documentation says.
+      OSMates does not set either for them, since every NoCloud datasource gives a `local-hostname` and the choice is
+      the distribution's.
       A user of OSMates' account's name keeps the person's settings and gains the keys OSMates sets that it lacks.
       A `users` written as a string or a map, which cloud-init also reads, is kept alone, without OSMates' account.
       The instance, host name and network stay in `meta-data` and `network-config`, which the person does not
@@ -237,6 +256,8 @@ start. The checksum fetch read whole responses of any size and followed any redi
     - Without cloud-init a machine still starts, stops with the power button, shows its screen and takes keys and
       pointer when it has a display, keeps its serial log, takes snapshots, clones and disk growth. Without the agent
       there is no exec, file copy, address, `osmates ssh`, share, clipboard, port forward or partition growth.
+    - An image may ask questions before its login prompt: Debian 13 nocloud's first boot runs systemd-firstboot, and
+      Return skips each question.
     - The first time the agent answers is recorded in `config.json`, in the machine's settings turn as a setting
       change is, also an answer that `vm info` finds and `osmatesd` did not hear. A Linux machine whose agent never
       answered, once a wait for it ended or it has run three minutes without it, gets, in `vm info`, the app and the

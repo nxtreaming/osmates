@@ -45,6 +45,7 @@ osmates vm create api --user-data setup.yaml
 ```
 
 - cloud-init applies it at the first boot, with OSMates' account and the guest agent. Where both set a value, such as the host name, yours wins.
+- On Fedora, and other images whose cloud-init prefers the fully qualified name, `hostname` alone keeps the machine's name. Add `fqdn`, or `prefer_fqdn_over_hostname: false`.
 - It takes up to 1 MiB of anything cloud-init reads: cloud-config, a script, a MIME document and the rest, gzipped too. OSMates refuses a file cloud-init would ignore.
 - A clone doesn't run it again.
 - User-data that writes `users` as a string or a map leaves the machine without OSMates' account.
@@ -52,7 +53,7 @@ osmates vm create api --user-data setup.yaml
 
 ## Install the guest agent by hand
 
-An image without cloud-init still boots, and you use it through its screen. Give it one with `--display`.
+An image without cloud-init still boots, and you use it through its screen. Give it one with `--display`. Its first boot may ask questions before the login prompt, as Debian 13 nocloud's does: Return skips each.
 
 The guest agent never answers there. Once the machine has run three minutes without it, or `osmates vm start --wait agent` gave up, `osmates vm info` gives a command. Run it as root in the guest, and it installs the guest agent from the machine's seed. The library shows the same command, with Copy.
 

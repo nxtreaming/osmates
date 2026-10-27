@@ -61,6 +61,14 @@ public enum PauseReason: Codable, Hashable, Sendable, CustomStringConvertible {
         case .volumeFull, .tpmStateUnsaved: false
         }
     }
+
+    // The host's holds may last, so waits for the guest end with the reason; the person ends theirs (ADR-0073).
+    public var refusesWaitsForTheGuest: Bool {
+        switch self {
+        case .person: false
+        case .volumeFull, .volumeLow, .tpmStateUnsaved: true
+        }
+    }
 }
 
 // The current state of one virtual machine as `osmatesd` knows it.

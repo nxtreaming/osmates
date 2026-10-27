@@ -391,6 +391,32 @@ import Testing
         try await eventually { await isGone(machine) }
     }
 
+    // The worker refuses the wait for the agent while the host holds the machine (ADR-0073 point 2).
+    @Test func workspaceDiffEndsAtOnceWhenTheHostHoldsTheMachineItStarted() async throws {
+        let machine = try await sandbox()
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        launcher.exit(7)
+        try await eventually { try await library.machine(named: "sbx").workspace?.outstanding != nil }
+        let hold = PauseReason.volumeLow(path: "/Users/dat/Library", resumesAt: 6 << 30)
+        let paused = ServiceError.machinePaused(machine.id, hold.description)
+        control.agentWaitRefusal = paused
+
+        let diff = Task { try await supervisor.diffWorkspace(of: "sbx", output: "/Users/dat/out/sbx.patch") { _ in } }
+        try await eventually { launcher.launched.count == 2 }
+        _ = try await supervisor.checkIn(machine.id, worker: 8, control: control)
+        let asked = ContinuousClock.now
+        try await supervisor.report(.running, detail: nil, for: machine.id)
+
+        await #expect(throws: paused) { _ = try await diff.value }
+        #expect(ContinuousClock.now - asked < .seconds(5), "at the hold, not at the start's bound")
+        try await eventually { control.stopCount > 0 }
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        launcher.exit(8)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await !isGone(machine) && diffs() == 0)
+        #expect(try await library.machine(named: "sbx").workspace?.outstanding != nil)
+    }
+
     @Test func aRevertKeepsAWorkspacePushedBeforeItsSnapshot() async throws {
         var machine = try await sandbox()
         machine.isEphemeral = false

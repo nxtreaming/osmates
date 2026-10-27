@@ -83,6 +83,27 @@ extension VirtualMachineToolboxTests {
             text(acted).contains("in \(space) coordinates") && text(acted).contains("[\(corners)]"), "\(text(acted))")
     }
 
+    @Test func refusesACoordinateSpaceBeforeTheGuestActs() async throws {
+        try await withElements()
+        let refusals: [(JSONValue, String)] = [
+            ("screenshot", "coordinate_space screenshot needs screenshot_width."),
+            ("pixels", "coordinate_space must be display, screenshot or normalized_1000."),
+        ]
+
+        for (space, refusal) in refusals {
+            let acted = try await harness.callTool(
+                "element_action", ["vm": "alpine", "ref": "kqzxw3", "action": "invoke", "coordinate_space": space])
+            let read = try await harness.callTool("screen_elements", ["vm": "alpine", "coordinate_space": space])
+
+            for result in [acted, read] {
+                #expect(result["isError"] == true)
+                #expect(text(result) == refusal)
+            }
+        }
+        #expect(control.guest.acts.isEmpty)
+        #expect(control.guest.treeRequests.isEmpty)
+    }
+
     @Test func passesTheRequestAsked() async throws {
         try await withElements()
 
