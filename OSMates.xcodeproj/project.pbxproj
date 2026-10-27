@@ -17,6 +17,7 @@
 		1B0000000000000000000008 /* OSMatesContracts in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000008 /* OSMatesContracts */; };
 		1B0000000000000000000009 /* OSMatesSBOM in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000009 /* OSMatesSBOM */; };
 		1B000000000000000000000A /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000000A /* Sparkle */; };
+		1B000000000000000000000B /* OSMatesStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000000B /* OSMatesStorage */; };
 		1B0000000000000000000011 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000011 /* OSMatesApplication */; };
 		1B0000000000000000000012 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000012 /* OSMatesDomain */; };
 		1B0000000000000000000013 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000013 /* OSMatesPlatform */; };
@@ -47,6 +48,7 @@
 		1B0000000000000000000036 /* OSMatesClients in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000036 /* OSMatesClients */; };
 		1B0000000000000000000037 /* OSMatesVision in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000037 /* OSMatesVision */; };
 		1B0000000000000000000038 /* OSMatesSSH in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000038 /* OSMatesSSH */; };
+		1B0000000000000000000039 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000039 /* OSMatesPlatform */; };
 		1B0000000000000000000041 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000041 /* OSMatesDomain */; };
 		1B0000000000000000000042 /* OSMatesTesting in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000042 /* OSMatesTesting */; };
 		1B0000000000000000000043 /* OSMatesImages in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000043 /* OSMatesImages */; };
@@ -226,6 +228,7 @@
 				1B0000000000000000000008 /* OSMatesContracts in Frameworks */,
 				1B0000000000000000000009 /* OSMatesSBOM in Frameworks */,
 				1B000000000000000000000A /* Sparkle in Frameworks */,
+				1B000000000000000000000B /* OSMatesStorage in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -277,6 +280,7 @@
 				1B0000000000000000000036 /* OSMatesClients in Frameworks */,
 				1B0000000000000000000037 /* OSMatesVision in Frameworks */,
 				1B0000000000000000000038 /* OSMatesSSH in Frameworks */,
+				1B0000000000000000000039 /* OSMatesPlatform in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -366,6 +370,7 @@
 				0C0000000000000000000028 /* Write Acknowledgments */,
 				0C0000000000000000000024 /* Embed Helpers */,
 				0C0000000000000000000025 /* Embed LaunchAgents */,
+				0C0000000000000000000029 /* Write Engine Revision */,
 			);
 			buildRules = (
 			);
@@ -391,6 +396,7 @@
 				1A0000000000000000000008 /* OSMatesContracts */,
 				1A0000000000000000000009 /* OSMatesSBOM */,
 				1A000000000000000000000A /* Sparkle */,
+				1A000000000000000000000B /* OSMatesStorage */,
 			);
 			productName = OSMates;
 			productReference = 0C0000000000000000000031 /* OSMates.app */;
@@ -486,6 +492,7 @@
 				1A0000000000000000000036 /* OSMatesClients */,
 				1A0000000000000000000037 /* OSMatesVision */,
 				1A0000000000000000000038 /* OSMatesSSH */,
+				1A0000000000000000000039 /* OSMatesPlatform */,
 			);
 			productName = osmates;
 			productReference = 0F0000000000000000000031 /* osmates */;
@@ -678,6 +685,26 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "\"$SRCROOT/scripts/write-acknowledgments.sh\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\" \"$BUILT_PRODUCTS_DIR/osmates-sbom\"\n";
+		};
+		0C0000000000000000000029 /* Write Engine Revision */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Write Engine Revision";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/scripts/engine-revision.sh\" --write \"$TARGET_BUILD_DIR/$INFOPLIST_PATH\" \"$SRCROOT\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -1289,9 +1316,17 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesVision;
 		};
+		1A000000000000000000000B /* OSMatesStorage */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesStorage;
+		};
 		1A0000000000000000000038 /* OSMatesSSH */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesSSH;
+		};
+		1A0000000000000000000039 /* OSMatesPlatform */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesPlatform;
 		};
 		1A0000000000000000000041 /* OSMatesDomain */ = {
 			isa = XCSwiftPackageProductDependency;

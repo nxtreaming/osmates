@@ -4,7 +4,7 @@ import OSMatesContracts
 import OSMatesDomain
 import Synchronization
 
-public final class XPCWorkerCoordinator: WorkerCoordinator {
+public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
     private let connection: DaemonConnection
     private let networkObjects = Mutex<[UUID: XPCObject]>([:])
 
@@ -60,6 +60,37 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
         guard case .done = try await connection.send(.record(event, machine: id)).reply else {
             throw XPCTransportError.unexpectedReply("record")
         }
+    }
+
+    // Announces the machine to osmatesd of another build every 10 seconds and once more when it ended, and serves its
+    // `end`, until the machine ends or osmatesd is of this worker's build again (ADR-0093 point 14).
+    public func serveAsForeign(
+        _ worker: @escaping @Sendable () async -> ForeignWorker, isRunning: @escaping @Sendable () async -> Bool,
+        end: @escaping @Sendable (QuitWay) async throws -> Void
+    ) async throws {
+        await connection.handleEnd(with: end)
+        let build = connection.build
+        var announced = ContinuousClock.now - Self.announcement
+        while await isRunning() {
+            if ContinuousClock.now - announced >= Self.announcement {
+                let daemon = try await announce(await worker())
+                announced = .now
+                guard daemon.build.signature != build else {
+                    await connection.handleEnd(with: nil)
+                    return
+                }
+            }
+            try await Task.sleep(for: .seconds(1))
+        }
+        _ = try? await announce(await worker())
+        await connection.handleEnd(with: nil)
+    }
+
+    static let announcement = Duration.seconds(10)
+
+    private func announce(_ worker: ForeignWorker) async throws -> ServiceIdentity {
+        try await connection.sendBootstrap(
+            { XPCDictionaryBox(dictionary: BootstrapMessages.foreignWorker(worker)) }, BootstrapMessages.identityReply)
     }
 
     private static func serving(_ control: any MachineControl) -> DaemonConnection.RequestHandler {
@@ -140,6 +171,8 @@ public final class XPCWorkerCoordinator: WorkerCoordinator {
             return .done
         case .suspend:
             return .suspended(try await control.suspend())
+        case .suspendRefusal:
+            return .suspendRefusal(try await control.suspendRefusal())
         case .forwards:
             return .forwards(try await control.forwards())
         case .openGuestStream:

@@ -125,6 +125,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 let state = status.state.rawValue.padding(toLength: 11, withPad: " ", startingAt: 0)
                 let reason =
                     switch status.state {
+                    case _ where status.workerBuild != nil:
+                        "  (in a worker of OSMates \(status.workerBuild ?? ""), process "
+                            + "\(status.workerProcessIdentifier.map(String.init) ?? "unknown"))"
                     case .paused: status.detail.map { "  (\($0))" } ?? ""
                     case .suspended: status.suspension.map { "  (\($0.summary))" } ?? ""
                     default: ""

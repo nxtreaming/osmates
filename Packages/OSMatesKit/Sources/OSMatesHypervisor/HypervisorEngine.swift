@@ -125,6 +125,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
     private let diskImages: any DiskImageCopier
     private let serialPortID: @Sendable (VirtualMachineID) -> USBDeviceID?
     private let consoleLogs: any ConsoleLogs
+    // The app's OSMatesEngineRevision, which saved states record (ADR-0093 point 12).
+    private let engineRevision: String?
 
     // `serialPortID` gives one machine's serial port other IDs, for a test of the guest agent; nil keeps the
     // engine's own.
@@ -133,8 +135,10 @@ public struct HypervisorEngine: VirtualMachineEngine {
         connectGuestAgent: @escaping GuestAgentConnector, makeFileServer: @escaping @Sendable () -> FileServer,
         dropFiles: @escaping DropHandler, dragOut: DragOut, powerSource: PowerSource, diskImages: any DiskImageCopier,
         consoleLogs: any ConsoleLogs,
-        serialPortID: @escaping @Sendable (VirtualMachineID) -> USBDeviceID? = { _ in nil }
+        serialPortID: @escaping @Sendable (VirtualMachineID) -> USBDeviceID? = { _ in nil },
+        engineRevision: String?
     ) {
+        self.engineRevision = engineRevision
         self.consoleLogs = consoleLogs
         self.presentDisplay = presentDisplay
         self.bindNetwork = bindNetwork
@@ -164,7 +168,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
         let machine = try HypervisorMachine(
             spec: spec, boot: boot, powerSource: powerSource, diskImages: diskImages, network: network,
             fileServer: makeFileServer(), connectGuestAgent: connectGuestAgent,
-            serialPortID: serialPortID(spec.id) ?? DeviceIdentifiers.serialPort, consoleLogs: consoleLogs)
+            serialPortID: serialPortID(spec.id) ?? DeviceIdentifiers.serialPort, consoleLogs: consoleLogs,
+            engineRevision: engineRevision)
         if let display = machine.display, spec.display != nil {
             let isWindows = spec.guestSystem == .windows
             let (dropFiles, dragOut) = (isWindows ? dropFiles : nil, isWindows ? dragOut : nil)

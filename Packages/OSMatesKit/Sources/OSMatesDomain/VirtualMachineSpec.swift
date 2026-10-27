@@ -32,6 +32,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var forwards: [PortForward]?
     // The disk size the guest's system volume is to fill, which the worker asks its agent for (ADR-0088).
     public var partitionGrowth: UInt64?
+    // Whether a macOS guest gets the MacGuestTools share; a spec file may leave it out, which gives it (ADR-0093).
+    public var macGuestTools: Bool?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -53,7 +55,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         shortcuts: ShortcutProfile? = nil,
         generation: MachineGeneration? = nil,
         forwards: [PortForward]? = nil,
-        partitionGrowth: UInt64? = nil
+        partitionGrowth: UInt64? = nil,
+        macGuestTools: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -75,6 +78,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.generation = generation
         self.forwards = forwards
         self.partitionGrowth = partitionGrowth
+        self.macGuestTools = macGuestTools
     }
 
     public func validate() throws {

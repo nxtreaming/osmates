@@ -31,6 +31,8 @@ public actor MachineLibrary {
     private var downloads: [VirtualMachineID: FileDigest] = [:]
     // The snapshots reverts go to, which retention and deletion leave alone until the revert ends (ADR-0079).
     private var revertTargets: Set<UUID> = []
+    // An outdated osmatesd takes no file from its replaced bundle (ADR-0093 point 5).
+    private let gate: UpdateGate
 
     public init(
         store: any MachineStore,
@@ -46,8 +48,10 @@ public actor MachineLibrary {
         personSSH: any PersonSSHConfiguration,
         macName: String,
         hostBuild: String? = nil,
-        hostUserID: UInt32? = nil
+        hostUserID: UInt32? = nil,
+        gate: UpdateGate = UpdateGate()
     ) {
+        self.gate = gate
         self.hostBuild = hostBuild
         self.hostUserID = hostUserID
         self.sshCommand = sshCommand
@@ -186,6 +190,8 @@ public actor MachineLibrary {
         if let latest, ContinuousClock.now - latest.at < Self.restoreImageLifetime {
             return latest.image
         }
+        // The lookup runs in a process of osmatesd's executable (ADR-0068).
+        try await gate.allowLaunch()
         do {
             let image = try await restoreImages.latest()
             latest = (image, .now)
@@ -320,6 +326,8 @@ public actor MachineLibrary {
         guard let seed = seed(for: machine, userData: userData) else {
             throw ServiceError.invalidSpecification("A machine from an image needs a network.")
         }
+        // The seed carries the guest agent of the bundle.
+        try await gate.allowLaunch()
         try await storing { try await store.stage(machine, rootDiskFrom: base.url, seed: seed) }
         try await storing { try await store.commitStaged(machine.id) }
         downloads[creation.id] = nil
@@ -383,7 +391,8 @@ public actor MachineLibrary {
 
     // What the unpacker reads of a handed disk image, before a creation (ADR-0090).
     public func inspectDiskImage(_ file: HandedFile) async throws -> DiskImageInfo {
-        try await examining { try await images.inspect(file) }
+        try await gate.allowLaunch()
+        return try await examining { try await images.inspect(file) }
     }
 
     // A checksum file beside an https image that lists it, for the person to pass.
@@ -487,6 +496,8 @@ public actor MachineLibrary {
             throw ServiceError.invalidSpecification("A Windows machine needs a password for its account.")
         }
         let firmware = try await fetching { try await images.firmware(.edk2SecureBoot) }
+        // The answer disc carries the bundle's drivers and agent.
+        try await gate.allowLaunch()
         var machine = try newMachine(for: creation, template: template)
         machine.source = ImageSource(image: WindowsInstallation.catalogID)
         let answers = WindowsAnswerFile(
@@ -529,6 +540,16 @@ public actor MachineLibrary {
     // The lock an installation's worker holds on the staging bundle, and the process that holds it (ADR-0063).
     public nonisolated func workerLock(of id: VirtualMachineID) -> URL {
         store.stagingBundle(for: id).workerLock
+    }
+
+    // The lock the worker of a library machine holds on its bundle, and its holder (ADR-0093 point 14).
+    public nonisolated func machineLock(of id: VirtualMachineID) -> URL {
+        store.bundle(for: id).workerLock
+    }
+
+    public func holder(of id: VirtualMachineID) async -> WorkerLock? {
+        guard let holder = await bundleLock.holder(at: machineLock(of: id)), holder.pid > 0 else { return nil }
+        return holder
     }
 
     public func installWorker(of id: VirtualMachineID) async -> Int32? {
@@ -818,6 +839,15 @@ public actor MachineLibrary {
         return true
     }
 
+    // Whether its agent answered in the run that ends or starts, for a macOS machine's tools share (ADR-0093 point 13).
+    public func recordAgentAnsweredInLastRun(_ answered: Bool, of id: VirtualMachineID) async throws {
+        guard var current = try await machines().first(where: { $0.id == id }),
+            current.agentAnsweredInLastRun != answered
+        else { return }
+        current.agentAnsweredInLastRun = answered
+        try await storing { [current] in try await store.update(current) }
+    }
+
     public func delete(_ machine: MachineConfiguration) async throws {
         try await storing { try await store.delete(machine.id) }
         try? secrets.removeSecret(for: machine.id.description)
@@ -912,6 +942,10 @@ public actor MachineLibrary {
         owner: MachineOwner?, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil, creator: String? = nil,
         preset: MachinePreset? = nil, staging: (@Sendable () async throws -> Void)? = nil
     ) async throws -> MachineConfiguration {
+        // A Linux clone's seed carries the bundle's guest agent.
+        if source.operatingSystem == .linux {
+            try await gate.allowLaunch()
+        }
         var clone = source
         clone.creator = creator
         clone.clipboard = clipboard ?? source.clipboard
@@ -1247,6 +1281,26 @@ public actor MachineLibrary {
 
     public func discardSuspension(of machine: MachineConfiguration) async throws {
         try await storing { try await store.discardSuspension(of: machine.id) }
+    }
+
+    // MARK: - After an update (ADR-0093)
+
+    // One that cannot be read is no mark: the machine stays as it is.
+    public func afterUpdate(of machine: MachineConfiguration) async -> AfterUpdate? {
+        try? await store.afterUpdate(of: machine.id)
+    }
+
+    public func setAfterUpdate(_ afterUpdate: AfterUpdate, of machine: MachineConfiguration) async throws {
+        try await storing { try await store.setAfterUpdate(afterUpdate, of: machine.id) }
+    }
+
+    public func removeAfterUpdate(of machine: MachineConfiguration) async {
+        try? await store.removeAfterUpdate(of: machine.id)
+    }
+
+    // The bytes the library's volume has for important use, which suspends take.
+    public func room() async -> UInt64 {
+        (try? await store.libraryVolume().available) ?? 0
     }
 
     // MARK: - Disk images in pieces (ADR-0053)

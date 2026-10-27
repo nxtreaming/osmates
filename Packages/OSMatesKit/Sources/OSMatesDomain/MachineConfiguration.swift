@@ -43,6 +43,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var partitionGrowth: PartitionGrowth?
     // When its guest agent first answered; a Linux machine without it is told how to install the agent (ADR-0090).
     public var firstAgentAnswer: Date?
+    // Its guest agent answered in its last run; a macOS machine gets the tools share only at a cold boot after a run
+    // without it, a nil one too (ADR-0093).
+    public var agentAnsweredInLastRun: Bool?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -70,7 +73,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         preset: MachinePreset? = nil,
         workspace: WorkspaceRecord? = nil,
         partitionGrowth: PartitionGrowth? = nil,
-        firstAgentAnswer: Date? = nil
+        firstAgentAnswer: Date? = nil,
+        agentAnsweredInLastRun: Bool? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -102,6 +106,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.firstAgentAnswer = firstAgentAnswer.map {
             Date(timeIntervalSince1970: $0.timeIntervalSince1970.rounded(.down))
         }
+        self.agentAnsweredInLastRun = agentAnsweredInLastRun
     }
 
     // What a snapshot records and a memory snapshot's revert puts back (ADR-0079).
@@ -133,6 +138,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         spec.partitionGrowth = partitionGrowth.flatMap { $0.retries ? $0.diskSize : nil }
         // A throwaway clone ends when it stops, so it has nothing to suspend to (ADR-0064).
         spec.suspension = isEphemeral ? nil : bundle.suspension.url
+        // Its agent installs from the share; once it answers, a machine boots without it (ADR-0093 point 13).
+        spec.macGuestTools = operatingSystem == .macOS ? agentAnsweredInLastRun != true : nil
         return spec
     }
 
@@ -343,8 +350,10 @@ public struct MachineBundle: Hashable, Sendable {
     public var creationRecord: URL { url.appending(path: "creation.json") }
     // The person's cloud-init user-data, which a clone does not take (ADR-0090).
     public var userData: URL { url.appending(path: "user-data") }
-    // Held by the worker that installs into a staging bundle (ADR-0063).
+    // Held by the worker that runs the machine, or installs into a staging bundle (ADR-0063, ADR-0093).
     public var workerLock: URL { url.appending(path: "worker.lock") }
+    // What the next osmatesd does with the machine after an update (ADR-0093).
+    public var afterUpdate: URL { url.appending(path: "after-update.json") }
     // The newest picture of the machine's screen, which a stopped machine shows.
     public var thumbnail: URL { url.appending(path: "thumbnail.png") }
     // The machine's own SSH key, which never leaves the Mac, and the guest's host keys pinned at the first connection

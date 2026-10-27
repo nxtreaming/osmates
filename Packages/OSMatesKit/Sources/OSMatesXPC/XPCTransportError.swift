@@ -3,7 +3,6 @@ public enum XPCTransportError: Error, Sendable, Equatable {
     case connectionFailed(String)
     case transportFailed(String)
     case malformedMessage(String)
-    case incompatibleVersion(Int?)
     case unexpectedReply(String)
     case rejected(String)
 }
@@ -17,8 +16,6 @@ extension XPCTransportError: CustomStringConvertible {
             "The connection to osmatesd failed: \(detail)"
         case .malformedMessage(let detail):
             "Malformed message: \(detail)"
-        case .incompatibleVersion(let version):
-            "The other process speaks protocol version \(version.map(String.init) ?? "unknown"); restart OSMates."
         case .unexpectedReply(let detail):
             "Unexpected reply from osmatesd: \(detail)"
         case .rejected(let reason):

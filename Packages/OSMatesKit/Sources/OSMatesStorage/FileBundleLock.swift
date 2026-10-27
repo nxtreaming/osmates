@@ -3,20 +3,21 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 
-// flock(2) locks, which the kernel drops with their holder but which name none, so the holder writes its pid (ADR-0063).
+// flock(2) locks, which the kernel drops with their holder but which name none, so the holder writes its pid, build and
+// machine (ADR-0063, ADR-0093 point 4).
 public struct FileBundleLock: BundleLock {
     // A reader holds its shared lock only while it reads, and a holder writes its pid right after it locks.
     static let retry = Duration.seconds(1)
 
     public init() {}
 
-    public func acquire(at file: URL, holder: Int32) async throws -> any BundleLease {
+    public func acquire(at file: URL, holder: WorkerLock) async throws -> any BundleLease {
         let deadline = ContinuousClock.now + Self.retry
         while true {
             let descriptor = open(file.path, O_CREAT | O_RDWR | O_CLOEXEC | O_EXLOCK | O_NONBLOCK, 0o644)
             if descriptor >= 0 {
                 let lease = FileBundleLease(descriptor: descriptor)
-                try lease.write(WorkerLock(pid: holder), to: file)
+                try lease.write(holder, to: file)
                 return lease
             }
             let code = errno

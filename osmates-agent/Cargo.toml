@@ -10,6 +10,8 @@ publish = false
 [features]
 # The protocol of another build, which `make integration` installs for the host to replace (ADR-0040).
 other-protocol = []
+# Another build with the same protocol, which `make update-variant` puts in the app an update test installs (ADR-0093).
+build-variant = []
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }

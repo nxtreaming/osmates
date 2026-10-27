@@ -31,6 +31,14 @@ guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else
     logger.fault("osmatesd cannot locate its own executable")
     exit(EXIT_FAILURE)
 }
+// The OSMates.app osmatesd runs from asks the person (ADR-0077) and holds its build; one replaced before osmatesd read
+// it starts nothing and answers restarting (ADR-0093 points 1 and 5).
+let application = AppSignature.launchPath(executable: executable)
+let installed = AppSignature(launchPath: application)
+let gate = UpdateGate(check: { await installed.isReplaced() })
+if installed.own == .replaced {
+    logger.notice("osmatesd's bundle was replaced before it started; it answers restarting")
+}
 let workerApplication = executable.deletingLastPathComponent().appending(path: "OSMatesWorker.app")
 // A build without the agents or Windows' drivers still makes machines; they just lack them (ADR-0016, ADR-0028,
 // ADR-0030, ADR-0042, ADR-0043). GuestAgents.json names the agents (ADR-0040).
@@ -73,7 +81,7 @@ let store = FileMachineStore(
     windowsDrivers: windowsDrivers)
 let library = MachineLibrary(
     store: store,
-    images: ImageCache(unpacker: ImageUnpacker(executable: executable)),
+    images: ImageCache(unpacker: ImageUnpacker(executable: executable, allow: { try await gate.allowLaunch() })),
     restoreImages: RestoreImages(executable: executable),
     secrets: KeychainSecretStore(),
     hostNetwork: hostNetwork,
@@ -85,16 +93,16 @@ let library = MachineLibrary(
         home: FileManager.default.homeDirectoryForCurrentUser, excluding: sshConfiguration),
     macName: LocalHostName.current(),
     hostBuild: ProcessInfo.processInfo.operatingSystemVersionString,
-    hostUserID: getuid()
+    hostUserID: getuid(),
+    gate: gate
 )
 let processes = SystemProcessMonitor()
 let hostFiles = HostFiles()
-// The OSMates.app osmatesd runs from asks the person (ADR-0077).
-let application = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+let presenter = WorkspaceAppPresenter(application: application)
 let access = AgentAccess(
     store: FilePermissionStore(),
-    identities: SystemCodeIdentity(processes: processes, commandLineIdentifier: PeerRole.commandLine.signingIdentifier),
-    processes: processes, presenter: WorkspaceAppPresenter(application: application), files: hostFiles,
+    identities: SystemCodeIdentity(processes: processes),
+    processes: processes, presenter: presenter, files: hostFiles,
     library: library)
 let supervisor = VirtualMachineSupervisor(
     networks: networks,
@@ -109,17 +117,25 @@ let supervisor = VirtualMachineSupervisor(
     workspaceTools: WorkspaceSync.Tools(
         git: SystemGit(), host: HostFiles(),
         diffs: URL.applicationSupportDirectory.appending(path: "OSMates/Workspaces", directoryHint: .isDirectory)),
-    suspensions: FileSuspensionStore()
+    suspensions: FileSuspensionStore(),
+    build: installed.own.build,
+    gate: gate
 )
-let jobs = JobQueue(service: supervisor, output: FileJobOutputStore(), host: hostFiles)
+let jobs = JobQueue(service: supervisor, output: FileJobOutputStore(), host: hostFiles, gate: gate)
+gate.nameHolders(running: supervisor, jobs: jobs)
 // The snapshots taken by schedule (ADR-0079).
-let automaticSnapshots = AutomaticSnapshots(supervisor: supervisor, library: library)
+let automaticSnapshots = AutomaticSnapshots(supervisor: supervisor, library: library, gate: gate)
+let update = HostUpdate(
+    supervisor: supervisor, library: library, jobs: jobs, gate: gate, app: installed, processIdentifier: getpid(),
+    bringsBackAtStart: installed.own != .replaced, presenter: presenter, exit: { exit(EXIT_SUCCESS) })
 // Downloads an earlier osmatesd left go on by themselves; an installation goes on once its worker rejoins. What an
-// earlier osmatesd left to delete goes first (ADR-0053).
+// earlier osmatesd left to delete goes first (ADR-0053). Then the machines an update marked come back (ADR-0093).
 Task {
+    guard installed.own != .replaced else { return }
     await store.reclaim()
     await supervisor.resume()
     await jobs.resumeCreations()
+    await update.bringBack()
 }
 Task { await automaticSnapshots.run() }
 // ssh reads OSMates' file before its ProxyCommand asks osmatesd anything.
@@ -145,7 +161,10 @@ do {
                 session: session, supervisor: supervisor, queue: jobs, access: access, files: hostFiles)
             return DaemonListener.Services(service: gate, jobs: gate, access: gate, sessions: gate)
         },
-        networkObject: { networks.serialization(for: $0) }
+        networkObject: { networks.serialization(for: $0) },
+        build: installed.own.signature,
+        host: update,
+        exit: { exit(EXIT_SUCCESS) }
     )
     logger.info("osmatesd is listening on its programs' Mach services")
     withExtendedLifetime(listener) {

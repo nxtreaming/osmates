@@ -8,6 +8,9 @@ struct MachineState: Codable, Equatable, Sendable {
     static let currentFormat = 1
 
     var format = Self.currentFormat
+    // The SHA-256 of the engine's sources of the build that saved it; before 1.0 another revision is another format
+    // (ADR-0093 point 12).
+    var engineRevision: String? = nil
     var savedAt: Date
     // The host's macOS build, for the machine's listing and for a framework that refuses the GIC's data.
     var hostBuild: String
@@ -89,12 +92,30 @@ struct MachineState: Codable, Equatable, Sendable {
         var streamingVectorLength: Int?
         // The system registers a new vCPU of the machine reads and takes back, by Hypervisor.framework's numbers.
         var systemRegisters: Set<UInt32>
+        // The engine's revision of this build.
+        var engineRevision: String? = nil
+    }
+
+    // Another format, or another engine's: a field can change its meaning and still decode, so nothing is read further
+    // (ADR-0064 point 7, ADR-0093 point 12).
+    func formatProblem(engineRevision: String?) -> String? {
+        guard format == Self.currentFormat else {
+            return "it was saved in format \(format), and this build reads format \(Self.currentFormat)"
+        }
+        guard self.engineRevision == engineRevision else {
+            let saved =
+                self.engineRevision.map { "by engine revision \($0.prefix(12))" } ?? "by an engine without a revision"
+            let here =
+                engineRevision.map { "runs engine revision \($0.prefix(12))" } ?? "runs an engine without a revision"
+            return "it was saved \(saved), and this build \(here)"
+        }
+        return nil
     }
 
     // Why the state cannot be restored on `host`, each reason naming what differs.
     func problems(on host: Host) -> [String] {
-        guard format == Self.currentFormat else {
-            return ["it was saved in format \(format), and this build reads format \(Self.currentFormat)"]
+        if let problem = formatProblem(engineRevision: host.engineRevision) {
+            return [problem]
         }
         var problems = processor.problems(on: host.processor)
         if cpus.count != host.cpuCount {

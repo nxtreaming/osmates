@@ -81,6 +81,11 @@ public protocol MachineStore: Sendable {
     // The suspension the machine's bundle holds, nil when none, and its end (ADR-0064).
     func suspension(of id: VirtualMachineID) async throws -> Suspension?
     func discardSuspension(of id: VirtualMachineID) async throws
+    // The bundle's after-update.json, which an update writes before it ends the machine and the next osmatesd reads
+    // (ADR-0093 point 7); nil when it has none, throws when it cannot be read.
+    func afterUpdate(of id: VirtualMachineID) async throws -> AfterUpdate?
+    func setAfterUpdate(_ afterUpdate: AfterUpdate, of id: VirtualMachineID) async throws
+    func removeAfterUpdate(of id: VirtualMachineID) async throws
 
     // What the root disk takes, from one stat; nil when it is missing.
     func diskUsage(of id: VirtualMachineID) async -> DiskUsage?

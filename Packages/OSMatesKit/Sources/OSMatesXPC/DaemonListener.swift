@@ -30,23 +30,28 @@ public final class DaemonListener: Sendable {
         }
     }
 
-    private let listeners: [XPCListener]
+    private let restart: Restart
 
-    // One listener per program, each of which XPC holds to OSMates' team and that program's signing identifier, so a
-    // session's role is the listener that took it (ADR-0077 point 1).
+    // A session's role is the listener that took it, held to that program's running process (ADR-0077, ADR-0093).
     public init(
         person: Services,
         coordinator: any WorkerCoordinator,
         openAgentSession: @escaping AgentSessionOpener,
-        networkObject: @escaping NetworkObjectProvider
+        networkObject: @escaping NetworkObjectProvider,
+        build: String,
+        host: any UpdateHost,
+        exit: @escaping @Sendable () -> Void
     ) throws {
+        let restart = Restart(exit: exit)
+        self.restart = restart
         let router = Router(
-            person: person, coordinator: coordinator, openAgentSession: openAgentSession, networkObject: networkObject)
+            person: person, coordinator: coordinator, openAgentSession: openAgentSession, networkObject: networkObject,
+            build: build, host: host, restart: restart)
         do {
-            listeners = try PeerRole.allCases.map { role in
+            let listeners = try PeerRole.allCases.map { role in
                 try XPCListener(
                     service: role.machServiceName,
-                    requirement: .isFromSameTeam(andMatchesSigningIdentifier: role.signingIdentifier)
+                    requirement: PeerRequirements.process(signingIdentifier: role.signingIdentifier)
                 ) { request in
                     let peer = Peer(role: role, sessions: person.sessions)
                     let (decision, session) = request.accept(
@@ -55,6 +60,7 @@ public final class DaemonListener: Sendable {
                             return nil
                         },
                         cancellationHandler: { _ in
+                            peer.end()
                             Task { await peer.input.ended() }
                         }
                     )
@@ -62,14 +68,54 @@ public final class DaemonListener: Sendable {
                     return decision
                 }
             }
+            restart.hold(listeners)
         } catch {
             throw XPCTransportError.connectionFailed(String(describing: error))
         }
     }
 
     public func cancel() {
-        for listener in listeners {
+        restart.cancelListeners()
+    }
+}
+
+// osmatesd that answered restarting exits once that session ends, or 2 seconds after (ADR-0093 point 5).
+final class Restart: Sendable {
+    static let sessionWait = Duration.seconds(2)
+
+    private let listeners = Mutex<[XPCListener]>([])
+    private let began = Mutex(false)
+    private let exit: @Sendable () -> Void
+
+    init(exit: @escaping @Sendable () -> Void) {
+        self.exit = exit
+    }
+
+    func hold(_ listeners: [XPCListener]) {
+        self.listeners.withLock { $0 = listeners }
+    }
+
+    func cancelListeners() {
+        for listener in listeners.withLock({ $0 }) {
             listener.cancel()
+        }
+    }
+
+    func begin(after peer: Peer) {
+        guard
+            began.withLock({ began in
+                defer { began = true }
+                return !began
+            })
+        else { return }
+        cancelListeners()
+        let exit = exit
+        Task {
+            let deadline = ContinuousClock.now + Self.sessionWait
+            while !peer.hasEnded, ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            exit()
         }
     }
 }
@@ -78,6 +124,7 @@ final class Peer: Sendable {
     let role: PeerRole
     let session = Mutex<XPCSession?>(nil)
     private let received = Mutex(false)
+    private let ended = Mutex(false)
     // Set by the session's first message when it opens an agent's session, and kept for the session's life.
     let agent = Mutex<DaemonListener.Services?>(nil)
     // The session's caller, whatever its role, and its input requests in flight (ADR-0074).
@@ -100,8 +147,14 @@ final class Peer: Sendable {
         agent.withLock { $0 } == nil ? DaemonCaller(role) : .agent
     }
 
-    var control: (any MachineControl)? {
-        session.withLock { $0 }.map(XPCMachineControl.init)
+    func end() {
+        ended.withLock { $0 = true }
+    }
+
+    var hasEnded: Bool { ended.withLock { $0 } }
+
+    func control(build: String) -> (any MachineControl)? {
+        session.withLock { $0 }.map { XPCMachineControl(session: $0, build: build) }
     }
 }
 
@@ -110,10 +163,32 @@ struct Router: Sendable {
     let coordinator: any WorkerCoordinator
     let openAgentSession: DaemonListener.AgentSessionOpener
     let networkObject: DaemonListener.NetworkObjectProvider
+    let build: String
+    let host: any UpdateHost
+    let restart: Restart
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
 
+    // The bootstrap and messages of another build are told apart before any body is read (ADR-0093 point 3).
     func handle(_ pending: PendingReply, from peer: Peer) {
+        switch MessageEnvelope.peek(pending.message, build: build) {
+        case .ours:
+            handleOurs(pending, from: peer)
+        case .bootstrap(let name):
+            handleBootstrap(name, pending, from: peer)
+        case .otherBuild(let sender):
+            let (host, build, restart) = (host, build, restart)
+            Task {
+                let identity = await host.noteOtherBuild(sender)
+                pending.message.reply(BootstrapMessages.identity(identity, build: build, as: .otherBuild))
+                if identity.phase == .restarting {
+                    restart.begin(after: peer)
+                }
+            }
+        }
+    }
+
+    private func handleOurs(_ pending: PendingReply, from peer: Peer) {
         let isFirst = peer.receive()
         let request: Result<(DaemonRequest, HandedFile?), any Error> = Result {
             let (body, attachment) = try MessageEnvelope.decode(DaemonRequest.self, from: pending.message)
@@ -124,10 +199,11 @@ struct Router: Sendable {
         if isInput {
             peer.input.began()
         }
+        let build = build
         Task {
             let (reply, attachment) = await respond(to: request, from: peer, isFirst: isFirst)
             do {
-                pending.message.reply(try MessageEnvelope.encode(reply, attachment: attachment))
+                pending.message.reply(try MessageEnvelope.encode(reply, attachment: attachment, build: build))
             } catch {
                 Self.logger.error("Cannot encode a reply: \(String(describing: error), privacy: .public)")
             }
@@ -333,6 +409,8 @@ struct Router: Sendable {
                 return (.grant(try await access.grant(request)), nil)
             case .revoke(let request):
                 return (.count(try await access.revoke(request)), nil)
+            case .bringBackStatus:
+                return (.bringBack(await host.bringBackStatus()), nil)
             }
         } catch let error as ServiceError {
             return (.failure(error), nil)
@@ -354,7 +432,87 @@ extension Router {
     }
 
     private func control(of peer: Peer) throws -> any MachineControl {
-        guard let control = peer.control else { throw XPCTransportError.malformedMessage("the worker has no session") }
+        guard let control = peer.control(build: build) else {
+            throw XPCTransportError.malformedMessage("the worker has no session")
+        }
         return control
+    }
+
+    // The app drains, a worker of another build announces itself, any program reads (ADR-0093 point 4).
+    private func handleBootstrap(_ name: String, _ pending: PendingReply, from peer: Peer) {
+        let request = BootstrapRequest(name: name, message: pending.message)
+        Task {
+            pending.message.reply(await reply(to: request, from: peer))
+        }
+    }
+
+    // A drain only from the app's service and an announcement only from the worker's (ADR-0093 points 7 and 14).
+    func reply(to request: BootstrapRequest, from peer: Peer) async -> XPCDictionary {
+        let (host, build, role) = (host, build, peer.role)
+        if role == .app {
+            await host.noteAppRequest()
+        }
+        switch UpdateBootstrap.Message(rawValue: request.name) {
+        case .identity:
+            return BootstrapMessages.identity(await host.identity(), build: build)
+        case .plan:
+            return BootstrapMessages.plan(await host.plan(), build: build)
+        case .drain where role == .app:
+            guard let drain = request.drain else {
+                return BootstrapMessages.refused("The drain names no application.", build: build)
+            }
+            do {
+                let plan = try await host.drain(drain.choices, application: drain.application, caller: request.sender)
+                return BootstrapMessages.plan(plan, build: build)
+            } catch {
+                return BootstrapMessages.refused(
+                    (error as? ServiceError)?.description ?? String(describing: error), build: build)
+            }
+        case .foreignWorker where role == .worker:
+            guard let worker = request.worker, let session = peer.session.withLock({ $0 }) else {
+                return BootstrapMessages.refused("The announcement names no machine.", build: build)
+            }
+            await host.announce(worker, control: XPCForeignControl(session: session, build: build))
+            return BootstrapMessages.identity(await host.identity(), build: build)
+        default:
+            return BootstrapMessages.refused(
+                "osmatesd takes no \(request.name) from the \(role.rawValue).", build: build)
+        }
+    }
+}
+
+// What a bootstrap message asks, read before the task that answers it, since the message is not Sendable.
+struct BootstrapRequest: Sendable {
+    let name: String
+    let sender: String
+    let drain: (choices: [String: UpdateChoice], application: String)?
+    let worker: ForeignWorker?
+
+    init(name: String, message: XPCDictionary) {
+        self.name = name
+        sender = message[UpdateBootstrap.buildKey] ?? ""
+        drain = BootstrapMessages.drainRequest(from: message)
+        worker = BootstrapMessages.foreignWorker(from: message)
+    }
+}
+
+// osmatesd's end of a worker of another build, which takes only the bootstrap's `end` (ADR-0093 point 14).
+struct XPCForeignControl: ForeignControl {
+    let session: XPCSession
+    let build: String
+
+    func end(_ way: QuitWay) async throws {
+        let message = XPCDictionaryBox(dictionary: BootstrapMessages.end(way, build: build))
+        do {
+            try await session.bootstrap(message.dictionary) { reply in
+                guard BootstrapMessages.name(of: reply) == UpdateBootstrap.Message.ending.rawValue else {
+                    throw BootstrapMessages.failure(of: reply)
+                }
+            }
+        } catch XPCTransportError.rejected(let reason) {
+            throw ServiceError.controlFailed(reason)
+        } catch let error as XPCTransportError {
+            throw ServiceError.controlFailed(String(describing: error))
+        }
     }
 }

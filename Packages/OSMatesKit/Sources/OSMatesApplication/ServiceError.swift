@@ -154,6 +154,13 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case noWorkspace(String)
     // Neither Xcode nor the Command Line Tools give the Mac a git.
     case gitUnavailable
+    // osmatesd's bundle was replaced: it launches nothing until the update is finished, for what holds it
+    // (ADR-0093 point 5).
+    case updatePending(String)
+    // The other process is of another build and read nothing but the bootstrap (ADR-0093 point 3).
+    case otherBuild(ServiceIdentity)
+    // A process other than the machine's worker of this osmatesd holds its bundle (ADR-0093 point 14).
+    case machineInUse(String, holder: WorkerLock)
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -477,6 +484,13 @@ extension ServiceError: CustomStringConvertible {
         case .suspensionUnreadable(let name, let reason):
             "\(name) is suspended, but its saved memory cannot be resumed: \(reason). Discard it with "
                 + "`osmates vm stop \(name) --discard` (vm_stop with discard_memory)."
+        case .updatePending(let holders):
+            "OSMates was updated, and the earlier osmatesd still runs \(holders). Open OSMates to finish the update."
+        case .otherBuild(let identity):
+            "\(identity) is another build of OSMates than this program's."
+        case .machineInUse(let name, let holder):
+            "\(name) runs in a worker of OSMates \(holder.build ?? "of another build") (process \(holder.pid)). Suspend "
+                + "it with `osmates vm suspend \(name)` or quit its window, then start it."
         }
     }
 }

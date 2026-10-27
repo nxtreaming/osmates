@@ -137,6 +137,7 @@ extension VirtualMachineRunner {
             try checkRoomForMemory(in: place.url)
             let flushed = pauseReason == nil ? await flushGuestDisks(within: timing.suspendFlush) : false
             let withoutNetwork = spec.network == nil
+            let macGuestTools = spec.macGuestTools
             isSuspending = true
             publish { $0.isSuspending = true }
             quiet.hold(Self.savingToSuspend, at: .now)
@@ -149,11 +150,14 @@ extension VirtualMachineRunner {
                 let hostBuild = hostBuild
                 let saved = try await machine.suspend(into: place.staged.savedState) { saved in
                     try suspensions.commit(
-                        Self.suspension(saved, hostBuild: hostBuild, flushed: flushed, withoutNetwork: withoutNetwork),
+                        Self.suspension(
+                            saved, hostBuild: hostBuild, flushed: flushed, withoutNetwork: withoutNetwork,
+                            macGuestTools: macGuestTools),
                         to: place)
                 }
                 let suspension = Self.suspension(
-                    saved, hostBuild: hostBuild, flushed: flushed, withoutNetwork: withoutNetwork)
+                    saved, hostBuild: hostBuild, flushed: flushed, withoutNetwork: withoutNetwork,
+                    macGuestTools: macGuestTools)
                 self.suspension = suspension
                 log("Suspended the machine: \(suspension.summary).")
                 return suspension
@@ -185,12 +189,12 @@ extension VirtualMachineRunner {
         }
     }
 
-    private static func suspension(_ saved: SavedMachine, hostBuild: String?, flushed: Bool, withoutNetwork: Bool)
-        -> Suspension
-    {
+    private static func suspension(
+        _ saved: SavedMachine, hostBuild: String?, flushed: Bool, withoutNetwork: Bool, macGuestTools: Bool?
+    ) -> Suspension {
         Suspension(
             savedAt: saved.savedAt, hostBuild: hostBuild, bytes: saved.bytes, flushed: flushed,
-            withoutNetwork: withoutNetwork)
+            withoutNetwork: withoutNetwork, macGuestTools: macGuestTools)
     }
 
     // The run loop can hear the engine's end before the suspend returns, so the record is read back then.
@@ -234,7 +238,8 @@ extension VirtualMachineRunner {
     }
 
     // A snapshot's memory that does not load lets osmatesd boot the reverted disk; a suspension's stays, for a later
-    // start or a discard.
+    // start or a discard, unless the update saved it, which osmatesd decides from the failure the report carries
+    // (ADR-0093 point 10).
     func reportUnrestored(_ failure: MachineRestoreFailure, of spec: VirtualMachineSpec) async {
         guard spec.savedState == .suspension, let folder = spec.suspension else {
             log("\(failure) osmatesd starts the machine from its disk instead.")
@@ -245,6 +250,6 @@ extension VirtualMachineRunner {
         await report(
             .suspended,
             detail: "\(failure) It stays suspended; `osmates vm stop \(spec.name) --discard` discards its memory.",
-            suspension: kept)
+            restoreFailure: "\(failure)", suspension: kept)
     }
 }

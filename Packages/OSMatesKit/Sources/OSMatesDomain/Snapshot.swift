@@ -18,6 +18,9 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
     public var withoutNetwork: Bool
     // A growth its guest had yet to make, which a revert and a clone of it take with its disk size (ADR-0088).
     public var partitionGrowth: PartitionGrowth?
+    // Whether a macOS machine's memory was saved from a run with the tools share, which its restore needs; nil had it
+    // (ADR-0093 point 13).
+    public var macGuestTools: Bool?
 
     public init(
         id: UUID = UUID(), name: String, createdAt: Date = .now, includesMemory: Bool, hostBuild: String? = nil,

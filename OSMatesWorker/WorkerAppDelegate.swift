@@ -23,7 +23,10 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var opensWindow = true
     private var windowController: MachineWindowController?
     private let pasteboard = SystemPasteboard()
-    private let connection = DaemonConnection.worker()
+    // The worker's build, read from the app three folders above its bundle, which every message carries (ADR-0093).
+    private let own = AppSignature.ownBuild(
+        launchedFrom: AppSignature.launchPath(workerBundle: Bundle.main.bundleURL))
+    private lazy var connection = DaemonConnection.worker(build: own.signature)
     private var copiesOut = 0
     // A quit ends the machine: the window goes with it (ADR-0048).
     private var isTerminating = false
@@ -45,6 +48,12 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.disableRelaunchOnLogin()
         guard let id = WorkspaceWorkerLauncher.machine(fromArguments: ProcessInfo.processInfo.arguments) else {
             logger.fault("The worker was launched without \(WorkspaceWorkerLauncher.machineArgument, privacy: .public)")
+            NSApp.terminate(nil)
+            return
+        }
+        // OSMates was updated while the worker started: it builds no machine of a build it cannot tell.
+        guard let build = own.build else {
+            logger.notice("OSMates was updated while the worker started; it ends before building the machine")
             NSApp.terminate(nil)
             return
         }
@@ -118,7 +127,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     take: { [weak self] point in await self?.takeDrag(at: point) ?? [] },
                     copy: { [weak self] file, url in try await self?.copyDragged(file, to: url) }),
                 powerSource: HypervisorEngine.PowerSource(battery: power.battery, onChange: power.onChange),
-                diskImages: diskImages, consoleLogs: consoleLogs, serialPortID: testSerialPortID),
+                diskImages: diskImages, consoleLogs: consoleLogs, serialPortID: testSerialPortID,
+                engineRevision: build.engine),
         ])
         let guestAgents = Result { try GuestAgentPackages.load(from: resources) }.mapError { error in
             ServiceError.guestAgentUnavailable("The app's guest agents cannot be read: \(error)")
@@ -132,15 +142,16 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let folder = FileManager.default.temporaryDirectory.appending(path: "OSMates Clipboard/\(id)").path
         let clipboard = ClipboardHost(
             pasteboard: pasteboard, files: files, folder: (try? files.resolve(folder).path) ?? folder)
-        // An installation holds its staging bundle's lock for as long as the worker runs (ADR-0063).
+        // A machine's worker holds its bundle's lock while the machine runs, an installation's for as long as the worker
+        // runs (ADR-0063, ADR-0093).
         let runner = VirtualMachineRunner(
-            id: id, worker: getpid(), coordinator: coordinator, engine: engine, hostNetwork: SystemHostNetwork(),
-            bundleLock: FileBundleLock(),
+            id: id, worker: getpid(), coordinator: coordinator, foreignLink: coordinator, engine: engine,
+            hostNetwork: SystemHostNetwork(), bundleLock: FileBundleLock(),
             guestAgents: guestAgents, workerLog: { try ProcessLog.entries() },
             log: { logger.notice("\($0, privacy: .public)") }, clipboardHost: clipboard,
             screenReader: VisionTextRecognizer(), capacity: FileMachineStore.volume(holding:),
             suspensions: FileSuspensionStore(), hostBuild: ProcessInfo.processInfo.operatingSystemVersionString,
-            listening: LoopbackListeners(), socketPairs: SocketPairs.make,
+            build: build, listening: LoopbackListeners(), socketPairs: SocketPairs.make,
             showWindow: { [weak self] in await self?.personAskedForTheWindow() },
             shareEvents: ShareEventReplay.Host(watcher: FSEventsFolderWatcher(), files: files))
         activations = NSWorkspace.shared.notificationCenter.addObserver(

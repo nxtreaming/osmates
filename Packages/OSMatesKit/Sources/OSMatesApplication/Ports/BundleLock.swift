@@ -1,10 +1,11 @@
 import Foundation
 import OSMatesDomain
 
-// The lock a worker holds on a staging bundle while it installs, which names it to osmatesd (ADR-0063).
+// The lock a worker holds on its machine's bundle, or a staging bundle while it installs, which names it to osmatesd
+// (ADR-0063, ADR-0093 point 14).
 public protocol BundleLock: Sendable {
     // Throws `BundleLockError.held` while another process holds it.
-    func acquire(at file: URL, holder: Int32) async throws -> any BundleLease
+    func acquire(at file: URL, holder: WorkerLock) async throws -> any BundleLease
     // Nil when no process holds it, or when its holder wrote no process identifier.
     func holder(at file: URL) async -> WorkerLock?
 }

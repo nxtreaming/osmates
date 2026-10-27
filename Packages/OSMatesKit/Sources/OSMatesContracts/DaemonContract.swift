@@ -2,11 +2,10 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 
-// A worker from an earlier version can outlive an update, so every message carries a version.
+// Two builds share only the bootstrap of ADR-0093; every other message is read only by a process of the sender's build.
 public enum DaemonContract {
-    public static let version = 1
-    // osmatesd's own signing identifier, which its clients require.
-    public static let daemonIdentifier = "com.osmates.OSMates.Daemon"
+    // osmatesd's own signing identifier, which its clients require of its running process.
+    public static let daemonIdentifier = UpdateBootstrap.daemonIdentifier
 }
 
 // One Mach service for each of OSMates' programs, which takes only that program's signature, so that osmatesd knows
@@ -16,20 +15,20 @@ public enum PeerRole: String, Codable, Hashable, Sendable, CaseIterable {
     case commandLine
     case worker
 
-    // Must match MachServices in OSMatesDaemon/com.osmates.OSMates.Daemon.plist.
+    // MachServices in OSMatesDaemon/com.osmates.OSMates.Daemon.plist; part of the bootstrap (ADR-0093 point 4).
     public var machServiceName: String {
         switch self {
-        case .app: "com.osmates.OSMates.Daemon.app"
-        case .commandLine: "com.osmates.OSMates.Daemon.cli"
-        case .worker: "com.osmates.OSMates.Daemon.worker"
+        case .app: UpdateBootstrap.appService
+        case .commandLine: UpdateBootstrap.commandLineService
+        case .worker: UpdateBootstrap.workerService
         }
     }
 
     public var signingIdentifier: String {
         switch self {
-        case .app: "com.osmates.OSMates"
-        case .commandLine: "com.osmates.OSMates.CLI"
-        case .worker: "com.osmates.OSMates.Worker"
+        case .app: UpdateBootstrap.appIdentifier
+        case .commandLine: UpdateBootstrap.commandLineIdentifier
+        case .worker: UpdateBootstrap.workerIdentifier
         }
     }
 }
@@ -130,6 +129,22 @@ public enum DaemonRequest: Codable, Sendable {
     case grant(GrantRequest)
     case revoke(RevokeRequest)
 
+    // The machines an update marked, as this osmatesd brings them back (ADR-0093 point 10).
+    case bringBackStatus
+
+    // A client sends it again when its session was cut before the reply (ADR-0093 point 15).
+    public var isReadOnly: Bool {
+        switch self {
+        case .status, .listVirtualMachines, .info, .screenshot, .displayState, .waitForDisplay, .listTemplates,
+            .latestRestoreImage, .library, .thumbnail, .offeredChecksum, .storageEstimate, .listSnapshots,
+            .snapshotScreen, .resourceLimits, .log, .events, .job, .jobOutput, .listJobs, .machineAccess, .approvals,
+            .waitForApproval, .permissions, .bringBackStatus:
+            true
+        default:
+            false
+        }
+    }
+
     // Checked for every request before anything else.
     public var allowedCallers: Set<DaemonCaller> {
         switch self {
@@ -137,7 +152,7 @@ public enum DaemonRequest: Codable, Sendable {
             [.worker]
         case .approvals, .answerApproval:
             [.app]
-        case .permissions, .grant, .revoke, .sshEndpoint, .openGuestStream, .editSnapshot:
+        case .permissions, .grant, .revoke, .sshEndpoint, .openGuestStream, .editSnapshot, .bringBackStatus:
             [.app, .person]
         case .openAgentSession:
             [.person]
@@ -206,6 +221,7 @@ public enum DaemonReply: Codable, Sendable {
     case permissions(AgentPermissions)
     case grant(PermissionGrant)
     case count(Int)
+    case bringBack([BringBack])
     case done
     case failure(ServiceError)
     case rejected(String)
@@ -241,6 +257,8 @@ public enum WorkerRequest: Codable, Sendable {
     // osmatesd's stop asks the guest to shut down; a suspend saves the machine and turns it off (ADR-0064).
     case stop
     case suspend
+    // Whether the machine can suspend now, for an update's plan (ADR-0093 point 6).
+    case suspendRefusal
     case forwards
     case openGuestStream(port: UInt16)
 }
@@ -260,6 +278,7 @@ public enum WorkerReply: Codable, Sendable {
     case log(String)
     case snapshot(isWhole: Bool)
     case suspended(Suspension)
+    case suspendRefusal(SuspendRefusal?)
     case controlBegan(pausedByPerson: Bool)
     case forwards([ForwardStatus])
     // The stream's socket travels as the reply's attachment (ADR-0084).

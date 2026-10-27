@@ -14,6 +14,8 @@ public actor VirtualMachineSupervisor {
         var poweringOff = false
         // The worker osmatesd launched, which a worker that exits before it checks in is known by.
         var launched: Int32?
+        // The bundle's lock its worker holds (ADR-0093 point 14).
+        var lock: URL?
         // Once a creation starts to end, no check-in or rejoin takes the record (ADR-0063).
         var installation: MachineAssignment.Installation?
         var isEnding = false
@@ -45,6 +47,11 @@ public actor VirtualMachineSupervisor {
         var endingWorker: Int32?
         // Why the run started otherwise than asked, which its first report of running says (ADR-0079).
         var startNote: String?
+        // What an update marked the machine for when this run started, which decides what memory that does not load
+        // becomes (ADR-0093 point 10).
+        var afterUpdate: AfterUpdate?
+        // Its agent answered in this run (ADR-0093 point 13).
+        var agentAnswered = false
 
         // The pid it reported, or the one osmatesd launched.
         func isWorker(_ worker: Int32) -> Bool {
@@ -58,6 +65,13 @@ public actor VirtualMachineSupervisor {
         var step: CreationStep
         var job: JobID?
         var task: Task<MachineConfiguration, any Error>?
+    }
+
+    // A library machine in a worker of another build, as its announcements say (ADR-0093 point 14).
+    private struct ForeignMachine {
+        var worker: ForeignWorker
+        var control: any ForeignControl
+        var seen: ContinuousClock.Instant
     }
 
     private struct Thumbnail {
@@ -187,6 +201,9 @@ public actor VirtualMachineSupervisor {
     // The suspension places of machines from spec files, which a stop that discards the memory empties (ADR-0064).
     private let suspensions: (any SuspensionStore)?
     private let identity: (processIdentifier: Int32, version: String, startedAt: Date)
+    // The build osmatesd runs, and what an update lets it do (ADR-0093).
+    private let build: AppBuild?
+    private let gate: UpdateGate
     private let timing: Timing
     private var records: [VirtualMachineID: Record] = [:]
     private var events: [VirtualMachineEvent] = []
@@ -242,6 +259,11 @@ public actor VirtualMachineSupervisor {
     private var recordingFirstAnswers: Set<VirtualMachineID> = []
     // Creations a delete ends, whose disk image download's partial file goes with them (ADR-0090).
     private var deletedCreations: Set<VirtualMachineID> = []
+    // Machines in workers of another build, and creations a drain stops for the next osmatesd (ADR-0093).
+    private var foreign: [VirtualMachineID: ForeignMachine] = [:]
+    private var pausedForUpdate: Set<VirtualMachineID> = []
+    // Memory the update saved did not load: it is discarded and the machine starts from its disk (ADR-0093 point 10).
+    private var discardingUpdatesMemory: Set<VirtualMachineID> = []
 
     static let retainedEvents = 2000
     // Also how long an installation's worker waits for a daemon that takes it back (ADR-0063).
@@ -259,8 +281,12 @@ public actor VirtualMachineSupervisor {
         startedAt: Date = .now,
         timing: Timing = Timing(),
         workspaceTools: WorkspaceSync.Tools? = nil,
-        suspensions: (any SuspensionStore)? = nil
+        suspensions: (any SuspensionStore)? = nil,
+        build: AppBuild? = nil,
+        gate: UpdateGate = UpdateGate()
     ) {
+        self.build = build
+        self.gate = gate
         self.workspaceTools = workspaceTools
         self.suspensions = suspensions
         self.networks = networks
@@ -379,6 +405,8 @@ public actor VirtualMachineSupervisor {
     // A paused machine shows its screen, but whatever needs its guest to answer is refused with the reason.
     private func runningMachine(_ id: VirtualMachineID, allowingPaused: Bool = false) throws -> any MachineControl {
         reapExitedWorkers()
+        // A worker of another build answers only its end, which `vm suspend` and `vm stop` send (ADR-0093 point 14).
+        if let refusal = foreignRefusal(id) { throw refusal }
         guard let record = records[id], !record.status.state.isFinal else { throw ServiceError.unknownMachine(id) }
         if record.status.state == .paused, !allowingPaused {
             throw ServiceError.machinePaused(id, record.status.detail ?? "it waits for its host")
@@ -552,6 +580,9 @@ public actor VirtualMachineSupervisor {
         if isActive(machine.id), !isStopping {
             throw ServiceError.machineRunning(machine.name)
         }
+        if !isStopping {
+            try await refuseHeldElsewhere(machine)
+        }
         try refuseWhileBusy(machine.id, name: machine.name)
         try refuseDuringWorkspaceWork(machine)
         deleting.insert(machine.id)
@@ -603,7 +634,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             startedAt: identity.startedAt,
             version: identity.version,
             sharedNetworks: await networks.networks(),
-            host: library.host
+            host: library.host,
+            build: build
         )
     }
 
@@ -611,10 +643,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try await launch(spec, installation: nil)
     }
 
+    // An outdated osmatesd launches no worker of the new bundle (ADR-0093 point 5).
     private func launch(
-        _ spec: VirtualMachineSpec, installation: MachineAssignment.Installation?, opensWindow: Bool = true,
-        startNote: String? = nil
+        _ spec: VirtualMachineSpec, installation: MachineAssignment.Installation?, lock: URL? = nil,
+        opensWindow: Bool = true, startNote: String? = nil, afterUpdate: AfterUpdate? = nil
     ) async throws -> VirtualMachineStatus {
+        try await gate.allowLaunch()
         do {
             try spec.validate()
         } catch {
@@ -638,7 +672,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         let status = VirtualMachineStatus(id: spec.id, name: spec.name, state: .starting, display: spec.display)
         records[spec.id] = Record(
-            spec: spec, status: status, installation: installation, opensWindow: opensWindow, startNote: startNote)
+            spec: spec, status: status, lock: lock, installation: installation, opensWindow: opensWindow,
+            startNote: startNote, afterUpdate: afterUpdate)
         append(.state(.starting, detail: nil), for: spec.id, name: spec.name)
         do {
             let worker = try await launcher.launch(spec.id)
@@ -660,6 +695,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     public func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop, discardingMemory: Bool)
         async throws -> String?
     {
+        if try await endForeign(id, .shutDown) {
+            return nil
+        }
         let machine = try? await library.machines().first(where: { $0.id == id })
         if let machine, let refusal = await suspendedRefusal(of: machine) {
             guard discardingMemory else { throw refusal }
@@ -716,6 +754,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if isActive(machine.id) {
             throw ServiceError.alreadyRunning(machine.id)
         }
+        try await refuseHeldElsewhere(machine)
         try await library.discardSuspension(of: machine)
         noteSuspensionDiscarded(machine.id, name: machine.name)
     }
@@ -935,6 +974,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     public func virtualMachines() async throws -> [VirtualMachineStatus] {
+        await pruneForeign()
         let machines = try await libraryMachines()
         let library = Set(machines.map(\.id))
         var statuses = records.values.filter { !library.contains($0.status.id) }.map(\.status)
@@ -970,6 +1010,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let record = records[machine.id], !record.status.state.isFinal {
             return record.status
         }
+        if let status = foreignStatus(of: machine) {
+            return status
+        }
         let recorded = records[machine.id]?.status
         guard let held = await library.suspension(of: machine) else {
             guard var status = recorded else {
@@ -998,6 +1041,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     public func info(of name: String) async throws -> MachineInfo {
+        await pruneForeign()
         let (configuration, record) = try await lookUp(name)
         let listed: VirtualMachineStatus? =
             if let configuration { await status(of: configuration) } else { record?.status }
@@ -1074,6 +1118,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let turn = Turn(machine: id, kind: .settings)
         await waitForTurn(turn)
         _ = try? await library.recordFirstAgentAnswer(of: id)
+        endTurn(turn)
+    }
+
+    // A macOS machine's next cold boot leaves the tools share out once its agent answered in this run (ADR-0093 point
+    // 13).
+    private func recordAnswerInRun(of id: VirtualMachineID) async {
+        guard let record = records[id], !record.agentAnswered, record.spec.macGuestTools != nil else { return }
+        records[id]?.agentAnswered = true
+        let turn = Turn(machine: id, kind: .settings)
+        await waitForTurn(turn)
+        _ = try? await library.recordAgentAnsweredInLastRun(true, of: id)
         endTurn(turn)
     }
 
@@ -1204,6 +1259,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         // An install worker's machine joins the library from its staged configuration, which a change would miss.
         guard !isWorkedOn(id) else {
             throw ServiceError.creationExists(record?.status.name ?? name, interrupted: false)
+        }
+        if let configuration, !isActive(id) {
+            try await refuseHeldElsewhere(configuration)
         }
         let turn = Turn(machine: id, kind: .settings)
         await waitForTurn(turn)
@@ -1638,6 +1696,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let wait = min(max(wait, .zero), VirtualMachineRunner.longestAgentWait)
         let deadline = ContinuousClock.now + wait
         reapExitedWorkers()
+        if let refusal = foreignRefusal(id) { throw refusal }
         while let record = records[id], record.status.state == .starting || record.control == nil,
             !record.status.state.isFinal
         {
@@ -1925,6 +1984,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // The library's machines with the names ssh reaches them by, machines from spec files, and creations, with a
     // worker that installs a system shown as its creation.
     public func library() async throws -> LibraryListing {
+        await pruneForeign()
         let creations = try await creations()
         let creating = Set(creations.map(\.id))
         let configurations = try await libraryMachines()
@@ -1951,6 +2011,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     public func createMachine(_ request: MachineRequest, media: HandedFile? = nil, job: JobID? = nil) async throws
         -> MachineConfiguration
     {
+        // Every creation ends in a process or a file of the bundle (ADR-0093 point 5).
+        try await gate.allowLaunch()
         let creation = try await namingCreations { try await library.beginCreation(request, file: media) }
         return try await run(creation, media: media, job: job)
     }
@@ -1979,6 +2041,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if deleting.contains(creation.id) {
             throw ServiceError.machineBeingDeleted(creation.name)
         }
+        try await gate.allowLaunch()
         guard !isWorkedOn(creation.id) else {
             throw ServiceError.creationExists(creation.name, interrupted: false)
         }
@@ -2059,15 +2122,22 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
-    // The worker goes first, so that neither a discard nor Resume meets it (ADR-0063).
+    // The worker goes first, so that neither a discard nor Resume meets it (ADR-0063). One the update stops records no
+    // failure, so the next osmatesd goes on with it (ADR-0093 point 7).
     private func end(_ creation: MachineCreation, after error: any Error) async throws -> Never {
         let id = creation.id
         if records[id] != nil {
             setStep(.stopping, of: id)
         }
         await endInstallWorker(of: id, name: creation.name)
-        let isCancelled = error is CancellationError || Task.isCancelled
         records[id] = nil
+        if pausedForUpdate.remove(id) != nil || error.isUpdatePending {
+            let reason = (error as? ServiceError).map(\.description) ?? Self.pausedForUpdateReason
+            activeCreations[id] = nil
+            interrupt(creation, .failed(reason))
+            throw ServiceError.updatePending(reason)
+        }
+        let isCancelled = error is CancellationError || Task.isCancelled
         if isCancelled {
             await library.discardCreation(id, removingPartial: deletedCreations.remove(id) != nil)
             thumbnails[id] = nil
@@ -2157,7 +2227,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         _ system: String, with spec: VirtualMachineSpec, then next: CreationStep,
         progress: (CreationStep) -> Void, afterStart: () async throws -> Void = {}, failure: () -> String? = { nil }
     ) async throws {
-        _ = try await launch(spec, installation: MachineAssignment.Installation(lock: library.workerLock(of: spec.id)))
+        _ = try await launch(
+            spec, installation: MachineAssignment.Installation(), lock: library.workerLock(of: spec.id))
         try await afterStart()
         try await waitUntilInstalled(spec.id, system: system, failure: failure)
         try await endWorker(of: spec.id, name: spec.name, showing: next, progress: progress)
@@ -2170,9 +2241,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         setRecord(try await library.beginSetUp(creation))
         progress(.startingMacOS)
         _ = try await launch(
-            spec,
-            installation: MachineAssignment.Installation(
-                lock: library.workerLock(of: spec.id), setUpStep: .startingMacOS))
+            spec, installation: MachineAssignment.Installation(setUpStep: .startingMacOS),
+            lock: library.workerLock(of: spec.id))
         try await waitUntilSetUp(spec.id)
         try await endWorker(of: spec.id, name: spec.name, showing: .finishing, progress: progress)
     }
@@ -2323,6 +2393,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             + "Microsoft's ISO image of Windows 11 for Arm."
     }
 
+    static let pausedForUpdateReason = "osmatesd stopped it for OSMates' update; the next osmatesd goes on with it."
+
     // MARK: - A creation's worker (ADR-0063)
 
     private func endInstallWorker(of id: VirtualMachineID, name: String) async {
@@ -2382,6 +2454,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let request = request.applyingPreset
         let source = try await library.machine(named: request.source)
         try refuseWhileBusy(source.id, name: source.name)
+        try await refuseHeldElsewhere(source)
         var owner: MachineOwner?
         if let process = request.ownerProcess {
             guard let found = processes.owner(process) else {
@@ -2439,6 +2512,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // Without its network for this run only: the configuration keeps it (ADR-0078). A change of its hardware is
     // recorded before the start reads it, or finds the machine running. A machine started from a spec file is not
     // checked for room: tests run those on small volumes of their own (ADR-0073).
+    // A machine an update marked resumes or starts as any other; memory the update saved that does not load is discarded
+    // and the machine starts from its disk (ADR-0093 point 10). The mark goes once the launch is made.
     public func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
         let turn = Turn(machine: try await library.machine(named: name).id, kind: .settings)
         await waitForTurn(turn)
@@ -2449,14 +2524,38 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if isActive(machine.id) {
             throw ServiceError.alreadyRunning(machine.id)
         }
+        try await refuseHeldElsewhere(machine)
+        try await gate.allowLaunch()
         try await library.checkRoom(.start, for: machine)
         try refuseWhileBusy(machine.id, name: machine.name)
-        // A suspended machine resumes as it was saved: its seed stays, and its network as the save had it (ADR-0064).
+        let marked = await library.afterUpdate(of: machine)
+        let status = try await start(machine, options: options, marked: marked)
+        if marked != nil {
+            await library.removeAfterUpdate(of: machine)
+        }
+        return status
+    }
+
+    private func start(_ machine: MachineConfiguration, options: StartOptions, marked: AfterUpdate?) async throws
+        -> VirtualMachineStatus
+    {
+        // A suspended machine resumes as it was saved: its seed stays, and its network and tools share as the save had
+        // them (ADR-0064, ADR-0093 point 13).
         if let held = await library.suspension(of: machine) {
             let suspension: Suspension
             switch held {
-            case .saved(let saved): suspension = saved
-            case .unreadable(let reason): throw ServiceError.suspensionUnreadable(machine.name, reason: reason)
+            case .saved(let saved):
+                suspension = saved
+            case .unreadable(let reason) where marked?.action == .resume:
+                try await library.discardSuspension(of: machine)
+                noteSuspensionDiscarded(machine.id, name: machine.name)
+                let note =
+                    "Its memory, saved by OSMates \(marked?.version ?? "") for the update, cannot be read by "
+                    + "OSMates \(build?.version ?? identity.version): \(reason.hasSuffix(".") ? reason : reason + ".") "
+                    + "The machine started from its disk instead."
+                return try await coldStart(machine, options: options, startNote: note, marked: marked)
+            case .unreadable(let reason):
+                throw ServiceError.suspensionUnreadable(machine.name, reason: reason)
             }
             if options.withoutNetwork, !suspension.withoutNetwork, machine.network != nil {
                 throw ServiceError.invalidInput(
@@ -2468,16 +2567,32 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if suspension.withoutNetwork {
                 spec.network = nil
             }
+            if spec.macGuestTools != nil {
+                spec.macGuestTools = suspension.macGuestTools ?? true
+            }
             return try await launch(
-                spec, installation: nil, opensWindow: options.opensWindow,
-                startNote: "Resumed from memory saved \(suspension.savedAt.formatted(.iso8601)).")
+                spec, installation: nil, lock: library.machineLock(of: machine.id), opensWindow: options.opensWindow,
+                startNote: "Resumed from memory saved \(suspension.savedAt.formatted(.iso8601)).", afterUpdate: marked)
         }
+        return try await coldStart(machine, options: options, marked: marked)
+    }
+
+    // A boot from the disk is a new run: a Linux machine's seed gets the current agent, and a macOS machine the tools
+    // share only after a run whose agent never answered (ADR-0093 point 13).
+    private func coldStart(
+        _ machine: MachineConfiguration, options: StartOptions, startNote: String? = nil, marked: AfterUpdate? = nil
+    ) async throws -> VirtualMachineStatus {
         try await refreshSeed(of: machine)
         var spec = try await library.startSpec(for: machine)
         if options.withoutNetwork {
             spec.network = nil
         }
-        return try await launch(spec, installation: nil, opensWindow: options.opensWindow)
+        if machine.operatingSystem == .macOS, machine.agentAnsweredInLastRun != false {
+            _ = try? await library.recordAgentAnsweredInLastRun(false, of: machine.id)
+        }
+        return try await launch(
+            spec, installation: nil, lock: library.machineLock(of: machine.id), opensWindow: options.opensWindow,
+            startNote: startNote, afterUpdate: marked)
     }
 
     // The worker saves the machine and turns it off; its report of the suspension comes before the worker ends
@@ -2486,6 +2601,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let (configuration, record) = try await lookUp(name)
         guard let id = configuration?.id ?? record?.status.id else { throw ServiceError.noSuchMachine(name) }
         let machineName = configuration?.name ?? record?.status.name ?? name
+        if let configuration, try await endForeign(id, .suspend) {
+            return await status(of: configuration)
+        }
         if let configuration {
             try refuseWhileBusy(id, name: machineName)
             if configuration.isEphemeral {
@@ -2575,6 +2693,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         includingMemory: Bool
     ) async throws -> SnapshotRecord {
         try refuseWhileBusy(machine.id, name: machine.name)
+        if !isActive(machine.id) {
+            try await refuseHeldElsewhere(machine)
+        }
         // A suspended machine's memory is cloned, which takes no room until either copy changes (ADR-0064).
         let isSuspended = await isSuspended(machine)
         let savesMemory = includingMemory && !isSuspended
@@ -2610,9 +2731,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
             holdForSnapshot(machine.id, true)
             defer { holdForSnapshot(machine.id, false) }
-            // Memory of a run without the network device is restored without it (ADR-0078).
+            // Memory of a run without the network device is restored without it (ADR-0078), and with the tools share
+            // the run had (ADR-0093).
             snapshot.withoutNetwork =
                 includingMemory && records[machine.id]?.spec.network == nil && machine.network != nil
+            snapshot.macGuestTools = includingMemory ? records[machine.id]?.spec.macGuestTools : nil
             do {
                 snapshot.isCrashConsistent = try await !control.snapshot(
                     into: library.stagedSnapshot(snapshot, of: machine), includingMemory: includingMemory)
@@ -2634,6 +2757,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 if includingMemory, let suspension = held.suspension {
                     snapshot.hostBuild = suspension.hostBuild
                     snapshot.withoutNetwork = suspension.withoutNetwork && machine.network != nil
+                    snapshot.macGuestTools = suspension.macGuestTools
                 } else {
                     // A record that cannot be read does not say whether the agent flushed the disks.
                     snapshot.isCrashConsistent = held.suspension?.flushed != true
@@ -2682,6 +2806,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     ) async throws -> RevertResult {
         try refuseWhileBusy(machine.id, name: machine.name)
         try refuseDuringWorkspaceWork(machine)
+        try await refuseHeldElsewhere(machine)
+        // A revert that boots is a launch, refused before it changes anything (ADR-0093 point 5).
+        if target.includesMemory || isActive(machine.id) {
+            try await gate.allowLaunch()
+        }
         let wasActive = isActive(machine.id)
         let result: Result<RevertResult, any Error>
         do {
@@ -2738,15 +2867,19 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         var spec = library.spec(for: reverted)
         let status: VirtualMachineStatus
+        let lock = library.machineLock(of: machine.id)
         if target.includesMemory {
             spec.savedState = .snapshot(library.savedState(of: target, of: machine))
             if target.withoutNetwork {
                 spec.network = nil
             }
-            status = try await start(spec)
+            // Its memory was saved with the tools share the run had (ADR-0093 point 13).
+            if spec.macGuestTools != nil {
+                spec.macGuestTools = target.macGuestTools ?? true
+            }
+            status = try await launch(spec, installation: nil, lock: lock)
         } else if wasRunning {
-            try await refreshSeed(of: machine)
-            status = try await start(spec)
+            status = try await coldStart(reverted, options: StartOptions())
         } else {
             status = VirtualMachineStatus(
                 id: machine.id, name: machine.name, state: .stopped, display: reverted.display)
@@ -3047,6 +3180,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if isActive(machine.id) {
             throw ServiceError.compactingRunningMachine(machine.name)
         }
+        try await refuseHeldElsewhere(machine)
         compacting[machine.id] = job
         append(.compactionStarted(job: job), for: machine.id, name: machine.name)
         defer {
@@ -3099,6 +3233,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if isActive(machine.id) {
                 throw ServiceError.diskGrowsWhileStopped(machine.name)
             }
+            try await refuseHeldElsewhere(machine)
             // Its saved memory holds the disk it was saved with (ADR-0064).
             if let refusal = await suspendedRefusal(of: machine) {
                 throw refusal
@@ -3392,13 +3527,14 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         if let installation = assignment.installation {
             let creation = try await liveCreation(installed: spec, by: worker, as: installation)
             records[spec.id] = Record(
-                spec: spec, status: status, control: control, installation: installation,
+                spec: spec, status: status, control: control, lock: assignment.lock, installation: installation,
                 stopRequested: state == .stopping)
             append(.state(state, detail: nil), for: spec.id, name: spec.name)
             adoptInstall(creation)
         } else {
             records[spec.id] = Record(
-                spec: spec, status: status, control: control, stoppedAt: state.isFinal ? .now : nil)
+                spec: spec, status: status, control: control, stoppedAt: state.isFinal ? .now : nil,
+                lock: assignment.lock)
             append(.state(state, detail: nil), for: spec.id, name: spec.name)
         }
         await adoptControl(of: assignment)
@@ -3417,8 +3553,9 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
     private func assignment(of id: VirtualMachineID) throws -> MachineAssignment {
         guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
         return MachineAssignment(
-            spec: record.spec, sharedNetwork: record.sharedNetwork, protectedFolders: library.protectedFolders,
-            installation: record.installation, opensWindow: record.opensWindow)
+            spec: record.spec, lock: record.lock, sharedNetwork: record.sharedNetwork,
+            protectedFolders: library.protectedFolders, installation: record.installation,
+            opensWindow: record.opensWindow)
     }
 
     // Throws NetworkSetupError when the network does not start (ADR-0078).
@@ -3514,6 +3651,34 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         if report.state == .stopped, let failure = report.restoreFailure, case .snapshot = record.spec.savedState {
             Task { await bootFromDisk(id, because: failure) }
         }
+        // Memory the update saved that does not load is discarded, by the owner's decision (ADR-0093 point 10).
+        if report.state == .suspended, let failure = report.restoreFailure, record.spec.savedState == .suspension,
+            let marked = record.afterUpdate, marked.action == .resume
+        {
+            discardingUpdatesMemory.insert(id)
+            Task { await discardUpdatesMemory(id, saved: marked, because: failure) }
+        }
+    }
+
+    private func discardUpdatesMemory(_ id: VirtualMachineID, saved marked: AfterUpdate, because failure: String) async
+    {
+        defer { discardingUpdatesMemory.remove(id) }
+        guard let record = records[id], record.status.state == .suspended,
+            let machine = try? await library.machines().first(where: { $0.id == id })
+        else { return }
+        do {
+            try await library.discardSuspension(of: machine)
+        } catch {
+            return update(id) { status in
+                status.detail = "\(failure) Its memory cannot be discarded: \(error)"
+            }
+        }
+        noteSuspensionDiscarded(id, name: machine.name)
+        let reason = failure.hasSuffix(".") ? failure : failure + "."
+        await bootFromDisk(
+            id,
+            because: "Its memory, saved by OSMates \(marked.version) for the update, does not load in OSMates "
+                + "\(build?.version ?? identity.version): \(reason)")
     }
 
     // Saved memory the machine did not take left it stopped: it starts from the reverted disk with its configuration,
@@ -3522,14 +3687,14 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         guard let record = records[id], record.status.state == .stopped else { return }
         var spec = record.spec
         spec.savedState = nil
+        let note = "\(failure) The machine started from its disk instead."
         do {
             if let machine = try await library.machines().first(where: { $0.id == id }) {
-                try await refreshSeed(of: machine)
-                spec = try await library.startSpec(for: machine)
+                _ = try await coldStart(
+                    machine, options: StartOptions(opensWindow: record.opensWindow), startNote: note)
+                return
             }
-            _ = try await launch(
-                spec, installation: nil, opensWindow: record.opensWindow,
-                startNote: "\(failure) The machine started from its disk instead.")
+            _ = try await launch(spec, installation: nil, opensWindow: record.opensWindow, startNote: note)
         } catch {
             update(id) { status in
                 status.state = .failed
@@ -3583,6 +3748,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         if case .agentConnected = event {
             agentWaitsEnded.remove(id)
             await recordFirstAnswer(of: id)
+            await recordAnswerInRun(of: id)
         }
         if case .personTookControl = event {
             await pauseControl(of: id)
@@ -3955,7 +4121,197 @@ extension VirtualMachineSupervisor {
     }
 }
 
+// MARK: - Updates (ADR-0093)
+
+extension VirtualMachineSupervisor {
+    // An announcement older than this, of a bundle whose lock is free, is of a worker that ended.
+    static let foreignAnnouncementLimit = Duration.seconds(30)
+
+    // A worker of another build, or one of this build that has not rejoined, holds the bundle: starting, changing or
+    // deleting it would meet the machine it runs (ADR-0093 point 14).
+    func refuseHeldElsewhere(_ machine: MachineConfiguration) async throws {
+        if let held = foreign[machine.id], !held.worker.state.isFinal {
+            throw ServiceError.machineInUse(machine.name, holder: Self.lock(of: held.worker))
+        }
+        guard let holder = await library.holder(of: machine.id) else { return }
+        if let record = records[machine.id], record.isWorker(holder.pid) { return }
+        throw ServiceError.machineInUse(machine.name, holder: holder)
+    }
+
+    private static func lock(of worker: ForeignWorker) -> WorkerLock {
+        WorkerLock(pid: worker.pid, build: worker.build, machine: worker.machine, name: worker.name)
+    }
+
+    // A worker of another build keeps its machine until `end` or its own quit; none of this osmatesd's requests reach
+    // it but those.
+    public func announce(_ worker: ForeignWorker, control: any ForeignControl) {
+        let before = foreign[worker.machine]?.worker.state
+        foreign[worker.machine] = ForeignMachine(worker: worker, control: control, seen: .now)
+        if before != worker.state {
+            append(
+                .state(worker.state, detail: Self.foreignDetail(worker)), for: worker.machine, name: worker.name)
+        }
+    }
+
+    private static func foreignDetail(_ worker: ForeignWorker) -> String {
+        "It runs in a worker of OSMates \(worker.build) (process \(worker.pid)); suspend or stop it to finish the update."
+    }
+
+    // Once its lock is free and it said it ended, or said nothing for `foreignAnnouncementLimit`.
+    private func pruneForeign() async {
+        for (id, held) in foreign {
+            let isQuiet = ContinuousClock.now - held.seen > Self.foreignAnnouncementLimit
+            guard held.worker.state.isFinal || isQuiet, await library.holder(of: id) == nil else { continue }
+            if foreign[id]?.seen == held.seen {
+                foreign[id] = nil
+            }
+        }
+    }
+
+    func foreignStatus(of machine: MachineConfiguration) -> VirtualMachineStatus? {
+        guard let held = foreign[machine.id], records[machine.id].map({ $0.status.state.isFinal }) ?? true else {
+            return nil
+        }
+        return VirtualMachineStatus(
+            id: machine.id, name: machine.name, state: held.worker.state, workerProcessIdentifier: held.worker.pid,
+            detail: Self.foreignDetail(held.worker), display: machine.display, workerBuild: held.worker.build)
+    }
+
+    func foreignRefusal(_ id: VirtualMachineID) -> ServiceError? {
+        guard records[id] == nil || records[id]?.status.state.isFinal == true, let held = foreign[id],
+            !held.worker.state.isFinal
+        else { return nil }
+        return .machineInUse(held.worker.name, holder: Self.lock(of: held.worker))
+    }
+
+    // `vm suspend`, `vm stop` and a drain end such a machine through its worker, which asks nothing (ADR-0091 point 4).
+    func endForeign(_ id: VirtualMachineID, _ way: QuitWay) async throws -> Bool {
+        guard records[id].map({ $0.status.state.isFinal }) ?? true, let held = foreign[id], !held.worker.state.isFinal
+        else { return false }
+        try await answered(by: id, call: "the end", within: timing.quickAnswer) { try await held.control.end(way) }
+        return true
+    }
+
+    // An osmatesd of the installed build lists only machines in workers of another build (ADR-0093 point 6).
+    public func updateItems(foreignOnly: Bool) async -> [UpdatePlan.Item] {
+        await pruneForeign()
+        var items = foreign.values.map { held in
+            let worker = held.worker
+            return UpdatePlan.Item(
+                id: worker.machine.description, name: worker.name, kind: .foreignMachine, library: true,
+                engine: worker.engine, engineRevision: worker.engineRevision, memory: worker.memory,
+                holds: !worker.state.isFinal, state: worker.state.rawValue, refusal: worker.refusal, build: worker.build
+            )
+        }
+        guard !foreignOnly else { return items }
+        reapExitedWorkers()
+        let machines = (try? await library.machines()) ?? []
+        for (id, record) in records where !record.status.state.isFinal && record.installation == nil {
+            guard foreign[id] == nil else { continue }
+            let configuration = machines.first { $0.id == id }
+            items.append(
+                UpdatePlan.Item(
+                    id: id.description, name: record.status.name, kind: .machine, library: configuration != nil,
+                    engine: record.spec.boot.engine == .hypervisor, engineRevision: build?.engine,
+                    memory: record.spec.memorySize, holds: true, state: record.status.state.rawValue,
+                    refusal: await suspendRefusal(of: id, ephemeral: configuration?.isEphemeral == true)))
+        }
+        for creation in (try? await library.creations()) ?? [] {
+            guard case .inProgress(let step, _) = status(of: creation).state else { continue }
+            let holds = creation.phase != .download || records[creation.id] != nil
+            items.append(
+                UpdatePlan.Item(
+                    id: creation.id.description, name: creation.name, kind: .creation, holds: holds,
+                    state: step.description, step: holds ? .holds : .paused,
+                    reason: holds ? nil : "The next osmatesd goes on with it."))
+        }
+        return items
+    }
+
+    // In SuspendRefusal's words, from the worker within a quick answer; nil when it can suspend now.
+    private func suspendRefusal(of id: VirtualMachineID, ephemeral: Bool) async -> String? {
+        guard let record = records[id] else { return SuspendRefusal.notRunning.description }
+        if ephemeral {
+            return "a temporary machine ends when it stops"
+        }
+        guard record.spec.suspension != nil else { return SuspendRefusal.noPlace.description }
+        guard let control = record.control else { return SuspendRefusal.starting.description }
+        do {
+            let refusal = try await answered(by: id, call: "whether it can suspend", within: timing.quickAnswer) {
+                try await control.suspendRefusal()
+            }
+            return refusal?.description
+        } catch {
+            return "its worker did not say whether it can: \((error as? ServiceError)?.description ?? "\(error)")"
+        }
+    }
+
+    // The drain stops the downloads, which the next osmatesd goes on with as after a restart (ADR-0093 point 7).
+    public func pauseCreationsForUpdate() async {
+        let creations = (try? await library.creations()) ?? []
+        for creation in creations where creation.phase == .download && records[creation.id] == nil {
+            guard let task = activeCreations[creation.id]?.task else { continue }
+            pausedForUpdate.insert(creation.id)
+            task.cancel()
+        }
+    }
+
+    // What runs here, for the refusal of an outdated osmatesd: "debian-13, windows-11 and 2 jobs".
+    public func runningNames() async -> [String] {
+        reapExitedWorkers()
+        let own = records.values.filter { !$0.status.state.isFinal }.map(\.status.name)
+        return (own + foreign.values.filter { !$0.worker.state.isFinal }.map(\.worker.name)).sorted {
+            $0.localizedStandardCompare($1) == .orderedAscending
+        }
+    }
+
+    // Starts, or starts from its disk once the memory the update saved, which did not load, is discarded.
+    public func isStarting(_ id: VirtualMachineID) -> Bool {
+        records[id]?.status.state == .starting || discardingUpdatesMemory.contains(id)
+    }
+
+    // Runs by its record here, by an announcement or by another process's lock.
+    public func runs(_ machine: MachineConfiguration) async -> Bool {
+        if isActive(machine.id) { return true }
+        if let held = foreign[machine.id], !held.worker.state.isFinal { return true }
+        return await library.holder(of: machine.id) != nil
+    }
+
+    // Runs anywhere: none of this osmatesd's workers, and no other process, holds a library machine (ADR-0093 point 7).
+    public func anyMachineRuns() async -> Bool {
+        reapExitedWorkers()
+        if records.values.contains(where: { !$0.status.state.isFinal }) { return true }
+        await pruneForeign()
+        if foreign.values.contains(where: { !$0.worker.state.isFinal }) { return true }
+        for machine in (try? await library.machines()) ?? [] where await library.holder(of: machine.id) != nil {
+            return true
+        }
+        return false
+    }
+
+    // A creation that copies a handed file or has a worker; a download goes on in the next osmatesd.
+    public func hasHoldingCreations() async -> Bool {
+        let creations = (try? await library.creations()) ?? []
+        return creations.contains { creation in
+            guard case .inProgress = status(of: creation).state else { return false }
+            return creation.phase != .download || records[creation.id] != nil
+        }
+    }
+
+    // Whether the machine's run opened its window, which the next osmatesd's start does again.
+    public func opensWindow(of id: VirtualMachineID) -> Bool? {
+        records[id].map(\.opensWindow)
+    }
+}
+
 extension VirtualMachineState {
     // A paused machine's guest is held, and its screen still shows (ADR-0046).
     fileprivate var showsScreen: Bool { self == .running || self == .paused }
+}
+
+extension Error {
+    // The gate refused a step of an outdated osmatesd (ADR-0093 point 5).
+    var isUpdatePending: Bool {
+        if case .updatePending = self as? ServiceError { true } else { false }
+    }
 }

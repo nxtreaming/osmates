@@ -28,9 +28,13 @@ enum MachineText {
 
     static let controlSleep = String(localized: "Closing the lid or a low battery still puts the Mac to sleep.")
 
-    // Under the window's title: nothing while the machine simply runs with its network.
+    // Under the window's title: nothing while the machine simply runs with its network. A machine whose osmatesd is of
+    // another build says how to finish the update (ADR-0093 point 14).
     static func subtitle(_ report: MachineReport, network: MachineWindowModel.NetworkNotice? = nil) -> String? {
-        switch report.state {
+        if let version = report.otherBuild, report.state == .running || report.state == .paused {
+            return String(localized: "Runs OSMates \(version); suspend or quit it to finish the update")
+        }
+        return switch report.state {
         case .starting: String(localized: "Starting")
         case .running:
             if report.isShutDownRequested {

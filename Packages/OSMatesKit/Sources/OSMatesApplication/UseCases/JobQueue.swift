@@ -10,6 +10,8 @@ public actor JobQueue {
         var finishedAt: ContinuousClock.Instant?
         // The progress before the guest's agent went silent, which comes back once it answers (ADR-0071).
         var beforeSilence: JobProgress??
+        // A client read its final status or the end of its output (ADR-0093 point 7).
+        var isRead = false
     }
 
     // Creations run only as jobs, through the supervisor's own call for them (ADR-0047).
@@ -20,13 +22,16 @@ public actor JobQueue {
     private let startTimeout: Duration
     // How often a creation's step is copied into its job's progress.
     private let progressInterval: Duration
+    // A drain of an update takes no new job (ADR-0093 point 7).
+    private let gate: UpdateGate
     private var entries: [JobID: Entry] = [:]
 
     public init(
         service: VirtualMachineSupervisor, output: any JobOutputStore, host: any HostFileSystem,
         retention: Duration = .seconds(60 * 60), startTimeout: Duration = .seconds(180),
-        progressInterval: Duration = .seconds(1)
+        progressInterval: Duration = .seconds(1), gate: UpdateGate = UpdateGate()
     ) {
+        self.gate = gate
         self.service = service
         self.output = output
         self.host = host
@@ -240,6 +245,25 @@ public actor JobQueue {
         }
     }
 
+    // MARK: - Updates (ADR-0093)
+
+    // The jobs an update waits for or cancels; a creation's are the creation's, which the plan lists apart.
+    public func runningJobs() -> [JobStatus] {
+        entries.values.map(\.status).filter { status in
+            status.state == .running && status.kind != .createMachine && status.kind != .resumeCreation
+        }
+        .sorted { $0.createdAt < $1.createdAt }
+    }
+
+    // An MCP client reads a task's result at its next poll.
+    public func hasUnreadEnded(within grace: Duration) -> Bool {
+        let now = ContinuousClock.now
+        return entries.values.contains { entry in
+            guard let finished = entry.finishedAt, !entry.isRead else { return false }
+            return now - finished < grace
+        }
+    }
+
     // A restarted osmatesd goes on with the downloads its predecessor left, each as a job.
     public func resumeCreations() async {
         for name in await service.resumableCreations() {
@@ -320,6 +344,7 @@ public actor JobQueue {
 
 extension JobQueue: JobService {
     public func startJob(_ request: JobRequest, media: HandedFile?) async throws -> JobStatus {
+        try await gate.allowJob()
         switch request {
         case .createMachine, .resumeCreation: break
         default:
@@ -340,7 +365,11 @@ extension JobQueue: JobService {
         let deadline = ContinuousClock.now + wait
         while true {
             guard let status = entries[id]?.status else { throw ServiceError.noSuchJob(id.description) }
-            if status.state.isFinal || ContinuousClock.now >= deadline {
+            if status.state.isFinal {
+                entries[id]?.isRead = true
+                return status
+            }
+            if ContinuousClock.now >= deadline {
                 return status
             }
             try await Task.sleep(for: .milliseconds(100))
@@ -367,9 +396,11 @@ extension JobQueue: JobService {
                     ? try await output.read(
                         stream, of: id, at: offset, length: Int(min(UInt64(length), total - offset)))
                     : Data()
-                return GuestOutputChunk(
-                    data: data, offset: offset,
-                    isEnd: status.state.isFinal && offset + UInt64(data.count) == total)
+                let isEnd = status.state.isFinal && offset + UInt64(data.count) == total
+                if isEnd {
+                    entries[id]?.isRead = true
+                }
+                return GuestOutputChunk(data: data, offset: offset, isEnd: isEnd)
             }
             try await Task.sleep(for: .milliseconds(100))
         }

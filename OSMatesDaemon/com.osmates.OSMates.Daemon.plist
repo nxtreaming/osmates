@@ -3,7 +3,9 @@
 <!--
     LaunchAgent for osmatesd. OSMates.app copies this file to Contents/Library/LaunchAgents and registers it
     with SMAppService.agent(plistName:). launchd starts the daemon on the first message to any of its Mach
-    services: one for each of OSMates' programs, which osmatesd tells apart by them (ADR-0077).
+    services: one for each of OSMates' programs, which osmatesd tells apart by them (ADR-0077). Label,
+    BundleProgram and MachServices are part of the update's bootstrap and stay from the first release on
+    (ADR-0093).
 -->
 <plist version="1.0">
 <dict>
