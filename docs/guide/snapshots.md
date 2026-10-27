@@ -12,7 +12,7 @@ osmates snapshot revert dev clean
 
 - A running machine keeps running. It pauses for a fraction of a second, longer for a disk in many pieces.
 - `--memory` saves the memory too, so a revert resumes the machine where it was. That adds about half a second per GiB in use.
-- A revert to a snapshot with memory brings back the processors, memory and display it was taken with.
+- A revert to a snapshot with memory brings back the processors, memory, display and Windows processor name it was taken with.
 - A revert saves the machine as it is first, unless its policy says not to.
 - Then a running machine is turned off without shutting down, so writes to shared folders it hadn't finished are lost. A machine that's already shutting down is waited for.
 - What the machine wrote since the snapshot is lost.

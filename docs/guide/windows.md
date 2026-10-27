@@ -26,6 +26,7 @@ You need your own license: OSMates installs Windows without activating it.
 - A power button.
 - On a Mac with a battery, battery and charging that mirror your Mac.
 - The machine's identifier as its SMBIOS UUID, which `osmates vm info` shows. A clone gets its own.
+- A processor named OSMates Virtual CPU, with the same name, maker and ID on any Mac and after any update. Windows shows a speed of its own, which can differ on another Mac or macOS. Rename it while the machine is shut down, in Machine Settings or with `osmates vm set win --processor-name "..."`. A clone keeps it.
 - A clock that keeps local time, as on a PC, in the zone Windows is set to. It's UTC at first, and the time zone of your Mac never reaches it. The clock carries over a stop, a revert and a clone.
 
 ## Change the display

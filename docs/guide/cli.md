@@ -105,7 +105,8 @@ Coordinates are guest pixels from the top-left corner, as in screenshots. `vm ty
 osmates vm set dev --cpus 4 --memory 8G --network shared:lab
 osmates vm set win --shortcuts pc
 osmates vm set win --clipboard both
+osmates vm set win --processor-name "Lab CPU"
 osmates vm set dev --disk 64G
 ```
 
-CPUs, memory, the network and the disk change while the machine is shut down, within the limits of your Mac. The rest change at once. [The app](app.md#change-a-machines-settings) has the same settings.
+CPUs, memory, the network, the disk and the processor's name change while the machine is shut down, CPUs and memory within the limits of your Mac. The rest change at once. [The app](app.md#change-a-machines-settings) has the same settings.
