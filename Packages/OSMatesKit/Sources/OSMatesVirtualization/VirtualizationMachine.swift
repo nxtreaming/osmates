@@ -459,7 +459,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         let saved: SavedMachine
         do {
             do {
-                try await virtualMachine.saveMachineStateTo(url: files.virtualizationState)
+                try await saveMemory(to: files.virtualizationState)
             } catch {
                 let shares = servedShares?.directories.keys.sorted() ?? []
                 guard shares.isEmpty else {
@@ -489,6 +489,17 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         }
         end(with: .suspended)
         return saved
+    }
+
+    // Timed beside the restore: the framework's save is Apple's, which OSMates only measures (ADR-0064).
+    private func saveMemory(to url: URL) async throws {
+        let clock = ContinuousClock()
+        let started = clock.now
+        try await virtualMachine.saveMachineStateTo(url: url)
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        Self.logger.notice(
+            "The framework saved \(self.name, privacy: .public)'s memory, \(size >> 20) MiB in \((clock.now - started) / .milliseconds(1), format: .fixed(precision: 0), privacy: .public) ms"
+        )
     }
 
     // The saved state and the machine's files on permanent storage, off the main thread.
@@ -559,8 +570,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         do {
             if includingMemory {
                 do {
-                    try await virtualMachine.saveMachineStateTo(
-                        url: SavedStateFiles(url: directory).virtualizationState)
+                    try await saveMemory(to: SavedStateFiles(url: directory).virtualizationState)
                 } catch {
                     // Apple documents no save of a machine whose shares are in use; such a failure names them
                     // (ADR-0082 point 1).

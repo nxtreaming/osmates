@@ -47,6 +47,63 @@ extension IntegrationTests {
             #expect(listed.map(\.includesMemory) == [true, false])
         }
 
+        // Virtualization.framework's save and restore are Apple's: reported, not gated (ADR-0064 point 23).
+        @Test(
+            .enabled(
+                if: IntegrationEnvironment.setting("OSMATES_MEMORY_SNAPSHOT_LOOP") == "1",
+                "Set OSMATES_MEMORY_SNAPSHOT_LOOP=1."), .timeLimit(.minutes(60)))
+        func timesMemorySnapshotsInARow() async throws {
+            let environment = try #require(environment)
+            let name = "it-memory-loop-\(UUID().uuidString.prefix(8).lowercased())"
+            try environment.run(
+                environment.cli, "vm", "create", name, "--image", "debian-13", "--memory", "8G", "--disk", "16G",
+                "--display", "1280x800")
+            defer { environment.remove(name) }
+            try environment.run(environment.cli, "vm", "start", name, "--wait", "agent", "--no-window")
+            func guest(_ command: String) throws -> String {
+                try environment.guestOutput(name, "sh", "-c", command)
+            }
+            let boot = try guest("cat /proc/sys/kernel/random/boot_id")
+            let filled = try guest("head -c 3G /dev/urandom > /dev/shm/fill && sha256sum /dev/shm/fill")
+            let clock = ContinuousClock()
+            var cycles: [[String: String]] = []
+            for cycle in 1...10 {
+                let since = Date.now
+                let snapshot = "loop-\(cycle)"
+                let saving = clock.now
+                try environment.run(environment.cli, "snapshot", "create", name, "--name", snapshot, "--memory")
+                let saved = clock.now - saving
+                _ = try guest("echo after > /root/after-\(cycle) && sync")
+                let reverting = clock.now
+                try environment.run(environment.cli, "snapshot", "revert", name, snapshot)
+                let reverted = clock.now - reverting
+                var answered = Duration.zero
+                #expect(
+                    try await environment.eventually(timeout: .seconds(120)) {
+                        let absent = try guest("test -e /root/after-\(cycle) && echo present || echo absent")
+                        answered = clock.now - reverting
+                        return absent == "absent"
+                    }, "cycle \(cycle): the snapshot's disk")
+                #expect(try guest("cat /proc/sys/kernel/random/boot_id") == boot, "cycle \(cycle): resumed, not booted")
+                try environment.run(environment.cli, "snapshot", "delete", name, snapshot)
+                let lines = (try? environment.workerLog(of: name, since: since)) ?? []
+                let framework = lines.filter {
+                    $0.contains("The framework saved") || $0.contains("The framework restored")
+                }
+                cycles.append([
+                    "snapshot": "\(saved)", "revert": "\(reverted)", "agent": "\(answered)",
+                    "framework": framework.joined(separator: " | "),
+                ])
+                print(
+                    "Virtualization.framework cycle \(cycle): snapshot \(saved), revert \(reverted), agent \(answered); "
+                        + "\(framework.joined(separator: " | "))")
+            }
+            #expect(try guest("sha256sum /dev/shm/fill") == filled, "the memory's data across 10 reverts")
+            if let data = try? JSONSerialization.data(withJSONObject: cycles, options: [.prettyPrinted, .sortedKeys]) {
+                Attachment.record(data, named: "virtualization-memory-loop.json")
+            }
+        }
+
         // ADR-0048: a machine the person paused stays paused through its snapshots; one without memory skips the
         // guest's flush, which a held guest cannot answer, and is crash-consistent.
         @Test(.timeLimit(.minutes(20)))

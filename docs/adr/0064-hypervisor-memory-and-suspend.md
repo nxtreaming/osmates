@@ -1,10 +1,10 @@
 # ADR-0064: The engine saves a running machine's processors, devices and memory, for snapshots with memory and to suspend it
 
-- Status: proposed. Parts 1 to 3 of roadmap WE-03. Part 1: the day-0 probes, and the save and restore of the vCPUs,
+- Status: proposed. Parts 1 to 4 of roadmap WE-03. Part 1: the day-0 probes, and the save and restore of the vCPUs,
   the GIC, the guest's counter and the memory. Part 2: every device's state, snapshots with memory of a running
   machine and their revert, and the VM Generation ID. Part 3 (points 15 to 19): suspend and resume on both engines,
-  quitting by suspending, `vm suspend`, and the event of a resume from saved memory. Part 4 adds the 50 reverts in a
-  row of the roadmap's criterion. Point 2 uses the snapshot hold of
+  quitting by suspending, `vm suspend`, and the event of a resume from saved memory. Part 4 (points 20 to 23) is for
+  the 50 reverts in a row of the roadmap's criterion. Point 2 uses the snapshot hold of
   [ADR-0053](0053-disk-image-copies-take-the-clone-work.md) as it is. Part 2 supersedes
   [ADR-0029](0029-hypervisor-snapshots.md) point 2's refusal of memory and its consequence that `--memory` fails,
   and amends:
@@ -75,7 +75,28 @@
   logout, restart or shutdown keeps suspend-else-shut-down unless the setting is Shut Down. The runner's refusal to
   suspend is the typed `SuspendRefusal`, ADR-0079's refused memory among its reasons, so a person's question about a
   machine whose memory is refused offers only Shut Down, with the reason.
-- Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26
+
+  Part 4 is for the roadmap's criterion: a snapshot with memory and a revert of an 8 GiB machine, each under 10
+  seconds, 50 times in a row. Probes set what it builds (Context, part 4): a revert turns the machine off, holes are
+  whole mebibytes, the guest agent's flush before a snapshot has a bound, and `memory-snapshot-loop` measures it. A
+  restore that maps the memory file, a read-ahead of that file and incremental saves were probed and not built. Part 4
+  amends:
+  - [ADR-0060](0060-stops-wait-for-windows-servicing.md) point 4 and [ADR-0013](0013-live-snapshots.md) point 4: a
+    revert turns a running, paused or starting machine off once the snapshot its policy takes first is saved, on
+    either engine, without the guest's shutdown; one already shutting down is still waited for;
+  - the first consequence of [ADR-0049](0049-shut-down-through-the-guest-agent.md): a revert of a running machine no
+    longer shuts Windows down through its agent;
+  - points 6, 14 and 17 of this ADR, and its consequence that a revert lets Windows shut down first;
+  - [ADR-0079](0079-snapshots-and-machine-settings.md) point 13: the guest agent's flush before a snapshot waits 2
+    seconds at most;
+  - [ADR-0077](0077-agent-permissions-approvals-and-leases.md) point 10: Undo Agent Session turns a running machine
+    off instead of stopping it, and starts it again;
+  - [ADR-0055](0055-windows-suite-on-a-base-install.md) point 1: `memory-snapshot-loop` after `memory-snapshot`, which
+    only a run that names it takes, 61 steps in all.
+
+  Records a grey area under [ADR-0002](0002-public-apis-only.md): `MINCORE_PAGED_OUT` (point 21). It does DV-11's
+  resume step in `IntegrationTests.Unattended`.
+- Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26; part 4 2026-10-27
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which
   runs the state probe, `OSMatesStateProbe`, both ways; the day-0 probes of `docs/spikes/probes/we03`. Every run below
@@ -175,6 +196,25 @@
     a pause, so that the queues point 15 saves run on the same disk after the resume. Where the design named Ubuntu
     26.04, it boots Debian 13 with Secure Boot and the TPM, as `bootsLinuxWithSecureBootAndATPM` does, to compare PCRs
     0, 1 and 7, and it checks no VM generation, which no Linux machine has in this build.
+  - Part 4: `MemoryImageTests` (`writesWholeMebibytesAndLeavesBlocksWithoutDataAsHoles`,
+    `writesUntouchedPagesAsZerosWithoutTouchingThem`, `readsBackEveryByte`, `leavesHolesAsZeros`,
+    `writesARunOfBlocksInFewCalls`, `finishesShortWrites`, `failsCleanlyWhenAWriteFails`), also under the Thread
+    Sanitizer, and `writesUntouchedPagesAsZerosWithoutTouchingThem`, the test of the zero buffer, fails when the writer
+    reads the untouched pages; `VirtualMachineSupervisorTests` (`revertTurnsTheRunningMachineOffWithoutAskingItsGuest`,
+    `revertsWithNothingSavedFirstByTurningItOffAtOnce`, `stopsAMachineThatShutsDownBeforeSavingIt`,
+    `aFailedSnapshotBeforeRevertingStopsTheRevert`, `revertsAStartingMachineOnceItRuns`,
+    `revertsAPausedMachineWhenTheSnapshotBeforeIsRefused`, `revertTurnsOffAMachineThePersonPausedOnceItIsSaved`,
+    `revertingToMemoryTurnsTheMachineOffAndResumesItFromTheSnapshot`,
+    `aRevertOfAMachineThatShutsDownForcesOnlyPastTheOldBound`, `aRevertOfAMachineWhoseShutdownEndsIsNotForced`,
+    `aRevertOfAMachineThatDoesNotTurnOffRevertsNothing`, `aCancelledRevertRevertsNothing`),
+    `VirtualMachineSupervisorLeaseTests.undoTurnsOffAndStartsARunningMachine`, `VirtualMachineRunnerTests`
+    (`takesTheSnapshotOnceTheAgentsFlushOutlastsItsBound`, with and without memory,
+    `countsTheDisksFlushedWithinTheBound`) and `WindowsSuitePlanTests.runsTheMemorySnapshotLoopOnlyWhenNamed`; the
+    probes of Context, part 4. Its guest checks run in the group run on main: the Windows suite's
+    `memory-snapshot-loop`, with `snapshot-revert`, `memory-snapshot`, `suspend`, `settings-and-session` and `shares`,
+    on a clone of `winbase-dd8add0`; `IntegrationTests.HypervisorEngine.suspendsLinuxOnTheEngineInARow`, the canary of
+    point 21; `IntegrationTests.Snapshots.timesMemorySnapshotsInARow` and `IntegrationTests.MacOS`, which report
+    Virtualization.framework's times; and `IntegrationTests.Unattended`'s resume.
 
 ## Context
 
@@ -279,6 +319,59 @@ Part 3 suspends machines. What it builds on:
   when it cannot, `saveMachineStateTo` is to be expected to fail.
 - A snapshot's saved state stays in its folder after a revert; a suspension's must be used once.
 
+Part 4 is for the roadmap's 10 seconds, 50 times in a row, which part 3 did not meet. What it builds on:
+
+- On a calm host a snapshot with memory took 4.57 seconds and its revert 19.62, the agent answering 23.36 seconds
+  after the revert began; other runs reverted in 5.15 to 13.15 seconds, and in 19.6 to 50.1 under load. One revert's
+  events show where its time went: the snapshot its policy took first, 5 seconds; Windows' shutdown, 42 seconds, part
+  of it installing updates; then 3 seconds to the new worker's restore, of which splitting the reverted disk from the
+  snapshot's took 1.2 and reading 2,983 MiB of memory 0.85, and the agent 1 second after. A forced stop first waits up
+  to 2 seconds for the screen's thumbnail.
+- A save under load held the guest up to 155.6 seconds, 136.4 of them writing 5.8 GiB: the writer reads pages the Mac
+  had compressed or swapped. Point 6 reads `MINCORE_PAGED_OUT` to find those, a bit the SDK's `sys/mman.h` defines and
+  `mincore(2)` does not list.
+- The guest agent's flush before a snapshot had no bound; a suspend's has 5 seconds. Flushing a share's whole volume
+  ends Windows' virtiofs service ([ADR-0043](0043-shared-folders.md)), so the flush reaches only the guest's disks.
+- Apple's page for `hv_vm_map` asks for "a single VM region, typically allocated with mmap or mach_vm_allocate"; the
+  engine already maps its firmware's files into its guests. A private mapping of the memory file could restore a
+  machine without reading it, and a clone of that file with the changed mebibytes rewritten could save it. Restoring
+  from a private mapping of the memory file and saving what changed against it is a known technique for virtual
+  machine snapshots.
+
+Five probes, on 2026-10-27 on the same Mac and macOS, decided what part 4 builds. They ran from patches that were never
+merged, the Windows ones on throwaway clones of `winbase-dd8add0` (8 GiB, 4 vCPUs, signed in), one guest at a time:
+
+- **Turning the machine off (P5).** Five reverts each way, interleaved, at a host load of 6 to 16: with the guest's
+  shutdown a revert took a median of 7.27 s (6.91 to 13.26 s), the agent answering 11.76 s after it began; turned off
+  without the last thumbnail, 1.39 s (1.28 to 2.54 s) and 5.41 s. The snapshot before the revert took 0.88 to 2.01 s
+  (the screenshot 0.21 to 0.24 s, the agent's flush 0.06 to 0.95 s, the copies' split 0.6 to 0.8 s), the power-off
+  0.26 s; the new worker then split the reverted disk in 0.9 to 1.5 s and read the memory in 1.3 to 2.2 s. Of 134
+  flushes before a snapshot in all the probes, the 30 on a calm host took 1.903 s at most, and on a busy host up to
+  10.2 s.
+- **A restore that maps the file (P1, P3).** Hypervisor.framework takes a private `mmap` of the memory file, fixed over
+  the machine's memory, as one region: the guest reads the file, its writes and the host's reach each other, the file
+  never changes, and `mincore` marks the written pages anonymous and copied. A mapped Windows of 8 GiB had a footprint
+  of 1.9 to 2.6 GiB 30 s after its restore, against 11.0 GiB after the read, since a page both the host and the guest
+  touched counts twice. But in 10 cycles of each, the agent answered 14.98 s after a mapped revert began, 11.00 s with
+  a read-ahead of the file, and 9.82 s after a read. A write with `F_NOCACHE` from a private file mapping copies every
+  page it writes, so a save of mapped memory needs a buffer between; with one, a full save of mapped memory was 2.2 to
+  7.4 s slower than one of the same memory read, in 4 of 5 interleaved pairs.
+- **Incremental saves (P4).** 75 to 92% of Windows' mebibytes changed within 25 s of a revert, and 90% within 10 s. A
+  clone of the file with the changed mebibytes written again took a median 0.84 of a full save's time, never half; the
+  two files were equal in 3 compares of 3.
+- **Hole sizes (P2, P4).** On a real Windows memory file, holes of whole mebibytes left 8,096 extents against 35,521
+  with 16 KiB holes; a clone's first write split in 0.044 s against 0.403 s, and the file was freed in 0.07 s against
+  0.26 s. Saves took as long with either size, beyond the host's noise.
+
+So part 4 does not map the memory file, read it ahead, save incrementally, or keep a mapped file out of the trash while
+its machine runs. Mapping and the read-ahead cost the agent's answer and the save's time that the 10 seconds need, for
+the footprint alone. Incremental saves gained too little, a median 0.84 of a full save and never half, and without the
+mapped restore they have no base to save against.
+
+The probes also put the 10 seconds near what the Mac gives: a calm host saved 8 GiB of Windows' memory in 2.3 to
+2.8 s, a load of 8 to 20 in 5 to 30 s, and spikes took up to 114 s; splitting the disk's copies took up to 13.2 s; and
+only 2 of 28 cycles started with a load of 8 or less and 8 GiB of free, inactive, speculative and purgeable memory.
+
 ## Decision
 
 1. **A saved state.** A folder with two files:
@@ -358,7 +451,8 @@ Part 3 suspends machines. What it builds on:
    a file opened with `F_NOCACHE`. They leave out the 16 KiB pages of zeros. A page that `mincore` finds neither in
    memory nor paged out was never touched, and is left out without being read, as a read would have the host fill
    it. XNU reports a page its compressor holds as paged out, so such a page is read. After `F_FULLFSYNC` they punch the runs between the data they wrote into holes, as APFS fills some of the
-   gaps, and `F_FULLFSYNC` again. A failed write removes the file, and a full volume is named as such.
+   gaps, and `F_FULLFSYNC` again. A failed write removes the file, and a full volume is named as such. Point 21 makes
+   the holes whole mebibytes.
 
    A restore reads the regions that `SEEK_DATA` and `SEEK_HOLE` give, cut at the stripes, with four threads and
    `F_NOCACHE`, into memory nothing has written since it was mapped. Holes stay zero there and are not even touched.
@@ -511,9 +605,9 @@ Part 3 suspends machines. What it builds on:
     to store, and refuses the snapshot otherwise; this holds for Virtualization machines too. It reads the volume of
     the snapshot folder's nearest existing parent; a volume whose space cannot be read is logged, and the save goes
     ahead. The guest agent does not
-    flush first; the worker sets the guest's clock after the hold. A revert stops the machine as any stop does
-    ([ADR-0060](0060-stops-wait-for-windows-servicing.md)), puts the files back, gives the machine a new generation and
-    resumes it in a new worker from the snapshot's folder, which stays.
+    flush first; the worker sets the guest's clock after the hold. A revert turns the machine off (point 20), puts the
+    files back, gives the machine a new generation and resumes it in a new worker from the snapshot's folder, which
+    stays.
 
 15. **Suspending (part 3).** `osmates vm suspend` and `vm_suspend`, jobs, Machine > Suspend and Suspend in the Dock
     menu, and a worker asked to quit (the Dock's Quit, a logout, a restart, a shutdown) save a running machine and turn
@@ -551,11 +645,11 @@ Part 3 suspends machines. What it builds on:
     `hv_gic_set_state` or its registers, which point 11 left to the worker's log.
 
 17. **Stopping is not quitting (part 3).** osmatesd stops a machine through the worker's session: `vm stop`, an owner's
-    exit, a revert's stop and an ephemeral machine's end ask the guest to shut down as before, and the worker ends with
-    the machine. A worker that has not checked in is asked to quit, and an ephemeral machine whose worker does not
-    take the stop is forced past [ADR-0060](0060-stops-wait-for-windows-servicing.md)'s bound, as one whose guest does
-    not stop. A stop that arrives during a suspend waits for it, and the machine ends suspended; when the save fails,
-    the stop goes on and the worker still ends with the machine.
+    exit and an ephemeral machine's end ask the guest to shut down as before, a revert turns the machine off (point 20),
+    and the worker ends with the machine. A worker that has not checked in is asked to quit, and an ephemeral machine
+    whose worker does not take the stop is forced past [ADR-0060](0060-stops-wait-for-windows-servicing.md)'s bound, as
+    one whose guest does not stop. A stop that arrives during a suspend waits for it, and the machine ends suspended;
+    when the save fails, the stop goes on and the worker still ends with the machine.
 
 18. **A suspended machine (part 3).** Its state is `suspended`, a final state that osmatesd reads from the bundle, so
     it outlives a restart of osmatesd and of the Mac; workers call `disableRelaunchOnLogin`, and the machine stays
@@ -593,6 +687,54 @@ Part 3 suspends machines. What it builds on:
     enabled while the machine runs or the person paused it, has a place and an engine that saves it, and takes no
     snapshot.
 
+20. **A revert turns the machine off (part 4).** A revert of a running, paused or starting machine takes the snapshot
+    its policy asks for, as before, then turns the machine off as a forced stop does, without the screen's last
+    thumbnail, and after the forced stop waits up to 10 seconds more for it to stop; a machine that does not stop
+    leaves the revert not made.
+    The guest is not asked to shut down: its state is being thrown away, and the snapshot before the revert keeps its
+    disks, with its memory when the policy says so. Its events show the forced stop. A machine that was already
+    shutting down is waited for as [ADR-0060](0060-stops-wait-for-windows-servicing.md) has it, then saved, so a revert
+    never cuts servicing that had begun. A snapshot that fails leaves the machine running and the revert not made.
+    Undo Agent Session reverts the same way, and so do both engines, as osmatesd does it. The other stops of ADR-0060
+    point 4, an ephemeral machine's end and an installing creation's delete, keep the guest's shutdown.
+
+21. **Holes are whole mebibytes (part 4).** `memory.bin` keeps the guest's memory at its offsets in blocks of 1 MiB. A
+    block that holds a page of data is written whole: its pages of data from the memory, and its pages of zeros and
+    those the guest never touched from a buffer of zeros, so that the untouched ones are never read. A block without a
+    page of data is a hole, punched after the first `F_FULLFSYNC` as point 6 has it. Each run of blocks is written with
+    `pwritev`, as few calls as `IOV_MAX` allows. A restore reads the file's data as point 6 has it. The format stays 1.
+
+    `MINCORE_PAGED_OUT`, which point 6 reads to find the pages the Mac compressed or swapped, is in the SDK's header and
+    not in `mincore(2)`: a grey area under [ADR-0002](0002-public-apis-only.md). Its canary is
+    `IntegrationTests.HypervisorEngine.suspendsLinuxOnTheEngineInARow`: before the first suspend it pauses the guest and
+    has the Mac push the worker's memory out, as [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md)'s
+    probe does and only on a Mac nobody uses, requires some of it compressed or swapped, and the guest then checks all
+    of the 1 GiB it keeps; a page saved as zeros for want of the bit is a `BAD` round. On a Mac in use it squeezes
+    nothing, a known issue, and leaves the bit unchecked.
+    `MemoryImageTests.writesUntouchedPagesAsZerosWithoutTouchingThem` tests the zero buffer, not the bit. The fallback
+    is a save that reads every page, as when `mincore` fails.
+
+22. **The flush's bound (part 4).** The guest agent's flush before a snapshot of a running machine waits 2 seconds at
+    most, the longest flush of a calm host in the probes rounded up; past it the snapshot goes on, and its disks count
+    as not flushed. One bound serves every snapshot, as the worker is not told why a snapshot is taken.
+
+23. **Measuring (part 4).** The Windows suite's `memory-snapshot-loop`, after `memory-snapshot`, runs only when
+    `OSMATES_WINDOWS_STEPS` names it: 50 cycles, `OSMATES_MEMORY_SNAPSHOT_CYCLES` for another number, on the run's
+    machine with 8 GiB, set while it is stopped and set back after, and the standard snapshot policy. Each cycle types
+    into Notepad, takes `snapshot create --memory`, writes a marker, takes `snapshot revert` and waits for the agent's
+    answer; then the marker is gone, the uptime went on from the saved one, the VM generation is new, Notepad holds its
+    text and takes new keys, the clock is within 2 seconds, the network has an address, the display kept its size, and
+    the snapshot is deleted. The revert is timed until the machine runs again, the new worker's split of the disk and
+    read of the memory included, and `snapshot revert`'s return, once that worker is launched, is kept beside it. It
+    reports the snapshot, the revert and the agent's answer apart, with their median, p95 and maximum, and for each
+    cycle the Mac's load, its free, inactive, speculative and purgeable memory, its swap and the swap-ins of each
+    operation, in `memory-snapshot-loop.json`. Any error fails it. A cycle counts toward the 10 seconds when, at its
+    start, the Mac's load is 8 or less and that memory makes 8 GiB; a counted snapshot or revert of 10 seconds or more
+    fails the step, and with fewer than 9 in 10 cycles counted the gate is not judged, a known issue that lists the
+    cycles left out with their numbers and swap-ins. Virtualization.framework's save and restore are Apple's: the
+    worker logs how long each took, and `IntegrationTests.Snapshots.timesMemorySnapshotsInARow` and
+    `IntegrationTests.MacOS` report them, not gated.
+
 ## Consequences
 
 - Saving and restoring the processors and memory works across processes on this Mac, through either way of restoring
@@ -621,8 +763,7 @@ Part 3 suspends machines. What it builds on:
   compressor holding up to 18 GB, 4.7 GiB of Windows' memory took 61.5 s, where the day-0 probe wrote 8 GiB of
   resident memory in 3.9 s. The 10 seconds of the roadmap need a host with memory to spare.
 - A snapshot with memory holds the guest while its memory is written, and needs the machine's memory and 1 GiB more
-  of the volume first. A revert still lets Windows shut down first, as any stop does
-  ([ADR-0060](0060-stops-wait-for-windows-servicing.md)).
+  of the volume first.
 - The roadmap's 10 seconds are measured per operation, the snapshot and the revert each, on an 8 GiB Windows guest,
   as the owner decided. That measure is part 4's gate; part 2 does not claim it.
 - Frames the network device read from the link and had not delivered are lost with a save, as on a network that
@@ -646,3 +787,20 @@ Part 3 suspends machines. What it builds on:
 - A suspension that no longer loads, after a macOS update or on another Mac, keeps the machine suspended; `vm stop
   --discard` turns it into a machine stopped on its disks, as after a power cut unless they were flushed.
 - A suspended machine's disk does not grow until it is resumed and shut down, or its memory is discarded.
+- Part 4: a revert no longer waits for the guest to shut down. Writes to the Mac's shares that the guest still held in
+  its cache are lost, as at a power cut, on every guest; the snapshot before the revert keeps the guest's disks.
+  Servicing that waits for a shutdown does not run in the state the revert discards. A revert asked while the machine
+  shuts down still waits for it.
+- The 10 seconds hold on a calm host and depend on the host otherwise: in the probes `snapshot revert` returned in 1.3
+  to 2.5 s and the new worker then split the disk and read the memory in 2.2 to 3.7 s, and a snapshot with 8 GiB of
+  Windows' memory took 2.3 to 2.8 s, while a busy Mac saved it in 5 to 30 s and splitting the disk's copies took up to
+  13.2 s. The loop's 9 counted cycles in 10 need a Mac with more memory to spare than the development Mac had while it
+  was in use.
+- A restored worker still counts each restored page twice in its footprint, the host's read and the guest's own: 11
+  to 13 GiB for an 8 GiB Windows. A restore that maps the file would bring that to 2 to 3 GiB, at the cost the probes
+  measured.
+- `memory.bin` takes more room for data in scattered pages and holds fewer pieces, which keeps a clone's first write
+  and a delete's free short; a restore reads whole mebibytes, their pages of zeros too, into memory.
+- A snapshot whose guest agent does not flush within 2 seconds takes crash-consistent disks.
+- A later macOS whose `mincore` stops reporting compressed pages fails the canary on a Mac nobody uses; saves then read
+  every page until that is fixed. A run on a Mac in use does not check the bit.

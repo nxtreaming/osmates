@@ -21,6 +21,9 @@
   Point 1 is amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 13: a running machine's guest agent
   flushes before a snapshot with memory too, so that its disks boot on their own, and on Virtualization.framework a
   Linux guest's memory is saved only while the guest drives its USB controller.
+  Point 4 is amended by part 4 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) (point 20): a revert turns the
+  running machine off once the snapshot before it is saved, without the guest's shutdown, on either engine; one already
+  shutting down is waited for.
 - Date: 2026-10-07
 - Evidence: [spike S4](../spikes/2026-10-07-s4-live-snapshots.md), `IntegrationTests.Snapshots`
 

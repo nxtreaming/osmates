@@ -150,9 +150,9 @@ struct HostMemorySqueeze {
         return false
     }
 
-    // Allocates and fills memory 256 MiB at a time until the machine's process has 3 GiB pushed out, then frees it
+    // Allocates and fills memory 256 MiB at a time until the machine's process has `goal` pushed out, then frees it
     // all; stops early at the budget, after 2 minutes, after 10 s of warning pressure or at critical pressure.
-    static func squeeze(_ pid: Int32, pressure: Pressure) throws -> Outcome {
+    static func squeeze(_ pid: Int32, pressure: Pressure, until goal: UInt64 = target) throws -> Outcome {
         let budget = try budget()
         let swapBefore = try swapUsed()
         let compressorBefore = try PageCounts.read()["Pages occupied by compressor"]
@@ -170,8 +170,8 @@ struct HostMemorySqueeze {
         var lastCheck = start
         var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
         var pushed = try pushedOut(of: pid)
-        var ended = "pushed out \(target) bytes"
-        while pushed < target {
+        var ended = "pushed out \(goal) bytes"
+        while pushed < goal {
             if UInt64(regions.count + 1) * UInt64(step) > budget {
                 ended = "the budget"
                 break

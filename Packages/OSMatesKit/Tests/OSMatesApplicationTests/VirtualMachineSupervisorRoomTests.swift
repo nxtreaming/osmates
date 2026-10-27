@@ -107,7 +107,7 @@ extension VirtualMachineSupervisorTests {
         await store.setVolume(Self.short)
 
         let revert = Task { try await supervisor.revert("dev", to: "clean") }
-        while control.stopCount == 0 { await Task.yield() }
+        while control.powerOffCount == 0 { await Task.yield() }
         launcher.exit(7)
         await #expect(throws: Self.refusal(.start)) { try await revert.value }
 

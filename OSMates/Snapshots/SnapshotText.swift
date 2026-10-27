@@ -73,10 +73,17 @@ enum SnapshotText {
             lines.append(
                 String(
                     localized:
-                        "\(plan.machine)’s disks return to \(plan.target.createdAt.formatted(date: .omitted, time: .shortened)). Changes since then are lost, yours included. Shared folders and copies on this Mac stay as they are."
+                        "\(plan.machine)’s disks return to \(plan.target.createdAt.formatted(date: .omitted, time: .shortened)). Changes since then are lost, yours included. If it’s running, it’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too. Copies on this Mac stay as they are."
                 ))
         } else {
             lines.append(String(localized: "What \(plan.machine) wrote since \(date) is lost."))
+            if plan.afterwards != .staysStopped {
+                lines.append(
+                    String(
+                        localized:
+                            "If it’s running, it’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost."
+                    ))
+            }
         }
         switch plan.afterwards {
         case .resumes: lines.append(String(localized: "The machine resumes where it was then."))

@@ -14,6 +14,7 @@ osmates snapshot revert dev clean
 - `--memory` saves the memory too, so a revert resumes the machine where it was. That adds about half a second per GiB in use.
 - A revert to a snapshot with memory brings back the processors, memory and display it was taken with.
 - A revert saves the machine as it is first, unless its policy says not to.
+- Then a running machine is turned off without shutting down, so writes to shared folders it hadn't finished are lost. A machine that's already shutting down is waited for.
 - What the machine wrote since the snapshot is lost.
 
 A Windows snapshot with memory needs room for the machine's memory and 1 GiB more. Windows sees a new VM Generation ID after every revert, and in a clone.

@@ -122,7 +122,7 @@ extension VirtualMachineSupervisorTests {
         #expect(await store.compactions == [machine.id])
     }
 
-    // A running machine's revert stops it first; nothing compacts the disk between the stop and the revert, and the
+    // A running machine's revert turns it off first; nothing compacts the disk between the stop and the revert, and the
     // revert's own start goes ahead.
     @Test func refusesToCompactBetweenARevertsStopAndTheRevert() async throws {
         let supervisor = makeSupervisor()
@@ -131,7 +131,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await runMachine(machine, in: supervisor)
         await store.holdReverts()
         let revert = Task { try await supervisor.revert("dev", to: "clean") }
-        try await eventually { control.stopCount == 1 }
+        try await eventually { control.powerOffCount == 1 }
         launcher.exit(7)
         try await eventually { await store.heldRevertCount == 1 }
 

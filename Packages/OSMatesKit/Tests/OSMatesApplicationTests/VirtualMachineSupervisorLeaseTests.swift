@@ -246,17 +246,19 @@ import Testing
         #expect(try await sessionSnapshots(machine).first?.session?.isLive == true)
     }
 
-    @Test func undoStopsAndStartsARunningMachine() async throws {
+    // As a revert: turned off without its guest's shutdown (ADR-0064 point 20).
+    @Test func undoTurnsOffAndStartsARunningMachine() async throws {
         let machine = try await world.machine()
         try await world.run(machine, worker: 8)
         _ = try await supervisor.takeControl(of: machine.id, for: holder())
         let snapshot = try #require(try await sessionSnapshots(machine).first)
 
         let undo = Task { try await supervisor.undoAgentSession(of: "dev") }
-        try await eventually { world.control.stopCount == 1 }
+        try await eventually { world.control.powerOffCount == 1 }
         world.launcher.exit(8)
 
         #expect(try await undo.value.status.state == .starting)
+        #expect(world.control.stopCount == 0, "the guest is not asked")
         #expect(await world.store.reverts.last?.snapshot == snapshot.id)
         #expect(world.launcher.launched == [machine.id, machine.id])
     }

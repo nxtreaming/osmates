@@ -316,10 +316,16 @@ extension IntegrationTests {
             #expect(started.contains("Clock: set;"), "\(started)")
             let before = try addresses(of: name, in: environment)
 
+            let clock = ContinuousClock()
+            let saving = clock.now
             try environment.run(environment.cli, "snapshot", "create", name, "--name", "nw-warm", "--memory")
+            let saved = clock.now - saving
             let mark = try environment.lastEvent(of: name)
+            let reverting = clock.now
             try environment.run(environment.cli, "snapshot", "revert", name, "nw-warm")
             let reverted = ContinuousClock.now
+            // WE-03 part 4 reports them; Virtualization.framework's save and restore are Apple's (ADR-0064 point 23).
+            print("macOS's snapshot with memory took \(saved), its revert \(reverted - reverting).")
             let connected = try await environment.eventually(timeout: .seconds(15)) {
                 try environment.event("the guest's network: connected", of: name, after: mark) != nil
             }

@@ -193,10 +193,6 @@ extension VirtualMachineRunner {
             withoutNetwork: withoutNetwork)
     }
 
-    private func flushGuestDisks(within limit: Duration) async -> Bool {
-        (try? await Self.withTimeout(limit) { await self.flushGuestDisks() }) ?? false
-    }
-
     // The run loop can hear the engine's end before the suspend returns, so the record is read back then.
     func reportSuspended() async {
         isSuspending = false

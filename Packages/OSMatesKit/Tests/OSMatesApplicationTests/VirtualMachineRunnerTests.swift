@@ -20,7 +20,8 @@ import Testing
         capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil,
         programClock: @escaping @Sendable () -> SuspendingClock.Instant = { .now },
         agentPointerLimit: Duration = InputAction.approachLimit, approachBudget: Duration = InputAction.approachBudget,
-        approachWindow: Duration = InputAction.maximumTypingDuration
+        approachWindow: Duration = InputAction.maximumTypingDuration, suspendFlush: Duration = .seconds(5),
+        snapshotFlush: Duration = .seconds(2)
     ) -> VirtualMachineRunner {
         VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
@@ -32,7 +33,8 @@ import Testing
                 agentLostAfter: .milliseconds(100),
                 unresponsiveAfter: .milliseconds(200), agentUpdateWait: agentUpdateWait, pasteWait: pasteWait,
                 snapshotShownAfter: snapshotShownAfter, snapshotWait: snapshotWait,
-                agentPointerLimit: agentPointerLimit, approachBudget: approachBudget, approachWindow: approachWindow),
+                agentPointerLimit: agentPointerLimit, approachBudget: approachBudget, approachWindow: approachWindow,
+                suspendFlush: suspendFlush, snapshotFlush: snapshotFlush),
             guestAgents: guestAgents, workerLog: { "worker log" }, capacity: capacity)
     }
 
@@ -347,7 +349,8 @@ import Testing
         capacity: (@Sendable (URL) throws -> LibraryVolume)? = nil,
         programClock: @escaping @Sendable () -> SuspendingClock.Instant = { .now },
         agentPointerLimit: Duration = InputAction.approachLimit, approachBudget: Duration = InputAction.approachBudget,
-        approachWindow: Duration = InputAction.maximumTypingDuration
+        approachWindow: Duration = InputAction.maximumTypingDuration, suspendFlush: Duration = .seconds(5),
+        snapshotFlush: Duration = .seconds(2)
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         let spec = spec ?? self.spec
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
@@ -357,7 +360,7 @@ import Testing
             snapshotShownAfter: snapshotShownAfter, snapshotWait: snapshotWait, answerWait: answerWait,
             startedProcessKept: startedProcessKept, guestAgents: guestAgents, capacity: capacity,
             programClock: programClock, agentPointerLimit: agentPointerLimit, approachBudget: approachBudget,
-            approachWindow: approachWindow)
+            approachWindow: approachWindow, suspendFlush: suspendFlush, snapshotFlush: snapshotFlush)
         engine.prepareGuest = start
         let made = engine.machines.count
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }

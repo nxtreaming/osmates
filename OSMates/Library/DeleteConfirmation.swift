@@ -156,7 +156,7 @@ enum Confirmation {
                 String(localized: "Undo \(agent)’s session on \(item.name)?"),
                 detail: String(
                     localized:
-                        "\(item.name)’s disks return to \(time). Changes since then are lost, yours included. Shared folders and copies on this Mac stay as they are."
+                        "\(item.name)’s disks return to \(time). Changes since then are lost, yours included. If it’s running, it’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too. Copies on this Mac stay as they are."
                 ) + saved,
                 action: String(localized: "Undo Session"), style: .withoutDefault)
         else { return }

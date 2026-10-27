@@ -130,7 +130,8 @@ struct WindowsSuitePlanTests {
                 "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete",
                 "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker", "disk-grow",
                 "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert", "memory-snapshot",
-                "suspend", "settings-and-session", "clone", "keyboard-bugcheck", "moved-bundle", "servicing-stop",
+                "memory-snapshot-loop", "suspend", "settings-and-session", "clone", "keyboard-bugcheck", "moved-bundle",
+                "servicing-stop",
             ])
         #expect(steps.filter { $0.kind == .install }.map(\.id) == ["install"])
         func step(_ id: String) throws -> Plan.Step { try #require(steps.first { $0.id == id }) }
@@ -183,8 +184,27 @@ struct WindowsSuitePlanTests {
             steps, mode: .machine, selection: nil, settings: settings, madeTheMachine: false, base: Self.manifest())
         #expect(
             kept.filter { $0.decision != .run }.map(\.step.id) == [
-                "install", "first-desktop", "restarts", "servicing-stop",
+                "install", "first-desktop", "restarts", "memory-snapshot-loop", "servicing-stop",
             ])
+    }
+
+    // WE-03 part 4: 50 cycles after memory-snapshot, in no mode's run unless named (ADR-0064).
+    @Test func runsTheMemorySnapshotLoopOnlyWhenNamed() throws {
+        let steps = Plan.steps
+        let ids = steps.map(\.id)
+        #expect(ids.firstIndex(of: "memory-snapshot-loop") == ids.firstIndex(of: "memory-snapshot").map { $0 + 1 })
+        #expect(
+            try #require(steps.first { $0.id == "memory-snapshot-loop" })
+                == Plan.Step("memory-snapshot-loop", needs: [.desktop], modes: []))
+        func decision(_ mode: Plan.Mode, _ selection: [String]?) -> Plan.Decision? {
+            Plan.plan(steps, mode: mode, selection: selection, settings: [], madeTheMachine: true)
+                .first { $0.step.id == "memory-snapshot-loop" }?.decision
+        }
+        for mode in [Plan.Mode.iso, .base, .machine] {
+            #expect(decision(mode, nil) == .skipped("it runs only when OSMATES_WINDOWS_STEPS names it"))
+            #expect(decision(mode, ["memory-snapshot-loop"]) == .run)
+        }
+        #expect(decision(.iso, try Plan.select("snapshot-revert...suspend", from: ids)) == .run)
     }
 
     // FX-21's checks, between fio's measures with the trim and BitLocker's encryption (ADR-0053).

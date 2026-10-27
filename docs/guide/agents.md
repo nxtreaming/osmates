@@ -76,7 +76,7 @@ osmates vm control dev --resume
 osmates vm undo-session dev
 ```
 
-Undo Agent Session takes the machine's disks back to the snapshot its session began with. It asks first. Memory, shared folders, copies on your Mac and what the guest sent over its network stay as they are.
+Undo Agent Session takes the machine's disks back to the snapshot its session began with. It asks first. A running machine is turned off without shutting down and starts again, so writes to shared folders it hadn't finished are lost. Otherwise shared folders, copies on your Mac and what the guest sent over its network stay as they are.
 
 ## Know what the tools do
 

@@ -10,7 +10,8 @@ extension IntegrationEnvironment {
     func makeFirmwareMachine(
         named name: String, firmware package: FirmwarePackage = .edk2,
         disks: [DiskSpec] = [], network: NetworkAttachment? = nil, display: DisplaySpec? = nil, tpm: Bool = false,
-        shares: [SharedFolder] = [], cpuCount: Int = 2, directory: URL? = nil, suspension: URL? = nil
+        shares: [SharedFolder] = [], cpuCount: Int = 2, memorySize: UInt64 = 1 << 30, directory: URL? = nil,
+        suspension: URL? = nil
     ) async throws -> (VirtualMachineSpec, URL) {
         let firmware = try await ImageCache(unpacker: .inThisProcess).firmware(package)
         let work =
@@ -22,7 +23,7 @@ extension IntegrationEnvironment {
         try FileManager.default.copyItem(at: firmware.variables, to: variables)
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: variables.path)
         let spec = VirtualMachineSpec(
-            name: name, cpuCount: cpuCount, memorySize: 1 << 30,
+            name: name, cpuCount: cpuCount, memorySize: memorySize,
             boot: .firmware(
                 FirmwareBoot(
                     code: firmware.code, variables: variables,
@@ -39,8 +40,8 @@ extension IntegrationEnvironment {
     func startEngineLinux(
         named name: String, image id: String = "ubuntu-26.04", firmware: FirmwarePackage = .edk2,
         tpm: Bool = false, display: DisplaySpec? = nil, running script: String, network: NetworkAttachment?,
-        shares: [SharedFolder] = [], cpuCount: Int = 2, files: URL? = nil, dataDisks: [DiskSpec] = [],
-        suspension: URL? = nil, prepare: () throws -> [URL] = { [] }
+        shares: [SharedFolder] = [], cpuCount: Int = 2, memorySize: UInt64 = 1 << 30, files: URL? = nil,
+        dataDisks: [DiskSpec] = [], suspension: URL? = nil, prepare: () throws -> [URL] = { [] }
     ) async throws -> (VirtualMachineSpec, [URL]) {
         let image = try #require(GuestImage.catalog.first { $0.id == id })
         let base = try await ImageCache(unpacker: .inThisProcess).baseImage(of: image, limit: .max) { _ in }
@@ -73,7 +74,8 @@ extension IntegrationEnvironment {
         let (spec, work) = try await makeFirmwareMachine(
             named: name, firmware: firmware,
             disks: [DiskSpec(image: disk)] + dataDisks + [DiskSpec(image: disc, readOnly: true)], network: network,
-            display: display, tpm: tpm, shares: shares, cpuCount: cpuCount, directory: files, suspension: suspension)
+            display: display, tpm: tpm, shares: shares, cpuCount: cpuCount, memorySize: memorySize, directory: files,
+            suspension: suspension)
         let prepared = try prepare()
         try run(cli, "vm", "start", work.appending(path: "spec.json").path)
         return (spec, [disk, seed, disc, work] + prepared)

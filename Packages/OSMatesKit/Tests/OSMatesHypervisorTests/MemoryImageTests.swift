@@ -5,7 +5,7 @@ import Testing
 
 @testable import OSMatesHypervisor
 
-// ADR-0064: a machine's memory in a file of its data only, read back into memory nothing has written.
+// ADR-0064: a machine's memory in a file of its blocks of data only, read back into memory nothing has written.
 @Suite(.timeLimit(.minutes(1))) final class MemoryImageTests {
     let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-memory-\(UUID())")
     var mappings: [GuestMemory] = []
@@ -68,38 +68,72 @@ import Testing
         return regions
     }
 
-    @Test func writesOnlyPagesWithData() throws {
+    static let block = MemoryImage.block
+    static let pagesPerBlock = MemoryImage.block / MemoryImage.page
+
+    // The 16 KiB pages of `memory` the host keeps in memory or has paged out.
+    static func touchedPages(of memory: GuestMemory) -> Set<Int> {
+        let size = Int(memory.size)
+        var residency = [CChar](repeating: 0, count: size / Int(getpagesize()))
+        #expect(mincore(memory.pointer, size, &residency) == 0)
+        let pagesPerPage = Self.page / Int(getpagesize())
+        let touched = CChar(MINCORE_INCORE | MINCORE_PAGED_OUT)
+        return Set(residency.indices.filter { residency[$0] & touched != 0 }.map { $0 / pagesPerPage })
+    }
+
+    static func contents(of url: URL) throws -> Data {
+        try Data(contentsOf: url, options: .uncached)
+    }
+
+    // Data in blocks 0, 3 and 4, a page of zeros among block 3's, and block 5 with a page of zeros alone.
+    @Test func writesWholeMebibytesAndLeavesBlocksWithoutDataAsHoles() throws {
         let size = 8 << 20
         let source = memory(size: size)
-        Self.fill(source, pages: [0, 1, 2, 7, 100, 101, 511])
+        let perBlock = Self.pagesPerBlock
+        Self.fill(source, pages: [0, 1, 3 * perBlock + 5, 4 * perBlock + perBlock - 1])
+        memset(source.pointer + (3 * perBlock + 10) * Self.page, 0, Self.page)
+        memset(source.pointer + (5 * perBlock + 2) * Self.page, 0, Self.page)
         let file = folder.appending(path: "memory.bin")
 
         let written = try MemoryImage.write(source, to: file)
 
-        #expect(written == 7 * Self.page)
-        #expect(
-            Self.dataRegions(of: file) == [
-                0..<3 * Self.page, 7 * Self.page..<8 * Self.page, 100 * Self.page..<102 * Self.page,
-                511 * Self.page..<512 * Self.page,
-            ])
+        #expect(written == 3 * Self.block)
+        #expect(Self.dataRegions(of: file) == [0..<Self.block, 3 * Self.block..<5 * Self.block])
+        #expect(try Self.contents(of: file) == Data(bytes: source.pointer, count: size))
         let permissions = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
         #expect(permissions == 0o600)
     }
 
+    // The rest of each block goes from the buffer of zeros, so the pages the guest never touched stay out of memory.
+    @Test func writesUntouchedPagesAsZerosWithoutTouchingThem() throws {
+        let size = 4 << 20
+        let source = memory(size: size)
+        let perBlock = Self.pagesPerBlock
+        let pages = [1, perBlock + 7, 2 * perBlock + 30, 3 * perBlock + perBlock - 1]
+        Self.fill(source, pages: pages)
+        memset(source.pointer + 9 * Self.page, 0, Self.page)
+        let file = folder.appending(path: "memory.bin")
+
+        let written = try MemoryImage.write(source, to: file)
+
+        #expect(written == size)
+        #expect(Self.touchedPages(of: source) == Set(pages + [9]))
+        #expect(try Self.contents(of: file) == Data(bytes: source.pointer, count: size))
+    }
+
     // Data runs across the edge of a 64 MiB stripe, and gaps of one page.
     @Test func readsBackEveryByte() throws {
-        let size = MemoryImage.stripe + 64 * Self.page
+        let size = MemoryImage.stripe + Self.block
         let source = memory(size: size)
         let edge = MemoryImage.stripe / Self.page
-        let pages = [0, 2, 4] + Array(edge - 3..<edge + 3) + [edge + 10, edge + 63]
-        Self.fill(source, pages: pages)
+        Self.fill(source, pages: [0, 2, 4] + Array(edge - 3..<edge + 3) + [edge + 10, edge + 63])
         let file = folder.appending(path: "memory.bin")
         _ = try MemoryImage.write(source, to: file)
         let target = memory(size: size)
 
         let read = try MemoryImage.read(from: file, into: target)
 
-        #expect(read == pages.count * Self.page)
+        #expect(read == 3 * Self.block, "blocks 0, 63 and 64")
         #expect(memcmp(source.pointer, target.pointer, size) == 0)
     }
 
@@ -114,38 +148,65 @@ import Testing
 
         _ = try MemoryImage.read(from: file, into: target)
 
-        #expect(Self.residentPages(of: target) == [3])
+        #expect(Self.residentPages(of: target) == Set(0..<Self.pagesPerBlock))
         #expect(memcmp(source.pointer, target.pointer, size) == 0)
     }
 
-    // A page the guest never touched is not read either, which would have the host give it memory.
-    @Test func leavesUntouchedPagesOutOfMemory() throws {
-        let source = memory(size: 4 << 20)
-        Self.fill(source, pages: [5, 6])
-        memset(source.pointer + 9 * Self.page, 0, Self.page)
+    // A run of blocks goes in as few calls as IOV_MAX vectors allow, every other page from the zeros.
+    @Test func writesARunOfBlocksInFewCalls() throws {
+        let size = 32 << 20
+        let source = memory(size: size)
+        Self.fill(source, pages: Array(stride(from: 0, to: size / Self.page, by: 2)))
+        let file = folder.appending(path: "memory.bin")
+        let calls = Atomic(0)
+
+        let written = try MemoryImage.write(source, to: file) { descriptor, vectors, count, offset in
+            calls.add(1, ordering: .relaxed)
+            return pwritev(descriptor, vectors, count, offset)
+        }
+
+        #expect(written == size)
+        #expect(calls.load(ordering: .relaxed) == 2, "2048 vectors")
+        #expect(try Self.contents(of: file) == Data(bytes: source.pointer, count: size))
+    }
+
+    // A write that takes part of its vectors goes on from the byte where it stopped.
+    @Test func finishesShortWrites() throws {
+        let size = 4 << 20
+        let source = memory(size: size)
+        Self.fill(source, pages: [0, 1, 5, 70, 71, 200])
         let file = folder.appending(path: "memory.bin")
 
-        let written = try MemoryImage.write(source, to: file)
+        let written = try MemoryImage.write(source, to: file) { descriptor, vectors, count, offset in
+            var left = 100_003
+            var taken: [iovec] = []
+            for vector in UnsafeBufferPointer(start: vectors, count: Int(count)) where left > 0 {
+                taken.append(iovec(iov_base: vector.iov_base, iov_len: min(left, vector.iov_len)))
+                left -= taken[taken.count - 1].iov_len
+            }
+            return pwritev(descriptor, taken, Int32(taken.count), offset)
+        }
 
-        #expect(written == 2 * Self.page)
-        #expect(Self.residentPages(of: source) == [5, 6, 9])
+        #expect(written == 3 * Self.block, "blocks 0, 1 and 3")
+        #expect(try Self.contents(of: file) == Data(bytes: source.pointer, count: size))
     }
 
     @Test func failsCleanlyWhenAWriteFails() {
-        let source = memory(size: 2 << 20)
-        Self.fill(source, pages: [0, 10, 20])
+        let source = memory(size: 4 << 20)
+        Self.fill(source, pages: [0, 2 * Self.pagesPerBlock + 5])
         let file = folder.appending(path: "memory.bin")
         let calls = Atomic(0)
 
         #expect(throws: HypervisorError.snapshotFailed(MachineHolds.fullVolume(holding: file.path))) {
-            try MemoryImage.write(source, to: file) { descriptor, bytes, count, offset in
+            try MemoryImage.write(source, to: file) { descriptor, vectors, count, offset in
                 guard calls.add(1, ordering: .relaxed).newValue < 2 else {
                     errno = ENOSPC
                     return -1
                 }
-                return pwrite(descriptor, bytes, count, offset)
+                return pwritev(descriptor, vectors, count, offset)
             }
         }
+        #expect(calls.load(ordering: .relaxed) == 2, "blocks 0 and 2")
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 

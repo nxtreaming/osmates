@@ -94,6 +94,8 @@ public actor VirtualMachineSupervisor {
         public var forceQuitTimeout: Duration
         // ADR-0049's old bound plus a margin, past which a stop that discards the disk is forced (ADR-0060).
         public var stopTimeout: Duration
+        // How long a machine forced off for a revert, or past stopTimeout, gets to end (ADR-0064 point 20).
+        public var turnOffWait: Duration
         // How long ssh's request waits for the guest's agent and an IPv4 address, and the guest for its host keys
         // (ADR-0056).
         public var sshAddressWait: Duration
@@ -132,6 +134,7 @@ public actor VirtualMachineSupervisor {
             powerOffTimeout: Duration = .seconds(5),
             forceQuitTimeout: Duration = VirtualMachineRunner.longestTermination + .seconds(5),
             stopTimeout: Duration = VirtualMachineRunner.longestShutDown + .seconds(15),
+            turnOffWait: Duration = .seconds(10),
             sshAddressWait: Duration = .seconds(30), sshAccess: SSHAccess.Timing = SSHAccess.Timing(),
             recordRetention: Duration = .seconds(60 * 60),
             screenshotAnswer: Duration = .seconds(30), quickAnswer: Duration = .seconds(10),
@@ -167,6 +170,7 @@ public actor VirtualMachineSupervisor {
             self.powerOffTimeout = powerOffTimeout
             self.forceQuitTimeout = forceQuitTimeout
             self.stopTimeout = stopTimeout
+            self.turnOffWait = turnOffWait
         }
     }
 
@@ -851,7 +855,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try await answered(by: id, call: "the stop", within: timing.quickAnswer) { try await control.stop() }
     }
 
-    private func forceStop(_ id: VirtualMachineID) async throws {
+    // A revert keeps no thumbnail: the state it shows is discarded, and the restored machine gives the next.
+    private func forceStop(_ id: VirtualMachineID, keepingThumbnail: Bool = true) async throws {
         reapExitedWorkers()
         guard let record = records[id], !record.status.state.isFinal else { throw ServiceError.unknownMachine(id) }
         guard let worker = record.status.workerProcessIdentifier, let control = record.control else {
@@ -861,7 +866,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.controlFailed(
                 "\(record.spec.name) is installing macOS; stop it without --force to cancel the installation.")
         }
-        await keepFinalThumbnail(of: id)
+        if keepingThumbnail {
+            await keepFinalThumbnail(of: id)
+        }
         records[id]?.poweringOff = true
         update(id) { $0.state = .stopping }
         if await powerOff(control) != nil {
@@ -893,8 +900,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return true
     }
 
-    // A machine whose disk is thrown away or replaced stops as any stop does, so that Windows' shutdown writes the
-    // shares, and is forced only past ADR-0049's old bound. False when it still runs then.
+    // A machine already shutting down when a revert replaces its disk is waited for as any stop, and forced only past
+    // ADR-0049's old bound. False when it still runs then.
     private func stopDiscarding(_ id: VirtualMachineID) async throws -> Bool {
         do {
             try await requestStop(id)
@@ -908,7 +915,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if try await waitUntilFinal(id, timeout: timing.stopTimeout) { return true }
         try Task.checkCancellation()
         try? await forceStop(id)
-        return try await waitUntilFinal(id, timeout: .seconds(10))
+        return try await waitUntilFinal(id, timeout: timing.turnOffWait)
     }
 
     // The worker holds or lets go of the guest and reports the state; it refuses to resume a hold of the host's
@@ -2778,13 +2785,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
-    // A compaction that read the old disk would swap it back over the reverted one. A machine that was shutting down
-    // stays stopped.
+    // A compaction that read the old disk would swap it back over the reverted one. The running state is discarded, so
+    // the machine is turned off without its guest's shutdown; one that was shutting down is waited for and stays
+    // stopped (ADR-0064 point 20).
     private func revertFiles(of machine: MachineConfiguration, to snapshot: SnapshotRecord) async throws
         -> (machine: MachineConfiguration, wasRunning: Bool)
     {
         let wasRunning = isActive(machine.id) && records[machine.id]?.status.state != .stopping
-        if isActive(machine.id) {
+        if wasRunning {
+            try await turnOffForRevert(machine)
+        } else if isActive(machine.id) {
             guard try await stopDiscarding(machine.id) else {
                 throw ServiceError.controlFailed("\(machine.name) did not stop.")
             }
@@ -2797,6 +2807,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         forgetLayout(of: machine.id)
         countLayout(of: machine)
         return (reverted, wasRunning)
+    }
+
+    private func turnOffForRevert(_ machine: MachineConfiguration) async throws {
+        try await forceStop(machine.id, keepingThumbnail: false)
+        guard try await waitUntilFinal(machine.id, timeout: timing.turnOffWait) else {
+            throw ServiceError.controlFailed("\(machine.name) did not turn off.")
+        }
     }
 
     public func deleteSnapshot(_ snapshotName: String, of name: String) async throws {
@@ -3841,7 +3858,7 @@ extension VirtualMachineSupervisor {
         return leases.lease(of: id)
     }
 
-    // Ends the session and reverts the machine's disks to its latest session snapshot, stopping and starting it
+    // Ends the session and reverts the machine's disks to its latest session snapshot, turning it off and starting it
     // again if it runs (ADR-0077 point 10). The machine is saved first, as its policy says, and a save that fails
     // leaves the session going (ADR-0079).
     public func undoAgentSession(of name: String) async throws -> RevertResult {

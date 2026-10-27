@@ -391,6 +391,121 @@ extension IntegrationTests.HypervisorEngine {
         #expect(!console().contains("I/O error"), "\(console().suffix(3000))")
     }
 
+    // The canary of `MINCORE_PAGED_OUT`: the first save meets pages the Mac compressed or swapped (ADR-0064 point 21).
+    @Test(.timeLimit(.minutes(25)))
+    func suspendsLinuxOnTheEngineInARow() async throws {
+        let environment = try #require(environment)
+        let work = environment.workDirectory.appending(
+            path: "engine-memory-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        let place = work.appending(path: "suspended", directoryHint: .isDirectory)
+        let (spec, files) = try await environment.startEngineLinux(
+            named: "engine-memory", image: "debian-13", running: Self.memoryProbe, network: nil, cpuCount: 4,
+            memorySize: 2 << 30, files: work, suspension: place)
+        defer {
+            for file in files { try? FileManager.default.removeItem(at: file) }
+        }
+        defer { environment.stop(spec) }
+        defer {
+            if (try? environment.status(of: spec)?.state) == .suspended {
+                _ = try? environment.run(environment.cli, "vm", "stop", spec.id.description, "--discard")
+            }
+        }
+        func console() -> String { environment.console(of: spec) }
+        try #require(
+            try await environment.eventually(timeout: .seconds(300)) { MemoryProbe.rounds(in: console()).count >= 3 },
+            "\(console().suffix(3000))")
+        let specFile = work.appending(path: "spec.json")
+        var resuming = spec
+        resuming.savedState = .suspension
+        let clock = ContinuousClock()
+        var timings: [String] = []
+        for cycle in 1...5 {
+            if cycle == 1 {
+                try await pushesTheWorkerOut(of: spec, environment)
+            }
+            let since = Date.now
+            let saving = clock.now
+            let suspended = try environment.run(environment.cli, "vm", "suspend", spec.id.description)
+            let saved = clock.now - saving
+            #expect(suspended.contains("Suspended \(spec.name)"), "cycle \(cycle): \(suspended)")
+            #expect(try environment.status(of: spec)?.state == .suspended, "cycle \(cycle)")
+            let last = try #require(MemoryProbe.rounds(in: console()).last, "cycle \(cycle)")
+
+            try JSONEncoder().encode(resuming).write(to: specFile)
+            let started = clock.now
+            try environment.run(environment.cli, "vm", "start", specFile.path)
+            try #require(
+                try await environment.eventually(timeout: .seconds(120)) {
+                    MemoryProbe.rounds(in: console()).contains { $0.count > last.count }
+                }, "cycle \(cycle): \(console().suffix(3000))")
+            let wentOn = clock.now - started
+            let next = try #require(MemoryProbe.rounds(in: console()).first { $0.count > last.count })
+            #expect(next.count == last.count + 1 && next.boot == last.boot, "cycle \(cycle): \(last), then \(next)")
+            #expect(!FileManager.default.fileExists(atPath: place.path), "cycle \(cycle): the suspension went")
+            let lines = (try? environment.workerLog(of: spec.id.description, since: since)) ?? []
+            let written = lines.lazy.compactMap { $0.firstMatch(of: /Saved \S+'s memory, (\d+) MiB written/) }.first
+            #expect(written != nil, "cycle \(cycle): the worker's save line")
+            timings.append("\(saved) to suspend \(written.map { "\($0.1) MiB" } ?? "?"), \(wentOn) to the next round")
+        }
+        let resumed = MemoryProbe.rounds(in: console()).count
+        #expect(
+            try await environment.eventually(timeout: .seconds(60)) {
+                MemoryProbe.rounds(in: console()).count >= resumed + 2
+            }, "two rounds after the last resume")
+        let rounds = MemoryProbe.rounds(in: console())
+        #expect(rounds.allSatisfy { $0.isWhole }, "\(rounds.filter { !$0.isWhole })")
+        print("The engine's memory probe across 5 suspends: \(timings.joined(separator: "; ")).")
+    }
+
+    // As GuestMemory squeezes: only once nobody has used the Mac for 10 minutes, with no memory pressure and 5 GiB to
+    // spare (ADR-0073); a Mac in use leaves the bit unchecked, a known issue. The guest stands still meanwhile, so the
+    // pages pushed out stay out until the suspend reads them.
+    func pushesTheWorkerOut(of spec: VirtualMachineSpec, _ environment: IntegrationEnvironment) async throws {
+        let pressure = HostMemorySqueeze.Pressure()
+        guard try await HostMemorySqueeze.waitForCalm(idle: 600, within: .seconds(30), pressure: pressure) else {
+            withKnownIssue("MINCORE_PAGED_OUT's canary squeezes only a calm Mac nobody uses") {
+                Issue.record(
+                    "no squeeze: the Mac was used \(Int(HostMemorySqueeze.idleSeconds)) s ago, or short of memory")
+            }
+            return
+        }
+        let worker = try #require(environment.workers(of: spec.id).first, "the engine's worker")
+        try environment.run(environment.cli, "vm", "pause", spec.id.description)
+        let squeeze = try HostMemorySqueeze.squeeze(worker, pressure: pressure, until: 1 << 30)
+        let pushed = try HostMemorySqueeze.pushedOut(of: worker)
+        print(
+            "The squeeze ended at \(squeeze.ended) after \(Int(squeeze.seconds)) s with \(squeeze.allocated >> 20) MiB; "
+                + "the worker had \(pushed >> 20) MiB compressed or swapped before its suspend.")
+        #expect(pushed > 0, "the canary needs pages pushed out: \(squeeze)")
+    }
+
+    // Keeps 1,024 chunks of 1 MiB, every fourth half zeros, rewrites a random eighth each round from the round's count
+    // and checks every chunk against the digest it was written with; a chunk that differs is BAD.
+    static let memoryProbe = #"""
+        exec python3 -u - <<'PROBE'
+        import hashlib, random
+
+        def say(line):
+            with open("/dev/ttyAMA0", "w") as console:
+                console.write(line + "\n")
+
+        boot = open("/proc/sys/kernel/random/boot_id").read().strip()
+        size, count = 1 << 20, 1024
+        chunks = [bytearray(size) for _ in range(count)]
+        sums = [hashlib.sha1(chunk).digest() for chunk in chunks]
+        picker = random.Random(6464)
+        counter = 0
+        while True:
+            counter += 1
+            for index in (range(count) if counter == 1 else picker.sample(range(count), count // 8)):
+                data = random.Random(counter * count + index).randbytes(size // 2 if index % 4 == 0 else size)
+                chunks[index][:len(data)] = data
+                sums[index] = hashlib.sha1(chunks[index]).digest()
+            bad = [str(index) for index in range(count) if hashlib.sha1(chunks[index]).digest() != sums[index]]
+            say(f"MEMORY count={counter} boot={boot} " + ("BAD=" + ",".join(bad[:16]) if bad else "OK"))
+        PROBE
+        """#
+
     // Writes 1 MiB files with fsync without a pause, reads every one back from the disk every 5 seconds, and reads
     // CLOCK_MONOTONIC_RAW on each vCPU in turn after every write. agetty hangs up the serial port when it starts, which
     // voids an open handle, so each line opens it again.
@@ -447,6 +562,22 @@ extension IntegrationTests.HypervisorEngine {
                 say(f"PROBE count={count} mono={now} backwards={backwards} boot={boot} address={address()}")
         PROBE
         """#
+}
+
+// What the engine's memory probe printed on the serial console.
+enum MemoryProbe {
+    struct Round: Hashable {
+        var count: Int
+        var boot: String
+        var isWhole: Bool
+    }
+
+    static func rounds(in console: String) -> [Round] {
+        console.matches(of: /MEMORY count=(\d+) boot=(\S+) (OK|BAD=\S+)/).compactMap {
+            guard let count = Int($0.1) else { return nil }
+            return Round(count: count, boot: String($0.2), isWhole: $0.3 == "OK")
+        }
+    }
 }
 
 // What the engine's writing probe printed on the serial console.

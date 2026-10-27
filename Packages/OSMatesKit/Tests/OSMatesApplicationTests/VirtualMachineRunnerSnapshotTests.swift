@@ -64,6 +64,38 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
+    // Past its bound the snapshot goes on, its disks as after a power cut; a suspend's longer bound is not its own
+    // (ADR-0064 point 22).
+    @Test(arguments: [false, true])
+    func takesTheSnapshotOnceTheAgentsFlushOutlastsItsBound(includingMemory: Bool) async throws {
+        let (runner, machine, run, _) = try await runningMachine(
+            suspendFlush: .seconds(30), snapshotFlush: .milliseconds(300))
+        try await agentAnswers(runner)
+        machine.guest.holdsDiskFlushes = true
+
+        let started = ContinuousClock.now
+        let isWhole = try await runner.snapshot(into: Self.snapshotFolder, includingMemory: includingMemory)
+        let took = ContinuousClock.now - started
+
+        #expect(isWhole == includingMemory, "crash-consistent disks, whole with the memory")
+        #expect(took >= .milliseconds(300) && took < .seconds(10), "\(took)")
+        #expect(machine.snapshots.map(\.includingMemory) == [includingMemory] && machine.guest.diskFlushes == 0)
+        machine.guest.holdsDiskFlushes = false
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func countsTheDisksFlushedWithinTheBound() async throws {
+        let (runner, machine, run, _) = try await runningMachine(snapshotFlush: .seconds(5))
+        try await agentAnswers(runner)
+
+        #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false))
+
+        #expect(machine.guest.diskFlushes == 1)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
     @Test func reportsNoLostAgentDuringALongSnapshot() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine()
         try await agentAnswers(runner)

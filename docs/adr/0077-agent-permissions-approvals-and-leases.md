@@ -30,6 +30,8 @@
   Point 10 is amended by [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md): the session's snapshot is
   checked for room as any snapshot, so a session's first lease of a library machine is refused while the library's
   volume has less than 6 GiB free.
+  Point 10 is amended by part 4 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) (point 20): Undo Agent Session
+  turns a running machine off without the guest's shutdown, then starts it again.
 
   [ADR-0084](0084-port-forwards-through-the-guest-agent.md) uses scope `network` for forwards of the Mac's ports and
   shows it, adds the `forward` kind to the operator profile, and asks the person for each request that adds one; a

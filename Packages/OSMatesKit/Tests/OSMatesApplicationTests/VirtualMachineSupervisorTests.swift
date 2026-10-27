@@ -26,7 +26,8 @@ import Testing
         installTimeout: Duration = .seconds(2 * 60 * 60), setUpTimeout: Duration = .seconds(30 * 60),
         workerExit: Duration = .seconds(10),
         powerOffTimeout: Duration = .milliseconds(100), forceQuitTimeout: Duration = .milliseconds(100),
-        stopTimeout: Duration = .seconds(65), recordRetention: Duration = .seconds(3600),
+        stopTimeout: Duration = .seconds(65), turnOffWait: Duration = .seconds(10),
+        recordRetention: Duration = .seconds(3600),
         sshAddressWait: Duration = .milliseconds(300), launcher: FakeWorkerLauncher? = nil,
         suspensions: FakeSuspensionStore? = nil, agentHintDelay: Duration = .seconds(180)
     ) -> VirtualMachineSupervisor {
@@ -40,7 +41,8 @@ import Testing
                 rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail,
                 installTimeout: installTimeout, setUpTimeout: setUpTimeout, workerExit: workerExit,
                 powerOffTimeout: powerOffTimeout,
-                forceQuitTimeout: forceQuitTimeout, stopTimeout: stopTimeout, sshAddressWait: sshAddressWait,
+                forceQuitTimeout: forceQuitTimeout, stopTimeout: stopTimeout, turnOffWait: turnOffWait,
+                sshAddressWait: sshAddressWait,
                 sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10)),
                 recordRetention: recordRetention, agentHintDelay: agentHintDelay),
             suspensions: suspensions)
@@ -619,19 +621,19 @@ extension VirtualMachineSupervisorTests {
         #expect(try await supervisor.snapshots(of: "dev").map(\.record.isCrashConsistent) == [false, true])
     }
 
-    @Test func revertingToMemoryStopsTheMachineAndResumesItFromTheSnapshot() async throws {
+    @Test func revertingToMemoryTurnsTheMachineOffAndResumesItFromTheSnapshot() async throws {
         let supervisor = makeSupervisor()
         let machine = try await createMachine(in: supervisor)
         _ = try await runMachine(machine, in: supervisor)
         let snapshot = try await supervisor.createSnapshot(of: "dev", named: "warm", includingMemory: true)
 
         let revert = Task { try await supervisor.revert("dev", to: "warm") }
-        // The worker exits once it has been asked to shut the machine down.
-        while control.stopCount == 0 { await Task.yield() }
+        // The worker exits once it has turned the machine off.
+        while control.powerOffCount == 0 { await Task.yield() }
         launcher.exit(7)
         let status = try await revert.value.status
 
-        #expect(control.stopCount == 1)
+        #expect(control.powerOffCount == 1 && control.stopCount == 0)
         #expect(await store.reverts.map(\.snapshot) == [snapshot.id])
         #expect(status.state == .starting && launcher.launched == [machine.id, machine.id])
         let assignment = try await supervisor.checkIn(machine.id, worker: 8, control: control)

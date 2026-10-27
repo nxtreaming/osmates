@@ -234,7 +234,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
         try await run(machine, in: supervisor, worker: 8)
         let revert = Task { try await supervisor.revert("dev", to: "clean") }
-        try await eventually { control.stopCount == 1 }
+        try await eventually { control.powerOffCount == 1 }
 
         await #expect(throws: ServiceError.machineBeingReverted("dev")) {
             try await supervisor.deleteMachine(named: "dev")
@@ -242,7 +242,7 @@ extension VirtualMachineSupervisorTests {
 
         launcher.exit(8)
         #expect(try await revert.value.status.state == .starting)
-        #expect(await store.configurations[machine.id] != nil && control.powerOffCount == 0)
+        #expect(await store.configurations[machine.id] != nil && control.stopCount == 0)
     }
 
     // A cancelled job's delete stops waiting, and the stop goes on without it.

@@ -371,8 +371,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             commandName: "undo-session",
             abstract: "End the agent's session on a machine and return its disks to the snapshot it began with.",
             discussion: """
-                The machine stops and starts again if it runs. Changes since the snapshot are lost, yours included; \
-                shared folders, copies on this Mac and what the guest sent over its network stay as they are.
+                A running machine is turned off without its guest shutting down, and starts again. Changes since the \
+                snapshot are lost, yours included, and so are writes to shared folders the guest had not finished; \
+                copies on this Mac and what the guest sent over its network stay as they are.
                 """)
 
         @Argument(help: "The machine's name or identifier.")
@@ -399,8 +400,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 }
                 print(
                     "\(info.status.name)'s disks return to \(snapshot.name). Changes since then are lost, yours "
-                        + "included. Shared folders and copies on this Mac stay as they are.\(savedFirst ?? "") Undo "
-                        + "the session? [y/N] ",
+                        + "included. If it's running, it's turned off without shutting down, and writes to shared "
+                        + "folders it hadn't finished are lost too. Copies on this Mac stay as they are."
+                        + "\(savedFirst ?? "") Undo the session? [y/N] ",
                     terminator: "")
                 guard readLine()?.lowercased().hasPrefix("y") == true else {
                     print("Nothing changed.")

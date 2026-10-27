@@ -34,12 +34,12 @@
     "%@ stopped" : {
 
     },
-    "%@’s disks return to %@. Changes since then are lost, yours included. Shared folders and copies on this Mac stay as they are." : {
+    "%@’s disks return to %@. Changes since then are lost, yours included. It’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too. Copies on this Mac stay as they are." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "%1$@’s disks return to %2$@. Changes since then are lost, yours included. Shared folders and copies on this Mac stay as they are."
+            "value" : "%1$@’s disks return to %2$@. Changes since then are lost, yours included. It’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too. Copies on this Mac stay as they are."
           }
         }
       }

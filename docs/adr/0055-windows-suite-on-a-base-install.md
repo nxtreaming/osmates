@@ -47,7 +47,10 @@
   point 1, 58 steps in all. Part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds `suspend` after
   `memory-snapshot` to point 1, 59 steps in all.
   [ADR-0089](0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md) adds `agent-file` after `agent`
-  to point 1, 60 steps in all.
+  to point 1, 60 steps in all. Part 4 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds `memory-snapshot-loop`
+  after `memory-snapshot` to point 1, 61 steps in all, which a run takes only when `OSMATES_WINDOWS_STEPS` names it. It
+  takes 35 to 50 minutes on a calm host and longer under load, and ISO runs of every step took up to 186 minutes before
+  it, so `checksWindows` has 390 minutes.
   After group run 2, roadmap FX-40 has the suites outside Windows follow point 11: a test stops a machine before its
   clone or throwaway run starts, and ends when the machine does not stop; a test whose check needs two guests running
   at once, such as two machines on one network `osmatesd` owns, runs only with `OSMATES_TWO_GUESTS=1` and is skipped

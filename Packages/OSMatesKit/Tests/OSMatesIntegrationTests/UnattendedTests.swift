@@ -11,7 +11,8 @@ import Testing
 // screen, so it runs only with OSMATES_UNATTENDED=1, and its locked phase only with OSMATES_UNATTENDED_LOCKED=1 on a
 // Mac that asks for its password once the display sleeps (sysadminctl -screenLock). The macOS machine is OSMATES_MACOS_MACHINE's;
 // the Windows machine is OSMATES_WINDOWS_MACHINE or a clone of the base OSMATES_WINDOWS_BASE names, as the Windows
-// suite takes them. A system left out is a known issue of the run, which then does not cover it.
+// suite takes them. A system left out is a known issue of the run, which then does not cover it. Each phase ends with
+// a suspend and a resume without a window, in the same boot (WE-03 part 4, ADR-0064).
 extension IntegrationTests {
     @Suite(.serialized) struct Unattended {
         let environment = IntegrationEnvironment.current
@@ -116,9 +117,10 @@ extension IntegrationTests {
             return (said.contains("screenLock delay is"), said)
         }
 
-        // One guest runs at a time on the Mac.
+        // One guest runs at a time on the Mac. A machine whose resume failed stays suspended, so its memory goes, and
+        // the next phase starts it afresh.
         func stops(_ machine: Machine, in environment: IntegrationEnvironment) async {
-            _ = try? call(["vm", "stop", machine.name], in: environment)
+            _ = try? call(["vm", "stop", machine.name, "--discard"], in: environment)
             _ = try? await environment.eventually(timeout: .seconds(120)) {
                 try environment.info(of: machine.name).status.state.isFinal
             }
@@ -173,6 +175,60 @@ extension IntegrationTests {
             let exec = try call(["vm", "exec", machine.name, "--"] + program, in: environment)
             #expect(exec.worked, "\(phase.rawValue): exec on \(machine.name): \(exec.errors)")
             logsTheDisplay(of: machine, in: phase, environment)
+            try resumes(machine, in: phase, environment)
+        }
+
+        // `vm suspend`, then `vm start --no-window --wait agent` resumes the machine, whose exec answers in the same boot.
+        // A refusal for a configuration Virtualization.framework cannot save, or for memory it would not load
+        // (ADR-0079 point 13), is a known issue of the run; any other failure is an issue.
+        func resumes(_ machine: Machine, in phase: Phase, _ environment: IntegrationEnvironment) throws {
+            let before = try bootMark(of: machine, environment)
+            let suspended = try call(["vm", "suspend", machine.name], in: environment)
+            guard suspended.worked else {
+                let said: Comment = "\(phase.rawValue): \(machine.name) did not suspend: \(suspended.errors)"
+                if Self.refusals.contains(where: suspended.errors.contains) {
+                    withKnownIssue("Virtualization.framework does not save every machine") { Issue.record(said) }
+                } else {
+                    Issue.record(said)
+                }
+                return
+            }
+            let resumed = try call(["vm", "start", machine.name, "--no-window", "--wait", "agent"], in: environment)
+            expectsAnAnswer(resumed, "the resume")
+            #expect(resumed.worked, "\(phase.rawValue): \(machine.name) did not resume: \(resumed.errors)")
+            guard resumed.worked else { return }
+            #expect(resumed.output.contains("Resuming"), "\(resumed.output)")
+            let program = machine.system == .windows ? ["cmd.exe", "/c", "ver"] : ["true"]
+            let exec = try call(["vm", "exec", machine.name, "--"] + program, in: environment)
+            #expect(exec.worked, "\(phase.rawValue): exec on \(machine.name) after its resume: \(exec.errors)")
+            #expect(exec.took <= Self.errorWithin, "\(phase.rawValue): exec after the resume took \(exec.took)")
+            let after = try bootMark(of: machine, environment)
+            switch machine.system {
+            case .windows:
+                #expect(
+                    (Int64(after) ?? 0) >= (Int64(before) ?? .max),
+                    "\(phase.rawValue): Windows' uptime \(before) ms, then \(after) ms")
+            case .linux, .macOS:
+                #expect(after == before, "\(phase.rawValue): \(machine.name) booted: \(before), then \(after)")
+            }
+            logsTheDisplay(of: machine, in: phase, environment)
+        }
+
+        // SuspendRefusal's `unsupported` and `memoryRefused`, as the worker words them.
+        static let refusals = [
+            "Virtualization.framework cannot save this machine's configuration",
+            "Virtualization.framework does not load the saved memory",
+        ]
+
+        // Linux's and macOS's boot ID, Windows' uptime in milliseconds.
+        func bootMark(of machine: Machine, _ environment: IntegrationEnvironment) throws -> String {
+            switch machine.system {
+            case .linux: try environment.guestOutput(machine.name, "cat", "/proc/sys/kernel/random/boot_id")
+            case .macOS: try environment.guestOutput(machine.name, "sysctl", "-n", "kern.bootsessionuuid")
+            case .windows:
+                try environment.guestOutput(
+                    machine.name, "powershell.exe", "-NoProfile", "-Command", "[Environment]::TickCount")
+            }
         }
 
         // The guest's own record of input: Linux's evdev, macOS's HIDIdleTime, Windows' GetLastInputInfo.
@@ -287,7 +343,9 @@ extension IntegrationTests {
             }
 
             guard Self.idleSeconds >= 600 else {
-                print("DV-11: phases B and C skipped: someone used the Mac \(Int(Self.idleSeconds)) s ago")
+                print(
+                    "DV-11: phases B and C skipped: someone used the Mac \(Int(Self.idleSeconds)) s ago; the resume is "
+                        + "not proven there")
                 return
             }
             try IntegrationEnvironment.run(URL(filePath: "/usr/bin/pmset"), ["displaysleepnow"])
@@ -298,7 +356,7 @@ extension IntegrationTests {
             }
 
             guard IntegrationEnvironment.setting("OSMATES_UNATTENDED_LOCKED") == "1" else {
-                print("DV-11: phase C skipped: OSMATES_UNATTENDED_LOCKED is not 1")
+                print("DV-11: phase C skipped: OSMATES_UNATTENDED_LOCKED is not 1; the resume is not proven there")
                 return
             }
             let lock = Self.displaySleepLocks

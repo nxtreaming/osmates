@@ -155,7 +155,7 @@ extension VirtualMachineSupervisorTests {
         #expect(snapshot.withoutNetwork)
 
         let revert = Task { try await supervisor.revert(machine.name, to: "off") }
-        while control.stopCount == 0 { await Task.yield() }
+        while control.powerOffCount == 0 { await Task.yield() }
         launcher.exit(7)
         _ = try await revert.value
         let assignment = try await supervisor.checkIn(machine.id, worker: 8, control: control)

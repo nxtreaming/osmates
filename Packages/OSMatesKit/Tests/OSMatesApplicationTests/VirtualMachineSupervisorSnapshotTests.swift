@@ -2,10 +2,11 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesTesting
+import Synchronization
 import Testing
 
-// Snapshots keep the screen and the hardware, reverts save the machine first and bring a memory snapshot's hardware
-// back, and hardware and the network change only while the machine is stopped (ADR-0079).
+// Snapshots keep the screen and the hardware, reverts save the machine first, turn it off and bring a memory snapshot's
+// hardware back, and hardware and the network change only while the machine is stopped (ADR-0079, ADR-0064).
 extension VirtualMachineSupervisorTests {
     static let screen = Data("the screen".utf8)
 
@@ -20,8 +21,8 @@ extension VirtualMachineSupervisorTests {
         async throws -> RevertResult
     {
         let revert = Task { try await supervisor.revert(name, to: snapshot) }
-        // The worker exits once it has been asked to shut the machine down.
-        while control.stopCount == 0 { await Task.yield() }
+        // The worker exits once it has turned the machine off, or been asked to shut down one that was shutting down.
+        while control.powerOffCount == 0, control.stopCount == 0 { await Task.yield() }
         launcher.exit(worker)
         return try await revert.value
     }
@@ -169,7 +170,46 @@ extension VirtualMachineSupervisorTests {
         await #expect(throws: ServiceError.self) { try await supervisor.revert("dev", to: "clean") }
 
         #expect(await store.reverts.isEmpty)
-        #expect(control.stopCount == 0, "the machine still runs")
+        #expect(control.stopCount == 0 && control.powerOffCount == 0, "the machine still runs")
+    }
+
+    // Its state is discarded, so neither the guest's shutdown nor a last thumbnail is waited for, once the snapshot
+    // before it is saved (ADR-0064 point 20).
+    @Test func revertTurnsTheRunningMachineOffWithoutAskingItsGuest() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await withDisplay(try await createMachine(in: supervisor))
+        _ = try await runMachine(machine, in: supervisor)
+        let target = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+        let taken = control.snapshots.count
+        let snapshotsAtPowerOff = Mutex<Int?>(nil)
+        control.onPowerOff = { [control] in snapshotsAtPowerOff.withLock { $0 = control.snapshots.count } }
+
+        let result = try await reverting(supervisor, "dev", to: "clean")
+
+        #expect(snapshotsAtPowerOff.withLock { $0 } == taken + 1, "the policy's snapshot first")
+        #expect(result.savedBefore?.origin == .beforeRevert(target: "clean", undoing: nil))
+        #expect(control.powerOffCount == 1 && control.stopCount == 0, "the guest is not asked")
+        #expect(control.screenshotSizes == [nil, nil], "the snapshots' screens, no thumbnail")
+        #expect(await store.reverts.map(\.snapshot) == [target.id])
+        #expect(result.status.state == .starting && launcher.launched == [machine.id, machine.id])
+    }
+
+    @Test func revertsWithNothingSavedFirstByTurningItOffAtOnce() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+        _ = try await runMachine(machine, in: supervisor)
+        let target = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+        var policy = SnapshotPolicy.standard
+        policy.beforeReverting = false
+        _ = try await supervisor.change(.snapshotPolicy(policy), of: "dev")
+        let taken = control.snapshots.count
+
+        let result = try await reverting(supervisor, "dev", to: "clean")
+
+        #expect(result.savedBefore == nil && control.snapshots.count == taken)
+        #expect(control.powerOffCount == 1 && control.stopCount == 0)
+        #expect(await store.reverts.map(\.snapshot) == [target.id])
+        #expect(result.status.state == .starting)
     }
 
     @Test func revertsAStartingMachineOnceItRuns() async throws {
@@ -182,7 +222,7 @@ extension VirtualMachineSupervisorTests {
         try await Task.sleep(for: .milliseconds(100))
         _ = try await supervisor.checkIn(machine.id, worker: 7, control: control)
         try await supervisor.report(.running, detail: nil, for: machine.id)
-        while control.stopCount == 0 { await Task.yield() }
+        while control.powerOffCount == 0 { await Task.yield() }
         launcher.exit(7)
         let result = try await revert.value
 
@@ -191,7 +231,7 @@ extension VirtualMachineSupervisorTests {
         #expect(result.status.state == .starting, "it ran, so it starts again")
     }
 
-    // Its disk is saved once it has stopped, and it stays stopped.
+    // Its disk is saved once its shutdown has ended, never cut short, and it stays stopped.
     @Test func stopsAMachineThatShutsDownBeforeSavingIt() async throws {
         let supervisor = makeSupervisor()
         let machine = try await createMachine(in: supervisor)
@@ -203,6 +243,7 @@ extension VirtualMachineSupervisorTests {
         let result = try await reverting(supervisor, "dev", to: "clean")
 
         #expect(result.savedBefore?.includesMemory == false && control.snapshots.count == taken, "from its files")
+        #expect(control.powerOffCount == 0, "its shutdown is waited for")
         #expect(result.status.state == .stopped)
         #expect(await store.reverts.map(\.snapshot) == [target.id])
         #expect(launcher.launched == [machine.id])
@@ -219,9 +260,31 @@ extension VirtualMachineSupervisorTests {
         let result = try await reverting(supervisor, "dev", to: "clean")
 
         #expect(result.savedBefore == nil && result.notSavedBecause?.contains("full") == true)
+        #expect(control.powerOffCount == 1 && control.stopCount == 0, "turned off, not asked")
         #expect(await store.reverts.map(\.snapshot) == [target.id])
         let events = try await supervisor.events(after: nil, of: "dev", waiting: .zero).map(\.kind)
         #expect(events.contains { if case .automaticSnapshotFailed = $0 { true } else { false } })
+    }
+
+    @Test func revertTurnsOffAMachineThePersonPausedOnceItIsSaved() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+        _ = try await runMachine(machine, in: supervisor)
+        let target = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+        try await supervisor.pause(machine.id)
+        try await supervisor.report(
+            .paused, detail: PauseReason.person.description, pauseReason: .person, for: machine.id)
+        let taken = control.snapshots.count
+        let snapshotsAtPowerOff = Mutex<Int?>(nil)
+        control.onPowerOff = { [control] in snapshotsAtPowerOff.withLock { $0 = control.snapshots.count } }
+
+        let result = try await reverting(supervisor, "dev", to: "clean")
+
+        #expect(result.savedBefore?.origin == .beforeRevert(target: "clean", undoing: nil))
+        #expect(snapshotsAtPowerOff.withLock { $0 } == taken + 1, "the policy's snapshot first")
+        #expect(control.powerOffCount == 1 && control.stopCount == 0, "turned off, not asked")
+        #expect(await store.reverts.map(\.snapshot) == [target.id])
+        #expect(result.status.state == .starting)
     }
 
     // Undo Agent Session saves the machine through the same path.

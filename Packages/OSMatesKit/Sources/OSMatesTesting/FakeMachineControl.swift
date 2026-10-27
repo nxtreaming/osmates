@@ -652,7 +652,14 @@ public final class FakeMachineControl: MachineControl {
         }
     }
 
-    private let powerOffs = Mutex<(count: Int, hangs: Bool, onPowerOff: @Sendable () throws -> Void)>((0, false, {}))
+    // A struct, as `Stops` below: a tuple's closure is wrapped again at every access.
+    private struct PowerOffs {
+        var count = 0
+        var hangs = false
+        var onPowerOff: @Sendable () throws -> Void = {}
+    }
+
+    private let powerOffs = Mutex(PowerOffs())
 
     public var powerOffCount: Int {
         powerOffs.withLock { $0.count }
