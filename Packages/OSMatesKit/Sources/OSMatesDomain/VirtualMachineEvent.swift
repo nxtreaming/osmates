@@ -218,13 +218,16 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var activity: MachineActivity?
     // The worker's while the machine runs; the configuration's, stopped, otherwise (ADR-0084).
     public var forwards: [ForwardStatus]?
+    // A Linux machine whose agent never answered, once a wait for it ended or it ran the start timeout without it:
+    // CloudInitSeed.neverAnsweredHint says how to install the agent (ADR-0090).
+    public var agentNeverAnswered: Bool
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
         agent: GuestAgentStatus? = nil, snapshots: [SnapshotRecord] = [], clipboard: ClipboardStatus? = nil,
         shares: [ShareStatus]? = nil, disk: DiskUsage? = nil, compaction: JobID? = nil, diskGrowth: JobID? = nil,
         access: MachineAccess? = nil, control: MachineLease? = nil, activity: MachineActivity? = nil,
-        forwards: [ForwardStatus]? = nil
+        forwards: [ForwardStatus]? = nil, agentNeverAnswered: Bool = false
     ) {
         self.status = status
         self.configuration = configuration
@@ -240,6 +243,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.control = control
         self.activity = activity
         self.forwards = forwards
+        self.agentNeverAnswered = agentNeverAnswered
     }
 
     // The latest snapshot of an agent's session, which Undo Agent Session reverts to.

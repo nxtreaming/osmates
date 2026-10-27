@@ -41,6 +41,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var workspace: WorkspaceRecord?
     // The size the guest's system volume is to fill at its next start, until it does (ADR-0088).
     public var partitionGrowth: PartitionGrowth?
+    // When its guest agent first answered; a Linux machine without it is told how to install the agent (ADR-0090).
+    public var firstAgentAnswer: Date?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -67,7 +69,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         forwards: [PortForward]? = nil,
         preset: MachinePreset? = nil,
         workspace: WorkspaceRecord? = nil,
-        partitionGrowth: PartitionGrowth? = nil
+        partitionGrowth: PartitionGrowth? = nil,
+        firstAgentAnswer: Date? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -96,6 +99,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.preset = preset
         self.workspace = workspace
         self.partitionGrowth = partitionGrowth
+        self.firstAgentAnswer = firstAgentAnswer.map {
+            Date(timeIntervalSince1970: $0.timeIntervalSince1970.rounded(.down))
+        }
     }
 
     // What a snapshot records and a memory snapshot's revert puts back (ADR-0079).
@@ -276,11 +282,29 @@ public struct ImageSource: Codable, Hashable, Sendable {
     public var image: String
     public var digest: String?
     public var build: String?
+    // A disk image's URL without query and fragment, or its file's name, its format, and the size of the disk it
+    // holds (ADR-0090).
+    public var location: String?
+    public var format: DiskImageFormat?
+    public var virtualSize: UInt64?
 
-    public init(image: String, digest: String? = nil, build: String? = nil) {
+    public init(
+        image: String, digest: String? = nil, build: String? = nil, location: String? = nil,
+        format: DiskImageFormat? = nil, virtualSize: UInt64? = nil
+    ) {
         self.image = image
         self.digest = digest
         self.build = build
+        self.location = location
+        self.format = format
+        self.virtualSize = virtualSize
+    }
+}
+
+extension MachineConfiguration {
+    // A request smaller than its image's disk takes the image's size (ADR-0090).
+    public var tookTheImageSize: Bool {
+        source?.virtualSize.map { MachineRequest.diskSize(forImage: $0) == diskSize } ?? false
     }
 }
 
@@ -317,6 +341,8 @@ public struct MachineBundle: Hashable, Sendable {
     public var restoreImage: URL { url.appending(path: "restore.ipsw") }
     // A creation's record, in its staging bundle until the machine joins the library (ADR-0047).
     public var creationRecord: URL { url.appending(path: "creation.json") }
+    // The person's cloud-init user-data, which a clone does not take (ADR-0090).
+    public var userData: URL { url.appending(path: "user-data") }
     // Held by the worker that installs into a staging bundle (ADR-0063).
     public var workerLock: URL { url.appending(path: "worker.lock") }
     // The newest picture of the machine's screen, which a stopped machine shows.

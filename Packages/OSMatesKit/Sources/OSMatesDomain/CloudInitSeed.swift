@@ -10,6 +10,8 @@ public struct CloudInitSeed: Hashable, Sendable {
     public var macAddress: MACAddress
     // The NAT gateway's DNS proxy fails when another server holds port 53 on the host (ADR-0015).
     public var nameservers: [IPv4Address]
+    // The person's part, which cloud-init applies before OSMates' (ADR-0090).
+    public var personsUserData: GuestUserData?
 
     public init(
         instanceID: String,
@@ -18,7 +20,8 @@ public struct CloudInitSeed: Hashable, Sendable {
         uid: UInt32? = nil,
         authorizedKeys: [String] = [],
         macAddress: MACAddress,
-        nameservers: [IPv4Address] = []
+        nameservers: [IPv4Address] = [],
+        personsUserData: GuestUserData? = nil
     ) {
         self.instanceID = instanceID
         self.hostname = hostname
@@ -27,17 +30,48 @@ public struct CloudInitSeed: Hashable, Sendable {
         self.authorizedKeys = authorizedKeys
         self.macAddress = macAddress
         self.nameservers = nameservers
+        self.personsUserData = personsUserData
     }
 
     public var files: [String: String] {
-        ["meta-data": metaData, "user-data": userData, "network-config": networkConfig]
+        [
+            "meta-data": metaData, "user-data": userData, "network-config": networkConfig,
+            Self.installScriptName: Self.installScript(user: user),
+        ]
     }
 
     var metaData: String {
         YAML.render(.map([("instance-id", .string(instanceID)), ("local-hostname", .string(hostname))]))
     }
 
+    // cloud-init merges each cloud-config part into the parts before it by its own merge_how, so OSMates' part comes
+    // last and joins lists without replacing what the person set.
     var userData: String {
+        guard let personsUserData else { return "#cloud-config\n" + YAML.render(osmatesConfig(merging: false)) }
+        var boundary = "==osmates-\(instanceID)=="
+        var counter = 0
+        while personsUserData.contains(boundary) {
+            counter += 1
+            boundary = "==osmates-\(instanceID)-\(counter)=="
+        }
+        let ours = Data(("#cloud-config\n" + YAML.render(osmatesConfig(merging: true))).utf8)
+        return """
+            MIME-Version: 1.0
+            Content-Type: multipart/mixed; boundary="\(boundary)"
+
+            --\(boundary)
+            \(personsUserData.part())--\(boundary)
+            Content-Type: text/cloud-config; charset="utf-8"
+            MIME-Version: 1.0
+            Content-Transfer-Encoding: base64
+
+            \(ours.base64EncodedString(options: [.lineLength76Characters, .endLineWithLineFeed]))
+            --\(boundary)--
+
+            """
+    }
+
+    private func osmatesConfig(merging: Bool) -> YAML {
         var account: [(String, YAML)] = [
             ("name", .string(user)),
             ("shell", .string("/bin/bash")),
@@ -52,25 +86,38 @@ public struct CloudInitSeed: Hashable, Sendable {
             account.append(("ssh_authorized_keys", .list(authorizedKeys.map(YAML.string))))
         }
         let files: [(path: String, permissions: String, content: String)] = [
-            (Self.agentUnitPath, "0644", Self.agentUnit),
-            (Self.agentInstallScriptPath, "0755", Self.agentInstallScript),
+            (Self.agentInstallScriptPath, "0755", Self.installScript(user: user)),
             (Self.consoleScriptPath, "0755", Self.consoleScript),
         ]
-        let document = YAML.map([
-            ("users", .list([.map(account)])),
-            (
-                "write_files",
-                .list(
-                    files.map { file in
+        let merge: [(String, YAML)] =
+            merging
+            ? [
+                (
+                    "merge_how",
+                    .list([
+                        .map([("name", .string("list")), ("settings", .list([.string("append")]))]),
                         .map([
-                            ("path", .string(file.path)),
-                            ("permissions", .string(file.permissions)),
-                            ("content", .string(file.content)),
-                        ])
-                    })
-            ),
-        ])
-        return "#cloud-config\n" + YAML.render(document)
+                            ("name", .string("dict")),
+                            ("settings", .list([.string("no_replace"), .string("recurse_list")])),
+                        ]),
+                    ])
+                )
+            ] : []
+        return YAML.map(
+            merge + [
+                ("users", .list([.map(account)])),
+                (
+                    "write_files",
+                    .list(
+                        files.map { file in
+                            .map([
+                                ("path", .string(file.path)),
+                                ("permissions", .string(file.permissions)),
+                                ("content", .string(file.content)),
+                            ])
+                        })
+                ),
+            ])
     }
 
     // MARK: - Guest agent (ADR-0016)
@@ -94,35 +141,127 @@ public struct CloudInitSeed: Hashable, Sendable {
 
         """
 
-    // cloud-init runs per-boot scripts on every boot, including the first.
+    // cloud-init runs per-boot scripts on every boot, including the first. The same script is on the seed as
+    // `osmates-install`, which a person runs in a guest without cloud-init (ADR-0090).
     static let agentInstallScriptPath = "/var/lib/cloud/scripts/per-boot/osmates-agent"
+    public static let installScriptName = "osmates-install"
 
-    static let agentInstallScript = """
+    // What a Linux machine whose agent never answered shows, to run as root in the guest.
+    public static let manualInstallCommand =
+        "d=$(findfs LABEL=cidata || findfs LABEL=CIDATA) && mount -o ro \"$d\" /mnt && sh /mnt/\(installScriptName); umount /mnt"
+
+    public static let neverAnsweredHint =
+        "Its guest agent has never answered: the image may lack cloud-init, or systemd and OpenRC. As root in the "
+        + "guest: \(manualInstallCommand)"
+
+    // The account comes first: useradd only warns about a missing shell, which sshd then refuses (ADR-0090).
+    static func installScript(user: String) -> String {
+        """
         #!/bin/sh
         set -eu
-        volume=$(blkid -L cidata || blkid -L CIDATA || true)
-        [ -n "$volume" ] || exit 0
-        mount_point=$(mktemp -d)
-        mount -o ro "$volume" "$mount_point"
+        user=\(shellWord(user))
+        agent=\(agentPath)
+        here=$(dirname "$0")
+        mounted=
+        if [ -f "$here/meta-data" ] && [ -f "$here/\(agentFileName)" ]; then
+            source=$here
+        else
+            volume=$(blkid -L cidata 2> /dev/null || blkid -L CIDATA 2> /dev/null || findfs LABEL=cidata 2> /dev/null \\
+                || findfs LABEL=CIDATA 2> /dev/null || true)
+            [ -n "$volume" ] || exit 0
+            source=$(mktemp -d)
+            mount -o ro "$volume" "$source"
+            mounted=1
+        fi
+        if id "$user" > /dev/null 2>&1; then
+            shell=$(getent passwd "$user" | cut -d: -f7)
+            if [ ! -x "$shell" ] && command -v usermod > /dev/null; then
+                usermod -s /bin/sh "$user"
+            fi
+            # sshd without PAM refuses a key for an account whose password is locked with "!", as Alpine's does.
+            case $(getent shadow "$user" | cut -d: -f2) in
+            '!' | '!!' | '!*')
+                if command -v usermod > /dev/null; then usermod -p '*' "$user"; fi
+                ;;
+            esac
+            if command -v doas > /dev/null; then
+                rule="permit nopass $user"
+                if [ -d /etc/doas.d ]; then
+                    if [ ! -f /etc/doas.d/osmates.conf ]; then
+                        printf '%s\\n' "$rule" > /etc/doas.d/osmates.conf
+                        chmod 0400 /etc/doas.d/osmates.conf
+                    fi
+                elif ! grep -qxF "$rule" /etc/doas.conf 2> /dev/null; then
+                    printf '%s\\n' "$rule" >> /etc/doas.conf
+                fi
+            fi
+        fi
         status=unchanged
-        new="$mount_point/\(agentFileName)"
-        if [ -f "$new" ] && { [ ! -f \(agentPath) ] || [ "$(sha256sum < "$new")" != "$(sha256sum < \(agentPath))" ]; }
-        then
-            install -m 0755 "$new" \(agentPath).new
-            mv \(agentPath).new \(agentPath)
+        new="$source/\(agentFileName)"
+        if [ -f "$new" ] && { [ ! -f "$agent" ] || [ "$(sha256sum < "$new")" != "$(sha256sum < "$agent")" ]; }; then
+            install -m 0755 "$new" "$agent.new"
+            mv "$agent.new" "$agent"
             status=changed
         fi
-        umount "$mount_point"
-        rmdir "$mount_point"
-        [ -f \(agentPath) ] || exit 0
-        systemctl enable osmates-agent.service
-        if [ "$status" = changed ]; then
-            systemctl restart osmates-agent.service
+        if [ -n "$mounted" ]; then
+            umount "$source"
+            rmdir "$source"
+        fi
+        [ -f "$agent" ] || exit 0
+        if [ -d /run/systemd/system ]; then
+            cat > \(agentUnitPath) << 'EOF'
+        \(agentUnit)EOF
+            systemctl daemon-reload
+            systemctl enable osmates-agent.service
+            if [ "$status" = changed ]; then
+                systemctl restart osmates-agent.service
+            else
+                systemctl start osmates-agent.service
+            fi
+        elif command -v openrc-run > /dev/null; then
+            cat > \(openRCScriptPath) << 'EOF'
+        \(openRCScript)EOF
+            chmod 0755 \(openRCScriptPath)
+            rc-update add osmates-agent default > /dev/null
+            if rc-service osmates-agent status > /dev/null 2>&1; then
+                [ "$status" = unchanged ] || rc-service osmates-agent restart
+            else
+                rc-service osmates-agent start
+            fi
         else
-            systemctl start osmates-agent.service
+            echo "osmates: the guest agent needs systemd or OpenRC" > /dev/console
+            exit 1
         fi
 
         """
+    }
+
+    static let openRCScriptPath = "/etc/init.d/osmates-agent"
+
+    // supervise-daemon starts it again after any exit, as many times as it takes (respawn_max 0), as systemd's unit
+    // does; vsock is a module on Alpine's kernel.
+    static let openRCScript = """
+        #!/sbin/openrc-run
+        description="OSMates guest agent"
+        command=\(agentPath)
+        supervisor=supervise-daemon
+        respawn_delay=2
+        respawn_max=0
+
+        depend() {
+            need localmount
+        }
+
+        start_pre() {
+            modprobe -q vmw_vsock_virtio_transport || true
+        }
+
+        """
+
+    // A single-quoted word of the shell.
+    static func shellWord(_ text: String) -> String {
+        "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
 
     // MARK: - Kernel console (ADR-0073)
 

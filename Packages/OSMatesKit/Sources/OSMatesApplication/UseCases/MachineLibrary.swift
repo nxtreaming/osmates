@@ -27,6 +27,8 @@ public actor MachineLibrary {
     private var reservedNames: Set<String> = []
     private var latest: (image: RestoreImage, at: ContinuousClock.Instant)?
     private var downloadSizes: [URL: UInt64] = [:]
+    // The digest each disk image download of a creation fetches, whose partial file a delete removes (ADR-0090).
+    private var downloads: [VirtualMachineID: FileDigest] = [:]
     // The snapshots reverts go to, which retention and deletion leave alone until the revert ends (ADR-0079).
     private var revertTargets: Set<UUID> = []
 
@@ -174,6 +176,7 @@ public actor MachineLibrary {
         let template = try template(named: request.image)
         let problems = request.problems(template: template, host: host, restoreImage: restoreImage)
         if let error = problems.first(where: { $0.severity == .error }) {
+            if case .checksumRequired = error.reason { throw ServiceError.imageChecksumRequired(offered: nil) }
             throw ServiceError.invalidSpecification(error.description)
         }
         return template
@@ -207,11 +210,18 @@ public actor MachineLibrary {
     }
 
     // Checks the request, its name and the space it needs, then records the creation, with its password in the
-    // Keychain, before anything is downloaded or copied.
+    // Keychain and its user-data in the staging bundle, before anything is downloaded or copied. A disk image by URL
+    // without a checksum is refused with the checksum file found beside it (ADR-0090).
     public func beginCreation(_ request: MachineRequest, file: HandedFile?) async throws -> MachineCreation {
         var request = request
         request.installationFileName = file?.name
-        let template = try validate(request)
+        let template: MachineTemplate
+        do {
+            template = try validate(request)
+        } catch ServiceError.imageChecksumRequired(offered: nil) {
+            guard let url = request.imageURL else { throw ServiceError.imageChecksumRequired(offered: nil) }
+            throw ServiceError.imageChecksumRequired(offered: await images.offeredChecksum(for: url))
+        }
         if file != nil, template.source == .cloudImage {
             throw ServiceError.invalidSpecification("\(template.title) is made from its image, not from a file.")
         }
@@ -221,18 +231,22 @@ public actor MachineLibrary {
         if let file {
             info = InstallationFileInfo(name: file.name, size: try await examining { try await store.size(of: file) })
         }
-        try await checkSpace(template, diskSize: request.diskSize, file: info)
+        try await checkSpace(
+            template, diskSize: request.diskSize, file: info, imageURL: request.imageURL, checksum: request.checksum)
         let creation = MachineCreation(
             request: request, phase: file == nil ? .download : .copy,
             installationFile: info.map { InstallationFileRecord(name: $0.name, size: $0.size) })
         try await storing { try await store.beginCreation(creation) }
-        if let password = request.password, !password.isEmpty {
-            do {
-                try secrets.store(password, for: creation.id.description)
-            } catch {
-                await store.discardStaged(creation.id)
-                throw ServiceError.storageFailed(String(describing: error))
+        do {
+            if let userData = request.userData {
+                try await store.writeUserData(userData, for: creation.id)
             }
+            if let password = request.password, !password.isEmpty {
+                try secrets.store(password, for: creation.id.description)
+            }
+        } catch {
+            await store.discardStaged(creation.id)
+            throw ServiceError.storageFailed(String(describing: error))
         }
         return creation
     }
@@ -270,25 +284,121 @@ public actor MachineLibrary {
         return creation
     }
 
-    // A Linux machine from its cloud image, which joins the library.
-    public func finishLinuxCreation(_ creation: MachineCreation, progress: @escaping ImageProgress) async throws
-        -> MachineConfiguration
-    {
+    // A Linux machine from its cloud image, or from a disk image handed over as `media` or named by URL, which joins
+    // the library. Its disk takes the image's size when the request's is smaller, and the space check runs again
+    // with it (ADR-0090).
+    public func finishLinuxCreation(
+        _ creation: MachineCreation, media: HandedFile? = nil, progress: @escaping ImageProgress
+    ) async throws -> MachineConfiguration {
         let template = try template(named: creation.request.image)
-        guard let image = catalog.first(where: { $0.id == template.id }) else {
-            throw ServiceError.unknownImage(template.id)
+        var creation = creation
+        let base: BaseImage
+        var source: ImageSource
+        if template.source == .diskImage {
+            (creation, base) = try await diskImage(creation, file: media, template: template, progress: progress)
+            source = ImageSource(
+                image: template.id, digest: base.digest.description,
+                location: creation.request.imageURL.map(ImageURL.shown) ?? creation.installationFile?.name,
+                format: base.info.format, virtualSize: base.info.virtualSize)
+        } else {
+            guard let image = catalog.first(where: { $0.id == template.id }) else {
+                throw ServiceError.unknownImage(template.id)
+            }
+            let limit = try await room(for: template)
+            base = try await fetching { try await images.baseImage(of: image, limit: limit, progress: progress) }
+            source = ImageSource(
+                image: image.id, digest: base.digest.description, virtualSize: base.info.virtualSize)
         }
-        let base = try await fetching { try await images.baseImage(of: image, progress: progress) }
         progress(.finishing)
         var machine = try newMachine(for: creation, template: template)
-        machine.source = ImageSource(image: image.id, digest: base.digest.description)
-        guard let seed = seed(for: machine) else {
+        if let size = base.info.virtualSize {
+            machine.diskSize = max(machine.diskSize, MachineRequest.diskSize(forImage: size))
+        }
+        try await checkSpace(template, diskSize: machine.diskSize, file: nil, cached: true)
+        machine.source = source
+        let userData = try await storing { try await store.userData(of: creation.id) }
+        guard let seed = seed(for: machine, userData: userData) else {
             throw ServiceError.invalidSpecification("A machine from an image needs a network.")
         }
         try await storing { try await store.stage(machine, rootDiskFrom: base.url, seed: seed) }
         try await storing { try await store.commitStaged(machine.id) }
+        downloads[creation.id] = nil
         await joinedLibrary(machine)
         return machine
+    }
+
+    // A download resolves its digest once and records it, so that a resume fetches no checksum file again; a handed
+    // file is hashed and unpacked through its descriptor, and its creation stays `copy` until the cache has it.
+    private func diskImage(
+        _ creation: MachineCreation, file: HandedFile?, template: MachineTemplate, progress: @escaping ImageProgress
+    ) async throws -> (MachineCreation, BaseImage) {
+        var creation = creation
+        let limit = try await room(for: template)
+        if let url = creation.request.imageURL {
+            guard let checksum = creation.request.checksum else {
+                throw ServiceError.imageChecksumRequired(offered: await images.offeredChecksum(for: url))
+            }
+            let digest: FileDigest
+            if let recorded = creation.imageDigest {
+                digest = recorded
+            } else {
+                digest = try await fetching { try await images.resolveDigest(checksum, image: url) }
+                creation.imageDigest = digest
+                try await update(creation)
+            }
+            downloads[creation.id] = digest
+            let base = try await fetching {
+                try await images.diskImage(
+                    .download(url, checksum: checksum), file: nil, digest: digest, limit: limit, progress: progress)
+            }
+            return (creation, base)
+        }
+        let name = creation.installationFile?.name ?? creation.request.installationFileName ?? creation.name
+        var known = creation.mediaStaged ? creation.imageDigest : nil
+        if file == nil, let digest = known, await !images.isCached(digest) {
+            // The cache lost the unpacked image, as when it was cleared: the creation needs its file again.
+            known = nil
+            creation.mediaStaged = false
+            creation.phase = .copy
+            try await update(creation)
+        }
+        guard file != nil || known != nil else { throw ServiceError.installationFileNeeded(name) }
+        let base = try await examining {
+            try await images.diskImage(.file(name: name), file: file, digest: known, limit: limit, progress: progress)
+        }
+        if !creation.mediaStaged || creation.imageDigest != base.digest {
+            creation.imageDigest = base.digest
+            creation.mediaStaged = true
+            creation.phase = .download
+            try await update(creation)
+        }
+        return (creation, base)
+    }
+
+    // What a creation's download and unpacked disk may take: the room left once its first boot has its own.
+    private func room(for template: MachineTemplate) async throws -> UInt64 {
+        let volume = try await storing { try await store.libraryVolume() }
+        return volume.available - min(volume.available, template.installedSize)
+    }
+
+    // What the unpacker reads of a handed disk image, before a creation (ADR-0090).
+    public func inspectDiskImage(_ file: HandedFile) async throws -> DiskImageInfo {
+        try await examining { try await images.inspect(file) }
+    }
+
+    // A checksum file beside an https image that lists it, for the person to pass.
+    public func offeredChecksum(for url: URL) async throws -> URL? {
+        try Self.checkImageURL(url)
+        return await images.offeredChecksum(for: url)
+    }
+
+    // A URL the Mac is asked to fetch from (ADR-0090).
+    private static func checkImageURL(_ url: URL) throws {
+        do {
+            try ImageURL.check(url)
+        } catch {
+            throw ServiceError.invalidSpecification(MachineRequestProblem(.image, error).description)
+        }
     }
 
     // A macOS machine in its staging bundle, and the spec that installs macOS into it from the newest restore image
@@ -427,16 +537,32 @@ public actor MachineLibrary {
     }
 
     // A creation's staging bundle goes, its record with it, and its password. False when it had no record, as when
-    // the creation joined the library meanwhile, whose password stays the machine's.
+    // the creation joined the library meanwhile, whose password stays the machine's. A delete also removes its disk
+    // image download's partial file, unless another creation fetches the same (ADR-0090).
     @discardableResult
-    public func discardCreation(_ id: VirtualMachineID) async -> Bool {
+    public func discardCreation(_ id: VirtualMachineID, removingPartial: Bool = false) async -> Bool {
+        let creations = (try? await store.creations()) ?? []
+        let record = creations.first { $0.id == id }
+        let digest = downloads.removeValue(forKey: id) ?? record.flatMap(Self.downloadDigest)
         guard await store.discardStaged(id) else { return false }
         try? secrets.removeSecret(for: id.description)
+        if removingPartial, let digest,
+            !creations.contains(where: { $0.id != id && Self.downloadDigest(of: $0) == digest })
+        {
+            await images.removePartial(digest)
+        }
         return true
     }
 
-    // What a file handed over for a template is, before a creation copies it. An IPSW is loaded only from its copy:
-    // the framework takes a path, and osmatesd has none to the person's file.
+    private static func downloadDigest(of creation: MachineCreation) -> FileDigest? {
+        guard creation.request.imageURL != nil else { return nil }
+        if let digest = creation.imageDigest { return digest }
+        if case .digest(let digest) = creation.request.checksum { return digest }
+        return nil
+    }
+
+    // What a file handed over for a template is, before a creation copies or unpacks it. An IPSW is loaded only from
+    // its copy: the framework takes a path, and osmatesd has none to the person's file.
     public func inspect(_ file: HandedFile, for templateID: String) async throws -> InstallationFileInfo {
         let template = try template(named: templateID)
         guard template.source != .cloudImage else {
@@ -445,22 +571,53 @@ public actor MachineLibrary {
         return InstallationFileInfo(name: file.name, size: try await examining { try await store.size(of: file) })
     }
 
-    public func estimate(template id: String, diskSize: UInt64, file: InstallationFileInfo?) async throws
-        -> StorageEstimate
-    {
-        try await estimate(template(named: id), diskSize: diskSize, file: file, restoreImage: nil)
+    // A disk image's estimate takes the server's size for a URL, or the file's, until inspection knows what its disk
+    // allocates (ADR-0090).
+    public func estimate(
+        template id: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL? = nil,
+        image: DiskImageInfo? = nil
+    ) async throws -> StorageEstimate {
+        if let imageURL {
+            try Self.checkImageURL(imageURL)
+        }
+        return try await estimate(
+            template(named: id), diskSize: diskSize, file: file, restoreImage: nil, imageURL: imageURL,
+            imageInfo: image)
     }
 
     // A macOS creation without a file downloads `restoreImage`, or else Apple's newest. A download counts only what
-    // an earlier attempt did not keep.
+    // an earlier attempt did not keep. A disk image unpacks to about four times its download, at most its disk.
     private func estimate(
         _ template: MachineTemplate, diskSize: UInt64, file: InstallationFileInfo?, restoreImage: RestoreImage?,
-        fileIsStaged: Bool = false
+        fileIsStaged: Bool = false, imageURL: URL? = nil, checksum: ImageChecksum? = nil, digest: FileDigest? = nil,
+        imageInfo: DiskImageInfo? = nil, cached: Bool = false
     ) async throws -> StorageEstimate {
         let volume = try await storing { try await store.libraryVolume() }
         var download: UInt64 = 0
         var system = template.installedSize
+        var mediaCopy = fileIsStaged ? 0 : file?.size ?? 0
         switch template.source {
+        case .diskImage:
+            mediaCopy = 0
+            var known = digest
+            if known == nil, case .digest(let given) = checksum {
+                known = given
+            }
+            if let known, await images.isCached(known) { break }
+            guard !cached else { break }
+            if let imageURL {
+                let size = await downloadSize(of: imageURL) ?? 0
+                var kept: UInt64 = 0
+                if let known {
+                    kept = await images.downloadedPart(of: known)
+                }
+                download = size - min(size, kept)
+                system += (imageInfo ?? DiskImageInfo(format: .raw, fileSize: size)).unpackedSize(disk: diskSize)
+            } else if let file {
+                var info = imageInfo ?? DiskImageInfo(format: .raw)
+                info.fileSize = info.fileSize ?? file.size
+                system += info.unpackedSize(disk: diskSize)
+            }
         case .cloudImage:
             if let image = catalog.first(where: { $0.id == template.id }), await !images.isCached(image) {
                 let size = await downloadSize(of: image.url) ?? template.downloadSize
@@ -485,7 +642,6 @@ public actor MachineLibrary {
         case .restoreImage, .installationMedia:
             break
         }
-        let mediaCopy = fileIsStaged ? 0 : file?.size ?? 0
         return StorageEstimate(
             volumeName: volume.name, available: volume.available, download: download, mediaCopy: mediaCopy,
             system: system, diskSize: diskSize)
@@ -499,18 +655,23 @@ public actor MachineLibrary {
         let staged = creation.installationFile.map { InstallationFileInfo(name: $0.name, size: $0.size) }
         try await checkSpace(
             template(named: creation.request.image), diskSize: creation.request.diskSize, file: staged,
-            restoreImage: creation.restoreImage, fileIsStaged: true)
+            restoreImage: creation.restoreImage, fileIsStaged: true, imageURL: creation.request.imageURL,
+            checksum: creation.request.checksum, digest: creation.imageDigest)
     }
 
     private func checkSpace(
         _ template: MachineTemplate, diskSize: UInt64, file: InstallationFileInfo?, restoreImage: RestoreImage? = nil,
-        fileIsStaged: Bool = false
+        fileIsStaged: Bool = false, imageURL: URL? = nil, checksum: ImageChecksum? = nil, digest: FileDigest? = nil,
+        cached: Bool = false
     ) async throws {
-        var estimate = try await estimate(
-            template, diskSize: diskSize, file: file, restoreImage: restoreImage, fileIsStaged: fileIsStaged)
+        func measure() async throws -> StorageEstimate {
+            try await self.estimate(
+                template, diskSize: diskSize, file: file, restoreImage: restoreImage, fileIsStaged: fileIsStaged,
+                imageURL: imageURL, checksum: checksum, digest: digest, cached: cached)
+        }
+        var estimate = try await measure()
         if !estimate.isEnough, await store.settleDeletes(within: Self.deleteWait) {
-            estimate = try await self.estimate(
-                template, diskSize: diskSize, file: file, restoreImage: restoreImage, fileIsStaged: fileIsStaged)
+            estimate = try await measure()
         }
         guard estimate.isEnough else {
             throw ServiceError.insufficientSpace(
@@ -623,13 +784,16 @@ public actor MachineLibrary {
         store.console(of: spec)
     }
 
-    // Writes the seed of a Linux machine again before a boot, with the current guest agent and name servers.
+    // Writes the seed of a Linux machine again before a boot, with the current guest agent and name servers, and the
+    // person's user-data the machine keeps.
     public func refreshSeed(of machine: MachineConfiguration) async throws {
-        guard let seed = seed(for: machine) else { return }
+        guard machine.operatingSystem == .linux else { return }
+        let userData = try await storing { try await store.userData(of: machine.id) }
+        guard let seed = seed(for: machine, userData: userData) else { return }
         try await storing { try await store.writeSeed(seed, for: machine.id) }
     }
 
-    private func seed(for machine: MachineConfiguration) -> CloudInitSeed? {
+    private func seed(for machine: MachineConfiguration, userData: GuestUserData?) -> CloudInitSeed? {
         guard machine.operatingSystem == .linux, let macAddress = machine.network?.macAddress else { return nil }
         // The instance stays the same, so cloud-init does not set the machine up again.
         return CloudInitSeed(
@@ -639,8 +803,19 @@ public actor MachineLibrary {
             uid: hostUserID,
             authorizedKeys: machine.account.authorizedKeys,
             macAddress: macAddress,
-            nameservers: hostNetwork.nameservers()
+            nameservers: hostNetwork.nameservers(),
+            personsUserData: userData
         )
+    }
+
+    // The first answer of a library machine's guest agent; true when this one was it (ADR-0090).
+    public func recordFirstAgentAnswer(of id: VirtualMachineID, at date: Date = .now) async throws -> Bool {
+        guard var current = try await machines().first(where: { $0.id == id }), current.firstAgentAnswer == nil else {
+            return false
+        }
+        current.firstAgentAnswer = date
+        try await storing { [current] in try await store.update(current) }
+        return true
     }
 
     public func delete(_ machine: MachineConfiguration) async throws {
@@ -776,7 +951,10 @@ public actor MachineLibrary {
         try await reserve(name)
         defer { reservedNames.remove(name) }
         try await staging?()
-        try await storing { _ = try await store.clone(clone, from: source.id, files: files, seed: seed(for: clone)) }
+        // A clone is a new instance: the person's user-data, which its source ran, stays behind (ADR-0090).
+        try await storing {
+            _ = try await store.clone(clone, from: source.id, files: files, seed: seed(for: clone, userData: nil))
+        }
         if let password = try password(of: source) {
             try mapStorageErrors { try secrets.store(password, for: clone.id.description) }
         }

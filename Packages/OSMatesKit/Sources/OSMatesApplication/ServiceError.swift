@@ -81,9 +81,16 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case insufficientSpace(needed: UInt64, available: UInt64, volume: String, purpose: SpacePurpose)
     // A creation holds the name: in progress, or interrupted and waiting for Resume or Delete.
     case creationExists(String, interrupted: Bool)
-    // A creation whose copy of its installation file was cut needs the file again.
+    // A creation whose handed file was cut off, or whose unpacked disk image left the cache, needs the file again.
     case installationFileNeeded(String)
     case mediaUnreadable(String)
+    // A disk image by URL without a checksum, with the checksum file found beside it; one refused with what it is and
+    // the fix; a handed file that changed while it was read (ADR-0090).
+    case imageChecksumRequired(offered: URL?)
+    case unsupportedImage(DiskImageProblem)
+    case imageChanged(String)
+    // A Linux machine whose agent never answered, with how to install it (ADR-0090).
+    case guestAgentNeverAnswered(machine: String)
     // A machine whose disk a job compacts, that is being reverted, or whose delete waits for its worker, takes no
     // start, clone, snapshot, revert, compaction or delete until that ends (ADR-0053).
     case diskBeingCompacted(String, job: JobID)
@@ -272,7 +279,8 @@ extension ServiceError: CustomStringConvertible {
         case .controlFailed(let reason):
             "The worker could not carry out the request: \(reason)"
         case .unknownImage(let image):
-            "There is no image \"\(image)\". See `osmates vm images`."
+            "There is no image named \"\(image)\": give an image of `osmates vm images`, the path of an arm64 disk "
+                + "image, or its https URL."
         case .noSuchMachine(let name):
             "There is no machine named \"\(name)\"."
         case .machineExists(let name):
@@ -348,7 +356,16 @@ extension ServiceError: CustomStringConvertible {
         case .creationExists(let name, interrupted: false):
             "\(name) is being created. Wait for it, or delete it with `osmates vm delete \(name)`."
         case .installationFileNeeded(let name):
-            "The copy of \(name) was cut off; hand the file over again to resume, with --iso or --ipsw."
+            "osmatesd needs \(name) again: it stopped while it read the file, or the image cache lost what it unpacked. "
+                + "Hand the file over again to resume, with --iso, --ipsw or --image."
+        case .imageChecksumRequired(let offered):
+            MachineRequestProblem(.image, .checksumRequired(offered: offered)).description
+        case .unsupportedImage(let problem):
+            "The disk image cannot make a machine. \(problem)"
+        case .imageChanged(let name):
+            "\(name) changed while OSMates read it; hand it over again once nothing writes to it."
+        case .guestAgentNeverAnswered(let machine):
+            "\(machine): \(CloudInitSeed.neverAnsweredHint)"
         case .mediaUnreadable(let reason):
             "The installation file cannot be read: \(reason)"
         case .diskBeingCompacted(let name, let job):

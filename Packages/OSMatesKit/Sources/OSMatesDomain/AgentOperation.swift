@@ -247,7 +247,10 @@ public struct AgentOperation: Hashable, Sendable {
     ) throws -> [AgentOperation] {
         switch job {
         case .createMachine(let request):
-            return [.makeMachine(.create)] + (media.map { [.hostFile($0, for: "installs \(request.name)")] } ?? [])
+            let use =
+                request.image == MachineTemplate.linuxImage.id
+                ? "becomes the disk of \(request.name)" : "installs \(request.name)"
+            return [.makeMachine(.create)] + (media.map { [.hostFile($0, for: use)] } ?? [])
         case .resumeCreation(let name):
             return [.makeMachine(.create)] + (media.map { [.hostFile($0, for: "installs \(name)")] } ?? [])
         case .cloneMachine(let request):

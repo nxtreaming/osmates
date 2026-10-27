@@ -140,7 +140,7 @@ struct Router: Sendable {
     // Only a request that names a file carries one, as a descriptor (ADR-0047).
     private static func handedFile(for request: DaemonRequest, attachment: xpc_object_t?) throws -> HandedFile? {
         switch request {
-        case .startJob(_, let name?), .inspectInstallationFile(_, let name):
+        case .startJob(_, let name?), .inspectInstallationFile(_, let name), .inspectDiskImage(let name):
             return try MessageEnvelope.handedFile(from: attachment, name: name)
         default:
             guard attachment == nil else {
@@ -237,8 +237,14 @@ struct Router: Sendable {
             case .inspectInstallationFile(let template, _):
                 guard let file else { throw XPCTransportError.malformedMessage("the request carries no file") }
                 return (.installationFile(try await service.inspectInstallationFile(file, for: template)), nil)
-            case .storageEstimate(let template, let diskSize, let info):
-                let estimate = try await service.storageEstimate(template: template, diskSize: diskSize, file: info)
+            case .inspectDiskImage:
+                guard let file else { throw XPCTransportError.malformedMessage("the request carries no file") }
+                return (.diskImage(try await service.inspectDiskImage(file)), nil)
+            case .offeredChecksum(let url):
+                return (.offeredChecksum(try await service.offeredChecksum(for: url)), nil)
+            case .storageEstimate(let template, let diskSize, let info, let imageURL, let image):
+                let estimate = try await service.storageEstimate(
+                    template: template, diskSize: diskSize, file: info, imageURL: imageURL, image: image)
                 return (.estimate(estimate), nil)
             case .cloneMachine(let request):
                 return (.machine(try await service.cloneMachine(request)), nil)

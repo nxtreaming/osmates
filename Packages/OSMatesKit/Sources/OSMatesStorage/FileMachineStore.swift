@@ -134,7 +134,8 @@ public struct FileMachineStore: MachineStore {
         }
     }
 
-    // Every file but the machine identifier, which the engine makes anew, and the snapshots, logs and seed.
+    // Every file but the machine identifier, which the engine makes anew, and the snapshots, logs, seed and user-data,
+    // which a new instance does not run again (ADR-0090).
     public func clone(
         _ configuration: MachineConfiguration, from source: VirtualMachineID, files: SnapshotFiles?,
         seed: CloudInitSeed?
@@ -358,6 +359,38 @@ public struct FileMachineStore: MachineStore {
             throw StorageError.writeFailed(staging.url.path, reason)
         }
         return staging
+    }
+
+    // The person's user-data is theirs alone to read (ADR-0090).
+    public func writeUserData(_ userData: GuestUserData, for id: VirtualMachineID) async throws {
+        let file = stagingBundle(for: id).userData
+        let descriptor = open(file.path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
+        guard descriptor >= 0 else { throw StorageError.writeFailed(file.path, String(cString: strerror(errno))) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        do {
+            try handle.write(contentsOf: userData.content)
+            try handle.synchronize()
+        } catch {
+            throw StorageError.writeFailed(file.path, error.localizedDescription)
+        }
+    }
+
+    // The machine's bundle's, or its staging bundle's while it is made; read again by the rules it was taken by.
+    public func userData(of id: VirtualMachineID) async throws -> GuestUserData? {
+        guard let file = [bundle(for: id).userData, stagingBundle(for: id).userData].first(where: exists) else {
+            return nil
+        }
+        let content: Data
+        do {
+            content = try Data(contentsOf: file)
+        } catch {
+            throw StorageError.readFailed(file.path, error.localizedDescription)
+        }
+        do {
+            return try GuestUserData(content: content)
+        } catch {
+            throw StorageError.readFailed(file.path, MachineRequestProblem(.userData, error).description)
+        }
     }
 
     // The record, the configuration and the files the creation was handed stay.

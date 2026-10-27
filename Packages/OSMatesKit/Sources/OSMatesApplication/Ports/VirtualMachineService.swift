@@ -62,9 +62,15 @@ public protocol VirtualMachineService: Sendable {
     func thumbnail(of machine: VirtualMachineID) async throws -> MachineThumbnail?
     // What osmatesd sees of a file handed over for the template, before a creation copies it.
     func inspectInstallationFile(_ file: HandedFile, for template: String) async throws -> InstallationFileInfo
-    // The space a machine of the template with a disk of `diskSize` needs, the file handed for it included.
-    func storageEstimate(template: String, diskSize: UInt64, file: InstallationFileInfo?) async throws
-        -> StorageEstimate
+    // What the unpacker reads of a handed disk image, and the checksum file beside an image's URL that lists it
+    // (ADR-0090).
+    func inspectDiskImage(_ file: HandedFile) async throws -> DiskImageInfo
+    func offeredChecksum(for url: URL) async throws -> URL?
+    // The space a machine of the template with a disk of `diskSize` needs, the file handed for it included, or a
+    // disk image's download by its URL and its inspection.
+    func storageEstimate(
+        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?
+    ) async throws -> StorageEstimate
     func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration
     func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus
     // Deletes a machine, or a creation, which stops first.
@@ -130,6 +136,12 @@ extension VirtualMachineService {
 
     public func startMachine(named name: String) async throws -> VirtualMachineStatus {
         try await startMachine(named: name, options: StartOptions())
+    }
+
+    public func storageEstimate(template: String, diskSize: UInt64, file: InstallationFileInfo?) async throws
+        -> StorageEstimate
+    {
+        try await storageEstimate(template: template, diskSize: diskSize, file: file, imageURL: nil, image: nil)
     }
 }
 

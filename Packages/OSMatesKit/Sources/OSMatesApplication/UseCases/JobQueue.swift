@@ -266,8 +266,14 @@ public actor JobQueue {
         guard readiness == .agent else { return .started(status, guest: nil, readiness: nil) }
         let waiting = "Waiting for the guest agent of \(name)"
         await progress(JobProgress(message: waiting))
-        let guest = try await service.readyGuest(status.id, timeout: startTimeout) { silence in
-            await progress(JobProgress(message: silence.map { "\(waiting): \($0)" } ?? waiting))
+        let guest: ReadyGuest
+        do {
+            guest = try await service.readyGuest(status.id, timeout: startTimeout) { silence in
+                await progress(JobProgress(message: silence.map { "\(waiting): \($0)" } ?? waiting))
+            }
+        } catch let error as ServiceError {
+            guard case .guestAgentUnavailable = error else { throw error }
+            throw await service.agentWaitEnded(status.id, error)
         }
         return .started(status, guest: guest.info, readiness: guest.readiness)
     }

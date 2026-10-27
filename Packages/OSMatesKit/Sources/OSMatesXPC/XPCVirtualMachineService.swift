@@ -183,12 +183,25 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         ) { if case .installationFile(let info) = $0 { info } else { nil } }
     }
 
-    public func storageEstimate(template: String, diskSize: UInt64, file: InstallationFileInfo?) async throws
-        -> StorageEstimate
-    {
-        try await send(.storageEstimate(template: template, diskSize: diskSize, file: file), "storageEstimate") {
-            if case .estimate(let estimate) = $0 { estimate } else { nil }
+    public func inspectDiskImage(_ file: HandedFile) async throws -> DiskImageInfo {
+        try await send(.inspectDiskImage(name: file.name), "inspectDiskImage", attaching: file) {
+            if case .diskImage(let info) = $0 { info } else { nil }
         }
+    }
+
+    public func offeredChecksum(for url: URL) async throws -> URL? {
+        try await send(.offeredChecksum(url), "offeredChecksum") {
+            if case .offeredChecksum(let offered) = $0 { .some(offered) } else { nil }
+        }
+    }
+
+    public func storageEstimate(
+        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?
+    ) async throws -> StorageEstimate {
+        try await send(
+            .storageEstimate(template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image),
+            "storageEstimate"
+        ) { if case .estimate(let estimate) = $0 { estimate } else { nil } }
     }
 
     public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {

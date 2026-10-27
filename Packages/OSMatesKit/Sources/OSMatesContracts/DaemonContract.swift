@@ -84,7 +84,11 @@ public enum DaemonRequest: Codable, Sendable {
     case thumbnail(VirtualMachineID)
     // The file travels as the message's attachment, a descriptor; `name` is the one it shows the person (ADR-0047).
     case inspectInstallationFile(template: String, name: String)
-    case storageEstimate(template: String, diskSize: UInt64, file: InstallationFileInfo?)
+    // A disk image the client hands over, as the attachment; the checksum file beside an image's URL (ADR-0090).
+    case inspectDiskImage(name: String)
+    case offeredChecksum(URL)
+    case storageEstimate(
+        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?)
     case cloneMachine(CloneRequest)
     case startMachine(named: String, options: StartOptions)
     case deleteMachine(named: String)
@@ -146,7 +150,8 @@ public enum DaemonRequest: Codable, Sendable {
             [.agent]
         case .status, .stop, .suspendMachine, .listVirtualMachines, .info, .screenshot, .displayState, .waitForDisplay,
             .perform, .resizeDisplay, .guest, .waitForGuestAgent, .signIn, .listTemplates, .latestRestoreImage,
-            .library, .thumbnail, .inspectInstallationFile, .storageEstimate, .cloneMachine, .startMachine,
+            .library, .thumbnail, .inspectInstallationFile, .inspectDiskImage, .offeredChecksum, .storageEstimate,
+            .cloneMachine, .startMachine,
             .deleteMachine, .createSnapshot, .listSnapshots, .revertSnapshot, .deleteSnapshot, .snapshotScreen,
             .resourceLimits, .log, .events, .changeForwards, .startJob, .job, .jobOutput, .cancelJob, .listJobs:
             Set(DaemonCaller.allCases)
@@ -178,6 +183,8 @@ public enum DaemonReply: Codable, Sendable {
     case library(LibraryListing)
     case thumbnail(MachineThumbnail?)
     case installationFile(InstallationFileInfo)
+    case diskImage(DiskImageInfo)
+    case offeredChecksum(URL?)
     case estimate(StorageEstimate)
     case machine(MachineConfiguration)
     case snapshot(SnapshotRecord)

@@ -67,8 +67,9 @@ extension VirtualMachineToolbox {
                 content: [
                     .text(
                         "\(configuration.name) is ready: \(configuration.cpuCount) CPUs, "
-                            + "\(configuration.memorySize >> 30) GiB memory, \(configuration.diskSize >> 30) GiB disk. "
-                            + "Start it with vm_start.")
+                            + "\(configuration.memorySize >> 30) GiB memory, \(configuration.diskSize >> 30) GiB disk"
+                            + (configuration.tookTheImageSize ? ", the size of its disk image" : "")
+                            + ". Start it with vm_start.")
                 ],
                 structuredContent: (try? JSONValue(encoding: configuration)) ?? [:])
         case .deleted(let creation):

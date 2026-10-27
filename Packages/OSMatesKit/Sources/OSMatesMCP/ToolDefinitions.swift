@@ -120,9 +120,10 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_create", title: "Create a virtual machine",
             description: """
-                Creates a virtual machine from an image without starting it: a Linux image such as debian-13, macos \
-                for the newest macOS this Mac runs or one from an IPSW file, or windows for Windows 11 from an ISO \
-                image. Resources left out take the image's defaults. The first machine from an image downloads it; \
+                Creates a virtual machine from an image without starting it: a Linux image such as debian-13, an arm64 \
+                Linux disk image by https URL with checksum or by path, macos for the newest macOS this Mac runs or one \
+                from an IPSW file, or windows for Windows 11 from an ISO image. Resources left out take the image's \
+                defaults. The first machine from an image downloads it; \
                 macos downloads about 17 GB and installs for several minutes, then boots once to create the \
                 account and install the guest agent, and ends stopped; windows installs for about 20 minutes. It \
                 runs as a job: see wait_seconds. A creation that was interrupted, which vm_list shows, \
@@ -131,7 +132,18 @@ extension VirtualMachineToolbox {
             inputSchema: object(
                 [
                     "name": string("Lowercase letters, digits and hyphens; also the guest's host name."),
-                    "image": string("Default debian-13."),
+                    "image": string(
+                        "A catalog image (default debian-13), the https URL of an arm64 Linux disk image (qcow2, RAW, "
+                            + "xz or ASIF), or its absolute path on this Mac, which asks the person."),
+                    "checksum": string(
+                        "With an image URL: sha256:<hex>, sha512:<hex>, or the https URL of the vendor's checksum file. "
+                            + "Required; a missing one's error names the file found beside the image."),
+                    "user_data": [
+                        "type": "string", "maxLength": .number(Double(GuestUserData.maximumSize)),
+                        "description": .string(
+                            "Linux: cloud-init user-data, such as a #cloud-config document, applied at the first boot "
+                                + "with OSMates' account and agent."),
+                    ],
                     "password": string(
                         "macos and windows: the account's password, kept in the Keychain for vm_sign_in. Required for "
                             + "windows, and for macos unless an IPSW older than macOS 27 is handed, which runs Setup "

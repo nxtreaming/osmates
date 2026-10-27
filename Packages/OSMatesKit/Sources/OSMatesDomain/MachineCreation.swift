@@ -76,7 +76,7 @@ public enum CreationPhase: String, Codable, Hashable, Sendable {
 }
 
 public enum CreationInterruption: Codable, Hashable, Sendable, CustomStringConvertible {
-    // osmatesd restarted while it copied the handed file, whose descriptor ended with it.
+    // osmatesd stopped while it read the handed file, whose descriptor ended with it.
     case installationFileNeeded(String)
     // The worker that installed the system is gone, as after a restart of the Mac.
     case installerStopped
@@ -86,7 +86,7 @@ public enum CreationInterruption: Codable, Hashable, Sendable, CustomStringConve
 
     public var description: String {
         switch self {
-        case .installationFileNeeded(let name): "osmatesd restarted while it copied \(name); hand it over again."
+        case .installationFileNeeded(let name): "osmatesd stopped while it read \(name); hand it over again."
         case .installerStopped: "The installation stopped with its worker, as when the Mac restarts."
         case .setUpStopped: "The set-up stopped with its worker, as when the Mac restarts; Resume starts it again."
         case .failed(let reason): reason
@@ -105,7 +105,8 @@ public struct InstallationFileRecord: Codable, Hashable, Sendable {
 }
 
 // A creation as osmatesd records it in its staging bundle, as `creation.json`, before anything is downloaded or
-// copied. The request keeps no password: the Keychain does.
+// copied. The request keeps no password, which the Keychain does, and no user-data, which the bundle's `user-data`
+// does (ADR-0090).
 public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
     // The machine's own identifier, which it keeps when it joins the library.
     public var id: VirtualMachineID
@@ -120,15 +121,19 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
     public var restoreImage: RestoreImage?
     // Why the creation's last run failed; it waits for Resume or Delete, also after osmatesd restarts.
     public var failure: String?
+    // A disk image's digest, once a checksum file gave it or a handed file was hashed: a resume fetches no checksum
+    // file again, and finds a handed file's cache entry without the file (ADR-0090).
+    public var imageDigest: FileDigest?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(), request: MachineRequest, startedAt: Date = .now,
         phase: CreationPhase = .download, installationFile: InstallationFileRecord? = nil, mediaStaged: Bool = false,
-        restoreImage: RestoreImage? = nil, failure: String? = nil
+        restoreImage: RestoreImage? = nil, failure: String? = nil, imageDigest: FileDigest? = nil
     ) {
         self.id = id
         var request = request
         request.password = nil
+        request.userData = nil
         self.request = request
         self.startedAt = Date(timeIntervalSince1970: startedAt.timeIntervalSince1970.rounded(.down))
         self.phase = phase
@@ -136,9 +141,21 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
         self.mediaStaged = mediaStaged
         self.restoreImage = restoreImage
         self.failure = failure
+        self.imageDigest = imageDigest
     }
 
     public var name: String { request.name }
+
+    // What clients see: the image's URL and its checksum file's without query and fragment, where a presigned URL
+    // keeps its credentials. Only the record on disk keeps them whole, to resume.
+    public var forClients: MachineCreation {
+        var creation = self
+        creation.request.imageURL = request.imageURL.map(ImageURL.withoutQuery)
+        if case .list(let url) = request.checksum {
+            creation.request.checksum = .list(ImageURL.withoutQuery(url))
+        }
+        return creation
+    }
 
     // A copy that did not finish died with the descriptor it read.
     public var needsInstallationFile: Bool {
@@ -151,6 +168,7 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
         encoder.dateEncodingStrategy = .iso8601
         var record = self
         record.request.password = nil
+        record.request.userData = nil
         return try encoder.encode(record)
     }
 

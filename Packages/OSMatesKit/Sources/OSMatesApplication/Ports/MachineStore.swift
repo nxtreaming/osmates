@@ -34,6 +34,10 @@ public protocol MachineStore: Sendable {
     // the media's boot files, beside the installation media it received (ADR-0051).
     func stageWindows(_ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile)
         async throws -> MachineBundle
+    // The person's cloud-init user-data, in the staging bundle from the creation's start and then in the machine's;
+    // nil when it has none. A clone takes none (ADR-0090).
+    func writeUserData(_ userData: GuestUserData, for id: VirtualMachineID) async throws
+    func userData(of id: VirtualMachineID) async throws -> GuestUserData?
     // Removes what an installation wrote, so that it starts over from the staged files.
     func restageInstall(_ id: VirtualMachineID) async throws
     // The staging bundle joins the library, and then loses what only the installation read and the record.
@@ -105,7 +109,26 @@ public typealias ImageProgress = @Sendable (CreationStep) -> Void
 public protocol ImageProvider: Sendable {
     var directory: URL { get }
     // Reports downloading, verifying and unpacking; a cancelled download keeps what it fetched for the next attempt.
-    func baseImage(of image: GuestImage, progress: @escaping ImageProgress) async throws -> BaseImage
+    // The download and the unpacked disk take at most `limit` bytes of the volume.
+    func baseImage(of image: GuestImage, limit: UInt64, progress: @escaping ImageProgress) async throws -> BaseImage
+    // A disk image the person hands over or names by URL, unpacked into the cache under its digest (ADR-0090): a
+    // handed file is hashed through its descriptor, a download checked against `digest`. With `digest` a handed
+    // file's entry is found without the file.
+    func diskImage(
+        _ source: DiskImageSource, file: HandedFile?, digest: FileDigest?, limit: UInt64,
+        progress: @escaping ImageProgress
+    ) async throws -> BaseImage
+    // The digest a checksum gives for the image, from the checksum file at most 1 MiB long; offline, the newest
+    // cache entry of the same URL.
+    func resolveDigest(_ checksum: ImageChecksum, image: URL) async throws -> FileDigest
+    // What the unpacker reads of a handed disk image without writing it.
+    func inspect(_ file: HandedFile) async throws -> DiskImageInfo
+    // The first checksum file beside the image that lists it.
+    func offeredChecksum(for url: URL) async -> URL?
+    func isCached(_ digest: FileDigest) async -> Bool
+    func downloadedPart(of digest: FileDigest) async -> UInt64
+    // A disk image download's partial file goes with its creation, unless a fetch still writes it.
+    func removePartial(_ digest: FileDigest) async
     // A local file for the restore image, downloaded the first time.
     func restoreImage(_ image: RestoreImage, progress: @escaping ImageProgress) async throws -> URL
     func firmware(_ package: FirmwarePackage) async throws -> UEFIFirmware
@@ -147,10 +170,12 @@ public struct LibraryVolume: Hashable, Sendable {
 public struct BaseImage: Hashable, Sendable {
     public var url: URL
     public var digest: FileDigest
+    public var info: DiskImageInfo
 
-    public init(url: URL, digest: FileDigest) {
+    public init(url: URL, digest: FileDigest, info: DiskImageInfo) {
         self.url = url
         self.digest = digest
+        self.info = info
     }
 }
 

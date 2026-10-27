@@ -16,17 +16,32 @@ extension VirtualMachineCommand {
                 first boot creates your account with it and installs the guest agent, and the machine stops. An \
                 older IPSW runs Setup Assistant in its window instead. A Windows machine installs \
                 Windows 11 Pro from the ISO image that --iso names, which takes about 20 minutes, and needs \
-                --password-stdin for its account. Resources left out take the image's defaults (`osmates vm \
-                images`). A creation that was interrupted goes on with --resume, or goes with `osmates vm delete`; \
-                Control-C stops a creation and deletes what it made, but keeps what it downloaded.
+                --password-stdin for its account. A Linux machine also comes from an arm64 disk image, qcow2, RAW, \
+                RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots \
+                without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data \
+                to OSMates' own. Resources left out take the image's defaults (`osmates vm images`). A creation that \
+                was interrupted goes on with --resume, or goes with `osmates vm delete`; Control-C stops a creation \
+                and deletes what it made, but keeps what it downloaded.
                 """
         )
 
         @Argument(help: "The machine's name: lowercase letters, digits and hyphens. It is also the guest's host name.")
         var name: String
 
-        @Option(help: "The image to create the machine from; see `osmates vm images`.")
+        @Option(
+            help: "An image of `osmates vm images`, the path of an arm64 disk image, or its https URL with --checksum.")
         var image = "debian-13"
+
+        @Option(
+            help:
+                "With an https --image: sha256:<hex>, sha512:<hex>, a bare digest, or the https URL of a checksum file."
+        )
+        var checksum: String?
+
+        @Option(
+            name: .customLong("user-data"),
+            help: "Linux: a cloud-init user-data file, at most 1 MiB, applied at the first boot with OSMates' own.")
+        var userData: String?
 
         @Option(help: "Number of virtual CPUs. Defaults to the image's, 4.")
         var cpus: Int?
@@ -64,7 +79,10 @@ extension VirtualMachineCommand {
         @Option(help: "How the clipboard meets the Mac's: off, to-guest, to-mac or both; both for Windows by default.")
         var clipboard: SharingArgument?
 
-        @Flag(help: "Go on with the interrupted creation of this name; with --iso or --ipsw when its copy was cut.")
+        @Flag(
+            help:
+                "Go on with the interrupted creation of this name; with --iso, --ipsw or --image <path> when osmatesd needs the file again."
+        )
         var resume = false
 
         @OptionGroup var output: OutputOptions
@@ -76,16 +94,37 @@ extension VirtualMachineCommand {
             if iso != nil, ipsw != nil {
                 throw ValidationError("Name one installation file: --iso for Windows or --ipsw for macOS.")
             }
+            if checksum != nil {
+                guard case .url? = try? ImageReference(image) else {
+                    throw ValidationError("--checksum goes with an https --image URL.")
+                }
+            }
+            if userData != nil, [RestoreImage.catalogID, WindowsInstallation.catalogID].contains(image) {
+                throw ValidationError("--user-data is for Linux machines.")
+            }
         }
 
         func run() async throws {
             let service = makeService()
+            let reference: ImageReference
+            do {
+                reference = try ImageReference(image)
+            } catch {
+                throw ValidationError(MachineRequestProblem(.image, error).description)
+            }
+            var imagePath: String?
+            if case .path(let path) = reference {
+                imagePath = path
+            }
             // osmatesd reads the file through the descriptor the CLI hands it (ADR-0047).
-            let media = try (iso ?? ipsw).map { path in
+            let media = try (iso ?? ipsw ?? imagePath).map { path in
                 try HandedFiles.open(URL(filePath: (path as NSString).expandingTildeInPath))
             }
-            let request: JobRequest =
-                resume ? .resumeCreation(name) : .createMachine(try await machineRequest(from: service, media: media))
+            var requested: MachineRequest?
+            if !resume {
+                requested = try await machineRequest(from: service, reference: reference, media: media)
+            }
+            let request: JobRequest = requested.map(JobRequest.createMachine) ?? .resumeCreation(name)
             let job = try await service.startJob(request, media: media)
             // osmatesd holds its own descriptor now; this one would keep the file's volume from ejecting.
             try? media?.handle.close()
@@ -95,19 +134,43 @@ extension VirtualMachineCommand {
                 try output.printJSON(machine)
                 return
             }
+            let raised = machine.tookTheImageSize ? ", the size of its disk image" : ""
             print(
                 "Created \(machine.name): \(machine.cpuCount) CPUs, \(ByteCount(machine.memorySize)) memory, "
-                    + "\(ByteCount(machine.diskSize)) disk. Start it with `osmates vm start \(machine.name)`.")
+                    + "\(ByteCount(machine.diskSize)) disk\(raised). Start it with `osmates vm start \(machine.name)`.")
         }
 
-        // The image's defaults where the options say nothing.
-        private func machineRequest(from service: XPCVirtualMachineService, media: HandedFile?) async throws
-            -> MachineRequest
-        {
-            guard let template = try await service.templates().first(where: { $0.id == image }) else {
+        // The image's defaults where the options say nothing. A path or a URL makes a Linux machine from a disk image
+        // (ADR-0090).
+        private func machineRequest(
+            from service: XPCVirtualMachineService, reference: ImageReference, media: HandedFile?
+        ) async throws -> MachineRequest {
+            let templateID =
+                if case .catalog(let name) = reference { name } else { MachineTemplate.linuxImage.id }
+            guard let template = try await service.templates().first(where: { $0.id == templateID }) else {
                 throw ServiceError.unknownImage(image)
             }
             var request = MachineRequest(template: template, name: name)
+            if case .url(let url) = reference {
+                request.imageURL = url
+            }
+            do {
+                request.checksum = try checksum.map(ImageChecksum.init(parsing:))
+            } catch {
+                throw ValidationError(MachineRequestProblem(.image, error).description)
+            }
+            if let userData {
+                let path = URL(filePath: (userData as NSString).expandingTildeInPath)
+                do {
+                    let size = try path.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                    guard size <= GuestUserData.largestFile else {
+                        throw MachineRequestProblem.Reason.userDataTooLarge(maximum: UInt64(GuestUserData.maximumSize))
+                    }
+                    request.userData = try GuestUserData(Data(contentsOf: path))
+                } catch let reason as MachineRequestProblem.Reason {
+                    throw ValidationError("\(userData): \(MachineRequestProblem(.userData, reason).description)")
+                }
+            }
             request.cpuCount = cpus ?? request.cpuCount
             request.memorySize = memory?.bytes ?? request.memorySize
             request.diskSize = disk?.bytes ?? request.diskSize
@@ -266,6 +329,8 @@ extension VirtualMachineCommand {
                 let title =
                     switch template.source {
                     case .cloudImage: template.title
+                    case .diskImage:
+                        "Linux from an arm64 disk image that --image names: a file, or an https URL with --checksum"
                     case .restoreImage:
                         "The newest macOS this Mac runs" + (latest.map { ", \($0.version) (\($0.build))" } ?? "")
                             + ", or the IPSW that --ipsw names"

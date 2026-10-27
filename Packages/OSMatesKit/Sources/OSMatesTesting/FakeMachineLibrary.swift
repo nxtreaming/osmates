@@ -185,6 +185,19 @@ public actor FakeMachineStore: MachineStore {
         return try await stage(configuration)
     }
 
+    // The person's user-data by machine, which a creation writes and a clone does not take.
+    public private(set) var userData: [VirtualMachineID: GuestUserData] = [:]
+
+    public func writeUserData(_ userData: GuestUserData, for id: VirtualMachineID) async throws {
+        if let failure { throw failure }
+        self.userData[id] = userData
+    }
+
+    public func userData(of id: VirtualMachineID) async throws -> GuestUserData? {
+        if let failure { throw failure }
+        return userData[id]
+    }
+
     public func restageInstall(_ id: VirtualMachineID) async throws {
         discarding(id)
         restaged.append(id)
@@ -223,6 +236,9 @@ public actor FakeMachineStore: MachineStore {
         }
         discarding(id)
         staged[id] = nil
+        if configurations[id] == nil {
+            userData[id] = nil
+        }
         let hadRecord = records.removeValue(forKey: id) != nil
         let bundle = stagingBundle(for: id)
         received[bundle.installationMedia] = nil
@@ -730,6 +746,7 @@ public actor FakeImageProvider: ImageProvider {
     private var waiters: [CheckedContinuation<Void, Never>] = []
     private var cached: Set<String> = []
     private var sizes: [URL: UInt64] = [:]
+    public private(set) var sizeRequests: [URL] = []
     private var parts: [String: UInt64] = [:]
     private var holdsSizes = false
     private var heldSizes: [CheckedContinuation<Void, Never>] = []
@@ -804,11 +821,123 @@ public actor FakeImageProvider: ImageProvider {
             code: entry.appending(path: "code.fd"), variables: entry.appending(path: "variables.fd"), version: "1")
     }
 
-    public func baseImage(of image: GuestImage, progress: @escaping ImageProgress) async throws -> BaseImage {
+    public private(set) var limits: [UInt64] = []
+
+    public func baseImage(of image: GuestImage, limit: UInt64, progress: @escaping ImageProgress) async throws
+        -> BaseImage
+    {
+        limits.append(limit)
         try await download(image.id, progress: progress)
         return BaseImage(
             url: URL(filePath: "/fake/Images/\(image.id).img"),
-            digest: FileDigest(algorithm: image.digestAlgorithm, hex: "ab"))
+            digest: FileDigest(algorithm: image.digestAlgorithm, hex: "ab"),
+            info: DiskImageInfo(format: .raw, virtualSize: 3 << 30))
+    }
+
+    // MARK: - Disk images by file or URL (ADR-0090)
+
+    // What a disk image unpacks to, what inspection and a checksum file give, and the checksum file found beside an
+    // image.
+    public private(set) var diskImageInfo = DiskImageInfo(
+        format: .qcow2, virtualSize: 10 << 30, allocated: 2 << 30, bootLoader: "\\EFI\\BOOT\\BOOTAA64.EFI")
+    public private(set) var listedDigest = FileDigest(algorithm: .sha256, hex: String(repeating: "c", count: 64))
+    public private(set) var offered: [URL: URL] = [:]
+    public private(set) var diskImageFailure: (any Error)?
+    public private(set) var digestFailure: (any Error)?
+    // What each call asked for, in order.
+    public private(set) var diskImageRequests: [(source: DiskImageSource, handed: Bool, digest: FileDigest?)] = []
+    public private(set) var digestRequests: [ImageChecksum] = []
+    public private(set) var inspections: [String] = []
+    public private(set) var removedPartials: [FileDigest] = []
+    private var cachedDigests: Set<FileDigest> = []
+    private var digestParts: [FileDigest: UInt64] = [:]
+
+    public func setDiskImageInfo(_ info: DiskImageInfo) {
+        diskImageInfo = info
+    }
+
+    public func setListedDigest(_ digest: FileDigest) {
+        listedDigest = digest
+    }
+
+    public func offer(_ checksum: URL, for image: URL) {
+        offered[image] = checksum
+    }
+
+    public func setDiskImageFailure(_ error: (any Error)?) {
+        diskImageFailure = error
+    }
+
+    public func setDigestFailure(_ error: (any Error)?) {
+        digestFailure = error
+    }
+
+    public func cache(_ digest: FileDigest) {
+        cachedDigests.insert(digest)
+    }
+
+    public func setDownloadedPart(_ bytes: UInt64, of digest: FileDigest) {
+        digestParts[digest] = bytes
+    }
+
+    // A handed file's digest is the SHA-256 the fake gives every file.
+    public static let handedDigest = FileDigest(algorithm: .sha256, hex: String(repeating: "d", count: 64))
+
+    public func diskImage(
+        _ source: DiskImageSource, file: HandedFile?, digest: FileDigest?, limit: UInt64,
+        progress: @escaping ImageProgress
+    ) async throws -> BaseImage {
+        diskImageRequests.append((source, file != nil, digest))
+        limits.append(limit)
+        let key: FileDigest
+        switch source {
+        case .download:
+            guard let digest else { throw FakeStoreError.noMedia }
+            key = digest
+            if !cachedDigests.contains(digest) {
+                try await download("url-\(digest.hex)", progress: progress)
+            }
+        case .file:
+            if let digest, cachedDigests.contains(digest) {
+                key = digest
+            } else {
+                guard file != nil else { throw FakeStoreError.noMedia }
+                key = Self.handedDigest
+                try await download("file-\(key.hex)", progress: progress)
+            }
+        }
+        if let diskImageFailure { throw diskImageFailure }
+        cachedDigests.insert(key)
+        return BaseImage(url: URL(filePath: "/fake/Images/\(key.hex)/disk.img"), digest: key, info: diskImageInfo)
+    }
+
+    public func resolveDigest(_ checksum: ImageChecksum, image: URL) async throws -> FileDigest {
+        digestRequests.append(checksum)
+        if let digestFailure { throw digestFailure }
+        if case .digest(let digest) = checksum { return digest }
+        return listedDigest
+    }
+
+    public func inspect(_ file: HandedFile) async throws -> DiskImageInfo {
+        inspections.append(file.name)
+        if let diskImageFailure { throw diskImageFailure }
+        return diskImageInfo
+    }
+
+    public func offeredChecksum(for url: URL) async -> URL? {
+        offered[url]
+    }
+
+    public func isCached(_ digest: FileDigest) async -> Bool {
+        cachedDigests.contains(digest)
+    }
+
+    public func downloadedPart(of digest: FileDigest) async -> UInt64 {
+        digestParts[digest] ?? 0
+    }
+
+    public func removePartial(_ digest: FileDigest) async {
+        removedPartials.append(digest)
     }
 
     public func isCached(_ image: GuestImage) async -> Bool {
@@ -835,6 +964,7 @@ public actor FakeImageProvider: ImageProvider {
     }
 
     public func downloadSize(of url: URL) async -> UInt64? {
+        sizeRequests.append(url)
         if holdsSizes {
             await withCheckedContinuation { heldSizes.append($0) }
         }

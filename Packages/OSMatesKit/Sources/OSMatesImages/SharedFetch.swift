@@ -71,6 +71,11 @@ final class SharedFetch: Sendable {
         }
     }
 
+    // Every caller left it, and it is ending.
+    var isAbandoned: Bool {
+        state.withLock { $0.isAbandoned }
+    }
+
     func ended() async {
         await state.withLock { $0.task }?.value
     }

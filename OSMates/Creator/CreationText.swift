@@ -94,7 +94,7 @@ enum CreationText {
     static func interruption(_ interruption: CreationInterruption) -> String {
         switch interruption {
         case .installationFileNeeded(let name):
-            String(localized: "OSMates restarted while it copied \(name). Resume, and choose the file again.")
+            String(localized: "OSMates stopped while it read \(name). Resume, and choose the file again.")
         case .installerStopped:
             String(localized: "The installation stopped, as when the Mac restarts. Resume starts it over.")
         case .setUpStopped:
@@ -148,11 +148,76 @@ enum CreationText {
             String(localized: "This system cannot show that display.")
         case .installationFileRequired:
             String(localized: "Choose the installation file.")
+        case .imageRequired:
+            String(localized: "Choose a disk image OSMates can read, or give its URL.")
+        case .imageNotHTTPS:
+            String(localized: "Give an https URL.")
+        case .imageURLHasCredentials:
+            String(localized: "Give a URL without a user name or password.")
+        case .imageURLNotForTemplate:
+            String(localized: "A URL and a checksum are for a disk image's URL.")
+        case .checksumRequired(let offered?):
+            String(localized: "Give a checksum; \(offered.lastPathComponent) beside the image lists it.")
+        case .checksumRequired(nil):
+            String(localized: "Give a checksum: a digest, or the URL of the vendor's checksum file.")
+        case .checksumInvalid:
+            String(
+                localized:
+                    "Give sha256:<hex>, sha512:<hex>, a 64- or 128-digit digest, or the https URL of a checksum file.")
+        case .userDataTooLarge(let maximum):
+            String(localized: "Use user-data of at most \(bytes(maximum)).")
+        case .userDataNotText:
+            String(localized: "Use user-data that is UTF-8 text.")
+        case .userDataUnknownType:
+            String(
+                localized:
+                    "cloud-init would ignore this file: it is no MIME document and starts with none of #cloud-config, #!, #include and the other types cloud-init reads."
+            )
+        case .userDataCompression(let reason):
+            String(localized: "The gzip file cannot be read: \(reason).")
+        case .userDataNotForSystem:
+            String(localized: "User-data is for Linux machines.")
         case .memoryLeavesTheMacLittle(let left):
             String(localized: "This leaves the Mac \(size(left)) while the machine runs; it may become slow.")
         case .diskLargerThanFreeSpace(let available):
             String(localized: "The disk can grow past the \(bytes(available)) free on the volume.")
+        case .diskSmallerThanImage(let size):
+            String(localized: "The image's disk is \(self.size(size)), so the machine's disk takes that size.")
         }
+    }
+
+    // What inspection found of a disk image the person chose (ADR-0090).
+    static func diskImage(_ info: DiskImageInfo) -> String {
+        let format =
+            switch info.format {
+            case .qcow2: "qcow2"
+            case .raw: "RAW"
+            case .asif: "ASIF"
+            case .xz: "xz"
+            }
+        guard let size = info.virtualSize else {
+            return String(localized: "\(format); OSMates checks that it starts once it is unpacked.")
+        }
+        return info.bootLoader == nil
+            ? String(localized: "\(format), a \(self.size(size)) disk")
+            : String(localized: "\(format), a \(self.size(size)) disk that starts arm64 UEFI")
+    }
+
+    static func userData(_ kind: GuestUserData.Kind, compressed: Bool) -> String {
+        let type =
+            switch kind {
+            case .cloudConfig: "#cloud-config"
+            case .script: String(localized: "a script")
+            case .include: "#include"
+            case .includeOnce: "#include-once"
+            case .boothook: "#cloud-boothook"
+            case .jinja: String(localized: "a Jinja template")
+            case .archive: "#cloud-config-archive"
+            case .partHandler: "#part-handler"
+            case .jsonPatch: "#cloud-config-jsonp"
+            case .mime: String(localized: "a MIME document")
+            }
+        return compressed ? String(localized: "\(type), from gzip") : type
     }
 
     // osmatesd's own words for what failed, except where they name a command of the CLI.
@@ -165,7 +230,11 @@ enum CreationText {
         case .creationExists(let name, interrupted: false):
             String(localized: "“\(name)” is being created. Select it in the library to follow or stop it.")
         case .installationFileNeeded(let name):
-            String(localized: "The copy of \(name) was cut off. Resume, and choose the file again.")
+            String(localized: "OSMates needs \(name) again. Resume, and choose the file again.")
+        case .unsupportedImage(let problem):
+            problem.description
+        case .imageChecksumRequired(let offered?):
+            String(localized: "The download needs a checksum; \(offered.lastPathComponent) beside the image lists it.")
         case .unknownImage(let image):
             String(localized: "OSMates has no image named “\(image)”.")
         case .noPassword(let machine):
