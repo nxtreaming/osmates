@@ -383,26 +383,23 @@ import Testing
         #expect(reports.last == USBInput.keyboardReport(modifiers: 0), "\(reports.suffix(3))")
     }
 
+    // A key interval of an hour: within the test's minute only the cancel ends the typing.
     @Test(.timeLimit(.minutes(1))) func typingStopsAtTheNextKeyChangeWhenCancelled() async throws {
-        let input = USBInput()
+        let input = USBInput(keyInterval: .seconds(3600))
         Self.configure(input, armed: false)
         let guest = PollingGuest(input)
         defer { guest.finish() }
         let text = "ABCDEFGHIJKLMNOP"
         let typing = Task { try await input.perform([.type(text)], width: 800, height: 600) }
-        try await Task.sleep(for: .milliseconds(20))
+        _ = try await guest.reports(1)
 
-        let cancelled = ContinuousClock.now
         typing.cancel()
         let result = await typing.result
-        let ended = ContinuousClock.now
 
         guard case .failure(let error) = result, error is CancellationError else {
             Issue.record("typing ended with \(result)")
             return
         }
-        // The rest of the text would take 300 ms.
-        #expect(ended - cancelled < .milliseconds(100), "\(ended - cancelled)")
         let queued = input.keyboard.backlog
         try await Task.sleep(for: .milliseconds(30))
         let later = input.keyboard.backlog
@@ -412,19 +409,19 @@ import Testing
         #expect(!reports.isEmpty && reports == Array(expected.prefix(reports.count)))
     }
 
-    // A guest that takes nothing: the wait for its take ends at the cancel, not at the idle timeout.
+    // A guest that takes nothing: the wait for its take ends at the cancel, not at the idle timeout, here an hour past
+    // the test's minute.
     @Test(.timeLimit(.minutes(1))) func aCancelledWaitEndsAtOnce() async throws {
-        let input = USBInput()
+        let input = USBInput(idleTimeout: .seconds(3600))
         Self.configure(input, armed: false)
         let typing = Task { try await input.perform([.press(Keystroke(.a))], width: 800, height: 600) }
-        try await Task.sleep(for: .milliseconds(10))
+        while input.keyboard.backlog.waiting == 0 {
+            try await Task.sleep(for: .milliseconds(1))
+        }
 
-        let cancelled = ContinuousClock.now
         typing.cancel()
         let result = await typing.result
 
-        // The idle timeout would end the wait 90 ms after the cancel.
-        #expect(ContinuousClock.now - cancelled < .milliseconds(60), "\(ContinuousClock.now - cancelled)")
         guard case .failure(let error) = result else {
             Issue.record("typing ended without an error")
             return

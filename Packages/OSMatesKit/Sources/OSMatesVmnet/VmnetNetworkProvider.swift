@@ -10,9 +10,16 @@ import XPC
 public final class VmnetNetworkProvider: NetworkProvider {
     typealias Create = @Sendable (NetworkSpec) async throws -> VmnetNetwork
 
+    private struct Creating {
+        var spec: NetworkSpec
+        var task: Task<VmnetNetwork, any Error>
+        // The requests that wait for it, its first included.
+        var requests = 1
+    }
+
     private struct State {
         var networks: [String: (spec: NetworkSpec, network: VmnetNetwork)] = [:]
-        var creating: [String: (spec: NetworkSpec, task: Task<VmnetNetwork, any Error>)] = [:]
+        var creating: [String: Creating] = [:]
         var leases: [UUID: String] = [:]
     }
 
@@ -36,11 +43,12 @@ public final class VmnetNetworkProvider: NetworkProvider {
             }
             if let creating = state.creating[spec.name] {
                 guard creating.spec == spec else { throw VmnetNetworkProviderError.conflictingSpecification(spec.name) }
+                state.creating[spec.name]?.requests += 1
                 return creating.task
             }
             let create = create
             let task = Task { try await create(spec) }
-            state.creating[spec.name] = (spec, task)
+            state.creating[spec.name] = Creating(spec: spec, task: task)
             return task
         }
         if let task {
@@ -62,6 +70,11 @@ public final class VmnetNetworkProvider: NetworkProvider {
             state.leases[lease.id] = spec.name
             return lease
         }
+    }
+
+    // How many requests wait for the create of `name` under way; 0 when none runs.
+    func requests(waitingFor name: String) -> Int {
+        state.withLock { $0.creating[name]?.requests ?? 0 }
     }
 
     public func networks() async -> [NetworkSpec] {
