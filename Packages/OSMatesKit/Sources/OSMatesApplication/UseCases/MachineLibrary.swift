@@ -16,6 +16,8 @@ public actor MachineLibrary {
     // (ADR-0082).
     private let hostUserID: UInt32?
     private let hostBuild: String?
+    // The build of OSMates that runs osmatesd, which each library machine records (ADR-0094).
+    private let appBuild: AppBuild?
     // The CLI ssh runs as its ProxyCommand, the person's ssh configuration, and the names the Mac answers to.
     private let sshCommand: URL
     private let personSSH: any PersonSSHConfiguration
@@ -48,11 +50,13 @@ public actor MachineLibrary {
         personSSH: any PersonSSHConfiguration,
         macName: String,
         hostBuild: String? = nil,
+        appBuild: AppBuild? = nil,
         hostUserID: UInt32? = nil,
         gate: UpdateGate = UpdateGate()
     ) {
         self.gate = gate
         self.hostBuild = hostBuild
+        self.appBuild = appBuild
         self.hostUserID = hostUserID
         self.sshCommand = sshCommand
         self.personSSH = personSSH
@@ -769,7 +773,8 @@ public actor MachineLibrary {
             account: GuestAccount(
                 user: user, authorizedKeys: request.authorizedKeys, enablesRemoteLogin: request.enablesRemoteLogin),
             clipboard: request.clipboard ?? .standard(for: template.system),
-            creator: request.creator
+            creator: request.creator,
+            lastBuild: appBuild
         )
         do {
             try machine.validate()
@@ -846,6 +851,23 @@ public actor MachineLibrary {
         else { return }
         current.agentAnsweredInLastRun = answered
         try await storing { [current] in try await store.update(current) }
+    }
+
+    // At a start, once the start's snapshot is taken or found not needed (ADR-0094).
+    public func recordBuild(of id: VirtualMachineID) async throws {
+        guard var current = try await machines().first(where: { $0.id == id }), recordsBuild(in: &current) else {
+            return
+        }
+        try await storing { [current] in try await store.update(current) }
+    }
+
+    // Whether it changed the machine; an ephemeral machine records none.
+    private func recordsBuild(in machine: inout MachineConfiguration) -> Bool {
+        guard let appBuild, !machine.isEphemeral, machine.lastBuild?.isIdentical(to: appBuild) != true else {
+            return false
+        }
+        machine.lastBuild = appBuild
+        return true
     }
 
     public func delete(_ machine: MachineConfiguration) async throws {
@@ -967,6 +989,8 @@ public actor MachineLibrary {
             clone.diskSize = snapshot.hardware.diskSize
             clone.partitionGrowth = snapshot.partitionGrowth
         }
+        // A clone of a snapshot holds the state the snapshot keeps, as after a revert (ADR-0094).
+        clone.lastBuild = isEphemeral ? nil : (snapshot == nil ? source.lastBuild : appBuild)
         // A clone is another machine that may run again what its source ran (ADR-0064).
         clone.generation = source.generation.map { .random(onVolume: $0.volume) }
         clone.network = source.network.map { network in
@@ -1262,7 +1286,9 @@ public actor MachineLibrary {
         }
         current.diskSize = snapshot.hardware.diskSize
         current.partitionGrowth = snapshot.partitionGrowth
-        if current != recorded {
+        // The snapshot keeps the state it goes back to, so its next start saves nothing (ADR-0094).
+        let recordedBuild = recordsBuild(in: &current)
+        if current != recorded || recordedBuild {
             try await storing { [current] in try await store.update(current) }
         }
         guard machine.operatingSystem == .windows else { return current }

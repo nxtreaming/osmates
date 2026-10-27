@@ -41,6 +41,22 @@ import Testing
         #expect(line.contains("frees about \((3 << 30 as UInt64).formatted(.byteCount(style: .file)))"), "\(line)")
     }
 
+    // ADR-0094: the versions on either side of the update.
+    @Test func saysWhichUpdateASnapshotCameBefore() {
+        let record = SnapshotRecord(
+            name: "Before OSMates 0.3.0", includesMemory: false,
+            origin: .beforeUpdate(
+                from: AppBuild(version: "0.2.0", signature: "aaaa1111"),
+                to: AppBuild(version: "0.3.0", signature: "bbbb2222")),
+            hardware: MachineHardware(cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, display: nil))
+
+        let line = VirtualMachineToolbox.describe(
+            SnapshotDetails(record: record, reclaimableBytes: nil, hasScreen: false))
+
+        #expect(line.hasPrefix("\(record.id) Before OSMates 0.3.0 (disk, "), "\(line)")
+        #expect(line.contains("before its first start on OSMates 0.3.0, after 0.2.0"), "\(line)")
+    }
+
     // A snapshot without memory takes no wait, but a wrong one is still refused.
     @Test func refusesAWaitPastThirtySecondsBeforeTheSnapshot() async throws {
         let harness = Harness()

@@ -25,7 +25,8 @@ final class UpdateWorld: Sendable {
         let app = FakeInstalledApp(own: own)
         self.app = app
         gate = UpdateGate(check: { await app.isReplaced() })
-        library = .fake(store: store, images: images, bundleLock: bundleLock, gate: gate)
+        library = .fake(
+            store: store, images: images, bundleLock: bundleLock, appBuild: FakeInstalledApp.a, gate: gate)
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
             processes: processes, processIdentifier: 100, version: "0.2.0",

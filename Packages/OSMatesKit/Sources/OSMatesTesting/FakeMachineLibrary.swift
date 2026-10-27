@@ -56,9 +56,12 @@ public actor FakeMachineStore: MachineStore {
         pins[id] = nil
     }
 
+    public private(set) var configurationWrites = 0
+
     public func update(_ configuration: MachineConfiguration) async throws {
         if let failure { throw failure }
         configurations[configuration.id] = configuration
+        configurationWrites += 1
     }
 
     public private(set) var clones: [(clone: VirtualMachineID, source: VirtualMachineID, files: SnapshotFiles?)] = []
@@ -365,9 +368,35 @@ public actor FakeMachineStore: MachineStore {
     // The snapshots staged with a suspension's memory.
     public private(set) var snapshotsOfSuspensions: Set<UUID> = []
 
+    // Staging a snapshot fails with this until it is cleared, as a clone of the disk that fails.
+    public private(set) var stagingFailure: (any Error)?
+
+    public func failSnapshotStaging(with error: (any Error)?) {
+        stagingFailure = error
+    }
+
+    private var holdsStaging = false
+    private var heldStaging: [CheckedContinuation<Void, Never>] = []
+
+    // Stagings wait, before they clone anything, until `releaseStaging()`.
+    public func holdStaging() {
+        holdsStaging = true
+    }
+
+    public func releaseStaging() {
+        holdsStaging = false
+        for staging in heldStaging { staging.resume() }
+        heldStaging = []
+    }
+
+    public var heldStagingCount: Int { heldStaging.count }
+
     // A stopped machine's snapshot keeps its newest thumbnail as its screen.
     public func stageSnapshot(_ snapshot: UUID, of id: VirtualMachineID, withSuspendedMemory: Bool) async throws {
-        if let failure { throw failure }
+        if holdsStaging {
+            await withCheckedContinuation { heldStaging.append($0) }
+        }
+        if let failure = failure ?? stagingFailure { throw failure }
         if withSuspendedMemory {
             guard suspensions[id] != nil else { throw ServiceError.storageFailed("the machine is not suspended") }
             snapshotsOfSuspensions.insert(snapshot)
@@ -1162,12 +1191,13 @@ extension MachineLibrary {
         host: HostCapacity = .fake,
         defaultUser: String = "dat",
         personSSH: FakePersonSSHConfiguration = FakePersonSSHConfiguration(),
-        macName: String = "dats-mac", bundleLock: FakeBundleLock = FakeBundleLock(), gate: UpdateGate = UpdateGate()
+        macName: String = "dats-mac", bundleLock: FakeBundleLock = FakeBundleLock(), appBuild: AppBuild? = nil,
+        gate: UpdateGate = UpdateGate()
     ) -> MachineLibrary {
         MachineLibrary(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
             bundleLock: bundleLock, host: host, defaultUser: defaultUser, sshCommand: FakeSSHKeys.command,
-            personSSH: personSSH, macName: macName, gate: gate)
+            personSSH: personSSH, macName: macName, appBuild: appBuild, gate: gate)
     }
 }
 

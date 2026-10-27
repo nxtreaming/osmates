@@ -36,6 +36,8 @@ enum SnapshotText {
             return String(localized: "Daily snapshot")
         case .schedule(.never):
             return String(localized: "Scheduled snapshot")
+        case .beforeUpdate(_, let to):
+            return String(localized: "Saved before OSMates \(to.version) first started it")
         }
     }
 

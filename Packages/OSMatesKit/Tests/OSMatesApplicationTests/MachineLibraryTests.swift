@@ -730,3 +730,128 @@ extension MachineLibraryTests {
         }
     }
 }
+
+// The build each library machine records: at its creation, a start, a revert and a clone of a snapshot (ADR-0094).
+extension MachineLibraryTests {
+    // This test's store, in a library that build A runs.
+    func onA() -> MachineLibrary {
+        .fake(
+            store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
+            defaultUser: "dat", appBuild: FakeInstalledApp.a)
+    }
+
+    func machine(lastRanOn build: AppBuild?, isEphemeral: Bool = false, in library: MachineLibrary) async throws
+        -> MachineConfiguration
+    {
+        let creation = try await library.beginCreation(request(), file: nil)
+        var machine = try await library.finishLinuxCreation(creation) { _ in }
+        machine.lastBuild = build
+        machine.isEphemeral = isEphemeral
+        try await store.update(machine)
+        return machine
+    }
+
+    func snapshot(of machine: MachineConfiguration, in library: MachineLibrary) async throws -> SnapshotRecord {
+        let snapshot = try await library.newSnapshot(named: "clean", hardware: machine.hardware, includingMemory: false)
+        try await library.stageSnapshot(snapshot, of: machine)
+        try await library.commitSnapshot(snapshot, of: machine)
+        return snapshot
+    }
+
+    func lastBuild(of name: String) async throws -> AppBuild? {
+        try await library.machine(named: name).lastBuild
+    }
+
+    @Test func aNewMachineRecordsTheBuildThatMadeIt() async throws {
+        let library = onA()
+        let creation = try await library.beginCreation(request(), file: nil)
+
+        let machine = try await library.finishLinuxCreation(creation) { _ in }
+
+        #expect(machine.lastBuild?.isIdentical(to: FakeInstalledApp.a) == true)
+        #expect(try await lastBuild(of: "dev")?.isIdentical(to: FakeInstalledApp.a) == true)
+    }
+
+    // The clone holds the state its source last ran.
+    @Test func aCloneKeepsItsSourcesBuild() async throws {
+        let library = onA()
+        let source = try await machine(lastRanOn: FakeInstalledApp.b, in: library)
+
+        let clone = try await library.clone(
+            source, files: nil, snapshot: nil, as: "copy", isEphemeral: false, owner: nil)
+
+        #expect(clone.lastBuild?.isIdentical(to: FakeInstalledApp.b) == true)
+        #expect(try await lastBuild(of: "copy")?.isIdentical(to: FakeInstalledApp.b) == true)
+    }
+
+    // The source's snapshot keeps the state the clone starts from, as after a revert.
+    @Test func aCloneOfASnapshotRecordsTheBuildThatMadeIt() async throws {
+        let library = onA()
+        let source = try await machine(lastRanOn: FakeInstalledApp.b, in: library)
+        let snapshot = try await snapshot(of: source, in: library)
+
+        let clone = try await library.clone(
+            source, files: library.snapshotFiles(snapshot, of: source), snapshot: snapshot, as: "copy",
+            isEphemeral: false, owner: nil)
+
+        #expect(clone.lastBuild?.isIdentical(to: FakeInstalledApp.a) == true)
+    }
+
+    @Test func aRevertRecordsTheRunningBuild() async throws {
+        let library = onA()
+        let machine = try await machine(lastRanOn: FakeInstalledApp.b, in: library)
+        let snapshot = try await snapshot(of: machine, in: library)
+        let writes = await store.configurationWrites
+
+        let reverted = try await library.revert(machine, to: snapshot)
+
+        #expect(reverted.lastBuild?.isIdentical(to: FakeInstalledApp.a) == true)
+        #expect(try await lastBuild(of: "dev")?.isIdentical(to: FakeInstalledApp.a) == true)
+        #expect(await store.configurationWrites == writes + 1)
+    }
+
+    // None, as in a bundle made before the record, is recorded; so are a rebuild of one version and a build of another
+    // version that shares its signature, as unsigned builds do.
+    @Test func recordsTheBuildOnlyWhenItChanges() async throws {
+        let library = onA()
+        let machine = try await machine(lastRanOn: FakeInstalledApp.a, in: library)
+        let writes = await store.configurationWrites
+
+        try await library.recordBuild(of: machine.id)
+        #expect(await store.configurationWrites == writes)
+
+        for earlier: AppBuild? in [
+            nil,
+            AppBuild(version: "0.2.0", signature: "cccc3333", engine: "e1"),
+            AppBuild(version: "0.1.0", signature: FakeInstalledApp.a.signature, engine: "e1"),
+        ] {
+            var ran = try await library.machine(named: "dev")
+            ran.lastBuild = earlier
+            try await store.update(ran)
+            let before = await store.configurationWrites
+            try await library.recordBuild(of: machine.id)
+            #expect(await store.configurationWrites == before + 1)
+            #expect(
+                try await lastBuild(of: "dev")?.isIdentical(to: FakeInstalledApp.a) == true,
+                "\(String(describing: earlier))")
+        }
+    }
+
+    @Test func aTemporaryMachineRecordsNothing() async throws {
+        let library = onA()
+        let machine = try await machine(lastRanOn: FakeInstalledApp.b, isEphemeral: true, in: library)
+        let snapshot = try await snapshot(of: machine, in: library)
+
+        try await library.recordBuild(of: machine.id)
+        #expect(try await lastBuild(of: "dev")?.isIdentical(to: FakeInstalledApp.b) == true)
+        _ = try await library.revert(machine, to: snapshot)
+        #expect(try await lastBuild(of: "dev")?.isIdentical(to: FakeInstalledApp.b) == true)
+        let clone = try await library.clone(
+            machine, files: library.snapshotFiles(snapshot, of: machine), snapshot: snapshot, as: "scratch",
+            isEphemeral: true, owner: nil)
+        #expect(clone.lastBuild == nil)
+        let run = try await library.clone(
+            machine, files: nil, snapshot: nil, as: "run", isEphemeral: true, owner: nil)
+        #expect(run.lastBuild == nil)
+    }
+}
