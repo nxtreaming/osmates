@@ -317,9 +317,11 @@ private struct Fields {
     }
 
     func region() throws -> DisplayRegion {
-        guard let values = action["region"]?.arrayValue?.compactMap(\.numberValue), values.count == 4 else {
+        guard let values = action["region"]?.arrayValue?.compactMap(\.numberValue),
+            let corners = CoordinateSpace.Corners(values)
+        else {
             throw ToolError("zoom needs region as [x0, y0, x1, y1].")
         }
-        return try space.displayRegion(values[0], values[1], values[2], values[3])
+        return try space.displayRegion(corners)
     }
 }

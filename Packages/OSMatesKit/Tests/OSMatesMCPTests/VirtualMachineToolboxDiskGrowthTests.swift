@@ -53,6 +53,25 @@ extension VirtualMachineToolboxDiskTests {
         #expect(await store.growths.isEmpty)
     }
 
+    @Test(.timeLimit(.minutes(1))) func refusesAWaitPastThirtySecondsBeforeTheJob() async throws {
+        let store = FakeMachineStore()
+        let harness = Harness(store: store)
+        try await store.update(Self.machine)
+        let arguments: JSONValue = ["vm": "windev", "size_gib": 72, "wait_seconds": 60]
+
+        let result = try await harness.callTool("vm_grow_disk", arguments)
+        let tasks = try #require(
+            try await harness.modern(
+                1, "tools/call", ["name": "vm_grow_disk", "arguments": arguments], meta: Harness.tasksMeta)["result"])
+
+        for refused in [result, tasks] {
+            #expect(refused["isError"] == true)
+            #expect(Self.shown(refused) == "wait_seconds must be between 0 and 30; follow longer work with job_status.")
+        }
+        #expect(await store.growths.isEmpty)
+        #expect(try await harness.jobs.jobs().isEmpty)
+    }
+
     @Test func describesThePendingGrowth() {
         var machine = Self.machine
         machine.diskSize = 72 << 30

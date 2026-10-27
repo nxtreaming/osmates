@@ -20,9 +20,20 @@
   Point 10 is amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): `osmates
   mcp` of an earlier build hands its session to the installed build through `execv`, and the session goes on across an
   update.
+  Point 7 was amended on 2026-10-27: `element_action` acted on an element before it refused `coordinate_space`, and
+  `screen_wait` waited before it refused `max_long_edge`; a tool now checks its arguments before it starts a job,
+  waits, reads the screen or the guest's controls, or acts, `wait_seconds` among them ([ADR-0031](0031-jobs.md)
+  point 3). `vm_create`, `vm_snapshot` and `vm_clone`, which checked theirs after the person was asked or in the job,
+  check them before, as do the tools that reach the guest, for their programs, paths and workspaces, `vm_forward`,
+  `vm_write_clipboard` and `vm_logs`.
 - Date: 2026-10-08
-- Evidence: `ToolSchemaTests`, `MCPServerTests`, `VirtualMachineToolboxTests`, `OSMatesClientsTests`,
-  `VisionTextRecognizerTests`, `IntegrationTests.AgentProtocol`, `IntegrationTests.ClientContract`
+- Evidence: `ToolSchemaTests` (with `everyToolWithAnImageTakesItsSizeAndFormat`), `MCPServerTests`,
+  `MCPApprovalTests` (`refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`),
+  `VirtualMachineToolboxTests` (with
+  `refusesScreenArgumentsBeforeTheWork` and `refusesACoordinateSpaceBeforeTheGuestActs`),
+  `VirtualMachineToolboxCreationTests` (`vmCreateRefusesTheRequestBeforeTheJob`), `VirtualMachineToolboxSnapshotTests`
+  (`refusesASnapshotNameBeforeTheJob`), `OSMatesClientsTests`, `VisionTextRecognizerTests`,
+  `IntegrationTests.AgentProtocol`, `IntegrationTests.ClientContract`
 - Builds on ADR-0012, which serves the 2026-07-28 and the earlier MCP eras from one stdio server.
 
 ## Context
@@ -55,7 +66,18 @@ made to translate them makes mistakes.
 7. **Schemas.** `ToolSchemaTests` holds every tool to what the Claude API, Amazon Bedrock, Gemini, OpenAI, Codex
    and Claude Code accept: an object at the root without combinators, one string type on every node, `enum` only
    on strings, names of `[a-zA-Z0-9_-]{1,64}`, a schema under 5,000 bytes, a description under 2,048 characters.
-   Ranges are checked by the server, since clients drop them.
+   Ranges are checked by the server, since clients drop them, and before the call does anything: a call refused for
+   an argument asks the person nothing, starts no job, waits for nothing, takes no screenshot, reads no controls and
+   sends no input. `osmates mcp` checks a machine request, a guest program, a guest path, a workspace's guest path, a
+   forward and a clipboard's parts with the domain's own rules, and `vm_create` checks its request against this Mac's
+   limits from osmatesd's status. What needs the state of a machine, its guest or the Mac is left to osmatesd and the
+   guest, after any question to the person: names of machines, snapshots, jobs, elements and guest accounts; a name
+   taken meanwhile, an IPSW's own minimums and the checksum file beside an image's URL, which the creation's job
+   finds; `vm_resize`'s size against the machine's engine and system, `vm_grow_disk`'s against its disk, and
+   `vm_forward` against the machine's forwards and the Mac's ports; a copy's or a workspace's files on the Mac; and
+   coordinates and regions against the size the display shows, which `screen_capture` and `input_actions` read first,
+   `input_actions` before it reads its actions, and `screen_text` against the screenshot it reads, before Vision
+   reads it.
 8. **Profiles.** `osmates mcp --profile` lists and takes only some tools: `read-only` looks, `operator` also uses
    the machines there are, `full` also creates, clones, deletes and runs throwaway machines. A tool outside the
    profile is unknown to the client. The profile is a filter in the server process, not a boundary: the daemon

@@ -359,6 +359,14 @@ extension VirtualMachineToolbox {
                 throw ToolError(String(describing: error))
             }
         }
+        // Over forwards that hold every removal, so that only the request's own rules apply; osmatesd checks it against
+        // the machine's.
+        let held = removing.map { PortForward(transport: $0.transport, hostPort: $0.hostPort, guestPort: $0.hostPort) }
+        do {
+            _ = try PortForward.changing(held, adding: adding, removing: removing, of: machine)
+        } catch {
+            throw ToolError(error.description)
+        }
         let statuses = try await service.changeForwards(of: machine, adding: adding, removing: removing)
         return MCPToolResult(
             content: [.text(Self.describeForwards(statuses))],
@@ -472,17 +480,28 @@ extension VirtualMachineToolbox {
             request.cpuCount = cpus
         }
         if let memory = arguments["memory_gib"]?.intValue {
-            request.memorySize = UInt64(memory) << 30
+            request.memorySize = UInt64(clamping: memory) << 30
         }
         if let disk = arguments["disk_gib"]?.intValue {
-            request.diskSize = UInt64(disk) << 30
+            request.diskSize = UInt64(clamping: disk) << 30
         }
         request.installationFileName = media?.name
         request.password = arguments["password"]?.stringValue
         request.enablesRemoteLogin = arguments["remote_login"]?.boolValue ?? false
         // An agent's machine shares nothing with the Mac until the person turns it on (ADR-0045).
         request.clipboard = .off
+        try await checkBeforeTheJob(request, template: template)
         return try await runJob(.createMachine(request), arguments, context, media: media)
+    }
+
+    // Taken names, an IPSW's minimums and a checksum file beside the image's URL are the job's to find.
+    private func checkBeforeTheJob(_ request: MachineRequest, template: MachineTemplate) async throws {
+        let problems = request.problems(template: template, host: try await service.status().host)
+        let refusal = problems.first { problem in
+            if case .checksumRequired = problem.reason { return false }
+            return problem.severity == .error
+        }
+        if let refusal { throw ToolError(refusal.description) }
     }
 
     func startRequest(_ arguments: [String: JSONValue]) throws -> JobRequest {
@@ -509,6 +528,7 @@ extension VirtualMachineToolbox {
             name: try Self.string(arguments, "name"), isEphemeral: arguments["ephemeral"]?.boolValue ?? false,
             ownerProcess: arguments["bind_to_session"]?.boolValue == true ? session : nil, clipboard: .off,
             preset: preset)
+        try MachineName.validate(request.name)
         let forwards = try? await service.info(of: request.source).configuration?.forwards
         let clone = try await service.cloneMachine(request)
         var notes: [String] = []
@@ -588,11 +608,14 @@ extension VirtualMachineToolbox {
     func snapshot(_ arguments: [String: JSONValue], _ context: MCPCallContext) async throws -> MCPToolOutcome {
         let name = try Self.string(arguments, "vm")
         let includingMemory = arguments["include_memory"]?.boolValue ?? false
-        let request = JobRequest.snapshot(
-            machine: name, name: arguments["name"]?.stringValue, includingMemory: includingMemory)
+        let snapshotName = arguments["name"]?.stringValue
+        if let snapshotName {
+            try SnapshotRecord.validate(name: snapshotName)
+        }
+        let request = JobRequest.snapshot(machine: name, name: snapshotName, includingMemory: includingMemory)
         guard includingMemory else {
-            let snapshot = try await service.createSnapshot(
-                of: name, named: arguments["name"]?.stringValue, includingMemory: false)
+            _ = try Self.waitSeconds(arguments)
+            let snapshot = try await service.createSnapshot(of: name, named: snapshotName, includingMemory: false)
             return .result(Self.render(.snapshot(snapshot), of: name))
         }
         return try await runJob(request, arguments, context)
@@ -614,6 +637,9 @@ extension VirtualMachineToolbox {
             throw ToolError("source must be console, worker or events.")
         }
         let limit = arguments["max_bytes"]?.intValue ?? 16 * 1024
+        guard (1...VirtualMachineSupervisor.maximumLog).contains(limit) else {
+            throw ToolError("max_bytes must be between 1 and \(VirtualMachineSupervisor.maximumLog).")
+        }
         let text = try await service.log(source, of: name, limit: limit)
         return MCPToolResult(
             content: [

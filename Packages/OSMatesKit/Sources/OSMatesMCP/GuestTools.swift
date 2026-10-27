@@ -22,11 +22,13 @@ extension VirtualMachineToolbox {
             }
             architecture = named
         }
-        return GuestProcessRequest(
+        let request = GuestProcessRequest(
             argv, environment: try Self.environment(arguments), workingDirectory: arguments["cwd"]?.stringValue,
             user: arguments["user"]?.stringValue, takesInput: arguments["stdin"] != nil,
             timeout: timeout.map { .seconds($0) }, runsOnDesktop: arguments["desktop"]?.boolValue ?? false,
             architecture: architecture)
+        try request.validate()
+        return request
     }
 
     func execute(_ arguments: [String: JSONValue], _ context: MCPCallContext) async throws -> MCPToolOutcome {
@@ -36,6 +38,7 @@ extension VirtualMachineToolbox {
             machine: machine.name, process: try process(arguments, background: background),
             input: arguments["stdin"]?.stringValue.map { Data($0.utf8) })
         guard background else { return try await runJob(request, arguments, context) }
+        _ = try Self.waitSeconds(arguments)
         let status = try await jobs.startJob(request)
         return .result(
             MCPToolResult(
@@ -51,6 +54,7 @@ extension VirtualMachineToolbox {
     func readFile(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let machine = try await machine(named: arguments)
         let path = try Self.string(arguments, "path")
+        try GuestFile.validate(path: path)
         let limit = arguments["max_bytes"]?.intValue ?? Self.defaultFileLimit
         guard (1...Self.maximumFileLimit).contains(limit) else {
             throw ToolError("max_bytes must be between 1 and \(Self.maximumFileLimit); use vm_pull for larger files.")
@@ -99,8 +103,11 @@ extension VirtualMachineToolbox {
             }
             mode = value
         }
+        let owner = arguments["owner"]?.stringValue
+        // The first chunk osmatesd sends, which carries the path, mode and owner.
+        try GuestFileWrite(path: path, offset: 0, data: Data(), truncates: true, mode: mode, owner: owner).validate()
         var remaining: Data? = data
-        try await service.writeFile(path, mode: mode, owner: arguments["owner"]?.stringValue, in: machine.id) {
+        try await service.writeFile(path, mode: mode, owner: owner, in: machine.id) {
             defer { remaining = nil }
             return remaining
         }
@@ -132,14 +139,7 @@ extension VirtualMachineToolbox {
             }
             parts = [part]
         }
-        let maxLongEdge = arguments["max_long_edge"]?.intValue ?? Self.defaultLongEdge
-        guard Self.longEdges.contains(maxLongEdge) else {
-            throw ToolError(
-                "max_long_edge must be between \(Self.longEdges.lowerBound) and \(Self.longEdges.upperBound).")
-        }
-        guard let format = ScreenshotEncoding.Format(rawValue: arguments["format"]?.stringValue ?? "png") else {
-            throw ToolError("format must be png or jpeg.")
-        }
+        let options = try ScreenshotOptions(arguments, format: .png)
         let clipboard = ServiceGuestClipboard(service: service, machine: machine.id)
         let state = try await clipboard.state()
         let structured: [String: JSONValue] = [
@@ -170,8 +170,8 @@ extension VirtualMachineToolbox {
                 guard let image = try await clipboard.read(.image, of: state).image else { continue }
                 let encoded = try ScreenshotEncoding.encode(
                     Screenshot(png: image.png, width: image.width, height: image.height, frame: 0),
-                    maxLongEdge: maxLongEdge, format: format)
-                content.append(.image(encoded.data, mimeType: format.mimeType))
+                    maxLongEdge: options.maxLongEdge, format: options.format)
+                content.append(.image(encoded.data, mimeType: options.format.mimeType))
                 lines.append(
                     "An image of \(image.width) x \(image.height) pixels, shown at \(encoded.width) x \(encoded.height)."
                 )
@@ -195,6 +195,11 @@ extension VirtualMachineToolbox {
             content.image = image
         }
         guard !content.isEmpty else { throw ToolError("Give text, an image or both.") }
+        // The set osmatesd makes of the content once it is staged.
+        try ClipboardSet(
+            stage: 0, text: content.text.map { ClipboardRange(offset: 0, length: UInt64($0.utf8.count)) },
+            png: content.image.map { ClipboardRange(offset: 0, length: UInt64($0.png.count)) }
+        ).validate()
         let clipboard = ServiceGuestClipboard(service: service, machine: machine.id)
         let sequence = try await clipboard.set(content, origin: .host, concealed: false)
         let verification: Verification
@@ -223,10 +228,13 @@ extension VirtualMachineToolbox {
         let paths = FileCopy(
             host: try Self.string(arguments, "host_path"), guest: try Self.string(arguments, "guest_path"))
         guard paths.host.hasPrefix("/") else { throw ToolError("host_path must be an absolute path on this Mac.") }
+        let owner = arguments["owner"]?.stringValue
+        // The guest path and owner as a push's first chunk carries them.
+        try GuestFileWrite(path: paths.guest, offset: 0, data: Data(), truncates: true, owner: owner).validate()
         return .transfer(
             FileTransfer(
                 machine: try Self.string(arguments, "vm"), direction: tool == "vm_push" ? .push : .pull, paths: paths,
-                owner: arguments["owner"]?.stringValue))
+                owner: owner))
     }
 
     func runRequest(_ arguments: [String: JSONValue]) throws -> RunRequest {
@@ -235,6 +243,7 @@ extension VirtualMachineToolbox {
                 guard let host = copy["host_path"]?.stringValue, host.hasPrefix("/"),
                     let guest = copy["guest_path"]?.stringValue
                 else { throw ToolError("\(key) entries need an absolute host_path and a guest_path.") }
+                try GuestFile.validate(path: guest)
                 return FileCopy(host: host, guest: guest)
             }
         }
@@ -245,6 +254,7 @@ extension VirtualMachineToolbox {
                 throw ToolError("workspace needs an absolute host_path.")
             }
             workspace = WorkspaceRequest(folder: folder, guestPath: given["guest_path"]?.stringValue)
+            try WorkspaceRequest.validate(guestPath: workspace?.guestPath)
             diffOutput = try given["diff_path"]?.stringValue.map(Self.absoluteHostPath)
         }
         return RunRequest(
@@ -255,12 +265,14 @@ extension VirtualMachineToolbox {
 
     // MARK: - Workspaces (ADR-0082)
 
+    // The folder is checked once osmatesd has resolved it on the Mac.
     func workspacePush(_ arguments: [String: JSONValue]) throws -> JobRequest {
-        .workspacePush(
+        let guestPath = arguments["guest_path"]?.stringValue
+        try WorkspaceRequest.validate(guestPath: guestPath)
+        return .workspacePush(
             machine: try Self.string(arguments, "vm"),
             request: WorkspaceRequest(
-                folder: try Self.absoluteHostPath(try Self.string(arguments, "host_path")),
-                guestPath: arguments["guest_path"]?.stringValue),
+                folder: try Self.absoluteHostPath(try Self.string(arguments, "host_path")), guestPath: guestPath),
             replace: arguments["replace"]?.boolValue ?? false)
     }
 

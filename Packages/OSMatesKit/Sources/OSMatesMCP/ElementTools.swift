@@ -31,9 +31,10 @@ extension VirtualMachineToolbox {
         } catch let error as AccessibilityError {
             throw ToolError(error.description)
         }
+        let kind = try CoordinateSpace.Kind(arguments)
         let tree = try await service.accessibilityTree(request, of: machine.id)
         let frame = try await service.displayState(of: machine.id).frame
-        let space = try CoordinateSpace(arguments, width: tree.displayWidth, height: tree.displayHeight)
+        let space = CoordinateSpace(kind, width: tree.displayWidth, height: tree.displayHeight)
         let outline = AccessibilityOutline(box: { space.corners(of: $0) }, actionName: { $0.toolName })
         let header =
             "Elements of \(machine.name) at frame_id \(frame), boxes [x0, y0, x1, y1] in \(space.name) coordinates, "
@@ -66,9 +67,11 @@ extension VirtualMachineToolbox {
         } catch let error as AccessibilityError {
             throw ToolError(error.description)
         }
+        let spaceKind = try CoordinateSpace.Kind(arguments)
         let outcome = try await service.actAndVerify(action, in: machine.id)
         let (result, verification) = (outcome.result, outcome.verification)
-        let space = try await coordinateSpace(arguments, of: machine)
+        // Read after the action, which may have changed the display's size.
+        let space = try await coordinateSpace(spaceKind, of: machine)
         let outline = AccessibilityOutline(box: { space.corners(of: $0) }, actionName: { $0.toolName })
         var text = "\(verification)"
         if let element = result.element {

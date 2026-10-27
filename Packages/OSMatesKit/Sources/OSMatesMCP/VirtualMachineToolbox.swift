@@ -144,17 +144,18 @@ public struct VirtualMachineToolbox: MCPToolbox {
     // MARK: - Jobs (ADR-0031)
 
     // Starts the job and answers with its result if it ends within the call's wait, or else with the job, as a task
-    // to a client that takes tasks.
+    // to a client that takes tasks. A refused wait_seconds starts nothing.
     func runJob(
         _ request: JobRequest, _ arguments: [String: JSONValue], _ context: MCPCallContext, media: HandedFile? = nil
     ) async throws -> MCPToolOutcome {
-        let started = try await jobs.startJob(request, media: media)
+        let asked = Duration.seconds(try Self.waitSeconds(arguments))
         let wait: Duration =
             switch context.tasks {
             case .required: .zero
             case .allowed: Self.taskWait
-            case .unsupported: .seconds(try Self.waitSeconds(arguments))
+            case .unsupported: asked
             }
+        let started = try await jobs.startJob(request, media: media)
         let status = try await follow(started.id, for: wait, progress: context.progress)
         if status.state.isFinal {
             return .result(try await render(status))

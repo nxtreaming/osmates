@@ -398,6 +398,30 @@ import Testing
         #expect(result["structuredContent"]?["lines"]?.arrayValue?.first?["box"] == [50, 100, 90, 110])
     }
 
+    @Test func refusesScreenArgumentsBeforeTheWork() async throws {
+        try await startMachine()
+        let edge = "max_long_edge must be between 256 and 2576."
+
+        let waited = try await harness.callTool(
+            "screen_wait", ["vm": "alpine", "timeout_seconds": 30, "max_long_edge": 9999])
+        let captured = try await harness.callTool("screen_capture", ["vm": "alpine", "format": "gif"])
+        let read = try await harness.callTool(
+            "screen_text", ["vm": "alpine", "region": [0, 0, 100, 100], "coordinate_space": "screenshot"])
+        let acted = try await act(
+            [["action": "left_click", "coordinate": [10, 10]], ["action": "screenshot"]], ["max_long_edge": 9999])
+
+        let refusals = [
+            edge, "format must be jpeg or png.", "coordinate_space screenshot needs screenshot_width.", edge,
+        ]
+        for (result, refusal) in zip([waited, captured, read, acted], refusals) {
+            #expect(result["isError"] == true)
+            #expect(text(result) == refusal)
+        }
+        #expect(control.displayWaits.isEmpty)
+        #expect(control.screenshots == 0)
+        #expect(control.performed.isEmpty)
+    }
+
     @Test func typesOrPastesText() async throws {
         try await startMachine()
 
@@ -492,6 +516,20 @@ import Testing
         #expect(result["isError"] == true)
         #expect(text(result).contains("vm_sign_in"), "\(text(result))")
         #expect(control.guest.commands.isEmpty)
+    }
+
+    @Test func refusesAWaitPastThirtySecondsBeforeTheProgramStarts() async throws {
+        try await startMachine()
+
+        for background in [false, true] {
+            let result = try await harness.callTool(
+                "vm_exec",
+                ["vm": "alpine", "argv": ["echo", "hi"], "background": .bool(background), "wait_seconds": 31])
+            #expect(result["isError"] == true)
+            #expect(text(result) == "wait_seconds must be between 0 and 30; follow longer work with job_status.")
+        }
+        #expect(control.guest.commands.isEmpty)
+        #expect(try await harness.jobs.jobs().isEmpty)
     }
 
     @Test func startsABackgroundJobAndReadsItsOutput() async throws {

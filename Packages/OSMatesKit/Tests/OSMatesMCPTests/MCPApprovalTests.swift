@@ -18,6 +18,7 @@ struct GatedHarness {
     let server: MCPServer
     let access: AgentAccess
     let supervisor: VirtualMachineSupervisor
+    let jobs: JobQueue
     let reported = Reported()
 
     init(profile: AgentProfile = .full) async throws {
@@ -35,6 +36,7 @@ struct GatedHarness {
             hostNetwork: FakeHostNetwork(), processes: processes,
             access: access, processIdentifier: 1, version: "1")
         let queue = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: files)
+        jobs = queue
         processes.run(300, startedAt: Date(timeIntervalSince1970: 300), parent: 1)
         processes.run(500, startedAt: Date(timeIntervalSince1970: 500), parent: 300)
         identities.sign(
@@ -99,6 +101,83 @@ struct GatedHarness {
         #expect(input["method"] == "elicitation/create")
         #expect(input["params"]?["mode"] == "url")
         #expect(input["params"]?["url"] == .string("osmates://approval/\(question.id)"))
+    }
+
+    @Test func refusesArgumentsBeforeAskingThePerson() async throws {
+        let harness = try await GatedHarness()
+        let least = ResourceLimits(of: try #require(MachineTemplate.named("debian-13")), host: .fake)
+        let calls: [(String, JSONValue, String)] = [
+            (
+                "vm_create", ["name": "box", "cpus": 0],
+                MachineRequestProblem(.cpuCount, .tooFewCPUs(minimum: least.cpuCounts.lowerBound)).description
+            ),
+            ("vm_create", ["name": "Box_1"], MachineRequestProblem(.name, .nameNotALabel).description),
+            (
+                "vm_snapshot", ["vm": "dev", "name": "", "include_memory": true],
+                SnapshotError.invalidName("").description
+            ),
+            (
+                "vm_clone", ["source": "dev", "name": "Box_1"],
+                MachineConfigurationError.invalidName("Box_1").description
+            ),
+        ]
+
+        for (id, (tool, arguments, refusal)) in calls.enumerated() {
+            let result = try #require(
+                try await harness.call(id + 1, tool, arguments, meta: GatedHarness.meta(url: true))["result"])
+            #expect(result["resultType"] == "complete" && result["isError"] == true, "\(tool)")
+            #expect(result["content"]?.arrayValue?.first?["text"]?.stringValue == refusal)
+        }
+        #expect(try await harness.access.approvals(after: nil, waiting: .zero).isEmpty)
+        #expect(try await harness.jobs.jobs().isEmpty)
+    }
+
+    @Test func refusesGuestArgumentsBeforeAskingThePerson() async throws {
+        let harness = try await GatedHarness()
+        let dev = try #require(try await harness.supervisor.info(of: "dev").configuration)
+        _ = try await harness.supervisor.startMachine(named: "dev")
+        _ = try await harness.supervisor.checkIn(dev.id, worker: 7, control: FakeMachineControl())
+        try await harness.supervisor.report(.running, detail: nil, for: dev.id)
+        let relative = GuestRequestError.relativePath("a.txt").description
+        let text = String(repeating: "a", count: ClipboardLimits.maximumText + 1)
+        let calls: [(String, JSONValue, String)] = [
+            ("vm_exec", ["vm": "dev", "argv": ["true"], "user": ""], GuestRequestError.emptyUser.description),
+            (
+                "vm_run",
+                ["source": "dev", "argv": ["true"], "copy_in": [["host_path": "/tmp/a", "guest_path": "a.txt"]]],
+                relative
+            ),
+            (
+                "vm_run",
+                ["source": "dev", "argv": ["true"], "workspace": ["host_path": "/tmp/w", "guest_path": "w"]],
+                WorkspaceError.invalidGuestPath("w").description
+            ),
+            (
+                "vm_workspace_push", ["vm": "dev", "host_path": "/tmp/w", "guest_path": "w"],
+                WorkspaceError.invalidGuestPath("w").description
+            ),
+            ("vm_push", ["vm": "dev", "host_path": "/tmp/a", "guest_path": "a.txt"], relative),
+            ("vm_pull", ["vm": "dev", "guest_path": "a.txt", "host_path": "/tmp/a"], relative),
+            ("vm_read_file", ["vm": "dev", "path": "a.txt"], relative),
+            ("vm_write_file", ["vm": "dev", "path": "a.txt", "content": "a"], relative),
+            (
+                "vm_write_clipboard", ["vm": "dev", "text": .string(text)],
+                ClipboardError.textTooLarge(bytes: text.utf8.count).description
+            ),
+            (
+                "vm_forward", ["vm": "dev", "add": ["8080:80", "8080:81"]],
+                PortForwardError.namedTwice(PortForward.Key(hostPort: 8080)).description
+            ),
+            ("vm_logs", ["vm": "dev", "max_bytes": 0], "max_bytes must be between 1 and 1048576."),
+        ]
+
+        for (id, (tool, arguments, refusal)) in calls.enumerated() {
+            let result = try #require(
+                try await harness.call(id + 1, tool, arguments, meta: GatedHarness.meta(url: true))["result"])
+            #expect(result["content"]?.arrayValue?.first?["text"]?.stringValue == refusal, "\(tool)")
+        }
+        #expect(try await harness.access.approvals(after: nil, waiting: .zero).isEmpty)
+        #expect(try await harness.jobs.jobs().isEmpty)
     }
 
     @Test func noURLElicitationWithoutTheCapability() async throws {

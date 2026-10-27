@@ -3,30 +3,74 @@ import OSMatesDomain
 // The coordinates of a call: display pixels, pixels of a scaled screenshot, or a 0 to 999 grid, of the size the display
 // shows (ADR-0044). Points go to display pixels, and boxes and positions come back from them.
 struct CoordinateSpace {
+    // What the call asks for, read before the call does anything, when the display's size may not be known yet.
+    enum Kind {
+        case display
+        case screenshot(width: Int)
+        case normalized1000
+
+        init(_ arguments: [String: JSONValue]) throws {
+            switch arguments["coordinate_space"]?.stringValue ?? "display" {
+            case "display":
+                self = .display
+            case "screenshot":
+                guard let width = arguments["screenshot_width"]?.intValue, width > 0 else {
+                    throw ToolError("coordinate_space screenshot needs screenshot_width.")
+                }
+                self = .screenshot(width: width)
+            case "normalized_1000":
+                self = .normalized1000
+            default:
+                throw ToolError("coordinate_space must be display, screenshot or normalized_1000.")
+            }
+        }
+
+        var name: String {
+            switch self {
+            case .display: "display"
+            case .screenshot: "screenshot"
+            case .normalized1000: "normalized_1000"
+            }
+        }
+    }
+
     let width: Int
     let height: Int
     private let scaleX: Double
     private let scaleY: Double
     let name: String
 
-    init(_ arguments: [String: JSONValue], width: Int, height: Int) throws {
+    init(_ kind: Kind, width: Int, height: Int) {
         self.width = width
         self.height = height
-        name = arguments["coordinate_space"]?.stringValue ?? "display"
-        switch name {
-        case "display":
+        name = kind.name
+        switch kind {
+        case .display:
             (scaleX, scaleY) = (1, 1)
-        case "screenshot":
-            guard let width = arguments["screenshot_width"]?.intValue, width > 0 else {
-                throw ToolError("coordinate_space screenshot needs screenshot_width.")
-            }
-            let scale = Double(self.width) / Double(width)
+        case .screenshot(let shown):
+            let scale = Double(width) / Double(shown)
             (scaleX, scaleY) = (scale, scale)
-        case "normalized_1000":
+        case .normalized1000:
             (scaleX, scaleY) = (Double(width) / 1000, Double(height) / 1000)
-        default:
-            throw ToolError("coordinate_space must be display, screenshot or normalized_1000.")
         }
+    }
+
+    struct Corners {
+        let x0: Double
+        let y0: Double
+        let x1: Double
+        let y1: Double
+
+        init?(_ values: [Double]) {
+            guard values.count == 4 else { return nil }
+            (x0, y0, x1, y1) = (values[0], values[1], values[2], values[3])
+        }
+    }
+
+    static func corners(_ arguments: [String: JSONValue]) throws -> Corners? {
+        guard let values = arguments["region"]?.arrayValue?.compactMap(\.numberValue) else { return nil }
+        guard let corners = Corners(values) else { throw ToolError("region is [x0, y0, x1, y1].") }
+        return corners
     }
 
     func displayPoint(x: Double, y: Double) -> DisplayPoint {
@@ -42,7 +86,8 @@ struct CoordinateSpace {
         (Int((Double(point.x) / scaleX).rounded(.down)), Int((Double(point.y) / scaleY).rounded(.down)))
     }
 
-    func displayRegion(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) throws -> DisplayRegion {
+    func displayRegion(_ corners: Corners) throws -> DisplayRegion {
+        let (x0, y0, x1, y1) = (corners.x0, corners.y0, corners.x1, corners.y1)
         let start = displayPoint(x: min(x0, x1), y: min(y0, y1))
         let end = displayPoint(x: max(x0, x1), y: max(y0, y1))
         let region = DisplayRegion(

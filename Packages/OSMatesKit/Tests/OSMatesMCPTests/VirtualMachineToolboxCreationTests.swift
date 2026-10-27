@@ -35,6 +35,36 @@ import Testing
         #expect(result["isError"] != true, "\(text(result))")
     }
 
+    @Test func vmCreateRefusesTheRequestBeforeTheJob() async throws {
+        let image = FileManager.default.temporaryDirectory.appending(path: "osmates-\(UUID().uuidString).qcow2")
+        try Data("qcow2".utf8).write(to: image)
+        defer { try? FileManager.default.removeItem(at: image) }
+        let least = ResourceLimits(of: .linuxImage, host: .fake)
+        let refusals: [(JSONValue, MachineRequestProblem)] = [
+            (
+                ["name": "box", "image": .string(image.path), "cpus": 0],
+                .init(.cpuCount, .tooFewCPUs(minimum: least.cpuCounts.lowerBound))
+            ),
+            (["name": "Box_1"], .init(.name, .nameNotALabel)),
+            (
+                ["name": "box", "image": .string(image.path), "memory_gib": -1],
+                .init(.memorySize, .tooLittleMemory(minimum: least.memorySizes.lowerBound))
+            ),
+            (
+                ["name": "box", "display": ["width": 1920, "height": 1080, "scale": 3]],
+                .init(.display, .display(.unsupportedScale(3)))
+            ),
+        ]
+
+        for (arguments, problem) in refusals {
+            let result = try await harness.callTool("vm_create", arguments)
+            #expect(result["isError"] == true)
+            #expect(text(result) == problem.description)
+        }
+        #expect(try await harness.jobs.jobs().isEmpty)
+        #expect(await store.records.isEmpty)
+    }
+
     @Test func vmCreateHandsTheInstallationMedia() async throws {
         let media = FileManager.default.temporaryDirectory.appending(path: "osmates-\(UUID().uuidString).iso")
         try Data("ISO".utf8).write(to: media)
