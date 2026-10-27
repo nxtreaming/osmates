@@ -1,7 +1,7 @@
 import Foundation
 import OSMatesDomain
 
-// The set-up's stop request is the guest's own stop: the runner reports no `stopping` for it (ADR-0072, ADR-0080).
+// The set-up's shutdown is the guest's own stop: the runner reports no `stopping` for it (ADR-0072, ADR-0080).
 extension VirtualMachineRunner {
     var setsUpMacOS: Bool {
         installation?.setsUpMacOS == true && assignment?.spec.provisioning != nil

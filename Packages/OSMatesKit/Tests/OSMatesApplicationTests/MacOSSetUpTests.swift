@@ -22,12 +22,16 @@ import Testing
             var readsWhileHeld = 0
             var stopRequests = 0
             var stopped = false
+            var asked = false
+            var shownOnceAsked: String?
+            var logs: [String] = []
             var desktopAfterReads = 0
             var listens = true
             var installer = GuestCommandResult(
                 exitCode: 0, standardOutput: Data("installer: The install was successful.\n".utf8))
             var installerStartsRootAgent = true
             var stops = true
+            var pressThrows = false
             var holdsAt: InputAction?
             var heldSince: SuspendingClock.Instant?
             var heldBefore = Duration.zero
@@ -45,6 +49,7 @@ import Testing
                 box.guest?.ranInstaller(command) ?? GuestCommandResult(exitCode: 1)
             }
             rootAgent.isReachable = false
+            rootAgent.whenPoweredOff = { _ in box.guest?.stop("power off") }
             box.guest = self
         }
 
@@ -60,6 +65,7 @@ import Testing
         var reads: Int { state.withLock { $0.reads } }
         var readsWhileHeld: Int { state.withLock { $0.readsWhileHeld } }
         var stopRequests: Int { state.withLock { $0.stopRequests } }
+        var logs: [String] { state.withLock { $0.logs } }
         var isHeld: Bool { state.withLock { $0.heldSince != nil } }
 
         var heldTime: Duration {
@@ -95,6 +101,27 @@ import Testing
         var stops: Bool {
             get { state.withLock { $0.stops } }
             set { state.withLock { $0.stops = newValue } }
+        }
+
+        // The press stops a guest that `stops`, then throws, as a press that meets the machine stopping does.
+        var pressThrows: Bool {
+            get { state.withLock { $0.pressThrows } }
+            set { state.withLock { $0.pressThrows = newValue } }
+        }
+
+        // A line the screen shows once macOS was asked to shut down.
+        var shownOnceAsked: String? {
+            get { state.withLock { $0.shownOnceAsked } }
+            set { state.withLock { $0.shownOnceAsked = newValue } }
+        }
+
+        // The agent's power/off or the power button.
+        fileprivate func stop(_ entry: String) {
+            note(entry)
+            state.withLock { state in
+                state.asked = true
+                state.stopped = state.stops
+            }
         }
 
         // The host pauses the machine as this action comes, which the runner then refuses.
@@ -133,15 +160,19 @@ import Testing
             MacOSSetUp(
                 timing: timing,
                 readScreen: { [self] in
-                    let read = state.withLock { state in
+                    let (read, shown) = state.withLock { state in
                         state.reads += 1
                         state.readsWhileHeld += state.heldSince == nil ? 0 : 1
-                        return state.reads
+                        return (state.reads, state.asked ? state.shownOnceAsked : nil)
                     }
                     guard read > desktopAfterReads else {
                         return MacOSSetUp.Screen(lines: [], height: FakeMacScreen.height)
                     }
-                    return MacOSSetUp.Screen(lines: screen.lines(), height: FakeMacScreen.height)
+                    var lines = screen.lines()
+                    if let shown {
+                        lines.append(ScreenText(text: shown, confidence: 1, x: 900, y: 800, width: 900, height: 36))
+                    }
+                    return MacOSSetUp.Screen(lines: lines, height: FakeMacScreen.height)
                 },
                 perform: { [self] actions in
                     try state.withLock { state in
@@ -182,16 +213,20 @@ import Testing
                     return rootAgent
                 },
                 requestStop: { [self] in
-                    note("request stop")
-                    state.withLock { state in
+                    let throwsAfter = state.withLock { state in
                         state.stopRequests += 1
-                        state.stopped = state.stops
+                        return state.pressThrows
+                    }
+                    stop("request stop")
+                    if throwsAfter {
+                        throw FakeMachineError.cannotRequestStop
                     }
                 },
                 isStopped: { [self] in state.withLock { $0.stopped } },
                 isHeld: { [self] in isHeld },
                 heldTime: { [self] in heldTime },
-                reportStep: { [self] step in state.withLock { $0.steps.append(step) } })
+                reportStep: { [self] step in state.withLock { $0.steps.append(step) } },
+                log: { [self] line in state.withLock { $0.logs.append(line) } })
         }
     }
 
@@ -226,7 +261,7 @@ import Testing
             guest.journal == [
                 "press shift+command+u", "type Terminal", "press command+o", "type \(MacGuestTools.setUpCommand)",
                 "set-up agent", "installer \(MacGuestTools.installArguments.joined(separator: " "))", "root agent",
-                "press command+q", "press command+w", "flush", "request stop",
+                "press command+q", "press command+w", "flush", "power off",
             ])
         let install = try #require(guest.setUpAgent.commands.first)
         #expect(install.arguments == MacGuestTools.installArguments)
@@ -235,7 +270,7 @@ import Testing
         #expect(guest.setUpAgent.releasedProcesses.count == 1)
         #expect(!guest.setUpAgent.isConnected, "the set-up agent exits once its connection closes")
         #expect(guest.rootAgent.diskFlushes == 1)
-        #expect(guest.stopRequests == 1)
+        #expect(guest.rootAgent.powerOffs == 1 && guest.stopRequests == 0, "through the agent, as vm stop")
         #expect(!guest.screen.lines().contains { $0.text.hasSuffix("Utilities") }, "the next login shows no window")
     }
 
@@ -305,7 +340,7 @@ import Testing
 
         try await guest.setUp().run(user: Self.user, password: Self.password)
 
-        #expect(guest.journal == ["root agent", "press command+w", "flush", "request stop"])
+        #expect(guest.journal == ["root agent", "press command+w", "flush", "power off"])
         #expect(guest.input == [.press(MacOSSetUp.closeWindow)])
         #expect(guest.setUpAgent.commands.isEmpty)
         #expect(guest.steps == [.startingMacOS, .finishing])
@@ -370,11 +405,86 @@ import Testing
     @Test func failsWhenMacOSDoesNotShutDown() async throws {
         let guest = Guest()
         guest.stops = false
+        let pressed = Guest()
+        pressed.stops = false
+        pressed.rootAgent.powerOffOutcome = .refused("shutdown failed (exit status: 1): it said nothing")
+
+        let afterThePress = try #require(await failure(pressed))
+        let failure = try #require(await failure(guest))
+
+        #expect(failure.step == .finishing)
+        #expect(failure.reason == "macOS did not shut down within 300 milliseconds of the guest agent's power/off")
+        #expect(guest.stopRequests == 0, "an answered power/off gets no press after it")
+        #expect(afterThePress.step == .finishing)
+        #expect(
+            afterThePress.reason
+                == "macOS did not shut down within 300 milliseconds of the power button, pressed when the guest "
+                + "agent's power/off failed: The guest agent could not carry out the request: shutdown failed (exit "
+                + "status: 1): it said nothing")
+    }
+
+    // Not the Finder window of the read before the request, which cmd+w closed.
+    @Test func aShutdownPastItsWaitShowsTheScreenAfterTheRequest() async throws {
+        let guest = Guest()
+        guest.stops = false
+        guest.shownOnceAsked = "Shutting down"
+
+        let failure = try #require(await failure(guest))
+
+        #expect(failure.screen.contains("Shutting down"), "\(failure.screen)")
+        #expect(!failure.screen.contains { $0.hasSuffix("Utilities") }, "\(failure.screen)")
+        #expect(failure.description.hasSuffix("; the screen showed: \(failure.screen.joined(separator: " | "))"))
+    }
+
+    // As Linux's agent, or a macOS whose shutdown(8) failed: the press is the fallback, and the log says why.
+    @Test func pressesThePowerButtonWhenPowerOffFails() async throws {
+        let guest = Guest()
+        guest.rootAgent.powerOffOutcome = .refused("shutdown failed (exit status: 1): it said nothing")
+
+        try await guest.setUp().run(user: Self.user, password: Self.password)
+
+        #expect(Array(guest.journal.suffix(2)) == ["flush", "request stop"])
+        #expect(guest.rootAgent.powerOffs == 1 && guest.stopRequests == 1)
+        #expect(
+            guest.logs.contains {
+                $0.hasPrefix("The set-up presses the power button; power/off failed: ")
+                    && $0.contains("shutdown failed (exit status: 1): it said nothing")
+            }, "\(guest.logs)")
+    }
+
+    // A press that throws because the machine stopped meanwhile is no failure.
+    @Test func aPressThatMeetsAStoppedMachineEndsTheSetUp() async throws {
+        let guest = Guest()
+        guest.rootAgent.powerOffOutcome = .refused("shutdown failed (exit status: 1): it said nothing")
+        guest.pressThrows = true
+
+        try await guest.setUp().run(user: Self.user, password: Self.password)
+
+        #expect(guest.rootAgent.powerOffs == 1 && guest.stopRequests == 1)
+    }
+
+    @Test func failsWhenThePowerButtonCannotBePressed() async throws {
+        let guest = Guest()
+        guest.stops = false
+        guest.rootAgent.powerOffOutcome = .refused("shutdown failed (exit status: 1): it said nothing")
+        guest.pressThrows = true
 
         let failure = try #require(await failure(guest))
 
         #expect(failure.step == .finishing)
-        #expect(failure.reason.hasPrefix("macOS did not shut down"), "\(failure.reason)")
+        #expect(failure.reason == "macOS could not be asked to shut down: cannotRequestStop")
+        #expect(guest.stopRequests == 1, "a machine that runs and is not held gets one press")
+    }
+
+    // The guest closed the agent's connection as it powered off, before the answer went out.
+    @Test func pressesNothingOnceTheGuestPowersOffBeforeItAnswers() async throws {
+        let guest = Guest()
+        guest.rootAgent.powerOffOutcome = .powersOffUnanswered
+
+        try await guest.setUp().run(user: Self.user, password: Self.password)
+
+        #expect(guest.rootAgent.powerOffs == 1 && guest.stopRequests == 0)
+        #expect(!guest.logs.contains { $0.contains("power button") }, "\(guest.logs)")
     }
 
     // MG-11's writes come here, so that the next login uses them.
@@ -391,7 +501,7 @@ import Testing
 
         #expect(
             Array(guest.journal.suffix(6)) == [
-                "root agent", "guest step", "press command+q", "press command+w", "flush", "request stop",
+                "root agent", "guest step", "press command+q", "press command+w", "flush", "power off",
             ])
         #expect(failure.reason == "Setting the layout failed: simulated failure")
     }
@@ -417,7 +527,7 @@ import Testing
         #expect(guest.typed == ["Terminal", MacGuestTools.setUpCommand])
         #expect(guest.readsWhileHeld == 0)
         #expect(guest.steps == [.startingMacOS, .installingGuestAgent, .finishing])
-        #expect(guest.stopRequests == 1)
+        #expect(guest.rootAgent.powerOffs == 1 && guest.stopRequests == 0)
     }
 
     @Test func reportsItsSteps() async throws {
