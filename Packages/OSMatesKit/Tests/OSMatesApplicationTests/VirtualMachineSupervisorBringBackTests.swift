@@ -176,6 +176,53 @@ import Testing
         #expect(await world.store.afterUpdates[machine.id] == nil)
     }
 
+    // As another version ran it: its start saves it first (ADR-0094).
+    func lastRanOnB(_ machine: MachineConfiguration) async throws {
+        var current = try await world.library.machine(named: machine.name)
+        current.lastBuild = FakeInstalledApp.b
+        try await world.store.update(current)
+    }
+
+    @Test func savesAMarkedMachineBeforeItComesBack() async throws {
+        let machine = try await world.createMachine()
+        try await lastRanOnB(machine)
+        try await mark(machine, .resume)
+        await world.store.suspend(machine.id, UpdateWorld.suspension)
+        let starting = startsWhenLaunched()
+        defer { starting.cancel() }
+        let host = world.host()
+
+        await host.bringBack()
+
+        let saved = try await world.library.snapshots(of: machine).filter { $0.origin.kind == .beforeUpdate }
+        #expect(saved.map(\.name) == ["Before OSMates 0.2.0"])
+        #expect(world.launcher.launched == [machine.id])
+        let back = try #require(await host.bringBackStatus().first)
+        #expect(back.step == .started, "\(back)")
+        #expect(back.detail?.hasPrefix("Saved as snapshot \"Before OSMates 0.2.0\" first. Resumed") == true, "\(back)")
+        #expect(await world.store.afterUpdates[machine.id] == nil)
+    }
+
+    @Test func aMarkedMachineWhoseSnapshotFailsKeepsItsMark() async throws {
+        let machine = try await world.createMachine()
+        try await lastRanOnB(machine)
+        try await mark(machine, .resume)
+        await world.store.suspend(machine.id, UpdateWorld.suspension)
+        await world.store.failSnapshotStaging(with: ServiceError.storageFailed("the clone of disk.img failed"))
+        let host = world.host()
+
+        await host.bringBack()
+
+        #expect(world.launcher.launched.isEmpty)
+        let back = try #require(await host.bringBackStatus().first)
+        #expect(back.step == .failed, "\(back)")
+        #expect(back.detail?.contains("dev did not start") == true, "\(back)")
+        #expect(back.detail?.contains("the clone of disk.img failed") == true, "\(back)")
+        #expect(await world.store.afterUpdates[machine.id] != nil)
+        #expect(await world.store.suspensions[machine.id] != nil)
+        #expect(try await world.library.machine(named: "dev").lastBuild?.isIdentical(to: FakeInstalledApp.b) == true)
+    }
+
     @Test func aShutDownLinuxMachineGetsANewSeed() async throws {
         let machine = try await world.createMachine()
         try await mark(machine, .start)

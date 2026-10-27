@@ -339,6 +339,8 @@ into the app's Info.plist by the last build phase), and the engine refuses memor
 | Change | Place |
 |---|---|
 | A value, identifier or validation rule | `OSMatesDomain` |
+| A key of `config.json` | `OSMatesDomain`; from the first release on, an optional key whose absence means what the machine did before it, or a new `MachineConfiguration` version with its migration and a line under Changed in the release's text ([ADR-0094](docs/adr/0094-a-machines-first-start-on-another-version-saves-it-first.md)) |
+| A key or origin of a snapshot's `manifest.json` | `OSMatesDomain`; from the first release on, only optional keys and new `SnapshotOrigin` cases, whose snapshots an earlier build leaves out of its listing and keeps on disk ([ADR-0094](docs/adr/0094-a-machines-first-start-on-another-version-saves-it-first.md)) |
 | An ID a guest sees, such as a USB or PCI ID | `OSMatesHypervisor/DeviceIdentifiers.swift` and the table of [ADR-0057](docs/adr/0057-device-ids.md); the serial port's product string is also part of the bootstrap |
 | Behaviour that coordinates machines, workers or networks | a use case in `OSMatesApplication/UseCases` |
 | Something a use case needs from the outside world | a port in `OSMatesApplication/Ports`, implemented by an adapter and faked in `OSMatesTesting` |
@@ -415,7 +417,9 @@ of [`docs/guide/known-issues.md`](docs/guide/known-issues.md) with their links m
 Windows agent's, which links `https://osmates.com/docs/windows-guest-agent`
 ([ADR-0089](docs/adr/0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md) point 4), then links to
 its SBOM and to WinFsp's source, which it puts beside the DMG
-([ADR-0087](docs/adr/0087-open-source-notices-and-sbom.md)).
+([ADR-0087](docs/adr/0087-open-source-notices-and-sbom.md)), then the release before it on its channel, from the
+appcast, and the guide's way back to it
+([ADR-0094](docs/adr/0094-a-machines-first-start-on-another-version-saves-it-first.md)).
 After the merge, tag the merge commit `v<version>`, or `v<version>-beta.<n>` for Sparkle's beta channel, and push the
 tag: `.github/workflows/release.yml` checks that the commit is on `main` and has that `MARKETING_VERSION`, runs the two
 targets below on it, then moves the branch `site` to the tag through GitHub's refs API, which osmates.com publishes the
@@ -495,8 +499,11 @@ of this tree, its version's patch 99 and its guest agents of another build, into
 `make integration` passes it as `OSMATES_UPDATE_VARIANT` once it is there. The suite installs the build under test in
 its work folder, swaps the variant over it with `RENAME_SWAP` and deletes the earlier copy, as Sparkle does, on library
 Debian 13 machines it makes; `OSMATES_WINDOWS_BASE` adds a throwaway clone of that base, and
-`OSMATES_UPDATE_MACOS_SOURCE`, a stopped macOS library machine, a clone of it. It registers `OSMATES_APP`'s `osmatesd`
-again at the end of each test.
+`OSMATES_UPDATE_MACOS_SOURCE`, a stopped macOS library machine, a clone of it. Each machine is checked for the
+`Before OSMates <version>` snapshot its first start on the next build takes and for a revert to it, and a Debian
+machine stopped before the update is started on the next build and taken back to the earlier one, which the suite
+swaps back over it ([ADR-0094](docs/adr/0094-a-machines-first-start-on-another-version-saves-it-first.md)). It
+registers `OSMATES_APP`'s `osmatesd` again at the end of each test.
 
 ## Commits and pull requests
 

@@ -23,6 +23,9 @@
   Point 7 is amended by [ADR-0085](0085-the-agents-pointer-and-taking-control.md): a run's clone the person has taken
   from the agent stays until they give control back, close its window or stop it, or the agent's session ends while
   the window does not show.
+  Points 1, 5 and 7 are amended by [ADR-0094](0094-a-machines-first-start-on-another-version-saves-it-first.md): a clone
+  of a machine keeps its source's `lastBuild`, a clone of a snapshot has the build that made it and an ephemeral clone
+  has none, and an ephemeral machine and a throwaway run are never saved before a start on another version of OSMates.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

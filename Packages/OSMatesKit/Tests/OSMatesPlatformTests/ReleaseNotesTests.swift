@@ -2,7 +2,7 @@ import Foundation
 import Testing
 
 // scripts/release.sh's notes: the release's own text, then the known issues of docs/guide, the unsigned Windows agent
-// among them, then the open-source links (ADR-0089, ADR-0092).
+// among them, then the open-source links (ADR-0089, ADR-0092), then the release before on the channel (ADR-0094).
 @Suite(.timeLimit(.minutes(1))) struct ReleaseNotesTests {
     static let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -42,17 +42,21 @@ import Testing
         return folder
     }
 
-    // The notes of 9.8.7 with these known issues, in a scratch root.
+    // The notes of 9.8.7 with these known issues, in a scratch root, after the fetch of `appcast` on `channel`.
     static func notes(
-        knownIssues: String, environment: [String: String] = [:]
+        knownIssues: String, environment: [String: String] = [:], appcast: String? = nil, channel: String = ""
     ) throws -> (outcome: Outcome, notes: String?) {
         let folder = try folder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let root = folder.appending(path: "root")
         try Data(knownIssues.utf8).write(to: root.appending(path: "docs/guide/known-issues.md"))
         try Data("## Fixed\n\n- A thing.\n".utf8).write(to: root.appending(path: "docs/releases/9.8.7.md"))
+        if let appcast {
+            try Data(appcast.utf8).write(to: folder.appending(path: "feed/appcast.xml"))
+        }
 
-        let outcome = try release("VERSION=9.8.7; notes", in: folder, root: root, environment: environment)
+        let outcome = try release(
+            "VERSION=9.8.7; CHANNEL=\(channel); notes", in: folder, root: root, environment: environment)
         let notes = try? String(contentsOf: folder.appending(path: "feed/OSMates-9.8.7.md"), encoding: .utf8)
         return (outcome, notes)
     }
@@ -97,6 +101,56 @@ import Testing
         #expect(relative.isEmpty, "\(relative)")
     }
 
+    static let agentIssue = "# Known issues\n\nThe problems.\n\n## The agent\n\n[Allow it](windows-guest-agent.md).\n"
+
+    // 0.1.0 and 0.2.0 on the default channel, and 0.3.0 on beta.
+    static let feed = """
+        <?xml version="1.0" standalone="yes"?>
+        <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+            <channel>
+                <title>OSMates</title>
+                <item><title>0.3.0</title><sparkle:version>0.3.0</sparkle:version><sparkle:channel>beta</sparkle:channel></item>
+                <item><title>0.2.0</title><sparkle:version>0.2.0</sparkle:version></item>
+                <item><title>0.1.0</title><sparkle:version>0.1.0</sparkle:version></item>
+            </channel>
+        </rss>
+        """
+
+    static let wayBack =
+        "[Go back to an earlier version](https://osmates.com/docs/snapshots#go-back-to-an-earlier-version)"
+
+    // A stable release's users never had the beta that came after their last release.
+    @Test func linksTheEarlierStableRelease() throws {
+        let (outcome, written) = try Self.notes(knownIssues: Self.agentIssue, appcast: Self.feed)
+        let notes = try #require(written, "\(outcome.error)")
+
+        #expect(outcome.status == 0, "\(outcome.error)")
+        let software = try #require(notes.range(of: "\n## Open-source software\n"))
+        let earlier = try #require(notes.range(of: "\n## Earlier version\n"), "\(notes)")
+        #expect(software.upperBound < earlier.lowerBound)
+        #expect(
+            notes[earlier.upperBound...].contains(
+                "- [OSMates 0.2.0](https://downloads.osmates.com/OSMates-0.2.0.dmg), the release before this one\n"
+                    + "- \(Self.wayBack)\n"), "\(notes)")
+        #expect(notes.hasSuffix("- \(Self.wayBack)\n"), "\(notes)")
+    }
+
+    @Test func linksTheNewestReleaseForABeta() throws {
+        let (outcome, written) = try Self.notes(knownIssues: Self.agentIssue, appcast: Self.feed, channel: "beta")
+        let notes = try #require(written, "\(outcome.error)")
+
+        #expect(outcome.status == 0, "\(outcome.error)")
+        #expect(notes.contains("- [OSMates 0.3.0](https://downloads.osmates.com/OSMates-0.3.0.dmg)"), "\(notes)")
+    }
+
+    @Test func aFirstReleaseLinksNoEarlierVersion() throws {
+        let (outcome, written) = try Self.notes(knownIssues: Self.agentIssue)
+        let notes = try #require(written, "\(outcome.error)")
+
+        #expect(outcome.status == 0, "\(outcome.error)")
+        #expect(!notes.contains("Earlier version") && !notes.contains("go-back"), "\(notes)")
+    }
+
     @Test func refusesNotesThatDoNotLinkTheWindowsAgentGuide() throws {
         let (outcome, _) = try Self.notes(knownIssues: "# Known issues\n\nThe problems.\n" + Self.linked)
 
@@ -125,10 +179,8 @@ import Testing
 
     // A trial release's downloads, such as scripts/test-appcast.sh's, are file URLs.
     @Test func notesTakeATrialFeedsLinks() throws {
-        let knownIssues = "# Known issues\n\nThe problems.\n\n## The agent\n\n[Allow it](windows-guest-agent.md).\n"
-
         let (outcome, notes) = try Self.notes(
-            knownIssues: knownIssues, environment: ["OSMATES_DOWNLOADS": "file:///tmp/osmates-trial/"])
+            knownIssues: Self.agentIssue, environment: ["OSMATES_DOWNLOADS": "file:///tmp/osmates-trial/"])
 
         #expect(outcome.status == 0, "\(outcome.error)")
         #expect(notes?.contains("](file:///tmp/osmates-trial/OSMates-9.8.7.spdx.json)") == true, "\(notes ?? "")")

@@ -113,9 +113,11 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
     // Before a revert to `target`; `undoing` names the client whose session the revert undoes.
     case beforeRevert(target: String, undoing: String?)
     case schedule(SnapshotSchedule)
+    // Before the machine's first start on `to`'s version, after `from` last ran it (ADR-0094).
+    case beforeUpdate(from: AppBuild, to: AppBuild)
 
     public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
-        case manual, agentSession, beforeRevert, schedule
+        case manual, agentSession, beforeRevert, schedule, beforeUpdate
     }
 
     public var kind: Kind {
@@ -124,6 +126,7 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
         case .agentSession: .agentSession
         case .beforeRevert: .beforeRevert
         case .schedule: .schedule
+        case .beforeUpdate: .beforeUpdate
         }
     }
 
@@ -146,6 +149,7 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
             case .schedule(.hourly): "Hourly snapshot"
             case .schedule(.daily): "Daily snapshot"
             case .schedule(.never): "Scheduled snapshot"
+            case .beforeUpdate(_, let to): "Before OSMates \(to.version)"
             }
         return name.map { String($0.prefix(SnapshotRecord.maximumNameLength)) }
     }

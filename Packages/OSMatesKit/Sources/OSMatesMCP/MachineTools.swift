@@ -695,6 +695,7 @@ extension VirtualMachineToolbox {
         case .beforeRevert(let target, nil): "before a revert to \(target)"
         case .beforeRevert(_, let client?): "before undoing \(client)'s session"
         case .schedule(let schedule): "\(schedule.rawValue) schedule"
+        case .beforeUpdate(let from, let to): "before its first start on OSMates \(to.version), after \(from.version)"
         }
     }
 }

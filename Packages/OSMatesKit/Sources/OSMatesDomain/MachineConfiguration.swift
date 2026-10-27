@@ -46,6 +46,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     // Its guest agent answered in its last run; a macOS machine gets the tools share only at a cold boot after a run
     // without it, a nil one too (ADR-0093).
     public var agentAnsweredInLastRun: Bool?
+    // The build of OSMates that made, last started or last reverted it (ADR-0094).
+    public var lastBuild: AppBuild?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -74,7 +76,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         workspace: WorkspaceRecord? = nil,
         partitionGrowth: PartitionGrowth? = nil,
         firstAgentAnswer: Date? = nil,
-        agentAnsweredInLastRun: Bool? = nil
+        agentAnsweredInLastRun: Bool? = nil,
+        lastBuild: AppBuild? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -107,6 +110,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
             Date(timeIntervalSince1970: $0.timeIntervalSince1970.rounded(.down))
         }
         self.agentAnsweredInLastRun = agentAnsweredInLastRun
+        self.lastBuild = lastBuild
     }
 
     // What a snapshot records and a memory snapshot's revert puts back (ADR-0079).

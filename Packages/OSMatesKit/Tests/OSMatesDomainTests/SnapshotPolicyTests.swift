@@ -57,6 +57,26 @@ import Testing
         #expect(policy.prunable(snapshots).isEmpty)
     }
 
+    // As the snapshots before reverts and by schedule (ADR-0094).
+    @Test func prunesBeforeUpdateSnapshotsBeyondKeep() {
+        var policy = SnapshotPolicy.standard
+        policy.keep = 2
+        let update = SnapshotOrigin.beforeUpdate(
+            from: AppBuild(version: "0.2.0", signature: "aaaa1111"),
+            to: AppBuild(version: "0.3.0", signature: "bbbb2222"))
+        let snapshots =
+            [
+                Self.snapshot(update, minute: 1), Self.snapshot(update, minute: 2, isKept: true),
+                Self.snapshot(update, minute: 3), Self.snapshot(update, minute: 4), Self.snapshot(.manual, minute: 5),
+            ] + (6...7).map { Self.snapshot(.beforeRevert(target: "a", undoing: nil), minute: $0) }
+
+        #expect(policy.prunable(snapshots, of: .beforeUpdate).map(\.name) == ["s1"])
+        #expect(policy.prunable(snapshots).map(\.name) == ["s1"])
+        policy.keep = 1
+        #expect(policy.prunable(snapshots, of: .beforeUpdate).map(\.name) == ["s1", "s3"])
+        #expect(policy.prunable(snapshots).map(\.name) == ["s6", "s1", "s3"])
+    }
+
     // An agent session's snapshots keep their own count (ADR-0077 point 10).
     @Test func leavesAgentSessionsSnapshotsToTheirOwnRule() {
         var policy = SnapshotPolicy.standard
@@ -168,6 +188,26 @@ import Testing
         #expect(
             SnapshotOrigin.agentSession(mark).automaticName
                 == SnapshotRecord.sessionName(for: "claude-code", at: mark.startedAt))
+    }
+
+    @Test func namesASnapshotBeforeAnUpdateByTheVersionItUpdatesTo() throws {
+        let origin = SnapshotOrigin.beforeUpdate(
+            from: AppBuild(version: "0.2.0", signature: "aaaa1111", engine: "e1"),
+            to: AppBuild(version: "0.3.0", signature: "bbbb2222", engine: "e2"))
+        #expect(origin.automaticName == "Before OSMates 0.3.0")
+        #expect(origin.kind == .beforeUpdate && origin.isAutomatic)
+
+        let record = SnapshotRecord(
+            name: "Before OSMates 0.3.0", createdAt: Date(timeIntervalSince1970: 5000), includesMemory: false,
+            origin: origin, hardware: SnapshotPolicyTests.hardware)
+        let decoded = try SnapshotRecord.decode(record.encoded())
+        #expect(decoded == record)
+        guard case .beforeUpdate(let from, let to) = decoded.origin else {
+            Issue.record("\(decoded.origin)")
+            return
+        }
+        #expect(from.isIdentical(to: AppBuild(version: "0.2.0", signature: "aaaa1111", engine: "e1")))
+        #expect(to.isIdentical(to: AppBuild(version: "0.3.0", signature: "bbbb2222", engine: "e2")))
     }
 
     @Test func undoingASessionHasItsOwnName() {

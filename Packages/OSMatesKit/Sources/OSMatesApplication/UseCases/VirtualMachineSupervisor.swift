@@ -47,6 +47,8 @@ public actor VirtualMachineSupervisor {
         var endingWorker: Int32?
         // Why the run started otherwise than asked, which its first report of running says (ADR-0079).
         var startNote: String?
+        // The snapshot its start took first, which that report says before the note (ADR-0094).
+        var savedFirst: String?
         // What an update marked the machine for when this run started, which decides what memory that does not load
         // becomes (ADR-0093 point 10).
         var afterUpdate: AfterUpdate?
@@ -646,7 +648,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // An outdated osmatesd launches no worker of the new bundle (ADR-0093 point 5).
     private func launch(
         _ spec: VirtualMachineSpec, installation: MachineAssignment.Installation?, lock: URL? = nil,
-        opensWindow: Bool = true, startNote: String? = nil, afterUpdate: AfterUpdate? = nil
+        opensWindow: Bool = true, startNote: String? = nil, afterUpdate: AfterUpdate? = nil, savedFirst: String? = nil
     ) async throws -> VirtualMachineStatus {
         try await gate.allowLaunch()
         do {
@@ -673,7 +675,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let status = VirtualMachineStatus(id: spec.id, name: spec.name, state: .starting, display: spec.display)
         records[spec.id] = Record(
             spec: spec, status: status, lock: lock, installation: installation, opensWindow: opensWindow,
-            startNote: startNote, afterUpdate: afterUpdate)
+            startNote: startNote, savedFirst: savedFirst, afterUpdate: afterUpdate)
         append(.state(.starting, detail: nil), for: spec.id, name: spec.name)
         do {
             let worker = try await launcher.launch(spec.id)
@@ -2514,11 +2516,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // checked for room: tests run those on small volumes of their own (ADR-0073).
     // A machine an update marked resumes or starts as any other; memory the update saved that does not load is discarded
     // and the machine starts from its disk (ADR-0093 point 10). The mark goes once the launch is made.
+    // A machine's first start on another version of OSMates saves it first, once the start's own refusals are made, and
+    // the build is recorded after (ADR-0094).
     public func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
         let turn = Turn(machine: try await library.machine(named: name).id, kind: .settings)
         await waitForTurn(turn)
         defer { endTurn(turn) }
-        let machine = try await library.machine(named: name)
+        var machine = try await library.machine(named: name)
         try refuseWhileBusy(machine.id, name: machine.name)
         try library.checkLimits(of: machine)
         if isActive(machine.id) {
@@ -2529,39 +2533,96 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try await library.checkRoom(.start, for: machine)
         try refuseWhileBusy(machine.id, name: machine.name)
         let marked = await library.afterUpdate(of: machine)
-        let status = try await start(machine, options: options, marked: marked)
+        var plan = try await startPlan(machine, options: options, marked: marked)
+        let savedFirst = try await saveBeforeFirstStart(machine, resuming: plan)
+        if savedFirst != nil {
+            // A revert takes no turn, so one may have ended during the snapshot, with other disks and no suspension.
+            try refuseWhileBusy(machine.id, name: machine.name)
+            machine = try await library.machine(named: name)
+            plan = try await startPlan(machine, options: options, marked: marked)
+        }
+        // One not recorded saves the machine again at its next start.
+        try? await library.recordBuild(of: machine.id)
+        let status = try await start(machine, plan, options: options, marked: marked, savedFirst: savedFirst)
         if marked != nil {
             await library.removeAfterUpdate(of: machine)
         }
         return status
     }
 
-    private func start(_ machine: MachineConfiguration, options: StartOptions, marked: AfterUpdate?) async throws
-        -> VirtualMachineStatus
+    private enum StartPlan {
+        case resume(Suspension)
+        // Memory the update saved whose record this build cannot read (ADR-0093 point 10).
+        case discardUpdatesMemory(reason: String)
+        case boot
+    }
+
+    // What the start does with a suspension, with its refusals, before anything changes: memory the person saved that
+    // cannot be read, and a run without the network the machine was suspended with.
+    private func startPlan(_ machine: MachineConfiguration, options: StartOptions, marked: AfterUpdate?) async throws
+        -> StartPlan
     {
-        // A suspended machine resumes as it was saved: its seed stays, and its network and tools share as the save had
-        // them (ADR-0064, ADR-0093 point 13).
-        if let held = await library.suspension(of: machine) {
-            let suspension: Suspension
-            switch held {
-            case .saved(let saved):
-                suspension = saved
-            case .unreadable(let reason) where marked?.action == .resume:
-                try await library.discardSuspension(of: machine)
-                noteSuspensionDiscarded(machine.id, name: machine.name)
-                let note =
-                    "Its memory, saved by OSMates \(marked?.version ?? "") for the update, cannot be read by "
-                    + "OSMates \(build?.version ?? identity.version): \(reason.hasSuffix(".") ? reason : reason + ".") "
-                    + "The machine started from its disk instead."
-                return try await coldStart(machine, options: options, startNote: note, marked: marked)
-            case .unreadable(let reason):
-                throw ServiceError.suspensionUnreadable(machine.name, reason: reason)
-            }
+        switch await library.suspension(of: machine) {
+        case nil:
+            return .boot
+        case .saved(let suspension):
             if options.withoutNetwork, !suspension.withoutNetwork, machine.network != nil {
                 throw ServiceError.invalidInput(
                     "\(machine.name) is suspended with its network; it resumes with it, or `osmates vm stop "
                         + "\(machine.name) --discard` discards its memory first.")
             }
+            return .resume(suspension)
+        case .unreadable(let reason) where marked?.action == .resume:
+            return .discardUpdatesMemory(reason: reason)
+        case .unreadable(let reason):
+            throw ServiceError.suspensionUnreadable(machine.name, reason: reason)
+        }
+    }
+
+    // Disk-only, as the session's: memory only when the policy saves it and the start resumes a suspension, whose
+    // memory is cloned. A snapshot that fails refuses the start, and the build stays unrecorded (ADR-0094).
+    private func saveBeforeFirstStart(_ machine: MachineConfiguration, resuming plan: StartPlan) async throws
+        -> String?
+    {
+        guard let build, let earlier = machine.buildBefore(build) else { return nil }
+        var includingMemory = false
+        if case .resume = plan {
+            includingMemory = machine.snapshotPolicy.includesMemory
+        }
+        let snapshot: SnapshotRecord
+        do {
+            snapshot = try await takeSnapshot(
+                of: machine, origin: .beforeUpdate(from: earlier, to: build), includingMemory: includingMemory)
+        } catch {
+            let refusal =
+                "\(machine.name) did not start: OSMates \(build.version) saves a machine before its first start on "
+                + "another version, and could not: "
+                + ((error as? ServiceError)?.description ?? String(describing: error))
+            append(.automaticSnapshotFailed(reason: refusal), for: machine.id, name: machine.name)
+            throw ServiceError.snapshotFailed(refusal)
+        }
+        return "Saved as snapshot \"\(snapshot.name)\" first."
+    }
+
+    // A suspended machine resumes as it was saved: its seed stays, and its network and tools share as the save had them
+    // (ADR-0064, ADR-0093 point 13).
+    private func start(
+        _ machine: MachineConfiguration, _ plan: StartPlan, options: StartOptions, marked: AfterUpdate?,
+        savedFirst: String?
+    ) async throws -> VirtualMachineStatus {
+        switch plan {
+        case .boot:
+            return try await coldStart(machine, options: options, marked: marked, savedFirst: savedFirst)
+        case .discardUpdatesMemory(let reason):
+            try await library.discardSuspension(of: machine)
+            noteSuspensionDiscarded(machine.id, name: machine.name)
+            let note =
+                "Its memory, saved by OSMates \(marked?.version ?? "") for the update, cannot be read by "
+                + "OSMates \(build?.version ?? identity.version): \(reason.hasSuffix(".") ? reason : reason + ".") "
+                + "The machine started from its disk instead."
+            return try await coldStart(
+                machine, options: options, startNote: note, marked: marked, savedFirst: savedFirst)
+        case .resume(let suspension):
             var spec = try await library.startSpec(for: machine)
             spec.savedState = .suspension
             if suspension.withoutNetwork {
@@ -2572,15 +2633,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
             return try await launch(
                 spec, installation: nil, lock: library.machineLock(of: machine.id), opensWindow: options.opensWindow,
-                startNote: "Resumed from memory saved \(suspension.savedAt.formatted(.iso8601)).", afterUpdate: marked)
+                startNote: "Resumed from memory saved \(suspension.savedAt.formatted(.iso8601)).", afterUpdate: marked,
+                savedFirst: savedFirst)
         }
-        return try await coldStart(machine, options: options, marked: marked)
     }
 
     // A boot from the disk is a new run: a Linux machine's seed gets the current agent, and a macOS machine the tools
     // share only after a run whose agent never answered (ADR-0093 point 13).
     private func coldStart(
-        _ machine: MachineConfiguration, options: StartOptions, startNote: String? = nil, marked: AfterUpdate? = nil
+        _ machine: MachineConfiguration, options: StartOptions, startNote: String? = nil, marked: AfterUpdate? = nil,
+        savedFirst: String? = nil
     ) async throws -> VirtualMachineStatus {
         try await refreshSeed(of: machine)
         var spec = try await library.startSpec(for: machine)
@@ -2592,7 +2654,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         return try await launch(
             spec, installation: nil, lock: library.machineLock(of: machine.id), opensWindow: options.opensWindow,
-            startNote: startNote, afterUpdate: marked)
+            startNote: startNote, afterUpdate: marked, savedFirst: savedFirst)
     }
 
     // The worker saves the machine and turns it off; its report of the suspension comes before the worker ends
@@ -3630,9 +3692,11 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             records[id]?.endingWorker = report.worker
         }
         var (state, detail) = (report.state, report.detail)
-        if report.state == .running, let note = record.startNote {
-            detail = detail.map { "\(note) \($0)" } ?? note
+        let notes = [record.savedFirst, record.startNote].compactMap(\.self)
+        if report.state == .running, !notes.isEmpty {
+            detail = (notes + [detail].compactMap(\.self)).joined(separator: " ")
             records[id]?.startNote = nil
+            records[id]?.savedFirst = nil
         }
         // A sandbox's stop resumes the person's pause for its diff, and the machine stays stopping (ADR-0082).
         if report.state == .running, takingDiffs[id] != nil {
@@ -3682,7 +3746,8 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
     }
 
     // Saved memory the machine did not take left it stopped: it starts from the reverted disk with its configuration,
-    // network included, which a restore's spec may leave out (ADR-0078, ADR-0079).
+    // network included, which a restore's spec may leave out (ADR-0078, ADR-0079). The snapshot its start took first is
+    // still to be told (ADR-0094).
     private func bootFromDisk(_ id: VirtualMachineID, because failure: String) async {
         guard let record = records[id], record.status.state == .stopped else { return }
         var spec = record.spec
@@ -3691,10 +3756,13 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         do {
             if let machine = try await library.machines().first(where: { $0.id == id }) {
                 _ = try await coldStart(
-                    machine, options: StartOptions(opensWindow: record.opensWindow), startNote: note)
+                    machine, options: StartOptions(opensWindow: record.opensWindow), startNote: note,
+                    savedFirst: record.savedFirst)
                 return
             }
-            _ = try await launch(spec, installation: nil, opensWindow: record.opensWindow, startNote: note)
+            _ = try await launch(
+                spec, installation: nil, opensWindow: record.opensWindow, startNote: note,
+                savedFirst: record.savedFirst)
         } catch {
             update(id) { status in
                 status.state = .failed

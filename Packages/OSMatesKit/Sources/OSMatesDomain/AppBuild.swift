@@ -24,6 +24,11 @@ public struct AppBuild: Codable, Hashable, Sendable, CustomStringConvertible {
 
     public var isUnsigned: Bool { signature == Self.unsignedSignature }
 
+    // Every field alike: `==` compares the signature alone, which every unsigned build shares.
+    public func isIdentical(to other: AppBuild) -> Bool {
+        version == other.version && signature == other.signature && engine == other.engine
+    }
+
     public static func == (lhs: AppBuild, rhs: AppBuild) -> Bool {
         lhs.signature == rhs.signature
     }

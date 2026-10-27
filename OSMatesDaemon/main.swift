@@ -93,6 +93,7 @@ let library = MachineLibrary(
         home: FileManager.default.homeDirectoryForCurrentUser, excluding: sshConfiguration),
     macName: LocalHostName.current(),
     hostBuild: ProcessInfo.processInfo.operatingSystemVersionString,
+    appBuild: installed.own.build,
     hostUserID: getuid(),
     gate: gate
 )

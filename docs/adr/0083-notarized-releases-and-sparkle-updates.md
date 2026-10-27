@@ -22,6 +22,8 @@
   - the consequence of [ADR-0019](0019-macos-guest-agent.md) on releases, and point 11 of
     [ADR-0040](0040-guest-agent-updates-itself.md): a release signs the agent's package with Developer ID Installer
     when it builds it, and the package is notarized inside the disk image, not on its own.
+  Point 7 is amended by [ADR-0094](0094-a-machines-first-start-on-another-version-saves-it-first.md): no script deletes
+  or rewrites a published disk image, so every release stays at its URL.
 - Date: 2026-10-25
 - Evidence: `LaunchAgentRegistrationTests`, `scripts/test-appcast.sh` (in `make test`), `UpdatesUITests` (compiled; it
   runs with `make uitest`), `FinderListTests` (the disk image's rows `ReleaseInstall` drags between, as group run 1

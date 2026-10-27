@@ -24,6 +24,9 @@
     other to a requirement of its running process, and an agent's session needs no check of the command-line tool's
     file; `osmatesd` also opens the app when an update holds and a newer client was refused;
   - point 4 of [ADR-0091](0091-quitting-a-machine-asks-first.md): a daemon's `end` is not a quit and asks nothing.
+  Point 10 is amended by [ADR-0094](0094-a-machines-first-start-on-another-version-saves-it-first.md): a machine is
+  saved as a snapshot before its first start on the new version, the bring back's among them, and one whose snapshot
+  fails is not started and keeps its mark.
 - Date: 2026-10-27
 - Evidence: `AppBuildTests`, `AppSignatureTests` (`OSMatesSignatureProbe` run from `Contents/Helpers` of an ad hoc
   signed bundle, which is swapped with `renamex_np(RENAME_SWAP)` for another build and for a copy of the same build and

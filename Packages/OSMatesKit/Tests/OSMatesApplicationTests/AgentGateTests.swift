@@ -226,6 +226,27 @@ import Testing
         #expect(undone.diskSize == 8 << 30 && undone.partitionGrowth == nil)
     }
 
+    // Each snapshot keeps its own rule, and Undo Agent Session goes back to the session's (ADR-0094).
+    @Test func anAgentsStartOnAnotherVersionSavesItsSessionThenTheUpdate() async throws {
+        let world = AgentWorld(build: FakeInstalledApp.a)
+        _ = try await world.machine()
+        var machine = try await world.library.machine(named: "dev")
+        machine.lastBuild = FakeInstalledApp.b
+        try await world.store.update(machine)
+        try await world.grant([.lifecycle], on: .machine("dev"), for: .always)
+        let gate = world.gate(try await world.session())
+
+        _ = try await gate.startMachine(named: "dev", options: StartOptions())
+
+        let taken = try await world.library.snapshots(of: machine)
+        #expect(taken.map(\.origin.kind) == [.agentSession, .beforeUpdate], "\(taken.map(\.origin))")
+        _ = try await world.supervisor.checkIn(machine.id, worker: 7, control: world.control)
+        try await world.supervisor.report(.running, detail: nil, for: machine.id)
+        try await world.supervisor.report(.stopped, detail: nil, for: machine.id)
+        _ = try await world.supervisor.undoAgentSession(of: "dev")
+        #expect(await world.store.reverts.last?.snapshot == taken.first?.id)
+    }
+
     // A workspace's copies are host transfers that an allowed folder covers, and are asked about otherwise (ADR-0082).
     @Test func anAllowedFolderCoversAWorkspace() async throws {
         let machine = try await world.machine()

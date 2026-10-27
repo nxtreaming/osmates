@@ -4,9 +4,12 @@ set -euo pipefail
 # Usage: release.sh <version> [beta]
 # Signs, notarizes and staples the DMG and writes the appcast in .build/release/<version> (ADR-0083), and puts the
 # release's SPDX document and the source archives beside the DMG in feed/ (ADR-0087). Sparkle shows the release's notes
-# in docs/releases, then the known issues in docs/guide, then the open-source links (ADR-0092).
+# in docs/releases, then the known issues in docs/guide, then the open-source links (ADR-0092), then the release before
+# on the channel (ADR-0094).
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Beside this script, also when a test sources it with another ROOT.
+APPCAST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/appcast.sh"
 TEAM=D7HJ5TFYCU
 NOTARY_PROFILE=osmates-notary
 SPARKLE_ACCOUNT=osmates
@@ -79,7 +82,7 @@ preflight() {
         printf 'error: the release needs %s\n' "${missing[@]}" >&2
         exit 1
     fi
-    "$ROOT/scripts/appcast.sh" fetch "$OUT/feed" "$VERSION"
+    "$APPCAST" fetch "$OUT/feed" "$VERSION"
     # The SBOM's tool, the source archives and the validator, before anything is notarized.
     "$ROOT/scripts/sbom.sh" prepare
 }
@@ -212,9 +215,11 @@ verify_dmg() {
 }
 
 # The release's text, its known issues one heading down with their links to guide pages made absolute, then the SBOM
-# and the source archives.
+# and the source archives, then the release before on the channel, from the fetched appcast, and the way back to it
+# (ADR-0094).
 notes() {
-    local notes="$OUT/feed/OSMates-$VERSION.md" archive
+    local notes="$OUT/feed/OSMates-$VERSION.md" archive earlier
+    earlier="$("$APPCAST" earlier "$OUT/feed" ${CHANNEL:+"$CHANNEL"})"
     {
         cat "$ROOT/docs/releases/$VERSION.md"
         printf '\n## Known issues\n\n'
@@ -229,6 +234,11 @@ notes() {
             printf -- '- [%s](%s%s), the source of what OSMates carries under the GPL\n' "$(basename "$archive")" \
                 "$DOWNLOADS" "$(basename "$archive")"
         done
+        if [[ -n "$earlier" ]]; then
+            printf '\n## Earlier version\n\n'
+            printf -- '- [OSMates %s](%sOSMates-%s.dmg), the release before this one\n' "$earlier" "$DOWNLOADS" "$earlier"
+            printf -- '- [Go back to an earlier version](%s/snapshots#go-back-to-an-earlier-version)\n' "$GUIDES"
+        fi
     } >"$notes"
     grep -qF "]($WINDOWS_AGENT_GUIDE)" "$notes" || die "the notes do not link $WINDOWS_AGENT_GUIDE"
     # Every link has a scheme, as a trial feed's file:// links do.
@@ -260,7 +270,7 @@ main() {
     verify_dmg
     "$ROOT/scripts/sbom.sh" write "$DMG" "$OUT/beside"
     notes
-    SPARKLE_PRIVATE_KEY="$SPARKLE_KEY" "$ROOT/scripts/appcast.sh" write "$DMG" "$OUT/feed" ${CHANNEL:+"$CHANNEL"}
+    SPARKLE_PRIVATE_KEY="$SPARKLE_KEY" "$APPCAST" write "$DMG" "$OUT/feed" ${CHANNEL:+"$CHANNEL"}
     # Only now: generate_appcast takes any .tar.gz in its folder for an update.
     cp "$OUT/beside"/* "$OUT/feed/"
     echo "OSMates $VERSION is in $OUT; make publish uploads feed/."

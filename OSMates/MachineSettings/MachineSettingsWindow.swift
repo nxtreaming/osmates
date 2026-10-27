@@ -559,7 +559,7 @@ struct SnapshotPolicyPane: View {
                 Text("Automatic Snapshots")
             } footer: {
                 Text(
-                    "Automatic snapshots use about \(CreationText.bytes(model.automaticSnapshotsSize)). An agent’s session always begins with a snapshot of the disks, and the last 3 are kept."
+                    "Automatic snapshots use about \(CreationText.bytes(model.automaticSnapshotsSize)). An agent’s session always begins with a snapshot of the disks, and the last 3 are kept. A machine’s first start on a new version of OSMates begins with one too, and Keep counts those."
                 )
                 .foregroundStyle(.secondary)
             }

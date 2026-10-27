@@ -252,6 +252,38 @@ import Testing
         #expect(throws: MachineConfigurationError.invalidName(name)) { try configuration(name: name).validate() }
     }
 
+    // ADR-0094: a start on another version, not a rebuild of one, saves the machine first.
+    @Test func namesTheBuildBeforeAStartOnAnotherVersion() throws {
+        let earlier = AppBuild(version: "0.2.0", signature: "aaaa1111")
+        let later = AppBuild(version: "0.3.0", signature: "bbbb2222")
+        func lastRan(_ build: AppBuild?, isEphemeral: Bool = false) -> MachineConfiguration {
+            var machine = configuration()
+            machine.lastBuild = build
+            machine.isEphemeral = isEphemeral
+            return machine
+        }
+
+        #expect(lastRan(earlier).buildBefore(later)?.isIdentical(to: earlier) == true)
+        #expect(lastRan(later).buildBefore(earlier)?.isIdentical(to: later) == true, "a downgrade")
+        #expect(lastRan(AppBuild(version: "0.3.0", signature: "cccc3333")).buildBefore(later) == nil, "a rebuild")
+        #expect(lastRan(nil).buildBefore(later) == nil)
+        #expect(lastRan(earlier).buildBefore(nil) == nil)
+        #expect(lastRan(earlier, isEphemeral: true).buildBefore(later) == nil)
+        var quiet = lastRan(earlier)
+        quiet.snapshotPolicy = .none
+        #expect(quiet.buildBefore(later)?.isIdentical(to: earlier) == true, "whatever the policy's switches say")
+        let unsigned = AppBuild.unsigned(version: "0.1.0")
+        #expect(lastRan(unsigned).buildBefore(earlier)?.isIdentical(to: unsigned) == true)
+        #expect(lastRan(unsigned).buildBefore(.unsigned(version: "0.2.0"))?.isIdentical(to: unsigned) == true)
+
+        let recorded = try MachineConfiguration.decode(lastRan(later).encoded())
+        #expect(recorded.lastBuild?.isIdentical(to: later) == true)
+        let bytes = try configuration().encoded()
+        #expect(!String(decoding: bytes, as: UTF8.self).contains("lastBuild"))
+        let decoded = try MachineConfiguration.decode(bytes)
+        #expect(decoded.lastBuild == nil && decoded.version == 1)
+    }
+
     @Test func rejectsDisksTooSmallOrNotInBlocks() {
         #expect(throws: MachineConfigurationError.invalidDiskSize(1 << 30)) {
             try configuration(diskSize: 1 << 30).validate()

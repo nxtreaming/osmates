@@ -6,7 +6,8 @@ import Testing
 
 // ADR-0093: OSMates updated while machines run. A, the build under test, runs from <work>/update/OSMates.app; the
 // variant `make update-variant` builds, B, takes its place by RENAME_SWAP, and A's copy is deleted as Sparkle deletes
-// it. One guest at a time; every machine is deleted and OSMATES_APP's osmatesd put back at each test's end.
+// it. One guest at a time; every machine is deleted and OSMATES_APP's osmatesd put back at each test's end. ADR-0094:
+// each machine's first start on B saves it first, and a revert to that snapshot brings back its disk from before.
 extension IntegrationTests {
     @Suite(
         .serialized,
@@ -54,7 +55,7 @@ extension IntegrationTests {
         }
 
         // A Debian machine suspends under A, and B's osmatesd resumes it in a worker of B, whose agent replaces A's.
-        @Test(.timeLimit(.minutes(25)))
+        @Test(.timeLimit(.minutes(35)))
         func suspendsAndResumesADebianMachineAcrossABuild() async throws {
             let environment = try #require(environment)
             let swap = try UpdateSwap.prepare(environment)
@@ -63,6 +64,7 @@ extension IntegrationTests {
             defer { swap.delete(name) }
             let earlier = swap.current
             let boot = try UpdateSwap.bootID(of: name, in: earlier)
+            try UpdateSwap.writeMarker(name, value: "before", in: earlier)
             try earlier.run(earlier.cli, "vm", "exec", name, "--", "sh", "-c", "echo kept > /dev/shm/it-marker")
             try earlier.run(
                 earlier.cli, "vm", "exec", name, "--", "systemd-run", "--unit=it-sleep", "/bin/sleep", "3600")
@@ -119,6 +121,67 @@ extension IntegrationTests {
                     return fetched == "\(1 << 20)"
                 }, "the guest reaches the Mac after the resume: \(fetched)")
             #expect(!FileManager.default.fileExists(atPath: bundle.afterUpdate.path), "after-update.json stays")
+
+            let snapshot = try #require(try swap.checkSavedBeforeB(name, swapped: swapped))
+            try UpdateSwap.writeMarker(name, value: "after", in: next)
+            let reverted = try swap.revert(name, to: snapshot, in: next)
+            // The seed may put B's agent in place before the worker's update does.
+            #expect(try UpdateSwap.marker(of: name, in: next) == "before")
+            #expect(try next.event("guest agent \(nextAgent) connected", of: name, after: reverted) != nil)
+            try await next.stopsAndWaits(name)
+            try next.run(next.cli, "vm", "start", name, "--no-window", "--wait", "agent")
+            #expect(try UpdateSwap.beforeUpdateSnapshots(of: name, to: swap.nextVersion, in: next).count == 1)
+        }
+
+        // ADR-0094: a machine stopped before the update is saved at its first start on B, and the person goes back:
+        // A dragged over B, then a revert to the snapshot before B ran it, which A starts with A's agent.
+        @Test(.timeLimit(.minutes(30)))
+        func savesAStoppedMachineAndGoesBackToTheEarlierVersion() async throws {
+            let environment = try #require(environment)
+            let swap = try UpdateSwap.prepare(environment)
+            defer { swap.restore() }
+            let name = try swap.makeDebian("it-upd-back")
+            defer { swap.delete(name) }
+            let earlier = swap.current
+            try UpdateSwap.writeMarker(name, value: "before", in: earlier)
+            try await earlier.stopsAndWaits(name)
+            let (earlierAgent, nextAgent) = (try environment.appAgent(for: .linux), try swap.next.appAgent(for: .linux))
+
+            let swapped = try swap.swap()
+            let finished = try swap.finish()
+            #expect(finished.worked, "\(finished.errors)")
+            let next = swap.current
+            #expect(try UpdateSwap.beforeUpdateSnapshots(of: name, to: swap.nextVersion, in: next).isEmpty)
+            let starting = ContinuousClock.now
+            try next.run(next.cli, "vm", "start", name, "--no-window", "--wait", "agent")
+            print("\(name)'s first start on B took \(ContinuousClock.now - starting).")
+
+            let snapshot = try #require(try swap.checkSavedBeforeB(name, swapped: swapped))
+            #expect(try next.events(of: name).contains { $0.contains("guest agent \(nextAgent) connected") })
+            try UpdateSwap.writeMarker(name, value: "after", in: next)
+            try await next.stopsAndWaits(name)
+
+            try swap.stageEarlier()
+            try swap.swap()
+            let going = ContinuousClock.now
+            let back = try swap.finish()
+            print("Going back to A finished in \(ContinuousClock.now - going).")
+            #expect(back.worked, "\(back.errors)")
+            let restored = swap.current
+            #expect(try swap.report().service.build.version == swap.earlierVersion)
+            try restored.run(restored.cli, "snapshot", "revert", name, "Before OSMates \(swap.nextVersion)")
+            let reverted = try restored.info(of: name)
+            #expect(reverted.status.state == .stopped)
+            #expect(reverted.configuration?.lastBuild?.version == swap.earlierVersion)
+            let after = try restored.lastEvent(of: name)
+            try restored.run(restored.cli, "vm", "start", name, "--no-window", "--wait", "agent")
+            #expect(try UpdateSwap.beforeUpdateSnapshots(of: name, to: swap.earlierVersion, in: restored).isEmpty)
+            #expect(
+                try UpdateSwap.beforeUpdateSnapshots(of: name, to: swap.nextVersion, in: restored).map(\.id) == [
+                    snapshot.id
+                ])
+            #expect(try UpdateSwap.marker(of: name, in: restored) == "before")
+            #expect(try restored.event("guest agent \(earlierAgent) connected", of: name, after: after) != nil)
         }
 
         // A job holds the update until the person cancels it; the machine it ran on suspends after.
@@ -309,7 +372,7 @@ extension IntegrationTests {
         // resumes under B with both, its clock set and its agent replaced.
         @Test(
             .enabled(if: IntegrationEnvironment.setting("OSMATES_WINDOWS_BASE") != nil, "Set OSMATES_WINDOWS_BASE."),
-            .timeLimit(.minutes(45)))
+            .timeLimit(.minutes(60)))
         func suspendsAWindowsCloneAcrossABuild() async throws {
             let environment = try #require(environment)
             let base = try #require(IntegrationEnvironment.setting("OSMATES_WINDOWS_BASE"))
@@ -333,6 +396,7 @@ extension IntegrationTests {
             _ = try earlier.act(name, document.ref, "focus")
             try earlier.run(earlier.cli, "vm", "type", name, "--method", "keys", text)
             #expect(try await windows.settledText(of: document, in: name, environment: earlier) == text)
+            try UpdateSwap.writeMarker(name, value: "before", system: .windows, in: earlier)
             let sleeper = try power(
                 "(Start-Process -PassThru -WindowStyle Hidden powershell.exe -ArgumentList '-NoProfile','-Command',"
                     + "'Start-Sleep 3600').Id", in: earlier)
@@ -345,7 +409,7 @@ extension IntegrationTests {
             let report = try swap.report()
             #expect(report.plan.items.contains { $0.name == name })
 
-            try swap.swap()
+            let swapped = try swap.swap()
             let started = ContinuousClock.now
             let finished = try swap.finish()
             print("The Windows clone's update took \(ContinuousClock.now - started).")
@@ -367,7 +431,38 @@ extension IntegrationTests {
                 }, "the guest's clock set after the resume")
             #expect(try next.showsUpdate(of: name, from: earlierAgent, to: nextAgent))
             _ = try? next.exec(name, ["taskkill.exe", "/f", "/im", "Notepad.exe"])
+
+            // The disk the suspend left holds A's agent, which B's worker replaces again.
+            let snapshot = try #require(try swap.checkSavedBeforeB(name, swapped: swapped))
+            try UpdateSwap.writeMarker(name, value: "after", system: .windows, in: next)
+            let reverted = try swap.revert(name, to: snapshot, in: next)
+            #expect(
+                try await next.eventually(timeout: .seconds(600)) {
+                    try next.showsUpdate(of: name, from: earlierAgent, to: nextAgent, after: reverted)
+                }, "\((try? next.events(of: name, after: reverted)) ?? [])")
+            #expect(try UpdateSwap.marker(of: name, system: .windows, in: next) == "before")
+            let bootEvents = (try? power(Self.bootEvents, in: next)) ?? "-"
+            print("The Windows clone's boot events after the revert:\n" + bootEvents)
+            try await next.stopsAndWaits(name)
+            try next.run(next.cli, "vm", "start", name, "--wait", "agent", timeout: .seconds(900))
+            #expect(try UpdateSwap.beforeUpdateSnapshots(of: name, to: swap.nextVersion, in: next).count == 1)
         }
+
+        // How Windows took the boot from a disk its suspend left, as after a power cut, newest first: Kernel-Power 41,
+        // NTFS and bugchecks from the System log, and chkdsk's and autochk's results, which Windows writes to the
+        // Application log as Chkdsk and Wininit. WER's own 1001 events there are not bugchecks.
+        static let bootEvents = #"""
+            & {
+                Get-WinEvent -LogName System -MaxEvents 500 -ErrorAction SilentlyContinue |
+                    Where-Object { ($_.ProviderName -eq 'Microsoft-Windows-Kernel-Power' -and $_.Id -eq 41) -or
+                        $_.ProviderName -match 'Ntfs' -or $_.Id -eq 1001 }
+                Get-WinEvent -LogName Application -MaxEvents 500 -ErrorAction SilentlyContinue |
+                    Where-Object { $_.ProviderName -in 'Chkdsk', 'Wininit' }
+            } |
+                Sort-Object TimeCreated -Descending |
+                Select-Object -First 10 |
+                ForEach-Object { '{0:o} {1} {2} {3}: {4}' -f $_.TimeCreated, $_.LogName, $_.ProviderName, $_.Id, ($_.Message -replace '\s+', ' ') }
+            """#
 
         // A clone of a macOS machine: a cold boot after a run whose agent answered has no tools share, so the plan
         // offers Suspend; the update keeps its boot session, and B's worker runs it with B's agent.
@@ -375,7 +470,7 @@ extension IntegrationTests {
             .enabled(
                 if: IntegrationEnvironment.setting("OSMATES_UPDATE_MACOS_SOURCE") != nil,
                 "Set OSMATES_UPDATE_MACOS_SOURCE to a stopped macOS library machine."),
-            .timeLimit(.minutes(45)))
+            .timeLimit(.minutes(60)))
         func suspendsAMacOSMachineAcrossABuild() async throws {
             let environment = try #require(environment)
             let source = try #require(IntegrationEnvironment.setting("OSMATES_UPDATE_MACOS_SOURCE"))
@@ -392,8 +487,9 @@ extension IntegrationTests {
             #expect(share.exitCode == 1, "a cold boot after a run whose agent answered has no tools share")
             let session = try earlier.guestOutput(name, "sysctl", "-n", "kern.bootsessionuuid")
             let (earlierAgent, nextAgent) = (try environment.appAgent(for: .macOS), try swap.next.appAgent(for: .macOS))
+            try UpdateSwap.writeMarker(name, value: "before", system: .macOS, in: earlier)
 
-            try swap.swap()
+            let swapped = try swap.swap()
             let status = try swap.current.run(swap.current.cli, "status")
             let item = try #require(try swap.report().plan.items.first { $0.name == name })
             let line = status.split(separator: "\n").first { $0.contains(item.id) }.map(String.init) ?? status
@@ -417,6 +513,19 @@ extension IntegrationTests {
                 try await next.eventually(timeout: .seconds(300)) {
                     try next.showsUpdate(of: name, from: earlierAgent, to: nextAgent)
                 }, "\((try? next.events(of: name)) ?? [])")
+
+            // The source may come from another build, so only the snapshot before B counts.
+            let snapshot = try #require(try swap.checkSavedBeforeB(name, swapped: swapped))
+            try UpdateSwap.writeMarker(name, value: "after", system: .macOS, in: next)
+            let reverted = try swap.revert(name, to: snapshot, in: next)
+            #expect(
+                try await next.eventually(timeout: .seconds(600)) {
+                    try next.showsUpdate(of: name, from: earlierAgent, to: nextAgent, after: reverted)
+                }, "\((try? next.events(of: name, after: reverted)) ?? [])")
+            #expect(try UpdateSwap.marker(of: name, system: .macOS, in: next) == "before")
+            try await next.stopsAndWaits(name)
+            try next.run(next.cli, "vm", "start", name, "--no-window", "--wait", "agent", timeout: .seconds(900))
+            #expect(try UpdateSwap.beforeUpdateSnapshots(of: name, to: swap.nextVersion, in: next).count == 1)
         }
     }
 }

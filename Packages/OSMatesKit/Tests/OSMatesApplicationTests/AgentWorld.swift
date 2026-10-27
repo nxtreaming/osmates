@@ -39,8 +39,9 @@ struct AgentWorld {
     static let codex = FakeCodeIdentity.team(
         "/opt/homebrew/bin/codex", identifier: "codex", team: "2DC432GLL2", organization: "OpenAI OpCo, LLC")
 
-    init() {
-        library = .fake(store: store)
+    // `build` is what osmatesd runs and its machines record (ADR-0094).
+    init(build: AppBuild? = nil) {
+        library = .fake(store: store, appBuild: build)
         let clock = clock
         access = AgentAccess(
             store: permissions, identities: identities, processes: processes, presenter: presenter, files: files,
@@ -50,7 +51,7 @@ struct AgentWorld {
             networks: FakeNetworkProvider(), launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
             processes: processes,
             access: access, processIdentifier: 1, version: "1",
-            timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(10)))
+            timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(10)), build: build)
         queue = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: files, startTimeout: .seconds(5))
         files.addFolder("/Users/dat/Downloads")
         files.addFolder("/Users/dat/Documents")
