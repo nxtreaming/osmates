@@ -12,7 +12,7 @@ extension IntegrationEnvironment {
         disks: [DiskSpec] = [], network: NetworkAttachment? = nil, display: DisplaySpec? = nil, tpm: Bool = false,
         shares: [SharedFolder] = [], cpuCount: Int = 2, directory: URL? = nil, suspension: URL? = nil
     ) async throws -> (VirtualMachineSpec, URL) {
-        let firmware = try await ImageCache().firmware(package)
+        let firmware = try await ImageCache(unpacker: .inThisProcess).firmware(package)
         let work =
             directory
             ?? workDirectory.appending(
@@ -43,7 +43,7 @@ extension IntegrationEnvironment {
         suspension: URL? = nil, prepare: () throws -> [URL] = { [] }
     ) async throws -> (VirtualMachineSpec, [URL]) {
         let image = try #require(GuestImage.catalog.first { $0.id == id })
-        let base = try await ImageCache().baseImage(of: image) { _ in }
+        let base = try await ImageCache(unpacker: .inThisProcess).baseImage(of: image, limit: .max) { _ in }
         let unique = "\(name)-\(UUID().uuidString.prefix(8))"
         let disk = workDirectory.appending(path: "\(unique).img")
         let seed = workDirectory.appending(path: "\(unique)-seed", directoryHint: .isDirectory)

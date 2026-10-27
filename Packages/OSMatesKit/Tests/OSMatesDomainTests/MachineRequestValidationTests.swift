@@ -38,6 +38,53 @@ struct MachineRequestValidationTests {
             minimumMemorySize: 4 << 30)
     }
 
+    // ADR-0090: a disk image is one file, or one https URL with a checksum; user-data is for Linux.
+    @Test func takesOneDiskImageByFileOrHTTPSURLWithAChecksum() throws {
+        var request = MachineRequest(template: .linuxImage, name: "web")
+        #expect(problems(request, template: .linuxImage).map(\.reason) == [.imageRequired])
+        request.installationFileName = "alpine.qcow2"
+        #expect(problems(request, template: .linuxImage).isEmpty)
+        request.imageURL = URL(string: "https://dl.example/alpine.qcow2")
+        #expect(problems(request, template: .linuxImage).map(\.reason) == [.imageRequired], "both")
+        request.installationFileName = nil
+        #expect(problems(request, template: .linuxImage).map(\.reason) == [.checksumRequired(offered: nil)])
+        request.checksum = try ImageChecksum(parsing: "sha256:" + String(repeating: "a", count: 64))
+        #expect(problems(request, template: .linuxImage).isEmpty)
+        request.imageURL = URL(string: "http://dl.example/alpine.qcow2")
+        #expect(problems(request, template: .linuxImage).map(\.reason) == [.imageNotHTTPS])
+        request.imageURL = URL(string: "https://me:secret@dl.example/alpine.qcow2")
+        #expect(problems(request, template: .linuxImage).map(\.reason) == [.imageURLHasCredentials])
+        request.imageURL = URL(string: "https://dl.example/alpine.qcow2")
+        request.checksum = .digest(FileDigest(algorithm: .sha256, hex: "abc"))
+        #expect(problems(request, template: .linuxImage).map(\.reason) == [.checksumInvalid])
+    }
+
+    @Test func refusesAURLAndUserDataWhereTheyDoNotGo() throws {
+        var request = linux()
+        request.imageURL = URL(string: "https://dl.example/alpine.qcow2")
+        #expect(
+            problems(request, template: MachineTemplate.named("debian-13")!).map(\.reason) == [.imageURLNotForTemplate])
+        var windows = windows()
+        windows.userData = try GuestUserData(Data("#cloud-config\n".utf8))
+        #expect(problems(windows).map(\.reason) == [.userDataNotForSystem])
+        var mac = mac()
+        mac.userData = windows.userData
+        #expect(problems(mac, template: .macOS).contains(MachineRequestProblem(.userData, .userDataNotForSystem)))
+        var debian = linux()
+        debian.userData = windows.userData
+        #expect(problems(debian, template: MachineTemplate.named("debian-13")!).isEmpty)
+    }
+
+    @Test func warnsThatTheDiskTakesTheImagesSize() {
+        var request = MachineRequest(template: .linuxImage, name: "web")
+        request.installationFileName = "rocky.qcow2"
+        request.diskSize = 8 << 30
+        let found = request.problems(template: .linuxImage, host: host, imageSize: (10 << 30) + 1)
+        #expect(found == [MachineRequestProblem(.diskSize, .diskSmallerThanImage(size: (10 << 30) + (1 << 20)))])
+        #expect(found.first?.severity == .warning)
+        #expect(request.problems(template: .linuxImage, host: host, imageSize: 3 << 30).isEmpty)
+    }
+
     @Test func acceptsTheTemplateDefaults() {
         #expect(problems(windows()).isEmpty)
         #expect(problems(linux(), template: MachineTemplate.named("debian-13")!).isEmpty)

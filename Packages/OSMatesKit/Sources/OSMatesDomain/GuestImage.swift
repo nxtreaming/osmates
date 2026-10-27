@@ -1,19 +1,18 @@
 import Foundation
 
-/// An operating system image that machines can be created from: a vendor's cloud image (ADR-0015).
+// An operating system image that machines can be created from: a vendor's cloud image (ADR-0015).
 public struct GuestImage: Codable, Hashable, Sendable, Identifiable {
-    /// The name clients use, such as `debian-13`.
+    // The name clients use, such as `debian-13`.
     public var id: String
     public var title: String
-    /// The file to download.
     public var url: URL
-    /// The vendor's checksum file that lists `url`, from the same host.
+    // The vendor's checksum file that lists `url`, from the same host.
     public var checksums: URL
     public var digestAlgorithm: DigestAlgorithm
     public var format: ImageFormat
-    /// How the vendor signs the checksum file; nil when it does not, and the checksums rest on HTTPS.
+    // How the vendor signs the checksum file; nil when it does not, and the checksums rest on HTTPS.
     public var signature: ChecksumSignature?
-    /// The keys the signature must come from.
+    // The keys the signature must come from.
     public var signingKeys: [VendorKey]
 
     public init(
@@ -36,7 +35,7 @@ public struct GuestImage: Codable, Hashable, Sendable, Identifiable {
         self.signingKeys = signingKeys
     }
 
-    /// The name of the downloaded file, as the checksum file lists it.
+    // The name of the downloaded file, as the checksum file lists it.
     public var fileName: String { url.lastPathComponent }
 }
 
@@ -44,21 +43,26 @@ public enum DigestAlgorithm: String, Codable, Hashable, Sendable {
     case sha256, sha512
 }
 
-/// How a vendor signs its checksum file with OpenPGP.
+// How a vendor signs its checksum file with OpenPGP.
 public enum ChecksumSignature: Codable, Hashable, Sendable {
-    /// A detached signature of the file, at this URL.
+    // A detached signature of the file, at this URL.
     case detached(URL)
-    /// The file itself is cleartext-signed.
+    // The file itself is cleartext-signed.
     case cleartext
 }
 
-/// How a downloaded image holds its disk.
+// Where a machine's disk image comes from when it is not the catalog's (ADR-0090): a file the client hands over, by
+// its name, or an https URL with its checksum.
+public enum DiskImageSource: Codable, Hashable, Sendable {
+    case file(name: String)
+    case download(URL, checksum: ImageChecksum)
+}
+
+// How a downloaded image holds its disk.
 public enum ImageFormat: Codable, Hashable, Sendable {
-    /// A RAW disk image.
     case raw
-    /// An xz-compressed tar archive with a RAW disk image named `member`.
+    // An xz-compressed tar archive with a RAW disk image named `member`.
     case tarXZ(member: String)
-    /// A qcow2 disk image, as QEMU writes it.
     case qcow2
 }
 
@@ -102,14 +106,14 @@ extension GuestImage {
         ),
     ]
 
-    /// A URL written in the catalog, where a malformed one is a programming error.
+    // A URL written in the catalog, where a malformed one is a programming error.
     private static func webURL(_ text: String) -> URL {
         guard let url = URL(string: text) else { preconditionFailure("\(text) is not a URL") }
         return url
     }
 }
 
-/// A digest written as `<algorithm>:<lowercase hex>`, such as `sha512:51dc…`.
+// A digest written as `<algorithm>:<lowercase hex>`, such as `sha512:51dc…`.
 public struct FileDigest: Codable, Hashable, Sendable, CustomStringConvertible {
     public var algorithm: DigestAlgorithm
     public var hex: String
@@ -121,11 +125,22 @@ public struct FileDigest: Codable, Hashable, Sendable, CustomStringConvertible {
 
     public var description: String { "\(algorithm.rawValue):\(hex)" }
 
-    /// Finds the digest of `fileName` in a checksum file. It reads the `sha256sum` format (a hex digest, a space, a
-    /// space or `*`, and the file name) and the BSD format (`SHA256 (name) = digest`).
-    public static func find(_ fileName: String, in checksums: String, algorithm: DigestAlgorithm) -> FileDigest? {
+    // Finds the digest of `fileName` in a checksum file. It reads the `sha256sum` format (a hex digest, a space, a
+    // space or `*`, and the file name) and the BSD format (`SHA256 (name) = digest`). A file named after the image may
+    // hold the digest alone, as its only line besides comments, when `acceptingDigestAlone`.
+    public static func find(
+        _ fileName: String, in checksums: String, algorithm: DigestAlgorithm, acceptingDigestAlone: Bool = false
+    ) -> FileDigest? {
         let length = algorithm == .sha256 ? 64 : 128
         let bsdPrefix = "\(algorithm.rawValue.uppercased()) (\(fileName)) = "
+        if acceptingDigestAlone {
+            let lines = checksums.split(whereSeparator: \.isNewline)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && !$0.hasPrefix("#") }
+            if lines.count == 1, lines[0].count == length, lines[0].allSatisfy(\.isHexDigit) {
+                return FileDigest(algorithm: algorithm, hex: lines[0])
+            }
+        }
         for line in checksums.split(whereSeparator: \.isNewline) {
             if line.hasPrefix(bsdPrefix) {
                 let hex = line.dropFirst(bsdPrefix.count).trimmingCharacters(in: .whitespaces)

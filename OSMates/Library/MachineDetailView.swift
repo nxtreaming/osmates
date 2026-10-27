@@ -1,3 +1,4 @@
+import AppKit
 import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
@@ -79,6 +80,9 @@ struct MachineDetailView: View {
                 }
                 if item.isInLibrary {
                     MachineSSHSection(item: item)
+                }
+                if info?.agentNeverAnswered == true {
+                    NeverAnsweredSection()
                 }
                 AgentSection(item: item, info: info)
             } else {
@@ -179,6 +183,29 @@ struct MachineDetailView: View {
         let title = item.systemTitle ?? CreationText.system(item.system)
         guard let build = item.build else { return title }
         return "\(title) (\(build))"
+    }
+}
+
+// A Linux machine whose agent never answered, with the command that installs it from the seed (ADR-0090).
+private struct NeverAnsweredSection: View {
+    var body: some View {
+        Section("Guest Agent") {
+            Text(
+                "The guest agent has never answered: the image may lack cloud-init, or systemd and OpenRC. Run this as root in the guest:"
+            )
+            LabeledContent {
+                Button("Copy") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(CloudInitSeed.manualInstallCommand, forType: .string)
+                }
+                .help("Copy the command, to type it in the guest")
+            } label: {
+                Text(verbatim: CloudInitSeed.manualInstallCommand)
+                    .font(.callout.monospaced())
+                    .textSelection(.enabled)
+            }
+            .accessibilityIdentifier("library.agentInstallCommand")
+        }
     }
 }
 

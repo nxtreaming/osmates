@@ -43,11 +43,13 @@ struct Harness {
 
     init(
         control: FakeMachineControl = FakeMachineControl(), recognizer: FakeTextRecognizer = FakeTextRecognizer(),
-        profile: AgentProfile = .full, store: FakeMachineStore = FakeMachineStore()
+        profile: AgentProfile = .full, store: FakeMachineStore = FakeMachineStore(),
+        images: FakeImageProvider = FakeImageProvider()
     ) {
         let client = client
         supervisor = VirtualMachineSupervisor(
-            networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: .fake(store: store),
+            networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(),
+            library: .fake(store: store, images: images),
             hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(running: [99]), processIdentifier: 1,
             version: "1",
             timing: VirtualMachineSupervisor.Timing(

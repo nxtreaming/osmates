@@ -162,10 +162,33 @@
         }
       }
     },
+    "%@, a %@ disk" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, a %2$@ disk"
+          }
+        }
+      }
+    },
+    "%@, a %@ disk that starts arm64 UEFI" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, a %2$@ disk that starts arm64 UEFI"
+          }
+        }
+      }
+    },
     "%@, copied first." : {
 
     },
     "%@, copied first. OSMates checks that this Mac can run it before it installs." : {
+
+    },
+    "%@, from gzip" : {
 
     },
     "%@, paused" : {
@@ -190,6 +213,9 @@
           }
         }
       }
+    },
+    "%@; OSMates checks that it starts once it is unpacked." : {
+
     },
     "%@’s disk is being changed; wait for it or cancel it." : {
 
@@ -289,6 +315,18 @@
 
     },
     "<name>" : {
+
+    },
+    "a Jinja template" : {
+
+    },
+    "a MIME document" : {
+
+    },
+    "a script" : {
+
+    },
+    "A URL and a checksum are for a disk image's URL." : {
 
     },
     "A Windows machine's name has at most %lld characters." : {
@@ -429,6 +467,12 @@
     "An agent made it." : {
 
     },
+    "An arm64 cloud image, qcow2, RAW or ASIF, from a file or a URL" : {
+
+    },
+    "An image without cloud-init needs a display to sign in." : {
+
+    },
     "Another snapshot of %@ has this name." : {
 
     },
@@ -501,6 +545,24 @@
 
     },
     "Built into the guest agent for macOS" : {
+
+    },
+    "Checking the image…" : {
+
+    },
+    "Checksum" : {
+
+    },
+    "Choose a disk image OSMates can read, or give its URL." : {
+
+    },
+    "cloud-init applies it at the first boot with OSMates' account and agent; where both set a value, yours wins." : {
+
+    },
+    "cloud-init would ignore this file: it is no MIME document and starts with none of #cloud-config, #!, #include and the other types cloud-init reads." : {
+
+    },
+    "Copy the command, to type it in the guest" : {
 
     },
     "CPU time this machine takes on the Mac, as Activity Monitor counts it: a whole core is 100 percent." : {
@@ -691,6 +753,9 @@
     "Failed" : {
 
     },
+    "File" : {
+
+    },
     "Find" : {
 
     },
@@ -721,6 +786,9 @@
     "Forwarded Ports" : {
 
     },
+    "Found %@ beside the image" : {
+
+    },
     "Fragmented: snapshots and clones pause it longer" : {
 
     },
@@ -740,6 +808,21 @@
 
     },
     "General" : {
+
+    },
+    "Give a checksum: a digest, or the URL of the vendor's checksum file." : {
+
+    },
+    "Give a checksum; %@ beside the image lists it." : {
+
+    },
+    "Give a URL without a user name or password." : {
+
+    },
+    "Give an https URL." : {
+
+    },
+    "Give sha256:<hex>, sha512:<hex>, a 64- or 128-digit digest, or the https URL of a checksum file." : {
 
     },
     "Grow" : {
@@ -792,6 +875,9 @@
 
     },
     "If macOS denied the folder, allow OSMatesWorker in System Settings > Privacy & Security > Files and Folders." : {
+
+    },
+    "Image" : {
 
     },
     "In the notice" : {
@@ -904,6 +990,9 @@
 
     },
     "Linux" : {
+
+    },
+    "Linux from a Disk Image…" : {
 
     },
     "Linux grows its root file system to fill the disk at its next start." : {
@@ -1095,7 +1184,7 @@
     "OSMates keeps the password in your Keychain, and types it to sign in." : {
 
     },
-    "OSMates restarted while it copied %@. Resume, and choose the file again." : {
+    "OSMates needs %@ again. Resume, and choose the file again." : {
 
     },
     "OSMates rewrites the disk image in larger pieces, so snapshots and clones pause it for less time." : {
@@ -1108,6 +1197,9 @@
 
     },
     "OSMates saves the machine as it is first." : {
+
+    },
+    "OSMates stopped while it read %@. Resume, and choose the file again." : {
 
     },
     "OSMatesWorker may ask for access to a folder you add." : {
@@ -1200,6 +1292,9 @@
     "Remote Login (SSH)" : {
 
     },
+    "Remove" : {
+
+    },
     "Remove Shared Folder" : {
 
     },
@@ -1262,6 +1357,9 @@
 
     },
     "Running" : {
+
+    },
+    "sha256:… or the URL of the vendor's checksum file" : {
 
     },
     "SSH" : {
@@ -1471,6 +1569,18 @@
     "Temporary: deleted when it stops." : {
 
     },
+    "The download needs a checksum; %@ beside the image lists it." : {
+
+    },
+    "The guest agent has never answered: the image may lack cloud-init, or systemd and OpenRC. Run this as root in the guest:" : {
+
+    },
+    "The gzip file cannot be read: %@." : {
+
+    },
+    "The image's disk is %@, so the machine's disk takes that size." : {
+
+    },
     "The ISO image of Windows 11 for Arm, from Microsoft" : {
 
     },
@@ -1493,9 +1603,6 @@
 
     },
     "The background service does not answer yet." : {
-
-    },
-    "The copy of %@ was cut off. Resume, and choose the file again." : {
 
     },
     "The creation of %@ could not resume" : {
@@ -1690,6 +1797,9 @@
     "Updating to %@" : {
 
     },
+    "URL" : {
+
+    },
     "Use" : {
 
     },
@@ -1714,6 +1824,12 @@
     "Use the New Key" : {
 
     },
+    "Use user-data of at most %@." : {
+
+    },
+    "Use user-data that is UTF-8 text." : {
+
+    },
     "Use “%@”" : {
 
     },
@@ -1726,7 +1842,13 @@
     "User" : {
 
     },
+    "User Data" : {
+
+    },
     "User Name" : {
+
+    },
+    "User-data is for Linux machines." : {
 
     },
     "Verifying the image" : {

@@ -21,6 +21,11 @@ if CommandLine.arguments.dropFirst() == [RestoreImages.argument] {
     dispatchMain()
 }
 
+// One disk image unpacked from standard input, in a process of its own (ADR-0090).
+if CommandLine.arguments.dropFirst().first == ImageUnpacker.argument {
+    exit(ImageUnpacker.answer(Array(CommandLine.arguments.dropFirst(2))))
+}
+
 // The daemon runs from OSMates.app/Contents/Helpers, next to the worker app.
 guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else {
     logger.fault("osmatesd cannot locate its own executable")
@@ -68,7 +73,7 @@ let store = FileMachineStore(
     windowsDrivers: windowsDrivers)
 let library = MachineLibrary(
     store: store,
-    images: ImageCache(),
+    images: ImageCache(unpacker: ImageUnpacker(executable: executable)),
     restoreImages: RestoreImages(executable: executable),
     secrets: KeychainSecretStore(),
     hostNetwork: hostNetwork,

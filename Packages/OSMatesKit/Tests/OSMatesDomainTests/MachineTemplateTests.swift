@@ -5,10 +5,15 @@ import Testing
 struct MachineTemplateTests {
     let catalog = MachineTemplate.catalog()
 
-    @Test func listsTheCloudImagesMacOSAndWindows() {
-        #expect(catalog.map(\.id) == GuestImage.catalog.map(\.id) + ["macos", "windows"])
-        #expect(catalog.map(\.system) == [.linux, .linux, .linux, .macOS, .windows])
-        #expect(catalog.map(\.source) == [.cloudImage, .cloudImage, .cloudImage, .restoreImage, .installationMedia])
+    // Linux from a disk image follows the catalog's cloud images (ADR-0090).
+    @Test func listsTheCloudImagesADiskImageMacOSAndWindows() {
+        #expect(catalog.map(\.id) == GuestImage.catalog.map(\.id) + ["linux", "macos", "windows"])
+        #expect(catalog.map(\.system) == [.linux, .linux, .linux, .linux, .macOS, .windows])
+        #expect(
+            catalog.map(\.source)
+                == [.cloudImage, .cloudImage, .cloudImage, .diskImage, .restoreImage, .installationMedia])
+        #expect(catalog.map(\.takesUserData) == [true, true, true, true, false, false])
+        #expect(MachineTemplate.linuxImage.minimums.diskSize == MachineConfiguration.minimumDiskSize)
     }
 
     // The values `vm create` and `vm_create` had of their own before the catalog.

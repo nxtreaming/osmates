@@ -123,7 +123,7 @@ class MachineWindowUITestCase: XCTestCase {
     // The engine's firmware shell, at 1280 x 800, which echoes what it is typed on its console; with a suspension place,
     // it suspends there (ADR-0064).
     func startFirmware(suspension: URL? = nil) async throws {
-        let firmware = try await ImageCache().firmware(.edk2)
+        let firmware = try await ImageCache(unpacker: .inThisProcess).firmware(.edk2)
         let variables = work.appending(path: "variables.fd")
         try FileManager.default.copyItem(at: firmware.variables, to: variables)
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: variables.path)

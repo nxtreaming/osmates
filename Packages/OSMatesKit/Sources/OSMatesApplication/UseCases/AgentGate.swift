@@ -248,10 +248,27 @@ extension AgentGate: VirtualMachineService {
         return try await supervisor.inspectInstallationFile(file, for: template)
     }
 
-    public func storageEstimate(template: String, diskSize: UInt64, file: InstallationFileInfo?) async throws
-        -> StorageEstimate
-    {
-        try await supervisor.storageEstimate(template: template, diskSize: diskSize, file: file)
+    public func inspectDiskImage(_ file: HandedFile) async throws -> DiskImageInfo {
+        try await authorize(.makeMachine(.create), nil)
+        return try await supervisor.inspectDiskImage(file)
+    }
+
+    // The Mac fetches what an agent names, outside any guest's network rule; only a disk image matching its checksum
+    // reaches a machine (ADR-0090).
+    public func offeredChecksum(for url: URL) async throws -> URL? {
+        try await authorize(.makeMachine(.create), nil)
+        return try await supervisor.offeredChecksum(for: url)
+    }
+
+    // An image's URL has the Mac ask its server for the size.
+    public func storageEstimate(
+        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?
+    ) async throws -> StorageEstimate {
+        if imageURL != nil {
+            try await authorize(.makeMachine(.create), nil)
+        }
+        return try await supervisor.storageEstimate(
+            template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image)
     }
 
     // An agent's clone is its own, with no shares and the clipboard off (ADR-0077 point 4).

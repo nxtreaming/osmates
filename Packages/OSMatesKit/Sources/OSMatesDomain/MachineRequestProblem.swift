@@ -5,13 +5,14 @@ import Foundation
 public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringConvertible {
     public enum Field: String, Codable, Hashable, Sendable, CaseIterable {
         case name, user, password, passwordConfirmation, cpuCount, memorySize, diskSize, display, installationFile
+        case image, userData
     }
 
     public enum Severity: String, Codable, Hashable, Sendable {
         case error, warning
     }
 
-    public enum Reason: Codable, Hashable, Sendable {
+    public enum Reason: Error, Codable, Hashable, Sendable {
         case nameNotALabel
         case nameTaken
         case windowsNameTooLong(maximum: Int)
@@ -35,9 +36,23 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case diskNotInBlocks
         case display(DisplayError)
         case installationFileRequired
+        // A Linux machine from a disk image (ADR-0090).
+        case imageRequired
+        case imageNotHTTPS
+        case imageURLHasCredentials
+        case imageURLNotForTemplate
+        // Nil until osmatesd looked for a checksum file beside the image.
+        case checksumRequired(offered: URL?)
+        case checksumInvalid
+        case userDataTooLarge(maximum: UInt64)
+        case userDataNotText
+        case userDataUnknownType
+        case userDataCompression(String)
+        case userDataNotForSystem
         // Warnings.
         case memoryLeavesTheMacLittle(left: UInt64)
         case diskLargerThanFreeSpace(available: UInt64)
+        case diskSmallerThanImage(size: UInt64)
     }
 
     public var field: Field
@@ -50,7 +65,7 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
 
     public var severity: Severity {
         switch reason {
-        case .memoryLeavesTheMacLittle, .diskLargerThanFreeSpace: .warning
+        case .memoryLeavesTheMacLittle, .diskLargerThanFreeSpace, .diskSmallerThanImage: .warning
         default: .error
         }
     }
@@ -100,10 +115,39 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
             error.description
         case .installationFileRequired:
             "Choose the ISO image of Windows 11 for Arm from Microsoft."
+        case .imageRequired:
+            "Give one disk image: an arm64 disk image file, or its https URL."
+        case .imageNotHTTPS:
+            "The image's URL is an https URL."
+        case .imageURLHasCredentials:
+            "The image's URL cannot hold a user name or password."
+        case .imageURLNotForTemplate:
+            "A URL and a checksum go with a Linux machine from a disk image's URL."
+        case .checksumRequired(let offered?):
+            "A download needs a checksum: OSMates found \(ImageURL.shown(offered)) beside the image, which lists it. "
+                + "Check that it is the vendor's and pass it with --checksum (vm_create's checksum)."
+        case .checksumRequired(nil):
+            "A download needs a checksum: sha256:<hex>, sha512:<hex>, or the https URL of the vendor's checksum file."
+        case .checksumInvalid:
+            "A checksum is sha256:<hex>, sha512:<hex>, a 64- or 128-digit hex digest, or the https URL of a checksum "
+                + "file; MD5 and SHA-1 are not taken."
+        case .userDataTooLarge(let maximum):
+            "User-data has at most \(DiskGrowth.spoken(maximum))."
+        case .userDataNotText:
+            "User-data is UTF-8 text."
+        case .userDataUnknownType:
+            "cloud-init would ignore this user-data: it is no MIME document, and it starts with none of #cloud-config, "
+                + "#!, #include, #cloud-boothook, ## template: jinja and the other types cloud-init reads."
+        case .userDataCompression(let reason):
+            "The gzip file cannot be read: \(reason)."
+        case .userDataNotForSystem:
+            "User-data is for Linux machines."
         case .memoryLeavesTheMacLittle(let left):
             "This leaves the Mac \(DiskGrowth.spoken(left)) of memory while the machine runs; it may become slow."
         case .diskLargerThanFreeSpace(let available):
             "The disk can grow larger than the \(DiskGrowth.spoken(available)) free on the volume."
+        case .diskSmallerThanImage(let size):
+            "The image's disk is \(DiskGrowth.spoken(size)), so the machine's disk takes that size."
         }
     }
 }
@@ -111,10 +155,10 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
 extension MachineRequest {
     // Every problem with the request for its template on this Mac. `restoreImage` raises macOS's minimums to what an
     // IPSW asks; `freeSpace` is the library volume's, for a warning about the disk; `takenNames` are the names of the
-    // machines and creations there are.
+    // machines and creations there are; `imageSize` is a disk image's, once it is known.
     public func problems(
         template: MachineTemplate, host: HostCapacity, restoreImage: RestoreImage? = nil, freeSpace: UInt64? = nil,
-        takenNames: Set<String> = []
+        takenNames: Set<String> = [], imageSize: UInt64? = nil
     ) -> [MachineRequestProblem] {
         var problems: [MachineRequestProblem] = []
         if (try? MachineName.validate(name)) == nil {
@@ -178,7 +222,40 @@ extension MachineRequest {
         if template.needsInstallationFile, installationFileName == nil {
             problems.append(MachineRequestProblem(.installationFile, .installationFileRequired))
         }
+        problems += imageProblems(template: template)
+        if userData != nil, !template.takesUserData {
+            problems.append(MachineRequestProblem(.userData, .userDataNotForSystem))
+        }
+        if let imageSize, imageSize > diskSize {
+            problems.append(
+                MachineRequestProblem(
+                    .diskSize, .diskSmallerThanImage(size: MachineRequest.diskSize(forImage: imageSize))))
+        }
         return problems
+    }
+
+    // A disk image is a file or an https URL with its checksum (ADR-0090).
+    private func imageProblems(template: MachineTemplate) -> [MachineRequestProblem] {
+        guard template.source == .diskImage else {
+            return imageURL != nil || checksum != nil ? [MachineRequestProblem(.image, .imageURLNotForTemplate)] : []
+        }
+        guard let imageURL else {
+            if checksum != nil { return [MachineRequestProblem(.image, .imageURLNotForTemplate)] }
+            return installationFileName == nil ? [MachineRequestProblem(.image, .imageRequired)] : []
+        }
+        guard installationFileName == nil else { return [MachineRequestProblem(.image, .imageRequired)] }
+        do {
+            try ImageURL.check(imageURL)
+        } catch {
+            return [MachineRequestProblem(.image, error)]
+        }
+        guard let checksum else { return [MachineRequestProblem(.image, .checksumRequired(offered: nil))] }
+        return checksum.isWellFormed ? [] : [MachineRequestProblem(.image, .checksumInvalid)]
+    }
+
+    // A machine's disk is at least its image's size, in whole MiB.
+    public static func diskSize(forImage size: UInt64) -> UInt64 {
+        (size + DiskGrowth.unit - 1) / DiskGrowth.unit * DiskGrowth.unit
     }
 
     // Without a file, macOS is the newest this Mac runs, 27 or later; a handed IPSW is known once copied (ADR-0080).

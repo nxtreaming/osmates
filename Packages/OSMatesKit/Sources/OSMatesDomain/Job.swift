@@ -81,7 +81,8 @@ public enum JobRequest: Codable, Hashable, Sendable {
     // What the job does, without anything secret in the request.
     public var summary: String {
         switch self {
-        case .createMachine(let request): "Create \(request.name) from \(request.image)"
+        case .createMachine(let request):
+            "Create \(request.name) from \(request.imageURL.map(ImageURL.shown) ?? request.installationFileName ?? request.image)"
         case .resumeCreation(let name): "Resume creating \(name)"
         case .cloneMachine(let request): "Clone \(request.source) as \(request.name)"
         case .deleteMachine(let name): "Delete \(name)"

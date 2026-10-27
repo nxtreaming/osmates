@@ -119,7 +119,7 @@ enum UITestSupport {
     // The engine's firmware without disks or a display, from a spec file in `work`: it runs its shell, and shows in
     // the library while it runs.
     static func startFirmwareMachine(_ name: String, in work: URL) async throws -> VirtualMachineSpec {
-        let firmware = try await ImageCache().firmware(.edk2)
+        let firmware = try await ImageCache(unpacker: .inThisProcess).firmware(.edk2)
         let variables = work.appending(path: "variables.fd")
         try FileManager.default.copyItem(at: firmware.variables, to: variables)
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: variables.path)

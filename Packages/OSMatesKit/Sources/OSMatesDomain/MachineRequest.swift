@@ -21,6 +21,11 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     public var clipboard: ClipboardSharing?
     // Set by osmatesd for an agent's session, never by a client (ADR-0077 point 4).
     public var creator: String?
+    // A Linux machine from a disk image: its https URL and checksum, or a handed file named by installationFileName,
+    // and the person's cloud-init user-data for any Linux machine (ADR-0090).
+    public var imageURL: URL?
+    public var checksum: ImageChecksum?
+    public var userData: GuestUserData?
 
     public init(
         name: String,
@@ -35,7 +40,10 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         password: String? = nil,
         enablesRemoteLogin: Bool = false,
         clipboard: ClipboardSharing? = nil,
-        creator: String? = nil
+        creator: String? = nil,
+        imageURL: URL? = nil,
+        checksum: ImageChecksum? = nil,
+        userData: GuestUserData? = nil
     ) {
         self.name = name
         self.image = image
@@ -50,6 +58,9 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.enablesRemoteLogin = enablesRemoteLogin
         self.clipboard = clipboard
         self.creator = creator
+        self.imageURL = imageURL
+        self.checksum = checksum
+        self.userData = userData
     }
 }
 

@@ -13,6 +13,16 @@ public enum ImageError: Error, Equatable, Sendable {
     case insecureSource(URL)
     case unsupportedRestoreImage(String)
     case restoreImageLookupFailed(String)
+    // Disk images by file or URL (ADR-0090).
+    case unsupportedImage(DiskImageProblem)
+    case checksumRequired(offered: URL?)
+    case roomExceeded(needed: UInt64, available: UInt64)
+    case responseTooLarge(URL)
+    // A small file's server: a status other than 200, or no answer at all, as offline.
+    case httpStatus(Int, URL)
+    case unanswered(URL, String?)
+    case fileChanged(String)
+    case unpackerFailed(String)
 }
 
 extension ImageError: CustomStringConvertible {
@@ -36,11 +46,28 @@ extension ImageError: CustomStringConvertible {
         case .writeFailed(let path, let reason):
             "\(path) could not be written: \(reason)"
         case .insecureSource(let url):
-            "\(url.absoluteString) does not come over HTTPS."
+            "\(ImageURL.shown(url)) does not come over HTTPS."
         case .unsupportedRestoreImage(let build):
             "This Mac cannot run macOS \(build)."
         case .restoreImageLookupFailed(let reason):
             reason
+        case .unsupportedImage(let problem):
+            problem.description
+        case .checksumRequired(let offered):
+            MachineRequestProblem(.image, .checksumRequired(offered: offered)).description
+        case .roomExceeded(let needed, let available):
+            "The image needs at least \(DiskGrowth.spoken(needed)), more than the \(DiskGrowth.spoken(available)) the "
+                + "creation may use."
+        case .responseTooLarge(let url):
+            "\(ImageURL.shown(url)) answered with more than OSMates reads of a checksum file."
+        case .httpStatus(let status, let url):
+            "HTTP \(status) from \(ImageURL.shown(url))"
+        case .unanswered(let url, let reason):
+            reason.map { "\(ImageURL.shown(url)) did not answer: \($0)" } ?? "\(ImageURL.shown(url)) did not answer"
+        case .fileChanged(let name):
+            "\(name) changed while OSMates read it."
+        case .unpackerFailed(let reason):
+            "The image could not be unpacked: \(reason)"
         }
     }
 }

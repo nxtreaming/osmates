@@ -3,6 +3,27 @@ import OSMatesDomain
 import Testing
 
 struct MachineCreationTests {
+    // The record keeps neither the password nor the person's user-data, and clients see URLs without their query
+    // (ADR-0090).
+    @Test func keepsNoUserDataAndShowsURLsWithoutTheirQuery() throws {
+        var request = MachineRequest(template: .linuxImage, name: "web")
+        request.imageURL = URL(string: "https://images.example/os.qcow2?X-Amz-Signature=secret#part")
+        request.checksum = .list(try #require(URL(string: "https://images.example/os.qcow2.sha256?token=t")))
+        request.userData = try GuestUserData(Data("#cloud-config\n".utf8))
+        request.password = "secret"
+        let creation = MachineCreation(request: request)
+        #expect(creation.request.userData == nil && creation.request.password == nil)
+        var decoded = try MachineCreation.decode(try creation.encoded())
+        #expect(decoded.request.userData == nil)
+        #expect(decoded.request.imageURL?.query() == "X-Amz-Signature=secret")
+        decoded = decoded.forClients
+        #expect(decoded.request.imageURL?.absoluteString == "https://images.example/os.qcow2")
+        #expect(decoded.request.checksum == .list(try #require(URL(string: "https://images.example/os.qcow2.sha256"))))
+        var leaked = creation
+        leaked.request.userData = request.userData
+        #expect(!String(decoding: try leaked.encoded(), as: UTF8.self).contains("cloud-config"))
+    }
+
     @Test func recordRoundTripsWithoutThePassword() throws {
         var request = MachineRequest(template: .windows, name: "win")
         request.password = "secret"

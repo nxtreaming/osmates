@@ -175,6 +175,10 @@ tar c src | "$OSMATES" vm exec -i dev -- tar x -C /srv   # input and output stre
 "$OSMATES" vm delete dev                                 # also stops and deletes a creation
 "$OSMATES" vm compact dev                                # rewrites a stopped machine's disk image in fewer pieces
 "$OSMATES" vm create dev --resume                        # goes on with an interrupted creation
+"$OSMATES" vm create web --image https://download.opensuse.org/distribution/leap/16.0/appliances/Leap-16.0-Minimal-VM.aarch64-Cloud.qcow2 \
+    --checksum https://download.opensuse.org/distribution/leap/16.0/appliances/Leap-16.0-Minimal-VM.aarch64-Cloud.qcow2.sha256 \
+    --user-data setup.yaml                               # any arm64 cloud image, with your cloud-init user-data
+"$OSMATES" vm create box --image ~/Downloads/alpine.qcow2  # qcow2, RAW, RAW in xz or ASIF, read where it is
 echo "$PASSWORD" | "$OSMATES" vm create mac --image macos --password-stdin   # installs the newest macOS
 "$OSMATES" vm start mac
 echo "$PASSWORD" | "$OSMATES" vm create win --image windows --iso Win11_Arm64.iso --password-stdin
@@ -193,10 +197,19 @@ echo hello | "$OSMATES" vm clipboard write win           # or --text, --image, -
 `vm create` records the creation before it downloads or copies anything. Control-C stops it, turns an installation off
 and deletes what it made once the installation's process has quit, but keeps what it downloaded for next time; a
 creation that fails, or that a restart of the Mac cut, waits in `vm list` for `vm create <name> --resume`, with
-`--iso` or `--ipsw` again when its copy of the file was cut, or for `vm delete`. Stopping an installing machine, with
+`--iso`, `--ipsw` or `--image <path>` again when osmatesd needs the file again, or for `vm delete`. Stopping an installing machine, with
 `vm stop` or from its window, fails the creation the same way: only the installer's own end makes it a machine
 ([ADR-0072](docs/adr/0072-guest-side-faults.md)). The CLI opens the file `--iso` or `--ipsw` names and hands it to
 `osmatesd` ([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md)).
+
+`vm create --image` also takes the path of an arm64 Linux disk image or its https URL, which needs `--checksum`: a
+digest, or the URL of the vendor's checksum file, which OSMates offers when it finds one beside the image. qcow2, RAW,
+RAW or tar in xz and ASIF are told by their content and unpack in a process of their own; an image that a new
+machine's firmware cannot start, such as an x86_64 one, is refused with the reason. The machine's disk is at least the
+image's size. `--user-data` adds your cloud-init user-data to any Linux machine: cloud-init applies it at the first
+boot together with OSMates' account and agent, and where both set a value, yours wins; a clone does not run it again.
+An image without cloud-init still boots; once it has run three minutes without the agent, or a `vm start --wait agent`
+ended without it, `vm info` gives the command that installs the guest agent from the machine's seed ([ADR-0090](docs/adr/0090-linux-machines-from-any-arm64-disk-image.md)).
 
 `vm create --image macos` downloads Apple's newest restore image for this Mac, or installs the one `--ipsw` names
 ([ADR-0017](docs/adr/0017-macos-machines.md)). For macOS 27 or later it needs `--password-stdin`: the machine then

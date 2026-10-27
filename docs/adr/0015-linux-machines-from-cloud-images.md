@@ -9,6 +9,10 @@
   Points 1 and 3 are amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 13: Debian 13 is Debian's
   `generic` image, 286 MiB as `.tar.xz`, whose kernel drives the display, the USB keyboard and pointer, which
   `genericcloud`'s does not; offline, the cache takes only an image of the file the catalog names.
+  Points 1 to 5 and 7 are amended by [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md): a machine also
+  comes from a disk image the person hands over or names by an https URL with a checksum, every image unpacks in a
+  process of its own with every field bounded, a machine's disk is at least its image's size, rounded up to a MiB,
+  and the seed joins the person's user-data to OSMates' own.
 - Date: 2026-10-07
 - Evidence: probe [P1](../spikes/probes/p1), `IntegrationTests.CloudImages`, `OSMatesImagesTests` (with
   `VendorImageTests` on Debian's archive and Ubuntu's qcow2 image, and `OpenPGPTests` on Ubuntu's and Fedora's

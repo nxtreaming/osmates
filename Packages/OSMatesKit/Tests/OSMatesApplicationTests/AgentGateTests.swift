@@ -109,6 +109,15 @@ import Testing
                         name: "new", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30)),
                 media: nil)
         },
+        // The Mac fetches what an agent names (ADR-0090).
+        Call(name: "offered checksum", asked: .newMachines, leases: nil) { gate, _ in
+            _ = try await gate.offeredChecksum(for: URL(string: "https://dl.example/os.qcow2")!)
+        },
+        Call(name: "estimate by URL", asked: .newMachines, leases: nil) { gate, _ in
+            _ = try await gate.storageEstimate(
+                template: MachineTemplate.linuxImage.id, diskSize: 32 << 30, file: nil,
+                imageURL: URL(string: "https://dl.example/os.qcow2")!, image: nil)
+        },
         Call(name: "throwaway run", asked: .grant(.execAdmin), leases: false) { gate, machine in
             _ = try await gate.startJob(.run(RunRequest(source: machine.name, process: Self.process)), media: nil)
         },
@@ -315,6 +324,36 @@ import Testing
         #expect(
             try await world.question(ticket).subject
                 == .hostFile(path: "/Users/dat/Downloads/win.iso", purpose: "installs win"))
+    }
+
+    // A disk image by path is a file of the Mac's, asked about each time; one by URL, and user-data, ask nothing beyond
+    // creating machines (ADR-0090).
+    @Test func aDiskImagesPathIsAskedAboutAndItsURLIsNot() async throws {
+        world.files.hand("alpine.qcow2", from: "/Users/dat/Downloads/alpine.qcow2")
+        try await world.grant([.lifecycle], on: .newMachines)
+        let gate = world.gate(try await world.session())
+        var byPath = MachineRequest(template: .linuxImage, name: "alpine")
+        byPath.installationFileName = "alpine.qcow2"
+        let ticket = try await world.ticket {
+            _ = try await gate.startJob(
+                .createMachine(byPath), media: HandedFile(handle: FileHandle.nullDevice, name: "alpine.qcow2"))
+        }
+        #expect(
+            try await world.question(ticket).subject
+                == .hostFile(path: "/Users/dat/Downloads/alpine.qcow2", purpose: "becomes the disk of alpine"))
+
+        var byURL = MachineRequest(template: .linuxImage, name: "web")
+        byURL.imageURL = URL(string: "https://dl.example/os.qcow2")
+        byURL.checksum = .digest(FileDigest(algorithm: .sha256, hex: String(repeating: "a", count: 64)))
+        byURL.userData = try GuestUserData(Data("#cloud-config\n".utf8))
+        _ = try await gate.startJob(.createMachine(byURL), media: nil)
+    }
+
+    // An estimate without a URL reads only the volume.
+    @Test func estimatesWithoutAURLAskNothing() async throws {
+        let gate = world.gate(try await world.session())
+        _ = try await gate.storageEstimate(
+            template: "debian-13", diskSize: 8 << 30, file: nil, imageURL: nil, image: nil)
     }
 
     // The snapshot a session began with is the person's way back, whatever the agent names it by.

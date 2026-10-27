@@ -10,6 +10,7 @@ struct MachineFormView: View {
     @Bindable var creator: MachineCreatorModel
     @State private var choosesFile = false
     @State private var choosesKey = false
+    @State private var choosesUserData = false
 
     var body: some View {
         Form {
@@ -19,6 +20,10 @@ struct MachineFormView: View {
                 Problems(creator.problems(for: .name))
             } header: {
                 Text(verbatim: creator.template?.title ?? "")
+            }
+
+            if creator.takesDiskImage {
+                DiskImageSection(creator: creator, choosesFile: $choosesFile, open: open)
             }
 
             if creator.choice?.takesFile == true {
@@ -62,6 +67,40 @@ struct MachineFormView: View {
                 }
                 .accessibilityIdentifier("creator.display")
                 Problems(creator.problems(for: .display))
+                if creator.takesDiskImage, creator.display == nil {
+                    Text("An image without cloud-init needs a display to sign in.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if creator.template?.takesUserData == true {
+                Section("User Data") {
+                    LabeledContent {
+                        HStack {
+                            if creator.userData != nil {
+                                Button("Remove") { creator.removeUserData() }
+                                    .accessibilityIdentifier("creator.removeUserData")
+                            }
+                            Button("Choose…") { choosesUserData = true }
+                                .accessibilityIdentifier("creator.chooseUserData")
+                        }
+                    } label: {
+                        if let userData = creator.userData {
+                            Text(verbatim: userData.name)
+                            Text(CreationText.userData(userData.data.kind, compressed: userData.data.wasCompressed))
+                        } else {
+                            Text("None")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Problems(creator.problems(for: .userData))
+                    Text(
+                        "cloud-init applies it at the first boot with OSMates' account and agent; where both set a value, yours wins."
+                    )
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                }
             }
 
             Section("Account") {
@@ -134,11 +173,23 @@ struct MachineFormView: View {
             }
         }
         .formStyle(.grouped)
-        .fileImporter(isPresented: $choosesFile, allowedContentTypes: [fileType]) { result in
+        .fileImporter(isPresented: $choosesFile, allowedContentTypes: fileTypes) { result in
             guard case .success(let url) = result else { return }
+            open(url)
+        }
+        .fileImporter(isPresented: $choosesUserData, allowedContentTypes: [.data, .text]) { result in
+            guard case .success(let url) = result else { return }
+            let accessing = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessing { url.stopAccessingSecurityScopedResource() }
+            }
             do {
-                let file = try ChosenFiles.open(url)
-                Task { await creator.chooseFile(file) }
+                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size <= GuestUserData.largestFile else {
+                    creator.refuseOversizedUserData()
+                    return
+                }
+                creator.chooseUserData(try Data(contentsOf: url), named: url.lastPathComponent)
             } catch {
                 creator.failure = error
             }
@@ -186,8 +237,19 @@ struct MachineFormView: View {
             )
     }
 
-    private var fileType: UTType {
-        creator.template?.system == .windows ? ChosenFiles.iso : ChosenFiles.ipsw
+    private var fileTypes: [UTType] {
+        if creator.takesDiskImage { return [.diskImage, .data] }
+        return [creator.template?.system == .windows ? ChosenFiles.iso : ChosenFiles.ipsw]
+    }
+
+    // osmatesd reads the chosen file through the descriptor the app hands it (ADR-0047).
+    private func open(_ url: URL) {
+        do {
+            let file = try ChosenFiles.open(url)
+            Task { await creator.chooseFile(file) }
+        } catch {
+            creator.failure = error
+        }
     }
 
     // Steppers count whole gibibytes.
@@ -232,6 +294,71 @@ struct MachineFormView: View {
             displays.append(creator.display)
         }
         return displays
+    }
+}
+
+// A Linux machine's disk image: a file chosen or dropped, which osmatesd inspects, or an https URL with its checksum,
+// which osmatesd may find beside it (ADR-0090).
+private struct DiskImageSection: View {
+    @Bindable var creator: MachineCreatorModel
+    @Binding var choosesFile: Bool
+    let open: (URL) -> Void
+
+    var body: some View {
+        Section("Image") {
+            Picker("Image", selection: $creator.imageInput) {
+                Text("File").tag(MachineCreatorModel.ImageInput.file)
+                Text("URL").tag(MachineCreatorModel.ImageInput.url)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .accessibilityIdentifier("creator.imageInput")
+            switch creator.imageInput {
+            case .file:
+                LabeledContent {
+                    Button("Choose…") { choosesFile = true }
+                        .disabled(creator.isInspecting)
+                        .accessibilityIdentifier("creator.chooseImage")
+                } label: {
+                    Text(creator.installationFile?.name ?? String(localized: "None"))
+                        .foregroundStyle(creator.installationFile == nil ? .secondary : .primary)
+                }
+                .dropDestination(for: URL.self) { urls, _ in
+                    guard let url = urls.first, url.isFileURL else { return false }
+                    open(url)
+                    return true
+                }
+                if creator.isInspecting {
+                    ProgressView("Checking the image…")
+                        .controlSize(.small)
+                } else if let info = creator.imageInfo {
+                    Text(CreationText.diskImage(info))
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("creator.imageInfo")
+                } else if let problem = creator.imageProblem {
+                    Label(problem, systemImage: "exclamationmark.circle")
+                        .font(.callout)
+                        .foregroundStyle(.red)
+                }
+            case .url:
+                TextField("URL", text: $creator.imageURL, prompt: Text(verbatim: "https://"))
+                    .accessibilityIdentifier("creator.imageURL")
+                TextField(
+                    "Checksum", text: $creator.checksum,
+                    prompt: Text("sha256:… or the URL of the vendor's checksum file")
+                )
+                .accessibilityIdentifier("creator.checksum")
+                if let offer = creator.checksumOffer {
+                    LabeledContent {
+                        Button("Use") { creator.useOfferedChecksum() }
+                            .accessibilityIdentifier("creator.useChecksum")
+                    } label: {
+                        Text("Found \(offer.lastPathComponent) beside the image")
+                    }
+                }
+            }
+            Problems(creator.problems(for: .image))
+        }
     }
 }
 

@@ -44,6 +44,8 @@
   in the library's detail too.
   Point 9 is amended by part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): what reaches a suspended
   machine's guest is refused, naming how it resumes, before the session takes its lease.
+  The Accounts paragraph is amended by [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md): where a Linux
+  image has doas, the account also gets a doas rule.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

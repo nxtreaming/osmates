@@ -20,6 +20,8 @@ public enum MachineSource: String, Codable, Hashable, Sendable {
     case restoreImage
     // An ISO image of installation media the person hands over (ADR-0024).
     case installationMedia
+    // An arm64 disk image the person hands over or names by an https URL (ADR-0090).
+    case diskImage
 }
 
 // What a machine can be made from, with what a new one gets and what it needs at least (ADR-0047).
@@ -71,8 +73,13 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         system == .windows
     }
 
+    // cloud-init's user-data, which every Linux machine's seed can carry (ADR-0090).
+    public var takesUserData: Bool {
+        system == .linux
+    }
+
     public static func catalog(images: [GuestImage] = GuestImage.catalog) -> [MachineTemplate] {
-        images.map(cloudImage) + [macOS, windows]
+        images.map(cloudImage) + [linuxImage, macOS, windows]
     }
 
     public static func named(_ id: String, in catalog: [MachineTemplate] = catalog()) -> MachineTemplate? {
@@ -97,6 +104,15 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         "ubuntu-26.04": (650 << 20, 2560 << 20, 4 << 30),
         "fedora-44": (600 << 20, 720 << 20, 5 << 30),
     ]
+
+    // Its download and unpacked sizes are the image's, known once it is inspected or the server answers (ADR-0090).
+    public static let linuxImage = MachineTemplate(
+        id: "linux", title: "Linux from a Disk Image", system: .linux, engine: .virtualization, source: .diskImage,
+        defaults: MachineResources(cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30),
+        minimums: MachineResources(
+            cpuCount: MachineRequirements.linux.cpuCount, memorySize: MachineRequirements.linux.memorySize,
+            diskSize: MachineConfiguration.minimumDiskSize),
+        display: nil, downloadSize: 0, unpackedSize: 0, installedSize: 1 << 30)
 
     // A Retina window of 1440 x 900 points at 160 pixels per inch; the restore image says the minimums (ADR-0048).
     public static let macOS = MachineTemplate(

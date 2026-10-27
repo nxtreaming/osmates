@@ -55,8 +55,17 @@ struct CreationDetailView: View {
                     LabeledContent("Memory", value: CreationText.size(request.memorySize))
                     LabeledContent("Disk", value: CreationText.size(request.diskSize))
                     LabeledContent("Display", value: CreationText.display(item.display))
-                    if let file = item.creation?.installationFile {
-                        LabeledContent("Installation File", value: file.name)
+                    if let url = item.creation?.request.imageURL {
+                        LabeledContent("Image") {
+                            Text(verbatim: ImageURL.shown(url))
+                                .textSelection(.enabled)
+                        }
+                    } else if let file = item.creation?.installationFile {
+                        if item.creation?.request.image == MachineTemplate.linuxImage.id {
+                            LabeledContent("Image", value: file.name)
+                        } else {
+                            LabeledContent("Installation File", value: file.name)
+                        }
                     }
                 }
             }
@@ -98,7 +107,8 @@ struct CreationDetailView: View {
     }
 
     private var fileType: UTType {
-        item.system == .windows ? ChosenFiles.iso : ChosenFiles.ipsw
+        if item.creation?.request.image == MachineTemplate.linuxImage.id { return .data }
+        return item.system == .windows ? ChosenFiles.iso : ChosenFiles.ipsw
     }
 }
 

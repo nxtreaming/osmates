@@ -118,6 +118,9 @@ public actor VirtualMachineSupervisor {
         // how long the diff at its stop may take (ADR-0082).
         public var workspaceAgentWait: Duration
         public var workspaceDiffAtStop: Duration
+        // How long a Linux machine whose agent never answered runs before it is told how to install the agent: a
+        // start's timeout (ADR-0090).
+        public var agentHintDelay: Duration
 
         public init(
             setupBootTimeout: Duration = .seconds(60), signInSettle: Duration = .seconds(10),
@@ -135,8 +138,9 @@ public actor VirtualMachineSupervisor {
             logAnswer: Duration = .seconds(5 * 60), answerScale: Double = 1,
             signInUndrawnBefore: Duration = .seconds(1), signInUndrawnAfter: Duration = .seconds(3),
             endingWorkerWait: Duration = .seconds(5), workspaceAgentWait: Duration = .seconds(10),
-            workspaceDiffAtStop: Duration = .seconds(30 * 60)
+            workspaceDiffAtStop: Duration = .seconds(30 * 60), agentHintDelay: Duration = .seconds(180)
         ) {
+            self.agentHintDelay = agentHintDelay
             self.workspaceAgentWait = workspaceAgentWait
             self.workspaceDiffAtStop = workspaceDiffAtStop
             self.sshAddressWait = sshAddressWait
@@ -228,6 +232,12 @@ public actor VirtualMachineSupervisor {
     // Runs' throwaway clones whose run ended while the person had them, kept until they give control back, close the
     // window or the lease ends without it shown, or the clone stops; their workers hand them a restart (ADR-0085).
     private var keptForThePerson: Set<VirtualMachineID> = []
+    // Linux machines whose wait for the agent ended without it in this osmatesd's run, and those whose first agent
+    // answer waits for their settings turn to be recorded (ADR-0090).
+    private var agentWaitsEnded: Set<VirtualMachineID> = []
+    private var recordingFirstAnswers: Set<VirtualMachineID> = []
+    // Creations a delete ends, whose disk image download's partial file goes with them (ADR-0090).
+    private var deletedCreations: Set<VirtualMachineID> = []
 
     static let retainedEvents = 2000
     // Also how long an installation's worker waits for a daemon that takes it back (ADR-0063).
@@ -1032,7 +1042,53 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if info.forwards == nil {
             info.forwards = Self.stopped(configuration?.forwards ?? record?.spec.forwards)
         }
+        if let configuration {
+            if info.agent?.identity != nil, configuration.firstAgentAnswer == nil {
+                // An answer this osmatesd did not hear, as while it restarted, counts as the first. A setting change
+                // calls this in its turn, so the record waits for the turn in a task of its own.
+                agentWaitsEnded.remove(configuration.id)
+                if recordingFirstAnswers.insert(configuration.id).inserted {
+                    Task {
+                        await recordFirstAnswer(of: configuration.id)
+                        recordingFirstAnswers.remove(configuration.id)
+                    }
+                }
+            } else {
+                info.agentNeverAnswered = neverAnswered(configuration)
+            }
+        }
         return info
+    }
+
+    // config.json is read and written whole, as a setting change does in its turn.
+    private func recordFirstAnswer(of id: VirtualMachineID) async {
+        let turn = Turn(machine: id, kind: .settings)
+        await waitForTurn(turn)
+        _ = try? await library.recordFirstAgentAnswer(of: id)
+        endTurn(turn)
+    }
+
+    // A Linux machine whose agent never answered, once a wait for it ended or it has run a start's timeout without it
+    // in this osmatesd's run (ADR-0090).
+    private func neverAnswered(_ machine: MachineConfiguration) -> Bool {
+        guard machine.operatingSystem == .linux, machine.firstAgentAnswer == nil else { return false }
+        if agentWaitsEnded.contains(machine.id) { return true }
+        guard let record = records[machine.id], record.status.state == .running, record.control != nil else {
+            return false
+        }
+        return ContinuousClock.now - record.launchedAt >= timing.agentHintDelay
+    }
+
+    // A readiness wait for the agent that ended without it: a Linux machine whose agent never answered is told how to
+    // install it.
+    public func agentWaitEnded(_ id: VirtualMachineID, _ error: ServiceError) async -> ServiceError {
+        // A machine that stopped or failed meanwhile keeps the error that says so.
+        guard records[id]?.status.state == .running,
+            let machine = try? await library.machines().first(where: { $0.id == id }),
+            machine.operatingSystem == .linux, machine.firstAgentAnswer == nil
+        else { return error }
+        agentWaitsEnded.insert(id)
+        return .guestAgentNeverAnswered(machine: machine.name)
     }
 
     private static func stopped(_ forwards: [PortForward]?) -> [ForwardStatus]? {
@@ -1784,15 +1840,27 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try await library.inspect(file, for: template)
     }
 
-    public func storageEstimate(template: String, diskSize: UInt64, file: InstallationFileInfo?) async throws
-        -> StorageEstimate
-    {
-        try await library.estimate(template: template, diskSize: diskSize, file: file)
+    public func inspectDiskImage(_ file: HandedFile) async throws -> DiskImageInfo {
+        try await library.inspectDiskImage(file)
     }
 
-    // Creations with their state, which `library()` lists.
+    public func offeredChecksum(for url: URL) async throws -> URL? {
+        try await library.offeredChecksum(for: url)
+    }
+
+    public func storageEstimate(
+        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?
+    ) async throws -> StorageEstimate {
+        try await library.estimate(template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image)
+    }
+
+    // Creations with their state, which `library()` lists, as clients see them.
     public func creations() async throws -> [CreationStatus] {
-        try await library.creations().map(status(of:))
+        try await library.creations().map(status(of:)).map { status in
+            var status = status
+            status.creation = status.creation.forClients
+            return status
+        }
     }
 
     private func status(of creation: MachineCreation) -> CreationStatus {
@@ -1992,7 +2060,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let isCancelled = error is CancellationError || Task.isCancelled
         records[id] = nil
         if isCancelled {
-            await library.discardCreation(id)
+            await library.discardCreation(id, removingPartial: deletedCreations.remove(id) != nil)
             thumbnails[id] = nil
             activeCreations[id] = nil
             append(.deleted, for: id, name: creation.name)
@@ -2019,6 +2087,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if resuming, creation.phase == .install {
             await endInstallWorker(of: creation.id, name: creation.name)
             try await library.restage(creation)
+        }
+        // A disk image is read from the handed file until it is in the image cache (ADR-0090).
+        if template.source == .diskImage {
+            defer { try? media?.handle.close() }
+            return try await library.finishLinuxCreation(creation, media: media, progress: progress)
         }
         if let media {
             // The descriptor goes once the file is staged, so that the volume it is on can be ejected.
@@ -2447,6 +2520,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     private func delete(_ creation: MachineCreation) async throws {
         let id = creation.id
         if let task = activeCreations[id]?.task {
+            deletedCreations.insert(id)
+            defer { deletedCreations.remove(id) }
             task.cancel()
             if let machine = try? await task.value {
                 return try await remove(machine)
@@ -2462,7 +2537,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         interruptions[id] = nil
         pendingInstalls.remove(id)
         thumbnails[id] = nil
-        let discarded = await library.discardCreation(id)
+        let discarded = await library.discardCreation(id, removingPartial: true)
         deleting.remove(id)
         guard discarded else {
             if let machine = try await library.machines().first(where: { $0.id == id }) {
@@ -3454,6 +3529,10 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             return
         }
         append(event, for: id, name: record.status.name)
+        if case .agentConnected = event {
+            agentWaitsEnded.remove(id)
+            await recordFirstAnswer(of: id)
+        }
         if case .personTookControl = event {
             await pauseControl(of: id)
         }

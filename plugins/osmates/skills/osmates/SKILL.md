@@ -50,6 +50,8 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 - `vm_create` makes a Linux machine from a cloud image in about a minute. `macos` downloads about 17 GB and ends
   with the guest agent installed, and `windows` needs the path of an ISO image the user has and installs for 20
   minutes; both need the account's password, so ask before creating those.
+  A Linux machine also comes from an arm64 disk image by https URL with `checksum`, or by absolute path, which asks
+  the user; `user_data` is cloud-init's, applied with OSMates' account and agent.
   An interrupted creation goes on with `resume`, or goes with `vm_delete`.
 - `vm_start` with `wait_for: agent` returns once commands can run, and says when the guest has no internet, no name
   service or a clock that is off; `vm_run` warns the same way. A machine whose network did not start fails with why;

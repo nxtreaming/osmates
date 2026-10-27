@@ -20,6 +20,8 @@ final class Download: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private var expected: UInt64?
     private var failure: (any Error)?
     private var isCancelled = false
+    // The bytes this download may add to what an earlier attempt kept, which the room was measured with.
+    private let limit: UInt64?
     private var source: URL?
     // A range from the end of the partial file was refused: it is whole, or is fetched again from its start.
     private var isWhole = false
@@ -30,20 +32,21 @@ final class Download: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     // Progress is reported at most once for this many bytes.
     static let progressStep: UInt64 = 4 << 20
 
-    private init(destination: URL, algorithm: DigestAlgorithm, progress: Progress?) {
+    private init(destination: URL, algorithm: DigestAlgorithm, limit: UInt64?, progress: Progress?) {
         queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
         self.destination = destination
         self.progress = progress
+        self.limit = limit
         hasher = StreamingHasher(algorithm)
     }
 
     // Returns the digest of the whole file.
     static func fetch(
-        _ url: URL, to destination: URL, algorithm: DigestAlgorithm,
+        _ url: URL, to destination: URL, algorithm: DigestAlgorithm, limit: UInt64? = nil,
         configuration: URLSessionConfiguration = .ephemeral, progress: Progress? = nil
     ) async throws -> FileDigest {
-        let download = Download(destination: destination, algorithm: algorithm, progress: progress)
+        let download = Download(destination: destination, algorithm: algorithm, limit: limit, progress: progress)
         let session = URLSession(configuration: configuration, delegate: download, delegateQueue: download.queue)
         defer { session.finishTasksAndInvalidate() }
         return try await withTaskCancellationHandler {
@@ -74,14 +77,37 @@ final class Download: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
     // The size the server gives for `url`, from a HEAD request.
     static func contentLength(of url: URL, configuration: URLSessionConfiguration = .ephemeral) async -> UInt64? {
-        var request = URLRequest(url: url)
-        request.httpMethod = "HEAD"
-        let session = URLSession(configuration: configuration)
-        defer { session.finishTasksAndInvalidate() }
-        guard let (_, response) = try? await session.data(for: request),
+        guard let (_, response) = try? await small(url, method: "HEAD", configuration: configuration),
             (response as? HTTPURLResponse)?.statusCode == 200, response.expectedContentLength > 0
         else { return nil }
         return UInt64(response.expectedContentLength)
+    }
+
+    // A checksum file, a file looked for beside an image, a signature or a HEAD request: at most `limit` bytes, over
+    // HTTPS and redirects to HTTPS only. The catalog's tests serve file URLs.
+    static func small(
+        _ url: URL, limit: Int = 1 << 20, method: String = "GET", configuration: URLSessionConfiguration = .ephemeral
+    ) async throws -> (Data, URLResponse) {
+        guard ["https", "file"].contains(url.scheme?.lowercased()) else { throw ImageError.insecureSource(url) }
+        let fetch = SmallFetch(url: url, limit: limit)
+        let session = URLSession(configuration: configuration, delegate: fetch, delegateQueue: fetch.queue)
+        defer { session.finishTasksAndInvalidate() }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        return try await fetch.run(request, in: session)
+    }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard let target = request.url, target.scheme?.lowercased() == "https" else {
+            failure = ImageError.insecureSource(request.url ?? response.url ?? destination)
+            task.cancel()
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
     }
 
     // Opens the destination, hashes what an earlier attempt left there, and asks for the rest.
@@ -125,12 +151,22 @@ final class Download: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         switch http.statusCode {
         case 206:
             expected = length.map { $0 + resumedFrom }
+            if let limit, let length, length > limit {
+                failure = ImageError.roomExceeded(needed: length, available: limit)
+                completionHandler(.cancel)
+                return
+            }
             report(force: true)
             completionHandler(.allow)
         case 200:
             // The server sent the whole file, not the rest of it.
             restartIfResumed()
             expected = length
+            if let limit, let length, length > limit {
+                failure = ImageError.roomExceeded(needed: length, available: limit)
+                completionHandler(.cancel)
+                return
+            }
             report(force: true)
             completionHandler(.allow)
         case 416 where resumedFrom > 0:
@@ -143,13 +179,23 @@ final class Download: NSObject, URLSessionDataDelegate, @unchecked Sendable {
             }
             completionHandler(.cancel)
         default:
-            failure = ImageError.downloadFailed("HTTP \(http.statusCode) from \(response.url?.absoluteString ?? "")")
+            failure =
+                failure
+                ?? ImageError.downloadFailed(
+                    "HTTP \(http.statusCode) from \(response.url.map(ImageURL.shown) ?? "")")
             completionHandler(.cancel)
         }
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard failure == nil, let handle else { return }
+        let adding = received - resumedFrom + UInt64(data.count)
+        if let limit, adding > limit {
+            failure = ImageError.roomExceeded(
+                needed: max((expected ?? 0) - min(expected ?? 0, resumedFrom), adding), available: limit)
+            dataTask.cancel()
+            return
+        }
         do {
             try handle.write(contentsOf: data)
             hasher.update(data)
@@ -201,6 +247,105 @@ final class Download: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         resumedFrom = 0
         received = 0
         reported = 0
+    }
+}
+
+// A small response read into memory, cancelled past its limit by Content-Length or by the bytes received.
+private final class SmallFetch: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    // Unchecked: the state below is touched only on `queue`, the session's serial delegate queue.
+    let queue: OperationQueue
+    private let url: URL
+    private let limit: Int
+    private var body = Data()
+    private var response: URLResponse?
+    private var failure: (any Error)?
+    private var task: URLSessionDataTask?
+    private var isCancelled = false
+    private var continuation: CheckedContinuation<(Data, URLResponse), any Error>?
+
+    init(url: URL, limit: Int) {
+        queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        self.url = url
+        self.limit = limit
+    }
+
+    func run(_ request: URLRequest, in session: URLSession) async throws -> (Data, URLResponse) {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                queue.addOperation {
+                    guard !self.isCancelled else {
+                        continuation.resume(throwing: CancellationError())
+                        return
+                    }
+                    self.continuation = continuation
+                    let task = session.dataTask(with: request)
+                    self.task = task
+                    task.resume()
+                }
+            }
+        } onCancel: {
+            queue.addOperation {
+                self.isCancelled = true
+                self.task?.cancel()
+            }
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard let target = request.url, target.scheme?.lowercased() == "https" else {
+            failure = ImageError.insecureSource(request.url ?? url)
+            task.cancel()
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
+    }
+
+    func urlSession(
+        _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        self.response = response
+        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+            failure = ImageError.httpStatus(http.statusCode, url)
+            completionHandler(.cancel)
+            return
+        }
+        if response.expectedContentLength > Int64(limit), dataTask.originalRequest?.httpMethod != "HEAD" {
+            failure = ImageError.responseTooLarge(url)
+            completionHandler(.cancel)
+            return
+        }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard failure == nil else { return }
+        guard body.count + data.count <= limit else {
+            failure = ImageError.responseTooLarge(url)
+            dataTask.cancel()
+            return
+        }
+        body.append(data)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        if isCancelled {
+            continuation?.resume(throwing: CancellationError())
+        } else if let failure {
+            continuation?.resume(throwing: failure)
+        } else if let error {
+            continuation?.resume(throwing: ImageError.unanswered(url, error.localizedDescription))
+        } else if let response {
+            continuation?.resume(returning: (body, response))
+        } else {
+            continuation?.resume(throwing: ImageError.unanswered(url, nil))
+        }
+        continuation = nil
     }
 }
 

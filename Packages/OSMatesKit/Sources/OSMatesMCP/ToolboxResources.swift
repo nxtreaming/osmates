@@ -151,6 +151,9 @@ extension VirtualMachineToolbox {
         ## Machines
         - `vm_list` shows running and suspended machines, `include_stopped` all of them, and machines being \
         created; `vm_info` one in detail, with its guest agent, addresses, screen state and snapshots.
+        - `vm_create` also makes a Linux machine from an arm64 disk image by https URL with `checksum`, which the Mac \
+        fetches, or by absolute path, which asks the person; `user_data` is cloud-init's, applied with OSMates' account \
+        and agent.
         - A creation that was interrupted goes on with `vm_create` and `resume`, or goes with `vm_delete`.
         - A machine in state `paused` says why: the host's disk is full or nearly full, its TPM cannot save its \
         state, or the person paused it. Input, new guest commands and resizes fail until it runs again. One paused for \

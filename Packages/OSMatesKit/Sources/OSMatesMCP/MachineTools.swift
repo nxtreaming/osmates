@@ -62,7 +62,7 @@ extension VirtualMachineToolbox {
             lines.append(
                 "\(machine.operatingSystem.rawValue), \(machine.cpuCount) CPUs, \(machine.memorySize >> 30) GiB memory, "
                     + "\(machine.diskSize >> 30) GiB disk, account \(machine.account.user)"
-                    + (machine.source.map { ", from \($0.image)" } ?? "") + ".")
+                    + (machine.source.map { ", from \($0.location ?? $0.image)" } ?? "") + ".")
             if let disk = info.disk {
                 // String(format:), so that every Mac writes a point.
                 let allocated = String(format: "%.1f", Double(disk.allocated) / Double(1 << 30))
@@ -107,6 +107,9 @@ extension VirtualMachineToolbox {
         }
         if let guest = info.agent?.display {
             lines.append(guest.description)
+        }
+        if info.agentNeverAnswered {
+            lines.append(CloudInitSeed.neverAnsweredHint)
         }
         if let agent = info.agent {
             if let guest = agent.guest {
@@ -415,17 +418,50 @@ extension VirtualMachineToolbox {
 
     // A new machine has its template's defaults where the arguments say nothing; `resume` runs a recorded creation
     // again instead (ADR-0047).
+    // `image` is a catalog name, an https URL, or an absolute path that `osmates mcp` opens and hands over, which asks
+    // the person each time (ADR-0090).
     func createMachine(_ arguments: [String: JSONValue], _ context: MCPCallContext) async throws -> MCPToolOutcome {
         let name = try Self.string(arguments, "name")
-        let media = try arguments["installation_media"]?.stringValue.map(openFile)
+        let image = arguments["image"]?.stringValue ?? "debian-13"
+        let reference: ImageReference
+        do {
+            reference = try ImageReference(image)
+        } catch {
+            throw ToolError(MachineRequestProblem(.image, error).description)
+        }
+        var imagePath: String?
+        if case .path(let path) = reference {
+            guard path.hasPrefix("/") || path.hasPrefix("~") else {
+                throw ToolError("image is a catalog name, an https URL or an absolute path on this Mac, not \(path).")
+            }
+            imagePath = (path as NSString).expandingTildeInPath
+        }
+        let media = try (arguments["installation_media"]?.stringValue ?? imagePath).map(openFile)
         if arguments["resume"]?.boolValue == true {
             return try await runJob(.resumeCreation(name), arguments, context, media: media)
         }
-        let image = arguments["image"]?.stringValue ?? "debian-13"
-        guard let template = try await service.templates().first(where: { $0.id == image }) else {
+        let templateID =
+            if case .catalog(let catalogName) = reference { catalogName } else { MachineTemplate.linuxImage.id }
+        guard let template = try await service.templates().first(where: { $0.id == templateID }) else {
             throw ServiceError.unknownImage(image)
         }
         var request = MachineRequest(template: template, name: name)
+        if case .url(let url) = reference {
+            request.imageURL = url
+        }
+        do {
+            request.checksum = try arguments["checksum"]?.stringValue.map(ImageChecksum.init(parsing:))
+        } catch {
+            throw ToolError(MachineRequestProblem(.image, error).description)
+        }
+        do {
+            request.userData = try arguments["user_data"]?.stringValue.map {
+                text throws(MachineRequestProblem.Reason) in
+                try GuestUserData(Data(text.utf8))
+            }
+        } catch {
+            throw ToolError(MachineRequestProblem(.userData, error).description)
+        }
         if let size = arguments["display"] {
             guard let width = size["width"]?.intValue, let height = size["height"]?.intValue else {
                 throw ToolError("display needs width and height.")
