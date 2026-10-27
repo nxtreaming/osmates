@@ -525,13 +525,15 @@ public actor VirtualMachineSupervisor {
         (try? await library.machines().first { $0.id == id })?.isEphemeral ?? false
     }
 
-    // One whose workspace's diff was not taken stays until `workspace diff` or a delete (ADR-0082).
+    // One whose workspace's diff was not taken stays until `workspace diff` or a delete (ADR-0082). One being reverted
+    // is left to the revert's end; checked before the first wait, during which the revert can end.
     private func removeIfEphemeral(_ id: VirtualMachineID) async {
-        guard !isActive(id), let machine = try? await library.machines().first(where: { $0.id == id }),
+        guard !isActive(id), !reverting.contains(id),
+            let machine = try? await library.machines().first(where: { $0.id == id }),
             machine.isEphemeral
         else { return }
         if let workspace = machine.workspace {
-            guard !reverting.contains(id), !deleting.contains(id), takingDiffs[id] == nil, workspaceWork[id] == nil
+            guard !deleting.contains(id), takingDiffs[id] == nil, workspaceWork[id] == nil
             else { return }
             let reason = keepReasons.removeValue(forKey: id) ?? "it stopped without OSMates stopping it"
             guard workspace.outstanding == nil else { return }
@@ -2673,14 +2675,32 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return try await revert(machine, to: try await library.snapshot(named: snapshotName, of: machine))
     }
 
-    // Saves the machine first, as its policy says, then puts the snapshot back (ADR-0079). The machine counts as being
-    // reverted from the start, and the snapshot it goes to stays until the end. Undo Agent Session ends `undoing`
-    // once the machine is saved, so that a save that fails leaves the session as it was.
+    // An ephemeral machine that stopped meanwhile was left for the revert to start again; one it leaves stopped, failed
+    // or shut down, goes now (ADR-0033). One that was stopped before the revert stays.
     private func revert(
         _ machine: MachineConfiguration, to target: SnapshotRecord, undoing session: AgentSessionMark? = nil
     ) async throws -> RevertResult {
         try refuseWhileBusy(machine.id, name: machine.name)
         try refuseDuringWorkspaceWork(machine)
+        let wasActive = isActive(machine.id)
+        let result: Result<RevertResult, any Error>
+        do {
+            result = .success(try await revertAndRestart(machine, to: target, undoing: session))
+        } catch {
+            result = .failure(error)
+        }
+        if wasActive, !isActive(machine.id) {
+            await removeIfEphemeral(machine.id)
+        }
+        return try result.get()
+    }
+
+    // Saves the machine first, as its policy says, then puts the snapshot back (ADR-0079). The machine counts as being
+    // reverted from the start, and the snapshot it goes to stays until the end. Undo Agent Session ends `undoing`
+    // once the machine is saved, so that a save that fails leaves the session as it was.
+    private func revertAndRestart(
+        _ machine: MachineConfiguration, to target: SnapshotRecord, undoing session: AgentSessionMark?
+    ) async throws -> RevertResult {
         reverting.insert(machine.id)
         await library.beginRevert(to: target)
         let saved: (before: SnapshotRecord?, notBecause: String?)
@@ -2810,8 +2830,21 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return (reverted, wasRunning)
     }
 
+    // A worker that has not checked in cannot be asked, so it is force-quit, which it answers as a forced stop
+    // (ADR-0060), not quit as the Dock does, which may ask or suspend (ADR-0091).
     private func turnOffForRevert(_ machine: MachineConfiguration) async throws {
-        try await forceStop(machine.id, keepingThumbnail: false)
+        reapExitedWorkers()
+        if let record = records[machine.id], !record.status.state.isFinal, record.control == nil,
+            let worker = record.status.workerProcessIdentifier ?? record.launched
+        {
+            records[machine.id]?.poweringOff = true
+            update(machine.id) { $0.state = .stopping }
+            await forceQuit(
+                worker, of: machine.id, name: machine.name,
+                because: "osmatesd force-quit the worker, which had not checked in.")
+        } else {
+            try await forceStop(machine.id, keepingThumbnail: false)
+        }
         guard try await waitUntilFinal(machine.id, timeout: timing.turnOffWait) else {
             throw ServiceError.controlFailed("\(machine.name) did not turn off.")
         }

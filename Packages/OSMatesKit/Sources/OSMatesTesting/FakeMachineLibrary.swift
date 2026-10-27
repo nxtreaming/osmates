@@ -443,10 +443,18 @@ public actor FakeMachineStore: MachineStore {
 
     public var heldRevertCount: Int { heldReverts.count }
 
+    // A revert fails with this, before it changes anything, until it is cleared.
+    private var revertFailure: (any Error)?
+
+    public func failReverts(with error: (any Error)?) {
+        revertFailure = error
+    }
+
     public func revert(_ id: VirtualMachineID, to snapshot: UUID) async throws {
         if holdsReverts {
             await withCheckedContinuation { heldReverts.append($0) }
         }
+        if let revertFailure { throw revertFailure }
         suspensions[id] = nil
         unreadableSuspensions[id] = nil
         reverts.append((id, snapshot))
