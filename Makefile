@@ -176,7 +176,8 @@ uitest-locked: build
 	@if automationmodetool | grep -q "requires user authentication"; then \
 		echo "Automation Mode asks for authentication, which hangs the test runner. Once, as an administrator:"; \
 		echo "  sudo automationmodetool enable-automationmode-without-authentication"; \
-		echo "and allow Xcode Helper under System Settings > Privacy & Security > Accessibility."; exit 1; fi
+		echo "and allow Xcode Helper under System Settings > Privacy & Security > Device Control and Data Access."; \
+		exit 1; fi
 	"$(APP)/Contents/MacOS/OSMates" --register-daemon
 	launchctl kickstart -k gui/$$(id -u)/com.osmates.OSMates.Daemon
 	TEST_RUNNER_OSMATES_WINDOWS_ISO="$(OSMATES_WINDOWS_ISO)" TEST_RUNNER_OSMATES_MACOS_IPSW="$(OSMATES_MACOS_IPSW)" \

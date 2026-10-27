@@ -5,7 +5,7 @@ import XCTest
 
 // The window's keyboard shortcuts and the Mac's system shortcuts, on the Linux test guest, whose window takes every key
 // through the router as the engine's windows do (ADR-0054). Run once before OSMates is allowed in Privacy & Security >
-// Accessibility and once after: the system shortcut test follows the display's accessibility value.
+// Device Control and Data Access and once after: the system shortcut test follows the display's accessibility value.
 final class KeyboardShortcutsUITests: TestGuestWindowUITestCase {
     func keys(since mark: Int) -> [String] {
         events(since: mark).filter { $0.hasPrefix("KEY_") }
