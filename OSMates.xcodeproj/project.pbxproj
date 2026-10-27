@@ -18,6 +18,7 @@
 		1B0000000000000000000009 /* OSMatesSBOM in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000009 /* OSMatesSBOM */; };
 		1B000000000000000000000A /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000000A /* Sparkle */; };
 		1B000000000000000000000B /* OSMatesStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000000B /* OSMatesStorage */; };
+		1B000000000000000000000C /* OSMatesLicensing in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000000C /* OSMatesLicensing */; };
 		1B0000000000000000000011 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000011 /* OSMatesApplication */; };
 		1B0000000000000000000012 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000012 /* OSMatesDomain */; };
 		1B0000000000000000000013 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000013 /* OSMatesPlatform */; };
@@ -49,6 +50,7 @@
 		1B0000000000000000000037 /* OSMatesVision in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000037 /* OSMatesVision */; };
 		1B0000000000000000000038 /* OSMatesSSH in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000038 /* OSMatesSSH */; };
 		1B0000000000000000000039 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000039 /* OSMatesPlatform */; };
+		1B000000000000000000003A /* OSMatesLicensing in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000003A /* OSMatesLicensing */; };
 		1B0000000000000000000041 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000041 /* OSMatesDomain */; };
 		1B0000000000000000000042 /* OSMatesTesting in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000042 /* OSMatesTesting */; };
 		1B0000000000000000000043 /* OSMatesImages in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000043 /* OSMatesImages */; };
@@ -229,6 +231,7 @@
 				1B0000000000000000000009 /* OSMatesSBOM in Frameworks */,
 				1B000000000000000000000A /* Sparkle in Frameworks */,
 				1B000000000000000000000B /* OSMatesStorage in Frameworks */,
+				1B000000000000000000000C /* OSMatesLicensing in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -281,6 +284,7 @@
 				1B0000000000000000000037 /* OSMatesVision in Frameworks */,
 				1B0000000000000000000038 /* OSMatesSSH in Frameworks */,
 				1B0000000000000000000039 /* OSMatesPlatform in Frameworks */,
+				1B000000000000000000003A /* OSMatesLicensing in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -397,6 +401,7 @@
 				1A0000000000000000000009 /* OSMatesSBOM */,
 				1A000000000000000000000A /* Sparkle */,
 				1A000000000000000000000B /* OSMatesStorage */,
+				1A000000000000000000000C /* OSMatesLicensing */,
 			);
 			productName = OSMates;
 			productReference = 0C0000000000000000000031 /* OSMates.app */;
@@ -493,6 +498,7 @@
 				1A0000000000000000000037 /* OSMatesVision */,
 				1A0000000000000000000038 /* OSMatesSSH */,
 				1A0000000000000000000039 /* OSMatesPlatform */,
+				1A000000000000000000003A /* OSMatesLicensing */,
 			);
 			productName = osmates;
 			productReference = 0F0000000000000000000031 /* osmates */;
@@ -1320,6 +1326,10 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesStorage;
 		};
+		1A000000000000000000000C /* OSMatesLicensing */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesLicensing;
+		};
 		1A0000000000000000000038 /* OSMatesSSH */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesSSH;
@@ -1327,6 +1337,10 @@
 		1A0000000000000000000039 /* OSMatesPlatform */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesPlatform;
+		};
+		1A000000000000000000003A /* OSMatesLicensing */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesLicensing;
 		};
 		1A0000000000000000000041 /* OSMatesDomain */ = {
 			isa = XCSwiftPackageProductDependency;

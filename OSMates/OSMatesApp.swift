@@ -3,6 +3,7 @@ import OSMatesApplication
 import OSMatesClients
 import OSMatesContracts
 import OSMatesDomain
+import OSMatesLicensing
 import OSMatesPlatform
 import OSMatesPresentation
 import OSMatesSSH
@@ -26,6 +27,12 @@ struct OSMatesApp: App {
     @State private var background = BackgroundService(launchAgent: Self.launchAgent)
     @State private var requests = WindowRequests()
     @State private var update: UpdateModel
+    // The app's own defaults hold the file; only the app and the CLI read it (ADR-0095).
+    @State private var license = LicenseModel(
+        licensing: Licensing(
+            store: PreferencesLicenseStore(suite: nil, domain: PreferencesLicenseStore.appDomain),
+            verifier: SignedLicenseVerifier()),
+        read: LicenseFileReader.read)
     private let daemon: DaemonServices
     private let notifications: AppNotifications
 
@@ -111,8 +118,8 @@ struct OSMatesApp: App {
     }
 
     // The library is the primary scene: closing it quits the app, which stops no machine and no creation. It takes
-    // every link of the app's scheme; the machines' windows match none and keep no File > New Window, so none opens
-    // without a machine (ADR-0079).
+    // every link of the app's scheme and license files; the machines' windows match none and keep no File > New Window,
+    // so none opens without a machine (ADR-0079, ADR-0095).
     var body: some Scene {
         Window("OSMates", id: Self.libraryWindow) {
             // A finish without a window asks osmatesd nothing beside its own (ADR-0093 point 16).
@@ -124,6 +131,7 @@ struct OSMatesApp: App {
                     .environment(\.daemon, daemon)
                     .environment(approvals)
                     .environment(update)
+                    .environment(license)
                     .onChange(of: update.situation) { _, situation in
                         if case .pending = situation, !NSApp.isActive {
                             notifications.update.askToFinish()
@@ -138,14 +146,17 @@ struct OSMatesApp: App {
                             .id(question.id)
                     }
                     .task { await approvals.run() }
-                    // osmates://approval/<id> brings that question forward in this window, and
-                    // osmates://machine/<id>/… opens that machine's window; LibraryView takes both.
-                    .handlesExternalEvents(preferring: [AppLink.scheme], allowing: [AppLink.scheme])
+                    // osmates://approval/<id> brings that question forward in this window,
+                    // osmates://machine/<id>/… opens that machine's window, and a license file opened from Finder is
+                    // installed; LibraryView takes them all.
+                    .handlesExternalEvents(
+                        preferring: [AppLink.scheme, LicenseFile.pathExtension],
+                        allowing: [AppLink.scheme, LicenseFile.pathExtension])
             }
         }
         .defaultSize(width: 1040, height: 700)
         .defaultLaunchBehavior(Self.isHeadless ? .suppressed : .automatic)
-        .handlesExternalEvents(matching: [AppLink.scheme])
+        .handlesExternalEvents(matching: [AppLink.scheme, LicenseFile.pathExtension])
         .commands {
             AboutCommands()
             UpdateCommands(updater: appDelegate.updater)
@@ -190,6 +201,7 @@ struct OSMatesApp: App {
                 .environment(background)
                 .environment(agents)
                 .environment(appDelegate.updater)
+                .environment(license)
         }
     }
 }

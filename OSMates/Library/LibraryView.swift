@@ -11,7 +11,10 @@ struct LibraryView: View {
     @Environment(WindowRequests.self) private var requests
     @Environment(ApprovalModel.self) private var approvals
     @Environment(UpdateModel.self) private var update
+    @Environment(LicenseModel.self) private var license
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage(SettingsPane.storageKey) private var settingsPane = SettingsPane.general
     @Environment(\.scenePhase) private var scenePhase
     @SceneStorage("library.selection") private var storedSelection = ""
     @State private var showsCreator = false
@@ -101,6 +104,7 @@ struct LibraryView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.isAppActive = true
+            license.reload()
             Task { await update.check() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
@@ -233,9 +237,17 @@ struct LibraryView: View {
         }
     }
 
-    // A question's link brings it forward (ADR-0077); a machine's link only opens its window (ADR-0079). Anything else
-    // is dropped.
+    // A question's link brings it forward (ADR-0077); a machine's link only opens its window (ADR-0079); a license file
+    // is installed and Settings shows the result (ADR-0095). Anything else is dropped.
     private func open(_ url: URL) {
+        if url.isFileURL, url.pathExtension.lowercased() == LicenseFile.pathExtension {
+            Task {
+                await license.install(fileAt: url)
+                settingsPane = .license
+                openSettings()
+            }
+            return
+        }
         if ApprovalID(url: url) != nil {
             approvals.open(url)
             return
