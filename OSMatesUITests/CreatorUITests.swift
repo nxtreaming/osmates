@@ -68,7 +68,7 @@ final class CreatorUITests: XCTestCase {
     func testListsEverySystem() throws {
         openCreator()
 
-        for choice in ["debian-13", "ubuntu-26.04", "fedora-44", "macos", "macos-file", "windows"] {
+        for choice in ["debian-13", "ubuntu-26.04", "fedora-44", "linux", "macos", "macos-file", "windows"] {
             XCTAssertTrue(app.sheets.firstMatch.descendants(matching: .any)["creator.choice.\(choice)"].exists, choice)
         }
         app.typeKey(.escape, modifierFlags: [])
@@ -92,6 +92,39 @@ final class CreatorUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["The passwords differ."].waitForExistence(timeout: 2))
         XCTAssertFalse(app.buttons["creator.create"].isEnabled)
         app.typeKey(.escape, modifierFlags: [])
+    }
+
+    // ADR-0090: an arm64 disk image by URL, with the checksum file OSMates finds beside it, and user-data chosen in the
+    // open panel.
+    @MainActor
+    func testCreatesLinuxFromAnImageURLWithUserData() throws {
+        let machine = UITestSupport.uniqueName()
+        made.append(machine)
+        let userData = FileManager.default.temporaryDirectory.appending(path: "\(machine)-user-data.yaml")
+        try Data("#cloud-config\nruncmd:\n  - [sh, -c, \"echo ui > /var/tmp/osmates-marker\"]\n".utf8).write(
+            to: userData)
+        defer { try? FileManager.default.removeItem(at: userData) }
+        openCreator()
+        choose("linux")
+        name(machine)
+        app.descendants(matching: .any)["creator.imageInput"].buttons["URL"].click()
+        let url = app.textFields["creator.imageURL"]
+        url.click()
+        url.typeText(
+            "https://download.opensuse.org/distribution/leap/16.0/appliances/Leap-16.0-Minimal-VM.aarch64-Cloud.qcow2")
+        let use = app.buttons["creator.useChecksum"]
+        XCTAssertTrue(use.waitForExistence(timeout: 30))
+        use.click()
+
+        app.buttons["creator.chooseUserData"].click()
+        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        app.typeText(userData.path + "\n")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["#cloud-config"].waitForExistence(timeout: 5))
+
+        create(machine)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 1200) { UITestSupport.status(of: machine)?.state == .stopped })
     }
 
     @MainActor

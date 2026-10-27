@@ -214,7 +214,7 @@ struct WindowsLibrary {
 
     // The ISO, the firmware a creation gets now, and the tree's variable store, answer disc and machine defaults.
     static func inputs(iso: WindowsBaseManifest.Media) async throws -> WindowsBaseManifest.Inputs {
-        let firmware = try await ImageCache().firmware(.edk2SecureBoot)
+        let firmware = try await ImageCache(unpacker: .inThisProcess).firmware(.edk2SecureBoot)
         let scale = MachineTemplate.windows.display?.scale ?? 1
         return WindowsBaseManifest.Inputs(
             iso: iso,

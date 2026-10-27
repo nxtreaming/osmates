@@ -580,6 +580,27 @@ extension FileMachineStoreTests {
         #expect(!left.contains { $0.hasPrefix(".") }, "\(left)")
     }
 
+    // The person's user-data is theirs alone to read, moves with the bundle, and stays out of a clone (ADR-0090).
+    @Test func keepsTheUserDataOfTheMachineAlone() async throws {
+        let machine = configuration()
+        let userData = try GuestUserData(Data("#cloud-config\nhostname: web\n".utf8))
+        try await store.beginCreation(
+            MachineCreation(id: machine.id, request: MachineRequest(template: .linuxImage, name: "dev")))
+        try await store.writeUserData(userData, for: machine.id)
+        let staged = store.stagingBundle(for: machine.id).userData
+        #expect(try FileManager.default.attributesOfItem(atPath: staged.path)[.posixPermissions] as? Int == 0o600)
+        #expect(try await store.userData(of: machine.id) == userData)
+        let bundle = try await store.create(machine, rootDiskFrom: baseImage, seed: seed)
+        #expect(FileManager.default.fileExists(atPath: bundle.userData.path))
+        #expect(try await store.userData(of: machine.id) == userData)
+        let copy = configuration(name: "copy")
+        let clone = try await store.clone(copy, from: machine.id, files: nil, seed: seed)
+        #expect(!FileManager.default.fileExists(atPath: clone.userData.path))
+        #expect(try await store.userData(of: copy.id) == nil)
+        try Data("hello".utf8).write(to: bundle.userData)
+        await #expect(throws: StorageError.self) { _ = try await store.userData(of: machine.id) }
+    }
+
     // A snapshot without a clock gives its clones none, also once its machine keeps one.
     @Test func clonesCopyTheClock() async throws {
         let source = configuration()

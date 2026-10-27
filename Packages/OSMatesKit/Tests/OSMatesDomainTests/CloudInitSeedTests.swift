@@ -13,8 +13,9 @@ import Testing
         nameservers: [IPv4Address("192.168.50.1")!]
     )
 
-    @Test func namesTheThreeNoCloudFiles() {
-        #expect(Set(seed.files.keys) == ["meta-data", "user-data", "network-config"])
+    @Test func namesTheThreeNoCloudFilesAndTheInstallScript() {
+        #expect(Set(seed.files.keys) == ["meta-data", "user-data", "network-config", "osmates-install"])
+        #expect(seed.files["osmates-install"] == CloudInitSeed.installScript(user: "dat"))
     }
 
     @Test func metaDataGivesTheInstanceAndHostName() {
@@ -49,22 +50,129 @@ import Testing
         #expect(!self.seed.userData.contains("uid:"))
     }
 
+    // The script writes the unit itself, so that it also works from the seed in a guest without cloud-init (ADR-0090).
     @Test func userDataInstallsTheAgent() {
         let files = seed.userData.components(separatedBy: "write_files:\n")[1]
         let expected = """
-              - path: "/etc/systemd/system/osmates-agent.service"
-                permissions: "0644"
-                content: \(YAML.render(.string(CloudInitSeed.agentUnit)))\
               - path: "/var/lib/cloud/scripts/per-boot/osmates-agent"
                 permissions: "0755"
-                content: \(YAML.render(.string(CloudInitSeed.agentInstallScript)))\
+                content: \(YAML.render(.string(CloudInitSeed.installScript(user: "dat"))))\
               - path: "/var/lib/cloud/scripts/per-instance/osmates-console"
                 permissions: "0755"
                 content: \(YAML.render(.string(CloudInitSeed.consoleScript)))
             """
         #expect(files == expected)
+        #expect(!seed.userData.contains("osmates-agent.service\"\n"), "no unit in write_files")
         #expect(CloudInitSeed.agentUnit.contains("ExecStart=/usr/local/bin/osmates-agent\n"))
-        #expect(CloudInitSeed.agentInstallScript.contains("$mount_point/osmates-agent"))
+        #expect(!seed.userData.contains("MIME-Version"))
+        #expect(!seed.userData.contains("merge_how"))
+    }
+
+    // ADR-0090: systemd or OpenRC, the account's shell and doas rule, and the seed found by blkid or findfs.
+    @Test func installScriptCoversSystemdOpenRCAndNeither() {
+        let script = CloudInitSeed.installScript(user: "dat")
+        #expect(script.hasPrefix("#!/bin/sh\nset -eu\nuser='dat'\n"))
+        #expect(script.contains("if [ -d /run/systemd/system ]; then"))
+        #expect(
+            script.contains("cat > /etc/systemd/system/osmates-agent.service << 'EOF'\n\(CloudInitSeed.agentUnit)EOF\n")
+        )
+        #expect(script.contains("systemctl enable osmates-agent.service"))
+        #expect(script.contains("elif command -v openrc-run > /dev/null; then"))
+        #expect(script.contains("cat > /etc/init.d/osmates-agent << 'EOF'\n\(CloudInitSeed.openRCScript)EOF\n"))
+        #expect(script.contains("rc-update add osmates-agent default"))
+        #expect(script.contains("the guest agent needs systemd or OpenRC\" > /dev/console\n    exit 1\n"))
+        #expect(script.contains("blkid -L cidata") && script.contains("findfs LABEL=CIDATA"))
+        #expect(script.contains(#"if [ -f "$here/meta-data" ] && [ -f "$here/osmates-agent" ]; then"#))
+        #expect(CloudInitSeed.openRCScript.contains("supervisor=supervise-daemon\n"))
+        #expect(CloudInitSeed.openRCScript.contains("respawn_max=0\n"))
+        #expect(CloudInitSeed.openRCScript.contains("modprobe -q vmw_vsock_virtio_transport"))
+    }
+
+    // useradd only warns about a missing shell, which sshd refuses; Alpine's doas reads /etc/doas.d.
+    @Test func installScriptRepairsTheShellAndAddsADoasRule() {
+        let script = CloudInitSeed.installScript(user: "dat")
+        #expect(script.contains(#"if [ ! -x "$shell" ] && command -v usermod > /dev/null; then"#))
+        #expect(script.contains(#"usermod -s /bin/sh "$user""#))
+        #expect(script.contains(#"'!' | '!!' | '!*')"#) && script.contains(#"usermod -p '*' "$user""#))
+        #expect(script.contains("printf '%s\\n' \"$rule\" > /etc/doas.d/osmates.conf"))
+        #expect(script.contains("chmod 0400 /etc/doas.d/osmates.conf"))
+        #expect(script.contains("printf '%s\\n' \"$rule\" >> /etc/doas.conf"))
+        #expect(CloudInitSeed.installScript(user: "a'b").contains(#"user='a'\''b'"#))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func installScriptIsValidShell() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-install-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appending(path: "osmates-install")
+        try Data(CloudInitSeed.installScript(user: "dat").utf8).write(to: script)
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/sh")
+        shell.arguments = ["-n", script.path]
+        try shell.run()
+        shell.waitUntilExit()
+        #expect(shell.terminationStatus == 0)
+    }
+
+    @Test func hintRunsTheSeedsScript() {
+        #expect(
+            CloudInitSeed.manualInstallCommand
+                == #"d=$(findfs LABEL=cidata || findfs LABEL=CIDATA) && mount -o ro "$d" /mnt && sh /mnt/osmates-install; umount /mnt"#
+        )
+        #expect(CloudInitSeed.neverAnsweredHint.hasSuffix(CloudInitSeed.manualInstallCommand))
+    }
+
+    // ADR-0090: the person's part first, OSMates' cloud-config last with merge_how, each in base64.
+    @Test func joinsThePersonsUserDataInAMIMEDocument() throws {
+        var seed = seed
+        seed.personsUserData = try GuestUserData(Data("#cloud-config\nhostname: web\n".utf8))
+        let document = seed.userData
+        let boundary = "==osmates-6f9619ff-8b86-d011-b42d-00c04fc964ff=="
+        #expect(document.hasPrefix("MIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=\"\(boundary)\"\n\n"))
+        let parts = document.components(separatedBy: "--\(boundary)")
+        #expect(parts.count == 4)
+        #expect(parts[3] == "--\n")
+        #expect(parts[1].hasPrefix("\nContent-Type: text/plain; charset=\"utf-8\"\n"))
+        #expect(try decoded(parts[1]) == "#cloud-config\nhostname: web\n")
+        #expect(parts[2].hasPrefix("\nContent-Type: text/cloud-config; charset=\"utf-8\"\n"))
+        let ours = try decoded(parts[2])
+        #expect(
+            ours.hasPrefix(
+                """
+                #cloud-config
+                merge_how:
+                  - name: "list"
+                    settings: ["append"]
+                  - name: "dict"
+                    settings: ["no_replace", "recurse_list"]
+                users:
+                  - name: "dat"
+
+                """))
+        #expect(ours.contains("/var/lib/cloud/scripts/per-boot/osmates-agent"))
+    }
+
+    @Test func nestsAMIMEDocumentAsItIs() throws {
+        let mime =
+            "MIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=\"X\"\n\n--X\nContent-Type: text/x-shellscript\n\n#!/bin/sh\n--X--\n"
+        var seed = seed
+        seed.personsUserData = try GuestUserData(Data(mime.utf8))
+        #expect(seed.userData.contains("\n" + mime + "--==osmates-"))
+    }
+
+    @Test func movesTheBoundaryOutOfThePersonsContent() throws {
+        var seed = seed
+        seed.personsUserData = try GuestUserData(
+            Data("#!/bin/sh\necho ==osmates-6f9619ff-8b86-d011-b42d-00c04fc964ff==\n".utf8))
+        #expect(seed.userData.contains("boundary=\"==osmates-6f9619ff-8b86-d011-b42d-00c04fc964ff-1==\""))
+    }
+
+    // The base64 body of a part, decoded.
+    private func decoded(_ part: String) throws -> String {
+        let body = try #require(part.components(separatedBy: "\n\n").dropFirst().first)
+        let data = try #require(Data(base64Encoded: body, options: .ignoreUnknownCharacters))
+        return String(decoding: data, as: UTF8.self)
     }
 
     // ADR-0073: grubby puts the consoles in place of the image's; the grub.d settings take the image's out and add

@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesDomain
 import OSMatesMCP
 import Testing
 
@@ -95,6 +96,15 @@ enum ToolSchemaRules {
 
         #expect(stop.inputSchema["properties"]?["force"]?["type"] == "boolean")
         #expect(stop.inputSchema["required"] == ["vm"])
+    }
+
+    // A disk image by URL takes its checksum, and user-data is text of at most what the seed takes (ADR-0090).
+    @Test func vmCreateTakesAChecksumAndUserData() throws {
+        let create = try #require(VirtualMachineToolbox.allTools.first { $0.name == "vm_create" })
+        let properties = create.inputSchema["properties"]
+        #expect(properties?["checksum"]?["type"] == "string")
+        #expect(properties?["user_data"]?["type"] == "string")
+        #expect(properties?["user_data"]?["maxLength"] == .number(Double(GuestUserData.maximumSize)))
     }
 
     // Each tool's operations are what a profile lists it by and what osmatesd holds its session to (ADR-0077).

@@ -81,7 +81,7 @@ struct DebianFirmwareTests {
             path: "osmates-firmware-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: directory) }
 
-        let firmware = try await ImageCache(directory: directory).firmware(.edk2)
+        let firmware = try await ImageCache(directory: directory, unpacker: .inThisProcess).firmware(.edk2)
 
         for file in [firmware.code, firmware.variables] {
             let size = try FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int

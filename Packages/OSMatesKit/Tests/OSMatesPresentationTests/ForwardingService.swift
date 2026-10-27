@@ -185,10 +185,24 @@ final class ForwardingService: VirtualMachineService {
         }
         return try await current("inspectInstallationFile").inspectInstallationFile(file, for: template)
     }
-    func storageEstimate(template: String, diskSize: UInt64, file: InstallationFileInfo?) async throws
-        -> StorageEstimate
-    {
-        try await current("storageEstimate").storageEstimate(template: template, diskSize: diskSize, file: file)
+    func inspectDiskImage(_ file: HandedFile) async throws -> DiskImageInfo {
+        await withCheckedContinuation { continuation in
+            let waits = inspections.withLock { inspections in
+                if inspections.holds { inspections.waiting.append(continuation) }
+                return inspections.holds
+            }
+            if !waits { continuation.resume() }
+        }
+        return try await current("inspectDiskImage").inspectDiskImage(file)
+    }
+    func offeredChecksum(for url: URL) async throws -> URL? {
+        try await current("offeredChecksum").offeredChecksum(for: url)
+    }
+    func storageEstimate(
+        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?
+    ) async throws -> StorageEstimate {
+        try await current("storageEstimate").storageEstimate(
+            template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image)
     }
     func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
         try await current("cloneMachine").cloneMachine(request)

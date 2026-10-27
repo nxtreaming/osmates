@@ -56,7 +56,7 @@ import Testing
 
         #expect(machine.name == "dev" && machine.cpuCount == 4 && machine.diskSize == 32 << 30)
         #expect(machine.display == DisplaySpec(width: 1600, height: 900))
-        #expect(machine.source == ImageSource(image: "debian-13", digest: "sha512:ab"))
+        #expect(machine.source == ImageSource(image: "debian-13", digest: "sha512:ab", virtualSize: 3 << 30))
         guard case .nat(let macAddress) = machine.network else {
             Issue.record("expected a NAT network")
             return

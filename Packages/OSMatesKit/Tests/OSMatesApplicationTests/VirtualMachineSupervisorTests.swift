@@ -28,7 +28,7 @@ import Testing
         powerOffTimeout: Duration = .milliseconds(100), forceQuitTimeout: Duration = .milliseconds(100),
         stopTimeout: Duration = .seconds(65), recordRetention: Duration = .seconds(3600),
         sshAddressWait: Duration = .milliseconds(300), launcher: FakeWorkerLauncher? = nil,
-        suspensions: FakeSuspensionStore? = nil
+        suspensions: FakeSuspensionStore? = nil, agentHintDelay: Duration = .seconds(180)
     ) -> VirtualMachineSupervisor {
         VirtualMachineSupervisor(
             networks: networks, launcher: launcher ?? self.launcher, library: library, hostNetwork: FakeHostNetwork(),
@@ -42,7 +42,7 @@ import Testing
                 powerOffTimeout: powerOffTimeout,
                 forceQuitTimeout: forceQuitTimeout, stopTimeout: stopTimeout, sshAddressWait: sshAddressWait,
                 sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10)),
-                recordRetention: recordRetention),
+                recordRetention: recordRetention, agentHintDelay: agentHintDelay),
             suspensions: suspensions)
     }
 

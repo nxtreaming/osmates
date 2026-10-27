@@ -15,7 +15,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10)))
         func bootsUEFIFirmwareToItsShell() async throws {
             let environment = try #require(environment)
-            let firmware = try await ImageCache().firmware(.edk2)
+            let firmware = try await ImageCache(unpacker: .inThisProcess).firmware(.edk2)
             let (spec, work) = try await environment.makeFirmwareMachine(named: "uefi-shell")
             defer { try? FileManager.default.removeItem(at: work) }
             defer { environment.stop(spec) }
@@ -293,7 +293,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10)))
         func describesTheMachineWithSMBIOS() async throws {
             let environment = try #require(environment)
-            let firmware = try await ImageCache().firmware(.edk2)
+            let firmware = try await ImageCache(unpacker: .inThisProcess).firmware(.edk2)
             let (spec, work) = try await environment.makeFirmwareMachine(
                 named: "uefi-smbios", display: DisplaySpec(width: 1280, height: 800))
             defer { try? FileManager.default.removeItem(at: work) }
@@ -1575,7 +1575,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10)))
         func bootsLinuxWithSecureBootAndATPM() async throws {
             let environment = try #require(environment)
-            let firmware = try await ImageCache().firmware(.edk2SecureBoot)
+            let firmware = try await ImageCache(unpacker: .inThisProcess).firmware(.edk2SecureBoot)
             let probe = """
                 echo "ppi=$(cat /sys/class/tpm/tpm0/ppi/version)" > /dev/ttyAMA0
                 """

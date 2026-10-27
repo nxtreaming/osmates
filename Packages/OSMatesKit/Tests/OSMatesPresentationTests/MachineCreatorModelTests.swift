@@ -51,7 +51,9 @@ import Testing
         await model.load()
 
         #expect(
-            model.choices.map(\.id) == ["debian-13", "ubuntu-26.04", "fedora-44", "macos", "macos-file", "windows"])
+            model.choices.map(\.id) == [
+                "debian-13", "ubuntu-26.04", "fedora-44", "linux", "macos", "macos-file", "windows",
+            ])
         #expect(model.choices.filter(\.takesFile).map(\.template.id) == ["macos", "windows"])
         #expect(model.latestRestoreImage == FakeRestoreImageCatalog.latest)
         #expect(model.downloadSizes.keys.sorted() == ["debian-13", "fedora-44", "ubuntu-26.04"])
