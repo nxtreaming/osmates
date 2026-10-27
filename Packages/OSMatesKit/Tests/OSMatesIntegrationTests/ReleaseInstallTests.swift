@@ -91,14 +91,13 @@ extension IntegrationTests {
             let newer = try #require(offered)
             #expect(newer != earlier, "Sparkle offered the installed \(earlier)")
             let notes = IntegrationEnvironment.repository.appending(path: "docs/releases/\(newer).md")
-            if let words = (try? String(contentsOf: notes, encoding: .utf8)).flatMap(Self.firstWords(ofNotes:)) {
-                #expect(
-                    try await guest.screen.shows(timeout: .seconds(30)) {
-                        $0.map(\.text).joined(separator: " ").contains(words)
-                    }, "the notes of \(newer), from '\(words)': \(guest.screen.textOrError())")
-            } else {
-                print("\(newer) has no notes in docs/releases.")
-            }
+            let words = try #require(
+                (try? String(contentsOf: notes, encoding: .utf8)).flatMap(Self.firstWords(ofNotes:)),
+                "docs/releases/\(newer).md, the notes of the offered release, is missing or has no text")
+            #expect(
+                try await guest.screen.shows(timeout: .seconds(30)) {
+                    $0.map(\.text).joined(separator: " ").contains(words)
+                }, "the notes of \(newer), from '\(words)': \(guest.screen.textOrError())")
 
             try guest.screen.clicks("Install Update")
             #expect(
