@@ -88,7 +88,8 @@ archive() {
     xcodebuild archive -project "$ROOT/OSMates.xcodeproj" -scheme OSMates -configuration Release \
         -destination "generic/platform=macOS" -derivedDataPath "$DERIVED" -archivePath "$OUT/OSMates.xcarchive" \
         CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$APPLICATION" DEVELOPMENT_TEAM="$TEAM" \
-        OSMATES_INSTALLER_IDENTITY="$INSTALLER" SPARKLE_PUBLIC_ED_KEY="$SPARKLE_PUBLIC_ED_KEY" -quiet
+        OSMATES_INSTALLER_IDENTITY="$INSTALLER" SPARKLE_PUBLIC_ED_KEY="$SPARKLE_PUBLIC_ED_KEY" \
+        OSMATES_RELEASE_CHANNEL="$CHANNEL" -quiet
     xcodebuild -exportArchive -archivePath "$OUT/OSMates.xcarchive" \
         -exportOptionsPlist "$ROOT/Configs/ExportOptions.plist" -exportPath "$OUT/export" -quiet
     ditto -c -k --keepParent "$OUT/OSMates.xcarchive/dSYMs" "$OUT/OSMates-$VERSION-dSYMs.zip"
@@ -118,7 +119,16 @@ check_package() {
 }
 
 plist_is() {
-    [[ "$(/usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null)" == "$3" ]] || die "the app's $2 is not $3"
+    local value
+    value="$(/usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null)" || die "$1 has no $2"
+    [[ "$value" == "$3" ]] || die "$1's $2 is '$value', not '$3'"
+}
+
+# The app and its worker carry the release's channel, empty for the default one, which makes a build a beta
+# (ADR-0092).
+check_channel() {
+    plist_is "$1/Contents/Info.plist" OSMatesReleaseChannel "$CHANNEL"
+    plist_is "$1/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist" OSMatesReleaseChannel "$CHANNEL"
 }
 
 verify_app() {
@@ -136,6 +146,7 @@ verify_app() {
     plist_is "$info" SUFeedURL https://downloads.osmates.com/appcast.xml
     plist_is "$info" SUVerifyUpdateBeforeExtraction true
     plist_is "$info" SURequireSignedFeed true
+    check_channel "$app"
 
     local package="$resources/MacGuestTools/OSMates Agent.pkg" expanded="$OUT/agent-package"
     check_package "$package"

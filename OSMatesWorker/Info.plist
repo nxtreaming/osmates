@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Only what has no INFOPLIST_KEY_ build setting: the release's channel, which makes a build a beta (ADR-0092). -->
+<plist version="1.0">
+<dict>
+    <key>OSMatesReleaseChannel</key>
+    <string>$(OSMATES_RELEASE_CHANNEL)</string>
+</dict>
+</plist>

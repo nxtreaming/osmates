@@ -50,6 +50,7 @@
 		1B0000000000000000000041 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000041 /* OSMatesDomain */; };
 		1B0000000000000000000042 /* OSMatesTesting in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000042 /* OSMatesTesting */; };
 		1B0000000000000000000043 /* OSMatesImages in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000043 /* OSMatesImages */; };
+		1B0000000000000000000044 /* OSMatesPresentation in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000044 /* OSMatesPresentation */; };
 		1B0000000000000000000051 /* OSMatesSBOM in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000051 /* OSMatesSBOM */; };
 		1B0000000000000000000052 /* OSMatesThirdParty in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000052 /* OSMatesThirdParty */; };
 		1B0000000000000000000053 /* ArgumentParser in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000053 /* ArgumentParser */; };
@@ -144,6 +145,13 @@
 			);
 			target = 0C0000000000000000000001 /* OSMates */;
 		};
+		0B0000000000000000000013 /* Exceptions for "OSMatesWorker" folder in "OSMatesWorker" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 0D0000000000000000000001 /* OSMatesWorker */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
@@ -167,6 +175,9 @@
 		};
 		0B0000000000000000000002 /* OSMatesWorker */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				0B0000000000000000000013 /* Exceptions for "OSMatesWorker" folder in "OSMatesWorker" target */,
+			);
 			path = OSMatesWorker;
 			sourceTree = "<group>";
 		};
@@ -276,6 +287,7 @@
 				1B0000000000000000000041 /* OSMatesDomain in Frameworks */,
 				1B0000000000000000000042 /* OSMatesTesting in Frameworks */,
 				1B0000000000000000000043 /* OSMatesImages in Frameworks */,
+				1B0000000000000000000044 /* OSMatesPresentation in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -500,6 +512,7 @@
 				1A0000000000000000000041 /* OSMatesDomain */,
 				1A0000000000000000000042 /* OSMatesTesting */,
 				1A0000000000000000000043 /* OSMatesImages */,
+				1A0000000000000000000044 /* OSMatesPresentation */,
 			);
 			productName = OSMatesUITests;
 			productReference = 100000000000000000000031 /* OSMatesUITests.xctest */;
@@ -853,7 +866,7 @@
 				INFOPLIST_FILE = OSMates/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Ngo Quoc Dat. Released under the MIT License.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "$(OSMATES_COPYRIGHT)";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "OSMates connects ssh in your terminal and editor to your machines.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -877,7 +890,7 @@
 				INFOPLIST_FILE = OSMates/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Ngo Quoc Dat. Released under the MIT License.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "$(OSMATES_COPYRIGHT)";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "OSMates connects ssh in your terminal and editor to your machines.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -897,8 +910,10 @@
 				CODE_SIGN_ENTITLEMENTS = OSMatesWorker/OSMatesWorker.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = OSMatesWorker/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
 				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "$(OSMATES_COPYRIGHT)";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -919,8 +934,10 @@
 				CODE_SIGN_ENTITLEMENTS = OSMatesWorker/OSMatesWorker.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = OSMatesWorker/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
 				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "$(OSMATES_COPYRIGHT)";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1287,6 +1304,10 @@
 		1A0000000000000000000043 /* OSMatesImages */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesImages;
+		};
+		1A0000000000000000000044 /* OSMatesPresentation */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesPresentation;
 		};
 		1A0000000000000000000051 /* OSMatesSBOM */ = {
 			isa = XCSwiftPackageProductDependency;

@@ -1,4 +1,5 @@
 import OSMatesDomain
+import OSMatesPresentation
 import XCTest
 
 // The library window against the build's daemon (ADR-0047).
@@ -314,6 +315,21 @@ final class LibraryUITests: XCTestCase {
         XCTAssertFalse(menu.menuItems["Shut Down"].isEnabled)
         XCTAssertTrue(menu.menuItems["Delete…"].isEnabled)
         app.typeKey(.escape, modifierFlags: [])
+    }
+
+    // In a beta, the sidebar ends with the version and a link to the known issues (ADR-0092).
+    @MainActor
+    func testSidebarSaysBetaAndLinksKnownIssues() throws {
+        let bundle = try XCTUnwrap(UITestSupport.appBundle)
+        let footer = app.staticTexts["library.betaFooter"]
+        guard bundle.releaseStage == .beta else {
+            XCTAssertFalse(footer.waitForExistence(timeout: 5))
+            return
+        }
+
+        XCTAssertTrue(footer.waitForExistence(timeout: 10))
+        XCTAssertEqual(footer.label, "OSMates \(bundle.releaseVersion) beta")
+        XCTAssertEqual(app.links["library.knownIssues"].label, "Known Issues")
     }
 
     @MainActor

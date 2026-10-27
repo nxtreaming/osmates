@@ -1,8 +1,9 @@
 import SwiftUI
 
-// Replaces the default item, which leads nowhere without a help book (ADR-0087).
+// Replaces the default item, which leads nowhere without a help book (ADR-0087, ADR-0092).
 struct HelpCommands: Commands {
     static let documentation = URL(string: "https://osmates.com/docs") ?? URL(filePath: "/")
+    static let knownIssues = URL(string: "https://osmates.com/docs/known-issues") ?? URL(filePath: "/")
 
     @Environment(\.openURL) private var openURL
     @Environment(\.openWindow) private var openWindow
@@ -11,6 +12,7 @@ struct HelpCommands: Commands {
         CommandGroup(replacing: .help) {
             Button("OSMates Help") { openURL(Self.documentation) }
             Divider()
+            Button("Known Issues") { openURL(Self.knownIssues) }
             Button("Acknowledgments") { openWindow(id: AcknowledgmentsWindow.id) }
         }
     }

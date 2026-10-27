@@ -394,6 +394,18 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         windowController?.dockMenu()
     }
 
+    // The library's About panel without credits; CFBundleName is OSMatesWorker, and CFBundleVersion is the version
+    // too, so the panel leaves it out (ADR-0092).
+    @objc func showAbout(_ sender: Any?) {
+        let version = Bundle.main.releaseVersion
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationName: Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "OSMates",
+            .version: "",
+            .applicationVersion: Bundle.main.releaseStage == .beta
+                ? String(localized: "Version \(version) beta") : version,
+        ])
+    }
+
     // Machine > Clipboard, which the window fills from the channel's state.
     func menuNeedsUpdate(_ menu: NSMenu) {
         windowController?.menuNeedsUpdate(menu)

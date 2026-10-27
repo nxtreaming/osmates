@@ -10,6 +10,10 @@ MACOSX_DEPLOYMENT_TARGET = 27.0
 MARKETING_VERSION = 0.1.0
 // Sparkle compares CFBundleVersion, so it is the release version too.
 CURRENT_PROJECT_VERSION = $(MARKETING_VERSION)
+// Sparkle's channel of the release, empty for the default one; `make release CHANNEL=beta` sets it (ADR-0092).
+OSMATES_RELEASE_CHANNEL =
+// The app's and the worker's About panels show it.
+OSMATES_COPYRIGHT = Copyright © 2026 Ngo Quoc Dat. Released under the MIT License.
 
 SWIFT_VERSION = 6.0
 SWIFT_APPROACHABLE_CONCURRENCY = YES

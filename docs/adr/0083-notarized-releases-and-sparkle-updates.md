@@ -8,10 +8,12 @@
   document and puts it and the source beside the disk image, and the workflow keeps the SBOM with its artifacts and
   attests it once the repository is public (8). Point 6 is amended by
   [ADR-0089](0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md): after `docs/releases`' text, the
-  notes say that the Windows agent is unsigned and link to what that means. Points 6 and 8 are amended by
-  [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md):
-  every release has `docs/releases/<version>.md`, and its notes carry the known issues of `docs/guide` (6); the
-  release workflow skips the build of the version published last and moves the branch `site` to the tag (8). Amends:
+  notes say that the Windows agent is unsigned and link to what that means. Points 3, 6 and 8 are amended by
+  [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md): every release has
+  `docs/releases/<version>.md`, and its notes carry the known issues of `docs/guide` (6); `make release` sets the build
+  setting `OSMATES_RELEASE_CHANNEL` to its channel (8), and the release checks it as `OSMatesReleaseChannel` in the
+  app's and the worker's Info.plist (3); the release workflow skips the build of the version published last and moves
+  the branch `site` to the tag (8). Amends:
   - the build settings and CI of [ADR-0006](0006-project-structure-and-tooling.md): `CFBundleVersion` is the release
     version, the app's Info.plist file also holds Sparkle's keys, and a tag runs the release workflow;
   - the consequence of [ADR-0019](0019-macos-guest-agent.md) on releases, and point 11 of

@@ -36,8 +36,7 @@ enum MainMenu {
 
     private static func applicationMenu() -> NSMenu {
         let menu = NSMenu(title: "OSMates")
-        add(
-            String(localized: "About OSMates"), #selector(NSApplication.orderFrontStandardAboutPanel(_:)), to: menu)
+        add(String(localized: "About OSMates"), #selector(WorkerAppDelegate.showAbout(_:)), to: menu)
         menu.addItem(.separator())
         add(String(localized: "Hide OSMates"), #selector(NSApplication.hide(_:)), "h", to: menu)
         add(

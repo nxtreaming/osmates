@@ -399,6 +399,11 @@ make publish VERSION=0.2.0                  # uploads feed/ to the bucket behind
 make sbom DMG=<image>                       # a disk image's SPDX document and WinFsp's source beside it, by hand
 ```
 
+A build before 1.0.0, or one released with `CHANNEL=beta`, is a beta: About and the end of the library's sidebar say so.
+`CHANNEL` sets the build setting `OSMATES_RELEASE_CHANNEL`, which the app's and the worker's Info.plist carry as
+`OSMatesReleaseChannel` and the release checks
+([ADR-0092](docs/adr/0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md)).
+
 `make release` first checks that the tree is committed, with no untracked file in the folders the build reads, and that
 every credential is there, and names any that is not. Before anything is notarized it builds `osmates-sbom` and fetches
 WinFsp's source and `pyspdxtools` 0.8.5 into `.build/sbom`, with its dependencies, each pinned by SHA-256 in

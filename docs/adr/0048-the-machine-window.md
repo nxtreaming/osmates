@@ -58,6 +58,9 @@
   Points 3 and 15 and the consequence on ⌘Q are amended by [ADR-0091](0091-quitting-a-machine-asks-first.md): the
   worker's Quit has ⌘Q, which reaches it while the keyboard is released, and asks before it turns the machine off, or
   follows the setting, instead of shutting down as `vm stop` does.
+  Point 3 is amended by [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md):
+  About OSMates shows the library's panel without credits: the name OSMates, the version once, "beta" after it in a
+  beta, and the app's copyright.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

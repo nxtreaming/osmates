@@ -1,12 +1,22 @@
 # ADR-0092: User docs live in this repository, and osmates.com publishes each release's
 
-- Status: accepted. Roadmap RL-04 and RL-12, the part in this repository; the beta labels of RL-12 and the site's
-  pages are decided with their own changes. Amends:
+- Status: accepted. Roadmap RL-04 and RL-12, the part in this repository; the site's pages are decided with their
+  own changes. Amends:
   - [ADR-0006](0006-project-structure-and-tooling.md): `make docs-reference`, and CI checks that `docs/reference` is
-    what the build prints and that the guides' links resolve;
-  - [ADR-0083](0083-notarized-releases-and-sparkle-updates.md) point 6, as ADR-0087 and ADR-0089 left it: every
-    release has `docs/releases/<version>.md`, and its notes carry the known issues; point 8: the release workflow skips
-    the version published last and moves the branch `site` to the release's tag;
+    what the build prints and that the guides' links resolve; build settings: the shared setting
+    `OSMATES_RELEASE_CHANNEL`, which `make release CHANNEL=beta` sets, and the worker's Info.plist file, which holds it
+    as `OSMatesReleaseChannel`, as the app's does, since no `INFOPLIST_KEY_` setting carries it;
+  - [ADR-0047](0047-library-window-and-machine-creator.md) point 4: in a beta, the sidebar ends with
+    "OSMates <version> beta" and a Known Issues link;
+  - [ADR-0048](0048-the-machine-window.md) point 3: the machine window's About OSMates shows the library's panel,
+    named OSMates, without credits;
+  - [ADR-0083](0083-notarized-releases-and-sparkle-updates.md) point 3: the release checks `OSMatesReleaseChannel`
+    in the app's and the worker's Info.plist; point 6, as ADR-0087 and ADR-0089 left it: every release has
+    `docs/releases/<version>.md`, and its notes carry the known issues; point 8: `make release` passes its channel
+    to the build as `OSMATES_RELEASE_CHANNEL`, and the release workflow skips the version published last and moves
+    the branch `site` to the release's tag;
+  - [ADR-0087](0087-open-source-notices-and-sbom.md) point 7: the Help menu has Known Issues after the separator,
+    before Acknowledgments;
   - [ADR-0089](0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md) points 4 and 5: the guide is
     `docs/guide/windows-guest-agent.md`, and the notes link it from the known issue about the unsigned agent;
   - [ADR-0060](0060-stops-wait-for-windows-servicing.md)'s consequences,
@@ -22,6 +32,11 @@
     workaround, a page with no title that `navigation.json` leaves out, and a client missing from `agents.md`. Each
     passed once the edit was reverted. `GuideTests.siteLinkProblemsAreTheSitesPages` runs every branch of the link
     check, and `ReleaseNotesTests` each of `release.sh`'s refusals.
+  - The beta labels: `ReleaseStageTests` (the major number, the channel, a version that isn't a number) and
+    `ReleaseChannelTests` (`check_channel` passes the release's channel and refuses another, or a worker without the
+    key). `make build` without and with `OSMATES_RELEASE_CHANNEL=beta`: PlistBuddy reads an empty
+    `OSMatesReleaseChannel`, then `beta`, in both Info.plist files, and `check_channel` refuses the beta build with
+    `CHANNEL=`. The build's `.stringsdata` keys match both String Catalogs.
   - The `check` job's step, run on a scratch repository with a local downloads folder: a tag with no disk image
     builds; a disk image without its appcast item, a version published on the other channel, another commit tagged
     with the version and a `MARKETING_VERSION` that isn't the tag's each stop it; the newest version, on its channel and
@@ -34,7 +49,9 @@
   - To come: CI's reference check and its guide link job on the pull request; the `site` job's refs API calls across
     a workflow change on scratch branches, where GitHub is expected to refuse the move;
     `IntegrationTests.ReleaseInstall.updatesThroughSparkle` with the notes required; the osmates.com repository's
-    build, tests and link check on a pinned commit of this repository.
+    build, tests and link check on a pinned commit of this repository; `AcknowledgmentsUITests`,
+    `LibraryUITests.testSidebarSaysBetaAndLinksKnownIssues` and `EngineWindowUITests.testAboutPanelSaysBeta`,
+    compiled, run by the owner with `make uitest`.
 
 ## Context
 
@@ -82,6 +99,13 @@ listed in the roadmap are fixed. Of the open FX items:
 Of what [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md) leaves, the console log without the kernel's
 messages on images without grubby or update-grub is a known issue. The removable-media loader a disk image needs and
 the 64 KiB-page kernels Apple silicon doesn't run are limits Apple sets.
+
+AppKit's About panel shows its `ApplicationVersion` option as the version, with "Version" before it when it looks like
+a number, and leaves the build out when the `Version` option is empty. It names the app with `CFBundleName` unless the
+`ApplicationName` option gives one, and shows the main bundle's `Credits.rtf`. `CFBundleVersion` equals the version
+([ADR-0083](0083-notarized-releases-and-sparkle-updates.md)), so the panel showed the number twice, in the library and
+in machine windows, whose worker has its own About item, the `CFBundleName` `OSMatesWorker` and no `Credits.rtf`.
+Apple's style guide writes "beta" in lowercase unless it is part of a name.
 
 GitHub's `GITHUB_TOKEN` can't push commits that change workflow files, and `permissions:` can't give it the
 Workflows permission. GitHub's REST reference lets a token create or update a ref with Contents write, or with Contents
@@ -156,6 +180,19 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
    reference at `/docs/cli/<command path>` and `/docs/mcp/<tool>`, and the notes at `/changelog`. A relative link that
    leaves `docs/guide` becomes a link to the file on GitHub at the pinned commit. How it builds and checks that is the
    site repository's.
+8. **Beta.** A build is a beta when its version's major number is 0, or when it was released on Sparkle's beta
+   channel. `ReleaseStage` in `OSMatesPresentation` decides it from the bundle's `CFBundleShortVersionString` and
+   `OSMatesReleaseChannel`. `make release CHANNEL=beta` sets the build setting `OSMATES_RELEASE_CHANNEL`, empty in
+   `Configs/Shared.xcconfig`, which `OSMates/Info.plist` and `OSMatesWorker/Info.plist` carry as
+   `OSMatesReleaseChannel`; `release.sh`'s `check_channel`, in `verify_app`, stops a release when either is missing or
+   isn't the release's channel.
+   - About OSMates, in the library and in a machine window, leaves the build number out, since it equals the version,
+     and in a beta reads "Version 0.3.0 beta". The worker's panel takes `CFBundleDisplayName` as its name, carries the
+     app's copyright and has no credits, which point to the library's Help menu.
+   - In a beta, the library's sidebar ends with "OSMates 0.3.0 beta" and a Known Issues link, in a bar the rows
+     scroll under.
+   - Every build's Help menu has Known Issues after the separator, before Acknowledgments. It and the sidebar's link
+     open `https://osmates.com/docs/known-issues`, as OSMates Help opens `https://osmates.com/docs`.
 
 Not chosen:
 
@@ -174,6 +211,7 @@ Not chosen:
 - Publishing the appcast only after the site's deploy: every update would wait for a deploy by hand.
 - Front matter: GitHub shows it as a table above the page.
 - The engine sentence on the landing page too: the owner kept the landing's hero line, and its FAQ answers QEMU.
+- "Beta" in the library window's subtitle, which sits under the selected machine's name, or in the app's name.
 
 ## Consequences
 
@@ -189,3 +227,4 @@ Not chosen:
 - A release that stops before it publishes has its tag deleted before its version is tagged again.
 - CI runs the unsigned build's `osmates`, which runs on Apple silicon with the linker's ad hoc signature.
 - The history rewrite before the repository goes public changes every commit, so the site's pin moves after it.
+- The beta label goes at 1.0.0, and comes back for a build on the beta channel.
