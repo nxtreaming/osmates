@@ -43,7 +43,10 @@
   person's Quit is answered at once and the worker quits once its machine ended; only macOS's quit at a logout, restart
   or shutdown is refused while a stop waits for Windows. The consequences are amended by
   [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md):
-  the stop's wait and the recovery key, which they say the README covers, are in `docs/guide/windows.md`.
+  the stop's wait and the recovery key, which they say the README covers, are in `docs/guide/windows.md`. Point 4 is
+  amended by part 4 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) (point 20): a revert turns a running, paused
+  or starting machine off once the snapshot its policy takes first is saved, without the guest's shutdown, and still
+  waits for a machine that was already shutting down.
 - Date: 2026-10-18
 - Evidence: `WindowsScreenTests`, `GuestRestartsTests`, `ShutdownWaitTests`, `DeadlineTests`,
   `TextRecognitionDeadlineTests`, `TerminationSignalTests`, `NVMeTests.countsTheBytesOfWritesThatWentThrough`,
@@ -54,7 +57,8 @@
   (`aForcedStopPowersOffWithoutTheGuest`, `aWorkerThatDoesNotAnswerIsForceQuit`,
   `aWorkerThatRefusesThePowerOffIsForceQuit`, `aForceQuitWorkerThatOutlastsItsBoundIsKilled`,
   `aForcedStopOfAMacInstallationIsRefused`, `aForcedStopOfAMachineWithoutAWorkerIsNotReady`,
-  `revertForcesOnlyPastTheOldBound`, `aRevertThatAPlainStopEndsIsNotForced`, `anEphemeralStopForcesOnlyPastTheOldBound`,
+  `aRevertOfAMachineThatShutsDownForcesOnlyPastTheOldBound`, `aRevertOfAMachineWhoseShutdownEndsIsNotForced`,
+  `anEphemeralStopForcesOnlyPastTheOldBound`,
   `aStopOfAKeptMachineIsNeverForced`,
   `showsTheScreenOfAStopThatWaitsForWindows`, `aReportCarriesTheShutdownWait`), `VirtualMachineRunnerTests`
   (`waitsForAWindowsThatTookTheShutdown`, `showsTheUpdatePercent`, `cutsAShutdownWithoutProgress`, `cutsAtTheCap`,

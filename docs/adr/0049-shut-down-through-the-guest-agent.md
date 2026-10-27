@@ -21,6 +21,8 @@
   [ADR-0064](0064-hypervisor-memory-and-suspend.md): the worker's Quit suspends a machine that can, and shuts down
   only one that cannot. It is amended again by [ADR-0091](0091-quitting-a-machine-asks-first.md): a person's Quit asks
   first or follows the Quit setting, and macOS's quit suspends a machine that can, or shuts it down under Shut Down.
+  The first consequence is amended by part 4 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) (point 20): a revert
+  turns a running machine off without its guest's shutdown.
 - Date: 2026-10-12
 - Evidence: `VirtualMachineRunnerTests` (`asksTheAgentToPowerTheGuestOff`, `shutDownAsksTheGuestFirst`,
   `pressesThePowerButtonWhenTheAgentRefuses`, `pressesThePowerButtonWhenTheAgentDoesNotAnswer`,

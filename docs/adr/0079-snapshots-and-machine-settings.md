@@ -41,6 +41,8 @@
   guest agent now flushes first on both engines, point 15 of ADR-0064, whose suspend such a machine refuses, and point
   5 of [ADR-0032](0032-agent-protocol-2.md), to which it adds `usb/controllers`. A person's quit never suspends such a
   machine, and its question offers only Shut Down, with the reason ([ADR-0091](0091-quitting-a-machine-asks-first.md)).
+  Point 13 is amended by part 4 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) (point 22): the flush before a
+  snapshot waits 2 seconds at most, and a snapshot whose flush outlasts it takes crash-consistent disks.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,
