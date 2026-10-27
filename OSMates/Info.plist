@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
     Only what has no INFOPLIST_KEY_ build setting: the osmates URL scheme, whose links bring a question for the person
-    forward (ADR-0077) or open a machine's Snapshots or Settings window (ADR-0079) and do nothing else, and Sparkle's
-    feed, its key and its checks (ADR-0083).
+    forward (ADR-0077) or open a machine's Snapshots or Settings window (ADR-0079) and do nothing else, Sparkle's feed,
+    its key and its checks (ADR-0083), and the release's channel, which makes a build a beta (ADR-0092).
 -->
 <plist version="1.0">
 <dict>
@@ -28,5 +28,7 @@
     <true/>
     <key>SURequireSignedFeed</key>
     <true/>
+    <key>OSMatesReleaseChannel</key>
+    <string>$(OSMATES_RELEASE_CHANNEL)</string>
 </dict>
 </plist>
