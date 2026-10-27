@@ -25,6 +25,7 @@ import Testing
             var asked = false
             var shownOnceAsked: String?
             var unreadableOnceAsked = false
+            var unreadableWhileFinishing = 0
             var logs: [String] = []
             var desktopAfterReads = 0
             var listens = true
@@ -33,24 +34,33 @@ import Testing
             var installerStartsRootAgent = true
             var stops = true
             var pressThrows = false
+            var refusesInputAt: InputAction?
+            var pkillExitCode: Int32 = 0
             var holdsAt: InputAction?
+            var holdsOnceUtilitiesCloses = false
             var heldSince: SuspendingClock.Instant?
             var heldBefore = Duration.zero
             var restartsRootAgentAt: InputAction?
             var restartedAgentAnswers = true
             var restartedRootAgent: FakeGuestAgent?
+            var lastInput: ContinuousClock.Instant?
+            var askedAt: ContinuousClock.Instant?
+            var shownAtStop: [String] = []
         }
 
         private let state = Mutex(State())
         let screen: FakeMacScreen
         let setUpAgent: FakeGuestAgent
-        let rootAgent = FakeGuestAgent(identity: FakeGuestAgent.identity(system: .macOS))
+        let rootAgent: FakeGuestAgent
 
         init() {
             let box = Box()
             screen = FakeMacScreen(user: MacOSSetUpTests.user) { box.guest?.input ?? [] }
             setUpAgent = FakeGuestAgent(identity: FakeGuestAgent.identity(system: .macOS)) { command in
                 box.guest?.ranInstaller(command) ?? GuestCommandResult(exitCode: 1)
+            }
+            rootAgent = FakeGuestAgent(identity: FakeGuestAgent.identity(system: .macOS)) { command in
+                box.guest?.ranAsRoot(command) ?? GuestCommandResult(exitCode: 1)
             }
             rootAgent.isReachable = false
             rootAgent.whenPoweredOff = { _ in box.guest?.stop("power off") }
@@ -80,7 +90,9 @@ import Testing
 
         private func restartRootAgent() {
             rootAgent.disconnect()
-            let restarted = FakeGuestAgent(identity: FakeGuestAgent.identity(system: .macOS))
+            let restarted = FakeGuestAgent(identity: FakeGuestAgent.identity(system: .macOS)) { [weak self] command in
+                self?.ranAsRoot(command) ?? GuestCommandResult(exitCode: 1)
+            }
             restarted.isReachable = restartedAgentAnswers
             restarted.whenPoweredOff = { [weak self] _ in self?.stop("power off") }
             state.withLock { $0.restartedRootAgent = restarted }
@@ -100,6 +112,15 @@ import Testing
         var stopRequests: Int { state.withLock { $0.stopRequests } }
         var logs: [String] { state.withLock { $0.logs } }
         var isHeld: Bool { state.withLock { $0.heldSince != nil } }
+        // The screen's lines as macOS was asked to shut down.
+        var shownAtStop: [String] { state.withLock { $0.shownAtStop } }
+
+        var askedAt: ContinuousClock.Instant? { state.withLock { $0.askedAt } }
+
+        // From the last key to the request to shut down.
+        var lastInputToStop: Duration? {
+            state.withLock { state in state.lastInput.flatMap { last in state.askedAt.map { $0 - last } } }
+        }
 
         var heldTime: Duration {
             state.withLock { state in state.heldBefore + (state.heldSince.map { .now - $0 } ?? .zero) }
@@ -136,6 +157,30 @@ import Testing
             set { state.withLock { $0.stops = newValue } }
         }
 
+        // Vision reads nothing for this many reads once the set-up is finishing.
+        var unreadableWhileFinishing: Int {
+            get { state.withLock { $0.unreadableWhileFinishing } }
+            set { state.withLock { $0.unreadableWhileFinishing = newValue } }
+        }
+
+        // The keyboard refuses this action, as one whose input is gone.
+        var refusesInputAt: InputAction? {
+            get { state.withLock { $0.refusesInputAt } }
+            set { state.withLock { $0.refusesInputAt = newValue } }
+        }
+
+        // What pkill exits with; any but 0 ends nothing.
+        var pkillExitCode: Int32 {
+            get { state.withLock { $0.pkillExitCode } }
+            set { state.withLock { $0.pkillExitCode = newValue } }
+        }
+
+        // The host holds the machine at the first read that shows Utilities closed after a cmd+w.
+        var holdsOnceUtilitiesCloses: Bool {
+            get { state.withLock { $0.holdsOnceUtilitiesCloses } }
+            set { state.withLock { $0.holdsOnceUtilitiesCloses = newValue } }
+        }
+
         // The press stops a guest that `stops`, then throws, as a press that meets the machine stopping does.
         var pressThrows: Bool {
             get { state.withLock { $0.pressThrows } }
@@ -157,9 +202,12 @@ import Testing
         // The agent's power/off or the power button.
         fileprivate func stop(_ entry: String) {
             note(entry)
+            let shown = screen.lines().map(\.text)
             state.withLock { state in
                 state.asked = true
                 state.stopped = state.stops
+                state.askedAt = state.askedAt ?? .now
+                state.shownAtStop = shown
             }
         }
 
@@ -186,6 +234,16 @@ import Testing
             }
         }
 
+        // pkill as the account ends Terminal.
+        fileprivate func ranAsRoot(_ command: GuestCommand) -> GuestCommandResult {
+            note("as \(command.user ?? "root"): \(command.arguments.joined(separator: " "))")
+            let exitCode = pkillExitCode
+            if command.arguments == ["/usr/bin/pkill", "-TERM", "-x", "Terminal"], exitCode == 0 {
+                screen.endTerminal()
+            }
+            return GuestCommandResult(exitCode: exitCode)
+        }
+
         fileprivate func ranInstaller(_ command: GuestCommand) -> GuestCommandResult {
             note("installer \(command.arguments.joined(separator: " "))")
             let (result, starts) = state.withLock { ($0.installer, $0.installerStartsRootAgent) }
@@ -202,9 +260,13 @@ import Testing
                     let (read, shown, unreadable) = state.withLock { state in
                         state.reads += 1
                         state.readsWhileHeld += state.heldSince == nil ? 0 : 1
+                        let whileFinishing =
+                            !state.asked && state.steps.last == .finishing
+                            && state.unreadableWhileFinishing > 0
+                        state.unreadableWhileFinishing -= whileFinishing ? 1 : 0
                         return (
                             state.reads, state.asked ? state.shownOnceAsked : nil,
-                            state.asked && state.unreadableOnceAsked
+                            state.asked && state.unreadableOnceAsked || whileFinishing
                         )
                     }
                     guard !unreadable else { return nil }
@@ -215,10 +277,22 @@ import Testing
                     if let shown {
                         lines.append(ScreenText(text: shown, confidence: 1, x: 900, y: 800, width: 900, height: 36))
                     }
+                    let closed =
+                        input.contains(.press(MacOSSetUp.closeWindow))
+                        && !lines.contains { $0.text.hasSuffix("Utilities") }
+                    state.withLock { state in
+                        if state.holdsOnceUtilitiesCloses, closed {
+                            state.holdsOnceUtilitiesCloses = false
+                            state.heldSince = .now
+                        }
+                    }
                     return MacOSSetUp.Screen(lines: lines, height: FakeMacScreen.height)
                 },
                 perform: { [self] actions in
                     let restarts = try state.withLock { state in
+                        if let refusesAt = state.refusesInputAt, actions.contains(refusesAt) {
+                            throw ServiceError.controlFailed("The keyboard is gone.")
+                        }
                         if let holdsAt = state.holdsAt, actions.contains(holdsAt) {
                             state.holdsAt = nil
                             state.heldSince = .now
@@ -227,6 +301,7 @@ import Testing
                             throw ServiceError.machinePaused(VirtualMachineID(), "The person paused the machine.")
                         }
                         state.input += actions
+                        state.lastInput = .now
                         guard let restartsAt = state.restartsRootAgentAt, actions.contains(restartsAt) else {
                             return false
                         }
@@ -285,7 +360,7 @@ import Testing
         budget: .seconds(20), screenPoll: .milliseconds(5), utilitiesWait: .seconds(2), appWait: .seconds(2),
         promptWait: .seconds(2), agentProbe: .milliseconds(30), setUpAgentWait: .milliseconds(300),
         setUpAgentRetry: .milliseconds(10), installerLimit: .seconds(5), agentWait: .milliseconds(300),
-        stopWait: .milliseconds(300))
+        settle: .milliseconds(20), stopWait: .milliseconds(300))
 
     func failure(
         _ guest: Guest, guestSteps: [MacOSSetUp.GuestStep] = [], timing: MacOSSetUp.Timing = MacOSSetUpTests.timing
@@ -323,6 +398,161 @@ import Testing
         #expect(guest.rootAgent.diskFlushes == 1)
         #expect(guest.rootAgent.powerOffs == 1 && guest.stopRequests == 0, "through the agent, as vm stop")
         #expect(!guest.screen.lines().contains { $0.text.hasSuffix("Utilities") }, "the next login shows no window")
+    }
+
+    // Finder missed the first cmd+w: the set-up presses again, and asks macOS to shut down only once no line reads
+    // Utilities and Finder had its time to save its windows (ADR-0080 point 10).
+    @Test func powersOffOnlyOnceUtilitiesIsGone() async throws {
+        let guest = Guest()
+        guest.screen.missedCloses = 1
+        var timing = Self.timing
+        timing.settle = .milliseconds(300)
+
+        try await guest.setUp(timing: timing).run(user: Self.user, password: Self.password)
+
+        #expect(
+            guest.journal.suffix(6) == [
+                "press command+q", "press command+w", "press command+w", "root agent", "flush", "power off",
+            ], "\(guest.journal)")
+        #expect(!guest.shownAtStop.contains { $0.hasSuffix("Utilities") }, "\(guest.shownAtStop)")
+        let settled = try #require(guest.lastInputToStop)
+        #expect(settled >= timing.settle, "power/off \(settled) after the last cmd+w")
+    }
+
+    // A hold while Finder saves leaves the time out: power/off comes the whole settle after the resume.
+    @Test func aHoldDuringTheSettleDoesNotCount() async throws {
+        let guest = Guest()
+        guest.holdsOnceUtilitiesCloses = true
+        var timing = Self.timing
+        timing.settle = .milliseconds(300)
+        let resumed = Task {
+            for _ in 0..<2000 where !guest.isHeld {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            try await Task.sleep(for: .seconds(1))
+            let at = ContinuousClock.now
+            guest.resume()
+            return at
+        }
+
+        try await guest.setUp(timing: timing).run(user: Self.user, password: Self.password)
+        let resumedAt = try await resumed.value
+
+        let asked = try #require(guest.askedAt)
+        #expect(asked - resumedAt >= timing.settle, "power/off \(asked - resumedAt) after the resume")
+        #expect(guest.heldTime >= .seconds(1))
+        #expect(guest.readsWhileHeld == 0)
+        #expect(guest.rootAgent.powerOffs == 1 && guest.stopRequests == 0)
+    }
+
+    @Test func theSettleEndsWithTheBudget() async throws {
+        let guest = Guest()
+        var timing = Self.timing
+        timing.budget = .seconds(3)
+        timing.settle = .seconds(30)
+        let started = ContinuousClock.now
+
+        try await guest.setUp(timing: timing).run(user: Self.user, password: Self.password)
+
+        #expect(ContinuousClock.now - started < .seconds(10))
+        #expect(guest.rootAgent.powerOffs == 1 && guest.stopRequests == 0)
+    }
+
+    // A window still there after the second cmd+w is logged with the screen, and the set-up shuts macOS down.
+    @Test func logsAUtilitiesWindowThatStaysAndGoesOn() async throws {
+        let guest = Guest()
+        guest.screen.missedCloses = 5
+
+        try await guest.setUp().run(user: Self.user, password: Self.password)
+
+        #expect(guest.input.filter { $0 == .press(MacOSSetUp.closeWindow) }.count == 2)
+        #expect(
+            guest.logs.contains {
+                $0.hasPrefix("Finder's Utilities window stays open; the screen shows: ") && $0.contains("Utilities")
+            }, "\(guest.logs)")
+        #expect(guest.rootAgent.powerOffs == 1 && guest.stopRequests == 0)
+    }
+
+    // cmd+q did not take, as when Terminal asks first: the root agent ends it as the account, before Finder's window
+    // closes and the shutdown.
+    @Test func endsTerminalThroughTheAgentWhenItDoesNotQuit() async throws {
+        let guest = Guest()
+        guest.screen.quitsTerminal = false
+
+        try await guest.setUp().run(user: Self.user, password: Self.password)
+
+        #expect(
+            guest.journal.suffix(7) == [
+                "press command+q", "root agent", "as ana: /usr/bin/pkill -TERM -x Terminal", "press command+w",
+                "root agent", "flush", "power off",
+            ], "\(guest.journal)")
+        #expect(guest.rootAgent.commands.map(\.user) == [Self.user])
+        #expect(guest.logs.contains("Terminal did not quit; the set-up ends it as ana."), "\(guest.logs)")
+        #expect(!guest.shownAtStop.contains { $0.contains("\(Self.user)@") || $0.hasSuffix("Utilities") })
+        #expect(guest.rootAgent.powerOffs == 1 && guest.stopRequests == 0)
+    }
+
+    // A screen that cannot be read does not show Terminal leave: the agent ends it, with no cmd+q.
+    @Test func endsTerminalThroughTheAgentWhenTheScreenCannotBeRead() async throws {
+        let guest = Guest()
+        guest.unreadableWhileFinishing = 1
+
+        try await guest.setUp().run(user: Self.user, password: Self.password)
+
+        #expect(
+            guest.journal.suffix(6) == [
+                "root agent", "as ana: /usr/bin/pkill -TERM -x Terminal", "press command+w", "root agent", "flush",
+                "power off",
+            ], "\(guest.journal)")
+        #expect(!guest.input.contains(.press(MacOSSetUp.quit)))
+        #expect(
+            guest.logs.contains("The menu bar does not show Terminal; the set-up ends any Terminal as ana."),
+            "\(guest.logs)")
+        #expect(!guest.shownAtStop.contains { $0.contains("\(Self.user)@") }, "\(guest.shownAtStop)")
+        #expect(guest.rootAgent.powerOffs == 1 && guest.stopRequests == 0)
+    }
+
+    @Test func endsTerminalThroughTheAgentWhenTheKeyboardRefusesCmdQ() async throws {
+        let guest = Guest()
+        guest.refusesInputAt = .press(MacOSSetUp.quit)
+
+        try await guest.setUp().run(user: Self.user, password: Self.password)
+
+        #expect(guest.rootAgent.commands.map(\.arguments) == [["/usr/bin/pkill", "-TERM", "-x", "Terminal"]])
+        #expect(
+            guest.logs.contains {
+                $0.hasPrefix("Terminal was not asked to quit: The keyboard did not take the input: ")
+                    && $0.hasSuffix("; the set-up ends it as ana.")
+            }, "\(guest.logs)")
+        #expect(!guest.shownAtStop.contains { $0.contains("\(Self.user)@") }, "\(guest.shownAtStop)")
+        #expect(guest.rootAgent.powerOffs == 1 && guest.stopRequests == 0)
+    }
+
+    // A Terminal that pkill does not end is logged with the screen, and the set-up still shuts macOS down.
+    @Test(arguments: [false, true]) func logsATerminalItCannotEndAndGoesOn(agentAnswers: Bool) async throws {
+        let guest = Guest()
+        guest.screen.quitsTerminal = false
+        if agentAnswers {
+            guest.pkillExitCode = 2
+        } else {
+            guest.screen.sigtermEndsTerminal = false
+            guest.rootAgent.loseAnswers(of: "process/start")
+        }
+
+        try await guest.setUp().run(user: Self.user, password: Self.password)
+
+        let ended =
+            agentAnswers
+            ? "pkill could not end Terminal: it exited with 2" : "The guest agent could not end Terminal: "
+        #expect(
+            guest.logs.contains { $0.hasPrefix(ended) && (agentAnswers || $0.contains("process/start")) },
+            "\(guest.logs)")
+        #expect(
+            guest.logs.contains {
+                $0.hasPrefix("Terminal is still in front after it was ended; the screen shows: ")
+                    && $0.contains("Terminal")
+            }, "\(guest.logs)")
+        #expect(guest.rootAgent.powerOffs == 1 && guest.stopRequests == 0)
     }
 
     @Test func typesNothingUntilTheMenuBarShowsTheApp() async throws {
@@ -391,7 +621,11 @@ import Testing
 
         try await guest.setUp().run(user: Self.user, password: Self.password)
 
-        #expect(guest.journal == ["root agent", "press command+w", "root agent", "flush", "power off"])
+        #expect(
+            guest.journal == [
+                "root agent", "root agent", "as ana: /usr/bin/pkill -TERM -x Terminal", "press command+w",
+                "root agent", "flush", "power off",
+            ], "\(guest.journal)")
         #expect(guest.input == [.press(MacOSSetUp.closeWindow)])
         #expect(guest.setUpAgent.commands.isEmpty)
         #expect(guest.steps == [.startingMacOS, .finishing])

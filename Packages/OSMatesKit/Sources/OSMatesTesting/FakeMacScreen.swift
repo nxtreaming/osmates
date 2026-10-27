@@ -11,6 +11,10 @@ public final class FakeMacScreen: TextRecognizer {
         var opensUtilities = true
         var frontOverUtilities: String?
         var showsPrompt = true
+        var quitsTerminal = true
+        var sigtermEndsTerminal = true
+        var missedCloses = 0
+        var terminalEndedAt: Int?
         var reads = 0
         var preparations = 0
     }
@@ -42,44 +46,79 @@ public final class FakeMacScreen: TextRecognizer {
         set { state.withLock { $0.showsPrompt = newValue } }
     }
 
+    // False keeps Terminal in front after cmd+q, as one that asks before it quits.
+    public var quitsTerminal: Bool {
+        get { state.withLock { $0.quitsTerminal } }
+        set { state.withLock { $0.quitsTerminal = newValue } }
+    }
+
+    // False keeps Terminal in front after SIGTERM, as one the signal did not reach.
+    public var sigtermEndsTerminal: Bool {
+        get { state.withLock { $0.sigtermEndsTerminal } }
+        set { state.withLock { $0.sigtermEndsTerminal = newValue } }
+    }
+
+    // How many cmd+w Finder misses before one closes Utilities.
+    public var missedCloses: Int {
+        get { state.withLock { $0.missedCloses } }
+        set { state.withLock { $0.missedCloses = newValue } }
+    }
+
+    // Terminal's process ends after the input so far, as SIGTERM ends it: Finder comes to the front.
+    public func endTerminal() {
+        let count = input().count
+        state.withLock { state in
+            if state.sigtermEndsTerminal {
+                state.terminalEndedAt = count
+            }
+        }
+    }
+
     public var reads: Int {
         state.withLock { $0.reads }
     }
 
     public func lines() -> [ScreenText] {
-        let (opensUtilities, frontOverUtilities, showsPrompt) = state.withLock {
-            ($0.opensUtilities, $0.frontOverUtilities, $0.showsPrompt)
-        }
+        let screen = state.withLock { $0 }
         var front = "Finder"
         var lines: [ScreenText] = []
         var inUtilities = false
         var typed = ""
-        for action in input() {
-            switch action {
-            case .press(MacOSSetUp.goToUtilities) where front == "Finder" && opensUtilities:
+        var missed = 0
+        let actions = input()
+        for index in 0...actions.count {
+            if index == screen.terminalEndedAt, front == "Terminal" {
+                front = "Finder"
+                typed = ""
+            }
+            guard index < actions.count else { break }
+            switch actions[index] {
+            case .press(MacOSSetUp.goToUtilities) where front == "Finder" && screen.opensUtilities:
                 inUtilities = true
             case .type(let text):
                 typed += text
             case .press(MacOSSetUp.open) where front == "Finder" && inUtilities && typed.hasSuffix("Terminal"):
                 front = "Terminal"
                 typed = ""
-            case .press(MacOSSetUp.quit) where front == "Terminal":
+            case .press(MacOSSetUp.quit) where front == "Terminal" && screen.quitsTerminal:
                 front = "Finder"
                 typed = ""
+            case .press(MacOSSetUp.closeWindow) where front == "Finder" && missed < screen.missedCloses:
+                missed += 1
             case .press(MacOSSetUp.closeWindow) where front == "Finder":
                 inUtilities = false
             default:
                 break
             }
         }
-        let shown = inUtilities && front == "Finder" ? frontOverUtilities ?? front : front
+        let shown = inUtilities && front == "Finder" ? screen.frontOverUtilities ?? front : front
         lines.append(Self.line("• \(shown) File Edit View Window Help", x: 25, y: 4, width: 741, height: 51))
         lines.append(Self.line("Q 8 Tue Oct 20 11:51 AM", x: 2428, y: 13, width: 419, height: 34))
         if inUtilities, front == "Finder" {
             lines.append(Self.line("< > Utilities", x: 959, y: 330, width: 255, height: 38))
             lines.append(Self.line("Terminal", x: 1105, y: 640, width: 147, height: 36))
         }
-        if front == "Terminal", showsPrompt {
+        if front == "Terminal", screen.showsPrompt {
             lines.append(Self.line("Last login: Tue Oct 20 11:50:12 on console", x: 700, y: 420, width: 700))
             let prompt = "[\(user)@\(user)s-Virtual-Machine ~ % "
             lines.append(Self.line(prompt + typed.replacingOccurrences(of: "\n", with: ""), x: 700, y: 460, width: 900))
