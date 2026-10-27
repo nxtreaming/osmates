@@ -55,9 +55,9 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case guestScreenLocked(user: String)
     // A User Account Control prompt shows on the secure desktop, which no program of the user's can read (ADR-0058).
     case guestPromptShows(user: String)
-    // macOS has not allowed OSMates Agent to use accessibility features, which only a person in the guest does
-    // (ADR-0081).
-    case guestAccessibilityNotAllowed
+    // macOS has not allowed OSMates Agent to use accessibility features, which only a person in the guest does, in the
+    // pane its version shows; nil while the version is not known (ADR-0081).
+    case guestAccessibilityNotAllowed(MacAccessibilityPane?)
     // The ref names no element the guest holds now, and why (ADR-0058).
     case staleElement(ref: String, reason: String)
     case noSuchJob(String)
@@ -329,10 +329,10 @@ extension ServiceError: CustomStringConvertible {
         case .guestPromptShows(let user):
             "A User Account Control prompt shows in the guest, which no program of \(user)'s can read. Answer it at "
                 + "the machine's window or with `osmates vm key <vm>`."
-        case .guestAccessibilityNotAllowed:
+        case .guestAccessibilityNotAllowed(let pane):
             "macOS in this machine has not allowed OSMates Agent to use accessibility features. A person at the "
-                + "machine's window allows it once: in macOS's request if it shows, otherwise in System Settings > "
-                + "Privacy & Security > Accessibility, by turning on OSMates Agent. Clones of the machine keep it."
+                + "machine's window allows it once: in macOS's request if it shows, otherwise in "
+                + "\(MacAccessibilityPane.path(of: pane)), by turning on OSMates Agent. Clones of the machine keep it."
         case .staleElement(let ref, let reason):
             "Element \(ref) is no longer in the guest's accessibility tree: \(reason). Read the elements again."
         case .noSuchJob(let job):

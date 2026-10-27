@@ -6,7 +6,11 @@ use crate::accessibility::walk::Accessibility;
 use crate::accessibility::walk::tests::{FakeSource, button, rect};
 
 const EPOCH: &str = "0123456789abcdef";
-const POLL: (Duration, Duration) = (Duration::from_millis(20), Duration::from_secs(2));
+const CHECKS: TrustChecks = TrustChecks {
+    every: Duration::from_millis(20),
+    until: Duration::from_secs(2),
+    recheck: Duration::from_millis(300),
+};
 
 fn me() -> u32 {
     // SAFETY: no memory requirements.
@@ -23,6 +27,11 @@ fn folder(name: &str) -> PathBuf {
 #[derive(Default)]
 struct Fake {
     trusted: AtomicBool,
+    // A grant that only a process started after it reads, as on macOS 27.2.
+    anew: AtomicBool,
+    checks: AtomicUsize,
+    // How long that new process takes to answer.
+    check_takes: Mutex<Duration>,
     // What trusted() answers when AX does not load.
     broken: Mutex<Option<RpcError>>,
     asks: AtomicUsize,
@@ -42,6 +51,13 @@ impl Host for Arc<Fake> {
             Some(error) => Err(error),
             None => Ok(self.trusted.load(Ordering::SeqCst)),
         }
+    }
+
+    fn trusted_in_a_new_process(&self) -> bool {
+        let takes = *self.check_takes.lock().unwrap();
+        thread::sleep(takes);
+        self.checks.fetch_add(1, Ordering::SeqCst);
+        self.anew.load(Ordering::SeqCst) || self.trusted.load(Ordering::SeqCst)
     }
 
     fn ask(&self) {
@@ -148,7 +164,7 @@ fn serve_on(registry: &Arc<Registry>, uid: u32, session: &Arc<Session<Arc<Fake>>
 }
 
 fn served(registry: &Arc<Registry>, uid: u32, host: Arc<Fake>) -> Arc<Session<Arc<Fake>>> {
-    let session = Session::timed(host, POLL, KEEP);
+    let session = Session::timed(host, CHECKS, KEEP);
     serve_on(registry, uid, &session);
     session
 }
@@ -446,7 +462,7 @@ fn a_grant_seen_at_any_check_restarts_the_helper_before_ax() {
     // At a read, which the helper the restart starts answers.
     let registry = Arc::new(Registry::default());
     let host = fake(false);
-    let session = Session::timed(Arc::clone(&host), POLL, KEEP);
+    let session = Session::timed(Arc::clone(&host), CHECKS, KEEP);
     let first = serve_on(&registry, 501, &session);
     let next = fake(true);
     *host.restarted.lock().unwrap() = Some(Box::new({
@@ -489,6 +505,89 @@ fn a_grant_seen_at_any_check_restarts_the_helper_before_ax() {
     served(&registry, 501, Arc::clone(&host));
     assert!(call(&registry, 501, "tree", tree_params()).is_ok());
     assert_eq!(host.restarts.load(Ordering::SeqCst), 0);
+}
+
+// macOS 27.2 keeps a process's first answer, so only a new process of the helper's code reads the grant.
+#[test]
+fn a_grant_only_a_new_process_sees_restarts_the_helper() {
+    // At a read, which the next helper answers.
+    let registry = Arc::new(Registry::default());
+    let host = fake(false);
+    let session = Session::timed(Arc::clone(&host), CHECKS, KEEP);
+    let first = serve_on(&registry, 501, &session);
+    let next = fake(true);
+    *host.restarted.lock().unwrap() = Some(Box::new({
+        let registry = Arc::clone(&registry);
+        let next = Arc::clone(&next);
+        move || {
+            wait_until(|| !registry.state().restarting.is_empty());
+            first.shutdown(std::net::Shutdown::Both).unwrap();
+            served(&registry, 501, next);
+        }
+    }));
+    host.anew.store(true, Ordering::SeqCst);
+    let (tree, _) = call(&registry, 501, "tree", tree_params()).unwrap();
+    assert_eq!(tree["elements"][0]["name"], "Finder");
+    assert_eq!(host.restarts.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        host.asks.load(Ordering::SeqCst),
+        0,
+        "no request once allowed"
+    );
+    assert_eq!(host.jobs.load(Ordering::SeqCst), 0);
+    assert_eq!(next.jobs.load(Ordering::SeqCst), 1);
+
+    // At a state read, which answers within the daemon's wait however long the new process takes.
+    let registry = Arc::new(Registry::default());
+    let host = fake(false);
+    *host.check_takes.lock().unwrap() = STATE_WAIT * 2;
+    host.anew.store(true, Ordering::SeqCst);
+    let checks = TrustChecks {
+        recheck: Duration::ZERO,
+        ..CHECKS
+    };
+    let session = Session::timed(Arc::clone(&host), checks, KEEP);
+    serve_on(&registry, 501, &session);
+    assert_eq!(read_allowed(&registry, 501, "dat"), Some(false));
+    wait_until(|| host.restarts.load(Ordering::SeqCst) == 1);
+    assert_eq!(host.checks.load(Ordering::SeqCst), 1);
+
+    // State reads within the recheck's time start no process.
+    let registry = Arc::new(Registry::default());
+    let host = fake(false);
+    let checks = TrustChecks {
+        recheck: Duration::from_secs(60),
+        ..CHECKS
+    };
+    let session = Session::timed(Arc::clone(&host), checks, KEEP);
+    serve_on(&registry, 501, &session);
+    assert_eq!(read_allowed(&registry, 501, "dat"), Some(false));
+    wait_until(|| host.checks.load(Ordering::SeqCst) == 1);
+    let first = *session.checked.lock().unwrap();
+    host.anew.store(true, Ordering::SeqCst);
+    // Each read is served after the one before it decided, so all but the last decided by the end.
+    for _ in 0..3 {
+        assert_eq!(read_allowed(&registry, 501, "dat"), Some(false));
+    }
+    assert_eq!(*session.checked.lock().unwrap(), first);
+    assert_eq!(host.restarts.load(Ordering::SeqCst), 0);
+
+    // At the poll after asking.
+    let registry = Arc::new(Registry::default());
+    let host = fake(false);
+    served(&registry, 501, Arc::clone(&host));
+    assert!(call(&registry, 501, "tree", tree_params()).is_err());
+    assert_eq!(host.asks.load(Ordering::SeqCst), 1);
+    host.anew.store(true, Ordering::SeqCst);
+    wait_until(|| host.restarts.load(Ordering::SeqCst) == 1);
+
+    // A helper trusted from its start starts no process.
+    let registry = Arc::new(Registry::default());
+    let host = fake(true);
+    served(&registry, 501, Arc::clone(&host));
+    assert!(call(&registry, 501, "state", json!({})).is_ok());
+    assert!(call(&registry, 501, "tree", tree_params()).is_ok());
+    assert_eq!(host.checks.load(Ordering::SeqCst), 0);
 }
 
 #[test]
@@ -536,7 +635,7 @@ fn calls_pending_at_a_restart_go_to_the_next_helper() {
 fn answers_go_back_only_on_the_connection_that_asked() {
     let host = fake(true);
     *host.hangs.lock().unwrap() = Duration::from_millis(600);
-    let session = Session::timed(Arc::clone(&host), POLL, KEEP);
+    let session = Session::timed(Arc::clone(&host), CHECKS, KEEP);
     let first = Arc::new(Registry::default());
     let stream = serve_on(&first, 501, &session);
     let pending = {
@@ -712,7 +811,7 @@ fn refs_are_dropped_a_keep_after_the_last_request() {
     let registry = Arc::new(Registry::default());
     let host = fake(true);
     let keep = Duration::from_millis(300);
-    let session = Session::timed(Arc::clone(&host), POLL, keep);
+    let session = Session::timed(Arc::clone(&host), CHECKS, keep);
     serve_on(&registry, 501, &session);
     let started = Instant::now();
     assert!(call(&registry, 501, "tree", tree_params()).is_ok());
@@ -731,7 +830,7 @@ fn refs_are_dropped_a_keep_after_the_last_request() {
 #[test]
 fn the_helper_refuses_a_server_that_is_not_root() {
     let folder = folder("server");
-    let session = Session::timed(fake(true), POLL, KEEP);
+    let session = Session::timed(fake(true), CHECKS, KEEP);
     let prepared = prepare(&folder, me()).unwrap();
     let _listener = prepared.bind("refused").unwrap();
     let error = session

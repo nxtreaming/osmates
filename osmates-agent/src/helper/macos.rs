@@ -38,10 +38,25 @@ const LAST_RETRY: Duration = Duration::from_secs(30);
 // After asking, the helper looks for the person's answer this often, for this long.
 const TRUST_POLL: Duration = Duration::from_secs(2);
 const TRUST_POLLING: Duration = Duration::from_secs(600);
+// A state read, which the daemon makes every 2 seconds, starts a new process at most this often.
+const TRUST_RECHECK: Duration = Duration::from_secs(10);
+const TRUST_CHECK_WAIT: Duration = Duration::from_secs(2);
+const TRUST_CHECKS: TrustChecks = TrustChecks {
+    every: TRUST_POLL,
+    until: TRUST_POLLING,
+    recheck: TRUST_RECHECK,
+};
 const HELLO_ID: u64 = 1;
 const RESTART_ID: u64 = 0;
 
 pub type Outcome = Result<(Value, Vec<u8>), RpcError>;
+
+#[derive(Clone, Copy)]
+struct TrustChecks {
+    every: Duration,
+    until: Duration,
+    recheck: Duration,
+}
 
 fn failed(message: String) -> RpcError {
     RpcError::new(RpcError::SYSTEM_ERROR, message)
@@ -769,9 +784,12 @@ pub fn allowed(uid: u32, user: &str) -> Option<bool> {
 pub trait Host: Send + Sync + 'static {
     // An error when AX cannot be loaded, naming what is missing.
     fn trusted(&self) -> Result<bool, RpcError>;
+    // What a process of the helper's code started now reads: macOS 27.2 keeps a process's first answer, so a grant
+    // made later shows only in a new process.
+    fn trusted_in_a_new_process(&self) -> bool;
     // macOS's request to the person.
     fn ask(&self);
-    // The helper's executable again, in this process; launchd starts another when that fails.
+    // Ends the process for launchd to start the next, which reads its trust anew.
     fn restart(&self);
     // Ends the process, which launchd starts again within a second.
     fn end(&self, code: i32);
@@ -793,6 +811,7 @@ pub struct Session<H: Host> {
     host: Arc<H>,
     started_trusted: bool,
     asked: AtomicBool,
+    checked: Mutex<Option<Instant>>,
     writer: Mutex<Option<(u64, UnixStream)>>,
     connections: AtomicU64,
     queue: Mutex<Option<Arc<Queue<Job>>>>,
@@ -801,21 +820,22 @@ pub struct Session<H: Host> {
     notified: Mutex<bool>,
     wake: Condvar,
     last_request: Mutex<Option<Instant>>,
-    poll: (Duration, Duration),
+    checks: TrustChecks,
     keep: Duration,
 }
 
 impl<H: Host> Session<H> {
     pub fn new(host: H) -> Arc<Session<H>> {
-        Session::timed(host, (TRUST_POLL, TRUST_POLLING), KEEP)
+        Session::timed(host, TRUST_CHECKS, KEEP)
     }
 
-    fn timed(host: H, poll: (Duration, Duration), keep: Duration) -> Arc<Session<H>> {
+    fn timed(host: H, checks: TrustChecks, keep: Duration) -> Arc<Session<H>> {
         let started_trusted = matches!(host.trusted(), Ok(true));
         Arc::new(Session {
             host: Arc::new(host),
             started_trusted,
             asked: AtomicBool::new(false),
+            checked: Mutex::new(None),
             writer: Mutex::new(None),
             connections: AtomicU64::new(0),
             queue: Mutex::new(None),
@@ -824,7 +844,7 @@ impl<H: Host> Session<H> {
             notified: Mutex::new(false),
             wake: Condvar::new(),
             last_request: Mutex::new(None),
-            poll,
+            checks,
             keep,
         })
     }
@@ -865,14 +885,39 @@ impl<H: Host> Session<H> {
         self.host.restart();
     }
 
+    // A helper that started untrusted is allowed once it reads so, or a new process of its code does.
     fn granted(&self, trusted: bool) -> bool {
-        trusted && !self.started_trusted
+        !self.started_trusted && (trusted || self.host.trusted_in_a_new_process())
+    }
+
+    // The daemon waits STATE_WAIT for a state read, less than a new process may take: the process runs on a thread of
+    // its own, at most once per `recheck`, and restarts the helper when it reads the grant.
+    fn recheck(self: &Arc<Self>) {
+        if self.started_trusted {
+            return;
+        }
+        {
+            let mut checked = self
+                .checked
+                .lock()
+                .expect("the check lock is never poisoned");
+            if checked.is_some_and(|at| at.elapsed() < self.checks.recheck) {
+                return;
+            }
+            *checked = Some(Instant::now());
+        }
+        let session = Arc::clone(self);
+        thread::spawn(move || {
+            if session.host.trusted_in_a_new_process() {
+                session.restart();
+            }
+        });
     }
 
     fn poll_trust(self: &Arc<Self>) {
         let session = Arc::clone(self);
         thread::spawn(move || {
-            let (every, until) = session.poll;
+            let TrustChecks { every, until, .. } = session.checks;
             let started = Instant::now();
             while started.elapsed() < until {
                 thread::sleep(every);
@@ -1037,8 +1082,10 @@ impl<H: Host> Session<H> {
                 "state" => match self.host.trusted() {
                     Ok(trusted) => {
                         self.answer(connection, call.id, Ok(json!({ "allowed": trusted })));
-                        if self.granted(trusted) {
+                        if trusted && !self.started_trusted {
                             self.restart();
+                        } else if !trusted {
+                            self.recheck();
                         }
                     }
                     Err(error) => self.answer(connection, call.id, Err(error)),
@@ -1145,18 +1192,43 @@ impl Host for System {
         crate::accessibility::macos::trusted()
     }
 
+    // `session trusted`, a child, which keeps the helper's responsible code.
+    fn trusted_in_a_new_process(&self) -> bool {
+        use std::process::{Command, Stdio};
+        let Some(executable) = own_executable() else {
+            return false;
+        };
+        let spawned = Command::new(executable)
+            .args(["session", "trusted"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        let Ok(mut child) = spawned else {
+            return false;
+        };
+        let deadline = Instant::now() + TRUST_CHECK_WAIT;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => return status.code() == Some(0),
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return false;
+                }
+            }
+        }
+    }
+
     // Reached only after trusted() loaded AX.
     fn ask(&self) {
         let _ = crate::accessibility::macos::ask();
     }
 
+    // launchd's KeepAlive starts the next within its ThrottleInterval, as for a changed executable.
     fn restart(&self) {
-        use std::os::unix::process::CommandExt;
-        if let Some(executable) = own_executable() {
-            let error = std::process::Command::new(executable).arg("session").exec();
-            eprintln!("Cannot start the session helper again: {error}");
-        }
-        std::process::exit(1);
+        std::process::exit(0);
     }
 
     fn end(&self, code: i32) {
@@ -1172,6 +1244,15 @@ impl Host for System {
             }
             Err(error) => Box::new(move |_, _| Err(error.clone())),
         }
+    }
+}
+
+// `session trusted`, which the helper starts: 0 when macOS trusts this new process, 1 when not, 2 without AX.
+pub fn report_trust() -> u8 {
+    match crate::accessibility::macos::trusted() {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_) => 2,
     }
 }
 

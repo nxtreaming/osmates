@@ -161,22 +161,29 @@ extension VirtualMachineToolboxTests {
         #expect(text(result).contains("the agent cannot read the accessibility tree in Linux guests"))
     }
 
-    // Until a person allows OSMates Agent in the guest, both tools say who allows it and where (ADR-0081).
+    // Until a person allows OSMates Agent in the guest, both tools say who allows it and where: the pane the guest's
+    // macOS shows (ADR-0081).
     @Test func aMacGuestAsksForThePermission() async throws {
         try await withElements()
-        control.guest.accessibilityRefusal = .guestAccessibilityNotAllowed
+        control.guest.accessibilityRefusal = .guestAccessibilityNotAllowed(nil)
 
-        let read = try await harness.callTool("screen_elements", ["vm": "alpine"])
-        let acted = try await harness.callTool(
-            "element_action", ["vm": "alpine", "ref": "kqzxw3", "action": "invoke"])
+        for (system, pane) in [
+            ("macOS 27.2", "Device Control and Data Access"), ("macOS 26.4", "Accessibility"),
+            ("macOS", "Device Control and Data Access (Accessibility before macOS 27)"),
+        ] {
+            control.guest.operatingSystem = system
+            let read = try await harness.callTool("screen_elements", ["vm": "alpine"])
+            let acted = try await harness.callTool(
+                "element_action", ["vm": "alpine", "ref": "kqzxw3", "action": "invoke"])
 
-        for result in [read, acted] {
-            #expect(result["isError"] == true)
-            let text = self.text(result)
-            #expect(text.contains("has not allowed OSMates Agent to use accessibility features"), "\(text)")
-            #expect(text.contains("A person at the machine's window allows it once"), "\(text)")
-            #expect(text.contains("System Settings > Privacy & Security > Accessibility"), "\(text)")
-            #expect(text.contains("Clones of the machine keep it."), "\(text)")
+            for result in [read, acted] {
+                #expect(result["isError"] == true)
+                let text = self.text(result)
+                #expect(text.contains("has not allowed OSMates Agent to use accessibility features"), "\(text)")
+                #expect(text.contains("A person at the machine's window allows it once"), "\(text)")
+                #expect(text.contains("System Settings > Privacy & Security > \(pane), by turning on"), "\(text)")
+                #expect(text.contains("Clones of the machine keep it."), "\(text)")
+            }
         }
     }
 

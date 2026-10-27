@@ -192,17 +192,30 @@ extension VirtualMachineService {
     public func accessibilityTree(_ request: AccessibilityTreeRequest, of id: VirtualMachineID) async throws
         -> AccessibilityTree
     {
-        guard case .accessibilityTree(let tree) = try await guest(.accessibilityTree(request), in: id) else {
-            throw unexpected()
+        do {
+            guard case .accessibilityTree(let tree) = try await guest(.accessibilityTree(request), in: id) else {
+                throw unexpected()
+            }
+            return tree
+        } catch ServiceError.guestAccessibilityNotAllowed(nil) {
+            throw ServiceError.guestAccessibilityNotAllowed(await accessibilityPane(of: id))
         }
-        return tree
     }
 
     public func act(_ action: ElementAction, in id: VirtualMachineID) async throws -> ElementActionResult {
-        guard case .elementAction(let result) = try await guest(.elementAction(action), in: id) else {
-            throw unexpected()
+        do {
+            guard case .elementAction(let result) = try await guest(.elementAction(action), in: id) else {
+                throw unexpected()
+            }
+            return result
+        } catch ServiceError.guestAccessibilityNotAllowed(nil) {
+            throw ServiceError.guestAccessibilityNotAllowed(await accessibilityPane(of: id))
         }
-        return result
+    }
+
+    // The agent's refusal does not say which macOS the guest runs, which names the pane (ADR-0081).
+    private func accessibilityPane(of id: VirtualMachineID) async -> MacAccessibilityPane? {
+        (try? await guestInfo(of: id)).flatMap(MacAccessibilityPane.init(guest:))
     }
 
     private func unexpected() -> ServiceError {

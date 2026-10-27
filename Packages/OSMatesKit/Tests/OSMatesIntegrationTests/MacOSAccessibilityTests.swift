@@ -5,7 +5,12 @@ import Testing
 // MG-04: a macOS guest's controls through AX, once a person allows OSMates Agent, which the test does as a person
 // through the guest's own pointer and keyboard (ADR-0081).
 extension IntegrationTests.MacOS {
-    static let accessibilityRequest = "would like to control this computer"
+    // macOS 27 asks '"OSMates Agent" would like to control this Mac and access your data.' under the title Device
+    // Control and Data Access; earlier ones '... would like to control this computer using accessibility features.'
+    static func showsAccessibilityRequest(_ lines: [ScreenText]) -> Bool {
+        lines.contains { $0.text.contains("OSMates Agent") }
+            && lines.contains { $0.text.contains("would like to control this") }
+    }
 
     func elementsOnMacOS(_ screen: MacScreen) async throws {
         let session = try MCPSession(environment: screen.environment, machine: screen.machine)
@@ -26,29 +31,41 @@ extension IntegrationTests.MacOS {
         try await bringsTerminalBack(screen)
     }
 
-    // The first read asks macOS, which shows its request; the read itself says who allows it and where.
+    // The first read asks macOS, which shows its request; the read itself says who allows it and where, in the pane of
+    // the guest's version (ADR-0081).
     private func allowsOSMatesAgent(_ screen: MacScreen) async throws {
         let environment = screen.environment
         let name = screen.machine
-        let before = try environment.run(environment.cli, "vm", "info", name)
-        #expect(before.contains("Accessibility: not allowed yet; a person allows OSMates Agent"), "\(before)")
+        let pane = try #require(
+            try environment.info(of: name).agent?.guest.flatMap(MacAccessibilityPane.init(guest:)),
+            "the guest's macOS version")
+        var before = ""
+        #expect(
+            try await environment.eventually(timeout: .seconds(30)) {
+                before = try environment.run(environment.cli, "vm", "info", name)
+                return before.contains(
+                    "Accessibility: not allowed yet; a person allows OSMates Agent in the machine's "
+                        + "\(pane.path).")
+            }, "\(before)")
         let refused = environment.failure(["vm", "elements", name])
         #expect(
             refused?.contains("has not allowed OSMates Agent to use accessibility features") == true,
             "\(refused ?? "it read")")
-        #expect(refused?.contains("System Settings > Privacy & Security > Accessibility") == true)
+        #expect(refused?.contains("\(pane.path), by turning on OSMates Agent") == true, "\(refused ?? "")")
+        // System Settings is not open yet, so the pane's title also tells the request.
         #expect(
             try await screen.shows(timeout: .seconds(10)) { lines in
-                lines.contains { $0.text.contains("OSMates Agent") }
-                    && lines.contains { $0.text.localizedCaseInsensitiveContains("accessibility") }
+                Self.showsAccessibilityRequest(lines)
+                    || lines.contains { $0.text.contains("OSMates Agent") }
+                        && lines.contains { $0.text == pane.rawValue }
             }, "macOS's request: \(screen.textOrError())")
         print("macOS's request: \(screen.textOrError())")
 
         try screen.click(text: "Open System Settings")
         #expect(
             try await screen.shows(timeout: .seconds(30)) { lines in
-                lines.contains { $0.text == "OSMates Agent" } && lines.contains { $0.text == "Accessibility" }
-            }, "the Accessibility list: \(screen.textOrError())")
+                lines.contains { $0.text == "OSMates Agent" } && lines.contains { $0.text == pane.rawValue }
+            }, "the \(pane.rawValue) list: \(screen.textOrError())")
         try screen.clickSwitch(inRowOf: "OSMates Agent")
         try await screen.authenticates(password: Self.password)
         let allowed = try await environment.eventually(timeout: .seconds(30)) {
@@ -281,7 +298,8 @@ extension IntegrationTests.MacOS {
         print(read.summary("The clone's screen"))
         let deadline = ContinuousClock.now + .seconds(20)
         while ContinuousClock.now < deadline {
-            #expect(try !environment.screenText(of: clone).contains(Self.accessibilityRequest), "the clone asked")
+            let lines = try environment.screenLines(of: clone)
+            #expect(!Self.showsAccessibilityRequest(lines), "the clone asked: \(lines.map(\.text))")
             try await Task.sleep(for: .seconds(2))
         }
         try await environment.stopsAndWaits(clone)

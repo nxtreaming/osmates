@@ -64,8 +64,8 @@ extension IntegrationTests {
             let joined = events.firstIndex { $0.hasSuffix("  created") }
             #expect(connected != nil && joined != nil && connected! < joined!, "agentConnected before created")
             #expect(!events.contains { $0.contains("stopping") }, "the set-up's stop is the guest's own")
-            // Whether Vision readied its model first. `vm logs` reads a worker's log only while its machine runs, so
-            // this is the unified log's copy.
+            // Whether Vision readied its model first, and what the set-up's end found of Terminal and Finder's window.
+            // `vm logs` reads a worker's log only while its machine runs, so this is the unified log's copy.
             let seconds = Int(Date.now.timeIntervalSince(createdAt).rounded(.up)) + 5
             let workerLog = try IntegrationEnvironment.run(
                 URL(filePath: "/usr/bin/log"),
@@ -75,6 +75,7 @@ extension IntegrationTests {
                 ])
             let setUpLines = workerLog.split(separator: "\n").filter {
                 $0.contains("set-up") || $0.contains("Text recognition") || $0.contains("Agent.pkg")
+                    || $0.contains("Terminal") || $0.contains("Finder")
             }
             print("The set-up's worker log:\n" + setUpLines.joined(separator: "\n"))
             // The agent answers power/off before launchd ends it, so nothing is pressed (ADR-0073 point 3).
@@ -91,10 +92,15 @@ extension IntegrationTests {
                 try environment.screenText(of: name).contains("Finder")
             }
             #expect(loggedIn, "the desktop did not appear")
-            // Finder reopens its windows a few seconds after the desktop; the set-up closed the one it opened.
+            // Finder reopens its windows a few seconds after the desktop, and macOS the apps that ran at the shutdown:
+            // the set-up closed Utilities, ended Terminal and gave Finder time to save (ADR-0080 point 10).
             try await Task.sleep(for: .seconds(15))
-            let firstScreen = try environment.screenLines(of: name).map(\.text)
+            let firstLines = try environment.screenLines(of: name)
+            let firstScreen = firstLines.map(\.text)
             #expect(!firstScreen.contains { $0.hasSuffix("Utilities") }, "Finder's window: \(firstScreen)")
+            #expect(
+                !MacScreenText.showsPrompt(of: user, in: MacScreenText.withoutIcons(firstLines)),
+                "Terminal's window: \(firstScreen)")
 
             // Remote Login stays off: sshd is not loaded and nothing listens on port 22.
             #expect(try environment.exec(name, ["launchctl", "print", "system/com.openssh.sshd"]).exitCode != 0)

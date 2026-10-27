@@ -13,7 +13,9 @@
   and the probes suggest, left WE-11's Windows key held. Point 6 and its consequence on `hold_key` are amended by
   [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md): the runner books each
   key and button by its caller, and what only a caller holds goes up when its session with osmatesd ends; a pause and
-  osmatesd's end leave what only the window holds to capture's end.
+  osmatesd's end leave what only the window holds to capture's end. Point 8 is amended by
+  [ADR-0081](0081-macos-accessibility-tree.md): later picks name System Settings > Privacy & Security > Device Control
+  and Data Access, the list's name from macOS 27, which every host OSMates runs on has.
 - Date: 2026-10-14
 - Evidence: `KeyRouterTests` (`aMenuOrWindowDragLetsGoOfKeysAndButtons`), `SystemShortcutPolicyTests`,
   `SystemShortcutsTests` (`popsAtReleaseResignKeyPauseStopAndClose`, `pushesOncePerCapture`,

@@ -15,7 +15,9 @@
   of [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) point 3, and presses the power button only
   when that fails. It was amended again the same day, after that change's review: the set-up asks the agent the
   runner holds at the stop, which answers `power/off` before it runs `shutdown -h now`, and a stop past its wait shows
-  the screen read then, or none.
+  the screen read then, or none. It was amended a third time the same day, after group run 4: the set-up ends a
+  Terminal that does not quit through the agent, checks that Finder's Utilities window closed, and gives Finder 20
+  seconds to save its windows before the shutdown.
 - Date: 2026-10-24
 - Evidence: `RestoreImageTests.providesAnAccountFromMacOS27`, `MachineRequestValidationTests`
   (`theNewestMacOSNeedsAPassword`, `aHandedIPSWIsCheckedOnceItsVersionIsKnown`, `refusesALineBreakInThePassword`),
@@ -26,6 +28,10 @@
   `failsWithTheScreenWhenTheSetUpAgentDoesNotListen`, `keepsTheLast4KiBOfTheInstallersOutput`,
   `failsWhenTheRootAgentDoesNotAnswer`, `failsAtItsBudgetNamingTheStep`, `failsWhenMacOSDoesNotShutDown`,
   `aShutdownPastItsWaitShowsTheScreenAfterTheRequest`, `aShutdownPastItsWaitShowsNoScreenWhenItCannotBeRead`,
+  `powersOffOnlyOnceUtilitiesIsGone`, `aHoldDuringTheSettleDoesNotCount`, `theSettleEndsWithTheBudget`,
+  `logsAUtilitiesWindowThatStaysAndGoesOn`, `endsTerminalThroughTheAgentWhenItDoesNotQuit`,
+  `endsTerminalThroughTheAgentWhenTheScreenCannotBeRead`, `endsTerminalThroughTheAgentWhenTheKeyboardRefusesCmdQ`,
+  `logsATerminalItCannotEndAndGoesOn`,
   `cutsTheGuestAgentsErrorToGuestText`, `pressesThePowerButtonWhenPowerOffFails`,
   `aPressThatMeetsAStoppedMachineEndsTheSetUp`, `failsWhenThePowerButtonCannotBePressed`,
   `pressesNothingOnceTheGuestPowersOffBeforeItAnswers`, `shutsDownThroughTheAgentTheRunnerHoldsAtTheStop`,
@@ -53,7 +59,7 @@
   (`GuestAgentChannelTests.keepsTheBootstrap` and the agent's `keeps_the_channels`), the agent's
   `main_takes_setup_and_session_on_macos_only` and its build-time check that `SETUP_PORT` is not root's;
   `IntegrationTests.MacOS` from an IPSW, which creates without `--user` and `--remote-login` and types nothing to
-  install the agent
+  install the agent, and whose first start shows neither Utilities nor Terminal's prompt
 
 ## Context
 
@@ -77,6 +83,17 @@
   2026-10-20 and 25 ([ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md)). Point 10 first pressed it:
   in group run 3 on 2026-10-27, from restore image 26B123, five creations, a Resume among them, failed at Finishing
   with "macOS did not shut down within 2 minutes of the request" after the agent was installed.
+- `power/off` runs `shutdown -h now`, which ends the login session without a logout, so the next login brings back
+  what macOS saved last. In group run 4 on 2026-10-27, on macOS 27.2, the first start after both of the suite's
+  creations showed Finder's Utilities window: cmd+w had closed it about 2 seconds before `power/off`. One creation at
+  load 207 also left Terminal: cmd+q had not taken, and the set-up's log said the shutdown would close it.
+- The probe of that day on macOS 27.2 closed Finder's last window and stopped the machine after a wait. After 2 or 10
+  seconds Finder showed the window again at the next login, 5 times in 5; after 15, 20, 30 or 60 seconds it did not, 8
+  times in 8. One more case came back 47 seconds after the probe last saw a window close, where Go > Utilities and
+  cmd+w had come 10 seconds before the stop with no window read open. SIGTERM to Finder 40 seconds after the window
+  opened brought it back at once. A Terminal that ran 80 seconds came back at the next login and one that ran 32
+  seconds did not; one quit with cmd+q, twice, or ended with SIGTERM as the account, once, and followed by 20
+  seconds, did not. No file in the account's Library showed when Finder saved.
 
 ## Decision
 
@@ -110,22 +127,28 @@
    default over SSH (Not chosen, below).
 9. **Order.** After the proof the set-up runs its guest steps from one list, empty here. MG-11 adds its language,
    region, time zone and layout there, before the stop.
-10. **End.** The set-up reports `finishing`, quits Terminal with cmd+q when the menu bar shows it, closes the Finder
-    window Go > Utilities opened with cmd+w when the menu bar shows Finder, so that the first start shows the desktop
-    alone, and takes the agent the runner holds then, as `vm stop` does, since launchd may have restarted the one of
-    point 7 meanwhile: it waits up to 5 seconds for one, as for an agent that answers already, and keeps the one of
-    point 7 when none answers. It has that agent flush the disks and sends it `power/off` itself, which answers and then
-    runs `shutdown -h now` as for `vm stop` ([ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) point 3),
-    outside the runner's shutdown. Only when `power/off` fails, a closed connection included, does it press the power
-    button, the machine's `requestStop()`, and its log says why, with the agent's error cut to 1 KiB of printable
-    characters as in `vm stop`. A machine that has stopped by then gets no press, and a press that throws once it has
-    stopped ends the set-up; a press that throws while it runs and is not held fails it. The runner reports no
-    `stopping`, so the stop is the guest's own; it waits up to 2 minutes for it. A guest still running then fails the
-    set-up with what it was sent, "macOS did not shut down within 2 minutes of the guest agent's power/off" or, after a
-    failed `power/off`, "of the power button, pressed when the guest agent's power/off failed:" and that error, and the
-    screen read at that moment, or none when it cannot be read, never one from before the request. The supervisor counts
-    a stopped set-up as done only after `finishing`. `vm create` returns a stopped machine whose first start logs in
-    with the agent running.
+10. **End.** The set-up reports `finishing` and leaves the desktop alone for the first start. When the menu bar shows
+    Terminal it presses cmd+q and waits up to a minute for a read of the menu bar that names another app. Unless one
+    does, as when Terminal asks first, the screen cannot be read or the menu bar did not show Terminal, the agent the
+    runner holds runs `/usr/bin/pkill -TERM -x Terminal` as the account; once the menu bar showed Terminal the set-up
+    waits again and logs the screen if Terminal is still in front. When the menu bar shows Finder it presses cmd+w for
+    the window Go > Utilities opened and reads the screen until no line ends in Utilities, up to a minute; if one does,
+    it presses cmd+w once more, then logs what the screen shows and goes on. It then waits 20 seconds, which leave out
+    the machine's holds, for Finder to save its windows. Each of these waits ends with the set-up's 15 minutes. It takes
+    the agent the runner holds then, as `vm stop` does, since launchd may have restarted the one of point 7 meanwhile:
+    it waits up to 5 seconds for one, as for an agent that answers already, and keeps the one of point 7 when none
+    answers; ending Terminal takes its agent the same way. It has that agent flush the disks and sends it `power/off`
+    itself, which answers and then runs `shutdown -h now` as for `vm stop`
+    ([ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) point 3), outside the runner's shutdown. Only
+    when `power/off` fails, a closed connection included, does it press the power button, the machine's `requestStop()`,
+    and its log says why, with the agent's error cut to 1 KiB of printable characters as in `vm stop`. A machine that
+    has stopped by then gets no press, and a press that throws once it has stopped ends the set-up; a press that throws
+    while it runs and is not held fails it. The runner reports no `stopping`, so the stop is the guest's own; it waits
+    up to 2 minutes for it. A guest still running then fails the set-up with what it was sent, "macOS did not shut down
+    within 2 minutes of the guest agent's power/off" or, after a failed `power/off`, "of the power button, pressed when
+    the guest agent's power/off failed:" and that error, and the screen read at that moment, or none when it cannot be
+    read, never one from before the request. The supervisor counts a stopped set-up as done only after `finishing`.
+    `vm create` returns a stopped machine whose first start logs in with the agent running.
 11. **Progress and limits.** The steps are Starting macOS for the first time, Installing the guest agent, and
     Finishing, which the worker reports through `reportStep` with its pid; `osmatesd` takes a step only from the
     machine's current worker, as it does a report ([ADR-0078](0078-network-start-and-readiness.md) point 3). The
@@ -158,6 +181,11 @@ Not chosen:
 - Port forwarding from the Mac's loopback: a vmnet network with an explicit subnet carries no traffic on macOS 27.0
   (ADR-0008's canary).
 - Writing into the guest's disk before its first boot: it changes the guest's data volume from outside.
+- Ending Finder before the shutdown: macOS restarts it at once with the window it had saved, as the probe saw.
+- Waiting for Finder's saved state on the guest's disk: no documented file or API says when Finder saved its windows,
+  and the probe found none in the account's Library.
+- A logout before `power/off`: the creation's stop would differ from `vm stop`'s, which it follows, and the probe
+  measured none.
 - A configuration profile or MDM enrollment: either needs a person or a registration.
 
 ## Consequences
@@ -167,8 +195,11 @@ Not chosen:
 - No network is involved: no Local Network alert, no guest address, no password on a network, and Remote Login stays
   off unless asked. The password reaches only the guest that already has it, over that machine's vsock.
 - A creation takes longer by its set-up boot, an estimate of 2 to 3 minutes until `IntegrationTests.MacOS` measures
-  it: spike S1 measured 30 seconds to the desktop, and Terminal, the installer and the stop come after. The first
-  one after an app update can wait minutes more while Vision readies its model, inside the set-up's 15 minutes.
+  it: spike S1 measured 30 seconds to the desktop, and Terminal, the installer and the stop come after. Group run 4
+  measured the set-up boot at 77 and 92 seconds, before Finder's 20 seconds were added. The first one after an app
+  update can wait minutes more while Vision readies its model, inside the set-up's 15 minutes.
+- The 20 seconds rest on the probe's 13 cases on one guest. A Finder that saves later, such as under load, shows
+  Utilities at the first start, which `IntegrationTests.MacOS` checks.
 - The set-up depends on Finder, Terminal and the zsh prompt at an English first login. A change there fails the
   set-up at its step, and `IntegrationTests.MacOS` is the canary.
 - A machine of macOS 27 or later cannot be made without a password, and its Setup Assistant does not run. An IPSW

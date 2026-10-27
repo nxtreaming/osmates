@@ -37,7 +37,7 @@ osmates vm sign-in mac --locked
 
 ## Let agents read the controls
 
-`osmates vm elements` and the `screen_elements` tool read macOS's controls through the guest agent. That works once a person at the machine allows OSMates Agent in its Accessibility settings, when macOS asks. Clones of the machine keep that answer. An agent leaves the request to you.
+`osmates vm elements` and the `screen_elements` tool read macOS's controls through the guest agent. That works once a person at the machine allows OSMates Agent, when macOS asks or in System Settings > Privacy & Security > Device Control and Data Access (Accessibility before macOS 27). Clones of the machine keep that answer. An agent leaves the request to you.
 
 ## Update macOS inside a machine
 

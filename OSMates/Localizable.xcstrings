@@ -361,7 +361,7 @@
     "A new machine's disk has at most %@." : {
 
     },
-    "A person allows OSMates Agent in the machine's System Settings > Privacy & Security > Accessibility. Clones of the machine keep it." : {
+    "A person allows OSMates Agent in the machine's %@. Clones of the machine keep it." : {
 
     },
     "A restore image you downloaded" : {

@@ -59,7 +59,7 @@ A Windows or Linux machine takes Mac Style shortcuts unless Machine > Keyboard S
 
 In PC Style, ⌘ is the Windows or Super key. A macOS machine gets your keys as they are.
 
-In full screen with the keyboard captured, ⌘Tab goes to the guest. In a window, ⌘Space, Mission Control and ⌘Tab go to the guest once you allow it. Choose Machine > Keyboard Shortcuts > Allow System Shortcuts…, and trust OSMates for Accessibility as the alert there explains.
+In full screen with the keyboard captured, ⌘Tab goes to the guest. In a window, ⌘Space, Mission Control and ⌘Tab go to the guest once you allow it. Choose Machine > Keyboard Shortcuts > Allow System Shortcuts…, and allow OSMates in System Settings > Privacy & Security > Device Control and Data Access as the alert there explains.
 
 Keys sends what your Mac keeps for itself, and keys a Mac keyboard lacks, such as Print Screen and Insert. ISO keys land where they're printed. JIS keys work in Windows and macOS machines.
 

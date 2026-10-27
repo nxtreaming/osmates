@@ -17,6 +17,9 @@ public struct MacOSSetUp: Sendable {
         public var installerLimit: Duration
         // How long the package's agent has to answer on port 1023.
         public var agentWait: Duration
+        // How long Finder has to save its windows once Utilities closed: power/off ends macOS without a logout, and
+        // the next login shows what Finder saved last.
+        public var settle: Duration
         public var stopWait: Duration
         // The bytes of each of the installer's streams a failure keeps, from their end.
         public var outputKept: Int
@@ -27,7 +30,7 @@ public struct MacOSSetUp: Sendable {
             promptWait: Duration = .seconds(60), agentProbe: Duration = .seconds(5),
             setUpAgentWait: Duration = .seconds(60), setUpAgentRetry: Duration = .seconds(1),
             installerLimit: Duration = .seconds(5 * 60), agentWait: Duration = .seconds(60),
-            stopWait: Duration = .seconds(2 * 60), outputKept: Int = 4096
+            settle: Duration = .seconds(20), stopWait: Duration = .seconds(2 * 60), outputKept: Int = 4096
         ) {
             self.budget = budget
             self.screenPoll = screenPoll
@@ -39,6 +42,7 @@ public struct MacOSSetUp: Sendable {
             self.setUpAgentRetry = setUpAgentRetry
             self.installerLimit = installerLimit
             self.agentWait = agentWait
+            self.settle = settle
             self.stopWait = stopWait
             self.outputKept = outputKept
         }
@@ -196,9 +200,9 @@ extension MacOSSetUp {
                 }
             }
             await report(.finishing)
-            try await quitTerminal()
+            try await quitTerminal(else: agent)
             try await closeFinderWindow()
-            try await waitOutHold()
+            try await settle()
             let current = try await agentAtTheStop(else: agent)
             do {
                 try await current.flushDisks()
@@ -249,32 +253,96 @@ extension MacOSSetUp {
             return "the power button, pressed when the guest agent's power/off failed: \(reason)"
         }
 
-        // The next login shows the desktop alone, not Terminal's window again.
-        private mutating func quitTerminal() async throws {
+        // A Terminal still running at the shutdown opens again at the next login; only a read that it left spares pkill.
+        private mutating func quitTerminal(else held: any GuestAgent) async throws {
             try await waitOutHold()
-            guard let screen = await read(), Self.front(of: screen)?.hasPrefix("Terminal") == true else { return }
+            let inFront = await read().flatMap(Self.front(of:))?.hasPrefix("Terminal") == true
+            if inFront {
+                do {
+                    try await perform([.press(MacOSSetUp.quit)])
+                    if try await leaves("Terminal") { return }
+                    setUp.log("Terminal did not quit; the set-up ends it as \(user).")
+                } catch let failure as MacOSSetUpFailure {
+                    setUp.log("Terminal was not asked to quit: \(failure.reason); the set-up ends it as \(user).")
+                }
+            } else {
+                setUp.log("The menu bar does not show Terminal; the set-up ends any Terminal as \(user).")
+            }
+            try await endTerminal(through: try await agentAtTheStop(else: held))
+            guard inFront, try await !leaves("Terminal") else { return }
+            setUp.log("Terminal is still in front after it was ended; the screen shows: \(shown)")
+        }
+
+        // SIGTERM as the account, which also ends a Terminal that answered cmd+q with a sheet.
+        private func endTerminal(through agent: any GuestAgent) async throws {
+            let request = GuestProcessRequest(
+                ["/usr/bin/pkill", "-TERM", "-x", "Terminal"], user: user, timeout: timing.appWait)
             do {
-                try await perform([.press(MacOSSetUp.quit)])
-            } catch let failure as MacOSSetUpFailure {
-                setUp.log("Terminal was not asked to quit: \(failure.reason)")
-                return
+                let started = try await agent.startProcess(request, id: GuestProcessID.makeProcess(), again: false)
+                let channel = AgentProcessChannel(agent: agent, process: started.process)
+                let limit = min(await left(), timing.appWait + .seconds(5))
+                let state = try await withDeadline(limit, standingStill: setUp.heldTime) {
+                    try await channel.waitForExit()
+                }
+                await channel.releaseWhenAnswered()
+                // pkill exits with 1 when no process matched: Terminal quit meanwhile.
+                guard state.exitCode == 0 || state.exitCode == 1 else {
+                    let ended = state.exitCode.map { "it exited with \($0)" } ?? "it did not finish"
+                    return setUp.log("pkill could not end Terminal: \(ended)")
+                }
+            } catch let cancelled as CancellationError {
+                throw cancelled
+            } catch {
+                setUp.log("The guest agent could not end Terminal: \(GuestText.printable(String(describing: error)))")
             }
-            let ends = await now() + timing.appWait
-            while await now() < ends {
-                try await waitOutHold()
-                if let screen = await read(), Self.front(of: screen)?.hasPrefix("Terminal") != true { return }
-                try await Task.sleep(for: timing.screenPoll)
-            }
-            setUp.log("Terminal did not quit; the shutdown closes it.")
         }
 
         // Go > Utilities left a Finder window, which the next login would show again; with none, cmd+w does nothing.
         private mutating func closeFinderWindow() async throws {
-            do {
-                try await press(MacOSSetUp.closeWindow, for: "Finder")
-            } catch let failure as MacOSSetUpFailure {
-                setUp.log("Finder's window stays open: \(failure.reason)")
+            for _ in 1...2 {
+                do {
+                    try await press(MacOSSetUp.closeWindow, for: "Finder")
+                } catch let failure as MacOSSetUpFailure {
+                    return setUp.log("Finder's window stays open: \(failure.reason)")
+                }
+                if try await clears("Utilities") { return }
             }
+            setUp.log("Finder's Utilities window stays open; the screen shows: \(shown)")
+        }
+
+        // Within appWait and the budget, whether a read of the menu bar names an app other than `app`.
+        private mutating func leaves(_ app: String) async throws -> Bool {
+            try await shows(until: deadline(within: timing.appWait)) { screen in
+                Self.front(of: screen).map { !$0.hasPrefix(app) } ?? false
+            }
+        }
+
+        // Within appWait and the budget, whether no line ends in `title` any more, also where Vision joins the title
+        // to a word.
+        private mutating func clears(_ title: String) async throws -> Bool {
+            try await shows(until: deadline(within: timing.appWait)) { screen in
+                !MacScreenText.withoutIcons(screen.lines).contains { $0.text.hasSuffix(title) }
+            }
+        }
+
+        // Finder saves its windows some seconds after one closed (ADR-0080 point 10); a hold stops the time.
+        private func settle() async throws {
+            let ends = await deadline(within: timing.settle)
+            while true {
+                try await waitOutHold()
+                let left = ends - (await now())
+                guard left > .zero else { return }
+                try await Task.sleep(for: min(left, timing.screenPoll))
+            }
+        }
+
+        private var lastLines: [String] {
+            screen.map { MacScreenText.withoutIcons($0.lines).prefix(20).map(\.text) } ?? []
+        }
+
+        private var shown: String {
+            let lines = lastLines
+            return lines.isEmpty ? "nothing" : MacOSSetUpFailure.printable(lines.joined(separator: " | "))
         }
 
         // The power button does nothing while the machine is paused.
@@ -293,7 +361,7 @@ extension MacOSSetUp {
         private mutating func connectSetUpAgent() async throws -> (
             agent: any GuestAgent, updater: any GuestAgentUpdater
         ) {
-            let ends = min(self.ends, await now() + timing.setUpAgentWait)
+            let ends = await deadline(within: timing.setUpAgentWait)
             var problem = "nothing listened"
             while true {
                 try await waitOutHold()
@@ -458,20 +526,30 @@ extension MacOSSetUp {
         private mutating func poll(
             within wait: Duration, until isShown: (Screen) -> Bool, failing reason: (String?) -> String
         ) async throws {
-            let ends = min(self.ends, await now() + wait)
+            let ends = await deadline(within: wait)
+            guard try await !shows(until: ends, isShown) else { return }
+            let front = screen.flatMap(Self.front(of:))
+            let instant = await now()
+            throw failure(
+                instant >= self.ends || ends == self.ends
+                    ? "\(reason(front)); the set-up ran out of its \(timing.budget.spoken)"
+                    : reason(front))
+        }
+
+        // Reads the screen until a read passes `isShown`, or false once the next read would come after `ends`.
+        private mutating func shows(until ends: SuspendingClock.Instant, _ isShown: (Screen) -> Bool) async throws
+            -> Bool
+        {
             while true {
                 try await waitOutHold()
-                if let screen = await read(), isShown(screen) { return }
-                let instant = await now()
-                guard instant + timing.screenPoll < ends else {
-                    let front = screen.flatMap(Self.front(of:))
-                    throw failure(
-                        instant >= self.ends || ends == self.ends
-                            ? "\(reason(front)); the set-up ran out of its \(timing.budget.spoken)"
-                            : reason(front))
-                }
+                if let screen = await read(), isShown(screen) { return true }
+                guard await now() + timing.screenPoll < ends else { return false }
                 try await Task.sleep(for: timing.screenPoll)
             }
+        }
+
+        private func deadline(within wait: Duration) async -> SuspendingClock.Instant {
+            min(self.ends, await now() + wait)
         }
 
         private mutating func read() async -> Screen? {
@@ -504,8 +582,7 @@ extension MacOSSetUp {
         }
 
         private func failure(_ reason: String) -> MacOSSetUpFailure {
-            let lines = screen.map { MacScreenText.withoutIcons($0.lines).prefix(20).map(\.text) } ?? []
-            return MacOSSetUpFailure(step: step, reason: reason, screen: lines)
+            MacOSSetUpFailure(step: step, reason: reason, screen: lastLines)
         }
     }
 }

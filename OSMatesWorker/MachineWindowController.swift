@@ -388,10 +388,10 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             alert.messageText = String(localized: "Let OSMates control this Mac’s interface?")
             alert.informativeText = String(
                 localized: """
-                    macOS calls this Accessibility. OSMates then turns off the Mac’s shortcuts, such as ⌘Space and \
-                    Mission Control, while a machine’s window holds the keyboard. Any app allowed here can press \
-                    buttons and type in other apps. Machines on OSMates’ own engine run their devices inside \
-                    OSMates, so a guest that broke out of them would get the same control.
+                    macOS lists this under Device Control and Data Access. OSMates then turns off the Mac’s \
+                    shortcuts, such as ⌘Space and Mission Control, while a machine’s window holds the keyboard. Any \
+                    app allowed here can press buttons and type in other apps. Machines on OSMates’ own engine run \
+                    their devices inside OSMates, so a guest that broke out of them would get the same control.
                     """)
             alert.addButton(withTitle: String(localized: "Continue"))
             alert.addButton(withTitle: String(localized: "Cancel"))
@@ -405,7 +405,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
                 String(localized: "Turn on OSMates in System Settings"),
                 String(
                     localized:
-                        "Open System Settings > Privacy & Security > Accessibility, turn on OSMates, then click the machine’s window."
+                        "Open System Settings > Privacy & Security > Device Control and Data Access, turn on OSMates, then click the machine’s window."
                 ))
         }
     }

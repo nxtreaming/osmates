@@ -111,9 +111,10 @@ struct MachineDetailView: View {
                         if allowed {
                             LabeledContent("Accessibility", value: String(localized: "Allowed"))
                         } else {
+                            let pane = agent.guest.flatMap(MacAccessibilityPane.init(guest:))
                             LabeledContent("Accessibility", value: String(localized: "Not Allowed"))
                                 .help(
-                                    "A person allows OSMates Agent in the machine's System Settings > Privacy & Security > Accessibility. Clones of the machine keep it."
+                                    "A person allows OSMates Agent in the machine's \(MacAccessibilityPane.path(of: pane)). Clones of the machine keep it."
                                 )
                         }
                     }
