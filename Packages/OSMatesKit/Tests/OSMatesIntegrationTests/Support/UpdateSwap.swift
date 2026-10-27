@@ -199,6 +199,86 @@ struct UpdateSwap {
     static func bootID(of name: String, in environment: IntegrationEnvironment) throws -> String {
         try environment.guestOutput(name, "cat", "/proc/sys/kernel/random/boot_id")
     }
+
+    // A, the build under test, staged as the next build, so that `swap()` puts it back over B, as a person going back
+    // drags the earlier version over the later one (ADR-0094).
+    func stageEarlier() throws {
+        try environment.run(URL(filePath: "/usr/bin/ditto"), environment.app.path, staged.path)
+    }
+
+    // The snapshots a machine's first start on `version` took first (ADR-0094).
+    static func beforeUpdateSnapshots(of name: String, to version: String, in copy: IntegrationEnvironment) throws
+        -> [SnapshotRecord]
+    {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(
+            [SnapshotDetails].self, from: Data(copy.run(copy.cli, "snapshot", "list", name, "--json").utf8)
+        ).map(\.record).filter { snapshot in
+            if case .beforeUpdate(_, let to) = snapshot.origin { to.version == version } else { false }
+        }
+    }
+
+    // A file on the guest's disk, written through to it, which a revert to a snapshot of that disk brings back.
+    static func writeMarker(
+        _ name: String, value: String, system: GuestOperatingSystem = .linux, in copy: IntegrationEnvironment
+    ) throws {
+        switch system {
+        case .windows:
+            _ = try copy.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "Set-Content -Path C:\\ProgramData\\it-rl16.txt -Value '\(value)' -NoNewline; Write-VolumeCache C")
+        case .linux, .macOS:
+            _ = try copy.guestOutput(name, "sh", "-c", "echo \(value) > /var/tmp/it-rl16 && sync")
+        }
+    }
+
+    static func marker(of name: String, system: GuestOperatingSystem = .linux, in copy: IntegrationEnvironment) throws
+        -> String
+    {
+        switch system {
+        case .windows:
+            try copy.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command", "Get-Content -Raw C:\\ProgramData\\it-rl16.txt")
+        case .linux, .macOS:
+            try copy.guestOutput(name, "cat", "/var/tmp/it-rl16")
+        }
+    }
+
+    // ADR-0094's checks once B runs the machine: one snapshot before its first start on B, taken after the swap and
+    // before B's worker started, and B recorded. Returns that snapshot.
+    func checkSavedBeforeB(_ name: String, swapped: Date, sourceLocation: SourceLocation = #_sourceLocation) throws
+        -> SnapshotRecord?
+    {
+        let saved = try Self.beforeUpdateSnapshots(of: name, to: nextVersion, in: current)
+        #expect(saved.count == 1, "\(saved)", sourceLocation: sourceLocation)
+        let info = try current.info(of: name)
+        #expect(
+            info.configuration?.lastBuild?.version == nextVersion,
+            "\(String(describing: info.configuration?.lastBuild))",
+            sourceLocation: sourceLocation)
+        guard let snapshot = saved.first else { return nil }
+        #expect(snapshot.name == "Before OSMates \(nextVersion)", sourceLocation: sourceLocation)
+        // manifest.json keeps whole seconds.
+        #expect(snapshot.createdAt >= swapped.addingTimeInterval(-1), sourceLocation: sourceLocation)
+        let worker = try #require(info.status.workerProcessIdentifier, sourceLocation: sourceLocation)
+        let started = try #require(IntegrationEnvironment.started(worker), sourceLocation: sourceLocation)
+        #expect(
+            snapshot.createdAt <= started.addingTimeInterval(1), "taken \(snapshot.createdAt), B's worker \(started)",
+            sourceLocation: sourceLocation)
+        print("\(name)'s snapshot before B: \(snapshot.createdAt), \(snapshot.contents).")
+        return snapshot
+    }
+
+    // The machine's last event before the revert, after which its events tell how it came back.
+    @discardableResult
+    func revert(_ name: String, to snapshot: SnapshotRecord, in copy: IntegrationEnvironment) throws -> UInt64 {
+        let before = try copy.lastEvent(of: name)
+        let started = ContinuousClock.now
+        try copy.run(copy.cli, "snapshot", "revert", name, snapshot.id.uuidString, timeout: .seconds(900))
+        print("\(name)'s revert to \(snapshot.name) returned after \(ContinuousClock.now - started).")
+        return before
+    }
 }
 
 // An `osmates mcp` process a test reads every line of, in either era of MCP, with the notifications it sends between

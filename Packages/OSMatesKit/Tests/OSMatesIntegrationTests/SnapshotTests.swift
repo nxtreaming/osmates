@@ -45,6 +45,24 @@ extension IntegrationTests {
             ).map(\.record).filter { $0.origin == .manual }
             #expect(listed.map(\.name) == ["warm", "cold"])
             #expect(listed.map(\.includesMemory) == [true, false])
+
+            // ADR-0094: without an update a start saves nothing first, and the machine records the build that serves.
+            try await environment.stopsAndWaits(name)
+            try environment.run(environment.cli, "vm", "start", name)
+            #expect(try guest("cat marker") == "before")
+            struct Serving: Decodable {
+                struct Service: Decodable { var build: AppBuild }
+                var service: Service
+            }
+            let serving = try JSONDecoder().decode(
+                Serving.self, from: Data(environment.run(environment.cli, "status", "--json").utf8))
+            let info = try environment.info(of: name)
+            let recorded = info.configuration?.lastBuild
+            #expect(
+                recorded?.signature == serving.service.build.signature
+                    && recorded?.version == serving.service.build.version,
+                "\(String(describing: recorded)), serving \(serving.service.build)")
+            #expect(!info.snapshots.contains { $0.origin.kind == .beforeUpdate }, "\(info.snapshots.map(\.origin))")
         }
 
         // Virtualization.framework's save and restore are Apple's: reported, not gated (ADR-0064 point 23).
