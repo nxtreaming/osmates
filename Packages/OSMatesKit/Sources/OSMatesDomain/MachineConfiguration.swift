@@ -27,6 +27,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var shortcuts: ShortcutProfile?
     // The VM Generation ID of a machine on the engine, renewed at a revert, a clone and on another volume (ADR-0064).
     public var generation: MachineGeneration?
+    // An engine machine's, written when it is made and never at a start (ADR-0096).
+    public var processor: ProcessorModel?
     // The key of the agent's client that made it, by a creation or a clone; nil for the person's (ADR-0077 point 4).
     public var creator: String?
     // When osmatesd snapshots the machine by itself (ADR-0079).
@@ -68,6 +70,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         shares: [SharedFolder] = [],
         shortcuts: ShortcutProfile? = nil,
         generation: MachineGeneration? = nil,
+        processor: ProcessorModel? = nil,
         snapshotPolicy: SnapshotPolicy = .standard,
         requirements: MachineRequirements? = nil,
         creator: String? = nil,
@@ -111,16 +114,21 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         }
         self.agentAnsweredInLastRun = agentAnsweredInLastRun
         self.lastBuild = lastBuild
+        self.processor = processor ?? ProcessorModel.standard(for: engine)
     }
 
-    // What a snapshot records and a memory snapshot's revert puts back (ADR-0079).
+    // What a snapshot records and a memory snapshot's revert puts back (ADR-0079, ADR-0096).
     public var hardware: MachineHardware {
-        get { MachineHardware(cpuCount: cpuCount, memorySize: memorySize, diskSize: diskSize, display: display) }
+        get {
+            MachineHardware(
+                cpuCount: cpuCount, memorySize: memorySize, diskSize: diskSize, display: display, processor: processor)
+        }
         set {
             cpuCount = newValue.cpuCount
             memorySize = newValue.memorySize
             diskSize = newValue.diskSize
             display = newValue.display
+            processor = newValue.processor
         }
     }
 
@@ -186,7 +194,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
                 boot: .firmware(
                     FirmwareBoot(
                         code: bundle.firmwareCode, variables: bundle.variableStore, tpmState: bundle.tpmState,
-                        realTimeClock: bundle.realTimeClock)),
+                        realTimeClock: bundle.realTimeClock, processor: processor)),
                 disks: [DiskSpec(image: bundle.rootDisk)],
                 network: network,
                 display: display,
@@ -198,6 +206,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
 
     public func validate() throws {
         try MachineName.validate(name)
+        if processor != nil, engine == .virtualization {
+            throw ProcessorModelError.notOnThisEngine
+        }
         try spec(in: MachineBundle(library: URL(filePath: "/"), id: id)).validate()
         guard diskSize >= Self.minimumDiskSize, diskSize % 512 == 0 else {
             throw MachineConfigurationError.invalidDiskSize(diskSize)

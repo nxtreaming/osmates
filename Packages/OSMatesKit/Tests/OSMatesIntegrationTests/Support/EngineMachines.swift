@@ -11,7 +11,7 @@ extension IntegrationEnvironment {
         named name: String, firmware package: FirmwarePackage = .edk2,
         disks: [DiskSpec] = [], network: NetworkAttachment? = nil, display: DisplaySpec? = nil, tpm: Bool = false,
         shares: [SharedFolder] = [], cpuCount: Int = 2, memorySize: UInt64 = 1 << 30, directory: URL? = nil,
-        suspension: URL? = nil
+        suspension: URL? = nil, processor: ProcessorModel = .standard
     ) async throws -> (VirtualMachineSpec, URL) {
         let firmware = try await ImageCache(unpacker: .inThisProcess).firmware(package)
         let work =
@@ -27,7 +27,8 @@ extension IntegrationEnvironment {
             boot: .firmware(
                 FirmwareBoot(
                     code: firmware.code, variables: variables,
-                    tpmState: tpm ? work.appending(path: "tpm", directoryHint: .isDirectory) : nil)),
+                    tpmState: tpm ? work.appending(path: "tpm", directoryHint: .isDirectory) : nil,
+                    processor: processor)),
             disks: disks, network: network,
             display: display, serialConsoleLog: work.appending(path: "serial.log"), suspension: suspension,
             shares: shares)
@@ -41,7 +42,8 @@ extension IntegrationEnvironment {
         named name: String, image id: String = "ubuntu-26.04", firmware: FirmwarePackage = .edk2,
         tpm: Bool = false, display: DisplaySpec? = nil, running script: String, network: NetworkAttachment?,
         shares: [SharedFolder] = [], cpuCount: Int = 2, memorySize: UInt64 = 1 << 30, files: URL? = nil,
-        dataDisks: [DiskSpec] = [], suspension: URL? = nil, prepare: () throws -> [URL] = { [] }
+        dataDisks: [DiskSpec] = [], suspension: URL? = nil, processor: ProcessorModel = .standard,
+        prepare: () throws -> [URL] = { [] }
     ) async throws -> (VirtualMachineSpec, [URL]) {
         let image = try #require(GuestImage.catalog.first { $0.id == id })
         let base = try await ImageCache(unpacker: .inThisProcess).baseImage(of: image, limit: .max) { _ in }
@@ -75,7 +77,7 @@ extension IntegrationEnvironment {
             named: name, firmware: firmware,
             disks: [DiskSpec(image: disk)] + dataDisks + [DiskSpec(image: disc, readOnly: true)], network: network,
             display: display, tpm: tpm, shares: shares, cpuCount: cpuCount, memorySize: memorySize, directory: files,
-            suspension: suspension)
+            suspension: suspension, processor: processor)
         let prepared = try prepare()
         try run(cli, "vm", "start", work.appending(path: "spec.json").path)
         return (spec, [disk, seed, disc, work] + prepared)

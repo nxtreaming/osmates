@@ -45,6 +45,16 @@
     "%@ from an ISO File…" : {
 
     },
+    "%@ goes back to %@, and the processor name “%@”." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ goes back to %2$@, and the processor name “%3$@”."
+          }
+        }
+      }
+    },
     "%@ goes back to %@." : {
       "localizations" : {
         "en" : {
@@ -91,10 +101,10 @@
     "%@ is suspended: resume it and shut it down to change its disk size." : {
 
     },
-    "%@ is suspended: resume it and shut it down to change its network." : {
+    "%@ is suspended: resume it and shut it down to change its hardware." : {
 
     },
-    "%@ is suspended: resume it and shut it down to change its processors and memory." : {
+    "%@ is suspended: resume it and shut it down to change its network." : {
 
     },
     "%@ is suspended: resume it to change its display." : {
@@ -1373,6 +1383,9 @@
     "Process" : {
 
     },
+    "Processor Name" : {
+
+    },
     "Processors" : {
 
     },
@@ -1581,10 +1594,10 @@
     "Shut down %@ to change its disk size." : {
 
     },
-    "Shut down %@ to change its network." : {
+    "Shut down %@ to change its hardware." : {
 
     },
-    "Shut down %@ to change its processors and memory." : {
+    "Shut down %@ to change its network." : {
 
     },
     "Shutting Down" : {
@@ -2084,6 +2097,9 @@
 
     },
     "Windows needs OpenSSH Server, which OSMates does not install." : {
+
+    },
+    "Windows shows it from the machine’s next start." : {
 
     },
     "Windows takes a new scale the next time someone signs in." : {

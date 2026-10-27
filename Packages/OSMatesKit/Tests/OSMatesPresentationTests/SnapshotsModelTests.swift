@@ -146,6 +146,27 @@ import Testing
         #expect(plan.hardware?.from.cpuCount == 4 && plan.hardware?.to.cpuCount == 2)
     }
 
+    // ADR-0096: its saved guest saw the processor's name it was saved with.
+    @Test func aMemorySnapshotWithAnotherProcessorNameChangesHardware() async throws {
+        var machine = try await machine()
+        machine.operatingSystem = .windows
+        machine.processor = .standard
+        machine.memorySize = 4 << 30
+        try await store.update(machine)
+        try await run(machine)
+        let warm = try await supervisor.createSnapshot(of: "dev", named: "warm", includingMemory: true)
+        launcher.exit(9)
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        _ = try await supervisor.change(.processorName("Lab CPU"), of: "dev")
+        let model = try await model(machine)
+
+        let plan = try #require(model.revertPlan(for: warm))
+
+        #expect(plan.hardware?.from.processor?.name == "Lab CPU")
+        #expect(plan.hardware?.to.processor == .standard)
+        #expect(plan.hardware?.from.cpuCount == plan.hardware?.to.cpuCount)
+    }
+
     @Test func revertAlertSaysUnsavedWorkIsLostWithADiskSnapshot() async throws {
         let machine = try await machine()
         let snapshot = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)

@@ -136,7 +136,7 @@ enum UITestSupport {
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: variables.path)
         let spec = VirtualMachineSpec(
             name: name, cpuCount: 2, memorySize: 512 << 20,
-            boot: .firmware(FirmwareBoot(code: firmware.code, variables: variables)))
+            boot: .firmware(FirmwareBoot(code: firmware.code, variables: variables, processor: .standard)))
         let url = work.appending(path: "spec.json")
         try JSONEncoder().encode(spec).write(to: url)
         try osmates("vm", "start", url.path)

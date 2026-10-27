@@ -39,6 +39,7 @@ import Testing
     {
         var machine = try await machine(name)
         machine.operatingSystem = .windows
+        machine.processor = .standard
         machine.memorySize = 4 << 30
         machine.display = display
         try await store.update(machine)
@@ -377,5 +378,49 @@ import Testing
         requests.requestSnapshotSheet(of: machine)
         #expect(requests.takePane(of: machine) == .network && requests.takePane(of: machine) == nil)
         #expect(requests.takeSnapshotSheet(of: machine) && !requests.takeSnapshotSheet(of: machine))
+    }
+
+    // MARK: - Processor name (ADR-0096)
+
+    // One the engine takes, so that the change is recorded.
+    static let engineDisplay = DisplaySpec(width: 2560, height: 1600, scale: 2)
+
+    @Test func offersTheProcessorNameOnTheEngineOnly() async throws {
+        #expect(try await model(try await machine()).processorName == nil)
+        #expect(try await model(try await windows("win")).processorName == "OSMates Virtual CPU")
+    }
+
+    @Test func commitsATrimmedName() async throws {
+        let model = try await model(try await windows(display: Self.engineDisplay))
+
+        await model.commitProcessorName("  Lab CPU \n")
+
+        #expect(try await library.machine(named: "dev").processor?.name == "Lab CPU")
+        #expect(model.processorName == "Lab CPU" && model.error(of: .processorName) == nil)
+    }
+
+    @Test func leavesAnUnchangedNameAlone() async throws {
+        let model = try await model(try await windows(display: Self.engineDisplay))
+        let changes = service.calls("change")
+
+        await model.commitProcessorName("OSMates Virtual CPU ")
+
+        #expect(service.calls("change") == changes)
+        #expect(model.error(of: .processorName) == nil)
+    }
+
+    @Test func showsARefusalUnderTheField() async throws {
+        let machine = try await windows(display: Self.engineDisplay)
+        let model = try await model(machine)
+
+        await model.commitProcessorName("Ünïcode CPU")
+
+        let refusal = try #require(model.error(of: .processorName) as? ServiceError)
+        #expect(refusal == .settingOutOfRange(ProcessorModelError.invalidName("Ünïcode CPU").description))
+        #expect(model.failure == nil && model.processorName == "OSMates Virtual CPU")
+        try await run(machine)
+        let running = try await self.model(machine)
+        await running.commitProcessorName("Lab CPU")
+        #expect(running.error(of: .processorName) as? ServiceError == .settingNeedsStoppedMachine("dev"))
     }
 }

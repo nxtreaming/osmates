@@ -105,6 +105,10 @@
   the engine's saved state records the engine's revision, and before 1.0 a restore refuses another revision as another
   format; memory that an update saved and that does not load, or whose record cannot be read, is discarded and the
   machine boots from its disk.
+
+  Point 7 is amended by [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md): the MIDR_EL1 a
+  restore checks is the machine's, which the restore's vCPUs get as a start's do; memory saved where
+  Hypervisor.framework took it does not restore where it does not, since the MIDR_EL1 differs.
 - Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26; part 4 2026-10-27
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which

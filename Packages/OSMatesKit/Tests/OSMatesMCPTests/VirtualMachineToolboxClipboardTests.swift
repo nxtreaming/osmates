@@ -103,6 +103,7 @@ extension VirtualMachineToolboxTests {
         var source = try await harness.supervisor.createMachine(
             MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 4 << 30, diskSize: 8 << 30))
         source.operatingSystem = .windows
+        source.processor = .standard
         source.clipboard = .both
         try await store.update(source)
 

@@ -43,7 +43,7 @@ import Testing
         var machine: Machine? = Machine()
         weak let released = machine
         if let machine {
-            machine.cpus = (0..<2).map { VirtualCPU(index: $0, machine: machine) }
+            machine.cpus = (0..<2).map { VirtualCPU(index: $0, processorID: nil, machine: machine) }
         }
 
         machine = nil
@@ -54,7 +54,7 @@ import Testing
     // ADR-0064: Hypervisor.framework reads and writes a vCPU's registers only on its own thread.
     @Test func runsWorkOnItsThreadWhileItWaitsToPowerOn() throws {
         let machine = Machine()
-        let cpu = VirtualCPU(index: 0, machine: machine)
+        let cpu = VirtualCPU(index: 0, processorID: nil, machine: machine)
         let ended = Self.onThread(named: "vCPU 0") { cpu.run() }
         let answer = Answer()
 
@@ -71,7 +71,7 @@ import Testing
     @Test func runsWorkOnItsThreadWhileTheGateHoldsIt() throws {
         let machine = Machine()
         machine.gate.holdForSnapshot([])
-        let cpu = VirtualCPU(index: 1, machine: machine)
+        let cpu = VirtualCPU(index: 1, processorID: nil, machine: machine)
         let entered = Self.onThread(named: "vCPU 1") { _ = machine.gate.enter(serving: cpu) }
         let answer = Answer()
 
@@ -89,7 +89,7 @@ import Testing
     @Test func countsTheTimeTheGateHoldsItAsIdle() throws {
         let machine = Machine()
         machine.gate.holdForSnapshot([])
-        let cpu = VirtualCPU(index: 1, machine: machine) { _, time in
+        let cpu = VirtualCPU(index: 1, processorID: nil, machine: machine) { _, time in
             time.pointee = 7
             return hv_return_t(HV_SUCCESS)
         }
@@ -120,7 +120,7 @@ import Testing
     @Test func failsWorkLeftWhenItsThreadEnds() throws {
         let machine = Machine()
         machine.gate.stop()
-        let cpu = VirtualCPU(index: 2, machine: machine)
+        let cpu = VirtualCPU(index: 2, processorID: nil, machine: machine)
         let answer = Answer()
         let answered = Self.post(to: cpu, answer)
         let deadline = Date.now.addingTimeInterval(10)
@@ -133,5 +133,50 @@ import Testing
         #expect(ended.wait(timeout: .now() + 10) == .success)
         #expect(answered.wait(timeout: .now() + 10) == .success)
         #expect(throws: HypervisorError.cpuStopped(2)) { try answer.result?.get() }
+    }
+
+    // ADR-0096: vCPU 0 logs the machine's MIDR_EL1 only where the framework gave another, or did not take it.
+    @Test func notesTheMachinesProcessorID() throws {
+        #expect(
+            VirtualCPU.processorIDNote(
+                given: 0x610F_0000, wanted: 0x610F_0000, result: hv_return_t(HV_SUCCESS), readBack: 0x610F_0000) == nil)
+
+        let kept = try #require(
+            VirtualCPU.processorIDNote(
+                given: 0x610F_0000, wanted: 0x610F_0001, result: hv_return_t(HV_SUCCESS), readBack: 0x610F_0001))
+        #expect(kept.type == .info)
+        #expect(
+            kept.message == "Hypervisor.framework gives MIDR_EL1 0x610f0000; the machine keeps 0x610f0001 (ADR-0096).")
+
+        let refused = try #require(
+            VirtualCPU.processorIDNote(
+                given: 0x610F_0000, wanted: 0x610F_0001, result: hv_return_t(truncatingIfNeeded: HV_DENIED),
+                readBack: 0x610F_0000))
+        #expect(refused.type == .error)
+        #expect(
+            refused.message
+                == "Hypervisor.framework did not take the machine's MIDR_EL1 0x610f0001 "
+                + "(fae94007): its guest reads this Mac's "
+                + "0x610f0000, and SMBIOS still names 0x610f0001 (ADR-0096).")
+    }
+
+    // The trap log that shows no PMU register reaches the engine while Windows boots (ADR-0096 decision 8).
+    @Test func namesTrappedRegisters() {
+        // EC 0x18 with IL, then Op0, Op2, Op1, CRn, Rt, CRm and the direction (ARM DDI 0487, ESR_EL2.ISS).
+        func syndrome(op0: UInt64, op1: UInt64, crn: UInt64, crm: UInt64, op2: UInt64, rt: UInt64, read: Bool)
+            -> UInt64
+        {
+            0x18 << 26 | 1 << 25 | op0 << 20 | op2 << 17 | op1 << 14 | crn << 10 | rt << 5 | crm << 1 | (read ? 1 : 0)
+        }
+
+        #expect(
+            VirtualCPU.trappedRegister(syndrome: syndrome(op0: 3, op1: 3, crn: 9, crm: 13, op2: 0, rt: 3, read: true))
+                == "Trapped MRS S3_3_C9_C13_0", "PMCCNTR_EL0 into x3")
+        #expect(
+            VirtualCPU.trappedRegister(syndrome: syndrome(op0: 3, op1: 3, crn: 9, crm: 12, op2: 0, rt: 0, read: false))
+                == "Trapped MSR S3_3_C9_C12_0", "PMCR_EL0")
+        #expect(
+            VirtualCPU.trappedRegister(syndrome: syndrome(op0: 2, op1: 0, crn: 1, crm: 1, op2: 4, rt: 1, read: true))
+                == "Trapped MRS S2_0_C1_C1_4", "OSLSR_EL1, which Windows reads at boot")
     }
 }

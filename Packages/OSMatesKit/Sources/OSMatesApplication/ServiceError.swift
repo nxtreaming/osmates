@@ -463,7 +463,7 @@ extension ServiceError: CustomStringConvertible {
         case .settingOutOfRange(let reason):
             reason
         case .settingNeedsStoppedMachine(let name):
-            "Shut down \(name) to change its processors, memory or network."
+            "Shut down \(name) to change its processors, memory, processor name or network."
         case .ambiguousSnapshot(let name, let ids):
             "\(ids.count) snapshots are named \"\(name)\"; name one by its identifier: "
                 + ids.map(\.uuidString).joined(separator: ", ") + "."

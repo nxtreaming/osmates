@@ -36,15 +36,29 @@ import Testing
             Issue.record("expected snapshotScreen, resourceLimits and listSnapshots")
             return
         }
-        let change = MachineSettingChange.network(.shared(name: "lab"))
-        guard
-            case .changeSetting(let decodedChange, "dev") = try roundTrip(
-                DaemonRequest.changeSetting(change, machine: "dev"))
-        else {
-            Issue.record("expected changeSetting")
+        for change in [MachineSettingChange.network(.shared(name: "lab")), .processorName("Lab CPU")] {
+            guard
+                case .changeSetting(let decodedChange, "dev") = try roundTrip(
+                    DaemonRequest.changeSetting(change, machine: "dev"))
+            else {
+                Issue.record("expected changeSetting")
+                return
+            }
+            #expect(decodedChange == change)
+        }
+    }
+
+    // A snapshot's hardware holds an engine machine's processor (ADR-0096).
+    @Test func snapshotsCarryTheProcessor() throws {
+        var hardware = Self.hardware
+        hardware.processor = .standard
+        let record = SnapshotRecord(name: "warm", includesMemory: true, hardware: hardware)
+        let details = [SnapshotDetails(record: record, reclaimableBytes: nil, hasScreen: false)]
+        guard case .snapshots(let decoded) = try roundTrip(DaemonReply.snapshots(details)) else {
+            Issue.record("expected snapshots")
             return
         }
-        #expect(decodedChange == change)
+        #expect(decoded.first?.record.hardware.processor == .standard)
     }
 
     @Test func roundTripsTheNewReplies() throws {

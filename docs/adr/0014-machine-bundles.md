@@ -22,6 +22,9 @@
   `config.json` has `lastBuild`, the build of OSMates that made, last started or last reverted the machine, and from the
   first release on its version moves only for a change the release before cannot read and rewrite, with a line under
   Changed in that release's text.
+  Point 2 is amended by [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md): an engine
+  machine's `config.json` has `processor`, its maker, name, speed and MIDR_EL1, written when it is made, and a
+  snapshot's hardware holds it.
 - Date: 2026-10-07
 - Evidence: the bundle layouts of four open-source tools on Virtualization.framework; probe [P1](../spikes/probes/p1); `IntegrationTests.CloudImages`, `OSMatesStorageTests`
 

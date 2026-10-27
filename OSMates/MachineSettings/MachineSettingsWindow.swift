@@ -86,11 +86,13 @@ struct MachineSettingsView: View {
     }
 }
 
-// Processors and memory, which change only while the machine is shut down.
+// Processors, memory and an engine machine's processor name, which change only while the machine is shut down.
 struct HardwarePane: View {
     let model: MachineSettingsModel
     @State private var memoryText = ""
     @FocusState private var memoryFocused: Bool
+    @State private var processorNameText = ""
+    @FocusState private var processorNameFocused: Bool
 
     var body: some View {
         Form {
@@ -131,12 +133,25 @@ struct HardwarePane: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                if model.processorName != nil {
+                    LabeledContent("Processor Name") {
+                        TextField("Processor Name", text: $processorNameText)
+                            .labelsHidden()
+                            .focused($processorNameFocused)
+                            .onSubmit { commitProcessorName() }
+                            .accessibilityIdentifier("settings.processorName")
+                    }
+                    ErrorText(error: model.error(of: .processorName))
+                    Text("Windows shows it from the machine’s next start.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             } footer: {
                 if model.isRunning {
-                    Text("Shut down \(model.name) to change its processors and memory.")
+                    Text("Shut down \(model.name) to change its hardware.")
                         .foregroundStyle(.secondary)
                 } else if model.isSuspended {
-                    Text("\(model.name) is suspended: resume it and shut it down to change its processors and memory.")
+                    Text("\(model.name) is suspended: resume it and shut it down to change its hardware.")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -156,6 +171,23 @@ struct HardwarePane: View {
         .onChange(of: model.configuration?.memorySize, initial: true) { showMemory() }
         .onChange(of: memoryFocused) { _, focused in
             if !focused { commitMemory() }
+        }
+        .onChange(of: model.processorName, initial: true) { showProcessorName() }
+        .onChange(of: processorNameFocused) { _, focused in
+            if !focused { commitProcessorName() }
+        }
+    }
+
+    private func showProcessorName() {
+        processorNameText = model.processorName ?? ""
+    }
+
+    private func commitProcessorName() {
+        let text = processorNameText
+        guard text != model.processorName else { return }
+        Task {
+            await model.commitProcessorName(text)
+            showProcessorName()
         }
     }
 

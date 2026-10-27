@@ -63,6 +63,8 @@
   `IntegrationTests.DaemonRestart.aMachineOnASharedNetworkReconnectsAfterTheDaemonRestarts` and
   `IntegrationTests.MultiInstanceWorker` (`aMachinesNameIsOnItsServiceAndOSMatesOnItsWorker`,
   `killingAWorkerFailsItsMachine`).
+  [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md) adds the standard processor to the
+  inputs' machine in points 3 and 4: a base whose `config.json` or manifest has none, or another, is stale.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,

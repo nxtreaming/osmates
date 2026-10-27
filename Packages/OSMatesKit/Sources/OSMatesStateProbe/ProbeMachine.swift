@@ -38,7 +38,8 @@ final class ProbeMachine: MachineContext, @unchecked Sendable {
             "hv_vm_map")
         bus = MMIOBus(devices: [device])
         gate.change { holds, _ in holds.holdForSnapshot() }
-        cpus = (0..<Self.cpuCount).map { VirtualCPU(index: $0, machine: self) }
+        // The probe reads the framework's own MIDR_EL1.
+        cpus = (0..<Self.cpuCount).map { VirtualCPU(index: $0, processorID: nil, machine: self) }
         do {
             try VirtualCPUThreads.start(cpus, qualityOfService: .default, running: finished)
         } catch {

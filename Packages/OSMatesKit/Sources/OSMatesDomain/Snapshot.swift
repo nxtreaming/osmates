@@ -155,18 +155,23 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
     }
 }
 
-// The hardware a machine had when a snapshot was taken, from its configuration (ADR-0079).
+// The hardware a machine had when a snapshot was taken, from its configuration (ADR-0079), and an engine machine's
+// processor (ADR-0096).
 public struct MachineHardware: Codable, Hashable, Sendable {
     public var cpuCount: Int
     public var memorySize: UInt64
     public var diskSize: UInt64
     public var display: DisplaySpec?
+    public var processor: ProcessorModel?
 
-    public init(cpuCount: Int, memorySize: UInt64, diskSize: UInt64, display: DisplaySpec?) {
+    public init(
+        cpuCount: Int, memorySize: UInt64, diskSize: UInt64, display: DisplaySpec?, processor: ProcessorModel? = nil
+    ) {
         self.cpuCount = cpuCount
         self.memorySize = memorySize
         self.diskSize = diskSize
         self.display = display
+        self.processor = processor
     }
 }
 

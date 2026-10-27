@@ -35,24 +35,30 @@ public struct WindowsBaseManifest: Codable, Hashable, Sendable {
         public var memorySize: UInt64
         public var diskSize: UInt64
         public var display: DisplaySpec?
+        // A base from before ADR-0096 has none, and is stale.
+        public var processor: ProcessorModel?
 
-        public init(cpuCount: Int, memorySize: UInt64, diskSize: UInt64, display: DisplaySpec?) {
+        public init(
+            cpuCount: Int, memorySize: UInt64, diskSize: UInt64, display: DisplaySpec?, processor: ProcessorModel?
+        ) {
             self.cpuCount = cpuCount
             self.memorySize = memorySize
             self.diskSize = diskSize
             self.display = display
+            self.processor = processor
         }
 
         public init(_ configuration: MachineConfiguration) {
             self.init(
                 cpuCount: configuration.cpuCount, memorySize: configuration.memorySize,
-                diskSize: configuration.diskSize, display: configuration.display)
+                diskSize: configuration.diskSize, display: configuration.display, processor: configuration.processor)
         }
 
         public static let windows = Machine(
             cpuCount: MachineTemplate.windows.defaults.cpuCount,
             memorySize: MachineTemplate.windows.defaults.memorySize,
-            diskSize: MachineTemplate.windows.defaults.diskSize, display: MachineTemplate.windows.display)
+            diskSize: MachineTemplate.windows.defaults.diskSize, display: MachineTemplate.windows.display,
+            processor: .standard)
     }
 
     public struct Inputs: Codable, Hashable, Sendable {
@@ -302,7 +308,17 @@ public struct WindowsBaseManifest: Codable, Hashable, Sendable {
             reasons.append(
                 "its display is \(display(machine.display)), a new machine gets \(display(current.display))")
         }
+        if machine.processor != current.processor {
+            reasons.append(
+                "its processor is \(processor(machine.processor)), a new machine gets \(processor(current.processor))")
+        }
         return reasons
+    }
+
+    private static func processor(_ processor: ProcessorModel?) -> String {
+        processor.map {
+            "\($0.name) by \($0.manufacturer), \($0.clockSpeed) MHz, ID \(String(format: "%08X", $0.midr))"
+        } ?? "none"
     }
 
     public static func staleLine(_ name: String, _ reasons: [String]) -> String {

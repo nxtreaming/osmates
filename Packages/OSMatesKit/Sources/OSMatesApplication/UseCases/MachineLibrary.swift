@@ -954,8 +954,9 @@ public actor MachineLibrary {
     // MARK: - Clones (ADR-0033)
 
     // A clone of `source`, from `files` when they hold a snapshot of it. It keeps the source's system, account,
-    // password and shares, and gets a new identity: identifier, name, MAC address and machine identifier. A clone of
-    // `snapshot` has the snapshot's disk size and the growth its guest had yet to make then (ADR-0088).
+    // password, shares and processor (ADR-0096), and gets a new identity: identifier, name, MAC address and machine
+    // identifier. A clone of `snapshot` has the snapshot's disk size and the growth its guest had yet to make then
+    // (ADR-0088).
     // `staging` writes `files` from a running source, which it holds, so it runs once the clone is checked and its name
     // held (ADR-0053).
     public func clone(
@@ -1266,9 +1267,10 @@ public actor MachineLibrary {
     }
 
     // Every revert gives a Windows machine a new VM generation, with memory or without: the guest runs again from a
-    // state it ran from before. A memory snapshot puts back the processors, memory and display it was saved with, so
-    // that the memory meets its configuration; a disk snapshot keeps today's. The disk's size follows the disk
-    // (ADR-0079), and so does a growth its guest had yet to make (ADR-0088). Returns the machine as it is now.
+    // state it ran from before. A memory snapshot puts back the processors, memory, display and processor model it was
+    // saved with (ADR-0096), so that the memory meets its configuration; a disk snapshot keeps today's. The disk's
+    // size follows the disk (ADR-0079), and so does a growth its guest had yet to make (ADR-0088). Returns the machine
+    // as it is now.
     public func revert(_ machine: MachineConfiguration, to snapshot: SnapshotRecord) async throws
         -> MachineConfiguration
     {

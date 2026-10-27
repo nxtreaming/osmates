@@ -16,7 +16,9 @@ extension VirtualMachineRunnerTests {
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         var spec = spec
         spec.boot = .firmware(
-            FirmwareBoot(code: URL(filePath: "/firmware/code.fd"), variables: URL(filePath: "/machine/nvram.bin")))
+            FirmwareBoot(
+                code: URL(filePath: "/firmware/code.fd"), variables: URL(filePath: "/machine/nvram.bin"),
+                processor: .standard))
         spec.guestSystem = .windows
         spec.display = DisplaySpec(width: 800, height: 600)
         spec.shares = shares

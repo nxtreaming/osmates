@@ -6,13 +6,15 @@ import os
 
 // One vCPU on a thread of its own: Hypervisor.framework runs a vCPU only on the thread that created it.
 final class VirtualCPU: @unchecked Sendable {
-    // `create` sets `handle`, `exit`, `midr` and what the framework accepts on the vCPU's thread, which the machine waits
-    // for; `condition` guards the power state and the mail, `activity` its own record, and the rest is the vCPU
-    // thread's own.
+    // `create` sets `handle`, `exit`, `midr`, the MIDR_EL1 the guest reads, and what the framework accepts on the
+    // vCPU's thread, which the machine waits for; `condition` guards the power state and the mail, `activity` its own
+    // record, and the rest is the vCPU thread's own.
     let index: Int
     private(set) var handle: hv_vcpu_t = 0
     private var exit: UnsafeMutablePointer<hv_vcpu_exit_t>?
     private(set) var midr: UInt64 = 0
+    // The machine's MIDR_EL1; nil keeps the framework's (ADR-0096).
+    private let processorID: UInt32?
     // The machine holds its vCPUs, and the vCPU's thread holds the machine while it runs.
     private unowned let machine: MachineContext
     private let condition = NSCondition()
@@ -53,10 +55,11 @@ final class VirtualCPU: @unchecked Sendable {
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "hypervisor")
 
     init(
-        index: Int, machine: MachineContext,
+        index: Int, processorID: UInt32?, machine: MachineContext,
         readWaitTime: @escaping WaitTimeReader = hv_vcpu_get_wait_for_interrupt_time
     ) {
         self.index = index
+        self.processorID = processorID
         self.machine = machine
         self.readWaitTime = readWaitTime
     }
@@ -102,6 +105,17 @@ final class VirtualCPU: @unchecked Sendable {
         try check(hv_vcpu_create(&handle, &exit, nil), "hv_vcpu_create")
         try check(hv_vcpu_set_sys_reg(handle, HV_SYS_REG_MPIDR_EL1, mpidr), "hv_vcpu_set_sys_reg")
         try check(hv_vcpu_get_sys_reg(handle, HV_SYS_REG_MIDR_EL1, &midr), "hv_vcpu_get_sys_reg")
+        if let processorID {
+            let given = midr
+            // The machine's MIDR_EL1 where the framework takes it; the machine runs with the Mac's where it does not.
+            let result = hv_vcpu_set_sys_reg(handle, HV_SYS_REG_MIDR_EL1, UInt64(processorID))
+            try check(hv_vcpu_get_sys_reg(handle, HV_SYS_REG_MIDR_EL1, &midr), "hv_vcpu_get_sys_reg")
+            if index == 0,
+                let note = Self.processorIDNote(given: given, wanted: processorID, result: result, readBack: midr)
+            {
+                Self.logger.log(level: note.type, "\(note.message, privacy: .public)")
+            }
+        }
         // A PMUv3, which Windows's boot manager reads; Hypervisor.framework emulates it once the vCPU reports one.
         var debugFeatures: UInt64 = 0
         try check(hv_vcpu_get_sys_reg(handle, HV_SYS_REG_ID_AA64DFR0_EL1, &debugFeatures), "hv_vcpu_get_sys_reg")
@@ -359,13 +373,43 @@ final class VirtualCPU: @unchecked Sendable {
         }
     }
 
-    // A trapped MRS or MSR (ARM DDI 0487, ESR_EL2.ISS for EC 0x18): reads give 0 and writes are ignored.
+    // A trapped MRS or MSR (ARM DDI 0487, ESR_EL2.ISS for EC 0x18): reads give 0 and writes are ignored. Each is logged
+    // at debug level, which costs nothing unless something streams it (ADR-0096).
     private func accessSystemRegister(syndrome: UInt64) throws {
+        Self.logger.debug("\(Self.trappedRegister(syndrome: syndrome), privacy: .public)")
         let isRead = syndrome & 1 != 0
         let register = Int((syndrome >> 5) & 0x1F)
         if isRead, register != 31 {
             try set(.x(register), 0)
         }
+    }
+
+    // The register by its encoding, as Arm's S<op0>_<op1>_C<n>_C<m>_<op2> names it.
+    static func trappedRegister(syndrome: UInt64) -> String {
+        let field = { (shift: UInt64, width: UInt64) in (syndrome >> shift) & (1 << width - 1) }
+        let access = syndrome & 1 != 0 ? "MRS" : "MSR"
+        return "Trapped \(access) S\(field(20, 2))_\(field(14, 3))_C\(field(10, 4))_C\(field(1, 4))_\(field(17, 3))"
+    }
+
+    // What vCPU 0 logs of the machine's MIDR_EL1: nothing when the framework gave it already.
+    static func processorIDNote(given: UInt64, wanted: UInt32, result: hv_return_t, readBack: UInt64)
+        -> (type: OSLogType, message: String)?
+    {
+        let wantedHex = ProcessorIdentity.hex(UInt64(wanted))
+        guard readBack == UInt64(wanted) else {
+            return (
+                .error,
+                "Hypervisor.framework did not take the machine's MIDR_EL1 \(wantedHex) "
+                    + "(\(String(UInt32(bitPattern: result), radix: 16))): its guest reads this Mac's "
+                    + "\(ProcessorIdentity.hex(readBack)), and SMBIOS still names \(wantedHex) (ADR-0096)."
+            )
+        }
+        guard given != readBack else { return nil }
+        return (
+            .info,
+            "Hypervisor.framework gives MIDR_EL1 \(ProcessorIdentity.hex(given)); the machine keeps \(wantedHex) "
+                + "(ADR-0096)."
+        )
     }
 
     // MARK: - PSCI

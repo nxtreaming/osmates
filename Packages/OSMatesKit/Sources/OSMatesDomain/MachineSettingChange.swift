@@ -1,8 +1,8 @@
 import Foundation
 
 // osmatesd checks it, the running machine's worker applies it, and then osmatesd records it (ADR-0045). Hardware and
-// the network change only while the machine is stopped, the snapshot policy at any time (ADR-0079), and forwards while
-// it runs too (ADR-0084).
+// the network change only while the machine is stopped, the snapshot policy at any time (ADR-0079), forwards while it
+// runs too (ADR-0084), and an engine machine's processor name while it is stopped (ADR-0096).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
     case clipboard(ClipboardSharing)
     // Adds a share, or replaces the one of its name, as its Read Only flag does (ADR-0043).
@@ -13,6 +13,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     case cpuCount(Int)
     case memorySize(UInt64)
     case network(NetworkChoice)
+    case processorName(String)
     case snapshotPolicy(SnapshotPolicy)
     // Adds a forward, or replaces the one of its key in its place.
     case forward(PortForward)
@@ -30,7 +31,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     public var timing: Timing {
         switch self {
         case .clipboard, .share, .unshare, .shortcuts, .forward, .unforward: .live
-        case .cpuCount, .memorySize, .network: .whileStopped
+        case .cpuCount, .memorySize, .network, .processorName: .whileStopped
         case .snapshotPolicy: .anyTime
         }
     }
@@ -54,6 +55,11 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             try limits?.check(memorySize: size)
         case .network(let choice):
             try choice.validate()
+        case .processorName(let name):
+            guard case .firmware(let boot) = spec.boot else { throw ProcessorModelError.notOnThisEngine }
+            guard var processor = boot.processor else { throw VirtualMachineSpecError.noProcessor }
+            processor.name = name
+            try processor.validate()
         case .snapshotPolicy(let policy):
             try policy.validate()
         case .forward:
@@ -73,6 +79,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .cpuCount(let count): configuration.cpuCount = count
         case .memorySize(let size): configuration.memorySize = size
         case .network(let choice): configuration.network = choice.attachment(keeping: configuration.network)
+        case .processorName(let name): configuration.processor?.name = name
         case .snapshotPolicy(let policy): configuration.snapshotPolicy = policy
         case .forward, .unforward: configuration.forwards = Self.recorded(applied(to: configuration.forwards ?? []))
         }
@@ -85,7 +92,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .share, .unshare: spec.shares = applied(to: spec.shares ?? [])
         case .shortcuts(let profile): spec.shortcuts = profile
         case .forward, .unforward: spec.forwards = Self.recorded(applied(to: spec.forwards ?? []))
-        case .cpuCount, .memorySize, .network, .snapshotPolicy: break
+        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy: break
         }
     }
 
@@ -134,6 +141,7 @@ extension MachineSettingChange: CustomStringConvertible {
         case .cpuCount(let count): "\(count) processors"
         case .memorySize(let size): "\(ResourceLimitsError.size(size)) of memory"
         case .network(let choice): "network \(choice)"
+        case .processorName(let name): "processor name \(name)"
         case .snapshotPolicy(let policy): "snapshot policy \(policy)"
         case .forward(let forward):
             "forward \(forward.transport.rawValue) \(forward.hostPort) to \(forward.guest.endpoint(forward.guestPort))"

@@ -7,6 +7,8 @@
   its IDs; and [ADR-0055](0055-windows-suite-on-a-base-install.md), point 1: the `device-ids` step after `smbios`, 41
   steps in all. Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds the VM generation counter's `_HID`,
   `OSMT0001`, unregistered, to the table.
+  The `0x610F0000` row is amended by [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md):
+  the machine's configuration holds the MIDR_EL1, and the engine sets it in every vCPU.
 - Date: 2026-10-17
 - Evidence: `DeviceIdentifiersTests`, `NVMeTests.becomesReadyAndIdentifiesItself`, `XHCITests`, `VirtioGPUTests`,
   `VirtioNetTests.answersAtTheDeviceNumbersItWasGiven`, `ACPITablesTests`, `GuestAgentChannelTests.keepsTheBootstrap`,

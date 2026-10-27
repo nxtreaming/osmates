@@ -128,11 +128,15 @@ extension VirtualMachineCommand {
                 that starts later on the same port loses its localhost clients to the forward until --unforward \
                 removes it. Clones and `osmates run` get none.
 
-                --cpus, --memory and --network change only while the machine is shut down. They stay within what the \
-                machine may have on this Mac: the Mac's processors and memory, its engine's limits and its system's \
-                minimums. --network is nat, or shared:<name>, a network machines share; the machine keeps its MAC \
-                address. Machines on a shared network lose their connection for a few seconds, and get new \
-                addresses, when osmatesd restarts.
+                --cpus, --memory, --processor-name and --network change only while the machine is shut down. --cpus \
+                and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its \
+                engine's limits and its system's minimums. --network is nat, or shared:<name>, a network machines \
+                share; the machine keeps its MAC address. Machines on a shared network lose their connection for a \
+                few seconds, and get new addresses, when osmatesd restarts.
+
+                --processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows \
+                reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when \
+                the machine was made.
 
                 --disk grows the disk of a machine that is shut down, such as to 96G, as a job that Control-C \
                 cancels; a disk never shrinks, and the same size asks the guest again. The guest grows its system \
@@ -186,6 +190,9 @@ extension VirtualMachineCommand {
         @Option(help: ArgumentHelp("nat, or shared:<name>.", valueName: "network"))
         var network: NetworkArgument?
 
+        @Option(help: ArgumentHelp("The name of the processor the guest sees, from its next start.", valueName: "name"))
+        var processorName: String?
+
         @Option(help: "The disk's new size, such as 96G.")
         var disk: ByteCount?
 
@@ -194,7 +201,8 @@ extension VirtualMachineCommand {
         func validate() throws {
             guard
                 clipboard != nil || shortcuts != nil || !share.isEmpty || !unshare.isEmpty || cpus != nil
-                    || memory != nil || network != nil || !forward.isEmpty || !unforward.isEmpty || disk != nil
+                    || memory != nil || network != nil || processorName != nil || !forward.isEmpty
+                    || !unforward.isEmpty || disk != nil
             else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --forward.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
             guard !noEvents || !share.isEmpty else { throw ValidationError("--no-events goes with --share.") }
@@ -212,6 +220,7 @@ extension VirtualMachineCommand {
                     cpus.map { MachineSettingChange.cpuCount($0) },
                     memory.map { MachineSettingChange.memorySize($0.bytes) },
                     network.map { MachineSettingChange.network($0.choice) },
+                    processorName.map { MachineSettingChange.processorName($0) },
                 ].compactMap(\.self)
             let service = makeService()
             var info: MachineInfo?
@@ -269,6 +278,9 @@ extension VirtualMachineCommand {
                 lines.append(
                     "\(machine.cpuCount) processors, \(ByteCount(machine.memorySize)) of memory, network "
                         + "\(NetworkChoice(machine.network)).")
+            }
+            if processorName != nil, let processor = info.configuration?.processor {
+                lines.append(VirtualMachineToolbox.describe(processor))
             }
             print(lines.isEmpty ? "Changed \(machine)." : lines.joined(separator: "\n"))
         }

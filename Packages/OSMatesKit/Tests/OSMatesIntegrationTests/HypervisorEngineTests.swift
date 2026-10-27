@@ -329,13 +329,123 @@ extension IntegrationTests {
             for line in [
                 "Manufacturer: OSMates", "ProductName: Virtual Machine Arm64", "Family: Virtual Machine",
                 "SerialNumber: \(spec.id.smbiosSerialNumber)", "00000000: \(spec.id.smbiosWireDump)",
-                "BIOS Version: \(firmware.version)",
+                "BIOS Version: \(firmware.version)", "Max Speed: 3072", "Current Speed: 3072",
             ] {
                 #expect(text.contains(line), "\(line)")
             }
-            // The processor's ID is vCPU 0's MIDR_EL1, whose implementer is Apple, 61h.
+            // The processor's ID is the machine's MIDR_EL1 and then zero (ADR-0096).
+            #expect(text.contains("00000000: 00 00 0F 61 00 00 00 00-"), "\(text.suffix(2000))")
+        }
+
+        // Ubuntu on the engine reads the processor its spec names: type 4 in the DMI table, and on every CPU the
+        // MIDR_EL1 it was given, which Linux keeps in sysfs from each CPU's bring-up and its emulation of a process's
+        // MRS reads live. A suspend and a resume from memory keep it, since the restore makes its vCPUs as a start
+        // does and the saved state's MIDR_EL1 is checked against them (ADR-0096, ADR-0064).
+        @Test(.timeLimit(.minutes(15)))
+        func keepsTheProcessorItIsGiven() async throws {
+            let environment = try #require(environment)
+            let processor = ProcessorModel(
+                manufacturer: "OSMates Test", name: "Engine Test CPU", clockSpeed: 2468, midr: 0x610F_0001)
+            let work = environment.workDirectory.appending(
+                path: "engine-processor-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+            let place = work.appending(path: "suspended", directoryHint: .isDirectory)
+            let (spec, files) = try await environment.startEngineLinux(
+                named: "engine-processor", running: Self.processorProbe, network: nil, cpuCount: 2, files: work,
+                suspension: place, processor: processor)
+            defer { remove(files) }
+            defer { environment.stop(spec) }
+            defer {
+                if (try? environment.status(of: spec)?.state) == .suspended {
+                    _ = try? environment.run(environment.cli, "vm", "stop", spec.id.description, "--discard")
+                }
+            }
+            func readings() -> [MIDRReading] { MIDRReading.all(in: Self.text(of: environment.console(of: spec))) }
+            let given = "0x00000000610f0001"
+
+            try #require(
+                try await environment.eventually(timeout: .seconds(300)) { Set(readings().map(\.cpu)).count == 2 },
+                "\(Self.text(of: environment.console(of: spec)).suffix(3000))")
+            let console = Self.text(of: environment.console(of: spec))
+            Attachment.record(console, named: "\(spec.name)-console.txt")
+            let before = readings()
+            #expect(before.allSatisfy { $0.sysfs == given && $0.live == given }, "\(before)")
+            let dmi = try #require(console.firstMatch(of: /OSMATES-DMI ([A-Za-z0-9+\/=]+)/), "\(console.suffix(3000))")
+            let blob = try #require(Data(base64Encoded: String(dmi.1)))
+            let table = try #require(SMBIOSProcessor(tables: [UInt8](blob)), "type 4 in the DMI table")
             #expect(
-                text.contains(/00000000: [0-9A-F]{2} [0-9A-F]{2} [0-9A-F]{2} 61 00 00 00 00-/), "\(text.suffix(2000))")
+                table
+                    == SMBIOSProcessor(
+                        manufacturer: "OSMates Test", version: "Engine Test CPU", processorID: 0x610F_0001,
+                        maxSpeed: 2468, currentSpeed: 2468))
+
+            let suspended = try environment.run(environment.cli, "vm", "suspend", spec.id.description)
+            #expect(suspended.contains("Suspended \(spec.name)"), "\(suspended)")
+            let last = try #require(readings().last)
+            let specFile = work.appending(path: "spec.json")
+            var resuming = spec
+            resuming.savedState = .suspension
+            try JSONEncoder().encode(resuming).write(to: specFile)
+            let mark = try environment.lastEvent(of: spec)
+            try environment.run(environment.cli, "vm", "start", specFile.path)
+            try #require(
+                try await environment.eventually(timeout: .seconds(120)) {
+                    Set(readings().filter { $0.tick > last.tick + 1 }.map(\.cpu)).count == 2
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(3000))")
+            #expect(try environment.event("resumed from memory saved", of: spec, after: mark) != nil)
+            let after = readings().filter { $0.tick > last.tick + 1 }
+            #expect(after.allSatisfy { $0.boot == last.boot }, "resumed, not booted: \(after)")
+            #expect(after.allSatisfy { $0.live == given }, "\(after)")
+        }
+
+        // Once the system runs: the DMI table, then every 2 seconds each CPU's MIDR_EL1 from sysfs and read live by a
+        // process pinned to that CPU, whose `mrs x0, midr_el1; ret` the kernel answers with the CPU's register.
+        static let processorProbe = #"""
+            systemctl is-system-running --wait > /dev/null 2>&1
+            cat > /usr/local/bin/osmates-midr <<'PY'
+            import ctypes, mmap, os, sys
+            code = bytes.fromhex("000038d5c0035fd6")
+            page = mmap.mmap(-1, mmap.PAGESIZE, prot=mmap.PROT_READ | mmap.PROT_WRITE | mmap.PROT_EXEC)
+            page.write(code)
+            address = ctypes.addressof(ctypes.c_char.from_buffer(page))
+            ctypes.CDLL("libgcc_s.so.1").__clear_cache(ctypes.c_void_p(address), ctypes.c_void_p(address + len(code)))
+            read = ctypes.CFUNCTYPE(ctypes.c_uint64)(address)
+            for cpu in sys.argv[1:]:
+                os.sched_setaffinity(0, {int(cpu)})
+                print(cpu, "0x%016x" % read())
+            PY
+            echo "OSMATES-DMI $(base64 -w0 /sys/firmware/dmi/tables/DMI)" > /dev/ttyAMA0
+            boot=$(cat /proc/sys/kernel/random/boot_id)
+            cpus=$(seq 0 $(($(nproc --all) - 1)))
+            tick=0
+            while true; do
+              tick=$((tick + 1))
+              live=$(python3 /usr/local/bin/osmates-midr $cpus 2>&1 | tr '\n' ';')
+              for cpu in $cpus; do
+                sysfs=$(cat /sys/devices/system/cpu/cpu$cpu/regs/identification/midr_el1 2>/dev/null || echo none)
+                value=$(echo "$live" | tr ';' '\n' | awk -v cpu=$cpu '$1 == cpu { print $2 }')
+                echo "OSMATES-MIDR $tick $boot $cpu $sysfs ${value:-none:$live}" > /dev/ttyAMA0
+              done
+              sleep 2
+            done
+            """#
+
+        struct MIDRReading: CustomStringConvertible {
+            var tick: Int
+            var boot: String
+            var cpu: Int
+            var sysfs: String
+            var live: String
+
+            static func all(in console: String) -> [MIDRReading] {
+                console.matches(of: /OSMATES-MIDR (\d+) (\S+) (\d+) (\S+) ([^\n]+)/).compactMap {
+                    guard let tick = Int($0.output.1), let cpu = Int($0.output.3) else { return nil }
+                    return MIDRReading(
+                        tick: tick, boot: String($0.output.2), cpu: cpu, sysfs: String($0.output.4),
+                        live: String($0.output.5))
+                }
+            }
+
+            var description: String { "\(tick) cpu\(cpu) \(sysfs) \(live)" }
         }
 
         // Ubuntu takes an address from vmnet through the virtio-net device with its own driver, reaches its gateway,

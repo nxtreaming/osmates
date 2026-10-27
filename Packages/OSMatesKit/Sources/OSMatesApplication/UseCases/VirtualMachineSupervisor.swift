@@ -1318,6 +1318,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.shortcutsNotOnThisGuest(error.description)
         } catch let error as ResourceLimitsError {
             throw ServiceError.settingOutOfRange(error.description)
+        } catch let error as ProcessorModelError {
+            throw ServiceError.settingOutOfRange(error.description)
         } catch let error as PortForwardError {
             throw ServiceError.invalidForward(error.description)
         } catch {
@@ -2780,6 +2782,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             hardware.cpuCount = spec.cpuCount
             hardware.memorySize = spec.memorySize
             hardware.display = spec.display
+            if case .firmware(let boot) = spec.boot {
+                hardware.processor = boot.processor
+            }
         }
         var snapshot = try await library.newSnapshot(
             named: snapshotName, origin: origin, hardware: hardware, includingMemory: includingMemory,

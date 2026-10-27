@@ -24,7 +24,9 @@ import Testing
         VirtualMachineSpec(
             name: "win", cpuCount: 4, memorySize: 4 << 30,
             boot: .firmware(
-                FirmwareBoot(code: URL(filePath: "/win/firmware.fd"), variables: URL(filePath: "/win/nvram.bin"))),
+                FirmwareBoot(
+                    code: URL(filePath: "/win/firmware.fd"), variables: URL(filePath: "/win/nvram.bin"),
+                    processor: .standard)),
             disks: [DiskSpec(image: URL(filePath: "/win/disk.img"))], display: display, guestSystem: system)
     }
 
