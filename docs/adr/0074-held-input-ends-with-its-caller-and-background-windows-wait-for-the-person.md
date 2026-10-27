@@ -38,6 +38,14 @@
   patch that queued each tablet report twice failed in all three phases; `BackgroundWindowUITests`,
   `LibraryUITests.testShowWindowBringsTheWorkersWindowForward`,
   `EngineWindowUITests.testForceStopsAndStartsAgainInTheSameFrame`; the probe on a clone of `winbase-dd8add0`.
+  Group runs 2 to 4 on main (`eba5701`, `2a65f79`, `b309626`), 2026-10-26 and 27:
+  `aCallersKeysAndButtonsGoUpWhenItsSessionEnds` passed in 33 s with the killed `key_down` down at 5, 10, 20 and 50 ms before its answer and up again,
+  `aCLIStartLeavesTheAppInUseFrontmost` in 18 s with no "became active without the person" line,
+  `reportsISOAndJISKeysToUbuntu` in 159 s; `fx38-input-after-fx35-guestcheck.py` on a new clone of `winbase-dd8add0`
+  passed 12/12 (a `--no-window` start with no window, the killed `hold_key`'s release seen 0.17 s after the kill, the
+  lease ended within 10 s); `keyboard-wake` passed in 22 min 35 s at load 15, the hooks seeing one move per phase
+  (8 keys in the defaults, 4 in each selective suspend round); every macOS set-up that finished in group run 4 typed
+  its install command through `osmatesd` and its first start answered `vm exec`.
 
 ## Context
 
