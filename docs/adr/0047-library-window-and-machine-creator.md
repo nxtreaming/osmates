@@ -25,6 +25,8 @@
   [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md) adds Linux from a Disk Image to point 10's choices, a
   User Data row to every Linux choice, and a handed disk image to point 11, read where it is and never copied into the
   bundle; an ASIF image is copied once into the image cache for `diskutil`.
+  [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md) adds to point 4: in a
+  beta, the sidebar ends with "OSMates <version> beta" and a Known Issues link.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,

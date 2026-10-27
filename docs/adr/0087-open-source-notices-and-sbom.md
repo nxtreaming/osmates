@@ -1,6 +1,8 @@
 # ADR-0087: The build writes the open-source notices and an SPDX SBOM, and each release puts its SBOM and WinFsp's source beside the disk image
 
-- Status: accepted. Roadmap RL-06; the public repository of RL-14 is decided later, in its own ADR. Amends:
+- Status: accepted. Roadmap RL-06; the public repository of RL-14 is decided later, in its own ADR. Point 7 is amended
+  by [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md): Known Issues, which
+  opens `https://osmates.com/docs/known-issues`, follows the separator, before Acknowledgments. Amends:
   - [ADR-0006](0006-project-structure-and-tooling.md): a build tool target, `OSMatesSBOMTool`, which no bundle
     carries, and `make sbom`;
   - point 5 of [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): Sparkle's `LICENSE` is in the app's
