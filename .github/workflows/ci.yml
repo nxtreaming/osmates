@@ -72,7 +72,32 @@ jobs:
       - name: Build
         run: make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO
 
+      # docs/reference is what this build's osmates prints, which osmates.com renders (ADR-0092). The linker signs
+      # the unsigned build's osmates ad hoc, so it runs here.
+      - name: Check the generated reference
+        run: |
+          make docs-reference XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO
+          if [ -n "$(git status --porcelain -- docs/reference)" ]; then
+            git status --short -- docs/reference
+            git diff -- docs/reference
+            echo "::error::docs/reference is not what this build prints: run make docs-reference and commit it."
+            exit 1
+          fi
+
       # Xcode and its MCP test tools reach the unit tests only through the OSMates scheme's test plan (ADR-0038).
       # The UI tests' plan is compiled too, and runs only with `make uitest` (ADR-0047).
       - name: Build tests for Xcode
         run: make build-tests XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO
+
+  # Links between the guides and to the rest of the repository, with their anchors; osmates.com checks the others.
+  guide-links:
+    name: Guide links
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: lycheeverse/lychee-action@v2
+        with:
+          args: --offline --include-fragments --no-progress 'docs/guide/**/*.md' 'docs/releases/**/*.md'
+          fail: true

@@ -36,7 +36,7 @@ DMG           ?=
 SBOM_OUTPUT   ?= $(dir $(DMG))
 
 .PHONY: all build build-tests agent agent-variant libtpms test integration windows-base uitest contract format lint \
-	check clean integration-locked windows-base-locked uitest-locked contract-locked release publish sbom
+	check clean integration-locked windows-base-locked uitest-locked contract-locked release publish sbom docs-reference
 
 all: build
 
@@ -54,6 +54,10 @@ build-tests: $(LIBTPMS)
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -testPlan UITests -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
 		$(XCODEBUILD_FLAGS) -quiet build-for-testing
+
+## The CLI and MCP reference in docs/reference, from the build's osmates, which CI checks is committed (ADR-0092).
+docs-reference: build
+	scripts/docs-reference.sh $(APP)/Contents/Helpers/osmates docs/reference
 
 agent:
 	scripts/build-guest-agent.sh .build/agent

@@ -1,0 +1,4557 @@
+{
+  "command": {
+    "abstract": "Run and manage OSMates virtual machines.",
+    "arguments": [
+      {
+        "abstract": "Show the version.",
+        "isOptional": true,
+        "isRepeating": false,
+        "kind": "flag",
+        "names": [
+          {
+            "kind": "long",
+            "name": "version"
+          }
+        ],
+        "parsingStrategy": "default",
+        "preferredName": {
+          "kind": "long",
+          "name": "version"
+        },
+        "shouldDisplay": true,
+        "valueName": "version"
+      }
+    ],
+    "commandName": "osmates",
+    "shouldDisplay": true,
+    "subcommands": [
+      {
+        "abstract": "Show whether osmatesd is running, and the shared networks it owns.",
+        "arguments": [
+          {
+            "abstract": "Print machine-readable JSON.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "flag",
+            "names": [
+              {
+                "kind": "long",
+                "name": "json"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "json"
+            },
+            "shouldDisplay": true,
+            "valueName": "json"
+          }
+        ],
+        "commandName": "status",
+        "shouldDisplay": true,
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "Create, clone, start, list, change, suspend, stop and delete virtual machines, see and control them, and run programs, copy files and use the clipboard in their guests.",
+        "arguments": [],
+        "commandName": "vm",
+        "shouldDisplay": true,
+        "subcommands": [
+          {
+            "abstract": "Create a machine from an image.",
+            "arguments": [
+              {
+                "abstract": "The machine's name: lowercase letters, digits and hyphens. It is also the guest's host name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "name"
+              },
+              {
+                "abstract": "An image of `osmates vm images`, the path of an arm64 disk image, or its https URL with --checksum.",
+                "defaultValue": "debian-13",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "image"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "image"
+                },
+                "shouldDisplay": true,
+                "valueName": "image"
+              },
+              {
+                "abstract": "With an https --image: sha256:<hex>, sha512:<hex>, a bare digest, or the https URL of a checksum file.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "checksum"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "checksum"
+                },
+                "shouldDisplay": true,
+                "valueName": "checksum"
+              },
+              {
+                "abstract": "Linux: a cloud-init user-data file, at most 1 MiB, applied at the first boot with OSMates' own.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "user-data"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "user-data"
+                },
+                "shouldDisplay": true,
+                "valueName": "user-data"
+              },
+              {
+                "abstract": "Number of virtual CPUs. Defaults to the image's, 4.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "cpus"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "cpus"
+                },
+                "shouldDisplay": true,
+                "valueName": "cpus"
+              },
+              {
+                "abstract": "Memory, such as 4G or 512M. Defaults to the image's: 4G, or 8G for macOS and Windows.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "memory"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "memory"
+                },
+                "shouldDisplay": true,
+                "valueName": "memory"
+              },
+              {
+                "abstract": "Size of the root disk, such as 32G. Defaults to the image's: 32G, or 64G for macOS and Windows.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "disk"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "disk"
+                },
+                "shouldDisplay": true,
+                "valueName": "disk"
+              },
+              {
+                "abstract": "Give the machine a screen of this size, such as 1600x900, with a keyboard and pointer.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "display"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "display"
+                },
+                "shouldDisplay": true,
+                "valueName": "display"
+              },
+              {
+                "abstract": "Windows and macOS: with --display, 2 to draw at 200% in a window of half the points, 1 at 100%.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "scale"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "scale"
+                },
+                "shouldDisplay": true,
+                "valueName": "scale"
+              },
+              {
+                "abstract": "The guest account's name. Defaults to your user name.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "user"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "user"
+                },
+                "shouldDisplay": true,
+                "valueName": "user"
+              },
+              {
+                "abstract": "A public key file that may log in over SSH; repeatable.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "ssh-key"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "ssh-key"
+                },
+                "shouldDisplay": true,
+                "valueName": "ssh-key"
+              },
+              {
+                "abstract": "macOS: a restore image (IPSW) file to install instead of the newest one.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "ipsw"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "ipsw"
+                },
+                "shouldDisplay": true,
+                "valueName": "ipsw"
+              },
+              {
+                "abstract": "Windows: the ISO image of Windows 11 for Arm, from Microsoft, to install.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "iso"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "iso"
+                },
+                "shouldDisplay": true,
+                "valueName": "iso"
+              },
+              {
+                "abstract": "macOS and Windows: read the account's password from standard input.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "password-stdin"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "password-stdin"
+                },
+                "shouldDisplay": true,
+                "valueName": "password-stdin"
+              },
+              {
+                "abstract": "macOS: turn on Remote Login (SSH) for the account, for `osmates ssh`.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "remote-login"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "remote-login"
+                },
+                "shouldDisplay": true,
+                "valueName": "remote-login"
+              },
+              {
+                "abstract": "How the clipboard meets the Mac's: off, to-guest, to-mac or both; both for Windows by default.",
+                "allValues": [
+                  "off",
+                  "to-guest",
+                  "to-mac",
+                  "both"
+                ],
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "clipboard"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "clipboard"
+                },
+                "shouldDisplay": true,
+                "valueName": "clipboard"
+              },
+              {
+                "abstract": "Go on with the interrupted creation of this name; with --iso, --ipsw or --image <path> when osmatesd needs the file again.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "resume"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "resume"
+                },
+                "shouldDisplay": true,
+                "valueName": "resume"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "create",
+            "discussion": "The first machine made from an image downloads the image, which can take a few minutes. A macOS machine downloads Apple's newest restore image for this Mac, about 17 GB, unless --ipsw names one, and installs it, which takes several minutes more. macOS 27 or later needs --password-stdin: the first boot creates your account with it and installs the guest agent, and the machine stops. An older IPSW runs Setup Assistant in its window instead. A Windows machine installs Windows 11 Pro from the ISO image that --iso names, which takes about 20 minutes, and needs --password-stdin for its account. A Linux machine also comes from an arm64 disk image, qcow2, RAW, RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data to OSMates' own. Resources left out take the image's defaults (`osmates vm images`). A creation that was interrupted goes on with --resume, or goes with `osmates vm delete`; Control-C stops a creation and deletes what it made, but keeps what it downloaded.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Make a new machine from another, or from one of its snapshots, without copying its disk.",
+            "arguments": [
+              {
+                "abstract": "The machine to clone.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "source"
+              },
+              {
+                "abstract": "The clone's name: lowercase letters, digits and hyphens.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "name"
+              },
+              {
+                "abstract": "A snapshot of the source to clone instead of its current state.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "snapshot"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "snapshot"
+                },
+                "shouldDisplay": true,
+                "valueName": "snapshot"
+              },
+              {
+                "abstract": "Delete the clone once it stops.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "ephemeral"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "ephemeral"
+                },
+                "shouldDisplay": true,
+                "valueName": "ephemeral"
+              },
+              {
+                "abstract": "Stop the clone once this process exits.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "owner-pid"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "owner-pid"
+                },
+                "shouldDisplay": true,
+                "valueName": "owner-pid"
+              },
+              {
+                "abstract": "How the clipboard meets the Mac's: off, to-guest, to-mac or both; the source's by default.",
+                "allValues": [
+                  "off",
+                  "to-guest",
+                  "to-mac",
+                  "both"
+                ],
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "clipboard"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "clipboard"
+                },
+                "shouldDisplay": true,
+                "valueName": "clipboard"
+              },
+              {
+                "abstract": "Settings the clone takes together: agent-sandbox.",
+                "allValues": [
+                  "agent-sandbox"
+                ],
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "preset"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "preset"
+                },
+                "shouldDisplay": true,
+                "valueName": "preset"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "clone",
+            "discussion": "The clone gets a new name, identity and MAC address. A running machine is cloned as it is now and keeps running; it is held while its disk is copied, longer when `vm info` says its disk image is in many pieces. --ephemeral deletes the clone once it stops; --owner-pid stops it once that process exits, so `--ephemeral --owner-pid $$` makes a machine for the life of a shell. The clone has none of the source's forwards of the Mac's ports: a port serves one machine at a time. --preset agent-sandbox makes an ephemeral clone with no shares and the clipboard off, for an agent to work in on a copy of a folder: start it, then `osmates workspace push`; its stop takes the workspace's diff. Its network is the source's.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Start a machine by name, or from a spec file; a suspended machine resumes where it was.",
+            "arguments": [
+              {
+                "abstract": "A machine's name or identifier, or the path of a VirtualMachineSpec JSON file.",
+                "completionKind": {
+                  "file": {
+                    "extensions": [
+                      "json"
+                    ]
+                  }
+                },
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "What to wait for: none, running or agent.",
+                "allValues": [
+                  "none",
+                  "running",
+                  "agent"
+                ],
+                "completionKind": {
+                  "list": {
+                    "values": [
+                      "none",
+                      "running",
+                      "agent"
+                    ]
+                  }
+                },
+                "defaultValue": "running",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "wait"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "wait"
+                },
+                "shouldDisplay": true,
+                "valueName": "wait"
+              },
+              {
+                "abstract": "Start the machine with its window closed.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "no-window"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "no-window"
+                },
+                "shouldDisplay": true,
+                "valueName": "no-window"
+              },
+              {
+                "abstract": "Start once without the machine's network device.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "no-network"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "no-network"
+                },
+                "shouldDisplay": true,
+                "valueName": "no-network"
+              }
+            ],
+            "commandName": "start",
+            "discussion": "--wait agent also waits for the guest agent, and prints the guest's addresses, whether it reaches the internet and resolves names, and whether its clock was set; it waits longer for a guest that writes to its disks while it boots, up to 10 minutes. --no-window starts a machine with its window closed, which the Dock icon opens; its screen and input still work. A machine whose network does not start stops with why; --no-network starts it once without its network device.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "List virtual machines, and the machines being created with their progress or why they stopped.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "list",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Describe a machine: its state, system, guest agent, addresses, whether macOS lets the agent use accessibility features, screen, snapshots, the space its disk takes and how busy an engine machine is.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "info",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Change a machine's settings, at once when it runs.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "off, to-guest, to-mac or both.",
+                "allValues": [
+                  "off",
+                  "to-guest",
+                  "to-mac",
+                  "both"
+                ],
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "clipboard"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "clipboard"
+                },
+                "shouldDisplay": true,
+                "valueName": "clipboard"
+              },
+              {
+                "abstract": "mac or pc.",
+                "allValues": [
+                  "mac",
+                  "pc"
+                ],
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "shortcuts"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "shortcuts"
+                },
+                "shouldDisplay": true,
+                "valueName": "shortcuts"
+              },
+              {
+                "abstract": "A share's name and its folder on the Mac.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "share"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "share"
+                },
+                "shouldDisplay": true,
+                "valueName": "name=folder"
+              },
+              {
+                "abstract": "The guest only reads the shares this command gives.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "read-only"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "read-only"
+                },
+                "shouldDisplay": true,
+                "valueName": "read-only"
+              },
+              {
+                "abstract": "The Mac's changes to the shares this command gives do not reach the guest's watchers.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "no-events"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "no-events"
+                },
+                "shouldDisplay": true,
+                "valueName": "no-events"
+              },
+              {
+                "abstract": "The name of a share to take away.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "unshare"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "unshare"
+                },
+                "shouldDisplay": true,
+                "valueName": "name"
+              },
+              {
+                "abstract": "A port of the Mac's 127.0.0.1 and ::1 to forward to the guest.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "forward"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "forward"
+                },
+                "shouldDisplay": true,
+                "valueName": "mac-port[:[guest-address:]guest-port][/udp]"
+              },
+              {
+                "abstract": "A forward to remove.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "unforward"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "unforward"
+                },
+                "shouldDisplay": true,
+                "valueName": "mac-port[/udp]"
+              },
+              {
+                "abstract": "The number of processors.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "cpus"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "cpus"
+                },
+                "shouldDisplay": true,
+                "valueName": "cpus"
+              },
+              {
+                "abstract": "The memory, such as 8G or 6144M.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "memory"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "memory"
+                },
+                "shouldDisplay": true,
+                "valueName": "memory"
+              },
+              {
+                "abstract": "nat, or shared:<name>.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "network"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "network"
+                },
+                "shouldDisplay": true,
+                "valueName": "network"
+              },
+              {
+                "abstract": "The disk's new size, such as 96G.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "disk"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "disk"
+                },
+                "shouldDisplay": true,
+                "valueName": "disk"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "set",
+            "discussion": "--clipboard says how a Windows machine's clipboard meets the Mac's pasteboard: off, to-guest (the Mac's content on Edit > Paste in the machine's window), to-mac (what changes in the guest while its window is in front) or both.\n\n--shortcuts says how Command reaches a Windows or Linux guest from the machine's window: mac, the default, makes ⌘C Ctrl+C, ⌘Tab Alt+Tab and ⌘Space the Windows or Super key; pc makes Command the Windows or Super key. Agents' keys go as named either way. macOS machines get the Mac's keys as they are.\n\n--share gives a machine a folder of the Mac, which Windows shows under its share drive, such as Z:\\name, and Linux and macOS under /mnt/osmates/name and /Volumes/osmates/name once the guest agent has mounted them. A share of the same name is replaced, which is how --read-only goes on or off for one. --read-only keeps the guest from changing the shares the command gives. The Mac's changes to a writable share reach the guest's file watchers as changes; --no-events leaves them out for the shares the command gives. --unshare takes one away.\n\n--forward listens on the Mac's 127.0.0.1 and ::1 and carries each connection through the guest agent to the guest: to its localhost unless an address it has is given, such as 8080:80, 15353:53/udp or 9000:[::1]:9000. A forward of a port already forwarded replaces its target; --unforward 8080 or 15353/udp removes one. Mac ports below 1024 are refused: only root binds them there. A Mac program that starts later on the same port loses its localhost clients to the forward until --unforward removes it. Clones and `osmates run` get none.\n\n--cpus, --memory and --network change only while the machine is shut down. They stay within what the machine may have on this Mac: the Mac's processors and memory, its engine's limits and its system's minimums. --network is nat, or shared:<name>, a network machines share; the machine keeps its MAC address. Machines on a shared network lose their connection for a few seconds, and get new addresses, when osmatesd restarts.\n\n--disk grows the disk of a machine that is shut down, such as to 96G, as a job that Control-C cancels; a disk never shrinks, and the same size asks the guest again. The guest grows its system volume to fill the disk at its next start, which `osmates vm info` shows. A macOS machine's recovery container moves to the disk's new end first. A snapshot keeps the size it was taken with, which a revert to it or a clone of it gives back. The other options apply once the disk has grown.\n\nA machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares and forwards.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Have a running Linux or macOS guest mount its shares again.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              }
+            ],
+            "commandName": "remount-shares",
+            "discussion": "For content a guest still shows stale after the Mac changed it. It fails while something in the guest uses the mount point. Windows keeps its drive.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Save a running machine's memory and devices to its bundle and turn it off.",
+            "arguments": [
+              {
+                "abstract": "The machine's identifier or name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "suspend",
+            "discussion": "`vm start` resumes it where it was, also after the Mac restarts, and `vm stop --discard` throws the memory away. The guest agent writes the guest's cached data to its disks first when it answers. It needs the machine's memory and 1 GiB more free on the Mac. Quitting the machine's window from the Dock, or logging out of the Mac, suspends it too. A temporary machine, one still starting, one paused because its volume is full, and a Linux machine whose guest has no driver for its USB controller cannot be suspended.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Shut a virtual machine down.",
+            "arguments": [
+              {
+                "abstract": "The machine's identifier or name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Turn the machine off at once, as a power cut; while Windows installs updates this can leave it unable to start.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "force"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "force"
+                },
+                "shouldDisplay": true,
+                "valueName": "force"
+              },
+              {
+                "abstract": "Stop a suspended machine by discarding its saved memory; what it had not written to disk is lost. A machine that is not suspended stops as without it.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "discard"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "discard"
+                },
+                "shouldDisplay": true,
+                "valueName": "discard"
+              }
+            ],
+            "commandName": "stop",
+            "discussion": "Returns at once. The guest agent shuts Windows and macOS down; Linux, and a guest whose agent does not answer, get a press of the power button. A guest still running 30 seconds later is turned off, and `vm events` says so; during a snapshot the 30 seconds start once it ends, up to 2 minutes later. A Windows whose agent took the shutdown, or that shows that it is installing updates, is not turned off then: it gets as long as it writes to its disk or its update progresses, up to 2 hours, and `vm info` shows how far it is. A machine paused with `vm pause` or its window resumes first; one the host holds (a full volume, or a TPM state it cannot save) is turned off at once, unless Windows is at such work. One paused because its volume is nearly full resumes for its shutdown on the room it kept, and is turned off only if that room runs out. --force turns the machine off at once. An ephemeral machine with a workspace takes its diff while it stops, and this says where the patch goes; one whose agent does not answer, whose diff fails, that the host holds paused or that is forced off is kept, until `osmates workspace diff` takes the diff or `osmates vm delete` drops it. A suspended machine is refused unless --discard throws its saved memory away.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Hold a running machine's guest, its clock standing still, until it is resumed.",
+            "arguments": [
+              {
+                "abstract": "The machine's identifier or name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              }
+            ],
+            "commandName": "pause",
+            "discussion": "Meanwhile the guest takes no input, commands or files, and a snapshot without memory is crash-consistent. The machine's window pauses and resumes it too.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Let a machine paused with its window or vm pause run again, with its clock set.",
+            "arguments": [
+              {
+                "abstract": "The machine's identifier or name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              }
+            ],
+            "commandName": "resume",
+            "discussion": "A machine its host holds, as for a full volume, resumes by itself once the host can go on.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Show, pause, resume or end the agent's lease of a machine.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Take control: stop the agent's input in flight, let its keys go and refuse its changes.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "pause"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "pause"
+                },
+                "shouldDisplay": true,
+                "valueName": "pause"
+              },
+              {
+                "abstract": "Resume Agent: let the agent drive again.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "resume"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "resume"
+                },
+                "shouldDisplay": true,
+                "valueName": "resume"
+              },
+              {
+                "abstract": "End Agent Session: end the agent's session on the machine.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "end"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "end"
+                },
+                "shouldDisplay": true,
+                "valueName": "end"
+              }
+            ],
+            "commandName": "control",
+            "discussion": "While paused, the agent's changes are refused until you use Resume Agent. Pausing also stops the agent's input in flight and lets its held keys and buttons go. End Agent Session ends the agent's session on the machine, and every agent asks you again before it uses it.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "End the agent's session on a machine and return its disks to the snapshot it began with.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Do not ask first.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "yes"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "yes"
+                },
+                "shouldDisplay": true,
+                "valueName": "yes"
+              }
+            ],
+            "commandName": "undo-session",
+            "discussion": "The machine stops and starts again if it runs. Changes since the snapshot are lost, yours included; shared folders, copies on this Mac and what the guest sent over its network stay as they are.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Delete a stopped machine and its disk, or stop and delete a creation.",
+            "arguments": [
+              {
+                "abstract": "The machine's or the creation's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              }
+            ],
+            "commandName": "delete",
+            "discussion": "A machine that is shutting down is deleted once it has stopped, and turned off after 2 minutes and 50 seconds. A creation's installation is turned off at once, and the delete returns once its process has quit.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Rewrite a stopped machine's disk image in fewer pieces, so snapshots and clones pause it for less time.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "compact",
+            "discussion": "`vm info` says when a disk is in many pieces. The machine keeps its identity, snapshots and clones, which keep the old blocks until they are deleted. It needs room for the disk's data while it works, and takes minutes for a disk of tens of GB; Control-C cancels it and keeps the disk as it was. The copy takes the pieces the free space comes in: with less than 20 GiB left after it, the disk may stay fragmented, and the command says so before it starts.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "List the images machines can be created from, with their defaults.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "images",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Type the account's password at a macOS or Windows machine's login or lock screen.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "The screen shows the lock screen, for a guest that cannot tell.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "locked"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "locked"
+                },
+                "shouldDisplay": true,
+                "valueName": "locked"
+              }
+            ],
+            "commandName": "sign-in",
+            "discussion": "The password comes from the Keychain, where `vm create` or `vm password` put it. Nothing is typed when the account is already signed in. macOS does not tell whether its screen is locked: pass --locked when it shows the lock screen.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Keep a new password for a macOS or Windows machine's account, read from standard input.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              }
+            ],
+            "commandName": "password",
+            "discussion": "Change the password in the guest as well; this only tells OSMates, for `vm sign-in`.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Change the size of a machine's display, and a Windows machine's scale.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "The size in pixels, such as 1920x1200; on the Hypervisor.framework engine a width of a multiple of 8.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "size"
+              },
+              {
+                "abstract": "Windows only: 1 for 100%, 2 for 200%; by default the machine's.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "scale"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "scale"
+                },
+                "shouldDisplay": true,
+                "valueName": "scale"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "resize",
+            "discussion": "A running Windows machine shows the new size within a second at a user's desktop or its lock screen; at the login screen or a User Account Control prompt it waits for that desktop. Windows takes a new scale on the user's desktop and draws at it from the next sign-in, so a scale set at the login screen or on a stopped machine shows from the second. A Linux console can keep its own mode inside the new size, with bars around it; a macOS machine keeps the scale and density its window gave it. A stopped machine starts with the new display.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Print the end of a machine's console, worker or event log.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "console, worker or events.",
+                "defaultValue": "console",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "source"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "source"
+                },
+                "shouldDisplay": true,
+                "valueName": "source"
+              },
+              {
+                "abstract": "How much of the end to print, in bytes.",
+                "defaultValue": "65536",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "bytes"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "bytes"
+                },
+                "shouldDisplay": true,
+                "valueName": "bytes"
+              }
+            ],
+            "commandName": "logs",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Print machines' events: state changes, resumes from saved memory, the guest agent, the login screen, prompts, compactions.",
+            "arguments": [
+              {
+                "abstract": "Only this machine's events, by its name or identifier; also a machine no longer listed.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Keep printing new events until interrupted.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "follow"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "follow"
+                },
+                "shouldDisplay": true,
+                "valueName": "follow"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "events",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Save a PNG image of a machine's display.",
+            "arguments": [
+              {
+                "abstract": "The machine's identifier or name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "The file to write; defaults to <machine name>.png.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "output"
+                  },
+                  {
+                    "kind": "short",
+                    "name": "o"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "output"
+                },
+                "shouldDisplay": true,
+                "valueName": "output"
+              }
+            ],
+            "commandName": "screenshot",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Print the text on a machine's screen, each line with its box in display pixels.",
+            "arguments": [
+              {
+                "abstract": "The machine's identifier or name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "text",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Print the controls of a Windows or macOS machine, each with its ref and box in display pixels.",
+            "arguments": [
+              {
+                "abstract": "The machine's identifier or name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "focused: the window with the focus and its menus and popups; screen: every window.",
+                "allValues": [
+                  "focused",
+                  "screen"
+                ],
+                "completionKind": {
+                  "list": {
+                    "values": [
+                      "focused",
+                      "screen"
+                    ]
+                  }
+                },
+                "defaultValue": "focused",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "scope"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "scope"
+                },
+                "shouldDisplay": true,
+                "valueName": "scope"
+              },
+              {
+                "abstract": "Read the subtree of this ref instead.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "ref"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "ref"
+                },
+                "shouldDisplay": true,
+                "valueName": "ref"
+              },
+              {
+                "abstract": "Levels to read, 1 to 100.",
+                "defaultValue": "30",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "depth"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "depth"
+                },
+                "shouldDisplay": true,
+                "valueName": "depth"
+              },
+              {
+                "abstract": "Elements to read at most, also those not listed, 1 to 2000.",
+                "defaultValue": "500",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "elements"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "elements"
+                },
+                "shouldDisplay": true,
+                "valueName": "elements"
+              },
+              {
+                "abstract": "Also list elements scrolled or collapsed out of view.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "offscreen"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "offscreen"
+                },
+                "shouldDisplay": true,
+                "valueName": "offscreen"
+              },
+              {
+                "abstract": "Seconds the guest may take, 1 to 20.",
+                "defaultValue": "5",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "timeout"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "timeout"
+                },
+                "shouldDisplay": true,
+                "valueName": "timeout"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "elements",
+            "discussion": "Each line is an element, indented by depth: its role, name, value, ref, box [x0, y0, x1, y1], states and actions. Refs are new at every read; act on them with `osmates vm act`. The guest's text is printed with its control characters escaped. Windows reads them through UI Automation, macOS through AX once a person at the machine allows OSMates Agent in its Privacy & Security settings, which clones of the machine keep.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Act on a control of a Windows or macOS machine by the ref `osmates vm elements` printed.",
+            "arguments": [
+              {
+                "abstract": "The machine's identifier or name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "A ref, such as kqzxw41.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "ref"
+              },
+              {
+                "abstract": "What to do.",
+                "allValues": [
+                  "invoke",
+                  "toggle",
+                  "expand",
+                  "collapse",
+                  "select",
+                  "set-value",
+                  "focus",
+                  "scroll-into-view"
+                ],
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "action"
+              },
+              {
+                "abstract": "For set-value: the text or number, or - for standard input.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "value"
+              },
+              {
+                "abstract": "Seconds the guest may take, 1 to 20.",
+                "defaultValue": "5",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "timeout"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "timeout"
+                },
+                "shouldDisplay": true,
+                "valueName": "timeout"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "act",
+            "discussion": "invoke presses a button or a menu item, or else toggles, selects or expands it; set-value takes the value, or - to read it from standard input. It sends no keys or clicks, and prints whether the effect was verified.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Wait until a machine's screen changes, or until it is still.",
+            "arguments": [
+              {
+                "abstract": "The machine's identifier or name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "changed or stable.",
+                "allValues": [
+                  "changed",
+                  "stable"
+                ],
+                "completionKind": {
+                  "list": {
+                    "values": [
+                      "changed",
+                      "stable"
+                    ]
+                  }
+                },
+                "defaultValue": "changed",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "until"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "until"
+                },
+                "shouldDisplay": true,
+                "valueName": "until"
+              },
+              {
+                "abstract": "For changed: a frame number; by default the frame when the command starts.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "since"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "since"
+                },
+                "shouldDisplay": true,
+                "valueName": "since"
+              },
+              {
+                "abstract": "For stable: milliseconds without a new frame.",
+                "defaultValue": "500",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "quiet"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "quiet"
+                },
+                "shouldDisplay": true,
+                "valueName": "quiet"
+              },
+              {
+                "abstract": "Seconds to wait at most.",
+                "defaultValue": "30",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "timeout"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "timeout"
+                },
+                "shouldDisplay": true,
+                "valueName": "timeout"
+              }
+            ],
+            "commandName": "wait",
+            "discussion": "Prints the frame it ended at, and fails when the time ran out first.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Type text on the machine's keyboard, or paste it through the guest's clipboard.",
+            "arguments": [
+              {
+                "abstract": "The machine's identifier or name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "The text to type. \\n types Return.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "text"
+              },
+              {
+                "abstract": "auto, keys or paste.",
+                "allValues": [
+                  "auto",
+                  "keys",
+                  "paste"
+                ],
+                "completionKind": {
+                  "list": {
+                    "values": [
+                      "auto",
+                      "keys",
+                      "paste"
+                    ]
+                  }
+                },
+                "defaultValue": "auto",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "method"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "method"
+                },
+                "shouldDisplay": true,
+                "valueName": "method"
+              }
+            ],
+            "commandName": "type",
+            "discussion": "keys types on a US layout at the keyboard's pace, about 40 characters a second, and sends text that takes more than 30 seconds of typing in parts. paste puts the text on the clipboard of the user signed in at the guest's screen and presses the paste shortcut, which works with any layout and characters. auto, the default, types what a US layout can type within 30 seconds and pastes the rest; Linux guests cannot paste yet, so use keys there.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Press keys, such as return, shift+a, ctrl+c, cmd+space or CTRL+ENTER.",
+            "arguments": [
+              {
+                "abstract": "The machine's identifier or name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Keys to press in order, each a key with optional modifiers joined by +.",
+                "isOptional": false,
+                "isRepeating": true,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "keys"
+              },
+              {
+                "abstract": "Times to press them.",
+                "defaultValue": "1",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "repeating"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "repeating"
+                },
+                "shouldDisplay": true,
+                "valueName": "repeating"
+              }
+            ],
+            "commandName": "key",
+            "discussion": "Keys go as named, whatever keyboard shortcuts the machine's window uses for a person. Keys a US keyboard lacks take their W3C names: intl-backslash (next to left Shift on ISO keyboards), intl-ro, intl-yen, keypad-comma, lang1 (かな, IME on), lang2 (英数, IME off), kana-mode, convert and non-convert. Machines on Virtualization.framework have only the keys of Apple's keyboards.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Move the pointer.",
+            "arguments": [
+              {
+                "abstract": "The machine's identifier or name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Horizontal position in guest pixels from the left edge.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "x"
+              },
+              {
+                "abstract": "Vertical position in guest pixels from the top edge.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "y"
+              }
+            ],
+            "commandName": "move",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Click at a point.",
+            "arguments": [
+              {
+                "abstract": "The machine's identifier or name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Horizontal position in guest pixels from the left edge.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "x"
+              },
+              {
+                "abstract": "Vertical position in guest pixels from the top edge.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "y"
+              },
+              {
+                "abstract": "Keys to hold, joined by +, such as shift or ctrl+alt.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "holding"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "holding"
+                },
+                "shouldDisplay": true,
+                "valueName": "holding"
+              },
+              {
+                "abstract": "left, right, middle, back or forward.",
+                "allValues": [
+                  "left",
+                  "right",
+                  "middle",
+                  "back",
+                  "forward"
+                ],
+                "defaultValue": "left",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "button"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "button"
+                },
+                "shouldDisplay": true,
+                "valueName": "button"
+              },
+              {
+                "abstract": "Clicks in a row: 2 for a double click.",
+                "defaultValue": "1",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "count"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "count"
+                },
+                "shouldDisplay": true,
+                "valueName": "count"
+              }
+            ],
+            "commandName": "click",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Drag through points.",
+            "arguments": [
+              {
+                "abstract": "The machine's identifier or name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Keys to hold, joined by +, such as shift or ctrl+alt.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "holding"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "holding"
+                },
+                "shouldDisplay": true,
+                "valueName": "holding"
+              },
+              {
+                "abstract": "Points to drag through: x1 y1 x2 y2 and so on, in guest pixels.",
+                "isOptional": false,
+                "isRepeating": true,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "coordinates"
+              },
+              {
+                "abstract": "left, right, middle, back or forward.",
+                "allValues": [
+                  "left",
+                  "right",
+                  "middle",
+                  "back",
+                  "forward"
+                ],
+                "defaultValue": "left",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "button"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "button"
+                },
+                "shouldDisplay": true,
+                "valueName": "button"
+              }
+            ],
+            "commandName": "drag",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Turn the scroll wheel at a point.",
+            "arguments": [
+              {
+                "abstract": "The machine's identifier or name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Horizontal position in guest pixels from the left edge.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "x"
+              },
+              {
+                "abstract": "Vertical position in guest pixels from the top edge.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "y"
+              },
+              {
+                "abstract": "Keys to hold, joined by +, such as shift or ctrl+alt.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "holding"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "holding"
+                },
+                "shouldDisplay": true,
+                "valueName": "holding"
+              },
+              {
+                "abstract": "Notches to scroll down; negative scrolls up.",
+                "defaultValue": "0.0",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "dy"
+                  }
+                ],
+                "parsingStrategy": "unconditional",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "dy"
+                },
+                "shouldDisplay": true,
+                "valueName": "dy"
+              },
+              {
+                "abstract": "Notches to scroll right; negative scrolls left.",
+                "defaultValue": "0.0",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "dx"
+                  }
+                ],
+                "parsingStrategy": "unconditional",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "dx"
+                },
+                "shouldDisplay": true,
+                "valueName": "dx"
+              }
+            ],
+            "commandName": "scroll",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Run a program in a machine's guest.",
+            "arguments": [
+              {
+                "abstract": "The machine's identifier or name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "The guest account to run as; root by default. With --desktop, the account expected at the screen. In Windows only with --desktop; without it, programs run as LocalSystem.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "user"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "user"
+                },
+                "shouldDisplay": true,
+                "valueName": "user"
+              },
+              {
+                "abstract": "The working directory; by default the account's home, C:\\ in Windows, or the user's profile with --desktop.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "workdir"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "workdir"
+                },
+                "shouldDisplay": true,
+                "valueName": "workdir"
+              },
+              {
+                "abstract": "Add a variable to the program's environment.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "env"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "env"
+                },
+                "shouldDisplay": true,
+                "valueName": "name=value"
+              },
+              {
+                "abstract": "Seconds the program may run before it is killed; no limit by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "timeout"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "timeout"
+                },
+                "shouldDisplay": true,
+                "valueName": "timeout"
+              },
+              {
+                "abstract": "Run as the user signed in at the screen, on their desktop.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "desktop"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "desktop"
+                },
+                "shouldDisplay": true,
+                "valueName": "desktop"
+              },
+              {
+                "abstract": "Which code of a program built for several architectures runs.",
+                "allValues": [
+                  "arm64",
+                  "x64"
+                ],
+                "completionKind": {
+                  "list": {
+                    "values": [
+                      "arm64",
+                      "x64"
+                    ]
+                  }
+                },
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "arch"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "arch"
+                },
+                "shouldDisplay": true,
+                "valueName": "arch"
+              },
+              {
+                "abstract": "Pass this command's standard input to the program.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "short",
+                    "name": "i"
+                  },
+                  {
+                    "kind": "long",
+                    "name": "stdin"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "stdin"
+                },
+                "shouldDisplay": true,
+                "valueName": "stdin"
+              },
+              {
+                "abstract": "Run it as a job and print the job's id.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "detach"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "detach"
+                },
+                "shouldDisplay": true,
+                "valueName": "detach"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              },
+              {
+                "abstract": "The program and its arguments, after --.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "arguments"
+              }
+            ],
+            "commandName": "exec",
+            "discussion": "Put the program after --, so that its options stay its own: osmates vm exec dev -- ls -l /etc. The guest agent runs it with the arguments as given; no shell interprets them. Run a shell for pipes and variables: osmates vm exec dev -- sh -c 'ls | wc -l'. Its output streams to this command's as it comes, --stdin streams this command's input to it, and Control-C interrupts it, or before it started cancels the start and exits 130. A machine that is starting is waited for; while its guest agent does not answer, this command says so every 30 seconds and waits up to a minute, and up to 90 seconds from the start for a guest that writes to its disks before its agent first answers. A program is followed through a silent agent for up to 10 minutes without an answer or a disk write, and an hour in all; then it is left running and its PID named. This command exits with the program's exit status, 128 plus the signal that ended it, 124 when it ran out of time, and 125 when this command or the guest failed, with the reason; nothing is killed then. --detach runs it as a job instead; follow that with `osmates job`.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Copy a file or a folder into or out of a machine's guest.",
+            "arguments": [
+              {
+                "abstract": "What to copy: a local path, or <machine>:<path>.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "source"
+              },
+              {
+                "abstract": "Where to copy it: a local path or folder, or <machine>:<path>.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "destination"
+              },
+              {
+                "abstract": "The guest account that owns what is copied into the guest.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "owner"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "owner"
+                },
+                "shouldDisplay": true,
+                "valueName": "owner"
+              }
+            ],
+            "commandName": "copy",
+            "discussion": "Name the guest side as <machine>:<absolute path>, as scp does: osmates vm copy notes.txt dev:/home/dat/ or osmates vm copy dev:/var/log . In Windows the path starts with its drive: win:C:\\Users\\Public\\ . A destination that ends with a slash, or is a folder, receives the item under its own name. Folders move as tar streams. Files are checked by their SHA-256 at the other end. What is copied into a Linux or macOS guest belongs to root unless --owner names another account.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Read and write the clipboard of the user at a Windows machine's screen.",
+            "arguments": [],
+            "commandName": "clipboard",
+            "discussion": "These use the guest's clipboard only, never the Mac's pasteboard. What was pasted from the Mac, or a program marked as concealed, is not read. Files go as a tar stream through the agent as the user at the screen, as a job.",
+            "shouldDisplay": true,
+            "subcommands": [
+              {
+                "abstract": "Print the text on the guest's clipboard, or save its image or copy its files.",
+                "arguments": [
+                  {
+                    "abstract": "The machine's name or identifier.",
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "machine"
+                  },
+                  {
+                    "abstract": "Save the image as a PNG file.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "image"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "image"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "image"
+                  },
+                  {
+                    "abstract": "Copy the files into this folder on the Mac.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "files"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "files"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "files"
+                  }
+                ],
+                "commandName": "read",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "vm",
+                  "clipboard"
+                ]
+              },
+              {
+                "abstract": "Put text, a PNG image or files on the guest's clipboard; text from standard input otherwise.",
+                "arguments": [
+                  {
+                    "abstract": "The machine's name or identifier.",
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "machine"
+                  },
+                  {
+                    "abstract": "The text to put there.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "text"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "text"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "text"
+                  },
+                  {
+                    "abstract": "A PNG file to put there.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "image"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "image"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "image"
+                  },
+                  {
+                    "abstract": "Files and folders on the Mac to copy there.",
+                    "isOptional": true,
+                    "isRepeating": true,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "files"
+                      }
+                    ],
+                    "parsingStrategy": "upToNextOption",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "files"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "files"
+                  }
+                ],
+                "commandName": "write",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "vm",
+                  "clipboard"
+                ]
+              }
+            ],
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          }
+        ],
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "Take, list, revert to, edit and delete snapshots of library machines.",
+        "arguments": [],
+        "commandName": "snapshot",
+        "shouldDisplay": true,
+        "subcommands": [
+          {
+            "abstract": "Snapshot a machine's disk, and its memory with --memory.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "A name for the snapshot. Defaults to the time.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "name"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "name"
+                },
+                "shouldDisplay": true,
+                "valueName": "name"
+              },
+              {
+                "abstract": "Also save the machine's memory, so that reverting resumes it where it was. It must be running or suspended.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "memory"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "memory"
+                },
+                "shouldDisplay": true,
+                "valueName": "memory"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "create",
+            "discussion": "A running machine pauses for the snapshot and then keeps running: for a fraction of a second, longer for a disk image in many pieces, which `vm info` reports and `vm compact` fixes, and about half a second more per GiB of memory in use with --memory.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "snapshot"
+            ]
+          },
+          {
+            "abstract": "List a machine's snapshots, oldest first.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "list",
+            "discussion": "Each line gives the snapshot's identifier, its name, what it holds, when and why it was taken, what deleting it frees at least, whether it is kept from automatic deletion, and whether it keeps the screen.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "snapshot"
+            ]
+          },
+          {
+            "abstract": "Return a machine to a snapshot.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "The snapshot's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "snapshot"
+              }
+            ],
+            "commandName": "revert",
+            "discussion": "A running machine is shut down first, and a suspended one's saved memory is discarded. A snapshot with memory resumes the machine where it was, with the processors, memory and display it had; one without boots it again if it was running. The machine as it is now is saved first, unless its policy says not to (`snapshot auto`). What the machine wrote since the snapshot is lost.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "snapshot"
+            ]
+          },
+          {
+            "abstract": "Delete a snapshot.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "The snapshot's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "snapshot"
+              }
+            ],
+            "commandName": "delete",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "snapshot"
+            ]
+          },
+          {
+            "abstract": "Rename a snapshot, or keep it from automatic deletion.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "The snapshot's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "snapshot"
+              },
+              {
+                "abstract": "A new name, which no other snapshot of the machine has.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "name"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "name"
+                },
+                "shouldDisplay": true,
+                "valueName": "name"
+              },
+              {
+                "abstract": "Keep the snapshot from automatic deletion.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "keep"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "keep"
+                },
+                "shouldDisplay": true,
+                "valueName": "keep"
+              },
+              {
+                "abstract": "Keep the snapshot from automatic deletion.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "no-keep"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "no-keep"
+                },
+                "shouldDisplay": true,
+                "valueName": "no-keep"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "edit",
+            "discussion": "Automatic snapshots beyond the machine's policy go oldest first; a kept one never does.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "snapshot"
+            ]
+          },
+          {
+            "abstract": "Show or change when a machine is snapshotted by itself.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Snapshot the machine before each revert.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "before-reverting"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "before-reverting"
+                },
+                "shouldDisplay": true,
+                "valueName": "before-reverting"
+              },
+              {
+                "abstract": "Snapshot the machine before each revert.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "no-before-reverting"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "no-before-reverting"
+                },
+                "shouldDisplay": true,
+                "valueName": "no-before-reverting"
+              },
+              {
+                "abstract": "never, hourly or daily.",
+                "allValues": [
+                  "never",
+                  "hourly",
+                  "daily"
+                ],
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "every"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "every"
+                },
+                "shouldDisplay": true,
+                "valueName": "every"
+              },
+              {
+                "abstract": "Save memory too while the machine runs.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "memory"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "memory"
+                },
+                "shouldDisplay": true,
+                "valueName": "memory"
+              },
+              {
+                "abstract": "Save memory too while the machine runs.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "no-memory"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "no-memory"
+                },
+                "shouldDisplay": true,
+                "valueName": "no-memory"
+              },
+              {
+                "abstract": "Automatic snapshots kept of each kind, 1 to 50.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "keep"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "keep"
+                },
+                "shouldDisplay": true,
+                "valueName": "keep"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "auto",
+            "discussion": "By default OSMates snapshots a machine's disk before a revert and keeps 5; --every takes snapshots while the machine runs, and keeps as many. Lowering --keep deletes the oldest beyond it at once. The snapshot an agent's session begins with is always taken, and the last 3 are kept.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "snapshot"
+            ]
+          }
+        ],
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "List, follow, read and cancel the long operations osmatesd runs as jobs.",
+        "arguments": [],
+        "commandName": "job",
+        "discussion": "Jobs are kept for an hour after they end, and until osmatesd restarts.",
+        "shouldDisplay": true,
+        "subcommands": [
+          {
+            "abstract": "List the jobs, oldest first.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "list",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "job"
+            ]
+          },
+          {
+            "abstract": "Show a job, or follow it to its end with --wait.",
+            "arguments": [
+              {
+                "abstract": "The job's id.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "job"
+              },
+              {
+                "abstract": "Wait for the job to end, showing its progress.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "wait"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "wait"
+                },
+                "shouldDisplay": true,
+                "valueName": "wait"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "status",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "job"
+            ]
+          },
+          {
+            "abstract": "Print a job's output, and with --follow keep printing it until the job ends.",
+            "arguments": [
+              {
+                "abstract": "The job's id.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "job"
+              },
+              {
+                "abstract": "Keep printing until the job ends.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "follow"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "follow"
+                },
+                "shouldDisplay": true,
+                "valueName": "follow"
+              }
+            ],
+            "commandName": "output",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "job"
+            ]
+          },
+          {
+            "abstract": "Stop a job; a program it runs is killed.",
+            "arguments": [
+              {
+                "abstract": "The job's id.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "job"
+              }
+            ],
+            "commandName": "cancel",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "job"
+            ]
+          }
+        ],
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "Run a program in a throwaway clone of a machine.",
+        "arguments": [
+          {
+            "abstract": "The machine to clone.",
+            "isOptional": false,
+            "isRepeating": false,
+            "kind": "positional",
+            "parsingStrategy": "default",
+            "shouldDisplay": true,
+            "valueName": "machine"
+          },
+          {
+            "abstract": "A snapshot of the machine to clone instead of its current state.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "snapshot"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "snapshot"
+            },
+            "shouldDisplay": true,
+            "valueName": "snapshot"
+          },
+          {
+            "abstract": "Copy a local file or folder into the clone first.",
+            "isOptional": true,
+            "isRepeating": true,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "copy-in"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "copy-in"
+            },
+            "shouldDisplay": true,
+            "valueName": "local:guest"
+          },
+          {
+            "abstract": "Copy a file or folder out of the clone afterwards.",
+            "isOptional": true,
+            "isRepeating": true,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "copy-out"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "copy-out"
+            },
+            "shouldDisplay": true,
+            "valueName": "guest:local"
+          },
+          {
+            "abstract": "A folder of the Mac to work on in the clone.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "workspace"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "workspace"
+            },
+            "shouldDisplay": true,
+            "valueName": "local[:guest]"
+          },
+          {
+            "abstract": "Where the workspace's patch goes.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "diff"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "diff"
+            },
+            "shouldDisplay": true,
+            "valueName": "file"
+          },
+          {
+            "abstract": "The guest account to run as; root by default. With --desktop, the account expected at the screen. In Windows only with --desktop; without it, programs run as LocalSystem.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "user"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "user"
+            },
+            "shouldDisplay": true,
+            "valueName": "user"
+          },
+          {
+            "abstract": "The working directory; by default the account's home, C:\\ in Windows, or the user's profile with --desktop.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "workdir"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "workdir"
+            },
+            "shouldDisplay": true,
+            "valueName": "workdir"
+          },
+          {
+            "abstract": "Add a variable to the program's environment.",
+            "isOptional": true,
+            "isRepeating": true,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "env"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "env"
+            },
+            "shouldDisplay": true,
+            "valueName": "name=value"
+          },
+          {
+            "abstract": "Seconds the program may run before it is killed; no limit by default.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "timeout"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "timeout"
+            },
+            "shouldDisplay": true,
+            "valueName": "timeout"
+          },
+          {
+            "abstract": "Run as the user signed in at the screen, on their desktop.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "flag",
+            "names": [
+              {
+                "kind": "long",
+                "name": "desktop"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "desktop"
+            },
+            "shouldDisplay": true,
+            "valueName": "desktop"
+          },
+          {
+            "abstract": "Which code of a program built for several architectures runs.",
+            "allValues": [
+              "arm64",
+              "x64"
+            ],
+            "completionKind": {
+              "list": {
+                "values": [
+                  "arm64",
+                  "x64"
+                ]
+              }
+            },
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "arch"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "arch"
+            },
+            "shouldDisplay": true,
+            "valueName": "arch"
+          },
+          {
+            "abstract": "The program and its arguments, after --.",
+            "isOptional": true,
+            "isRepeating": true,
+            "kind": "positional",
+            "parsingStrategy": "default",
+            "shouldDisplay": true,
+            "valueName": "arguments"
+          }
+        ],
+        "commandName": "run",
+        "discussion": "Clones the machine, or the snapshot that --snapshot names, starts the clone, copies --copy-in files in, runs the program, copies --copy-out files out whether it succeeded or not, and deletes the clone whatever happens; a clone the person took control of stays until they give it back, close its window or stop it. --workspace copies a folder in as `osmates workspace push` does, before --copy-in, and takes its diff after --copy-out, to --diff or OSMates' folder of diffs; a diff that fails keeps the clone, named here. With --desktop, a clone at its login screen is signed in first with the source's password. The source machine does not change. The program's output streams here as it comes. A clone that boots slowly is waited for while it writes to its disks, up to 10 minutes, and a program whose guest agent does not answer is followed as `vm exec` follows one. This command exits with the program's exit status, 128 plus the signal that ended it, 124 when it ran out of time, and 125 when the run failed, with the reason. Control-C stops it and deletes the clone; one the person took control of stays, without its workspace.",
+        "shouldDisplay": true,
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "Copy a folder into a machine, and take the guest's changes to it back as a git patch.",
+        "arguments": [],
+        "commandName": "workspace",
+        "shouldDisplay": true,
+        "subcommands": [
+          {
+            "abstract": "Copy a folder of the Mac into a running machine as its workspace.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "The folder on the Mac.",
+                "completionKind": {
+                  "directory": {}
+                },
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "folder"
+              },
+              {
+                "abstract": "Where it goes in the guest.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "to"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "to"
+                },
+                "shouldDisplay": true,
+                "valueName": "to"
+              },
+              {
+                "abstract": "Forget the machine's workspace first.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "replace"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "replace"
+                },
+                "shouldDisplay": true,
+                "valueName": "replace"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "push",
+            "discussion": "A git work tree's top goes in with its tracked files and the untracked ones no rule ignores, with its submodules, and a .git of its objects, refs, index, hooks and a configuration OSMates writes, without credentials or the Mac's settings. Any other folder goes in whole. The Mac's git runs with no fsmonitor and reads only. A folder that is, holds or is inside a share a machine can write is refused, as are the machine library and the image cache. The guest path is the account's home and the folder's name unless --to names another, which must not exist or be an empty folder. A machine has one workspace; --replace forgets the one it had, whose copy stays in the guest.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "workspace"
+            ]
+          },
+          {
+            "abstract": "Take what the guest changed in the machine's workspace as a git patch and a report.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Where the patch goes; default <machine>-<time>.patch here.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "output"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "output"
+                },
+                "shouldDisplay": true,
+                "valueName": "output"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "diff",
+            "discussion": "The patch applies with `git apply` to the folder as it was pushed; the report beside it, a .json of the same name, lists every change, the files that can run something on the Mac once applied (hooks, agent settings, CI, build scripts and toolchains, editor tasks), links, executables, what was left out and why, and names that are one file on the Mac's volumes. Diffs are against the push, so a later one holds an earlier one's changes too. OSMates applies nothing. A machine kept with its workspace after its stop starts without a window for it, and an ephemeral one is deleted after.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "workspace"
+            ]
+          }
+        ],
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "Open a shell in a machine with ssh, or run a command there.",
+        "arguments": [
+          {
+            "abstract": "The machine's name or identifier.",
+            "isOptional": false,
+            "isRepeating": false,
+            "kind": "positional",
+            "parsingStrategy": "default",
+            "shouldDisplay": true,
+            "valueName": "machine"
+          },
+          {
+            "abstract": "The account to log in as. Defaults to the machine's account.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "user"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "user"
+            },
+            "shouldDisplay": true,
+            "valueName": "user"
+          },
+          {
+            "abstract": "Pin the host keys the guest reports now, after they changed in the guest.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "flag",
+            "names": [
+              {
+                "kind": "long",
+                "name": "renew-host-key"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "renew-host-key"
+            },
+            "shouldDisplay": true,
+            "valueName": "renew-host-key"
+          },
+          {
+            "abstract": "Arguments for ssh, after --.",
+            "isOptional": true,
+            "isRepeating": true,
+            "kind": "positional",
+            "parsingStrategy": "postTerminator",
+            "shouldDisplay": true,
+            "valueName": "ssh-arguments"
+          }
+        ],
+        "commandName": "ssh",
+        "discussion": "Runs /usr/bin/ssh with OSMates' own configuration only, so it offers the machine's key and no other, with or without the Include of `osmates ssh-config install`. Arguments after -- go to ssh, such as a command: osmates ssh dev -- uname -a. The machine must be running: Linux from the library always takes it; macOS needs Remote Login (vm create --remote-login from macOS 27, System Settings > General > Sharing before) and, before macOS 27, the guest agent from /Volumes/My Shared Files; Windows needs OpenSSH Server, whose commands the error gives, and its key opens administrators' accounts only. The guest's host key is pinned at the first connection, and a different one is refused until --renew-host-key. Another account needs its name each time: --user other, or ssh other@dev through the Include. When ssh cannot reach the guest directly, as without an address, behind the guest's firewall, a VPN or macOS's Local Network setting, it goes through the guest agent, and says so.",
+        "shouldDisplay": true,
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "Show, add or remove the Include that lets ssh reach OSMates' machines by name.",
+        "arguments": [],
+        "commandName": "ssh-config",
+        "defaultSubcommand": "show",
+        "discussion": "With the Include in ~/.ssh/config, ssh, scp, rsync and editors reach a library machine as <name> and <name>.osmates. A name your ssh configuration already matches, localhost or this Mac's own is reached only as <name>.osmates. The Include comes first in the file, so its machines' options win over your Host *; it forwards no agent and no X11, and offers the machine's key.",
+        "shouldDisplay": true,
+        "subcommands": [
+          {
+            "abstract": "Say whether the Include is in ~/.ssh/config, and each machine's names.",
+            "arguments": [],
+            "commandName": "show",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "ssh-config"
+            ]
+          },
+          {
+            "abstract": "Add the Include of OSMates' machines at the top of ~/.ssh/config.",
+            "arguments": [
+              {
+                "abstract": "Show the change without making it.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "dry-run"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "dry-run"
+                },
+                "shouldDisplay": true,
+                "valueName": "dry-run"
+              }
+            ],
+            "commandName": "install",
+            "discussion": "Copies the file to ~/.ssh/config.osmates-backup first, and makes ~/.ssh and the file when they are missing. --dry-run shows the two lines and changes nothing.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "ssh-config"
+            ]
+          },
+          {
+            "abstract": "Remove the Include of OSMates' machines from ~/.ssh/config.",
+            "arguments": [
+              {
+                "abstract": "Show the change without making it.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "dry-run"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "dry-run"
+                },
+                "shouldDisplay": true,
+                "valueName": "dry-run"
+              }
+            ],
+            "commandName": "uninstall",
+            "discussion": "Removes exactly the lines install added, and the file when install made it and it holds nothing else. The backup install made stays. An Include you wrote yourself stays too, and the error names it.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "ssh-config"
+            ]
+          }
+        ],
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "Serve the OSMates tools to AI agents over MCP, and register them with the agents.",
+        "arguments": [],
+        "commandName": "mcp",
+        "defaultSubcommand": "serve",
+        "shouldDisplay": true,
+        "subcommands": [
+          {
+            "abstract": "Serve the OSMates tools to an AI agent over MCP on standard input and output.",
+            "arguments": [
+              {
+                "abstract": "The tools the agent may list and call: read-only, operator or full.",
+                "allValues": [
+                  "read-only",
+                  "operator",
+                  "full"
+                ],
+                "defaultValue": "full",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "profile"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "profile"
+                },
+                "shouldDisplay": true,
+                "valueName": "profile"
+              }
+            ],
+            "commandName": "serve",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "mcp"
+            ]
+          },
+          {
+            "abstract": "Register osmates as an MCP server with an AI agent.",
+            "arguments": [
+              {
+                "abstract": "The agent, such as claude-code, codex or vscode; `osmates mcp clients` lists them.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "client"
+              },
+              {
+                "abstract": "The tools the agent may use.",
+                "allValues": [
+                  "read-only",
+                  "operator",
+                  "full"
+                ],
+                "defaultValue": "full",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "profile"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "profile"
+                },
+                "shouldDisplay": true,
+                "valueName": "profile"
+              },
+              {
+                "abstract": "Show the change without making it.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "dry-run"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "dry-run"
+                },
+                "shouldDisplay": true,
+                "valueName": "dry-run"
+              }
+            ],
+            "commandName": "install",
+            "discussion": "Edits the agent's user configuration in place, after copying it to <file>.osmates-backup. Claude Code is registered through its claude command instead. --dry-run shows the change to the osmates entry and nothing else.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "mcp"
+            ]
+          },
+          {
+            "abstract": "Remove osmates from an AI agent's MCP servers.",
+            "arguments": [
+              {
+                "abstract": "The agent; `osmates mcp clients` lists them.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "client"
+              },
+              {
+                "abstract": "Show the change without making it.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "dry-run"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "dry-run"
+                },
+                "shouldDisplay": true,
+                "valueName": "dry-run"
+              }
+            ],
+            "commandName": "uninstall",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "mcp"
+            ]
+          },
+          {
+            "abstract": "List the AI agents osmates can register with, and the profile each has.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "clients",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "mcp"
+            ]
+          }
+        ],
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "List, allow and revoke what AI agents' programs may do with machines.",
+        "arguments": [],
+        "commandName": "agents",
+        "defaultSubcommand": "list",
+        "discussion": "OSMates knows an agent by the program that runs `osmates mcp`, from its signature. A new one can do nothing until you allow it, in OSMates' window when it asks, or here.",
+        "shouldDisplay": true,
+        "subcommands": [
+          {
+            "abstract": "List the agents' programs OSMates has seen, their grants and the questions open now.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "list",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agents"
+            ]
+          },
+          {
+            "abstract": "Allow an agent's program to use a machine, or to make new ones.",
+            "arguments": [
+              {
+                "abstract": "The program's executable path, name or key.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "client"
+              },
+              {
+                "abstract": "The machine it may use.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "vm"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "vm"
+                },
+                "shouldDisplay": true,
+                "valueName": "vm"
+              },
+              {
+                "abstract": "Let it create, clone and run throwaway machines (lifecycle on new machines).",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "new-machines"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "new-machines"
+                },
+                "shouldDisplay": true,
+                "valueName": "new-machines"
+              },
+              {
+                "abstract": "Scopes, separated by commas.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "scope"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "scope"
+                },
+                "shouldDisplay": true,
+                "valueName": "scope"
+              },
+              {
+                "abstract": "A folder of this Mac whose copies do not ask each time; repeat for more.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "folder"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "folder"
+                },
+                "shouldDisplay": true,
+                "valueName": "folder"
+              },
+              {
+                "abstract": "Copies in the folders may only leave the Mac, not arrive in it.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "read-only"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "read-only"
+                },
+                "shouldDisplay": true,
+                "valueName": "read-only"
+              },
+              {
+                "abstract": "24h or always.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "for"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "for"
+                },
+                "shouldDisplay": true,
+                "valueName": "for"
+              }
+            ],
+            "commandName": "allow",
+            "discussion": "Name the program by the path of its executable, which allows the build there now, even before its first call, or by a key or a name that `osmates agents list` shows; a name several builds share is refused. Scopes: observe, input, exec_user, exec_admin, guest_files, host_transfer, snapshots, lifecycle, network. A program signed by a team may be allowed always; others for 24 hours at most.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agents"
+            ]
+          },
+          {
+            "abstract": "Take back what an agent's program may do, at its next call.",
+            "arguments": [
+              {
+                "abstract": "The program's executable path, name or key.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "client"
+              },
+              {
+                "abstract": "Only on this machine.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "vm"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "vm"
+                },
+                "shouldDisplay": true,
+                "valueName": "vm"
+              },
+              {
+                "abstract": "Only what it may do on new machines.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "new-machines"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "new-machines"
+                },
+                "shouldDisplay": true,
+                "valueName": "new-machines"
+              },
+              {
+                "abstract": "Only these scopes, separated by commas.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "scope"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "scope"
+                },
+                "shouldDisplay": true,
+                "valueName": "scope"
+              }
+            ],
+            "commandName": "revoke",
+            "discussion": "A name or a path takes it from every build of the program OSMates has seen under it.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agents"
+            ]
+          }
+        ],
+        "superCommands": [
+          "osmates"
+        ]
+      }
+    ]
+  },
+  "serializationVersion": 0
+}
