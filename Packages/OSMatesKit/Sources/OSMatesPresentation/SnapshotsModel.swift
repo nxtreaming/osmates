@@ -144,7 +144,8 @@ public final class SnapshotsModel {
     private func reload() async throws {
         info = try await service.info(of: machine.description)
         // Manifests keep whole seconds; within one, the later listed was taken later.
-        snapshots = try await service.snapshots(of: machine.description).enumerated()
+        snapshots = try await service.snapshots(of: machine.description, includingReclaimableBytes: true)
+            .enumerated()
             .sorted { ($0.element.record.createdAt, $0.offset) > ($1.element.record.createdAt, $1.offset) }
             .map(\.element)
         let ids = Set(snapshots.map(\.id))

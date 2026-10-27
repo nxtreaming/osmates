@@ -2657,8 +2657,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
-    public func snapshots(of name: String) async throws -> [SnapshotDetails] {
-        try await library.snapshotDetails(of: library.machine(named: name))
+    public func snapshots(of name: String, includingReclaimableBytes: Bool) async throws -> [SnapshotDetails] {
+        try await library.snapshotDetails(
+            of: library.machine(named: name), includingReclaimableBytes: includingReclaimableBytes)
     }
 
     // Without what deleting each frees, which takes a file system call per file.

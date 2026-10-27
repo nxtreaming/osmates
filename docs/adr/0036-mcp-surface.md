@@ -8,10 +8,11 @@
   [ADR-0077](0077-agent-permissions-approvals-and-leases.md): osmatesd holds the session to its profile and to what
   the person allowed, and `control_acquire` and `control_release` join the machines: 34 tools.
   [ADR-0079](0079-snapshots-and-machine-settings.md) adds to point 2: `vm_snapshots` names each snapshot by its
-  identifier first, with why it was taken, what deleting it frees and whether it is kept, and `vm_revert`'s result
-  names the snapshot taken before the revert. [ADR-0084](0084-port-forwards-through-the-guest-agent.md) adds
-  `vm_forward` to the machines: 35 tools. [ADR-0082](0082-workspaces-and-shares-on-virtualization.md) adds
-  `vm_workspace_push` and `vm_workspace_diff` to the guest group: 37 tools.
+  identifier first, with why it was taken and whether it is kept, without what deleting it frees (its point 9), and
+  `vm_revert`'s result names the snapshot taken before the revert.
+  [ADR-0084](0084-port-forwards-through-the-guest-agent.md) adds `vm_forward` to the machines: 35 tools.
+  [ADR-0082](0082-workspaces-and-shares-on-virtualization.md) adds `vm_workspace_push` and `vm_workspace_diff` to the
+  guest group: 37 tools.
   [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds `vm_grow_disk` to the machines:
   38 tools. Part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds `vm_suspend` to the machines and
   `discard_memory` to `vm_stop`: 39 tools. [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md) adds paths

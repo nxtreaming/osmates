@@ -45,7 +45,7 @@ import Testing
             _ = try await gate.thumbnail(of: machine.id)
         },
         Call(name: "snapshots", asked: .grant(.observe), leases: false) { gate, machine in
-            _ = try await gate.snapshots(of: machine.name)
+            _ = try await gate.snapshots(of: machine.name, includingReclaimableBytes: false)
         },
         Call(name: "snapshot screen", asked: .grant(.observe), leases: false) { gate, machine in
             _ = try await gate.snapshotScreen("x", of: machine.name)
@@ -216,7 +216,8 @@ import Testing
 
         #expect(ended.state == .succeeded, "\(ended)")
         #expect(try await world.library.machine(named: "dev").diskSize == 16 << 30)
-        let taken = try await world.supervisor.snapshots(of: "dev").map(\.record).filter { $0.session != nil }
+        let taken = try await world.supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.record)
+            .filter { $0.session != nil }
         #expect(taken.map(\.hardware.diskSize) == [8 << 30] && taken.first?.partitionGrowth == nil)
 
         _ = try await world.supervisor.undoAgentSession(of: "dev")
@@ -363,7 +364,9 @@ import Testing
         let gate = world.gate(try await world.session())
         _ = try await gate.createSnapshot(of: machine.name, named: "mine", includingMemory: false)
         let began = try #require(
-            try await world.supervisor.snapshots(of: "dev").map(\.record).first { $0.session != nil })
+            try await world.supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.record).first {
+                $0.session != nil
+            })
         _ = try await gate.createSnapshot(of: machine.name, named: began.id.uuidString, includingMemory: false)
 
         for reference in [began.name, began.id.uuidString] {
@@ -375,7 +378,10 @@ import Testing
             }
         }
         try await gate.deleteSnapshot("mine", of: machine.name)
-        #expect(try await world.supervisor.snapshots(of: "dev").contains { $0.id == began.id })
+        #expect(
+            try await world.supervisor.snapshots(of: "dev", includingReclaimableBytes: false).contains {
+                $0.id == began.id
+            })
     }
 
     @Test func aReadOnlySessionIsRefusedBelowTheMCPFilter() async throws {
@@ -654,7 +660,7 @@ extension AgentGateTests {
         }
 
         #expect(try await world.supervisor.info(of: "dev").control == nil)
-        #expect(try await world.supervisor.snapshots(of: "dev").isEmpty)
+        #expect(try await world.supervisor.snapshots(of: "dev", includingReclaimableBytes: false).isEmpty)
         #expect(world.control.inputOrigins.isEmpty)
     }
 }

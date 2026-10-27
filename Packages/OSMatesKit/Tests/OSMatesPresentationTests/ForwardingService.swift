@@ -218,8 +218,8 @@ final class ForwardingService: VirtualMachineService {
     {
         try await current("createSnapshot").createSnapshot(of: machine, named: name, includingMemory: includingMemory)
     }
-    func snapshots(of machine: String) async throws -> [SnapshotDetails] {
-        try await current("snapshots").snapshots(of: machine)
+    func snapshots(of machine: String, includingReclaimableBytes: Bool) async throws -> [SnapshotDetails] {
+        try await current("snapshots").snapshots(of: machine, includingReclaimableBytes: includingReclaimableBytes)
     }
     func revert(_ machine: String, to snapshot: String) async throws -> RevertResult {
         try await current("revert").revert(machine, to: snapshot)

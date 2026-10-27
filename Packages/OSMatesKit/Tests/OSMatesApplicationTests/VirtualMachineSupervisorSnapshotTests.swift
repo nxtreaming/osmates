@@ -38,7 +38,7 @@ extension VirtualMachineSupervisorTests {
 
         #expect(control.screenshotSizes.last == .some(nil), "at the display's size")
         #expect(try await supervisor.snapshotScreen(snapshot.id.uuidString, of: "dev") == FakeMachineControl.png)
-        #expect(try await supervisor.snapshots(of: "dev").first?.hasScreen == true)
+        #expect(try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).first?.hasScreen == true)
     }
 
     @Test func aFailedScreenshotStillTakesTheSnapshot() async throws {
@@ -50,7 +50,7 @@ extension VirtualMachineSupervisorTests {
         let snapshot = try await supervisor.createSnapshot(of: "dev", named: "warm", includingMemory: false)
 
         #expect(try await supervisor.snapshotScreen(snapshot.id.uuidString, of: "dev") == nil)
-        #expect(try await supervisor.snapshots(of: "dev").map(\.id) == [snapshot.id])
+        #expect(try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.id) == [snapshot.id])
     }
 
     @Test func clonesTheLastScreenForAStoppedMachine() async throws {
@@ -157,7 +157,10 @@ extension VirtualMachineSupervisorTests {
         #expect(saved.name == "Before reverting to clean")
         #expect(saved.origin == .beforeRevert(target: "clean", undoing: nil))
         #expect(await store.reverts.map(\.snapshot) == [target.id])
-        #expect(try await supervisor.snapshots(of: "dev").map(\.id) == [target.id, saved.id])
+        #expect(
+            try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.id) == [
+                target.id, saved.id,
+            ])
     }
 
     @Test func aFailedSnapshotBeforeRevertingStopsTheRevert() async throws {
@@ -305,7 +308,10 @@ extension VirtualMachineSupervisorTests {
         #expect(!saved.includesMemory && saved.origin == .beforeRevert(target: "clean", undoing: nil))
         #expect(result.notSavedBecause == "dev's memory was not saved first, because \(reason).")
         #expect(await store.reverts.map(\.snapshot) == [target.id])
-        #expect(try await supervisor.snapshots(of: "dev").map(\.id) == [target.id, saved.id])
+        #expect(
+            try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.id) == [
+                target.id, saved.id,
+            ])
         let events = try await supervisor.events(after: nil, of: "dev", waiting: .zero).map(\.kind)
         #expect(events.contains(.automaticSnapshotWithoutMemory(reason: reason)))
     }
@@ -321,7 +327,7 @@ extension VirtualMachineSupervisorTests {
         let result = try await supervisor.revert("dev", to: "clean")
 
         #expect(result.savedBefore == nil && result.notSavedBecause != nil)
-        #expect(try await supervisor.snapshots(of: "dev").count == 1)
+        #expect(try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).count == 1)
     }
 
     @Test func ephemeralMachinesTakeNoAutomaticSnapshots() async throws {
@@ -350,7 +356,8 @@ extension VirtualMachineSupervisorTests {
 
         _ = try await supervisor.undoAgentSession(of: "dev")
 
-        let saved = try #require(try await supervisor.snapshots(of: "dev").map(\.record).last)
+        let saved = try #require(
+            try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.record).last)
         #expect(saved.name == "Before undoing claude-code session")
         #expect(saved.origin == .beforeRevert(target: session.name, undoing: "claude-code"))
     }
@@ -400,7 +407,10 @@ extension VirtualMachineSupervisorTests {
 
         await library.trimSessionSnapshots(of: machine)
 
-        #expect(try await supervisor.snapshots(of: "dev").map(\.record.name) == ["s0", "s2", "s3", "s4"])
+        #expect(
+            try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.record.name) == [
+                "s0", "s2", "s3", "s4",
+            ])
     }
 
     // MARK: - Settings
@@ -539,7 +549,7 @@ extension VirtualMachineSupervisorTests {
         let renamed = try await supervisor.editSnapshot("clean", of: "dev", SnapshotEdit(name: "fresh", isKept: true))
 
         #expect(renamed.name == "fresh" && renamed.isKept)
-        #expect(try await supervisor.snapshots(of: "dev").map(\.record) == [renamed])
+        #expect(try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.record) == [renamed])
         let events = try await supervisor.events(after: nil, of: "dev", waiting: .zero).map(\.kind)
         #expect(events.last == .snapshotsChanged)
     }
@@ -586,7 +596,7 @@ extension VirtualMachineSupervisorTests {
                 try await supervisor.takeSnapshot(of: machine, origin: .schedule(.daily), includingMemory: false))
         }
 
-        let names = try await supervisor.snapshots(of: "dev").map(\.record.id)
+        let names = try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.record.id)
         #expect(names.count == 3 && names.contains(taken[2].id) && names.contains(taken[3].id))
     }
 
@@ -601,7 +611,7 @@ extension VirtualMachineSupervisorTests {
 
         _ = try await supervisor.change(.snapshotPolicy(policy), of: "dev")
 
-        #expect(try await supervisor.snapshots(of: "dev").count == 1)
+        #expect(try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).count == 1)
     }
 
     // Reverting to the snapshot the last revert saved, with keep 1: the new one does not prune the target.
@@ -617,7 +627,7 @@ extension VirtualMachineSupervisorTests {
         let second = try await supervisor.revert("dev", to: first.id.uuidString)
 
         #expect(await store.reverts.last?.snapshot == first.id)
-        let ids = try await supervisor.snapshots(of: "dev").map(\.id)
+        let ids = try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.id)
         #expect(ids.contains(first.id) && second.savedBefore.map { ids.contains($0.id) } == true)
     }
 
@@ -650,7 +660,8 @@ extension VirtualMachineSupervisorTests {
 
         let second = try await supervisor.takeSnapshot(of: machine, origin: .schedule(.hourly), includingMemory: false)
 
-        #expect(try await supervisor.snapshots(of: "dev").map(\.id).contains(second.id))
+        #expect(
+            try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.id).contains(second.id))
         let events = try await supervisor.events(after: nil, of: "dev", waiting: .zero).map(\.kind)
         #expect(events.contains { if case .retentionFailed = $0 { true } else { false } })
     }

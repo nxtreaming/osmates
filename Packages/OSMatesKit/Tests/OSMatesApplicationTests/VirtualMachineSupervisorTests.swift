@@ -581,7 +581,7 @@ extension VirtualMachineSupervisorTests {
         let snapshot = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
 
         #expect(snapshot.name == "clean" && !snapshot.includesMemory)
-        #expect(try await supervisor.snapshots(of: "dev").map(\.record) == [snapshot])
+        #expect(try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.record) == [snapshot])
         #expect(await store.stagedSnapshots[machine.id]?.isEmpty ?? true)
         #expect(control.snapshots.isEmpty)
     }
@@ -592,7 +592,7 @@ extension VirtualMachineSupervisorTests {
         await #expect(throws: ServiceError.self) {
             try await supervisor.createSnapshot(of: "dev", named: nil, includingMemory: true)
         }
-        #expect(try await supervisor.snapshots(of: "dev").isEmpty)
+        #expect(try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).isEmpty)
     }
 
     @Test func asksTheWorkerToSnapshotARunningMachine() async throws {
@@ -604,7 +604,7 @@ extension VirtualMachineSupervisorTests {
 
         #expect(snapshot.includesMemory)
         #expect(control.snapshots == [store.bundle(for: machine.id).stagedSnapshot(snapshot.id).url])
-        #expect(try await supervisor.snapshots(of: "dev").map(\.id) == [snapshot.id])
+        #expect(try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.id) == [snapshot.id])
     }
 
     @Test func marksADiskSnapshotWhoseGuestDidNotFlushItsDisks() async throws {
@@ -618,7 +618,9 @@ extension VirtualMachineSupervisorTests {
 
         #expect(!flushed.isCrashConsistent && flushed.caveat == nil)
         #expect(unflushed.isCrashConsistent && unflushed.contents == "disk, as after a power cut")
-        #expect(try await supervisor.snapshots(of: "dev").map(\.record.isCrashConsistent) == [false, true])
+        #expect(
+            try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.record.isCrashConsistent)
+                == [false, true])
     }
 
     @Test func revertingToMemoryTurnsTheMachineOffAndResumesItFromTheSnapshot() async throws {
@@ -658,7 +660,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await createMachine(in: supervisor)
         _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
         try await supervisor.deleteSnapshot("clean", of: "dev")
-        #expect(try await supervisor.snapshots(of: "dev").isEmpty)
+        #expect(try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).isEmpty)
         await #expect(throws: ServiceError.noSuchSnapshot("clean")) {
             try await supervisor.deleteSnapshot("clean", of: "dev")
         }
@@ -1606,7 +1608,7 @@ extension VirtualMachineSupervisorTests {
         }
         await #expect(throws: paused) { try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy")) }
         #expect(control.guest.commands.isEmpty && control.snapshots.isEmpty)
-        #expect(try await supervisor.snapshots(of: "dev").isEmpty)
+        #expect(try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).isEmpty)
         #expect(await store.clones.isEmpty)
         #expect(paused.description.contains(Self.fullVolume))
     }
@@ -1663,7 +1665,9 @@ extension VirtualMachineSupervisorTests {
         let snapshot = try await supervisor.createSnapshot(of: "dev", named: "paused", includingMemory: false)
 
         #expect(control.snapshots.count == 1)
-        #expect(try await supervisor.snapshots(of: "dev").map(\.record.name) == ["paused"])
+        #expect(
+            try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.record.name) == ["paused"]
+        )
         #expect(snapshot.name == "paused")
     }
 

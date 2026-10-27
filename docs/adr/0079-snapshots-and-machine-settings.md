@@ -43,6 +43,9 @@
   machine, and its question offers only Shut Down, with the reason ([ADR-0091](0091-quitting-a-machine-asks-first.md)).
   Point 13 is amended by part 4 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) (point 22): the flush before a
   snapshot waits 2 seconds at most, and a snapshot whose flush outlasts it takes crash-consistent disks.
+  Points 1 and 9 are amended on 2026-10-27, after group run 3 measured `snapshot list` over the bound the design set
+  for a listing with sizes: `vm_snapshots` leaves out what deleting each snapshot frees, which the app's windows and
+  `snapshot list` keep.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,
@@ -58,7 +61,6 @@
   `DaemonRestart.aLeaseOutlivesADaemonRestart` (now comparing the session snapshots, not the listing's sizes) and
   `AgentCore`'s revert, clone and throwaway-run tests on the Linux test guest, the `settings-and-session` step of `IntegrationTests.Windows` and `IntegrationTests.MacOS` (the restore
   image's minimums kept, fewer processors refused), compiled and not run yet. Steps of the group run, not measured yet:
-  the time `vm_snapshots` takes to list a Windows clone's snapshots with their sizes, which the design bounds at 200 ms;
   the size a deleted snapshot frees against the drop in the volume's used space, within 10%; the session snapshot's
   time on a Windows clone and a macOS machine, as an agent's first change against its second, which now includes the
   full-size screenshot of point 1 (`settings-and-session` prints it, the guest check logs it); and processors, memory,
@@ -93,6 +95,14 @@
   window closed, open and after a resize (snapshot 1 s, revert to the agent 4 s), was refused with the reason once its
   xHCI driver was unbound, and 3 of 3 first-boot memory snapshots whose memory was spoilt booted their disks to the
   agent in 5 s.
+  Points 1 and 9's amendment: group run 3 on main `2a65f79`, 2026-10-27: `snapshot list` of a Windows clone's 6
+  snapshots, with what deleting each frees, took a median of 416 ms over 5 runs, the CLI's start included, against the
+  200 ms the design set for a listing with sizes; `VirtualMachineToolboxSnapshotTests`
+  (`snapshotsListIdsOriginAndKeptWithoutWhatDeletingFrees`, `aLineSaysWhatDeletingFreesWhenTheListingHasIt`),
+  `FileMachineStoreTests.readsWhatDeletingFreesOnlyWhenAsked`, `SnapshotMessageTests.roundTripsTheNewRequests`,
+  `PeerRoleTests.aSnapshotListingSaysWhatDeletingFreesOnlyWhenAsked`,
+  `MachineSettingsModelTests.automaticSnapshotsSizeCountsOnlyAutomaticSnapshots`, `SnapshotsModelTests`. The time
+  `vm_snapshots` takes on a Windows clone without them is measured in the group run on main.
 
 ## Context
 
@@ -131,9 +141,9 @@ What existed:
    - In `manifest.json`: `origin` (manual, an agent's session with ADR-0077's mark, before a revert, a schedule),
      `hardware` (CPUs, memory, disk size, display with its scale) and `isKept`. ADR-0077's `session` is the origin's
      mark, not a field of its own.
-   - A listing gives what deleting each snapshot frees: the sum of `ATTR_CMNEXT_PRIVATESIZE` (`getattrlist(2)`) over
-     its files, a lower bound, since blocks two snapshots share count for neither. The saved memory's size shows
-     apart.
+   - The Snapshots window, the Snapshots pane and `snapshot list` give what deleting each snapshot frees: the sum of
+     `ATTR_CMNEXT_PRIVATESIZE` (`getattrlist(2)`) over its files, a lower bound, since blocks two snapshots share count
+     for neither. `vm_snapshots` leaves it out (point 9). The saved memory's size shows apart.
    - A snapshot is found by identifier, or by a name only it has; a name several share is refused with their
      identifiers. Take Snapshot and Rename refuse a name in use. Automatic snapshots may share names.
 2. **Reverting.**
@@ -235,6 +245,11 @@ What existed:
    (`--[no-]before-reverting`, `--every`, `--[no-]memory`, `--keep`); `vm undo-session` asks with what is saved first
    and says which snapshot it saved, or why none. MCP gets no tool: `vm_snapshots` and `vm_revert` tell agents what
    was taken, and settings stay the person's.
+   - `vm_snapshots` lists without what deleting each snapshot frees. The design bounded a listing with that size at
+     200 ms, and `snapshot list` took a median of 416 ms on a Windows clone with 6 snapshots in group run 3; the size
+     takes a `getattrlist` of each file's private blocks. A listing asks for the size or not
+     (`includingReclaimableBytes`), from `VirtualMachineService` down to `MachineStore`; the app's windows and
+     `snapshot list` ask, MCP does not.
 10. **Code.** `AutomaticSnapshots` is a use case beside `JobQueue`; retention and limits are the library's; the
     supervisor's `takeSnapshot(of:origin:)` takes every snapshot, ADR-0077's session snapshot among them. The app's
     models, `SnapshotsModel` and `MachineSettingsModel`, live in `OSMatesPresentation` with unit tests; the app and the
@@ -304,6 +319,9 @@ What existed:
 Not chosen:
 
 - Snapshots as a tab of the library window: little room, and the machine window could not show it.
+- Point 9: keeping the size in `vm_snapshots` from a cache filled in the background. The size changes with every write
+  of the machine or a clone sharing the blocks, and agents do not decide on it; deleting snapshots is the person's
+  retention.
 - Toolbar panes: SwiftUI builds them only for the app's Settings window.
 - Panes for disk size and USB before their items: controls that cannot work.
 - A per-process agent session with a policy switch, which the design had before ADR-0077's lease: two ways to begin a
@@ -343,3 +361,4 @@ Not chosen:
   WE-03's 10 s gate is measured in the group run.
 - A machine whose policy saves memory and whose memory is refused gets automatic snapshots of its disks only; a revert
   to one boots its disks.
+- Agents do not see what deleting a snapshot would free; `vm_info` gives what the machine's disk takes on the Mac.

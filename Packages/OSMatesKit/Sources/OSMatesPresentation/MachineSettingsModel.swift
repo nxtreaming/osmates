@@ -148,7 +148,7 @@ public final class MachineSettingsModel {
         self.info = info
         guard info.configuration != nil else { return }
         limits = try await service.resourceLimits(of: machine.description)
-        snapshots = try await service.snapshots(of: machine.description)
+        snapshots = try await service.snapshots(of: machine.description, includingReclaimableBytes: true)
         // A network a spec file's machine made with its own settings would refuse this machine at its start.
         runningSharedNetworks = try await service.status().sharedNetworks.filter { $0 == NetworkSpec(name: $0.name) }
             .map(\.name)
@@ -400,7 +400,7 @@ public final class MachineSettingsModel {
             info = try await service.change(change, of: machine.description)
             errors[field] = nil
             if case .snapshotPolicy = change {
-                snapshots = try await service.snapshots(of: machine.description)
+                snapshots = try await service.snapshots(of: machine.description, includingReclaimableBytes: true)
             }
         } catch let error as ServiceError {
             errors[field] = error

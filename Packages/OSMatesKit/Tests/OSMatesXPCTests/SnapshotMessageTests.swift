@@ -27,9 +27,13 @@ import Testing
         guard
             case .snapshotScreen("dev", "clean") = try roundTrip(
                 DaemonRequest.snapshotScreen(machine: "dev", snapshot: "clean")),
-            case .resourceLimits("dev") = try roundTrip(DaemonRequest.resourceLimits(machine: "dev"))
+            case .resourceLimits("dev") = try roundTrip(DaemonRequest.resourceLimits(machine: "dev")),
+            case .listSnapshots("dev", includingReclaimableBytes: false) = try roundTrip(
+                DaemonRequest.listSnapshots(machine: "dev", includingReclaimableBytes: false)),
+            case .listSnapshots("dev", includingReclaimableBytes: true) = try roundTrip(
+                DaemonRequest.listSnapshots(machine: "dev", includingReclaimableBytes: true))
         else {
-            Issue.record("expected snapshotScreen and resourceLimits")
+            Issue.record("expected snapshotScreen, resourceLimits and listSnapshots")
             return
         }
         let change = MachineSettingChange.network(.shared(name: "lab"))

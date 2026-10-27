@@ -17,7 +17,9 @@ import Testing
     }
 
     func sessionSnapshots(_ machine: MachineConfiguration) async throws -> [SnapshotRecord] {
-        try await supervisor.snapshots(of: machine.name).map(\.record).filter { $0.session != nil }
+        try await supervisor.snapshots(of: machine.name, includingReclaimableBytes: false).map(\.record).filter {
+            $0.session != nil
+        }
     }
 
     func eventually(_ condition: () async throws -> Bool) async throws {

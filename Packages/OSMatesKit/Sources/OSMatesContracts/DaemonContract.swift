@@ -93,7 +93,7 @@ public enum DaemonRequest: Codable, Sendable {
     case startMachine(named: String, options: StartOptions)
     case deleteMachine(named: String)
     case createSnapshot(machine: String, name: String?, includingMemory: Bool)
-    case listSnapshots(machine: String)
+    case listSnapshots(machine: String, includingReclaimableBytes: Bool)
     case revertSnapshot(machine: String, snapshot: String)
     case deleteSnapshot(machine: String, snapshot: String)
     case editSnapshot(machine: String, snapshot: String, SnapshotEdit)

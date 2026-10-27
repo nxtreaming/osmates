@@ -64,7 +64,7 @@ struct SnapshotCommand: AsyncParsableCommand {
         @OptionGroup var output: OutputOptions
 
         func run() async throws {
-            let snapshots = try await makeService().snapshots(of: machine)
+            let snapshots = try await makeService().snapshots(of: machine, includingReclaimableBytes: true)
             if output.json {
                 try output.printJSON(snapshots)
                 return

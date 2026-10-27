@@ -80,8 +80,8 @@ public protocol VirtualMachineService: Sendable {
     // has is refused (ADR-0079).
     func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
         -> SnapshotRecord
-    // Oldest first, with what deleting each frees.
-    func snapshots(of machine: String) async throws -> [SnapshotDetails]
+    // Oldest first; what deleting each frees only when asked, as it takes a file system call per file (ADR-0079).
+    func snapshots(of machine: String, includingReclaimableBytes: Bool) async throws -> [SnapshotDetails]
     // A snapshot with memory resumes the machine, with the hardware it was taken with; one without boots it again if
     // it was running. The machine's policy has its current state saved first (ADR-0079).
     func revert(_ machine: String, to snapshot: String) async throws -> RevertResult

@@ -264,11 +264,33 @@ import Testing
 
         await model.setPolicy(policy)
         #expect(model.keepConfirmation == MachineSettingsModel.KeepConfirmation(policy: policy, deletes: 2))
-        #expect(try await supervisor.snapshots(of: "dev").count == 3, "nothing goes before the person agrees")
+        #expect(
+            try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).count == 3,
+            "nothing goes before the person agrees")
 
         await model.confirmKeep()
-        #expect(try await supervisor.snapshots(of: "dev").count == 1)
+        #expect(try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).count == 1)
         #expect(model.policy.keep == 1)
+    }
+
+    // The pane asks for what deleting each snapshot frees, which vm_snapshots leaves out (ADR-0079 point 9).
+    @Test func automaticSnapshotsSizeCountsOnlyAutomaticSnapshots() async throws {
+        let machine = try await machine()
+        let automatic = try await supervisor.takeSnapshot(
+            of: machine, origin: .schedule(.hourly), includingMemory: false)
+        let manual = try await supervisor.takeSnapshot(of: machine, origin: .manual, includingMemory: false)
+        await store.setReclaimable(3 << 30, of: automatic.id)
+        await store.setReclaimable(5 << 30, of: manual.id)
+
+        let model = try await model(machine)
+        #expect(model.automaticSnapshotsSize == 3 << 30)
+
+        await store.setReclaimable(4 << 30, of: automatic.id)
+        var policy = model.policy
+        policy.keep += 1
+        await model.setPolicy(policy)
+        #expect(model.error(of: .policy) == nil)
+        #expect(model.automaticSnapshotsSize == 4 << 30, "the change lists the snapshots again")
     }
 
     @Test func restoresTheLastPanePerMachine() async throws {
