@@ -25,6 +25,8 @@ let package = Package(
         .library(name: "OSMatesPresentation", targets: ["OSMatesPresentation"]),
         .library(name: "OSMatesSSH", targets: ["OSMatesSSH"]),
         .library(name: "OSMatesSBOM", targets: ["OSMatesSBOM"]),
+        // For the app and the CLI only: no other process reads a license (ADR-0095).
+        .library(name: "OSMatesLicensing", targets: ["OSMatesLicensing"]),
         // For the build tool osmates-sbom and the tests; no shipped target links it (ADR-0087).
         .library(name: "OSMatesThirdParty", targets: ["OSMatesThirdParty"]),
         // The fakes, and what the integration and UI tests read of the system's logs.
@@ -50,6 +52,7 @@ let package = Package(
         .target(name: "OSMatesPresentation", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesSBOM"]),
         .target(name: "OSMatesSSH", dependencies: ["OSMatesDomain"]),
         .target(name: "OSMatesSBOM", dependencies: ["OSMatesDomain"]),
+        .target(name: "OSMatesLicensing", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesThirdParty", dependencies: ["OSMatesDomain", "OSMatesSBOM"]),
         // libtpms and OpenSSL's libcrypto, which scripts/build-libtpms.sh builds (ADR-0022).
         .binaryTarget(name: "CLibTPMS", path: "Frameworks/CLibTPMS.xcframework"),
@@ -105,6 +108,9 @@ let package = Package(
         .testTarget(name: "OSMatesSSHTests", dependencies: ["OSMatesSSH", "OSMatesDomain"]),
         .testTarget(
             name: "OSMatesSBOMTests", dependencies: ["OSMatesSBOM", "OSMatesDomain"], resources: [.copy("Fixtures")]),
+        .testTarget(
+            name: "OSMatesLicensingTests", dependencies: ["OSMatesLicensing", "OSMatesApplication", "OSMatesDomain"],
+            resources: [.copy("Fixtures")]),
         .testTarget(
             name: "OSMatesThirdPartyTests", dependencies: ["OSMatesThirdParty", "OSMatesSBOM", "OSMatesDomain"],
             resources: [.copy("Fixtures")]),
