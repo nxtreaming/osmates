@@ -19,7 +19,7 @@ extension VirtualMachineSupervisorTests {
         let snapshot = try await supervisor.createSnapshot(of: "win", named: "warm", includingMemory: true)
 
         let revert = Task { try await supervisor.revert("win", to: "warm") }
-        while control.stopCount == 0 { await Task.yield() }
+        while control.powerOffCount == 0 { await Task.yield() }
         launcher.exit(7)
         _ = try await revert.value
 

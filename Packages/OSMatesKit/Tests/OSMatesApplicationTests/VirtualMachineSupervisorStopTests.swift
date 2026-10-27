@@ -99,11 +99,13 @@ extension VirtualMachineSupervisorTests {
         #expect(control.powerOffCount == 0)
     }
 
-    @Test func revertForcesOnlyPastTheOldBound() async throws {
+    // A machine already shutting down is waited for as any stop, and forced only past the old bound (ADR-0064 point 20).
+    @Test func aRevertOfAMachineThatShutsDownForcesOnlyPastTheOldBound() async throws {
         let supervisor = makeSupervisor(stopTimeout: .milliseconds(300))
         let machine = try await createMachine(in: supervisor)
         _ = try await runMachine(machine, in: supervisor)
         _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+        try await supervisor.report(.stopping, detail: nil, for: machine.id)
 
         let revert = Task { try await supervisor.revert("dev", to: "clean") }
         try await eventually { control.stopCount == 1 }
@@ -113,15 +115,16 @@ extension VirtualMachineSupervisorTests {
         launcher.exit(7)
         let status = try await revert.value.status
 
-        #expect(status.state == .starting)
+        #expect(status.state == .stopped, "it was shutting down, so it stays stopped")
         #expect(await store.reverts.map(\.machine) == [machine.id])
     }
 
-    @Test func aRevertThatAPlainStopEndsIsNotForced() async throws {
+    @Test func aRevertOfAMachineWhoseShutdownEndsIsNotForced() async throws {
         let supervisor = makeSupervisor(stopTimeout: .seconds(5))
         let machine = try await createMachine(in: supervisor)
         _ = try await runMachine(machine, in: supervisor)
         _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+        try await supervisor.report(.stopping, detail: nil, for: machine.id)
 
         let revert = Task { try await supervisor.revert("dev", to: "clean") }
         try await eventually { control.stopCount == 1 }
@@ -132,13 +135,31 @@ extension VirtualMachineSupervisorTests {
         #expect(control.powerOffCount == 0)
     }
 
+    // The worker takes the power-off and never ends the machine.
+    @Test func aRevertOfAMachineThatDoesNotTurnOffRevertsNothing() async throws {
+        let supervisor = makeSupervisor(turnOffWait: .milliseconds(300))
+        let machine = try await createMachine(in: supervisor)
+        _ = try await runMachine(machine, in: supervisor)
+        _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+        let taken = control.snapshots.count
+
+        await #expect(throws: ServiceError.controlFailed("dev did not turn off.")) {
+            try await supervisor.revert("dev", to: "clean")
+        }
+
+        #expect(control.powerOffCount == 1 && control.stopCount == 0)
+        #expect(control.snapshots.count == taken + 1, "the policy's snapshot first")
+        #expect(await store.reverts.isEmpty)
+        launcher.exit(7)
+    }
+
     @Test func aCancelledRevertRevertsNothing() async throws {
         let supervisor = makeSupervisor()
         let machine = try await createMachine(in: supervisor)
         _ = try await runMachine(machine, in: supervisor)
         _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
         let revert = Task { try await supervisor.revert("dev", to: "clean") }
-        try await eventually { control.stopCount == 1 }
+        try await eventually { control.powerOffCount == 1 }
         let cancelled = ContinuousClock.now
 
         revert.cancel()

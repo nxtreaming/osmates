@@ -145,7 +145,8 @@ extension VirtualMachineToolbox {
         running. Do not work around it: wait for `controlResumed` with `vm_events`, then take a screenshot before \
         acting again, since the person may have changed the screen.
         - Your session's first change of a machine takes a snapshot of its disks. The person can go back to it with \
-        Undo Agent Session, which ends your session; copies on the Mac and shared folders stay as they are.
+        Undo Agent Session, which ends your session and turns a running machine off without a shutdown: copies on the \
+        Mac stay as they are, and shared folders lose only the writes the guest had not finished.
         - The `osmates` command line is the person's tool, not yours: use these tools.
 
         ## Machines

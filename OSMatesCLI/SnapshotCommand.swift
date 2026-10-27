@@ -79,10 +79,11 @@ struct SnapshotCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Return a machine to a snapshot.",
             discussion: """
-                A running machine is shut down first, and a suspended one's saved memory is discarded. A snapshot \
-                with memory resumes the machine where it was, with the processors, memory and display it had; one \
-                without boots it again if it was running. The machine as it is now is saved first, unless its policy \
-                says not to (`snapshot auto`). What the machine wrote since the snapshot is lost.
+                The machine as it is now is saved first, unless its policy says not to (`snapshot auto`). Then a \
+                running machine is turned off without its guest shutting down, one shutting down is waited for, and \
+                a suspended one's saved memory is discarded. A snapshot with memory resumes the machine where it \
+                was, with the processors, memory and display it had; one without boots it again if it was running. \
+                What the machine wrote since the snapshot is lost, with writes to its shares the guest still held.
                 """
         )
 

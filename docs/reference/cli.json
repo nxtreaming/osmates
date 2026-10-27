@@ -1284,7 +1284,7 @@
               }
             ],
             "commandName": "undo-session",
-            "discussion": "The machine stops and starts again if it runs. Changes since the snapshot are lost, yours included; shared folders, copies on this Mac and what the guest sent over its network stay as they are.",
+            "discussion": "A running machine is turned off without its guest shutting down, and starts again. Changes since the snapshot are lost, yours included, and so are writes to shared folders the guest had not finished; copies on this Mac and what the guest sent over its network stay as they are.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -3086,7 +3086,7 @@
               }
             ],
             "commandName": "revert",
-            "discussion": "A running machine is shut down first, and a suspended one's saved memory is discarded. A snapshot with memory resumes the machine where it was, with the processors, memory and display it had; one without boots it again if it was running. The machine as it is now is saved first, unless its policy says not to (`snapshot auto`). What the machine wrote since the snapshot is lost.",
+            "discussion": "The machine as it is now is saved first, unless its policy says not to (`snapshot auto`). Then a running machine is turned off without its guest shutting down, one shutting down is waited for, and a suspended one's saved memory is discarded. A snapshot with memory resumes the machine where it was, with the processors, memory and display it had; one without boots it again if it was running. What the machine wrote since the snapshot is lost, with writes to its shares the guest still held.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

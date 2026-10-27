@@ -307,7 +307,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             alert.informativeText = [
                 String(
                     localized:
-                        "\(model.spec.name)’s disks return to \(snapshot.createdAt.formatted(date: .omitted, time: .shortened)). Changes since then are lost, yours included. Shared folders and copies on this Mac stay as they are."
+                        "\(model.spec.name)’s disks return to \(snapshot.createdAt.formatted(date: .omitted, time: .shortened)). Changes since then are lost, yours included. It’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too. Copies on this Mac stay as they are."
                 ),
                 way.savedFirst.map(MachineText.savedFirst),
             ].compactMap(\.self).joined(separator: " ")

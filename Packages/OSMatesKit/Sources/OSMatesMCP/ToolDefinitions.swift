@@ -399,7 +399,8 @@ extension VirtualMachineToolbox {
             name: "vm_revert", title: "Revert a virtual machine to a snapshot",
             description: """
                 Returns a machine to a snapshot, as a job. Everything the machine wrote since the snapshot is lost. \
-                A snapshot with memory resumes the machine where it was, with the processors, memory and display it \
+                A running machine is turned off without shutting down, so writes to shared folders it hadn't \
+                finished are lost too. A snapshot with memory resumes the machine where it was, with the processors, memory and display it \
                 had then. OSMates first snapshots the machine as it is, unless its policy says not to; the result \
                 names that snapshot.
                 """,
