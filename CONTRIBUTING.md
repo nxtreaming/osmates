@@ -139,7 +139,8 @@ The Windows suite is a table of named steps ([ADR-0055](docs/adr/0055-windows-su
 `OSMATES_WINDOWS_ISO=<iso> make windows-base` installs a base from the ISO and keeps it stopped as
 `winbase-<fingerprint>`, or names the one that already matches the tree. With the ISO, `OSMATES_WINDOWS_BASE=auto`, or
 a base's name, clones that base and runs every step but the install, about 20 minutes less. A base is refused when
-the ISO, the firmware, the initial variable store, the answer disc or the machine defaults differ, when it was
+the ISO, the firmware, the initial variable store, the answer disc or the machine defaults, its processor among them
+([ADR-0096](docs/adr/0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md)), differ, when it was
 started, written, compacted or snapshotted, after 30 days, or once a run saw Windows list other devices; never start
 or compact it, and windev is never one. `OSMATES_WINDOWS_STEPS` picks steps, such as `clipboard`, `display...pause` or
 `bitlocker...`, and `OSMATES_WINDOWS_MACHINE=<name>` runs them on a kept clone of a base, cloned first when
@@ -195,10 +196,13 @@ room in the guest and on the Mac while it runs, and turns the notifications back
 caches and ACPI tables with the vCPU configuration's caches. The `activity` step keeps a thread busy on each of the
 guest's CPUs for 40 seconds, reads `vm info` every 5 seconds meanwhile and for 40 seconds after, then takes a snapshot
 with memory of the machine, which needs the same room as `memory-snapshot`, and deletes it
-([ADR-0076](docs/adr/0076-processors-caches-and-activity.md)). The `workspace` step pushes a small
-repository with a link into the machine, checks that the link is a file holding its target and that the account owns
-every item, with `git status` as the user signed in at the screen when Git for Windows is in the guest (with
-`OSMATES_WINDOWS_GIT=1` its absence fails the step), edits the copy with PowerShell and
+([ADR-0076](docs/adr/0076-processors-caches-and-activity.md)). The `clone` step renames the clone's processor with
+`vm set --processor-name` before its first start and checks Windows' name for it, and the `smbios`, `stops`,
+`snapshot-revert`, `memory-snapshot` and `moved-bundle` steps compare the processor as WMI and the registry give it
+([ADR-0096](docs/adr/0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md)). The `workspace` step
+pushes a small repository with a link into the machine, checks that the link is a file holding its target and that
+the account owns every item, with `git status` as the user signed in at the screen when Git for Windows is in the
+guest (with `OSMATES_WINDOWS_GIT=1` its absence fails the step), edits the copy with PowerShell and
 applies its diff on the Mac with Xcode's git; `share-events` waits in a FileSystemWatcher for the Mac's edit of a share
 and checks that the Mac's file keeps its time to the nanosecond
 ([ADR-0082](docs/adr/0082-workspaces-and-shares-on-virtualization.md)). The `agent-file` step checks the installed
@@ -503,8 +507,13 @@ Debian 13 machines it makes; `OSMATES_WINDOWS_BASE` adds a throwaway clone of th
 `OSMATES_UPDATE_MACOS_SOURCE`, a stopped macOS library machine, a clone of it. Each machine is checked for the
 `Before OSMates <version>` snapshot its first start on the next build takes and for a revert to it, and a Debian
 machine stopped before the update is started on the next build and taken back to the earlier one, which the suite
-swaps back over it ([ADR-0094](docs/adr/0094-a-machines-first-start-on-another-version-saves-it-first.md)). It
-registers `OSMATES_APP`'s `osmatesd` again at the end of each test.
+swaps back over it ([ADR-0094](docs/adr/0094-a-machines-first-start-on-another-version-saves-it-first.md)). The
+Windows clone's processor is compared before the update and after the next build's cold start. To check that a
+build's standard processor reaches no machine made before it
+([ADR-0096](docs/adr/0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md)), build the variant from a
+detached worktree of this tree with `ProcessorModel.standard` edited, by
+`make update-variant UPDATE_VARIANT=<this tree>/.build/xcode-update-variant` there. It registers `OSMATES_APP`'s
+`osmatesd` again at the end of each test.
 
 ## Commits and pull requests
 

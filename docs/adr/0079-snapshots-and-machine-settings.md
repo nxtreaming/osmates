@@ -49,6 +49,11 @@
   Points 1 and 3 are amended by [ADR-0094](0094-a-machines-first-start-on-another-version-saves-it-first.md): a
   snapshot's origin may be `beforeUpdate`, taken before a machine's first start on another version of OSMates whatever
   the policy's switches say and kept by its `keep`, as the snapshots before reverts and by schedule are.
+  Points 1, 2, 6, 8 and 9 are amended by
+  [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md): a snapshot's hardware holds an
+  engine machine's processor, which a memory snapshot's revert brings back; `MachineSettingChange` gains the processor's
+  name, which changes while the machine is shut down, in the Hardware pane and with `vm set --processor-name`; MCP gets
+  no tool for it.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

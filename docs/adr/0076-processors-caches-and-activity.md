@@ -9,6 +9,9 @@
   point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md), 53 steps in all. Records a grey area under
   [ADR-0002](0002-public-apis-only.md). Roadmap WE-15 and the rest of WE-17. Measurements added on 2026-10-27, after
   group run 3: `top` reads a process's CPU below the kernel's CPU time, which point 6 reports.
+  Point 2 is amended by [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md): type 4's
+  maker, name, ID and speeds are the machine's processor; its cache handles, type 7 and the PPTT keep following the
+  Mac's vCPU configuration.
 - Date: 2026-10-24
 - Evidence: `ACPITablesTests` (`describesTheProcessorTopology`, `chainsTheSharedLevelsWithinThePackage`,
   `describesTheDebugPort`, `placesSixteenCPUsInEachAffinityGroup`, `describesNoCachesWhenTheVCPUReportsNone`,

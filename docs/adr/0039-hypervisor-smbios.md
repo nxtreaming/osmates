@@ -5,6 +5,10 @@
   [ADR-0064](0064-hypervisor-memory-and-suspend.md). Points 2 and 5 and the consequence on the PPTT are amended by
   [ADR-0076](0076-processors-caches-and-activity.md): a type 7 describes each of the vCPU's caches, type 4 names them,
   `SMBIOSTables` also takes the vCPU's caches, and Windows makes one processor with a core for each vCPU.
+  Points 2, 4 and 5, and the consequences on the processor's speeds and on another Mac's processor ID, are amended
+  by [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md): type 4's maker, name, ID and
+  speeds are the machine's processor, from `config.json`, its speeds known, and `SMBIOSTables` takes that processor
+  instead of vCPU 0's MIDR_EL1.
 - Date: 2026-10-09
 - Evidence: `SMBIOSTablesTests`, `VirtualMachineSpecTests.refusesAFirmwareMachineWithoutAUsableIdentifier`,
   `IntegrationTests.HypervisorEngine` (`describesTheMachineWithSMBIOS`, `bootsLinuxWithSecureBootAndATPM`),
