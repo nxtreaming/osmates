@@ -352,6 +352,7 @@ into the app's Info.plist by the last build phase), and the engine refuses memor
 | Wiring, argument parsing, process lifetime | the executable target |
 | A UI model: its state, its rules and the requests it makes | `OSMatesPresentation`, an `@MainActor @Observable` model that returns typed values, tested with fakes in `Packages/OSMatesKit/Tests` |
 | Views, their text and the AppKit they need | the `OSMates` app target; text goes in `OSMates/Localizable.xcstrings` |
+| The license file | `License` and its rules in `OSMatesDomain`, the `Licensing` use case, `OSMatesLicensing` (the check, the issuer's keys, the store and the file's read), which only the app and the CLI link, and `LicenseModel` in `OSMatesPresentation` ([ADR-0095](docs/adr/0095-companies-pay-per-user-for-official-builds-and-a-license-file-locks-nothing.md)) |
 
 Rules:
 

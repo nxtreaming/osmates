@@ -388,6 +388,9 @@
     "Add Key…" : {
 
     },
+    "Add License File…" : {
+
+    },
     "Add Shared Folder" : {
 
     },
@@ -1038,6 +1041,9 @@
     "License" : {
 
     },
+    "Licensed to" : {
+
+    },
     "Linux" : {
 
     },
@@ -1146,6 +1152,9 @@
     "No Component Selected" : {
 
     },
+    "No license file on this Mac." : {
+
+    },
     "No Machine Selected" : {
 
     },
@@ -1235,6 +1244,9 @@
     "OSMates Help" : {
 
     },
+    "OSMates is free for personal, non-commercial use, non-profits and public or non-profit schools. Companies, government and self-employed people who use it for paid work pay per user for the builds from osmates.com." : {
+
+    },
     "OSMates Is Not Running" : {
 
     },
@@ -1292,6 +1304,9 @@
     "OSMates was updated. Choose what happens to what still runs." : {
 
     },
+    "OSMates works the same with or without a license file." : {
+
+    },
     "OSMatesWorker may ask for access to a folder you add." : {
 
     },
@@ -1325,10 +1340,16 @@
     "Open in VS Code" : {
 
     },
+    "Paid through" : {
+
+    },
     "Password" : {
 
     },
     "Paused" : {
+
+    },
+    "People" : {
 
     },
     "Power" : {
@@ -1341,6 +1362,9 @@
 
     },
     "Previous" : {
+
+    },
+    "Pricing" : {
 
     },
     "Private (NAT)" : {
@@ -1388,7 +1412,13 @@
     "Remove" : {
 
     },
+    "Remove License" : {
+
+    },
     "Remove Shared Folder" : {
+
+    },
+    "Remove the license file from this Mac?" : {
 
     },
     "Rename" : {
@@ -1450,6 +1480,9 @@
 
     },
     "Running" : {
+
+    },
+    "Set by your organization." : {
 
     },
     "sha256:… or the URL of the vendor's checksum file" : {
@@ -1677,6 +1710,15 @@
     "The download needs a checksum; %@ beside the image lists it." : {
 
     },
+    "The file can’t be read: %@" : {
+
+    },
+    "The file is over 16 KiB, so it isn’t a license file." : {
+
+    },
+    "The file isn’t a license file." : {
+
+    },
     "The guest agent has never answered: the image may lack cloud-init, or systemd and OpenRC. Run this as root in the guest:" : {
 
     },
@@ -1735,6 +1777,18 @@
 
     },
     "The installation stopped, as when the Mac restarts. Resume starts it over." : {
+
+    },
+    "The license file is signed by an unknown key." : {
+
+    },
+    "The license file isn’t valid: %@." : {
+
+    },
+    "The license file’s header isn’t one OSMates reads." : {
+
+    },
+    "The license file’s signature doesn’t match its contents." : {
 
     },
     "The machine could not be created" : {
@@ -1799,6 +1853,9 @@
 
     },
     "This Copy Only" : {
+
+    },
+    "This Mac already has a newer file for this license." : {
 
     },
     "This Mac gives a machine at most %@ of memory." : {
@@ -1960,6 +2017,9 @@
 
     },
     "User-data is for Linux machines." : {
+
+    },
+    "Valid until" : {
 
     },
     "Verifying the image" : {

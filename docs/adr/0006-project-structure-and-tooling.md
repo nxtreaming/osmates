@@ -12,7 +12,11 @@
   `make docs-reference` writes `docs/reference` from the build, and CI checks that it is what the build prints and
   that the guides' links resolve; the shared setting `OSMATES_RELEASE_CHANNEL`, which `make release CHANNEL=beta`
   sets, goes into the app's Info.plist file and into the worker's, a file of its own, as `OSMatesReleaseChannel`,
-  which no `INFOPLIST_KEY_` setting carries.
+  which no `INFOPLIST_KEY_` setting carries. Build settings and automation are amended by
+  [ADR-0095](0095-companies-pay-per-user-for-official-builds-and-a-license-file-locks-nothing.md): the Info.plist file
+  holds the license file's exported type and the app's document type, which no `INFOPLIST_KEY_` setting carries, and
+  `make release` checks that only the app and `osmates` carry `OSMatesLicensing` and that no Release binary carries
+  the test key.
 - Date: 2026-10-06
 - Evidence: a survey of the project structure and tooling of open-source macOS apps (2026-10-06)
 

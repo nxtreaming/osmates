@@ -21,6 +21,8 @@ DOWNLOADS="${OSMATES_DOWNLOADS:-https://downloads.osmates.com/}"
 # from its known issue (ADR-0089, ADR-0092).
 GUIDES=https://osmates.com/docs
 WINDOWS_AGENT_GUIDE=$GUIDES/windows-guest-agent
+# RFC 8037 A.2's public key, which only Debug builds trust for license files (ADR-0095).
+TEST_LICENSE_KEY=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo
 # What the archive and the notes read, which a release takes from the commit alone; other files at the root are left
 # alone.
 BUILD_INPUTS=(OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesSBOMTool Icon OSMates.xcodeproj Packages
@@ -134,12 +136,28 @@ check_channel() {
     plist_is "$1/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist" OSMatesReleaseChannel "$CHANNEL"
 }
 
+# Only the app and osmates read a license; osmates carrying the module shows that the name survives the build
+# (ADR-0095 point 2).
+check_license_reach() {
+    local app="$1" file
+    grep -q OSMatesLicensing "$app/Contents/Helpers/osmates" ||
+        die "osmates does not carry OSMatesLicensing, so its absence elsewhere proves nothing"
+    for file in "$app/Contents/Helpers/osmatesd" "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker"; do
+        if grep -q OSMatesLicensing "$file"; then
+            die "$file carries OSMatesLicensing: only the app and the CLI may read a license (ADR-0095)"
+        fi
+    done
+}
+
 verify_app() {
     local app="$1" info="$1/Contents/Info.plist" resources="$1/Contents/Resources" file
     codesign --verify --deep --strict --verbose=2 "$app"
     while IFS= read -r -d '' file; do
         if file -b "$file" | grep -q '^Mach-O'; then
             check_code "$file"
+            if grep -q "$TEST_LICENSE_KEY" "$file"; then
+                die "$file trusts the RFC 8037 test key"
+            fi
         fi
     done < <(find "$app/Contents" -type f -perm +111 -print0)
     for key in CFBundleShortVersionString CFBundleVersion; do
@@ -150,6 +168,8 @@ verify_app() {
     plist_is "$info" SUVerifyUpdateBeforeExtraction true
     plist_is "$info" SURequireSignedFeed true
     check_channel "$app"
+    plist_is "$info" UTExportedTypeDeclarations:0:UTTypeIdentifier com.osmates.license
+    check_license_reach "$app"
 
     local package="$resources/MacGuestTools/OSMates Agent.pkg" expanded="$OUT/agent-package"
     check_package "$package"
