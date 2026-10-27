@@ -46,6 +46,9 @@
   Points 1 and 9 are amended on 2026-10-27, after group run 3 measured `snapshot list` over the bound the design set
   for a listing with sizes: `vm_snapshots` leaves out what deleting each snapshot frees, which the app's windows and
   `snapshot list` keep.
+  Points 1 and 3 are amended by [ADR-0094](0094-a-machines-first-start-on-another-version-saves-it-first.md): a
+  snapshot's origin may be `beforeUpdate`, taken before a machine's first start on another version of OSMates whatever
+  the policy's switches say and kept by its `keep`, as the snapshots before reverts and by schedule are.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

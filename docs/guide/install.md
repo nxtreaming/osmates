@@ -50,6 +50,7 @@ An update replaces OSMates while machines and jobs may still run in the earlier 
 - If nothing runs, it finishes by itself.
 - Otherwise it asks once what happens to each machine and job: Suspend, Shut Down or Wait for a machine, and Wait or Cancel for a job. Suspend is the default where the machine can be suspended and your Mac has room for its memory.
 - The machines you suspend or shut down start again once the update is finished, with their windows as they were. Their guest agents update by themselves.
+- Each machine's first start on the new version saves its disk as a snapshot first, so you can [go back](snapshots.md#after-an-osmates-update).
 
 Until then, the command line can't reach the machines: a command that reaches the earlier osmatesd exits 75 and says what the update waits for. Agents' MCP sessions go on across the update.
 

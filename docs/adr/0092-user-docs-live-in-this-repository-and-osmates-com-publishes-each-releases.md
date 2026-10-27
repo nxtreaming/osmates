@@ -23,6 +23,9 @@
     [ADR-0062](0062-share-reads-that-viofs-fails.md) point 3 and [ADR-0078](0078-network-start-and-readiness.md)
     point 12: what they say the README promises or lists is now in `docs/guide`, the known issues in
     `docs/guide/known-issues.md`.
+  Point 5 is amended by [ADR-0094](0094-a-machines-first-start-on-another-version-saves-it-first.md): after the
+  open-source links the notes end with "Earlier version", the release before on the channel and the guide's way back,
+  except for the first release.
 - Date: 2026-10-27
 - Evidence:
   - Unit tests: `GuideTests`, `RequirementsDocumentTests`, `ReleaseNotesTests`, `ClientListingTests`, and

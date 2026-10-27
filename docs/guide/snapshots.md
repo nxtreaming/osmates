@@ -38,13 +38,34 @@ A kept snapshot is never deleted automatically.
 
 ## Take snapshots by themselves
 
-By default, OSMates snapshots a machine's disk before each revert, and keeps the last 5. Add hourly or daily ones:
+OSMates snapshots a machine's disk before each revert by default, and always before its first start on a new version of OSMates, and keeps the last 5 of each. Add hourly or daily ones:
 
 ```sh
 osmates snapshot auto dev --every daily --memory
 ```
 
 Without options, `snapshot auto` prints the policy. The Snapshots pane of Machine Settings… changes the same things. An agent's session always begins with a snapshot, and the last 3 of those are kept.
+
+## After an OSMates update
+
+The first time a new version of OSMates starts a machine, it saves the machine's disk first, as the snapshot `Before OSMates <version>`. If the new version breaks the machine, revert to it.
+
+- Every start counts: `vm start`, Start in the app, an agent's `vm_start`, and the machines an update brings back.
+- For a machine suspended across the update, the snapshot holds its disks as the suspend left them. It holds the memory too only when the machine's policy includes memory.
+- If the snapshot can't be taken, the machine doesn't start, and the error says why. The next start tries again.
+- These snapshots are kept like other automatic ones: the last 5 by default, set by Keep.
+- Temporary machines and the clones `osmates run` makes don't get one.
+
+## Go back to an earlier version
+
+1. Read the Changed section of the notes of the version you're leaving. It says when machines that version started no longer open in earlier versions.
+2. In Settings > Updates, turn off Download and install updates automatically. Otherwise the earlier version downloads the newer one again and installs it when it quits.
+3. Download the earlier version. Each release's notes link the one before it, and every release stays at `https://downloads.osmates.com/OSMates-<version>.dmg`.
+4. Drag the earlier OSMates over the one in Applications, and open it. It finishes as an update does, also while machines run: see [When machines run](install.md#when-machines-run).
+5. Revert each machine to `Before OSMates <newer version>`, and start it.
+6. When OSMates offers the newer version again, choose Skip This Version.
+
+Go back before you revert: after a revert under the newer version, the machine's next start runs it on that version again.
 
 ## Clone a machine
 

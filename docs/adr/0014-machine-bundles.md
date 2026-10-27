@@ -18,6 +18,10 @@
   Amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): the worker of a running
   library machine holds `worker.lock`, which names its process, build and machine, and a bundle may hold
   `after-update.json`; clones and snapshots leave both out.
+  Points 2 and 4 are amended by [ADR-0094](0094-a-machines-first-start-on-another-version-saves-it-first.md):
+  `config.json` has `lastBuild`, the build of OSMates that made, last started or last reverted the machine, and from the
+  first release on its version moves only for a change the release before cannot read and rewrite, with a line under
+  Changed in that release's text.
 - Date: 2026-10-07
 - Evidence: the bundle layouts of four open-source tools on Virtualization.framework; probe [P1](../spikes/probes/p1); `IntegrationTests.CloudImages`, `OSMatesStorageTests`
 
