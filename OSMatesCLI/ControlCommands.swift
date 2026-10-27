@@ -40,11 +40,21 @@ struct ModifierOptions: ParsableArguments {
     }
 }
 
-func mouseButton(_ text: String) throws -> MouseButton {
-    guard let button = MouseButton(rawValue: text.lowercased()) else {
-        throw ValidationError("\"\(text)\" is not a button; use left, right, middle, back or forward.")
+struct ButtonArgument: ExpressibleByArgument {
+    var button: MouseButton
+
+    init(_ button: MouseButton) {
+        self.button = button
     }
-    return button
+
+    init?(argument: String) {
+        guard let button = MouseButton(rawValue: argument.lowercased()) else { return nil }
+        self.button = button
+    }
+
+    static var allValueStrings: [String] { MouseButton.allCases.map(\.rawValue) }
+
+    var defaultValueDescription: String { button.rawValue }
 }
 
 // Performs `actions` on the machine named by `machine`, and says when the screen cannot be seen to check them
@@ -273,15 +283,15 @@ extension VirtualMachineCommand {
         @OptionGroup var position: PointArguments
         @OptionGroup var modifiers: ModifierOptions
 
-        @Option(help: "left, right, middle, back or forward.", transform: mouseButton)
-        var button = MouseButton.left
+        @Option(help: "left, right, middle, back or forward.")
+        var button = ButtonArgument(.left)
 
         @Option(help: "Clicks in a row: 2 for a double click.")
         var count = 1
 
         func run() async throws {
             try await perform(
-                [.click(at: position.point, button: button, count: count, modifiers: try modifiers.modifiers())],
+                [.click(at: position.point, button: button.button, count: count, modifiers: try modifiers.modifiers())],
                 on: target)
         }
     }
@@ -295,8 +305,8 @@ extension VirtualMachineCommand {
         @Argument(help: "Points to drag through: x1 y1 x2 y2 and so on, in guest pixels.")
         var coordinates: [Int]
 
-        @Option(help: "left, right, middle, back or forward.", transform: mouseButton)
-        var button = MouseButton.left
+        @Option(help: "left, right, middle, back or forward.")
+        var button = ButtonArgument(.left)
 
         func validate() throws {
             guard coordinates.count >= 4, coordinates.count.isMultiple(of: 2) else {
@@ -308,7 +318,8 @@ extension VirtualMachineCommand {
             let path = stride(from: 0, to: coordinates.count, by: 2).map {
                 DisplayPoint(x: coordinates[$0], y: coordinates[$0 + 1])
             }
-            try await perform([.drag(path: path, button: button, modifiers: try modifiers.modifiers())], on: target)
+            try await perform(
+                [.drag(path: path, button: button.button, modifiers: try modifiers.modifiers())], on: target)
         }
     }
 

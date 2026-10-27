@@ -1,7 +1,8 @@
 name: Release
 
 # v<version> releases with `make release` and `make publish`; v<version>-beta.<n> goes to the beta channel (ADR-0083).
-# The first release cannot come from a tag: it needs FIRST_RELEASE=1, made on a Mac.
+# A tag of the version published last, as the first release is, made on a Mac with FIRST_RELEASE=1, skips to moving the
+# branch site, which osmates.com publishes the docs from (ADR-0092).
 on:
   push:
     tags: ["v*"]
@@ -14,8 +15,72 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    name: Read the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      channel: ${{ steps.tag.outputs.channel }}
+      published: ${{ steps.tag.outputs.published }}
+    steps:
+      # The history and the tags.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # appcast.sh reads the appcast with xmllint.
+      - name: Install xmllint
+        run: sudo apt-get update -q && sudo apt-get install -y -q libxml2-utils
+
+      - name: Read the tag
+        id: tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-beta\.[0-9]+)?$ ]]; then
+            echo "::error::$TAG is not v<major>.<minor>.<patch>, with -beta.<n> for a beta."
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          channel="${BASH_REMATCH[2]:+beta}"
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$TAG is not on main."
+            exit 1
+          fi
+          marketing="$(git show "$GITHUB_SHA:Configs/Shared.xcconfig" | sed -n 's/^MARKETING_VERSION *= *//p' | head -1)"
+          if [[ "$marketing" != "$version" ]]; then
+            echo "::error::$TAG's commit has MARKETING_VERSION $marketing, not $version."
+            exit 1
+          fi
+          if ! published="$(scripts/appcast.sh published "$RUNNER_TEMP/feed" "$version" ${channel:+"$channel"} \
+            2>"$RUNNER_TEMP/published.log")"; then
+            cat "$RUNNER_TEMP/published.log" >&2
+            echo "::error::$(sed -n 's/^error: //p' "$RUNNER_TEMP/published.log" | tail -1)"
+            exit 1
+          fi
+          # Only the commit that was released moves site.
+          if [[ "$published" == true ]]; then
+            others=()
+            while IFS= read -r other; do
+              [[ "$(git rev-parse "$other^{commit}")" == "$GITHUB_SHA" ]] || others+=("$other")
+            done < <(git tag --list "v$version" "v$version-beta.*")
+            if [[ ${#others[@]} -gt 0 ]]; then
+              echo "::error::$version is published, and another commit has a tag of it: ${others[*]}. Delete the tag of a release that stopped before it published."
+              exit 1
+            fi
+          fi
+          {
+            echo "version=$version"
+            echo "channel=$channel"
+            echo "published=$published"
+          } >> "$GITHUB_OUTPUT"
+
   release:
     name: Sign, notarize and publish
+    needs: check
+    if: needs.check.outputs.published != 'true'
     # The runner of ci.yml: macOS 27, which the deployment target requires.
     runs-on: xcode-27
     # actions/attest signs with the workflow's OIDC token and stores the attestation with the repository (ADR-0087).
@@ -31,23 +96,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-
-      - name: Read the tag
-        id: tag
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-beta\.[0-9]+)?$ ]]; then
-            echo "::error::$TAG is not v<major>.<minor>.<patch>, with -beta.<n> for a beta."
-            exit 1
-          fi
-          git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::$TAG is not on main."
-            exit 1
-          fi
-          echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
-          echo "channel=${BASH_REMATCH[2]:+beta}" >> "$GITHUB_OUTPUT"
 
       # pyspdxtools, which validates the release's SBOM, needs 3.10 to 3.14, which its lock has wheels for (ADR-0087).
       - uses: actions/setup-python@v6
@@ -115,8 +163,8 @@ jobs:
           NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
           NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-          VERSION: ${{ steps.tag.outputs.version }}
-          CHANNEL: ${{ steps.tag.outputs.channel }}
+          VERSION: ${{ needs.check.outputs.version }}
+          CHANNEL: ${{ needs.check.outputs.channel }}
         run: make release VERSION="$VERSION" CHANNEL="$CHANNEL"
 
       # GitHub keeps attestations of a private repository only on Enterprise Cloud: this runs once RL-14 makes it public.
@@ -125,9 +173,9 @@ jobs:
         uses: actions/attest@v4
         with:
           subject-path: |
-            .build/release/${{ steps.tag.outputs.version }}/feed/OSMates-${{ steps.tag.outputs.version }}.dmg
-            .build/release/${{ steps.tag.outputs.version }}/feed/*.delta
-          sbom-path: .build/release/${{ steps.tag.outputs.version }}/feed/OSMates-${{ steps.tag.outputs.version }}.spdx.json
+            .build/release/${{ needs.check.outputs.version }}/feed/OSMates-${{ needs.check.outputs.version }}.dmg
+            .build/release/${{ needs.check.outputs.version }}/feed/*.delta
+          sbom-path: .build/release/${{ needs.check.outputs.version }}/feed/OSMates-${{ needs.check.outputs.version }}.spdx.json
 
       - name: Publish
         env:
@@ -135,7 +183,7 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          VERSION: ${{ steps.tag.outputs.version }}
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
           command -v aws >/dev/null || brew install awscli
           make publish VERSION="$VERSION"
@@ -146,7 +194,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: release-${{ steps.tag.outputs.version }}
+          name: release-${{ needs.check.outputs.version }}
           path: |
             .build/release/*/OSMates-*-dSYMs.zip
             .build/release/*/notary-log.json
@@ -159,3 +207,31 @@ jobs:
         run: |
           security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
           rm -f "$RUNNER_TEMP/notary.p8"
+
+  # Every release moves site, the beta channel's too. Moving a ref across a change to .github/workflows needs the
+  # Workflows permission, through git push or the refs API alike, which GITHUB_TOKEN can't have: then the job fails and
+  # prints the push to run by hand. It is the only job that may write.
+  site:
+    name: Move the branch site to the tag
+    needs: [check, release]
+    if: always() && needs.check.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.release.result)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Move site
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/site" --silent; then
+            move=(--method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/site" -F force=true)
+          else
+            move=(--method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/heads/site)
+          fi
+          if ! gh api "${move[@]}" -f sha="$GITHUB_SHA" --silent; then
+            echo "::error::GitHub refused to move site to $TAG, as it does when the move crosses a change to .github/workflows. Move it by hand: git push --force origin $TAG^{commit}:refs/heads/site"
+            exit 1
+          fi
+          echo "site is at $TAG ($GITHUB_SHA)."

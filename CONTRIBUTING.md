@@ -329,6 +329,29 @@ Rules:
 
 `docs/architecture.md` explains each rule.
 
+## Docs
+
+`docs/guide` is the user documentation: one Markdown file per page, which osmates.com publishes at
+`https://osmates.com/docs/<page>` from the branch `site` at each release
+([ADR-0092](docs/adr/0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md)).
+
+- A change in behaviour updates its guide in the same pull request. The guides describe `main`, the next release.
+- A page starts with its `#` title and a paragraph that says what it covers, and `docs/guide/navigation.json` lists
+  it once. It has no front matter and no raw HTML: a placeholder such as `<machine>` goes in code.
+- Link another page by its file, such as `known-issues.md#...`, the rest of the repository by a relative path, and the
+  site's own pages, such as the reference, absolutely: `https://osmates.com/docs/cli/vm/create`,
+  `https://osmates.com/docs/mcp/vm_exec`.
+- The guides are public copy: short sentences, the reader as "you", contractions, no em dash, and no competing
+  product named.
+- After a command, an option or an MCP tool changes, run `make docs-reference` and commit `docs/reference`.
+  `GuideTests` checks every `osmates` command in the guides' code blocks and code spans, with its options and the
+  values the reference lists, and every tool name and `https://osmates.com` link, against it.
+- An open roadmap item with an effect users see has a section in `docs/guide/known-issues.md`, which ends with
+  "Workaround: ..." or "No workaround yet.". The pull request that finds it adds the section, and the one that fixes
+  it removes the section.
+- A docs fix for the published release merges into `main` first, and is then cherry-picked onto `site`; osmates.com's
+  pin moves to it at its next deploy.
+
 ## Rules every change follows
 
 - **Public APIs only.** No private SPI, no undocumented behaviour, no workarounds for SIP, TCC or guest OS
@@ -355,15 +378,20 @@ Rules:
 A release's version is `MARKETING_VERSION` in `Configs/Shared.xcconfig`: each beta is `0.N.0`, counting up from 0.1.0,
 a fix `0.N.P`, and 1.0.0 comes at M8. `CFBundleVersion` is the same number, which Sparkle compares, and a version is
 published once ([ADR-0083](docs/adr/0083-notarized-releases-and-sparkle-updates.md)). Set it in the release's pull
-request, with the update's notes in `docs/releases/<version>.md`, which Sparkle shows; the release adds a section that
-says the Windows agent is unsigned and links `https://osmates.com/docs/windows-guest-agent`, the site's copy of
-[`docs/windows-guest-agent.md`](docs/windows-guest-agent.md)
+request, with the update's notes in `docs/releases/<version>.md`: no title, and only the Keep a Changelog headings that
+apply, as `## Added`, `## Changed`, `## Deprecated`, `## Removed`, `## Fixed` and `## Security`, and links that are
+absolute URLs. `make release` refuses a version without its notes. Sparkle shows them, then Known issues, the sections
+of [`docs/guide/known-issues.md`](docs/guide/known-issues.md) with their links made absolute, among them the unsigned
+Windows agent's, which links `https://osmates.com/docs/windows-guest-agent`
 ([ADR-0089](docs/adr/0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md) point 4), then links to
 its SBOM and to WinFsp's source, which it puts beside the DMG
 ([ADR-0087](docs/adr/0087-open-source-notices-and-sbom.md)).
 After the merge, tag the merge commit `v<version>`, or `v<version>-beta.<n>` for Sparkle's beta channel, and push the
-tag: `.github/workflows/release.yml` runs the two targets below on it. The same targets make a release on a
-Mac:
+tag: `.github/workflows/release.yml` checks that the commit is on `main` and has that `MARKETING_VERSION`, runs the two
+targets below on it, then moves the branch `site` to the tag through GitHub's refs API, which osmates.com publishes the
+docs from. GitHub refuses the workflow's token that move when it crosses a change to `.github/workflows`: then the job
+fails and prints the `git push --force origin <tag>^{commit}:refs/heads/site` to run by hand. If a release stops
+before it publishes, delete its tag before you tag that version again. The same targets make a release on a Mac:
 
 ```sh
 make release VERSION=0.2.0 [CHANNEL=beta]   # .build/release/0.2.0: the notarized DMG, its checks, dSYMs, appcast
@@ -379,7 +407,10 @@ stapling it writes `OSMates-<version>.spdx.json` for the app in the DMG, which `
 `winfsp-2.1-source.tar.gz` beside the DMG in `feed/`, which `make publish` uploads. While `downloads.osmates.com` has no
 appcast it stops, since a missing feed is also a domain or a bucket that is not set up: the first release is
 `make release VERSION=0.1.0 CHANNEL=beta FIRST_RELEASE=1`, made on a Mac: `release.yml` never sets `FIRST_RELEASE`, so
-the first release cannot come from a tag. On a Mac the credentials are:
+the first release cannot come from a tag. After its `make publish`, tag it `v0.1.0-beta.1` and push the tag: the
+workflow sees the disk image on `downloads.osmates.com`, skips the build and only moves `site`. It skips only the
+newest version of the public appcast, on the tag's channel, with no tag of that version on another commit. It stops at
+a disk image the appcast doesn't list, which a publish cut off before its appcast leaves. On a Mac the credentials are:
 
 - the team's Developer ID Application and Developer ID Installer identities in the login keychain. Only the team's
   Account Holder makes them; choose the G2 Sub-CA, since a certificate of the previous one expires in February 2027;
@@ -403,6 +434,17 @@ release made again needs a new `MARKETING_VERSION`. The workflow takes the same 
 the timestamps and the notary service, and downloads the disk images of the appcast's items, which Sparkle makes its
 deltas from.
 
+A release goes out in this order
+([ADR-0092](docs/adr/0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md)):
+
+1. The release's pull request, with its notes, merges.
+2. Its tag is pushed; for 0.1.0, `make release` and `make publish` run on a Mac first.
+3. The workflow moves `site` to the tag.
+4. The owner moves osmates.com's docs pin to the tag and deploys it the same day.
+5. For 0.1.0 only, invitations go out after that deploy.
+
+Until step 4, a page new in that release answers 404 on the site; the notes carry the known issues in full.
+
 `IntegrationTests.ReleaseInstall` checks a release on a clean Mac: with `OSMATES_MACOS_IPSW`, it installs a new macOS
 machine and opens `OSMATES_RELEASE_APP`, the app `make release` exported, for the first time with the system in
 German, Japanese and English; `OSMATES_RELEASE_DMG`, the notarized disk image, adds Gatekeeper's checks of a download
@@ -417,7 +459,8 @@ runs `updatesThroughSparkle` on a machine of its own: that release installed, th
 - Write the subject line in the imperative mood.
 - A pull request says what changed and why, and how it was tested. Name the integration tests you ran if the
   change touches workers, networking or the daemon.
-- CI runs `make lint`, `make test`, an unsigned `make build` and `make build-tests` on every pull request, and a
+- CI runs `make lint`, `make test` with `GuideTests`, an unsigned `make build`, `make docs-reference` and a check that
+  `docs/reference` is committed, `make build-tests`, and lychee on the guides' links on every pull request, and a
   release on every `v*` tag.
 
 ## License

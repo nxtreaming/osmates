@@ -7,6 +7,10 @@
   file holds Sparkle's keys, and `make release`, `make publish` and a release workflow on tags make releases. Layout
   and automation are amended by [ADR-0087](0087-open-source-notices-and-sbom.md): a build tool target,
   `OSMatesSBOMTool`, which no bundle carries, a build phase that writes the app's SPDX document, and `make sbom`.
+  Automation and CI are amended by
+  [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md):
+  `make docs-reference` writes `docs/reference` from the build, and CI checks that it is what the build prints and
+  that the guides' links resolve.
 - Date: 2026-10-06
 - Evidence: a survey of the project structure and tooling of open-source macOS apps (2026-10-06)
 

@@ -1,0 +1,109 @@
+# The command line
+
+`osmates` does what the app does, from a terminal or a script. This page covers what every command shares. The [Commands](https://osmates.com/docs/cli) reference has each command and option.
+
+## Find it
+
+`osmates` lives in the app, at `/Applications/OSMates.app/Contents/Helpers/osmates`. [Install OSMates](install.md#add-the-command-line) has the alias. `osmates --version` prints the build's version, and needs no `osmatesd`.
+
+```sh
+osmates --help
+osmates vm create --help
+```
+
+## Name a machine
+
+Commands take a machine by its name or its identifier. `vm start` also takes a spec file: a `VirtualMachineSpec` in JSON. A spec's `display`, such as `{"width": 1024, "height": 768, "scale": 1}`, gives the machine a screen, a keyboard and a pointer.
+
+## Read the output from a script
+
+Many commands take `--json`, and print machine-readable JSON:
+
+```sh
+osmates vm list --json
+osmates vm info dev --json
+osmates mcp clients --json
+```
+
+## Check the exit code
+
+`vm exec` and `osmates run` exit with:
+
+- the program's status;
+- 128 plus the signal that ended it;
+- 124 when it ran out of time;
+- 125 when the command itself failed, with the reason on standard error.
+
+That's what `timeout` does too. Control-C interrupts the program. Before the program starts, it cancels the start and exits 130.
+
+A program keeps running through a guest agent that's slow or silent for a while. `vm exec` and jobs say so, and wait up to 10 minutes without an answer or a disk write. Then they leave the program running, and name its PID.
+
+## Run long work as a job
+
+```sh
+osmates vm exec --detach dev -- make -C /srv
+osmates job list
+osmates job status <job> --wait
+osmates job output <job> --follow
+osmates job cancel <job>
+```
+
+Jobs are kept for an hour after they end, and until `osmatesd` restarts.
+
+## Create, list and delete machines
+
+```sh
+osmates vm images
+osmates vm create dev
+osmates vm list
+osmates vm info dev
+osmates vm delete dev
+```
+
+`vm create` records the creation before it downloads or copies anything.
+
+- Control-C stops it, turns an installation off, and deletes what it made once the installation's process has quit. It keeps what it downloaded, for next time.
+- A creation that fails, or that a restart of your Mac cut, waits in `vm list`. Carry on with `vm create <name> --resume`, or remove it with `vm delete`.
+- Pass `--iso`, `--ipsw` or `--image` with its path again with `--resume` when `osmatesd` needs that file again.
+- Stopping an installing machine, with `vm stop` or from its window, fails the creation the same way.
+
+The command line opens the file `--iso`, `--ipsw` or `--image` names, and hands it to `osmatesd`. [Linux machines](linux.md#make-one-from-any-disk-image) has `--image` with a file or a URL, and `--user-data`.
+
+## Watch a machine
+
+```sh
+osmates vm events dev --follow
+osmates vm logs dev --source console
+osmates vm screenshot dev --output screen.png
+osmates vm text dev
+osmates vm wait dev --until stable
+```
+
+`vm events` shows the guest agent, the login screen, prompts and state changes. `vm logs` reads the console, the worker or the events. `vm text` prints the text on the screen, with boxes.
+
+## Drive a machine
+
+```sh
+osmates vm type dev "hello\n"
+osmates vm key dev ctrl+c
+osmates vm click dev 250 150 --button right --holding shift
+osmates vm drag dev 100 100 300 200
+osmates vm scroll dev 250 150 --dy 3
+osmates vm elements win
+osmates vm act win kqzxw41 set-value "hello"
+```
+
+Coordinates are guest pixels from the top-left corner, as in screenshots. `vm type` types at the keyboard's pace, and `--method paste` goes through the guest's clipboard. `vm elements` and `vm act` read and use the controls of a Windows or macOS machine.
+
+`vm start --no-window` starts a machine with its window closed. Screenshots and input still work, and its Dock icon opens the window.
+
+## Change a machine
+
+```sh
+osmates vm set dev --cpus 4 --memory 8G --network shared:lab
+osmates vm set win --shortcuts pc
+osmates vm set win --clipboard both
+osmates vm set dev --disk 64G
+```
+
+CPUs, memory, the network and the disk change while the machine is shut down, within the limits of your Mac. The rest change at once. [The app](app.md#change-a-machines-settings) has the same settings.

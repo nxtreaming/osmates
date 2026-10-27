@@ -1,0 +1,46 @@
+# macOS machines
+
+Run a clean copy of macOS from Apple's own restore image. macOS machines run on Apple's Virtualization.framework, two at a time.
+
+## Install macOS
+
+```sh
+echo "$PASSWORD" | osmates vm create mac --image macos --password-stdin
+osmates vm start mac
+```
+
+Without `--ipsw`, OSMates downloads Apple's newest restore image for your Mac. `--ipsw` installs an IPSW file you have instead.
+
+For macOS 27 or later, `--password-stdin` is required. The machine then boots once to create your account and install the guest agent. That account signs in by itself. `vm create` returns with the machine stopped, ready for `vm exec` and `vm copy`.
+
+Remote Login stays off unless you pass `--remote-login`.
+
+## Install an older macOS
+
+An IPSW older than macOS 27 runs Setup Assistant at the first start. Once you're through it, open `/Volumes/My Shared Files` in the guest and install `OSMates Agent.pkg`. After that, `vm exec` and `vm copy` work there.
+
+## Change the display
+
+The display is 2880x1800 at 200%: a window of 1440x900 points, which a Retina screen shows pixel for pixel. Dragging the window asks macOS for a display made for the window's screen. `vm resize` keeps the display's density:
+
+```sh
+osmates vm resize mac 1600x1000
+```
+
+## Sign in
+
+macOS doesn't say whether its screen is locked. Pass `--locked` when it shows the lock screen:
+
+```sh
+osmates vm sign-in mac --locked
+```
+
+## Let agents read the controls
+
+`osmates vm elements` and the `screen_elements` tool read macOS's controls through the guest agent. That works once a person at the machine allows OSMates Agent in its Accessibility settings, when macOS asks. Clones of the machine keep that answer. An agent leaves the request to you.
+
+## Update macOS inside a machine
+
+Take a snapshot first. Some updates inside a machine leave macOS at a black screen: see [known issues](known-issues.md#updating-macos-inside-a-machine-can-leave-it-stuck).
+
+Apple's own limits for macOS machines, such as iCloud, are in [What isn't there yet](not-yet.md#apple-sets-these-limits).

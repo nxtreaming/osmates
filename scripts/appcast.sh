@@ -3,7 +3,9 @@ set -euo pipefail
 
 # Usage: appcast.sh fetch <folder> <version>
 #        appcast.sh write <dmg> <folder> [beta]
-# Fetches the published appcast, then adds a signed DMG and its deltas to it (ADR-0083).
+#        appcast.sh published <folder> <version> [beta]
+# Fetches the published appcast, then adds a signed DMG and its deltas to it (ADR-0083). published prints whether a
+# release tag's version is out, for the release workflow (ADR-0092).
 
 DOWNLOADS="${OSMATES_DOWNLOADS:-https://downloads.osmates.com/}"
 ACCOUNT=osmates
@@ -15,7 +17,7 @@ die() {
 }
 
 usage() {
-    echo "usage: $0 fetch <folder> <version> | write <dmg> <folder> [beta]" >&2
+    echo "usage: $0 fetch <folder> <version> | write <dmg> <folder> [beta] | published <folder> <version> [beta]" >&2
     exit 64
 }
 
@@ -70,6 +72,31 @@ fetch() {
         [[ "$published" == "$version" ]]; then
         die "$version is not newer than $published, the newest version in the appcast: set a new MARKETING_VERSION"
     fi
+}
+
+# true when <version>'s DMG is on the downloads server and the appcast's newest item is <version> on <channel>, false
+# when the DMG isn't there. Anything else stops: a publish cut off before its appcast, a version published on the other
+# channel, or an older release.
+published() {
+    local folder="$1" version="$2" channel="$3"
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "$version is not three integers"
+    if ! served "OSMates-$version.dmg" --head -o /dev/null; then
+        echo false
+        return
+    fi
+    mkdir -p "$folder"
+    local feed="$folder/appcast.xml" item="//item[*[$NAMESPACE='version']='$version']" field newest
+    served appcast.xml -o "$feed" ||
+        die "${DOWNLOADS}OSMates-$version.dmg is published, and ${DOWNLOADS}appcast.xml is missing"
+    [[ "$(xpath "count($item)" "$feed")" == 1 ]] ||
+        die "${DOWNLOADS}OSMates-$version.dmg is published, and the appcast has no single item for $version:" \
+            "a publish that stopped before its appcast spends the version, so set a new MARKETING_VERSION"
+    field="$(xpath "string($item/*[$NAMESPACE='channel'])" "$feed")"
+    [[ "$field" == "$channel" ]] ||
+        die "$version is published on the channel '$field', not '$channel': a version is published once"
+    newest="$(versions_in "$feed" | newest)"
+    [[ "$newest" == "$version" ]] || die "$version is published, and the appcast's newest version is $newest"
+    echo true
 }
 
 # Sparkle makes deltas only from archives in the folder; the feed's enclosures are on the downloads server.
@@ -174,6 +201,10 @@ fetch)
 write)
     [[ $# -eq 3 || $# -eq 4 ]] || usage
     write "$2" "$3" "${4:-}"
+    ;;
+published)
+    [[ $# -eq 3 || ($# -eq 4 && "$4" == beta) ]] || usage
+    published "$2" "$3" "${4:-}"
     ;;
 *) usage ;;
 esac

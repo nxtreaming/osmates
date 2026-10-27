@@ -1,0 +1,92 @@
+# AI agents
+
+Let your agent drive. It runs programs, moves files and reads the screen, through OSMates' MCP tools or the `osmates` command.
+
+## Register OSMates with your agent
+
+```sh
+osmates mcp clients
+osmates mcp install claude-code
+osmates mcp install codex --profile read-only --dry-run
+osmates mcp uninstall claude-code
+```
+
+`osmates mcp install` prints the change before it makes it. `--dry-run` prints it and stops.
+
+It knows these clients: Claude Code, Claude Desktop, Codex, Gemini CLI, Antigravity, Grok Build, Cursor, VS Code, Devin, Cline, Zed, OpenCode and Xcode. `osmates mcp clients` lists them, with the files each one uses on your Mac and the profile each has. `--json` prints the same as JSON.
+
+A client that keeps its settings in a file gets the change there. It keeps the old file as `<file>.osmates-backup`. Claude Code is registered through its own `claude` command instead, with no backup.
+
+Claude Code can also take the plugin in `plugins/osmates`, which adds a skill:
+
+```sh
+claude plugin marketplace add osmates/osmates
+claude plugin install osmates@osmates
+```
+
+## Pick a profile
+
+`--profile` picks the tools an agent gets:
+
+| Profile | The agent can |
+|---|---|
+| `read-only` | look at machines and read their files |
+| `operator` | use the machines there are |
+| `full` | also create, clone, delete and run throwaway machines |
+
+`full` is the default. `osmatesd` refuses what the profile leaves out, whatever you allowed. The [MCP tools](https://osmates.com/docs/mcp) reference lists the profiles of each tool.
+
+## Allow an agent
+
+An agent can do nothing with a machine until you allow it. The first time it needs something, OSMates asks you on your Mac. The sheet names the agent's program by its signature.
+
+These ask each time:
+
+- a copy between your Mac and a machine, unless you allowed copies in that folder;
+- an installation file or a disk image an agent hands over;
+- deleting a machine the agent didn't make.
+
+You can also allow an agent ahead, or take it back:
+
+```sh
+osmates agents list
+osmates agents allow ~/.local/bin/claude --vm dev --scope observe,input --for 24h
+osmates agents revoke claude-code --vm dev
+```
+
+A program signed by a developer team or by Apple can be allowed for good. Other programs get 24 hours at most, and one OSMates can't identify gets only its session. Settings > Agents shows what each one may do.
+
+## Take control from an agent
+
+One agent session drives a machine at a time, and its first change takes a snapshot of the machine's disks.
+
+While an agent drives, the machine's window shows the agent's pointer with the agent's name. The pointer reaches each click's target before the click lands. The agent's screenshots never show it.
+
+Click or scroll on the display, type while it has the keyboard, or choose Take Control. The agent stops at once:
+
+- what it was typing stops;
+- the keys it held go up;
+- that first click reaches nothing in the guest.
+
+Resume Agent gives the machine back. The library shows which agent uses each machine, with the same commands:
+
+```sh
+osmates vm control dev --pause
+osmates vm control dev --resume
+osmates vm undo-session dev
+```
+
+Undo Agent Session takes the machine's disks back to the snapshot its session began with. It asks first. Memory, shared folders, copies on your Mac and what the guest sent over its network stay as they are.
+
+## Know what the tools do
+
+The tools cover machines, snapshots, programs, files, workspaces and the clipboard in the guest. They also cover the screen, forwarded ports, the lease and jobs.
+
+- Computer-use actions from Anthropic, OpenAI or Gemini go straight into `input_actions`. Each result says verified, unverified or failed.
+- Verified means the screen changed. Unverified means the input arrived but the screen didn't change within a second.
+- In a Windows or macOS guest, `screen_elements` lists the controls of its windows, with refs and boxes. `element_action` acts on a ref.
+- Anything that takes longer than 30 seconds comes back as a job.
+- One call types for at most 30 seconds.
+- Agents sign in with the password in your Keychain, through `vm_sign_in`. It never appears in a tool result.
+- Keys and buttons a session holds go up when its `osmates mcp` ends, even when it's killed.
+- `vm_create` also makes a Linux machine from an arm64 disk image: an https URL with its `checksum`, or a file on your Mac. `user_data` takes cloud-init user-data.

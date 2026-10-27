@@ -131,7 +131,8 @@ extension VirtualMachineCommand {
                 --cpus, --memory and --network change only while the machine is shut down. They stay within what the \
                 machine may have on this Mac: the Mac's processors and memory, its engine's limits and its system's \
                 minimums. --network is nat, or shared:<name>, a network machines share; the machine keeps its MAC \
-                address. Machines on a shared network get new addresses for a moment when osmatesd restarts.
+                address. Machines on a shared network lose their connection for a few seconds, and get new \
+                addresses, when osmatesd restarts.
 
                 --disk grows the disk of a machine that is shut down, such as to 96G, as a job that Control-C \
                 cancels; a disk never shrinks, and the same size asks the guest again. The guest grows its system \

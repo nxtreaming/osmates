@@ -16,7 +16,9 @@ struct AgentsCommand: AsyncParsableCommand {
         defaultSubcommand: List.self)
 
     struct List: AsyncParsableCommand {
+        // Named, so that --experimental-dump-help gives it as the default subcommand.
         static let configuration = CommandConfiguration(
+            commandName: "list",
             abstract: "List the agents' programs OSMates has seen, their grants and the questions open now.")
 
         @OptionGroup var output: OutputOptions

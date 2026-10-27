@@ -18,8 +18,8 @@ extension MCPCommand {
         @Argument(help: "The agent, such as claude-code, codex or vscode; `osmates mcp clients` lists them.")
         var client: String
 
-        @Option(help: "The tools the agent may use.", transform: agentProfile)
-        var profile = AgentProfile.full
+        @Option(help: "The tools the agent may use.")
+        var profile = ProfileArgument(.full)
 
         @Flag(help: "Show the change without making it.")
         var dryRun = false
@@ -31,7 +31,7 @@ extension MCPCommand {
         func run() async throws {
             let registrar = makeRegistrar()
             let client = try findClient(client, in: registrar)
-            let arguments = profile == .full ? ["mcp"] : ["mcp", "--profile", profile.rawValue]
+            let arguments = profile.profile == .full ? ["mcp"] : ["mcp", "--profile", profile.profile.rawValue]
             let plan = try registrar.plan(
                 installing: ServerCommand(path: executablePath(), arguments: arguments), in: client)
             guard !plan.isEmpty else {
@@ -79,26 +79,15 @@ extension MCPCommand {
         static let configuration = CommandConfiguration(
             abstract: "List the AI agents osmates can register with, and the profile each has.")
 
+        @OptionGroup var output: OutputOptions
+
         func run() async throws {
-            let registrar = makeRegistrar()
-            let executable = try? executablePath()
-            var rows = [["ID", "NAME", "INSTALLED", "REGISTERED", "CONFIGURATION"]]
-            for client in registrar.clients {
-                let status = try? registrar.status(of: client)
-                let installed = status.map { $0.isInstalled ? "yes" : "no" } ?? "?"
-                for (index, file) in client.configurationFiles.enumerated() {
-                    let registration = status?.registrations.first { $0.file == file }
-                    let registered =
-                        status == nil ? "unreadable" : registration.map { profile(of: $0.command, executable) } ?? "no"
-                    let identity = index == 0 ? [client.id, client.name, installed] : ["", "", ""]
-                    rows.append(identity + [registered, display(file)])
-                }
+            let listing = ClientListing(registrar: makeRegistrar(), executable: try? executablePath())
+            if output.json {
+                try output.printJSON(listing.clients)
+                return
             }
-            let widths = rows[0].indices.dropLast().map { column in rows.map { $0[column].count }.max() ?? 0 }
-            for row in rows {
-                let padded = zip(row, widths).map { $0.padding(toLength: $1, withPad: " ", startingAt: 0) }
-                print((padded + row.suffix(1)).joined(separator: "  "))
-            }
+            print(listing.table, terminator: "")
         }
     }
 }
@@ -139,20 +128,6 @@ private func perform(_ plan: ClientPlan, dryRun: Bool, with registrar: ClientReg
         print("The previous file is in \(display(backup)).")
     }
     return true
-}
-
-private func profile(of command: ServerCommand?, _ executable: String?) -> String {
-    guard let command else { return "unreadable" }
-    let arguments = command.arguments
-    let profile =
-        if arguments == ["mcp"] {
-            "full"
-        } else if arguments.count == 3, arguments[0] == "mcp", arguments[1] == "--profile" {
-            arguments[2]
-        } else {
-            arguments.joined(separator: " ")
-        }
-    return command.path == executable ? profile : "\(profile), another osmates"
 }
 
 private func display(_ file: URL) -> String {

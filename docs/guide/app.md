@@ -1,0 +1,124 @@
+# The app
+
+The library lists your machines and creates new ones. Each running machine also gets a window of its own, with its menus and toolbar.
+
+## Find your way around the library
+
+Each machine shows its system, its state and the newest picture of its screen. A stopped machine keeps its last picture.
+
+- Search the sidebar by name, system or state.
+- Start (⌘R), Shut Down (⇧⌘R), Show Window and Delete… (⌘⌫) act on the selected machine. They're in the Machine menu, the toolbar and the machine's context menu.
+- Return, or a double-click, starts a stopped machine. On a running one it brings the window forward, or opens a terminal if the machine is headless.
+
+A machine without a display is marked Headless. Every library machine has an SSH section with its address and the command that reaches it:
+
+- Copy copies the command.
+- Open in Terminal runs `osmates ssh <name>` in your default terminal.
+- Open in VS Code opens the account's home over Remote-SSH. It first offers to add OSMates' Include to your ssh configuration, when it's missing.
+
+While a Windows machine runs, its detail shows how busy the guest keeps its CPUs. It also shows the CPU and power the machine takes on your Mac.
+
+A machine that's shutting down keeps Show Window and gets Force Stop…, which warns you while Windows installs updates.
+
+## Create a machine
+
+New Machine… (⌘N) asks which system you want:
+
+- Debian, Ubuntu or Fedora;
+- Linux from a disk image: a file you choose or drop, or an https URL with its checksum;
+- macOS from Apple, or from an IPSW file;
+- Windows 11 for Arm, from Microsoft's ISO image.
+
+The form takes the name, CPUs, memory, disk, display and account. It says what's wrong as you type. It also shows how much room the machine needs on the library's volume.
+
+Every Linux choice has a User Data row, for your own cloud-init user-data. For a URL, the form offers the vendor's checksum file when it finds one beside the image, with Use. [Linux machines](linux.md#make-one-from-any-disk-image) has the details.
+
+The installation file or disk image can stay in Downloads. The app hands it to the background service, which reads it without asking for access to the folder.
+
+The new machine's row shows its progress. Quitting the app doesn't stop a creation, and a download carries on by itself after the service restarts. An installation's window closes when the installation ends. Start then opens the new machine in a window of its own.
+
+## Use a machine's window
+
+The window has the machine's menus and a toolbar: Start, Pause or Resume, Shut Down, Take Snapshot, Keys and, for Windows, Clipboard.
+
+Click into the display and every key goes to the guest, ⌘Q and ⌘W too. ⌘V still pastes from your Mac into a Windows guest. Control-Option, or Machine > Release Keyboard, gives the keyboard back to your Mac.
+
+A window that the command line or an agent opened takes no keys until you click in it. The click that brings it forward does only that. The next click into the display captures the keyboard.
+
+Drag the window to change the guest's resolution, on every machine whose guest takes it. Full screen hides the menu bar and the Dock while the keyboard is captured.
+
+## Choose what Command does in the guest
+
+A Windows or Linux machine takes Mac Style shortcuts unless Machine > Keyboard Shortcuts says PC Style:
+
+- ⌘C is Ctrl+C, and ⌘Tab is Alt+Tab;
+- ⌘Space is the Windows or Super key;
+- on Windows, ⌘Q is Alt+F4.
+
+In PC Style, ⌘ is the Windows or Super key. A macOS machine gets your keys as they are.
+
+In full screen with the keyboard captured, ⌘Tab goes to the guest. In a window, ⌘Space, Mission Control and ⌘Tab go to the guest once you allow it. Choose Machine > Keyboard Shortcuts > Allow System Shortcuts…, and trust OSMates for Accessibility as the alert there explains.
+
+Keys sends what your Mac keeps for itself, and keys a Mac keyboard lacks, such as Print Screen and Insert. ISO keys land where they're printed. JIS keys work in Windows and macOS machines.
+
+## Shut down, pause or suspend a machine
+
+- Shut Down asks the guest, which may decline. Once the guest has shut down, the window stays with Start.
+- Unlike `osmates vm stop`, Shut Down never has the guest agent close Windows or macOS apps.
+- On Windows, Shut Down wakes the display before it presses the power button. It says Installing Updates while Windows does. It says Did Not Shut Down when the guest still runs 2 minutes later.
+- Force Stop asks first, and warns while Windows works on its shutdown.
+- Pause holds the machine, with its clock standing still, until you resume it.
+- Machine > Suspend, or Suspend in the Dock menu, saves the machine's memory to its bundle and turns it off.
+
+Start, or Resume in the library, brings a suspended machine back where it was, even after your Mac restarts.
+
+## Quit a machine
+
+Quitting a machine turns it off, so OSMates asks first: Suspend, Shut Down or Cancel. Quit with ⌘Q in the machine's window once you've released the keyboard, or from its Dock icon. Shut Down can close the guest's apps without saving. Closing the window doesn't quit, and the machine keeps running.
+
+To skip the question, select Do not ask again, or pick Suspend or Shut Down for When you quit a machine in Settings > General. OSMates still asks before a shutdown that would cut the machine's power and lose what it hasn't saved. Under Ask or Suspend, a machine that can't be suspended right now asks whether to shut down instead, and says why.
+
+Logging out or restarting your Mac never asks. It suspends each machine that can be suspended and shuts down the rest, or shuts them all down when the setting says Shut Down. A save that takes longer than 45 seconds, or Windows installing updates, can cancel the logout once. Log out again when the machine is off.
+
+[Suspend a machine](snapshots.md#suspend-a-machine) says which machines can't be suspended.
+
+## Change a machine's settings
+
+Each machine has a Snapshots window and a Machine Settings… window, in the Machine menu of the app and of the machine's window. [Snapshots, clones and suspend](snapshots.md) covers the first.
+
+Machine Settings… has these panes:
+
+- Hardware: processors and memory, while the machine is shut down;
+- Storage: the disk's size, while the machine is shut down;
+- Display, any time;
+- Network, while the machine is shut down;
+- Sharing: shared folders, and a Windows machine's clipboard, any time;
+- Snapshots: how many to keep, and hourly or daily ones.
+
+The app's own Settings has the background service, what quitting a machine does, ssh by name, the agents you allowed and updates.
+
+## Grow a disk
+
+Grow a stopped machine's disk in the Storage pane, or with `osmates vm set`:
+
+```sh
+osmates vm set win --disk 96G
+```
+
+A disk never shrinks. At its next start, the guest grows its system volume to fill the disk:
+
+- Linux with `growpart` and its file system's tool;
+- Windows by making its recovery partition again at the disk's end and extending C:;
+- macOS with `diskutil`, once `osmatesd` has moved its recovery container to the end.
+
+Until then, `osmates vm info` shows the growth and why it waits. `osmates vm events` says when the volume grew. A snapshot keeps the size it was taken with.
+
+## Keep room on your Mac
+
+When the volume that holds a Windows machine's disk fills, the machine pauses. `osmates vm list` and `vm info` show it `paused`, and why. Requests to the guest are refused until there's room again. Then it carries on by itself, with the programs it was running. `vm resume` can't lift that pause, and `vm stop` turns the machine off at once.
+
+Linux and macOS machines pause earlier, with about 4 GiB still free, and show why in the same places. They carry on once the volume has had about 6 GiB free for a few seconds. Finder counts purgeable space too, so it can show more. `vm stop` and Shut Down let such a guest shut down cleanly on the room it kept.
+
+`vm start`, `vm clone`, `snapshot create` and `osmates run` refuse while the library's volume has less than 6 GiB free. They say how much to free.
+
+Space Windows frees goes back to your Mac. NTFS trims as it deletes, and Optimize Drives retrims each week. `vm info` and the library show what the disk takes. Your Mac gets the space back once no snapshot or clone holds those blocks. A disk on an ExFAT or FAT volume can't give space back.

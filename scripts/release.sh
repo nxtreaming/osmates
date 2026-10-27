@@ -3,7 +3,8 @@ set -euo pipefail
 
 # Usage: release.sh <version> [beta]
 # Signs, notarizes and staples the DMG and writes the appcast in .build/release/<version> (ADR-0083), and puts the
-# release's SPDX document and the source archives beside the DMG in feed/ (ADR-0087).
+# release's SPDX document and the source archives beside the DMG in feed/ (ADR-0087). Sparkle shows the release's notes
+# in docs/releases, then the known issues in docs/guide, then the open-source links (ADR-0092).
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEAM=D7HJ5TFYCU
@@ -13,11 +14,14 @@ SPARKLE_ACCOUNT=osmates
 # checks for updates.
 SPARKLE_PUBLIC_ED_KEY=7aqOmDERrZqATEAhDdw0Y4jaxlfOCNY+agqU/E28h1E=
 DOWNLOADS="${OSMATES_DOWNLOADS:-https://downloads.osmates.com/}"
-# What Windows does with the unsigned Windows agent and how to allow it, which every release's notes link (ADR-0089).
-WINDOWS_AGENT_GUIDE=https://osmates.com/docs/windows-guest-agent
-# What the archive reads, which a release takes from the commit alone; other files at the root are left alone.
+# Where osmates.com publishes docs/guide, and the page on the unsigned Windows agent that every release's notes link
+# from its known issue (ADR-0089, ADR-0092).
+GUIDES=https://osmates.com/docs
+WINDOWS_AGENT_GUIDE=$GUIDES/windows-guest-agent
+# What the archive and the notes read, which a release takes from the commit alone; other files at the root are left
+# alone.
 BUILD_INPUTS=(OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesSBOMTool Icon OSMates.xcodeproj Packages
-    osmates-agent Configs scripts ThirdParty docs/releases)
+    osmates-agent Configs scripts ThirdParty docs/releases docs/guide/known-issues.md)
 DERIVED="$ROOT/.build/release/xcode"
 export SPARKLE_BIN="$DERIVED/SourcePackages/artifacts/sparkle/Sparkle/bin"
 
@@ -47,6 +51,7 @@ preflight() {
     # The notes say the Windows agent is the build's own, unsigned.
     [[ -z "${OSMATES_WINDOWS_AGENT:-}" ]] ||
         die "a release ships the Windows agent it builds; unset OSMATES_WINDOWS_AGENT"
+    [[ -f "$ROOT/docs/releases/$VERSION.md" ]] || die "docs/releases/$VERSION.md is missing: every release has notes"
     [[ "$(setting MARKETING_VERSION)" == "$VERSION" ]] ||
         die "MARKETING_VERSION in Configs/Shared.xcconfig is $(setting MARKETING_VERSION), not $VERSION"
     git -C "$ROOT" diff --quiet HEAD -- || die "the tree has changes: a release builds a commit"
@@ -195,21 +200,17 @@ verify_dmg() {
     grep -q "source=Notarized Developer ID" <<<"$assessment" || die "the app in $DMG is not notarized: $assessment"
 }
 
-# Sparkle shows these notes: docs/releases' for the version, if any, what the unsigned Windows agent means, then links
-# to the SBOM and the source archives.
+# The release's text, its known issues one heading down with their links to guide pages made absolute, then the SBOM
+# and the source archives.
 notes() {
     local notes="$OUT/feed/OSMates-$VERSION.md" archive
-    if [[ -f "$ROOT/docs/releases/$VERSION.md" ]]; then
-        cat "$ROOT/docs/releases/$VERSION.md" >"$notes"
-        printf '\n' >>"$notes"
-    fi
     {
-        printf '## Windows guest agent\n\n'
-        printf '%s\n' \
-            "\`osmates-agent.exe\`, the guest agent OSMates installs in Windows machines, is not signed. With Smart App" \
-            "Control on, Windows blocks it unless Microsoft's cloud service predicts it safe." \
-            "[The Windows guest agent]($WINDOWS_AGENT_GUIDE) says what Smart App Control and Microsoft Defender do with" \
-            "it and how to allow it, on machines in a domain or managed with Intune too."
+        cat "$ROOT/docs/releases/$VERSION.md"
+        printf '\n## Known issues\n\n'
+        sed -E -e '1d' -e 's/^## /### /' \
+            -e "s@\]\(index\.md(#[^)]*)?\)@](${GUIDES}\1)@g" \
+            -e "s@\]\(([a-z0-9-]+)\.md(#[^)]*)?\)@](${GUIDES}/\1\2)@g" \
+            "$ROOT/docs/guide/known-issues.md" | sed -e '/./,$!d'
         printf '\n## Open-source software\n\n'
         printf -- '- [Software bill of materials](%sOSMates-%s.spdx.json), SPDX 2.3\n' "$DOWNLOADS" "$VERSION"
         for archive in "$OUT/beside"/*-source.tar.gz; do
@@ -217,7 +218,12 @@ notes() {
             printf -- '- [%s](%s%s), the source of what OSMates carries under the GPL\n' "$(basename "$archive")" \
                 "$DOWNLOADS" "$(basename "$archive")"
         done
-    } >>"$notes"
+    } >"$notes"
+    grep -qF "]($WINDOWS_AGENT_GUIDE)" "$notes" || die "the notes do not link $WINDOWS_AGENT_GUIDE"
+    # Every link has a scheme, as a trial feed's file:// links do.
+    local relative
+    relative="$(grep -oE '\]\([^)]*\)' "$notes" | grep -vE '^\]\([a-z][a-z0-9+.-]*:' || true)"
+    [[ -z "$relative" ]] || die "the notes keep a relative link: $(head -1 <<<"$relative")"
 }
 
 main() {

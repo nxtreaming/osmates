@@ -3,7 +3,9 @@
 - Status: accepted. Amends the read failure in the consequences of [ADR-0043](0043-shared-folders.md), adds to point 4
   of [ADR-0032](0032-agent-protocol-2.md) (the agent's reads) and to point 1 of
   [ADR-0055](0055-windows-suite-on-a-base-install.md) (`shares-reads`). Roadmap FX-25. The vCPU threads run at
-  user-initiated QoS since [ADR-0070](0070-engine-threads-run-at-user-initiated-qos.md).
+  user-initiated QoS since [ADR-0070](0070-engine-threads-run-at-user-initiated-qos.md). Point 3 is amended by
+  [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md):
+  the known issue is in `docs/guide/known-issues.md`, not the README.
 - Date: 2026-10-19
 - Evidence: the agent's tests (`cargo test`: `reads_again_after_a_failed_page_in`, `stops_after_three_reads`,
   `does_not_read_again_after_another_error`, `reads_on_from_its_own_offset`),

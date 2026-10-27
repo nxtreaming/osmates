@@ -11,6 +11,10 @@
     that the Windows agent is unsigned and link to what that means.
   - Adds the step `agent-file` after `agent` to point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md), 60
     steps in all.
+  - Points 4 and 5 are amended by
+    [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md):
+    the guide is `docs/guide/windows-guest-agent.md`, and the notes link it from the known issue about the unsigned
+    agent.
 - Date: 2026-10-27
 - Evidence:
   - Unit tests: `WindowsAgentSignatureTests` (synthetic PE32+ images, and a file osslsigncode 2.14 signed),
@@ -95,9 +99,9 @@ alone, uses free options only, and applies to no programme (2026-10-11).
 4. **Release notes.** After `docs/releases`' text, every release's notes say that `osmates-agent.exe` is unsigned and
    that Windows blocks it with Smart App Control on unless the cloud predicts it safe, and link
    `https://osmates.com/docs/windows-guest-agent`, the site's copy of
-   [`docs/windows-guest-agent.md`](../windows-guest-agent.md). RL-04 publishes it before the first release goes to
-   anyone outside, as it does `https://osmates.com/docs` for OSMates Help (ADR-0087 point 7).
-5. **The guide.** `docs/windows-guest-agent.md` says, with Microsoft's sources:
+   [`docs/guide/windows-guest-agent.md`](../guide/windows-guest-agent.md). RL-04 publishes it before the first release
+   goes to anyone outside, as it does `https://osmates.com/docs` for OSMates Help (ADR-0087 point 7).
+5. **The guide.** `docs/guide/windows-guest-agent.md` says, with Microsoft's sources:
    - how to see the agent's version resource and its signature status;
    - Smart App Control's three states, what each does to the agent, and that the only way to run the agent with it on
      is to turn it off in Windows Security;

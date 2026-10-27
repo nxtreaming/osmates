@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Checks appcast.sh fetch against a local downloads folder (ADR-0083).
+# Checks appcast.sh fetch and published against a local downloads folder (ADR-0083, ADR-0092).
 
 APPCAST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/appcast.sh"
 WORK="$(mktemp -d)"
@@ -76,7 +76,40 @@ refuses 0.10.0 "FIRST_RELEASE is set" FIRST_RELEASE=1
 touch "$DOWNLOADS/OSMates-0.10.0.dmg"
 refuses 0.10.0 "is published already"
 
+# answers <true or false> <version> [beta]
+answers() {
+    local expected="$1" output
+    shift
+    if ! output="$("$APPCAST" published "$WORK/published" "$@" 2>"$WORK/published.err")" ||
+        [[ "$output" != "$expected" ]]; then
+        echo "FAIL: published $* answered $output, not $expected: $(cat "$WORK/published.err")"
+        failures=$((failures + 1))
+    fi
+}
+
+# stops <part of the error> <version> [beta]
+stops() {
+    local reason="$1" output
+    shift
+    if output="$("$APPCAST" published "$WORK/published" "$@" 2>&1)"; then
+        echo "FAIL: published $* answered $output"
+        failures=$((failures + 1))
+    elif [[ "$output" != *"$reason"* ]]; then
+        echo "FAIL: published $* stopped for another reason: $output"
+        failures=$((failures + 1))
+    fi
+}
+
+touch "$DOWNLOADS/OSMates-0.9.0.dmg" "$DOWNLOADS/OSMates-0.2.0.dmg"
+answers false 0.9.1
+answers true 0.9.0
+stops "is published on the channel '', not 'beta'" 0.9.0 beta
+stops "the appcast's newest version is 0.9.0" 0.2.0 beta
+stops "the appcast has no single item for 0.10.0" 0.10.0
+rm "$DOWNLOADS/appcast.xml"
+stops "appcast.xml is missing" 0.9.0
+
 if [[ $failures -gt 0 ]]; then
     exit 1
 fi
-echo "appcast.sh fetch: all cases passed."
+echo "appcast.sh fetch and published: all cases passed."
