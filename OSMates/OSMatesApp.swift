@@ -6,13 +6,18 @@ import OSMatesDomain
 import OSMatesPlatform
 import OSMatesPresentation
 import OSMatesSSH
+import OSMatesStorage
 import OSMatesXPC
 import SwiftUI
 
 @main
 struct OSMatesApp: App {
-    static let launchAgent = LaunchAgentRegistration(plistName: "com.osmates.OSMates.Daemon.plist")
+    static let launchAgent = LaunchAgentRegistration(plistName: UpdateBootstrap.launchAgentPlist)
     static let libraryWindow = "library"
+    // This app's build, which every message to osmatesd carries (ADR-0093).
+    static let installed = AppSignature(launchPath: Bundle.main.bundleURL)
+    // `--finish-update` opens no window (ADR-0093 point 16).
+    static let isHeadless = ProcessInfo.processInfo.arguments.contains(FinishUpdateCommand.argument)
 
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var library: LibraryModel
@@ -20,12 +25,15 @@ struct OSMatesApp: App {
     @State private var agents: AgentsModel
     @State private var background = BackgroundService(launchAgent: Self.launchAgent)
     @State private var requests = WindowRequests()
+    @State private var update: UpdateModel
     private let daemon: DaemonServices
     private let notifications: AppNotifications
 
-    // One connection serves every port; its interruptions reload the library (ADR-0047).
+    // One connection serves every port; its interruptions reload the library (ADR-0047). An update finishes on a
+    // connection of its own, which waits for a LaunchAgent registered again (ADR-0093 point 9).
     init() {
-        let connection = DaemonConnection.app()
+        let build = Self.installed.own.signature
+        let connection = DaemonConnection.app(build: build)
         let service = XPCVirtualMachineService(connection: connection)
         daemon = DaemonServices(service: service, jobs: service)
         let notifications = AppNotifications()
@@ -41,6 +49,31 @@ struct OSMatesApp: App {
         notifications.approvals.approvals = approvals
         _approvals = State(initialValue: approvals)
         _agents = State(initialValue: AgentsModel(access: service))
+        let update = UpdateModel(
+            transition: Self.transition(build: build, service: service),
+            installedVersion: Self.installed.own.build?.version, relaunch: { Relaunch.now() },
+            announce: { notifications.update.announce($0) })
+        notifications.update.update = update
+        _update = State(initialValue: update)
+    }
+
+    static func transition(build: String, service: XPCVirtualMachineService) -> UpdateTransition {
+        #if DEBUG
+            if let fixture = TestUpdatePlan.transition(app: installed) {
+                return fixture
+            }
+        #endif
+        return UpdateTransition(
+            service: XPCUpdateService(connection: .app(build: build, retryingLookup: true)), app: installed,
+            agent: launchAgent, lock: FileBundleLock(),
+            lockFile: UpdateTransition.lockFile(in: .applicationSupportDirectory), processIdentifier: getpid(),
+            isIdle: {
+                // A failed listing is not idle: registering again ends osmatesd.
+                guard let machines = try? await service.virtualMachines(), let jobs = try? await service.jobs() else {
+                    return false
+                }
+                return machines.allSatisfy(\.state.isFinal) && jobs.allSatisfy(\.state.isFinal)
+            })
     }
 
     // The library's SSH: ~/.ssh/config's include and the CLI beside the app (ADR-0056).
@@ -82,23 +115,36 @@ struct OSMatesApp: App {
     // without a machine (ADR-0079).
     var body: some Scene {
         Window("OSMates", id: Self.libraryWindow) {
-            LibraryView()
-                .environment(library)
-                .environment(background)
-                .environment(requests)
-                .environment(\.daemon, daemon)
-                .environment(approvals)
-                .sheet(item: Binding(get: { approvals.current }, set: { _ in })) { question in
-                    ApprovalSheet(question: question)
-                        .environment(approvals)
-                        .id(question.id)
-                }
-                .task { await approvals.run() }
-                // osmates://approval/<id> brings that question forward in this window, and osmates://machine/<id>/…
-                // opens that machine's window; LibraryView takes both.
-                .handlesExternalEvents(preferring: [AppLink.scheme], allowing: [AppLink.scheme])
+            // A finish without a window asks osmatesd nothing beside its own (ADR-0093 point 16).
+            if !Self.isHeadless {
+                LibraryView()
+                    .environment(library)
+                    .environment(background)
+                    .environment(requests)
+                    .environment(\.daemon, daemon)
+                    .environment(approvals)
+                    .environment(update)
+                    .onChange(of: update.situation) { _, situation in
+                        if case .pending = situation, !NSApp.isActive {
+                            notifications.update.askToFinish()
+                        }
+                        if situation.isFinished {
+                            library.updateFinished()
+                        }
+                    }
+                    .sheet(item: Binding(get: { approvals.current }, set: { _ in })) { question in
+                        ApprovalSheet(question: question)
+                            .environment(approvals)
+                            .id(question.id)
+                    }
+                    .task { await approvals.run() }
+                    // osmates://approval/<id> brings that question forward in this window, and
+                    // osmates://machine/<id>/… opens that machine's window; LibraryView takes both.
+                    .handlesExternalEvents(preferring: [AppLink.scheme], allowing: [AppLink.scheme])
+            }
         }
         .defaultSize(width: 1040, height: 700)
+        .defaultLaunchBehavior(Self.isHeadless ? .suppressed : .automatic)
         .handlesExternalEvents(matching: [AppLink.scheme])
         .commands {
             AboutCommands()

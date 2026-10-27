@@ -10,6 +10,7 @@ struct LibraryView: View {
     @Environment(BackgroundService.self) private var background
     @Environment(WindowRequests.self) private var requests
     @Environment(ApprovalModel.self) private var approvals
+    @Environment(UpdateModel.self) private var update
     @Environment(\.openWindow) private var openWindow
     @Environment(\.scenePhase) private var scenePhase
     @SceneStorage("library.selection") private var storedSelection = ""
@@ -57,6 +58,9 @@ struct LibraryView: View {
         .sheet(item: $model.sshSetupRequest) { _ in
             SSHIncludeSheet()
         }
+        .sheet(isPresented: Binding(get: { update.isSheetShown }, set: { if !$0 { update.later() } })) {
+            UpdateSheet()
+        }
         .alert(
             model.failure.map(title(of:)) ?? "",
             isPresented: Binding(get: { model.failure != nil }, set: { if !$0 { model.failure = nil } }),
@@ -85,6 +89,9 @@ struct LibraryView: View {
         }
         .task {
             background.refresh()
+            await update.check()
+        }
+        .task {
             await model.run()
         }
         .onAppear {
@@ -94,9 +101,21 @@ struct LibraryView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.isAppActive = true
+            Task { await update.check() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             model.isAppActive = false
+        }
+        // The library met osmatesd of another build, which the update reads (ADR-0093 point 8).
+        .onChange(of: model.otherBuild) { _, identity in
+            if identity != nil {
+                Task {
+                    await update.check()
+                    if update.situation.isFinished {
+                        model.updateFinished()
+                    }
+                }
+            }
         }
         .onChange(of: model.selection) { _, selection in
             storedSelection = selection?.description ?? ""
@@ -122,7 +141,9 @@ struct LibraryView: View {
     }
 
     @ViewBuilder private var detail: some View {
-        if !background.isEnabled || (model.connectionProblem != nil && !model.isLoaded) {
+        if update.showsPending {
+            UpdatePendingView()
+        } else if !background.isEnabled || (model.connectionProblem != nil && !model.isLoaded) {
             ServiceUnavailableView()
         } else if let item = model.selectedItem {
             if item.isCreation {

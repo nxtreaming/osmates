@@ -1,11 +1,12 @@
 import Foundation
+import OSMatesApplication
 import OSMatesPlatform
 import Observation
 
 // osmatesd's LaunchAgent, which the app registers so that machines run without it (ADR-0005).
 @Observable
 final class BackgroundService {
-    private(set) var registration: LaunchAgentRegistration.Status
+    private(set) var registration: LaunchAgentStatus
     private(set) var failure: String?
     private let launchAgent: LaunchAgentRegistration
 
