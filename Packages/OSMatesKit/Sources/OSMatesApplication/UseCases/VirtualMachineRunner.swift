@@ -65,8 +65,10 @@ public actor VirtualMachineRunner {
         public var agentPointerLimit: Duration
         public var approachBudget: Duration
         public var approachWindow: Duration
-        // How long a suspend waits for the guest agent to write the guest's cached data to its disks (ADR-0064).
+        // How long a suspend and a snapshot wait for the guest agent to write the guest's cached data to its disks
+        // (ADR-0064).
         public var suspendFlush: Duration
+        public var snapshotFlush: Duration
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
@@ -91,7 +93,8 @@ public actor VirtualMachineRunner {
             macOSSetUp: MacOSSetUp.Timing = MacOSSetUp.Timing(),
             agentPointerLimit: Duration = InputAction.approachLimit,
             approachBudget: Duration = InputAction.approachBudget,
-            approachWindow: Duration = InputAction.maximumTypingDuration, suspendFlush: Duration = .seconds(5)
+            approachWindow: Duration = InputAction.maximumTypingDuration, suspendFlush: Duration = .seconds(5),
+            snapshotFlush: Duration = .seconds(2)
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -130,6 +133,7 @@ public actor VirtualMachineRunner {
             self.approachBudget = approachBudget
             self.approachWindow = approachWindow
             self.suspendFlush = suspendFlush
+            self.snapshotFlush = snapshotFlush
         }
     }
 
@@ -2370,7 +2374,7 @@ extension VirtualMachineRunner: MachineControl {
                 showSnapshotLater()
             }
             // With memory too: its disks then boot on their own should the memory not load (ADR-0079).
-            let flushed = wasRunning ? await flushGuestDisks() : false
+            let flushed = wasRunning ? await flushGuestDisks(within: timing.snapshotFlush) : false
             let isWhole = includingMemory || flushed
             if wasRunning {
                 await resizing?.guestPaused()
@@ -2503,15 +2507,11 @@ extension VirtualMachineRunner: MachineControl {
         return try await body()
     }
 
-    // At once: a guest whose agent is not connected, or is being updated, gets a crash-consistent snapshot.
-    func flushGuestDisks() async -> Bool {
+    // At once: a guest whose agent is not connected, or is being updated, gets crash-consistent disks, as one whose
+    // flush outlasts `limit`.
+    func flushGuestDisks(within limit: Duration) async -> Bool {
         guard case .ready(let agent, _) = agent, agent.isConnected else { return false }
-        do {
-            try await agent.flushDisks()
-            return true
-        } catch {
-            return false
-        }
+        return (try? await Self.withTimeout(limit) { try await agent.flushDisks() }) != nil
     }
 
     public func guest(_ request: GuestRequest) async throws -> GuestReply {
