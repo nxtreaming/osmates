@@ -4,8 +4,10 @@ set -euo pipefail
 # Usage: appcast.sh fetch <folder> <version>
 #        appcast.sh write <dmg> <folder> [beta]
 #        appcast.sh published <folder> <version> [beta]
+#        appcast.sh earlier <folder> [beta]
 # Fetches the published appcast, then adds a signed DMG and its deltas to it (ADR-0083). published prints whether a
-# release tag's version is out, for the release workflow (ADR-0092).
+# release tag's version is out, for the release workflow (ADR-0092). earlier prints the release before on the channel,
+# from the fetched appcast, which the notes link (ADR-0094).
 
 DOWNLOADS="${OSMATES_DOWNLOADS:-https://downloads.osmates.com/}"
 ACCOUNT=osmates
@@ -17,7 +19,8 @@ die() {
 }
 
 usage() {
-    echo "usage: $0 fetch <folder> <version> | write <dmg> <folder> [beta] | published <folder> <version> [beta]" >&2
+    echo "usage: $0 fetch <folder> <version> | write <dmg> <folder> [beta] | published <folder> <version> [beta] |" \
+        "earlier <folder> [beta]" >&2
     exit 64
 }
 
@@ -162,6 +165,18 @@ versions_in_channel() {
     fi
 }
 
+# The newest item without a channel, or for beta the newest item, since a beta build also takes the default channel's;
+# nothing without a feed, as for the first release.
+earlier() {
+    local feed="$1/appcast.xml" channel="$2"
+    [[ -f "$feed" ]] || return 0
+    if [[ "$channel" == beta ]]; then
+        versions_in "$feed" | newest
+    else
+        versions_in_channel "$feed" "" | newest
+    fi
+}
+
 # What generate_appcast promises, checked on its output.
 check() {
     local feed="$1" version="$2" channel="$3" dmg="$4" other="$5"
@@ -205,6 +220,10 @@ write)
 published)
     [[ $# -eq 3 || ($# -eq 4 && "$4" == beta) ]] || usage
     published "$2" "$3" "${4:-}"
+    ;;
+earlier)
+    [[ $# -eq 2 || ($# -eq 3 && "$3" == beta) ]] || usage
+    earlier "$2" "${3:-}"
     ;;
 *) usage ;;
 esac

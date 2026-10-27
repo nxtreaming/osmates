@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Checks appcast.sh fetch and published against a local downloads folder (ADR-0083, ADR-0092).
+# Checks appcast.sh fetch and published against a local downloads folder (ADR-0083, ADR-0092), and earlier on a
+# fetched feed (ADR-0094).
 
 APPCAST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/appcast.sh"
 WORK="$(mktemp -d)"
@@ -109,7 +110,44 @@ stops "the appcast has no single item for 0.10.0" 0.10.0
 rm "$DOWNLOADS/appcast.xml"
 stops "appcast.xml is missing" 0.9.0
 
+# finds <version or nothing> [beta]
+finds() {
+    local expected="$1" output
+    shift
+    if ! output="$("$APPCAST" earlier "$WORK/fetched" "$@" 2>&1)" || [[ "$output" != "$expected" ]]; then
+        echo "FAIL: earlier $* printed '$output', not '$expected'"
+        failures=$((failures + 1))
+    fi
+}
+
+mkdir -p "$WORK/fetched"
+finds ""
+finds "" beta
+cat >"$WORK/fetched/appcast.xml" <<'EOF'
+<?xml version="1.0" standalone="yes"?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>OSMates</title>
+        <item>
+            <title>0.3.0</title>
+            <sparkle:version>0.3.0</sparkle:version>
+            <sparkle:channel>beta</sparkle:channel>
+        </item>
+        <item>
+            <title>0.2.0</title>
+            <sparkle:version>0.2.0</sparkle:version>
+        </item>
+        <item>
+            <title>0.1.0</title>
+            <sparkle:version>0.1.0</sparkle:version>
+        </item>
+    </channel>
+</rss>
+EOF
+finds 0.2.0
+finds 0.3.0 beta
+
 if [[ $failures -gt 0 ]]; then
     exit 1
 fi
-echo "appcast.sh fetch and published: all cases passed."
+echo "appcast.sh fetch, published and earlier: all cases passed."
