@@ -71,8 +71,9 @@ public protocol MachineStore: Sendable {
     // Rewrites the manifest whole, as when a snapshot is renamed or kept or its agent's session ends.
     func updateSnapshot(_ record: SnapshotRecord, of id: VirtualMachineID) async throws
     func snapshotScreen(_ snapshot: UUID, of id: VirtualMachineID) async throws -> Data?
-    // What deleting it frees, at least, its saved memory's size and whether it keeps a screen.
-    func details(of record: SnapshotRecord, of id: VirtualMachineID) async -> SnapshotDetails
+    // What deleting it frees only when asked, as that costs a file system call per file (ADR-0079).
+    func details(of record: SnapshotRecord, of id: VirtualMachineID, includingReclaimableBytes: Bool) async
+        -> SnapshotDetails
     func discardStagedSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async
     func deleteSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws
     // Discards a suspension first: its memory belongs to the disks the revert replaces.

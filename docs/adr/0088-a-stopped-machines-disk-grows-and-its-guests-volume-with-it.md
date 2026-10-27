@@ -22,6 +22,8 @@
     not `MachineSettingChange`.
   - Adds the step `disk-grow` after `bitlocker` to point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md), 58
     steps in all.
+  - Point 12 is added on 2026-10-27, after group run 3 found BitLocker Off right after a growth: Windows encrypts the
+    space C: gained by itself, so the agent leaves BitLocker alone and `disk-grow` waits for it.
 - Date: 2026-10-26
 - Evidence:
   - Unit tests: `DiskGrowthTests`, `GUIDPartitionTableTests` (with the first 34 sectors and the backup header of
@@ -49,6 +51,15 @@
   - The GPT through UEFI 2.10 chapter 5 and Linux's `block/partitions/efi.c`; the partitions through Microsoft's
     UEFI/GPT partition guidance, KB5028997 and `diskutil(8)`; cloud-utils' `growpart` and cloud-init's
     `cmd/status.py`; the layout of winbase-dd8add0's disk, read on the host on 2026-10-24.
+  - Point 12: a probe on a clone of winbase-dd8add0 on 2026-10-27, by CLI on main `626bb90`, which read
+    `Get-BitLockerVolume`, `Win32_EncryptableVolume`'s `GetSuspendCount` (ERROR_NOT_SUPPORTED, 0x80070032, in every
+    state), `manage-bde -status`, `reagentc /info` and the BitLocker and System event logs before the growth, every
+    12 s after it and after two restarts; the step `disk-grow` of `IntegrationTests.Windows`, which waits for On and
+    fully encrypted after the growth and reads it again after the restart. On the item's first tree on 2026-10-27,
+    before the integration helpers matched a started process by its whole command and the wait began at the growth's
+    event, `forwards`, `bitlocker` and `disk-grow` passed in one run on a fresh clone of winbase-dd8add0: BitLocker
+    said On and 100% 43 s into the step's wait, which then began after the growth's event and the step's reads of C:
+    and WinRE, and at once after the restart; C: grew by 8192 MiB 6 s after the agent connected.
 
 ## Context
 
@@ -153,6 +164,25 @@ What a growth touches:
     - The Windows steps size WinRE's new partition from the journal and keep its own attributes, rather than a fixed
       value, and leave a MiB on each side of it. The partition is made at an offset, as `diskpart` otherwise takes the
       largest free extent of the disk, which need not follow C:.
+12. **BitLocker stays Windows'.** Group run 3 read C:'s protection once, right after the growth, and found it not On.
+    The probe in the evidence, on a C: encrypted as the suite's `bitlocker` step does it (used space only, a TPM
+    protector on PCR 7 and 11), grown by 8 GiB:
+    - Before: On, FullyEncrypted, 100%, also after a restart.
+    - Right after the growth, 18 s after the boot: Off, EncryptionSuspended, 88%, the old C:'s share of the new;
+      `manage-bde` said "Encryption Paused" and "Protection Off", the TPM protector stayed, `GetSuspendCount` answered
+      ERROR_NOT_SUPPORTED, which Microsoft documents for a volume whose protection is not suspended, and no event said
+      protection was suspended, only `reagentc /enable`'s 840 and 900. WinRE was enabled on its new partition at the
+      disk's end.
+    - 46 s after the growth, in the same boot, BitLocker encrypted the space C: gained (System events 24646, 24583
+      and 24648, 0.04 s apart) and said On, FullyEncrypted, 100%, until the stop.
+    - After a restart and after a second one: On, FullyEncrypted, 100%, WinRE enabled, no recovery key asked, no new
+      BitLocker event.
+
+    So Windows does not suspend protection for the growth or WinRE's new entry; it finishes the conversion by itself.
+    The agent has no BitLocker code. Should a later Windows leave protection suspended after a restart, the agent is to
+    resume it after `reagentc /enable`, and only when it was on before the growth; the probe never saw that.
+    `disk-grow` waits up to 5 minutes for On and 100% in the boot of the growth, logging the time since it saw the
+    growth's event, `Get-BitLockerVolume` and `manage-bde -status C:`, and reads it again after the restart.
 
 ## Consequences
 
@@ -160,6 +190,8 @@ What a growth touches:
 - A machine stops to grow. An agent that needs room stops it, grows it and starts it.
 - Windows' recovery partition is deleted and made again during a growth. Until the steps finish, WinRE is off, and the
   reason says so, with `reagentc /enable` to put it back on C:.
+- On a BitLocker-encrypted C:, protection reads Off and the volume EncryptionSuspended for about a minute after a
+  growth, until Windows has encrypted the space C: gained.
 - A macOS growth writes the recovery container's data on the host, a few GB, and needs that room. A macOS guest without
   the agent keeps the space unused until the agent is installed or someone runs the command.
 - A disk that shares its data with a snapshot may pay ADR-0053's split in the job instead of at its next start.
@@ -181,3 +213,5 @@ What a growth touches:
   and the fallback.
 - Mounting the image on the host with `hdiutil` to move the container: the Mac would mount the guest's volumes.
 - A script the host runs in the guest instead of an agent method: the method returns typed results that tests check.
+- `Resume-BitLocker` from the agent after each growth: Windows did not suspend protection, and ended the conversion by
+  itself.

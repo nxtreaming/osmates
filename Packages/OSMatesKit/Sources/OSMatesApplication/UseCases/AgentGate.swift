@@ -306,10 +306,10 @@ extension AgentGate: VirtualMachineService {
         return try await supervisor.createSnapshot(of: machine, named: name, includingMemory: includingMemory)
     }
 
-    public func snapshots(of machine: String) async throws -> [SnapshotDetails] {
+    public func snapshots(of machine: String, includingReclaimableBytes: Bool) async throws -> [SnapshotDetails] {
         let facts = try await lookUp(machine)
         try await authorize(.observe(facts), facts)
-        return try await supervisor.snapshots(of: machine)
+        return try await supervisor.snapshots(of: machine, includingReclaimableBytes: includingReclaimableBytes)
     }
 
     public func revert(_ machine: String, to snapshot: String) async throws -> RevertResult {

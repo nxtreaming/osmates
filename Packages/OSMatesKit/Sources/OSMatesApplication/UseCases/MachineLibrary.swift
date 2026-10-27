@@ -1062,10 +1062,14 @@ public actor MachineLibrary {
         try await storing { try await store.snapshots(of: machine.id) }
     }
 
-    public func snapshotDetails(of machine: MachineConfiguration) async throws -> [SnapshotDetails] {
+    public func snapshotDetails(of machine: MachineConfiguration, includingReclaimableBytes: Bool) async throws
+        -> [SnapshotDetails]
+    {
         var details: [SnapshotDetails] = []
         for record in try await snapshots(of: machine) {
-            details.append(await store.details(of: record, of: machine.id))
+            details.append(
+                await store.details(
+                    of: record, of: machine.id, includingReclaimableBytes: includingReclaimableBytes))
         }
         return details
     }

@@ -153,8 +153,9 @@ until a snapshot shares it. The steps `disk-fragment...disk-compact` fragment th
 compact it, which writes the disk's whole data again and needs that room and 20 GiB more while it runs
 ([ADR-0053](docs/adr/0053-disk-image-copies-take-the-clone-work.md)). The `disk-grow` step snapshots the machine,
 grows its disk by 8 GiB while it is stopped, which needs 8 GiB more room besides what a machine needs to run, checks C:
-and WinRE after the next start, BitLocker and a restart without a recovery key, then reverts to its snapshot and deletes
-it ([ADR-0088](docs/adr/0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md)). The suite turns automatic
+and WinRE after the next start, waits up to 5 minutes for BitLocker to encrypt the space C: gained and say On, restarts
+without a recovery key and reads BitLocker again, then reverts to its snapshot and deletes it
+([ADR-0088](docs/adr/0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md)). The suite turns automatic
 updates off on the machines it runs on, so update work cannot hold the shutdowns it times. The `ssh` step adds OpenSSH Server from Windows
 Update, which took 9 minutes, and leaves it running; on a kept clone that has it, the step stops it first
 ([ADR-0056](docs/adr/0056-ssh.md)). The `typing` step turns off Notepad's spell check, which loses keys at every pace

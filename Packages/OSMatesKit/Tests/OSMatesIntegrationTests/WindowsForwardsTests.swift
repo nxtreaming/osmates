@@ -7,7 +7,9 @@ import Testing
 // on its serial port, added from the CLI and removed through MCP, whatever Windows' firewall says (ADR-0084).
 extension IntegrationTests.Windows {
     // Echo servers of .NET in the agent's LocalSystem: TCP on 127.0.0.1:8000 and [::1]:8001, UDP on 127.0.0.1:5300.
-    static let echoes = """
+    // Add-Type fails on a warning too and C# 5 has no discard, so the echo task goes to a local (CS4014).
+    static let echoServers = """
+        $ErrorActionPreference = 'Stop'
         Add-Type -TypeDefinition @'
         using System; using System.Net; using System.Net.Sockets; using System.Threading.Tasks;
         public static class OSMatesEcho {
@@ -17,7 +19,7 @@ extension IntegrationTests.Windows {
                 Task.Run(async () => {
                     while (true) {
                         var client = await listener.AcceptTcpClientAsync();
-                        Task.Run(async () => {
+                        var echo = Task.Run(async () => {
                             using (client) {
                                 var stream = client.GetStream();
                                 var buffer = new byte[65536];
@@ -41,14 +43,21 @@ extension IntegrationTests.Windows {
             }
         }
         '@
-        [OSMatesEcho]::Tcp([Net.IPAddress]::Loopback, 8000)
-        [OSMatesEcho]::Tcp([Net.IPAddress]::IPv6Loopback, 8001)
-        [OSMatesEcho]::Udp([Net.IPAddress]::Loopback, 5300)
-        while ($true) { Start-Sleep -Seconds 60 }
         """
+
+    static let echoes =
+        echoServers + """
+
+            [OSMatesEcho]::Tcp([Net.IPAddress]::Loopback, 8000)
+            [OSMatesEcho]::Tcp([Net.IPAddress]::IPv6Loopback, 8001)
+            [OSMatesEcho]::Udp([Net.IPAddress]::Loopback, 5300)
+            while ($true) { Start-Sleep -Seconds 60 }
+            """
 
     func checksForwards(_ run: WindowsRun) async throws {
         let (environment, name) = (run.environment, run.name)
+        // Compiled here first: the process below has nobody to tell the compiler's words to.
+        _ = try environment.guestOutput(name, GuestCommand.powerShell(Self.echoServers))
         _ = try startsAProcess(Self.echoes, in: name, environment)
         #expect(
             try await environment.eventually(timeout: .seconds(60)) {
@@ -61,12 +70,13 @@ extension IntegrationTests.Windows {
             "18000:8000", "18001:[::1]:8001", "18007:8001", "18008:7999", "15300:5300/udp", "15302:5399/udp",
         ]
         try IntegrationEnvironment.run(environment.cli, ["vm", "set", name] + forwards.flatMap { ["--forward", $0] })
-        // 18000 goes through MCP below, and a request with a forward the machine lacks changes nothing.
+        // 18000 goes alone: MCP removes it below, and a request naming a missing forward changes nothing.
         defer {
             _ = try? IntegrationEnvironment.run(
                 environment.cli,
                 ["vm", "set", name]
                     + ["18001", "18007", "18008", "15300/udp", "15302/udp"].flatMap { ["--unforward", $0] })
+            _ = try? IntegrationEnvironment.run(environment.cli, ["vm", "set", name, "--unforward", "18000"])
         }
 
         let file = environment.workDirectory.appending(path: "\(name)-forward.bin")

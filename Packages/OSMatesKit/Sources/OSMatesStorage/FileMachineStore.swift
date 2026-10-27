@@ -692,7 +692,9 @@ public struct FileMachineStore: MachineStore {
         }
     }
 
-    public func details(of record: SnapshotRecord, of id: VirtualMachineID) async -> SnapshotDetails {
+    public func details(of record: SnapshotRecord, of id: VirtualMachineID, includingReclaimableBytes: Bool) async
+        -> SnapshotDetails
+    {
         let files = bundle(for: id).snapshot(record.id)
         let state = files.savedState
         let stateFiles = [state.virtualizationState, state.memory, state.machineState]
@@ -700,7 +702,7 @@ public struct FileMachineStore: MachineStore {
             try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? UInt64
         }
         return SnapshotDetails(
-            record: record, reclaimableBytes: PrivateSize.ofFiles(in: files.url),
+            record: record, reclaimableBytes: includingReclaimableBytes ? PrivateSize.ofFiles(in: files.url) : nil,
             savedStateBytes: stateSizes.isEmpty ? nil : stateSizes.reduce(0, +),
             hasScreen: FileManager.default.fileExists(atPath: files.screen.path))
     }

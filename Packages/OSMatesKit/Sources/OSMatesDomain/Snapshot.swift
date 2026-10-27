@@ -163,8 +163,7 @@ public struct MachineHardware: Codable, Hashable, Sendable {
     }
 }
 
-// A snapshot as a listing gives it: what deleting it frees, at least, the size of its saved memory, and whether it
-// keeps the screen (ADR-0079).
+// A snapshot as a listing gives it; what deleting it frees only when the listing asks (ADR-0079).
 public struct SnapshotDetails: Codable, Hashable, Sendable, Identifiable {
     public var record: SnapshotRecord
     // Blocks no other file shares; blocks two snapshots share count for neither, so it is a lower bound.

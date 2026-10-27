@@ -26,7 +26,7 @@ extension FileMachineStoreTests {
 
         #expect(try Data(contentsOf: bundle.snapshot(record.id).screen) == Self.png)
         #expect(try await store.snapshotScreen(record.id, of: configuration.id) == Self.png)
-        #expect(await store.details(of: record, of: configuration.id).hasScreen)
+        #expect(await store.details(of: record, of: configuration.id, includingReclaimableBytes: false).hasScreen)
     }
 
     @Test func clonesTheLastScreenOfAStoppedMachine() async throws {
@@ -47,7 +47,7 @@ extension FileMachineStoreTests {
         let record = try await snapshot("blank", of: configuration)
 
         #expect(try await store.snapshotScreen(record.id, of: configuration.id) == nil)
-        #expect(await !store.details(of: record, of: configuration.id).hasScreen)
+        #expect(await !store.details(of: record, of: configuration.id, includingReclaimableBytes: false).hasScreen)
     }
 
     @Test func rewritesAManifestAtomically() async throws {
@@ -82,7 +82,8 @@ extension FileMachineStoreTests {
         try disk.write(contentsOf: Data(repeating: 0x5A, count: 1 << 20))
         try disk.synchronize()
         let record = try await snapshot("shared", of: configuration)
-        let shared = try #require(await store.details(of: record, of: configuration.id).reclaimableBytes)
+        let shared = try #require(
+            await store.details(of: record, of: configuration.id, includingReclaimableBytes: true).reclaimableBytes)
 
         try disk.seek(toOffset: 4 << 20)
         try disk.write(contentsOf: Data(repeating: 0xA5, count: 1 << 20))
@@ -91,9 +92,22 @@ extension FileMachineStoreTests {
         try snapshotDisk.synchronize()
         try snapshotDisk.close()
 
-        let unshared = try #require(await store.details(of: record, of: configuration.id).reclaimableBytes)
+        let unshared = try #require(
+            await store.details(of: record, of: configuration.id, includingReclaimableBytes: true).reclaimableBytes)
         #expect(shared < 256 << 10, "only its small files")
         #expect(unshared - shared >= 1 << 20 && unshared - shared < (1 << 20) + (256 << 10))
+    }
+
+    @Test func readsWhatDeletingFreesOnlyWhenAsked() async throws {
+        let configuration = configuration()
+        _ = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
+        let record = try await snapshot("warm", of: configuration, screen: Self.png)
+
+        let listed = await store.details(of: record, of: configuration.id, includingReclaimableBytes: false)
+        let sized = await store.details(of: record, of: configuration.id, includingReclaimableBytes: true)
+
+        #expect(listed.reclaimableBytes == nil && listed.hasScreen)
+        #expect(sized.reclaimableBytes != nil && sized.hasScreen)
     }
 
     @Test func listsDetailsNewestLast() async throws {
@@ -106,7 +120,7 @@ extension FileMachineStoreTests {
         let records = try await store.snapshots(of: configuration.id)
         var details: [SnapshotDetails] = []
         for record in records {
-            details.append(await store.details(of: record, of: configuration.id))
+            details.append(await store.details(of: record, of: configuration.id, includingReclaimableBytes: false))
         }
         #expect(details.map(\.id) == [first.id, second.id])
     }

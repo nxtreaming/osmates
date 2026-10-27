@@ -39,7 +39,9 @@ import Testing
     }
 
     func scheduled() async throws -> [SnapshotRecord] {
-        try await supervisor.snapshots(of: "dev").map(\.record).filter { $0.origin.kind == .schedule }
+        try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.record).filter {
+            $0.origin.kind == .schedule
+        }
     }
 
     @Test func takesScheduledSnapshotsWhileRunning() async throws {

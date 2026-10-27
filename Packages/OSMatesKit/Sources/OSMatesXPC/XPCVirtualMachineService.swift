@@ -228,8 +228,10 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         ) { if case .snapshot(let snapshot) = $0 { snapshot } else { nil } }
     }
 
-    public func snapshots(of machine: String) async throws -> [SnapshotDetails] {
-        try await send(.listSnapshots(machine: machine), "listSnapshots") {
+    public func snapshots(of machine: String, includingReclaimableBytes: Bool) async throws -> [SnapshotDetails] {
+        try await send(
+            .listSnapshots(machine: machine, includingReclaimableBytes: includingReclaimableBytes), "listSnapshots"
+        ) {
             if case .snapshots(let snapshots) = $0 { snapshots } else { nil }
         }
     }

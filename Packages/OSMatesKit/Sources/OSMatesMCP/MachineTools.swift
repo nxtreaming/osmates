@@ -600,7 +600,8 @@ extension VirtualMachineToolbox {
 
     func listSnapshots(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let name = try Self.string(arguments, "vm")
-        let snapshots = try await service.snapshots(of: name)
+        // What deleting each frees takes a file system call per file, past the bound a listing has (ADR-0079).
+        let snapshots = try await service.snapshots(of: name, includingReclaimableBytes: false)
         let lines = snapshots.map(Self.describe)
         return MCPToolResult(
             content: [.text(lines.isEmpty ? "\(name) has no snapshots." : lines.joined(separator: "\n"))],

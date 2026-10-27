@@ -356,6 +356,7 @@ public actor FakeMachineStore: MachineStore {
     // The screens of snapshots, by snapshot, and what deleting each frees, which a test sets.
     public private(set) var screens: [UUID: Data] = [:]
     public private(set) var reclaimable: [UUID: UInt64] = [:]
+    public private(set) var reclaimableReads = 0
 
     public func setReclaimable(_ bytes: UInt64, of snapshot: UUID) {
         reclaimable[snapshot] = bytes
@@ -398,9 +399,15 @@ public actor FakeMachineStore: MachineStore {
         screens[snapshot]
     }
 
-    public func details(of record: SnapshotRecord, of id: VirtualMachineID) async -> SnapshotDetails {
-        SnapshotDetails(
-            record: record, reclaimableBytes: reclaimable[record.id], hasScreen: screens[record.id] != nil)
+    public func details(of record: SnapshotRecord, of id: VirtualMachineID, includingReclaimableBytes: Bool) async
+        -> SnapshotDetails
+    {
+        if includingReclaimableBytes {
+            reclaimableReads += 1
+        }
+        return SnapshotDetails(
+            record: record, reclaimableBytes: includingReclaimableBytes ? reclaimable[record.id] : nil,
+            hasScreen: screens[record.id] != nil)
     }
 
     public func discardStagedSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async {

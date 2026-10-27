@@ -199,6 +199,24 @@ import Testing
         #expect(control.endedCallers == [agent.input.caller, person.input.caller])
     }
 
+    // The listing reads what deleting each snapshot frees only when the request asks (ADR-0079 point 9).
+    @Test func aSnapshotListingSaysWhatDeletingFreesOnlyWhenAsked() async throws {
+        let machine = try await supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        let snapshot = try await supervisor.takeSnapshot(of: machine, origin: .manual, includingMemory: false)
+        await store.setReclaimable(3 << 30, of: snapshot.id)
+
+        for (asked, bytes, reads): (Bool, UInt64?, Int) in [(false, nil, 0), (true, 3 << 30, 1)] {
+            let reply = await send(.listSnapshots(machine: "dev", includingReclaimableBytes: asked), from: peer(.app))
+            guard case .snapshots(let snapshots) = reply else {
+                Issue.record("\(reply)")
+                continue
+            }
+            #expect(snapshots.map(\.reclaimableBytes) == [bytes], "asked \(asked)")
+            #expect(await store.reclaimableReads == reads, "asked \(asked)")
+        }
+    }
+
     // An agent changes forwards through its gate; only the person's ssh opens a stream to a guest (ADR-0084).
     @Test func forwardsAreEveryonesAndGuestStreamsThePersons() {
         let change = DaemonRequest.changeForwards(machine: "dev", add: [], remove: [])

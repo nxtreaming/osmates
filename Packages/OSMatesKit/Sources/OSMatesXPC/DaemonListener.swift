@@ -257,8 +257,10 @@ struct Router: Sendable {
                 let snapshot = try await service.createSnapshot(
                     of: machine, named: name, includingMemory: includingMemory)
                 return (.snapshot(snapshot), nil)
-            case .listSnapshots(let machine):
-                return (.snapshots(try await service.snapshots(of: machine)), nil)
+            case .listSnapshots(let machine, let includingReclaimableBytes):
+                let snapshots = try await service.snapshots(
+                    of: machine, includingReclaimableBytes: includingReclaimableBytes)
+                return (.snapshots(snapshots), nil)
             case .revertSnapshot(let machine, let snapshot):
                 return (.reverted(try await service.revert(machine, to: snapshot)), nil)
             case .deleteSnapshot(let machine, let snapshot):

@@ -6,14 +6,13 @@ import Testing
 
 @testable import OSMatesMCP
 
-// vm_snapshots names each snapshot by its identifier first, with why it was taken, what deleting it frees and whether
-// it is kept; a revert's result names the snapshot taken before it (ADR-0079).
+// vm_snapshots leaves out what deleting each frees; a revert's result names the snapshot taken before it (ADR-0079).
 @Suite(.timeLimit(.minutes(1))) struct VirtualMachineToolboxSnapshotTests {
     func text(_ result: JSONValue) -> String {
         (result["content"]?.arrayValue ?? []).compactMap { $0["text"]?.stringValue }.joined(separator: "\n")
     }
 
-    @Test func snapshotsListIdsOriginSizeAndKept() async throws {
+    @Test func snapshotsListIdsOriginAndKeptWithoutWhatDeletingFrees() async throws {
         let store = FakeMachineStore()
         let harness = Harness(store: store)
         _ = try await harness.supervisor.createMachine(
@@ -26,6 +25,19 @@ import Testing
 
         #expect(line.hasPrefix("\(snapshot.id) clean (disk, "))
         #expect(line.contains("taken by hand") && line.contains("kept"))
+        #expect(!line.contains("frees"), "\(line)")
+        #expect(await store.reclaimableReads == 0)
+    }
+
+    // `snapshot list` asks for what deleting each frees and shares the line.
+    @Test func aLineSaysWhatDeletingFreesWhenTheListingHasIt() {
+        let record = SnapshotRecord(
+            name: "clean", includesMemory: false,
+            hardware: MachineHardware(cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, display: nil))
+
+        let line = VirtualMachineToolbox.describe(
+            SnapshotDetails(record: record, reclaimableBytes: 3 << 30, hasScreen: true))
+
         #expect(line.contains("frees about \((3 << 30 as UInt64).formatted(.byteCount(style: .file)))"), "\(line)")
     }
 

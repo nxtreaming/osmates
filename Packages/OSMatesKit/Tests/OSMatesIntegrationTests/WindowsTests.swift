@@ -368,15 +368,17 @@ extension IntegrationTests {
         func startsAProcess(
             _ script: String, preparing: String = "", in name: String, _ environment: IntegrationEnvironment
         ) throws -> String {
-            let encoded = Data(script.utf16.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] }).base64EncodedString()
+            let command = GuestCommand.powerShell(script)
+            // Whole, as scripts may open alike; base64 has none of -like's wildcards.
+            let encoded = try #require(command.last)
             let started = try environment.guestOutput(
                 name, "powershell.exe", "-NoProfile", "-Command",
                 "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | "
-                    + "? { $_.ProcessId -ne $PID -and $_.CommandLine -like '*\(encoded.prefix(64))*' } | % { "
+                    + "? { $_.ProcessId -ne $PID -and $_.CommandLine -like '*\(encoded)*' } | % { "
                     + "$p = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue; "
                     + "if ($p) { $p.Kill(); [void]$p.WaitForExit(60000) } }; \(preparing)"
                     + "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments "
-                    + "@{CommandLine='powershell.exe -NoProfile -EncodedCommand \(encoded)'}; "
+                    + "@{CommandLine='\(command.joined(separator: " "))'}; "
                     + "\"$($r.ReturnValue) $($r.ProcessId)\"")
             return try #require(started.wholeMatch(of: /0 (\d+)/).map { String($0.output.1) }, "\(started)")
         }
@@ -1011,6 +1013,7 @@ extension IntegrationTests {
         struct Encryption: Decodable {
             var protection: String
             var encrypted: Int
+            var volume: String
             var protectors: [String]
             var tpmProtector: String
             var bootLogs: Int
@@ -1019,7 +1022,7 @@ extension IntegrationTests {
         static let encryption = """
             $v = Get-BitLockerVolume -MountPoint C:; \
             [pscustomobject]@{protection=[string]$v.ProtectionStatus; encrypted=[int]$v.EncryptionPercentage; \
-            protectors=@($v.KeyProtector | % { [string]$_.KeyProtectorType }); \
+            volume=[string]$v.VolumeStatus; protectors=@($v.KeyProtector | % { [string]$_.KeyProtectorType }); \
             tpmProtector=((manage-bde.exe -protectors -get C: -Type TPM) -join ' '); \
             bootLogs=@(Get-ChildItem C:\\Windows\\Logs\\MeasuredBoot -Filter *.log -ErrorAction SilentlyContinue | \
             ? Length -gt 0).Count} | ConvertTo-Json -Compress

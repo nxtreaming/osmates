@@ -51,6 +51,26 @@ extension IntegrationTests.Windows {
         return (enabled, partition)
     }
 
+    func fullProtection(
+        of name: String, in environment: IntegrationEnvironment, within limit: Duration,
+        since started: ContinuousClock.Instant = .now
+    ) async throws -> Encryption? {
+        var encryption: Encryption?
+        _ = try await environment.eventually(timeout: limit, every: .seconds(5)) {
+            encryption = try self.encryption(of: name, in: environment)
+            return encryption?.protection == "On" && encryption?.encrypted == 100
+        }
+        let waited = ContinuousClock.now - started
+        let status = ((try? environment.guestOutput(name, "manage-bde.exe", "-status", "C:")) ?? "")
+            .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.hasPrefix("Conversion Status") || $0.hasPrefix("Percentage") || $0.hasPrefix("Protection") }
+        let state = encryption.map { "\($0.protection), \($0.encrypted)%, \($0.volume)" } ?? "unread"
+        print(
+            "Windows: BitLocker of C: \(state) after \(waited); "
+                + "manage-bde: \(status.joined(separator: "; ")).")
+        return encryption
+    }
+
     func growsTheDiskAndC(_ run: WindowsRun) async throws {
         let (environment, name) = (run.environment, run.name)
         let disk = try run.bundle.rootDisk
@@ -92,7 +112,8 @@ extension IntegrationTests.Windows {
             try await environment.eventually(timeout: .seconds(300), every: .seconds(2)) {
                 try environment.event("the guest's C: grew to", of: name, after: mark) != nil
             }, "\((try? environment.events(of: name, after: mark)) ?? [])")
-        let took = ContinuousClock.now - connected
+        let growthSeen = ContinuousClock.now
+        let took = growthSeen - connected
 
         let after = try guestDisk(of: name, in: environment)
         print("Windows: \(took) after the agent connected, \(after).")
@@ -103,7 +124,9 @@ extension IntegrationTests.Windows {
         #expect(moved.offset + moved.size >= size - (16 << 20), "WinRE ends the disk: \(after)")
         let winreAfter = try winRE(of: name, in: environment)
         #expect(winreAfter.enabled && winreAfter.partition == moved.number)
-        #expect(try encryption(of: name, in: environment).protection == "On")
+        // Off and EncryptionSuspended until BitLocker encrypts the space C: gained, by itself in this boot (ADR-0088).
+        let afterGrowth = try await fullProtection(of: name, in: environment, within: .seconds(300), since: growthSeen)
+        #expect(afterGrowth?.protection == "On" && afterGrowth?.encrypted == 100, "after the growth")
         #expect(try environment.info(of: name).configuration?.partitionGrowth == nil)
 
         // The table Windows wrote, read on the host: WinRE's entry kept its type, identifier and attributes.
@@ -121,6 +144,8 @@ extension IntegrationTests.Windows {
         let outcome = try await startOutcome(of: name, in: environment)
         #expect(outcome == .bootedWindows, "the restart \(String(describing: outcome))")
         try await run.answers()
+        let afterRestart = try await fullProtection(of: name, in: environment, within: .seconds(60))
+        #expect(afterRestart?.protection == "On" && afterRestart?.encrypted == 100, "after the restart")
 
         try await run.stops()
         let reverted = try environment.run(environment.cli, "snapshot", "revert", name, snapshot)

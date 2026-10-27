@@ -390,9 +390,9 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_snapshots", title: "List a virtual machine's snapshots",
             description: """
-                Lists a machine's snapshots, oldest first: identifier, name, contents, date, why it was taken, what \
-                deleting it frees and whether it is kept. OSMates takes some itself: before your first change of a \
-                machine in this session, and before a revert. Name a snapshot by its identifier when names repeat.
+                Lists a machine's snapshots, oldest first: identifier, name, contents, date, why it was taken and \
+                whether it is kept. OSMates takes some itself: before your first change of a machine in this \
+                session, and before a revert. Name a snapshot by its identifier when names repeat.
                 """,
             inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
         MCPTool(
