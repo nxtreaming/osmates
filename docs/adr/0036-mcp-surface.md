@@ -14,7 +14,8 @@
   `vm_workspace_push` and `vm_workspace_diff` to the guest group: 37 tools.
   [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds `vm_grow_disk` to the machines:
   38 tools. Part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds `vm_suspend` to the machines and
-  `discard_memory` to `vm_stop`: 39 tools.
+  `discard_memory` to `vm_stop`: 39 tools. [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md) adds paths
+  and https URLs to `vm_create`'s `image`, and `checksum` and `user_data`; no tool is added.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests`, `MCPServerTests`, `VirtualMachineToolboxTests`, `OSMatesClientsTests`,
   `VisionTextRecognizerTests`, `IntegrationTests.AgentProtocol`, `IntegrationTests.ClientContract`

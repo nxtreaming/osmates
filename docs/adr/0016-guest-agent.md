@@ -7,6 +7,9 @@
   ssh waits up to 30 seconds for the address.
   [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds `disk/grow`, which grows the
   guest's system volume to fill a grown disk.
+  Point 7 is amended by [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md): the per-boot script, also on
+  the seed as `osmates-install`, runs the agent under systemd or OpenRC and repairs the account's shell, password lock
+  and doas rule first.
 - Date: 2026-10-07
 - Evidence: `IntegrationTests.GuestAgent`, `IntegrationTests.Snapshots`, `IntegrationTests.CloudImages`,
   `OSMatesGuestAgentTests`, the agent's own tests (`cd osmates-agent && cargo test`)

@@ -2,6 +2,8 @@
 
 - Status: accepted. Found while verifying roadmap FX-30. Amends point 1 of [ADR-0017](0017-macos-machines.md):
   `osmatesd` looks `VZMacOSRestoreImage.latestSupported` up in a process of its own.
+  [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md) unpacks every disk image the same way, in
+  `osmatesd --unpack-image`.
 - Date: 2026-10-20
 - Evidence: `RestoreImagesTests` (the lookup's argument, the image it prints, what it says when it fails); probes on a
   macOS 27.0.1 (26A434) host: six lookups in one process over 18 minutes all worked; in another process every lookup

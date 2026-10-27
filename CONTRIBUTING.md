@@ -97,6 +97,13 @@ Debian and Ubuntu boot, and is timing-sensitive
 `IntegrationTests.Snapshots.revertsAMachineWithADisplayToItsMemory` opens a Debian machine's window, and
 `bootsAMemorySnapshotsDisksWhenItsMemoryDoesNotLoad` writes zeros over a snapshot's saved memory on purpose, so that
 its revert boots the disk ([ADR-0079](docs/adr/0079-snapshots-and-machine-settings.md) point 13).
+`IntegrationTests.CustomImages` makes Linux machines from vendors' arm64 disk images by URL, by a file it downloads and
+from an ASIF image `diskutil` makes of the Debian RAW, one at a time, and downloads about 6.5 GB into the image cache the
+first time; `runsAnImageWithoutCloudInit` types the agent's install command at a Debian nocloud machine's console
+([ADR-0090](docs/adr/0090-linux-machines-from-any-arm64-disk-image.md)). The unit tests' `ASIFImageTests` run
+`diskutil image create` and attach nothing, and `VendorImageTests` compares vendor images with QEMU's when
+`OSMATES_VENDOR_IMAGES` names a folder of them. `Tests/OSMatesImagesTests/Fixtures/make-qcow2-fixtures.sh` makes the
+qcow2 fixtures with Homebrew's `qemu-img` and `qemu-io`; the fixtures are committed, so the tests need no QEMU.
 FX-20's probe runs only on request, overnight: `OSMATES_MEMORY_PROBE=1 INTEGRATION_FILTER=IntegrationTests/GuestMemory
 make integration`. It makes an 8 GiB machine of each Linux image, and a control one of Ubuntu whose disks are attached
 as the framework does by default, one at a time, runs each 8 times (`OSMATES_MEMORY_PROBE_RUNS`), and pushes about 3 GiB

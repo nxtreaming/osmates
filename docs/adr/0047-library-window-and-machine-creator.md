@@ -22,6 +22,9 @@
   Start from the library ask osmatesd to show the window before they yield activation, and only while OSMates is the
   active app. [ADR-0091](0091-quitting-a-machine-asks-first.md) adds to point 3: Settings > General has what a
   machine's Quit does; point 1 stays, the library's Quit stops nothing and asks nothing.
+  [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md) adds Linux from a Disk Image to point 10's choices, a
+  User Data row to every Linux choice, and a handed disk image to point 11, read where it is and never copied into the
+  bundle; an ASIF image is copied once into the image cache for `diskutil`.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,

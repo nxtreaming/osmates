@@ -20,6 +20,8 @@
   carries a version resource and ships unsigned, a signed one ships only as the build with one signature added, and
   with Smart App Control on Windows does not run the unsigned agent unless the cloud predicts it safe, so OSMates has
   no agent there.
+  Point 6 is amended by [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md): under OpenRC,
+  supervise-daemon starts the new agent, as many times as it takes.
 - Date: 2026-10-09
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `keeps_the_bootstrap`, the `update`, `install` and
   `server` tests), `GuestAgentChannelTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`,

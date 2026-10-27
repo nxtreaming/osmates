@@ -108,6 +108,7 @@
   - FX-20 từ S lên M: thêm tới 3 ngày; về lại S nếu đĩa gắn `cached` giữ được bộ nhớ, vì không cần nhánh kernel 16 KiB.
 - Ngày 2026-10-26 DV-02 từ L lên XL theo thiết kế, 19,5 ngày: share trên máy VZ, phát lại thay đổi của Mac, workspace
   và preset "agent sandbox".
+- Ngày 2026-10-27 LX-01 từ M lên L theo thiết kế, 9 ngày: thêm 2 ngày.
 - WG-13 nằm ngoài đường găng, nhưng một người làm nên vẫn tốn tới 2 ngày.
 
 ## 4. Danh sách task
@@ -618,7 +619,13 @@ Chung:
 
 Linux:
 
-- [ ] **LX-01** (P0, M) Image tùy ý: cloud image arm64 bất kỳ, qcow2, raw hoặc ASIF, kèm user-data.
+- [ ] **LX-01** (P0, L) Image tùy ý: cloud image arm64 bất kỳ, qcow2 (v2, v3, nén deflate, extended L2), RAW, RAW trong xz hoặc ASIF (đổi sang RAW bằng `diskutil image create from`), từ file hay URL HTTPS, kèm user-data ([ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)).
+  - `vm create --image <tên, đường dẫn hay URL> [--checksum] [--user-data]`, `vm_create` và trình tạo của app; URL bắt buộc checksum (digest hoặc file checksum), OSMates gợi ý file checksum nằm cạnh ảnh; tải tiếp được, chung cache theo digest; file đưa qua descriptor.
+  - Định dạng nhận theo nội dung; từ chối có lý do và cách sửa: qcow2 có backing file, data file ngoài, mã hóa, nén zstd; VMDK, VHD, ISO, gzip, ảnh mã hóa. Giải nén chạy trong tiến trình riêng `osmatesd --unpack-image`; mọi trường của qcow2, tar và xz bị chặn; file checksum đọc tối đa 1 MiB, redirect chỉ sang HTTPS.
+  - Chỉ từ chối ảnh mà firmware chắc chắn không boot: không phân vùng FAT nào có `\EFI\BOOT\BOOTAA64.EFI` là PE máy `0xAA64`; ảnh x86_64 bị từ chối nêu `BOOTX64.EFI`.
+  - User-data (tới 1 MiB, mọi loại cloud-init đọc, gzip giải nén trên Mac) ghép vào seed bằng MIME multi-part: phần của người trước, phần của OSMates sau với `merge_how` nối list; tài khoản và agent của OSMates luôn còn, giá trị khác trùng thì của người thắng; clone không chạy lại user-data.
+  - Agent chạy dưới systemd hoặc OpenRC; tài khoản luôn có shell tồn tại, có doas trên ảnh có doas; ảnh không có cloud-init vẫn boot, `vm info` và `vm start --wait agent` đưa lệnh cài agent từ seed (`osmates-install`). Arch Linux ARM không có disk image nên không thử.
+  - Xong khi: `IntegrationTests.CustomImages` tạo, boot và có agent trả lời trên Debian 13 (RAW qua URL với `SHA512SUMS`), Ubuntu 26.04 (qcow2 nén, từ file), Fedora 44 (qcow2 qua URL với `CHECKSUM`), Alpine 3.24 (qcow2, OpenRC, shell tồn tại và `doas true` chạy được) và openSUSE Leap 16.0 (qcow2) và một ảnh ASIF làm từ RAW của Debian; mỗi máy chạy user-data của người (cloud-config, script, MIME, gzip, Jinja) mà vẫn có tài khoản, SSH key và agent của OSMates, hostname của người thắng, `/` lớn theo đĩa; clone của máy Debian không chạy lại user-data; máy thứ hai từ cùng nguồn tạo trong 5 giây; ảnh x86_64, VHD, qcow2 có backing file, URL `http://`, thiếu hay sai checksum bị từ chối với lý do trước khi có bundle; Debian 13 nocloud vẫn tạo và boot, `vm start --wait agent` báo agent chưa từng trả lời kèm lệnh, gõ lệnh đó qua màn hình thì agent trả lời; một phiên `osmates mcp` tạo máy từ URL có checksum và user-data; fuzz test của reader qcow2, tar và xz không crash.
 - [ ] **LX-02** (P1, L) Cài từ ISO có autoinstall, kickstart hoặc preseed:
   - Ubuntu Desktop, Fedora Workstation, Kali, Pop!_OS, CentOS Stream, Debian, Arch, openSUSE.
   - Chế độ "ISO bất kỳ" cài tay.
