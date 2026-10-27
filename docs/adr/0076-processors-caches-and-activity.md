@@ -7,7 +7,8 @@
   point 1 of [ADR-0070](0070-engine-threads-run-at-user-initiated-qos.md): the machine's own queue runs at
   user-initiated QoS too, for the activity meter. Adds `processors` after `smbios` and `activity` after `pause` to
   point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md), 53 steps in all. Records a grey area under
-  [ADR-0002](0002-public-apis-only.md). Roadmap WE-15 and the rest of WE-17.
+  [ADR-0002](0002-public-apis-only.md). Roadmap WE-15 and the rest of WE-17. Measurements added on 2026-10-27, after
+  group run 3: `top` reads a process's CPU below the kernel's CPU time, which point 6 reports.
 - Date: 2026-10-24
 - Evidence: `ACPITablesTests` (`describesTheProcessorTopology`, `chainsTheSharedLevelsWithinThePackage`,
   `describesTheDebugPort`, `placesSixteenCPUsInEachAffinityGroup`, `describesNoCachesWhenTheVCPUReportsNone`,
@@ -22,7 +23,8 @@
   `LibraryUITests` (`testShowsTheActivityOfARunningEngineMachine`, `testStartsAMachineAndShowsItsThumbnail`); `IntegrationTests.HypervisorEngine`
   (`describesItsProcessorsAndCaches`, `reportsWhatTheGuestAndItsProcessDo`, `describesTheMachineWithSMBIOS`),
   `IntegrationTests.Windows` (`processors`, `activity`), `IntegrationTests.CloudImages`; probes of
-  Hypervisor.framework's vCPU configuration and GIC on the development Mac (M4 Pro, macOS 27.0), in Context
+  Hypervisor.framework's vCPU configuration and GIC on the development Mac (M4 Pro, macOS 27.0), in Context; a process
+  spinning on 4 threads, read by `top`, `getrusage` and `ps`, in Measurements
 
 ## Context
 
@@ -158,3 +160,19 @@ Rejected:
 - Without an SMMU, Windows' Kernel DMA Protection stays off, as before.
 - Kernel debugging over the serial port needs a PL011 that takes input, which the engine does not have
   ([ADR-0018](0018-hypervisor-engine.md)).
+
+## Measurements
+
+`top` against the kernel's CPU time, on 2026-10-27 on the development Mac (M4 Pro, macOS 27.0.1): a process spinning
+on 4 threads at nice 20, no machine running, a load average of 7.5 to 10.
+
+| Reader | CPU, 100% a core |
+|---|---|
+| `top -l 2 -s 5 -pid`, 8 samples | 380.2 to 384.4% |
+| `getrusage` in the process, each 5 s | 395.0 to 399.8% |
+| `ps -o time=` over 20 s | 393.9% |
+
+`top` reads about 3.5% below `getrusage` and `ps`, which give the kernel's CPU time. At 4 busy cores that is 12 to 16
+points. Group run 3 compared `vm info`'s Mac CPU, from `getrusage` (point 6), with `top` within 10 points while a
+Windows guest spun on 4 vCPUs, and found `top` 3.7% and 3.6% lower in its two runs. A check of the Mac CPU compares
+with the worker's `ps -o time=` over the same 5 seconds, and logs `top`'s figure.
