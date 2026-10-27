@@ -2,21 +2,23 @@ import Darwin
 import Foundation
 import Synchronization
 
-// A machine's RAM in a file (ADR-0064). Four threads write it in 64 MiB stripes without the page cache. They leave out
-// the 16 KiB pages of zeros, without reading those the guest never touched, and punch their runs into holes, which APFS
-// otherwise fills now and then. A restore reads the file's data regions back with as many threads into memory nothing
-// has written, so the holes stay zero there.
+// A machine's RAM in a file of 1 MiB blocks (ADR-0064): a block that holds a page of data is written whole, its other
+// pages from a buffer of zeros so that untouched ones are never read, and a block without data is a hole.
 enum MemoryImage {
     static let threadCount = 4
     static let stripe = 64 << 20
+    static let block = 1 << 20
     static let page = 16 << 10
 
-    // pwrite(2), which tests replace to fail a write.
-    typealias Writer = @Sendable (_ descriptor: Int32, _ bytes: UnsafeRawPointer, _ count: Int, _ offset: off_t) -> Int
+    // pwritev(2), which tests replace to fail a write.
+    typealias Writer =
+        @Sendable (
+            _ descriptor: Int32, _ vectors: UnsafePointer<iovec>, _ count: Int32, _ offset: off_t
+        ) -> Int
 
-    // Returns the bytes of data written; on a failure no file is left.
+    // Returns the bytes written, whole blocks; on a failure no file is left.
     static func write(
-        _ memory: GuestMemory, to url: URL, using writer: @escaping Writer = { pwrite($0, $1, $2, $3) }
+        _ memory: GuestMemory, to url: URL, using writer: @escaping Writer = { pwritev($0, $1, $2, $3) }
     ) throws -> Int {
         let size = Int(memory.size)
         let descriptor = open(url.path, O_CREAT | O_TRUNC | O_RDWR | O_CLOEXEC, 0o600)
@@ -29,17 +31,21 @@ enum MemoryImage {
         guard fcntl(descriptor, F_NOCACHE, 1) != -1, ftruncate(descriptor, off_t(size)) == 0 else {
             throw writeFailure(errno, url)
         }
+        let zeros = Zeros()
         let written = Atomic(0)
         let failure = Mutex<Int32?>(nil)
-        // Each stripe's runs of data, which the holes are punched between: the memory stands still meanwhile.
+        // Each stripe's runs of blocks, which the holes are punched between: the memory stands still meanwhile.
         let runs = Mutex([[Range<Int>]](repeating: [], count: stripes(in: size)))
         DispatchQueue.concurrentPerform(iterations: threadCount) { worker in
             for stripe in stride(from: worker, to: stripes(in: size), by: threadCount) {
-                let data = dataRuns(of: memory, in: range(ofStripe: stripe, in: size))
-                runs.withLock { $0[stripe] = data }
-                for run in data {
+                let range = range(ofStripe: stripe, in: size)
+                let data = dataPages(of: memory, in: range)
+                let blocks = blockRuns(holding: data, in: range)
+                runs.withLock { $0[stripe] = blocks }
+                for run in blocks {
                     guard failure.withLock({ $0 == nil }) else { return }
-                    if let error = writeAll(descriptor, memory.pointer + run.lowerBound, run, writer) {
+                    let pieces = vectors(for: run, of: memory, data: data, in: range, zeros: zeros.pointer)
+                    if let error = writeAll(descriptor, pieces, at: run.lowerBound, writer) {
                         failure.withLock { $0 = $0 ?? error }
                         return
                     }
@@ -51,7 +57,7 @@ enum MemoryImage {
             throw writeFailure(error, url)
         }
         guard fcntl(descriptor, F_FULLFSYNC) != -1 else { throw writeFailure(errno, url) }
-        // A hole only saves room, as a run reads as zeros either way, so a volume without holes is no failure.
+        // A hole only saves room, as a block reads as zeros either way, so a volume without holes is no failure.
         let stripeRuns = runs.withLock { $0 }
         DispatchQueue.concurrentPerform(iterations: threadCount) { worker in
             for stripe in stride(from: worker, to: stripes(in: size), by: threadCount) {
@@ -65,6 +71,19 @@ enum MemoryImage {
         guard fcntl(descriptor, F_FULLFSYNC) != -1 else { throw writeFailure(errno, url) }
         isComplete = true
         return written.load(ordering: .relaxed)
+    }
+
+    // A block of zeros, which every thread writes from and nothing writes to.
+    private final class Zeros: @unchecked Sendable {
+        let pointer = UnsafeMutableRawPointer.allocate(byteCount: MemoryImage.block, alignment: MemoryImage.page)
+
+        init() {
+            pointer.initializeMemory(as: UInt8.self, repeating: 0, count: MemoryImage.block)
+        }
+
+        deinit {
+            pointer.deallocate()
+        }
     }
 
     // Into memory nothing has written since it was mapped, so that what the file leaves as holes reads as zeros.
@@ -123,15 +142,24 @@ enum MemoryImage {
         index * stripe..<min(size, (index + 1) * stripe)
     }
 
-    // The runs of pages in `range` that hold anything but zeros. A page that is neither in memory nor paged out was
-    // never touched: reading it would have the host fill it with zeros and keep it.
-    private static func dataRuns(of memory: GuestMemory, in range: Range<Int>) -> [Range<Int>] {
+    // Whether each page in `range` holds anything but zeros. A page that is neither in memory nor paged out was never
+    // touched: reading it would have the host fill it with zeros and keep it.
+    private static func dataPages(of memory: GuestMemory, in range: Range<Int>) -> [Bool] {
         let touched = touchedPages(of: memory, in: range)
+        return touched.indices.map { index in
+            let offset = range.lowerBound + index * page
+            return touched[index] && !isZero(memory.pointer + offset, count: min(page, range.upperBound - offset))
+        }
+    }
+
+    private static func blockRuns(holding data: [Bool], in range: Range<Int>) -> [Range<Int>] {
+        let pagesPerBlock = block / page
         var runs: [Range<Int>] = []
         var offset = range.lowerBound
         while offset < range.upperBound {
-            let end = min(range.upperBound, offset + page)
-            if touched[(offset - range.lowerBound) / page], !isZero(memory.pointer + offset, count: end - offset) {
+            let end = min(range.upperBound, offset + block)
+            let first = (offset - range.lowerBound) / page
+            if data[first..<min(data.count, first + pagesPerBlock)].contains(true) {
                 if let last = runs.last, last.upperBound == offset {
                     runs[runs.count - 1] = last.lowerBound..<end
                 } else {
@@ -141,6 +169,27 @@ enum MemoryImage {
             offset = end
         }
         return runs
+    }
+
+    // A run's pages of data from the memory, and the rest from `zeros`, a block at most each.
+    private static func vectors(
+        for run: Range<Int>, of memory: GuestMemory, data: [Bool], in range: Range<Int>,
+        zeros: UnsafeMutableRawPointer
+    ) -> [iovec] {
+        var pieces: [iovec] = []
+        var offset = run.lowerBound
+        while offset < run.upperBound {
+            let isData = data[(offset - range.lowerBound) / page]
+            var end = offset
+            while end < run.upperBound, data[(end - range.lowerBound) / page] == isData,
+                isData || end - offset < block
+            {
+                end = min(run.upperBound, end + page)
+            }
+            pieces.append(iovec(iov_base: isData ? memory.pointer + offset : zeros, iov_len: end - offset))
+            offset = end
+        }
+        return pieces
     }
 
     // By mincore(2), for each page in `range`; all of them when it fails.
@@ -198,14 +247,26 @@ enum MemoryImage {
         return regions
     }
 
-    private static func writeAll(
-        _ descriptor: Int32, _ bytes: UnsafeRawPointer, _ range: Range<Int>, _ writer: Writer
-    ) -> Int32? {
-        var done = 0
-        while done < range.count {
-            let written = writer(descriptor, bytes + done, range.count - done, off_t(range.lowerBound + done))
+    // IOV_MAX vectors a call at most, again after a short write.
+    private static func writeAll(_ descriptor: Int32, _ pieces: [iovec], at offset: Int, _ writer: Writer) -> Int32? {
+        var pieces = pieces[...]
+        var offset = offset
+        while !pieces.isEmpty {
+            let count = min(pieces.count, Int(IOV_MAX))
+            let written = Array(pieces.prefix(count)).withUnsafeBufferPointer { vectors in
+                vectors.baseAddress.map { writer(descriptor, $0, Int32(count), off_t(offset)) } ?? 0
+            }
             guard written > 0 else { return written < 0 ? errno : EIO }
-            done += written
+            offset += written
+            var left = written
+            while let first = pieces.first, left >= first.iov_len {
+                left -= first.iov_len
+                pieces.removeFirst()
+            }
+            if left > 0, let first = pieces.first {
+                pieces[pieces.startIndex] = iovec(
+                    iov_base: first.iov_base?.advanced(by: left), iov_len: first.iov_len - left)
+            }
         }
         return nil
     }

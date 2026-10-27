@@ -891,7 +891,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             unlink(files.memory.path)
             throw error
         }
-        Self.logger.notice("Saved \(self.spec.name, privacy: .public)'s memory, \(written >> 20) MiB of data")
+        Self.logger.notice("Saved \(self.spec.name, privacy: .public)'s memory, \(written >> 20) MiB written")
         let plist = (try? FileManager.default.attributesOfItem(atPath: files.machineState.path)[.size] as? UInt64) ?? 0
         return SavedMachine(savedAt: state.savedAt, bytes: UInt64(written) + plist)
     }
