@@ -137,6 +137,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         // The next answers of these methods are lost on the way back, after the agent did the work.
         var losesAnswers: [String: Int] = [:]
         var sharesRoot: String?
+        var operatingSystem = FakeGuestAgent.info.operatingSystem
         var shareMountPoint: String?
         var mountedGeneration: String?
         var shareMounts: [(generation: String, names: [String], force: Bool)] = []
@@ -842,8 +843,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         try await answer("guest/info")
         var info = Self.info
         let offset: Duration
-        (info.sharesRoot, info.addresses, offset) = state.withLock { state in
-            (state.sharesRoot, state.addresses, state.clockOffset)
+        (info.sharesRoot, info.addresses, info.operatingSystem, offset) = state.withLock { state in
+            (state.sharesRoot, state.addresses, state.operatingSystem, state.clockOffset)
         }
         info.time = Date.now.addingTimeInterval(offset / .seconds(1))
         return info
@@ -897,6 +898,12 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     public var addresses: [GuestAddress] {
         get { state.withLock { $0.addresses } }
         set { state.withLock { $0.addresses = newValue } }
+    }
+
+    // The system info() names, such as "macOS 27.2".
+    public var operatingSystem: String {
+        get { state.withLock { $0.operatingSystem } }
+        set { state.withLock { $0.operatingSystem = newValue } }
     }
 
     // Where Windows mounted the shares, once it has (ADR-0043).

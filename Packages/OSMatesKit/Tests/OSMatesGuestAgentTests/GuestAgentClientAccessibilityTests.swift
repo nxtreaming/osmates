@@ -212,22 +212,32 @@ import Testing
         }
     }
 
-    // macOS has not allowed OSMates Agent: the message tells the person where to allow it (ADR-0081).
+    // macOS has not allowed OSMates Agent: the message tells the person where to allow it, in the pane of the guest's
+    // version, which the caller adds (ADR-0081).
     @Test func aMissingPermissionIsItsOwnError() async throws {
         let message = "macOS has not allowed OSMates Agent to use accessibility features"
         let client = try await Self.refusing(-32011, message, ["permission": "accessibility"]).connect()
 
-        await #expect(throws: ServiceError.guestAccessibilityNotAllowed) {
+        await #expect(throws: ServiceError.guestAccessibilityNotAllowed(nil)) {
             try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1)
         }
-        await #expect(throws: ServiceError.guestAccessibilityNotAllowed) {
+        await #expect(throws: ServiceError.guestAccessibilityNotAllowed(nil)) {
             try await client.act(ElementAction(ref: "kqzxw7", kind: .invoke), epoch: 1)
         }
         #expect(client.isConnected)
-        let text = ServiceError.guestAccessibilityNotAllowed.description
+        let text = ServiceError.guestAccessibilityNotAllowed(.deviceControlAndDataAccess).description
         #expect(text.contains("A person at the machine's window allows it once"))
-        #expect(text.contains("System Settings > Privacy & Security > Accessibility"))
+        #expect(
+            text.contains("otherwise in System Settings > Privacy & Security > Device Control and Data Access, by"),
+            "\(text)")
         #expect(text.contains("Clones of the machine keep it."))
+        #expect(
+            ServiceError.guestAccessibilityNotAllowed(.accessibility).description.contains(
+                "System Settings > Privacy & Security > Accessibility, by turning on OSMates Agent."))
+        #expect(
+            ServiceError.guestAccessibilityNotAllowed(nil).description.contains(
+                "System Settings > Privacy & Security > Device Control and Data Access (Accessibility before macOS "
+                    + "27), by"))
     }
 
     // Only exactly {"permission": "accessibility"} is the permission's error (ADR-0081 point 14).

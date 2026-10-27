@@ -315,7 +315,7 @@ public final class GuestAgentChannel: GuestAgentUpdater {
                 guard error.dataNames == ["permission"], error.data?.permission == "accessibility" else {
                     throw violation("The agent named a missing permission other than accessibility.")
                 }
-                throw ServiceError.guestAccessibilityNotAllowed
+                throw ServiceError.guestAccessibilityNotAllowed(nil)
             case RPCError.connectFailed:
                 guard let reason = error.data?.reason.flatMap(GuestConnectFailure.init(rawValue:)) else {
                     throw violation("The agent named no reason for a connection that failed.")

@@ -654,16 +654,25 @@ import Testing
         #expect(refused.contains("Defender blocked it"))
     }
 
-    // macOS says whether OSMates Agent may use accessibility features, read live from its helper (ADR-0081).
+    // macOS says whether OSMates Agent may use accessibility features, read live from its helper, and where the
+    // guest's version lists it (ADR-0081).
     @Test func describesTheAccessibilityPermission() async throws {
         try await startMachine()
         let info = { try await self.text(self.harness.callTool("vm_info", ["vm": "alpine"])) }
+        func guest(_ system: String) -> GuestInfo {
+            GuestInfo(hostname: "mac", operatingSystem: system, kernel: "Darwin", addresses: [])
+        }
+        func session(allowed: Bool) -> GuestSessionState {
+            GuestSessionState(isGraphical: true, user: "dat", isAccessibilityAllowed: allowed)
+        }
 
-        control.reportedAgentStatus = GuestAgentStatus(
-            session: GuestSessionState(isGraphical: true, user: "dat", isAccessibilityAllowed: false))
+        control.reportedAgentStatus = GuestAgentStatus(guest: guest("macOS 27.2"), session: session(allowed: false))
         let notAllowed = try await info()
-        control.reportedAgentStatus = GuestAgentStatus(
-            session: GuestSessionState(isGraphical: true, user: "dat", isAccessibilityAllowed: true))
+        control.reportedAgentStatus = GuestAgentStatus(guest: guest("macOS 26.4"), session: session(allowed: false))
+        let older = try await info()
+        control.reportedAgentStatus = GuestAgentStatus(session: session(allowed: false))
+        let unknown = try await info()
+        control.reportedAgentStatus = GuestAgentStatus(guest: guest("macOS 27.2"), session: session(allowed: true))
         let allowed = try await info()
         control.reportedAgentStatus = GuestAgentStatus(
             session: GuestSessionState(isGraphical: true, user: "dat", isLocked: false))
@@ -672,7 +681,13 @@ import Testing
         #expect(
             notAllowed.contains(
                 "Accessibility: not allowed yet; a person allows OSMates Agent in the machine's System Settings > "
-                    + "Privacy & Security > Accessibility."), "\(notAllowed)")
+                    + "Privacy & Security > Device Control and Data Access."), "\(notAllowed)")
+        #expect(
+            older.contains("in the machine's System Settings > Privacy & Security > Accessibility."), "\(older)")
+        #expect(
+            unknown.contains(
+                "in the machine's System Settings > Privacy & Security > Device Control and Data Access (Accessibility "
+                    + "before macOS 27)."), "\(unknown)")
         #expect(allowed.contains("Accessibility: allowed."), "\(allowed)")
         #expect(!windows.contains("Accessibility"), "\(windows)")
         #expect(notAllowed.contains("Screen: dat is signed in"))

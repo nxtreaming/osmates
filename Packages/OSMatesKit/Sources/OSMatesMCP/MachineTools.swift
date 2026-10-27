@@ -144,11 +144,12 @@ extension VirtualMachineToolbox {
                     ? "" : "; prompts: " + session.dialogs.map(\.rawValue).joined(separator: ", ")
                 lines.append("Screen: \(state)\(prompts).")
                 if let allowed = session.isAccessibilityAllowed {
+                    let pane = agent.guest.flatMap(MacAccessibilityPane.init(guest:))
                     lines.append(
                         allowed
                             ? "Accessibility: allowed."
-                            : "Accessibility: not allowed yet; a person allows OSMates Agent in the machine's System "
-                                + "Settings > Privacy & Security > Accessibility.")
+                            : "Accessibility: not allowed yet; a person allows OSMates Agent in the machine's "
+                                + "\(MacAccessibilityPane.path(of: pane)).")
                 }
             }
         }
