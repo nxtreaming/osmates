@@ -10,6 +10,8 @@ set -euo pipefail
 # and license (ADR-0030, ADR-0042, ADR-0043).
 # When OSMATES_WINDOWS_AGENT, a build setting or an environment variable, names a file, it ships as the Windows agent
 # once scripts/check-authenticode.sh has found it to be this build with one Authenticode signature (ADR-0089).
+# OSMATES_AGENT_FEATURES names Cargo features, built in a target folder of their own: `make update-variant` sets
+# build-variant, which gives the agents another build with the same protocol (ADR-0093).
 
 if [[ $# -ne 1 ]]; then
     echo "usage: $0 <resources folder>" >&2
@@ -37,6 +39,11 @@ fi
 
 # Cargo reads .cargo/config.toml from the working directory, not from the manifest path.
 cd "$CRATE"
+FEATURES="${OSMATES_AGENT_FEATURES:-}"
+TARGET_DIR=target
+if [[ -n "$FEATURES" ]]; then
+    TARGET_DIR="target/features-${FEATURES//[^a-z0-9-]/_}"
+fi
 # Panic messages name the dependencies' and the standard library's sources, in the builder's Cargo and rustup
 # folders, or under /rustc/<commit> without rust-src. Fixed names make a commit's build the same on any Mac
 # (ADR-0040). RUSTFLAGS would replace the crate's own flags for the target; --config adds to them.
@@ -45,13 +52,14 @@ COMMIT="$(rustc -vV | sed -n 's/^commit-hash: //p')"
 build() {
     local remap="[\"--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo\", "
     remap+="\"--remap-path-prefix=$SOURCES=/rustc/$COMMIT\"]"
-    cargo build --release --locked --target "$1" --config "target.$1.rustflags=$remap"
+    cargo build --release --locked --target "$1" --config "target.$1.rustflags=$remap" --target-dir "$TARGET_DIR" \
+        ${FEATURES:+--features "$FEATURES"}
 }
 build aarch64-unknown-linux-musl
 build aarch64-pc-windows-gnullvm
 MACOSX_DEPLOYMENT_TARGET=27.0 build aarch64-apple-darwin
-install -m 0755 target/aarch64-unknown-linux-musl/release/osmates-agent "$OUTPUT/osmates-agent-linux-arm64"
-WINDOWS=target/aarch64-pc-windows-gnullvm/release/osmates-agent.exe
+install -m 0755 "$TARGET_DIR/aarch64-unknown-linux-musl/release/osmates-agent" "$OUTPUT/osmates-agent-linux-arm64"
+WINDOWS="$TARGET_DIR/aarch64-pc-windows-gnullvm/release/osmates-agent.exe"
 if [[ -n "$SIGNED_WINDOWS" ]]; then
     "$CRATE/../scripts/check-authenticode.sh" "$WINDOWS" "$SIGNED_WINDOWS"
     WINDOWS="$SIGNED_WINDOWS"
@@ -68,7 +76,7 @@ WINFSP="$CRATE/../ThirdParty/winfsp"
 mkdir -p "$OUTPUT/WindowsDrivers/winfsp"
 install -m 0644 "$WINFSP/winfsp-2.1.25156.msi" "$WINFSP/License.txt" "$OUTPUT/WindowsDrivers/winfsp/"
 
-UNSIGNED="$CRATE/target/aarch64-apple-darwin/release/osmates-agent"
+UNSIGNED="$CRATE/$TARGET_DIR/aarch64-apple-darwin/release/osmates-agent"
 mkdir -p target/macos-signed
 # `make agent-variant` signs its package with the identity the app's last build used.
 printf '%s' "$IDENTITY" >target/macos-signed/identity

@@ -11,6 +11,8 @@ SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesSBOMTool 
 	$(PACKAGE)/Sources $(PACKAGE)/Tests
 AGENT         := osmates-agent
 AGENT_VARIANT := .build/agent-variant
+UPDATE_VARIANT := .build/xcode-update-variant
+UPDATE_VARIANT_APP := $(UPDATE_VARIANT)/Build/Products/$(CONFIGURATION)/OSMates.app
 AGENT_TARGETS := aarch64-unknown-linux-musl aarch64-pc-windows-gnullvm aarch64-apple-darwin
 ARCH_PROBES   := .cache/arch-probes
 STATE_PROBE   := .build/state-probe/osmates-state-probe
@@ -35,8 +37,9 @@ CHANNEL       ?=
 DMG           ?=
 SBOM_OUTPUT   ?= $(dir $(DMG))
 
-.PHONY: all build build-tests agent agent-variant libtpms test integration windows-base uitest contract format lint \
-	check clean integration-locked windows-base-locked uitest-locked contract-locked release publish sbom docs-reference
+.PHONY: all build build-tests agent agent-variant update-variant libtpms test integration windows-base uitest contract \
+	format lint check clean integration-locked windows-base-locked uitest-locked contract-locked release publish sbom \
+	docs-reference
 
 all: build
 
@@ -77,6 +80,14 @@ agent-variant:
 	agent="$$(scripts/package-mac-agent.sh $(AGENT_VARIANT)/target/aarch64-apple-darwin/release/osmates-agent \
 		$(AGENT_VARIANT)/osmates-agent-macos-arm64.pkg $(AGENT_VARIANT)/macos-signed)" && \
 		install -m 0755 "$$agent" $(AGENT_VARIANT)/osmates-agent-macos-arm64
+
+## The app as the next build of this tree: MARKETING_VERSION's patch 99 and agents of another build with the same
+## protocol, the engine as it is. IntegrationTests.Update installs this build and swaps the variant in (ADR-0093).
+update-variant: $(LIBTPMS)
+	version="$$(sed -n 's/^MARKETING_VERSION *= *//p' Configs/Shared.xcconfig)" && \
+	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
+		-derivedDataPath $(UPDATE_VARIANT) -destination "platform=macOS,arch=arm64" \
+		$(XCODEBUILD_FLAGS) -quiet MARKETING_VERSION="$${version%.*}.99" OSMATES_AGENT_FEATURES=build-variant build
 
 ## libtpms and OpenSSL's libcrypto, which the TPM of the Hypervisor.framework engine links (ADR-0022).
 libtpms: $(LIBTPMS)
@@ -138,6 +149,7 @@ integration-locked: build agent-variant $(STATE_PROBE)
 		OSMATES_ARCH_PROBES="$(abspath $(ARCH_PROBES))" OSMATES_FIO_MSI="$(abspath $(FIO_MSI))" \
 		$(if $(WINDOWS_TOOLS),OSMATES_WINDOWS_UPDATE="$(abspath $(WINDOWS_UPDATE))") \
 		OSMATES_STATE_PROBE="$(abspath $(STATE_PROBE))" \
+		$(if $(wildcard $(UPDATE_VARIANT_APP)),OSMATES_UPDATE_VARIANT="$(abspath $(UPDATE_VARIANT_APP))") \
 		swift test --package-path $(PACKAGE) --filter '$(INTEGRATION_FILTER)' \
 		--attachments-path "$(abspath $(ATTACHMENTS))"
 
@@ -211,6 +223,7 @@ lint:
 	scripts/fetch-llvm-mingw.sh .build/llvm-mingw
 	cd $(AGENT) && cargo fmt --check
 	cd $(AGENT) && cargo clippy --locked --all-targets -- -D warnings
+	cd $(AGENT) && cargo clippy --locked --all-targets --features build-variant -- -D warnings
 	cd $(AGENT) && cargo clippy --locked --release --target aarch64-unknown-linux-musl -- -D warnings
 	cd $(AGENT) && cargo clippy --locked --release --all-targets --target aarch64-pc-windows-gnullvm -- -D warnings
 
