@@ -9,7 +9,9 @@
   (decision 2), it amends decision 1 of [ADR-0008](0008-vmnet-network-ownership.md) and the consequence of
   [ADR-0026](0026-hypervisor-network.md) on Virtualization.framework's NAT for the guests they cover. Amends point 6 of
   [ADR-0016](0016-guest-agent.md): a machine is ready when the worker has a verdict on the guest's network (decisions 8
-  and 10), and ssh alone waits on for an address.
+  and 10), and ssh alone waits on for an address. Point 12 is amended by
+  [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md):
+  the known issue is in `docs/guide/known-issues.md`, not the README.
 - Date: 2026-10-24
 - Evidence: `VmnetCallsTests`, `VmnetErrorTests`, `VmnetNetworkProviderTests`, `NetworkSpecTests`
   (`takesAnExternalInterfaceOnASharedNetwork`), `HostNetworkProblemTests`, `GuestReadinessCheckTests`,

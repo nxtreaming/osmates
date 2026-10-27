@@ -41,7 +41,9 @@
   of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a Quit suspends a machine that can, and osmatesd stops a
   machine through the worker's session. Point 5 is amended by [ADR-0091](0091-quitting-a-machine-asks-first.md): a
   person's Quit is answered at once and the worker quits once its machine ended; only macOS's quit at a logout, restart
-  or shutdown is refused while a stop waits for Windows.
+  or shutdown is refused while a stop waits for Windows. The consequences are amended by
+  [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md):
+  the stop's wait and the recovery key, which they say the README covers, are in `docs/guide/windows.md`.
 - Date: 2026-10-18
 - Evidence: `WindowsScreenTests`, `GuestRestartsTests`, `ShutdownWaitTests`, `DeadlineTests`,
   `TextRecognitionDeadlineTests`, `TerminationSignalTests`, `NVMeTests.countsTheBytesOfWritesThatWentThrough`,
