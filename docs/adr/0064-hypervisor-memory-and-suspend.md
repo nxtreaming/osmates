@@ -96,6 +96,10 @@
 
   Records a grey area under [ADR-0002](0002-public-apis-only.md): `MINCORE_PAGED_OUT` (point 21). It does DV-11's
   resume step in `IntegrationTests.Unattended`.
+
+  Point 20 was amended on 2026-10-27, after part 4's review: a revert of a machine whose worker has not checked in
+  force-quits that worker, where it failed for want of the worker's session, and an ephemeral machine that stops
+  during a revert waits for the revert's end to be deleted.
 - Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26; part 4 2026-10-27
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which
@@ -201,7 +205,9 @@
     `writesARunOfBlocksInFewCalls`, `finishesShortWrites`, `failsCleanlyWhenAWriteFails`), also under the Thread
     Sanitizer, and `writesUntouchedPagesAsZerosWithoutTouchingThem`, the test of the zero buffer, fails when the writer
     reads the untouched pages; `VirtualMachineSupervisorTests` (`revertTurnsTheRunningMachineOffWithoutAskingItsGuest`,
-    `revertsWithNothingSavedFirstByTurningItOffAtOnce`, `stopsAMachineThatShutsDownBeforeSavingIt`,
+    `revertsWithNothingSavedFirstByTurningItOffAtOnce`, for a policy that saves nothing and an ephemeral machine,
+    `revertsAMachineWhoseWorkerHasNotCheckedInByForceQuittingIt`, `deletesAnEphemeralMachineARevertLeavesStopped`
+    (its files fail, no room to start it, or it was shutting down), `stopsAMachineThatShutsDownBeforeSavingIt`,
     `aFailedSnapshotBeforeRevertingStopsTheRevert`, `revertsAStartingMachineOnceItRuns`,
     `revertsAPausedMachineWhenTheSnapshotBeforeIsRefused`, `revertTurnsOffAMachineThePersonPausedOnceItIsSaved`,
     `revertingToMemoryTurnsTheMachineOffAndResumesItFromTheSnapshot`,
@@ -692,9 +698,17 @@ only 2 of 28 cycles started with a load of 8 or less and 8 GiB of free, inactive
     thumbnail, and after the forced stop waits up to 10 seconds more for it to stop; a machine that does not stop
     leaves the revert not made.
     The guest is not asked to shut down: its state is being thrown away, and the snapshot before the revert keeps its
-    disks, with its memory when the policy says so. Its events show the forced stop. A machine that was already
-    shutting down is waited for as [ADR-0060](0060-stops-wait-for-windows-servicing.md) has it, then saved, so a revert
-    never cuts servicing that had begun. A snapshot that fails leaves the machine running and the revert not made.
+    disks, with its memory when the policy says so. Its events show the forced stop. A worker that has not checked in,
+    as one whose start outlasted the revert's wait, has no session to power the machine off: osmatesd force-quits it as
+    it does a creation's, SIGTERM, which the worker answers as a forced stop
+    ([ADR-0060](0060-stops-wait-for-windows-servicing.md)), and SIGKILL past its bound, and the machine's state says
+    "osmatesd force-quit the worker, which had not checked in." It is never quit as the Dock does, which asks or
+    suspends ([ADR-0091](0091-quitting-a-machine-asks-first.md)). An ephemeral machine that stops during a revert is
+    not deleted while the revert runs, which starts it again; one the revert leaves stopped, because the revert failed
+    or the machine was shutting down, is deleted at the revert's end, as at any stop
+    ([ADR-0033](0033-clones-and-runs.md)); one that was stopped before the revert stays. A machine that was already shutting down is waited for as
+    [ADR-0060](0060-stops-wait-for-windows-servicing.md) has it, then saved, so a revert never cuts servicing that had
+    begun. A snapshot that fails leaves the machine running and the revert not made.
     Undo Agent Session reverts the same way, and so do both engines, as osmatesd does it. The other stops of ADR-0060
     point 4, an ephemeral machine's end and an installing creation's delete, keep the guest's shutdown.
 

@@ -17,6 +17,8 @@
   Point 7 is amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 13: the script then freezes and thaws
   the file system holding `/boot`, so that GRUB, which reads the disk without its journal, finds the new menu after a
   power cut or on a snapshot's disk alone.
+  Point 3 was amended on 2026-10-27, after group run 3, where launchd ended the macOS agent before its answer went
+  out: the agent answers `power/off` first and runs `shutdown -h now` after.
 - Date: 2026-10-24
 - Evidence: `HostRoomTests`, `VolumeWatchTests`, `GuestKernelFaultTests`, `CloudInitSeedTests`
   (`logsTheKernelConsoleFromTheSecondBoot`, `grubTakesOutTheImagesConsoles`), `VirtualMachineStateTests`,
@@ -26,8 +28,9 @@
   and `VirtualMachineRunnerKernelTests.swift`), `MachineLibraryRoomTests`, `VirtualMachineSupervisorTests` (in
   `VirtualMachineSupervisorRoomTests.swift`), `WindowRulesTests.shutsDownAMachinePausedForRoom`,
   `LibraryModelTests.asksTheGuestOfAMachinePausedForRoom`, `VirtualMachineToolboxTests`
-  (`listsWhyAMachineIsPausedForRoom`, `saysWhyAStartWasRefused`), the agent's tests (`answers_once_shutdown_takes_it`,
-  `says_why_shutdown_did_not_take_it`, `power_off_takes_no_parameters`); `IntegrationTests.VolumeRoom`
+  (`listsWhyAMachineIsPausedForRoom`, `saysWhyAStartWasRefused`), the agent's tests (`only_root_can_shut_down`,
+  `shuts_down_once_shutdown_takes_it`, `says_why_shutdown_did_not_take_it`, `power_off_takes_no_parameters`);
+  `IntegrationTests.MacOS`, whose set-up and `vm stop` press nothing; `IntegrationTests.VolumeRoom`
   (`chargesOverwritesOfSharedBlocks`, `pausesBeforeTheVolumeFills`, `pausesBeforeOverwritesOfASnapshotFill`),
   `IntegrationTests.CloudImages`, `IntegrationTests.HypervisorEngine` (`stopsAMachineWhoseKernelPanics`,
   `bootsLinuxWhileTheHostDiskIsBusy`, `pausesWhileTheHostDiskIsFull`), `VirtualizationRoomWindowUITests`;
@@ -119,9 +122,14 @@ already, and read-only disks, the seed among them, with the default. Not seen he
    stop's lift ends with its grace and, like the grace, leaves out a sleep of the Mac; a guest still running then is cut
    with "The guest did not shut down within 30 seconds", though the lift's end has held it again.
    `PauseReason.letsTheGuestShutDown` is true for the person and `volumeLow`, false for `volumeFull` and the TPM; the
-   engine refuses the lift, so `volumeFull` keeps ADR-0046's power cut. The macOS agent answers `power/off` once
-   `shutdown -h now` has taken the shutdown; launchd then ends every process, apps without asking to save, as Windows'
-   close at `power/off`. Linux's agent still answers -32007, and the window's Shut Down stays a press.
+   engine refuses the lift, so `volumeFull` keeps ADR-0046's power cut. The macOS agent answers `power/off` once it
+   knows it can shut macOS down, as root, and runs `shutdown -h now` after the answer is out, from the thread that sent
+   it: launchd ends every process for the shutdown, apps without asking to save, as Windows' close at `power/off`, and
+   the agent with them, before an answer it would send after. An agent not running as root answers with an error, and
+   the host presses the power button. A `shutdown -h now` that fails after the answer is only in the agent's log, and
+   the stop goes on as for a guest that said yes and runs on ([ADR-0049](0049-shut-down-through-the-guest-agent.md)
+   point 4). Windows' agent keeps its order, since `InitiateShutdownW` returns before Windows ends the services. Linux's
+   agent still answers -32007, and the window's Shut Down stays a press.
 4. **Room before an operation.** `osmatesd` checks the library volume's free space, the quantity point 1 reads, on both
    engines, before it starts a library machine, clones it, also for a throwaway run, or snapshots it, also for the
    snapshot a revert takes first ([ADR-0079](0079-snapshots-and-machine-settings.md)), and after a revert that starts it
