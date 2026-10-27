@@ -328,7 +328,9 @@ import Testing
     {
         let url = try #require(URL(string: link))
         let parts = url.path.split(separator: "/").map(String.init)
-        if parts.isEmpty || (parts.count == 1 && ["download", "privacy", "terms", "refund"].contains(parts[0])) {
+        if parts.isEmpty
+            || (parts.count == 1 && ["download", "pricing", "privacy", "terms", "refund"].contains(parts[0]))
+        {
             return nil
         }
         switch parts.first {
@@ -361,7 +363,9 @@ import Testing
     static let siteLinks: [(link: String, fromReleaseNotes: Bool, problem: String?)] = [
         ("https://osmates.com/", false, nil),
         ("https://osmates.com/download", false, nil),
-        ("https://osmates.com/pricing", false, "no page /pricing"),
+        ("https://osmates.com/pricing", false, nil),
+        ("https://osmates.com/pricing#license-file", false, nil),
+        ("https://osmates.com/nope", false, "no page /nope"),
         ("https://osmates.com/docs/cli/vm/create", false, nil),
         ("https://osmates.com/docs/cli/vm/nope", false, "no command /docs/cli/vm/nope"),
         ("https://osmates.com/docs/mcp", false, nil),

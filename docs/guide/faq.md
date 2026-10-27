@@ -28,7 +28,7 @@ Two at a time. That's Apple's limit.
 
 ## Will it cost money?
 
-Not for personal use, non-profits or public and non-profit schools. If you use it for paid work at a company, in government or on your own, you'll pay per user. There's no price yet, and the app will never nag you about a license.
+Not for personal, non-commercial use, non-profits or public and non-profit schools. Companies, government and self-employed people who use it for paid work pay per user, per year: see the [pricing](https://osmates.com/pricing). The app never nags you about a license.
 
 ## What does OSMates collect?
 

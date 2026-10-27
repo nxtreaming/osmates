@@ -97,7 +97,7 @@ Machine Settings… has these panes:
 - Sharing: shared folders, and a Windows machine's clipboard, any time;
 - Snapshots: how many to keep, and hourly or daily ones.
 
-The app's own Settings has the background service, what quitting a machine does, ssh by name, the agents you allowed and updates.
+The app's own Settings has the background service, what quitting a machine does, ssh by name, the agents you allowed, updates and the license file ([License](license.md)).
 
 ## Grow a disk
 
