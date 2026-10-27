@@ -16,19 +16,21 @@ struct MCPCommand: AsyncParsableCommand {
     )
 
     struct Serve: AsyncParsableCommand {
+        // Named, so that --experimental-dump-help gives it as the default subcommand.
         static let configuration = CommandConfiguration(
+            commandName: "serve",
             abstract: "Serve the OSMates tools to an AI agent over MCP on standard input and output."
         )
 
-        @Option(help: "The tools the agent may list and call: read-only, operator or full.", transform: agentProfile)
-        var profile = AgentProfile.full
+        @Option(help: "The tools the agent may list and call: read-only, operator or full.")
+        var profile = ProfileArgument(.full)
 
         // Every session to osmatesd opens as this process's agent session, which osmatesd holds to the profile and
         // to what the person allowed the program that started it (ADR-0077 point 1).
         func run() async throws {
             let process = getpid()
             let reported = ReportedName()
-            let profile = profile
+            let profile = profile.profile
             let connection = DaemonConnection.agentSession {
                 AgentSessionHello(processIdentifier: process, profile: profile, reportedName: reported.name)
             }
@@ -57,9 +59,19 @@ private final class ReportedName: Sendable {
     }
 }
 
-func agentProfile(_ text: String) throws -> AgentProfile {
-    guard let profile = AgentProfile(rawValue: text) else {
-        throw ValidationError("\"\(text)\" is not a profile; use read-only, operator or full.")
+struct ProfileArgument: ExpressibleByArgument {
+    var profile: AgentProfile
+
+    init(_ profile: AgentProfile) {
+        self.profile = profile
     }
-    return profile
+
+    init?(argument: String) {
+        guard let profile = AgentProfile(rawValue: argument) else { return nil }
+        self.profile = profile
+    }
+
+    static var allValueStrings: [String] { AgentProfile.allCases.map(\.rawValue) }
+
+    var defaultValueDescription: String { profile.rawValue }
 }

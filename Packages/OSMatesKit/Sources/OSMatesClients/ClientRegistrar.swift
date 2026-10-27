@@ -3,11 +3,13 @@ import Foundation
 public struct ClientRegistrar: Sendable {
     public typealias Runner = @Sendable (_ executable: URL, _ arguments: [String]) throws -> Void
 
+    let home: URL
     public let clients: [MCPClient]
     private let searchPath: String
     private let run: Runner
 
     public init(home: URL, environment: [String: String], run: @escaping Runner = ClientRegistrar.runProcess) {
+        self.home = home
         clients = MCPClient.catalog(home: home, environment: environment)
         searchPath = environment["PATH"] ?? ""
         self.run = run

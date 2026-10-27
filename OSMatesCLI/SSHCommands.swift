@@ -130,7 +130,9 @@ struct SSHConfigCommand: AsyncParsableCommand {
     )
 
     struct Show: AsyncParsableCommand {
+        // Named, so that --experimental-dump-help gives it as the default subcommand.
         static let configuration = CommandConfiguration(
+            commandName: "show",
             abstract: "Say whether the Include is in ~/.ssh/config, and each machine's names.")
 
         func run() async throws {
