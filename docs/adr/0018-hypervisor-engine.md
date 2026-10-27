@@ -56,6 +56,13 @@
   seconds. Debian 13 found the redistributors of its 4 vCPUs at `0x0A00_0000`, `0x0A02_0000`, `0x0A04_0000` and
   `0x0A06_0000`, brought all 4 up and took `0a000000-0bffffff` as GICR. The state probe's guest device sat at
   `0x0A00_0000`, inside the region, and `restoresEveryRegisterAndTheGIC` failed until it moved to `0x0E00_0000`.
+  Group run 3 on main `2a65f79`, 2026-10-26 and 27: `bringsEveryVCPUOnlineThroughTheRedistributors` passed (`nproc 4`,
+  `online 0-3`, `iomem 0a000000-0bffffff : GICR`, `uart 09000000-09000fff : ARMH0011:00`, no conflict), with the
+  state probe's GIC restore and reset and the EDK2 shell; the engine suites group run 2 saw refused passed (engine-a
+  3/3, engine-b 8/8, cpu 2/2, `timesStartsAndRestores` 1/1) with no "interrupt controller layout" or "redistributor
+  region" in their logs. A new clone of the base started with its agent in 25 seconds, reached the desktop, counted
+  4 logical processors and went on from a memory snapshot's revert, the GIC through its data in 0.85 and 1.70
+  seconds. No engine start was refused in any Windows phase of the run.
 
 ## Context
 
