@@ -598,12 +598,12 @@ import Testing
         #expect(try await world.person.revoke(RevokeRequest(client: "node")) == 2)
     }
 
-    @Test func theSessionProcessMustBeTheCommandLineTool() async throws {
+    // The command-line tool's service holds the sender to the tool, so the hello needs only a process that runs
+    // (ADR-0093 point 11).
+    @Test func theSessionProcessMustRun() async throws {
         world.processes.run(700, startedAt: Date(timeIntervalSince1970: 700), parent: 1)
 
-        await #expect(throws: ServiceError.self) {
-            try await access.openSession(AgentSessionHello(processIdentifier: 700, profile: .full))
-        }
+        _ = try await access.openSession(AgentSessionHello(processIdentifier: 700, profile: .full))
         await #expect(throws: ServiceError.self) {
             try await access.openSession(AgentSessionHello(processIdentifier: 701, profile: .full))
         }

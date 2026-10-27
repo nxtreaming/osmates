@@ -601,6 +601,45 @@ extension FileMachineStoreTests {
         await #expect(throws: StorageError.self) { _ = try await store.userData(of: machine.id) }
     }
 
+    // ADR-0093 point 14: what says a worker runs the machine, and what the next osmatesd does with it, stay its own.
+    @Test func cloneAndSnapshotLeaveTheLockAndAfterUpdateOut() async throws {
+        let source = configuration()
+        let bundle = try await store.create(source, rootDiskFrom: baseImage, seed: seed)
+        try Data(#"{"pid":77}"#.utf8).write(to: bundle.workerLock)
+        try await store.setAfterUpdate(
+            AfterUpdate(action: .resume, version: "0.2.0", signature: "aaaa1111"), of: source.id)
+
+        let clone = try await store.clone(configuration(name: "web"), from: source.id, files: nil, seed: nil)
+        let record = SnapshotRecord(name: "kept", includesMemory: false, hardware: .test)
+        try await store.stageSnapshot(record.id, of: source.id, withSuspendedMemory: false)
+        try await store.commitSnapshot(record, screen: nil, of: source.id)
+
+        for folder in [clone.url, bundle.snapshot(record.id).url] {
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            #expect(!names.contains("worker.lock") && !names.contains("after-update.json"), "\(names)")
+        }
+    }
+
+    @Test func writesAndRemovesAfterUpdate() async throws {
+        let machine = configuration()
+        let bundle = try await store.create(machine, rootDiskFrom: baseImage, seed: seed)
+        #expect(try await store.afterUpdate(of: machine.id) == nil)
+        let mark = AfterUpdate(action: .start, version: "0.2.0", signature: "aaaa1111", opensWindow: false)
+
+        try await store.setAfterUpdate(mark, of: machine.id)
+        #expect(try await store.afterUpdate(of: machine.id) == mark)
+        let attributes = try FileManager.default.attributesOfItem(atPath: bundle.afterUpdate.path)
+        #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+        #expect(
+            try FileManager.default.contentsOfDirectory(atPath: bundle.url.path).filter { $0.hasPrefix(".") }.isEmpty)
+
+        try await store.removeAfterUpdate(of: machine.id)
+        #expect(try await store.afterUpdate(of: machine.id) == nil)
+        try await store.removeAfterUpdate(of: machine.id)
+        try Data("{".utf8).write(to: bundle.afterUpdate)
+        await #expect(throws: StorageError.self) { _ = try await store.afterUpdate(of: machine.id) }
+    }
+
     // A snapshot without a clock gives its clones none, also once its machine keeps one.
     @Test func clonesCopyTheClock() async throws {
         let source = configuration()

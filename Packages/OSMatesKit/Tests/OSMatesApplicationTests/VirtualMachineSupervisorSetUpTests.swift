@@ -88,9 +88,8 @@ extension VirtualMachineSupervisorTests {
         #expect(
             assignment.spec.provisioning
                 == GuestProvisioning(fullName: "ana", user: "ana", password: "secret", enablesRemoteLogin: true))
-        #expect(
-            assignment.installation
-                == MachineAssignment.Installation(lock: library.workerLock(of: id), setUpStep: .startingMacOS))
+        #expect(assignment.installation == MachineAssignment.Installation(setUpStep: .startingMacOS))
+        #expect(assignment.lock == library.workerLock(of: id))
         guard case .macOS(let boot) = assignment.spec.boot else { throw TestFailure() }
         #expect(boot.restoreImage == nil, "macOS is installed")
         #expect(assignment.spec.network != nil && assignment.spec.display != nil)

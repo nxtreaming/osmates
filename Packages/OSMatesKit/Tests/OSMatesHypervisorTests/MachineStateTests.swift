@@ -39,6 +39,23 @@ import Testing
         #expect(SavedStates.state().problems(on: SavedStates.host()).isEmpty)
     }
 
+    // ADR-0093 point 12: before 1.0 another engine's state is another format, whatever it decodes as.
+    @Test func anotherEngineRevisionIsAnotherFormat() {
+        var state = SavedStates.state()
+        state.engineRevision = "1a2b3c4d5e6f7a8b9c0d"
+        var host = SavedStates.host()
+        host.engineRevision = "0f9e8d7c6b5a4f3e2d1c"
+
+        #expect(
+            state.problems(on: host) == [
+                "it was saved by engine revision 1a2b3c4d5e6f, and this build runs engine revision 0f9e8d7c6b5a"
+            ])
+        #expect(state.formatProblem(engineRevision: nil) != nil, "a build without a revision is another engine")
+        host.engineRevision = state.engineRevision
+        #expect(state.problems(on: host).isEmpty)
+        #expect(state.formatProblem(engineRevision: state.engineRevision) == nil)
+    }
+
     @Test func refusesAnotherFormat() {
         var state = SavedStates.state()
         state.format = MachineState.currentFormat + 1

@@ -74,6 +74,20 @@ import Testing
         #expect(await runner.stopEndsWorker)
     }
 
+    // A macOS machine's memory resumes with the tools share its run had (ADR-0093 point 13).
+    @Test func recordsWhetherTheRunHadTheMacToolsShare() async throws {
+        var spec = self.spec
+        spec.macGuestTools = false
+        let (runner, _, run, _) = try await running(spec)
+        try await eventually { await runner.agentStatus().guest != nil }
+
+        let suspension = try await runner.suspend(keepingWindow: false)
+        await run.value
+
+        #expect(suspension.macGuestTools == false)
+        #expect(suspensions.suspensions[place.url]?.macGuestTools == false)
+    }
+
     @Test func flushesTheGuestsDisksFirstWithinItsBound() async throws {
         let (runner, machine, run, _) = try await running()
         try await eventually { await runner.agentStatus().guest != nil }
@@ -324,7 +338,9 @@ import Testing
         await makeRunner(coordinator, spec: spec).run(MachineAssignment(spec: spec))
 
         #expect(coordinator.reportedStates == [.suspended])
-        #expect(coordinator.workerReports.last?.restoreFailure == nil, "osmatesd boots no disk under it")
+        #expect(
+            coordinator.workerReports.last?.restoreFailure?.contains("the processor differs") == true,
+            "osmatesd boots the disk only when the update saved it")
         #expect(coordinator.workerReports.last?.suspension == suspension)
         #expect(coordinator.reports.last?.detail?.contains("the processor differs") == true)
         #expect(suspensions.suspensions[place.url] == suspension)

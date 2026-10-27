@@ -256,7 +256,7 @@ extension VirtualMachineSupervisorTests {
         var spec = Fixtures.spec(name: "win")
         spec.id = id
         let assignment = MachineAssignment(
-            spec: spec, installation: MachineAssignment.Installation(lock: library.workerLock(of: id)))
+            spec: spec, lock: library.workerLock(of: id), installation: MachineAssignment.Installation())
         await #expect(throws: ServiceError.installationEnded("win's creation ended"), "its own worker's rejoin") {
             try await supervisor.rejoin(assignment, state: .running, worker: 9, control: control)
         }
@@ -448,7 +448,7 @@ extension VirtualMachineSupervisorTests {
         await supervisor.resume()
         let spec = Fixtures.spec(name: "gone")
         let assignment = MachineAssignment(
-            spec: spec, installation: MachineAssignment.Installation(lock: library.workerLock(of: spec.id)))
+            spec: spec, lock: library.workerLock(of: spec.id), installation: MachineAssignment.Installation())
 
         await #expect(throws: ServiceError.installationEnded("gone's creation ended")) {
             try await supervisor.rejoin(assignment, state: .running, worker: 9, control: control)
@@ -487,7 +487,7 @@ extension VirtualMachineSupervisorTests {
         var spec = Fixtures.spec(name: "mac")
         spec.id = creation.id
         let assignment = MachineAssignment(
-            spec: spec, installation: MachineAssignment.Installation(lock: library.workerLock(of: creation.id)))
+            spec: spec, lock: library.workerLock(of: creation.id), installation: MachineAssignment.Installation())
 
         await #expect(throws: ServiceError.installationEnded("a resume installs mac again")) {
             try await restarted.rejoin(assignment, state: .starting, worker: 9, control: control)
@@ -522,8 +522,9 @@ extension VirtualMachineSupervisorTests {
 
     @Test func anInstallationStaysOneAcrossTwoRestarts() async throws {
         let (id, first) = try await installationLeftBehind()
-        let installation = MachineAssignment.Installation(lock: library.workerLock(of: id))
+        let installation = MachineAssignment.Installation()
         #expect(first.installation == installation)
+        #expect(first.lock == library.workerLock(of: id))
         let record = try #require(await store.records[id])
 
         // The second daemon dies too, which its own launcher sees as the end of worker 9.
@@ -557,7 +558,8 @@ extension VirtualMachineSupervisorTests {
         let creation = try createWindows(in: supervisor)
         let id = try await launchedWorker()
         let assignment = try await supervisor.checkIn(id, worker: 9, control: control)
-        #expect(assignment.installation == MachineAssignment.Installation(lock: library.workerLock(of: id)))
+        #expect(assignment.installation == MachineAssignment.Installation())
+        #expect(assignment.lock == library.workerLock(of: id))
         try await supervisor.report(.running, detail: nil, for: id)
         store.setConsole(Self.startsSetup, of: id)
 
@@ -642,7 +644,7 @@ extension VirtualMachineSupervisorTests {
         try await until { bundleLock.questionsHeld == 1 }
         var spec = Fixtures.spec(name: "win")
         spec.id = pending.id
-        let assignment = MachineAssignment(spec: spec, installation: MachineAssignment.Installation(lock: lock))
+        let assignment = MachineAssignment(spec: spec, lock: lock, installation: MachineAssignment.Installation())
 
         let rejoin = Task { try await supervisor.rejoin(assignment, state: .running, worker: 21, control: control) }
         try await Task.sleep(for: .milliseconds(100))

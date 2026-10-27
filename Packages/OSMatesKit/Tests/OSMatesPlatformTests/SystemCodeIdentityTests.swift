@@ -8,7 +8,7 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct SystemCodeIdentityTests {
     let processes = SystemProcessMonitor()
     var identity: SystemCodeIdentity {
-        SystemCodeIdentity(processes: processes, commandLineIdentifier: "com.osmates.OSMates.CLI")
+        SystemCodeIdentity(processes: processes)
     }
 
     func child(_ path: String = "/bin/sleep") throws -> Process {
@@ -76,14 +76,5 @@ import Testing
         let other = MachineOwner(
             processIdentifier: owner.processIdentifier, startedAt: owner.startedAt.addingTimeInterval(-60))
         #expect(identity.signature(of: other) == nil)
-        #expect(!identity.isCommandLineTool(other))
-    }
-
-    // The requirement names OSMates' team, which only a signed build has; the test runner is signed ad hoc, so here
-    // nothing satisfies it.
-    @Test func anotherProgramIsNotTheCommandLineTool() throws {
-        let sleep = try child()
-        defer { sleep.terminate() }
-        #expect(!identity.isCommandLineTool(try #require(processes.owner(sleep.processIdentifier))))
     }
 }

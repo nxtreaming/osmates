@@ -1,4 +1,6 @@
 import Foundation
+import OSMatesApplication
+import ServiceManagement
 import Testing
 
 @testable import OSMatesPlatform
@@ -23,12 +25,31 @@ import Testing
             #expect {
                 try registration.register()
             } throws: { error in
-                guard case .readOnlyVolume(let refused) = error as? LaunchAgentRegistration.RegistrationError else {
-                    return false
-                }
-                return refused == app
+                guard case .readOnlyVolume(let refused) = error as? LaunchAgentError else { return false }
+                return refused == app.path(percentEncoded: false)
             }
         }
+    }
+
+    // ADR-0093 point 9: a registration that waits for the person is told apart from one that failed.
+    @Test func aRegistrationThatWaitsForApprovalSaysSo() {
+        func failure(_ code: Int) -> NSError { NSError(domain: SMAppServiceErrorDomain, code: code) }
+        let error = LaunchAgentRegistration.error(registering:then:)
+
+        #expect(error(nil, .enabled) == nil)
+        #expect(error(nil, .requiresApproval) == .requiresApproval, "registered, and waiting for the person")
+        #expect(error(failure(kSMErrorLaunchDeniedByUser), .notRegistered) == .requiresApproval)
+        #expect(error(failure(kSMErrorInternalFailure), .requiresApproval) == .requiresApproval)
+        #expect(error(failure(kSMErrorAlreadyRegistered), .requiresApproval) == .alreadyRegistered)
+        guard case .failed = error(failure(kSMErrorInternalFailure), .notRegistered) else {
+            Issue.record("another failure reads as approval")
+            return
+        }
+    }
+
+    @Test func itsErrorsSayWhy() {
+        let error: any Error = LaunchAgentError.requiresApproval
+        #expect(error.localizedDescription == LaunchAgentError.requiresApproval.description)
     }
 
     enum DiskImage {

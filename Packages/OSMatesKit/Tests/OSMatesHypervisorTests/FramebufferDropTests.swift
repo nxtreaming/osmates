@@ -34,7 +34,7 @@ import UniformTypeIdentifiers
             },
             dropFiles: { _, _ in }, dragOut: HypervisorEngine.DragOut(take: { _ in [] }, copy: { _, _ in }),
             powerSource: HypervisorEngine.PowerSource(battery: { nil }, onChange: { _ in }),
-            diskImages: FakeDiskImageCopier(), consoleLogs: FakeConsoleLogs())
+            diskImages: FakeDiskImageCopier(), consoleLogs: FakeConsoleLogs(), engineRevision: nil)
         let boot = FirmwareBoot(code: URL(filePath: "/win/firmware.fd"), variables: URL(filePath: "/win/nvram.bin"))
         let spec = VirtualMachineSpec(
             name: "win", cpuCount: 1, memorySize: 64 << 20, boot: .firmware(boot), disks: [],
