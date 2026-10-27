@@ -1238,6 +1238,7 @@ extension IntegrationTests {
                 "power-button": { try await pressesThePowerButton($0) },
                 "snapshot-revert": { try await revertsASnapshot($0) },
                 "memory-snapshot": { try await revertsASnapshotWithMemory($0) },
+                "memory-snapshot-loop": { try await revertsToMemoryInARow($0) },
                 "suspend": { try await suspendsAndResumes($0) },
                 "settings-and-session": { try await changesHardwareAndUndoesASession($0) },
                 "clone": { try await clonesWhileItWrites($0) },
@@ -1263,12 +1264,14 @@ extension IntegrationTests {
         // servicing-stop stages an update on the machine and then on a clone, and starts both again (ADR-0060).
         // `typing` types 1000 characters eight times, about 5 minutes (ADR-0066). `restarts`, from the ISO, restarts
         // Windows 20 times, about 7 minutes (ADR-0018). One guest at a time: desktop-run, restart-loop, clone and
-        // servicing-stop stop the machine before another starts (FX-40).
+        // servicing-stop stop the machine before another starts (FX-40). ISO runs of every step took up to 186
+        // minutes, and `memory-snapshot-loop`, which only a run that names it takes, 35 to 50 more on a calm host and
+        // longer under load (ADR-0064).
         @Test(
             .enabled(
                 if: WindowsRun.Settings.current.checksAMachine,
                 "Set OSMATES_WINDOWS_ISO, OSMATES_WINDOWS_BASE or OSMATES_WINDOWS_MACHINE."),
-            .namesItsSteps, .timeLimit(.minutes(270)))
+            .namesItsSteps, .timeLimit(.minutes(390)))
         func checksWindows() async throws {
             let environment = try #require(environment)
             let table = try steps()
@@ -2364,21 +2367,7 @@ extension IntegrationTests {
             let marker = "C:\\Users\\Public\\after-memory-snapshot.txt"
             _ = try? environment.exec(name, ["cmd.exe", "/c", "del /q \(marker)"])
             defer { _ = try? environment.exec(name, ["taskkill.exe", "/f", "/im", "Notepad.exe"]) }
-            _ = try? environment.exec(name, ["taskkill.exe", "/f", "/im", "Notepad.exe"])
-            _ = try environment.exec(
-                name, ["explorer.exe", "shell:AppsFolder\\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"],
-                options: ["--desktop"])
-            _ = try await notepadsDocument(name, in: environment)
-            _ = try await turnsNotepadsSpellCheckOff(name, in: environment)
-            // Into Notepad's document, emptied and focused first; returns what the focused Notepad then holds, and what
-            // the focus action said.
-            func typedInNotepad(_ text: String) async throws -> (text: String, focus: String) {
-                let document = try await notepadsDocument(name, in: environment)
-                _ = try environment.act(name, document.ref, "set-value", "")
-                let focus = try environment.act(name, document.ref, "focus")
-                try environment.run(environment.cli, "vm", "type", name, "--method", "keys", text)
-                return (try await settledText(of: document, in: name, environment: environment), focus)
-            }
+            try await opensNotepad(on: name, in: environment)
             let before = try generation(of: name, in: environment)
             #expect(before.count == 47, "the generation counter's 16 bytes: \(before)")
             let waiter = try startsAProcess(
@@ -2398,7 +2387,7 @@ extension IntegrationTests {
                 }, "the waiting read: \(waiting)")
             // The keyboard reaches Notepad before the save, so that a miss after the revert is the revert's.
             let control = SeededText.printable(count: 100, seed: 6400)
-            let typedBefore = try await typedInNotepad(control).text
+            let typedBefore = try await typedInNotepad(control, on: name, in: environment).text
             #expect(typedBefore == control, "typed before the snapshot: \(Self.firstDifference(typedBefore, control))")
             let size = try shownSize(of: name, in: environment)
             let tpmReady = try powerLog("(Get-Tpm).TpmReady", of: name, in: environment)
@@ -2460,7 +2449,7 @@ extension IntegrationTests {
             #expect(try shownSize(of: name, in: environment) == size)
             let text = SeededText.printable(count: 100, seed: 6401)
             do {
-                let (typed, focus) = try await typedInNotepad(text)
+                let (typed, focus) = try await typedInNotepad(text, on: name, in: environment)
                 if typed != text {
                     let difference = Self.firstDifference(typed, text)
                     let went = recordsWhereTheKeysWent(name, after: mark, since: revertedAt, in: environment)

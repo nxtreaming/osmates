@@ -125,6 +125,8 @@ public enum WindowsSuitePlan {
         Step("snapshot-revert", needs: [.agent]),
         // A snapshot with memory and its revert (ADR-0064).
         Step("memory-snapshot", needs: [.desktop]),
+        // 50 snapshots with memory and reverts of an 8 GiB machine, 35 to 50 minutes, only when named (ADR-0064).
+        Step("memory-snapshot-loop", needs: [.desktop], modes: []),
         // A suspend, a restart of osmatesd and a resume with Notepad's text, then the worker's quit (ADR-0064).
         Step("suspend", needs: [.desktop]),
         // A running snapshot's screen, an agent session undone, and hardware changed while stopped (ADR-0079).
@@ -214,8 +216,8 @@ public enum WindowsSuitePlan {
                 ?? (mode != .machine || madeTheMachine || !step.needs.contains(.firstStart))
             guard selected else { return Planned(step: step, decision: .notSelected) }
             if selection == nil, let modes = step.modes, !modes.contains(mode) {
-                return Planned(
-                    step: step, decision: .skipped("it runs from the ISO, or when OSMATES_WINDOWS_STEPS names it"))
+                let when = modes.isEmpty ? "only" : "from the ISO, or"
+                return Planned(step: step, decision: .skipped("it runs \(when) when OSMATES_WINDOWS_STEPS names it"))
             }
             if let setting = step.setting, !settings.contains(setting) {
                 return Planned(step: step, decision: .skipped("\(setting) is not set"))

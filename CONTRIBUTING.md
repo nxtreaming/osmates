@@ -94,6 +94,10 @@ pauses its Debian machine for room through a Debug worker's `TestVolumeReserve` 
 `IntegrationTests.HypervisorEngine.bootsLinuxWhileTheHostDiskIsBusy` keeps the Mac's disk busy with four writers while
 Debian and Ubuntu boot, and is timing-sensitive
 ([ADR-0073](docs/adr/0073-machines-keep-room-consoles-and-kernel-faults.md)).
+`IntegrationTests.HypervisorEngine.suspendsLinuxOnTheEngineInARow` is the canary of `MINCORE_PAGED_OUT`: before its
+first suspend it pauses its Debian machine and has the Mac push the worker's memory out, as `GuestMemory` does, only
+once nobody has used the Mac for 10 minutes; on a Mac in use it records a known issue and leaves the bit unchecked
+([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md) point 21).
 `IntegrationTests.Snapshots.revertsAMachineWithADisplayToItsMemory` opens a Debian machine's window, and
 `bootsAMemorySnapshotsDisksWhenItsMemoryDoesNotLoad` writes zeros over a snapshot's saved memory on purpose, so that
 its revert boots the disk ([ADR-0079](docs/adr/0079-snapshots-and-machine-settings.md) point 13).
@@ -165,14 +169,24 @@ of the running machine and reverts to it, printing how long each took. It types 
 control, and again after the revert; keys that miss Notepad attach a screenshot, `vm info`, the events and the worker's
 lines since the revert, and say where Windows' keyboard focus was. It needs room for the machine's memory and 1 GiB
 more, and deletes the snapshot whether it passes or fails
-([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)). The `suspend` step types into Notepad, suspends the
+([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)). `memory-snapshot-loop` runs 50 such cycles in a row with
+the machine's memory at 8 GiB, set while it is stopped and set back after, in about 35 to 50 minutes. A run takes it
+only when `OSMATES_WINDOWS_STEPS` names it, and `...` or a range through it does, so a full base run that sets `...`
+takes those minutes too: name it in the base run of a change to `MemoryImage`, the engine's save or restore, or the
+revert. It needs the same room and 6 GiB more, attaches `memory-snapshot-loop.json`, and
+`OSMATES_MEMORY_SNAPSHOT_CYCLES` sets another number of cycles for a local run. Each revert is timed until the machine
+runs again. A cycle counts toward the 10 seconds only when it starts at a load of 8 or less with 8 GiB of free,
+inactive, speculative and purgeable memory; with fewer than 9 in 10 counted the step ends with a known issue and the
+gate is not judged, so run it while nothing else works on the Mac. The `suspend` step types into Notepad, suspends the
 machine with `vm suspend`, restarts `osmatesd` with `launchctl kickstart -k`, resumes it with `vm start` and checks the
 text, the uptime, the VM generation and the clock, then quits its worker as the Dock does and resumes it again; it needs
 the same room. `IntegrationTests.Suspend` does the same on a Debian machine on Virtualization.framework, then quits its
 worker under each Quit setting, and ends with `vm stop`; both restart `osmatesd` once. They, the macOS suite and the quit
 UI tests set OSMates' `QuitChoice` default for their quits and put yours back
-([ADR-0091](docs/adr/0091-quitting-a-machine-asks-first.md)). The `trim` step writes 5 GiB on C: and frees it, 4 GiB
-with Windows' delete notifications off and then a retrim, 1 GiB with them on and then another retrim; it needs that
+([ADR-0091](docs/adr/0091-quitting-a-machine-asks-first.md)). `OSMATES_MEMORY_SNAPSHOT_LOOP=1` adds
+`IntegrationTests.Snapshots.timesMemorySnapshotsInARow`, ten snapshots with memory and reverts of a Debian machine of 8
+GiB on Virtualization.framework, which it reports and does not gate. The `trim` step writes 5 GiB on C: and frees it, 4
+GiB with Windows' delete notifications off and then a retrim, 1 GiB with them on and then another retrim; it needs that
 room in the guest and on the Mac while it runs, and turns the notifications back on whether it passes or fails
 ([ADR-0075](docs/adr/0075-disks-give-freed-blocks-back.md)). The `processors` step compares Windows' processors,
 caches and ACPI tables with the vCPU configuration's caches. The `activity` step keeps a thread busy on each of the
@@ -226,9 +240,10 @@ with `OSMATES_WINDOWS_BASE` and `OSMATES_WINDOWS_ISO`, one at a time and without
 sleeps the Mac's displays with `pmset displaysleepnow`, which it does only once the Mac has had no input for 10 minutes;
 with `OSMATES_UNATTENDED_LOCKED=1` it holds the displays on with `caffeinate -u` and runs a third time, for a screen
 that locked, which needs a Mac that asks for its password once the display sleeps (`sysadminctl -screenLock status`
-names a delay, not `off`). A system or a phase it leaves out is a known issue of the run. Run it when nobody uses the
-Mac. `OSMATES_DISPLAY_PROBE=1` adds `IntegrationTests.DisplayProbe`, which logs what OSMates sees of a machine's display
-with its window shown and never shown, and its disk image's modification time around a guest's write
+names a delay, not `off`). Each phase ends with a suspend of each machine and its resume through `vm start --no-window`,
+in the same boot. A system or a phase it leaves out is a known issue of the run. Run it when nobody uses the Mac.
+`OSMATES_DISPLAY_PROBE=1` adds `IntegrationTests.DisplayProbe`, which logs what OSMates sees of a machine's display with
+its window shown and never shown, and its disk image's modification time around a guest's write
 ([ADR-0071](docs/adr/0071-guest-programs-outlive-a-silent-agent.md)).
 
 `make uitest` builds and signs the app, registers its daemon, runs `UITests.xctestplan` and unregisters the daemon. UI
