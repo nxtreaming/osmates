@@ -52,10 +52,10 @@ document against the fuzz corpus.
   `MMIO.swift`, `PCI.swift`, `VirtioPCI.swift`, `Virtqueue.swift`, `VirtioNet.swift`, `VirtioGPU.swift`,
   `VirtioFileSystem.swift` with `OSMatesFUSE/FUSEServer.swift`, `XHCI.swift` with `IsochronousSchedule.swift`,
   `USBHID.swift`, `USBSerialPort.swift`, `USBMassStorage.swift` with `OpticalDrive.swift`, `USBAudio.swift` with
-  `MachineSound.swift`, `NVMe.swift` with `NVMeQueues.swift`, `FirmwareConfiguration.swift`,
-  `Ramfb.swift`, `PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`, `PowerSupply.swift`,
-  `TPMInterface.swift` and `TPMCommandResponseBuffer.swift` with `OSMatesTPM/TPM.swift`. A Virtualization.framework
-  machine's devices are Apple's, in its XPC service.
+  `MachineSound.swift`, `NVMe.swift` with `NVMeQueues.swift`, `FirmwareConfiguration.swift` with `Ramfb.swift` and
+  `GenerationCounter.swift`, `PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`,
+  `PowerSupply.swift`, `PhysicalPresence.swift`, `TPMInterface.swift` and `TPMCommandResponseBuffer.swift` with
+  `OSMatesTPM/TPM.swift`. A Virtualization.framework machine's devices are Apple's, in its XPC service.
 - Process and thread: the worker. Registers run on the vCPU thread that trapped. xHCI serves transfers and the USB
   devices on the vCPU that rang the doorbell, with the controller's lock held; the DVD drive reads its disc on a thread
   of its own; isochronous data moves on the controller's `xHCI isochronous` thread, with the lock held, and the
@@ -75,14 +75,15 @@ document against the fuzz corpus.
   an output context, an event ring segment or a buffer only inside RAM, and an isochronous TD only on an endpoint its
   device declares, of at most 8 TRBs and one packet
   ([ADR-0099](adr/0099-engine-machines-play-and-record-through-a-usb-audio-device.md)); NVMe refuses SGLs and walks a
-  PRP list only as far as the command's pages; ramfb bounds its stride and height before their product; the TPM's FIFO
-  sizes a command before it reads it, and its CRB takes a command's size from its header, at most its 3968-byte buffer, at
-  fixed addresses, so neither reads nor writes guest RAM; a restore checks every saved value as the guest's commands would
-  ([ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)); a device copies a guest structure once and checks the copy
-  (ADR-0103 point 11).
-- Left: fw_cfg's DMA, which allocates the guest's 32-bit length on a read and copies guest memory before its check on
-  a write, until SF-10 part 2; libtpms and libcrypto, which AddressSanitizer does not see; a value the guest changes
-  between two reads, which fuzzing cannot find.
+  PRP list only as far as the command's pages; fw_cfg's DMA writes what is left of an item and zeros past it, takes a
+  write only into a writable item that holds all of it before it reads guest memory, and moves its offset only
+  through the item's bytes, as QEMU's does; ramfb bounds its stride and height, and virtio-gpu a resource's width and
+  height, before their product; the TPM's FIFO sizes a command before it reads it, and its CRB takes a command's size
+  from its header, at most its 3968-byte buffer, at fixed addresses, so neither reads nor writes guest RAM; a restore
+  checks every saved value as the guest's commands would ([ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)); a
+  device copies a guest structure once and checks the copy (ADR-0103 point 11).
+- Left: libtpms and libcrypto, which AddressSanitizer does not see; a value the guest changes between two reads,
+  which fuzzing cannot find.
 
 ### Guest agent to the host
 
@@ -234,6 +235,20 @@ the size limits, and the tools' descriptions.
 | USB Audio Class 2 requests, alternate settings and isochronous packets | `OSMatesHypervisor/USBAudio.swift`, `MachineSound.swift`, `SoundRate.swift` | the guest | worker, vCPU and `xHCI isochronous` | the machine | `usb-audio` |
 | NVMe PRP lists and Dataset Management ranges | `OSMatesHypervisor/NVMe.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-prp` |
 | NVMe registers, queues and commands | `OSMatesHypervisor/NVMe.swift`, `NVMeQueues.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-commands` |
+| The virtio PCI transport: configuration space, BAR, common configuration, MSI-X table | `OSMatesHypervisor/VirtioPCI.swift`, `PCI.swift` | the guest | worker, vCPU | the machine | `virtio-pci` |
+| virtio-net: sent chains and their headers, control commands, frames from the network into receive buffers, the checksum and segmentation offloads | `OSMatesHypervisor/VirtioNet.swift`, `EthernetFrames.swift` | the guest, the network | worker, vCPU and virtio-net's queues | the machine | `virtio-net` |
+| virtio-gpu control and cursor requests, resources and their backing | `OSMatesHypervisor/VirtioGPU.swift` | the guest | worker, virtio-gpu's queue | the machine | `virtio-gpu` |
+| FUSE requests of virtio-fs | `OSMatesFUSE/FUSEServer.swift`, `FUSEProtocol.swift` | the guest | worker, virtio-fs's queue | the machine | `virtio-fs` |
+| PL011, PL031, flash, the generic event device, the battery's registers, the TPM's physical presence region, the PCI host's ECAM and memory window | `OSMatesHypervisor/PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`, `PowerSupply.swift`, `PhysicalPresence.swift`, `PCI.swift` | the guest | worker, vCPU | the machine | `mmio` |
+| fw_cfg's registers and DMA, ramfb's mode, the generation counter's address | `OSMatesHypervisor/FirmwareConfiguration.swift`, `Ramfb.swift`, `GenerationCounter.swift` | the guest | worker, vCPU | the machine | `fw-cfg` |
+| The TPM's FIFO interface | `OSMatesHypervisor/TPMInterface.swift` | the guest | worker, vCPU and the TPM's queue | the machine | `tpm-fifo` |
+| TPM commands, into libtpms as OSMates links it | `OSMatesTPM/TPM.swift` | the guest | worker, the TPM's queue | the machine | `tpm-commands` |
+| Console lines and the kernel faults they tell of | `OSMatesApplication/ConsoleFaults.swift`, `OSMatesDomain/GuestKernelFault.swift` | the guest | worker, vCPU or the console's reader | the machine | `console-faults` |
+| The agent's frames | `OSMatesGuestAgent/GuestAgentChannel.swift` | the guest's agent | worker | the machine | `agent-frames` |
+| The agent's hello and replies: guest info, files, processes, clipboard text and BGRA images, accessibility trees, tunnels, shares, disks, network checks, USB controllers, sessions, drags | `OSMatesGuestAgent/GuestAgentChannel.swift`, `GuestAgentClient.swift`, `ClipboardPixels.swift` | the guest's agent | worker | the machine | `agent-replies` |
+| The workspace stream and the patch made of it | `OSMatesDomain/WorkspaceStream.swift`, `GitPatch.swift` | the guest's agent | `osmatesd` | requests in flight | `workspace-stream` |
+| A guest's SSH host keys | `OSMatesDomain/SSH.swift`, through `SSHAccess.readHostKeys` | the guest | `osmatesd` | requests in flight | `ssh-host-key` |
+| A macOS disk's GPT and the plan to grow it | `OSMatesDomain/GUIDPartitionTable.swift` | the guest's disk | `osmatesd` | requests in flight | `gpt` |
 | Marks, escapes and bounds on the guest's text in MCP results: payload blocks and their pages, inline marks, listings, `HostText`, the JSON form | `OSMatesDomain/GuestMarkup.swift`, `GuestText.swift`, `HostText.swift`, `OSMatesMCP/GuestData.swift` | the guest | `osmates mcp` | the agent's session | `guest-data` |
 | TPM CRB registers and command buffer | `OSMatesHypervisor/TPMCommandResponseBuffer.swift` | the guest | worker, vCPU and the TPM's queue | the machine | `tpm-crb` |
 | Virtualization.framework's devices | Apple's | the guest | `com.apple.Virtualization.VirtualMachine` | the machine | none: Apple's code |
@@ -255,15 +270,6 @@ the size limits, and the tools' descriptions.
 
 ## Not yet fuzzed
 
-- **SF-10** part 2: the virtio PCI transport (`VirtioPCI.swift`); virtio-net with frames from the network
-  (`VirtioNet.swift`, `EthernetFrames.swift`); virtio-gpu (`VirtioGPU.swift`); virtio-fs (`OSMatesFUSE/FUSEServer.swift`);
-  the MMIO devices (`PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`, `PowerSupply.swift`,
-  `PCI.swift`); fw_cfg and ramfb (`FirmwareConfiguration.swift`, `Ramfb.swift`); the TPM's FIFO (`TPMInterface.swift`)
-  and commands into libtpms (`OSMatesTPM/TPM.swift`); console lines (`ConsoleFaults.swift`); the agent's frames and
-  replies on the host (`GuestAgentChannel.swift`, `GuestAgentClient.swift`); the workspace stream and its patch
-  (`WorkspaceStream.swift`, `GitPatch.swift`); SSH host keys (`SSH.swift`); a macOS disk's GPT
-  (`GUIDPartitionTable.swift`). Reading found fw_cfg's DMA allocating the guest's 32-bit length on a read and copying
-  before its check on a write.
 - **SF-10** part 3: qcow2, tar and xz in the unpacker (`QCOW2Reader.swift`, `TarReader.swift`, `ByteSource.swift`),
   which `UnpackerFuzzTests` mutate until then; the EFI boot check (`EFIBootCheck.swift`); OpenPGP (`OpenPGP.swift`);
   checksums, InRelease and Packages (`ImageChecksum.swift`, `DebianArchive.swift`); MCP messages (`MCPServer.swift`);
