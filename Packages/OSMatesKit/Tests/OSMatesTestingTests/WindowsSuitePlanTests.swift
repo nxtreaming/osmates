@@ -125,7 +125,7 @@ struct WindowsSuitePlanTests {
                 "install", "secure-boot-store", "first-desktop", "agent", "agent-file", "network", "ssh", "forwards",
                 "smbios", "processors", "clock", "device-ids", "file-copy", "workspace", "agent-update",
                 "agent-silence", "agent-down", "stops", "restarts", "power-supply", "secure-boot", "display", "pause",
-                "activity", "desktop-programs", "desktop-run", "paste", "clipboard", "elements", "shares",
+                "activity", "desktop-programs", "desktop-run", "paste", "audit", "clipboard", "elements", "shares",
                 "shares-reads", "share-events", "click", "keyboard-wake", "typing", "throughput", "disk", "trim",
                 "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete",
                 "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker", "disk-grow",

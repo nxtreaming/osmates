@@ -1,0 +1,206 @@
+import Foundation
+import OSMatesApplication
+import OSMatesContracts
+import OSMatesDomain
+import Testing
+
+@testable import OSMatesXPC
+
+// Which requests the trail records, for whom, and what of their outcome (ADR-0098 points 2 and 3).
+@Suite struct DaemonRequestAuditTests {
+    enum Expected: Equatable {
+        // Recorded whoever asks.
+        case change
+        // Recorded for an agent's session only.
+        case read
+        case none
+    }
+
+    static let id = VirtualMachineID()
+    static let job = JobID()
+    static let spec = VirtualMachineSpec(
+        name: "spec", cpuCount: 1, memorySize: 512 << 20,
+        boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/k"), commandLine: "")))
+    static let process = GuestProcessRequest(["/bin/echo", "x"])
+
+    // One of each request, and of each guest request.
+    static let samples: [DaemonRequest] = [
+        .status, .start(spec), .stop(id, force: false, workspace: .take, discardingMemory: false),
+        .suspendMachine(named: "dev"), .pause(id), .resume(id), .listVirtualMachines, .info(machine: "dev"),
+        .changeSetting(.clipboard(.off), machine: "dev"), .remountShares(machine: "dev"), .screenshot(id),
+        .displayState(id), .waitForDisplay(id, until: .changed(since: 1), timeout: .seconds(1)),
+        .perform([.type("x")], machine: id), .showWindow(machine: id),
+        .resizeDisplay(machine: "dev", width: 800, height: 600, scale: nil),
+        .waitForGuestAgent(id, wait: .seconds(1)), .signIn(machine: "dev", assumingLocked: false),
+        .setPassword("pw-7f3a", machine: "dev"), .sshEndpoint(machine: "dev", user: nil, renewHostKey: false),
+        .openGuestStream(machine: "dev", port: 22), .changeForwards(machine: "dev", add: [], remove: []),
+        .listTemplates, .latestRestoreImage, .library, .thumbnail(id),
+        .inspectInstallationFile(template: "windows-11", name: "x.iso"), .inspectDiskImage(name: "x.img"),
+        .offeredChecksum(URL(filePath: "/x")),
+        .storageEstimate(template: "debian-13", diskSize: 1, file: nil, imageURL: nil, image: nil),
+        .cloneMachine(CloneRequest(source: "dev", name: "copy")),
+        .startMachine(named: "dev", options: StartOptions()), .deleteMachine(named: "dev"),
+        .createSnapshot(machine: "dev", name: nil, includingMemory: false),
+        .listSnapshots(machine: "dev", includingReclaimableBytes: false),
+        .revertSnapshot(machine: "dev", snapshot: "s"), .deleteSnapshot(machine: "dev", snapshot: "s"),
+        .editSnapshot(machine: "dev", snapshot: "s", SnapshotEdit(isKept: true)),
+        .snapshotScreen(machine: "dev", snapshot: "s"), .resourceLimits(machine: "dev"),
+        .log(.console, machine: "dev", limit: 10), .events(after: nil, machine: "dev", wait: .zero),
+        .startJob(.deleteMachine("dev"), file: nil), .job(job, wait: .zero),
+        .jobOutput(job, stream: .standardOutput, offset: 0, length: 1, wait: .zero), .cancelJob(job), .listJobs,
+        .checkIn(id, worker: 7),
+        .rejoin(MachineAssignment(spec: spec), state: .running, worker: 7),
+        .report(WorkerReport(.running, worker: 7), machine: id), .reportProgress(0.5, machine: id),
+        .reportStep(.installingGuestAgent, worker: 7, machine: id), .record(.personTookControl, machine: id),
+        .openAgentSession(AgentSessionHello(processIdentifier: 500, profile: .full)), .machineAccess,
+        .acquireControl(machine: "dev", minutes: nil, wait: .zero), .releaseControl(machine: "dev"),
+        .personControl(.pause, machine: "dev"), .undoAgentSession(machine: "dev"),
+        .approvals(after: nil, wait: .zero), .answerApproval(ApprovalID(), .deny),
+        .waitForApproval(ApprovalID(), wait: .zero), .permissions,
+        .grant(GrantRequest(client: "c", target: .newMachines, scopes: [.observe], duration: .day)),
+        .revoke(RevokeRequest(client: "c")), .bringBackStatus, .auditRecords(AuditQuery()), .auditMachines,
+        .verifyAudit,
+    ]
+
+    static let guests: [GuestRequest] = [
+        .startProcess(process, id: "ab", again: false),
+        .writeInput(process: "ab", data: Data(), offset: 0, closing: true, wait: .zero),
+        .readOutput(process: "ab", stream: .standardOutput, offset: 0, length: 1, wait: .zero),
+        .waitForProcess(process: "ab", wait: .zero), .signalProcess(process: "ab", signal: .terminate),
+        .releaseProcess(process: "ab"), .readFile(path: "/x", offset: 0, length: 1),
+        .writeFile(GuestFileWrite(path: "/x", offset: 0, data: Data(), truncates: true)), .fileStatus(path: "/x"),
+        .fileDigest(path: "/x"), .info, .sessionState, .clipboardState,
+        .readClipboard(part: .text, sequence: 1, offset: 0, length: 1),
+        .stageClipboard(stage: 1, offset: 0, total: 1, data: Data("c".utf8)), .setClipboard(ClipboardSet()),
+        .accessibilityTree(AccessibilityTreeRequest()),
+        .elementAction(ElementAction(ref: "e1", kind: .invoke)),
+    ]
+
+    // Exhaustive, so a new request decides here, and is given a sample above.
+    static func expected(_ request: DaemonRequest) -> Expected {
+        switch request {
+        case .start, .stop, .suspendMachine, .pause, .resume, .changeSetting, .remountShares, .perform,
+            .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards, .cloneMachine,
+            .startMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot, .editSnapshot,
+            .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
+            .answerApproval, .grant, .revoke:
+            .change
+        case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
+            .read
+        case .guest(let guest, _):
+            switch guest {
+            case .startProcess, .signalProcess, .writeFile, .stageClipboard, .setClipboard, .elementAction: .change
+            case .readFile, .fileStatus, .fileDigest, .info, .sessionState, .clipboardState, .readClipboard,
+                .accessibilityTree:
+                .read
+            case .writeInput, .readOutput, .waitForProcess, .releaseProcess: .none
+            }
+        case .status, .listVirtualMachines, .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent,
+            .listTemplates, .latestRestoreImage, .library, .inspectInstallationFile, .inspectDiskImage,
+            .offeredChecksum, .storageEstimate, .events, .job, .jobOutput, .listJobs, .checkIn, .rejoin, .report,
+            .reportProgress, .reportStep, .record, .openAgentSession, .machineAccess, .approvals, .waitForApproval,
+            .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit:
+            .none
+        }
+    }
+
+    static var everything: [DaemonRequest] {
+        samples + guests.map { DaemonRequest.guest($0, machine: id) }
+    }
+
+    @Test func coversEveryRequest() {
+        let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
+        #expect(names.count == Self.samples.count && Self.samples.count == 69, "every request but guest, once")
+        #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 18)
+    }
+
+    @Test func recordsChangesForEveryoneAndReadsForAgentsOnly() {
+        for request in Self.everything {
+            for caller in DaemonCaller.allCases {
+                let call = request.auditCall(by: caller)
+                switch Self.expected(request) {
+                case .change: #expect(call != nil, "\(request) by \(caller)")
+                case .read: #expect((call != nil) == (caller == .agent), "\(request) by \(caller)")
+                case .none: #expect(call == nil, "\(request) by \(caller)")
+                }
+            }
+        }
+    }
+
+    @Test func namesAJobByItsKindAndTheMachine() throws {
+        let call = try #require(
+            DaemonRequest.startJob(.execute(machine: "dev", process: Self.process, input: nil), file: nil)
+                .auditCall(by: .person))
+        #expect(call.op == "exec" && call.startsJob && !call.keepsErrorText)
+        #expect(call.machine == AuditMachine(name: "dev"))
+        #expect(call.detail["program"] == "/bin/echo" && call.detail["argc"] == 2)
+        #expect(DaemonRequest.screenshot(Self.id).auditCall(by: .agent)?.machine == AuditMachine(id: Self.id))
+        #expect(DaemonRequest.listVirtualMachines.auditSummary.op == "listVirtualMachines")
+
+        // A throwaway run names its source, which `audit show <source>` finds it by.
+        let run = try #require(
+            DaemonRequest.startJob(.run(RunRequest(source: "dev", process: Self.process)), file: nil)
+                .auditCall(by: .agent))
+        #expect(run.op == "run" && run.startsJob && run.machine == AuditMachine(name: "dev"))
+        let network = try #require(
+            DaemonRequest.changeSetting(.network(.shared(name: "lab")), machine: "dev").auditCall(by: .person))
+        #expect(network.op == "changeSetting" && network.detail == ["network": "shared:lab"])
+        #expect(DaemonRequest.verifyAudit.caseName == "verifyAudit" && DaemonRequest.status.caseName == "status")
+    }
+
+    @Test func keepsNoErrorTextOfRequestsThatCarrySecrets() {
+        let secret: [DaemonRequest] = [
+            .startJob(.execute(machine: "dev", process: Self.process, input: nil), file: nil),
+            .startJob(.run(RunRequest(source: "dev", process: Self.process)), file: nil),
+            .startJob(
+                .createMachine(
+                    MachineRequest(name: "x", image: "debian-13", cpuCount: 1, memorySize: 1, diskSize: 1)),
+                file: nil),
+            .startJob(.resumeCreation("x"), file: nil),
+            .startJob(.clipboard(ClipboardFileTransfer(machine: "dev", direction: .toGuest, paths: [])), file: nil),
+            .perform([.type("x")], machine: Self.id), .setPassword("x", machine: "dev"),
+            .signIn(machine: "dev", assumingLocked: false),
+        ]
+        let secretGuests: [GuestRequest] = [
+            .startProcess(Self.process, id: "ab", again: false),
+            .writeInput(process: "ab", data: Data(), offset: 0, closing: true, wait: .zero),
+            .writeFile(GuestFileWrite(path: "/x", offset: 0, data: Data(), truncates: true)),
+            .stageClipboard(stage: 1, offset: 0, total: 1, data: Data("c".utf8)), .setClipboard(ClipboardSet()),
+            .readClipboard(part: .text, sequence: 1, offset: 0, length: 1),
+            .elementAction(ElementAction(ref: "e1", kind: .invoke)),
+        ]
+        let keeping = Self.everything.filter(\.keepsErrorText).count
+        #expect(secret.allSatisfy { !$0.keepsErrorText })
+        #expect(secretGuests.allSatisfy { !DaemonRequest.guest($0, machine: Self.id).keepsErrorText })
+        #expect(keeping == Self.everything.count - 3 - secretGuests.count, "only these drop their text")
+        #expect(DaemonRequest.setPassword("pw-7f3a", machine: "dev").auditCall(by: .app)?.detail.isEmpty == true)
+    }
+
+    @Test func outcomesNameTheErrorRefusalOrQuestion() {
+        let typed = DaemonReply.failure(.invalidInput("“typed-55” cannot be typed on a US keyboard."))
+        let (failed, _) = typed.auditOutcome(keepingText: false)
+        #expect(failed == AuditOutcome(.failed, error: "invalidInput"))
+        #expect(typed.auditOutcome(keepingText: true).0.text?.contains("typed-55") == true)
+
+        let refused = DaemonReply.failure(
+            .notPermitted(PermissionDenial(operation: "Deleting dev", reason: .profile(.readOnly))))
+        #expect(
+            refused.auditOutcome(keepingText: false).0
+                == AuditOutcome(.refused, error: "notPermitted", operation: "Deleting dev", reason: "profile read-only")
+        )
+
+        let question = ApprovalID()
+        let asked = DaemonReply.failure(
+            .approvalPending(ApprovalTicket(id: question, summary: "use dev", expiresAt: .now)))
+        #expect(asked.auditOutcome(keepingText: false).0.question == question.description)
+        #expect(asked.auditOutcome(keepingText: false).0.result == .asked)
+        #expect(DaemonReply.done.auditOutcome(keepingText: false).0 == .ok)
+    }
+
+    @Test func onlyTheAppAndThePersonReadTheTrail() {
+        for request in [DaemonRequest.auditRecords(AuditQuery()), .auditMachines, .verifyAudit] {
+            #expect(request.allowedCallers == [.app, .person])
+            #expect(request.isReadOnly)
+        }
+    }
+}

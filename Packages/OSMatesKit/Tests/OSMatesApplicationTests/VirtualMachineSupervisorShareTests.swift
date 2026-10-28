@@ -90,7 +90,7 @@ extension VirtualMachineSupervisorTests {
             _ = try await supervisor.change(.share(library), of: windows.name)
         } throws: { error in
             if case .invalidShare(let reason) = error as? ServiceError {
-                reason.contains("machine library")
+                reason.contains("OSMates' own files")
             } else {
                 false
             }

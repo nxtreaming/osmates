@@ -16,6 +16,8 @@ import Testing
     let library: MachineLibrary
     let supervisor: VirtualMachineSupervisor
     static let diffs = URL(filePath: "/Users/dat/Library/Application Support/OSMates/Workspaces")
+    // OSMates' own folder, away from the folders the tests share and push.
+    static let support = URL(filePath: "/fake/Application Support/OSMates")
 
     init() {
         let guest = guest
@@ -25,7 +27,7 @@ import Testing
                 if command.arguments.contains("workspace") { return guest.changes.withLock { $0 } }
                 return GuestCommandResult(exitCode: 0)
             })
-        library = .fake(store: store)
+        library = .fake(store: store, protecting: [Self.support])
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: library,
             hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(), processIdentifier: 1, version: "1",
@@ -218,6 +220,27 @@ import Testing
         for folder in ["/fake/Machines", "/fake", "/fake/Images/debian"] {
             host.addFolder(folder)
             await #expect(throws: ServiceError.self, "\(folder)") { _ = try await push(folder, replace: true) }
+        }
+    }
+
+    // The audit trail is one of OSMates' own folders, which no workspace takes in (ADR-0098 point 12).
+    @Test func refusesThePushOfTheAuditFolder() async throws {
+        _ = try await runningMachine()
+        let audit = Self.support.appending(path: "Audit").path(percentEncoded: false)
+        host.addFolder(audit)
+        await #expect {
+            _ = try await push(audit)
+        } throws: { error in
+            "\(error)".contains("OSMates' own folders")
+        }
+
+        host.firmlink("/fake", to: "/System/Volumes/Data/fake")
+        let throughData = "/System/Volumes/Data" + audit
+        host.addFolder(throughData)
+        await #expect {
+            _ = try await push(throughData)
+        } throws: { error in
+            "\(error)".contains("OSMates' own folders")
         }
     }
 

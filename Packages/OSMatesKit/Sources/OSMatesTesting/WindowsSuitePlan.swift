@@ -90,6 +90,9 @@ public enum WindowsSuitePlan {
         // FX-40: stops the machine before its throwaway clone starts, so it needs no desktop of its own.
         Step("desktop-run", needs: [.agent]),
         Step("paste", needs: [.desktop]),
+        // The trail of the clone's copy, throwaway run and paste, and of a password and an agent's clipboard text
+        // (ADR-0098).
+        Step("audit", needs: [.desktop]),
         Step("clipboard", needs: [.desktop]),
         Step("elements", needs: [.desktop]),
         Step("shares", needs: [.desktop]),
