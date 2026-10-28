@@ -18,6 +18,7 @@ enum MemoryMap {
     static let gicRedistributorRoom = tpm - gicRedistributors
     // Where QEMU's virt machine has its platform bus, on which it puts a TPM.
     static let tpm: UInt64 = 0x0C00_0000
+    // The FIFO's five localities; a CRB has the first page (ADR-0105).
     static let tpmSize: UInt64 = 0x5000
     // The TPM's physical presence interface, which QEMU's virt machine puts after the FIFO's registers.
     static let tpmPhysicalPresence: UInt64 = 0x0C00_5000

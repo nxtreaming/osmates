@@ -76,7 +76,7 @@ import Testing
         let tree = MachineDescription(
             cpuCount: 4, memorySize: 1 << 30, distributorSize: 0x1_0000,
             redistributorRegion: HypervisorLimitsTests.region,
-            messageFrameSize: 0x1_0000, messageInterrupts: 96..<160, hasTPM: true
+            messageFrameSize: 0x1_0000, messageInterrupts: 96..<160, tpm: .fifo
         ).deviceTree()
         let ranges = Self.ranges(in: tree)
         let gic = ranges.filter { $0.name == "intc@8000000" }
@@ -88,6 +88,23 @@ import Testing
         for range in others {
             #expect(!Self.overlaps((region.base, region.size), (range.base, range.size)), "\(range.name)")
         }
+    }
+
+    // EDK2 finds either interface by the FIFO's binding; the FIFO keeps its 20 KiB for Windows (ADR-0105).
+    @Test(arguments: zip([TPMInterfaceKind.fifo, .commandResponseBuffer], [UInt64(0x5000), 0x1000]))
+    func describesTheTPMWithItsInterfacesSize(_ kind: TPMInterfaceKind, size: UInt64) throws {
+        let tree = MachineDescription(
+            cpuCount: 4, memorySize: 1 << 30, distributorSize: 0x1_0000,
+            redistributorRegion: HypervisorLimitsTests.region,
+            messageFrameSize: 0x1_0000, messageInterrupts: 96..<160, tpm: kind
+        ).deviceTree()
+        let node = try #require(tree.children.first { $0.name == "tpm@c000000" })
+        #expect(node.properties.first { $0.name == "compatible" }?.value == Data("tcg,tpm-tis-mmio\0".utf8))
+        let tpm = Self.ranges(in: tree).filter { $0.name == "tpm@c000000" }
+        #expect(tpm.map(\.base) == [0x0C00_0000] && tpm.map(\.size) == [size])
+        #expect(kind.size == size)
+        let presence = (MemoryMap.tpmPhysicalPresence, MemoryMap.tpmPhysicalPresenceSize)
+        #expect(!Self.overlaps((MemoryMap.tpm, size), presence))
     }
 
     // GICR structure: type 0xE, length 16, the discovery range's base and length (ACPI 6.5, 5.2.12.17).

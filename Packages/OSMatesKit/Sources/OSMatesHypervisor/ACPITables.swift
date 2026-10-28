@@ -7,7 +7,7 @@ struct ACPITables {
     let redistributorRegion: InterruptController.RedistributorRegion
     let messageFrameSize: UInt64
     let messageInterrupts: Range<UInt32>
-    let hasTPM: Bool
+    let tpm: TPMInterfaceKind?
     // From the machine's identity, so that the DSDT depends on the machine alone.
     let batterySerial: String
     // A VM generation counter, for a machine with a generation (ADR-0064).
@@ -15,19 +15,19 @@ struct ACPITables {
     let caches: [ProcessorCache]
 
     init(
-        cpuCount: Int, caches: [ProcessorCache], interruptController: InterruptController, hasTPM: Bool,
+        cpuCount: Int, caches: [ProcessorCache], interruptController: InterruptController, tpm: TPMInterfaceKind?,
         batterySerial: String, hasGenerationCounter: Bool = false
     ) {
         self.init(
             cpuCount: cpuCount, caches: caches, redistributorRegion: interruptController.layout.redistributorRegion,
             messageFrameSize: interruptController.messageFrameSize,
-            messageInterrupts: interruptController.messageInterrupts, hasTPM: hasTPM, batterySerial: batterySerial,
+            messageInterrupts: interruptController.messageInterrupts, tpm: tpm, batterySerial: batterySerial,
             hasGenerationCounter: hasGenerationCounter)
     }
 
     init(
         cpuCount: Int, caches: [ProcessorCache], redistributorRegion: InterruptController.RedistributorRegion,
-        messageFrameSize: UInt64, messageInterrupts: Range<UInt32>, hasTPM: Bool, batterySerial: String,
+        messageFrameSize: UInt64, messageInterrupts: Range<UInt32>, tpm: TPMInterfaceKind?, batterySerial: String,
         hasGenerationCounter: Bool = false
     ) {
         self.cpuCount = cpuCount
@@ -35,7 +35,7 @@ struct ACPITables {
         self.redistributorRegion = redistributorRegion
         self.messageFrameSize = messageFrameSize
         self.messageInterrupts = messageInterrupts
-        self.hasTPM = hasTPM
+        self.tpm = tpm
         self.batterySerial = batterySerial
         self.hasGenerationCounter = hasGenerationCounter
     }
@@ -88,8 +88,8 @@ struct ACPITables {
             add(serialConsole()),
             add(debugPort()),
         ]
-        if hasTPM {
-            entries.append(add(trustedPlatformModule()))
+        if let tpm {
+            entries.append(add(trustedPlatformModule(tpm)))
         }
         let xsdt = add(
             Self.table("XSDT", revision: 1, Data(entries.flatMap { AML.bytes(UInt64($0)) })),
@@ -266,10 +266,11 @@ struct ACPITables {
         return Self.table("DBG2", revision: 0, Data(AML.bytes(UInt32(44)) + AML.bytes(UInt32(1)) + device))
     }
 
-    // TPM2 4 of a client TPM with the FIFO interface, which needs no start method (TCG ACPI Specification 1.3, 8.3).
-    private func trustedPlatformModule() -> Data {
-        var body = Data(AML.bytes(UInt16(0)) + AML.bytes(UInt16(0)) + AML.bytes(UInt64(0)))
-        body.append(contentsOf: AML.bytes(UInt32(6)))
+    // TPM2 4 of a client TPM: start method 6 for the FIFO, 7 for a CRB started through its Start register (TCG ACPI
+    // Specification 1.3, 8.3).
+    private func trustedPlatformModule(_ tpm: TPMInterfaceKind) -> Data {
+        var body = Data(AML.bytes(UInt16(0)) + AML.bytes(UInt16(0)) + AML.bytes(tpm.controlArea))
+        body.append(contentsOf: AML.bytes(tpm.startMethod))
         body.append(Data(count: 12))
         return Self.table("TPM2", revision: 4, body)
     }
@@ -299,15 +300,15 @@ struct ACPITables {
                 AML.declare("_PRS", interrupt), AML.declare("_CRS", interrupt), AML.method("_SRS", arguments: 1))
         }
         let tpm =
-            hasTPM
-            ? AML.device(
-                "TPM0", AML.declare("_HID", AML.string("MSFT0101")), AML.declare("_STR", AML.string("TPM 2.0 Device")),
-                AML.declare("_UID", AML.integer(0)), AML.declare("_STA", AML.integer(0x0F)),
-                AML.declare(
-                    "_CRS",
-                    AML.resources(ResourceDescriptor.memory32Fixed(base: MemoryMap.tpm, length: MemoryMap.tpmSize))),
-                Self.physicalPresence(base: MemoryMap.tpmPhysicalPresence))
-            : []
+            self.tpm.map { kind in
+                AML.device(
+                    "TPM0", AML.declare("_HID", AML.string("MSFT0101")),
+                    AML.declare("_STR", AML.string("TPM 2.0 Device")), AML.declare("_UID", AML.integer(0)),
+                    AML.declare("_STA", AML.integer(0x0F)),
+                    AML.declare(
+                        "_CRS", AML.resources(ResourceDescriptor.memory32Fixed(base: MemoryMap.tpm, length: kind.size))),
+                    Self.physicalPresence(base: MemoryMap.tpmPhysicalPresence))
+            } ?? []
         let body = AML.scope(
             "\\_SB",
             processors.flatMap { $0 } + console + links.flatMap { $0 } + pciRoot() + tpm + genericEvents()

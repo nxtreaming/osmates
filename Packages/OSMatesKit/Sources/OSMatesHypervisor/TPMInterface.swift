@@ -3,10 +3,11 @@ import OSMatesDomain
 import OSMatesTPM
 
 // A TPM 2.0's FIFO interface (TCG PC Client Platform TPM Profile 6.3, 6.5); commands run off the vCPU threads.
-final class TPMInterface: MMIODevice, Resettable, @unchecked Sendable {
+final class TPMInterface: TPMDevice, @unchecked Sendable {
     // `state` is guarded by `lock`.
     let base = MemoryMap.tpm
     let size = MemoryMap.tpmSize
+    let kind = TPMInterfaceKind.fifo
     private let tpm: any TrustedPlatformModule
     private let queue = DispatchQueue(label: "com.osmates.tpm")
     private let lock = NSLock()

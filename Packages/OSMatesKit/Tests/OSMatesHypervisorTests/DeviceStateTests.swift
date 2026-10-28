@@ -709,6 +709,61 @@ extension TPMInterfaceTests {
     }
 }
 
+extension TPMCommandResponseBufferTests {
+    func page(of crb: TPMCommandResponseBuffer) -> [UInt64] {
+        stride(from: 0, to: 0x1000, by: 8).map { crb.read(at: UInt64($0), width: 8) }
+    }
+
+    func savedState() throws -> TPMCommandResponseBuffer.SavedState {
+        guard case .tpmCRB(let saved) = try crb.capture() else { throw HypervisorError.snapshotFailed("not a CRB's") }
+        return saved
+    }
+
+    // TPM2_Startup as Linux sends it, saved with its response in the buffer while the locality is granted.
+    @Test func restoresTheCRBWithItsResponse() throws {
+        ready()
+        writeAsLinux(Self.startup)
+        start()
+        crb.drain()
+        set(0x48, 1)
+        let saved = try savedState()
+        #expect(saved.volatileState == Data([0x76, 0x6F, 0x6C]))
+        let restored = TPMCommandResponseBuffer(tpm: EchoTPM())
+        try restored.restore(.tpmCRB(saved))
+        #expect(page(of: restored) == page(of: crb))
+        #expect(restored.read(at: 0x0C, width: 4) == 1 && restored.read(at: 0x48, width: 4) == 1)
+    }
+
+    @Test func refusesACRBCaptureWhileACommandRuns() throws {
+        tpm.delay.withLock { $0 = .milliseconds(300) }
+        ready()
+        writeAsLinux(Self.startup)
+        start()
+        #expect(throws: HypervisorError.self) { try crb.capture() }
+        crb.drain()
+        #expect(throws: Never.self) { try crb.capture() }
+    }
+
+    @Test func refusesACRBStateItCannotHave() throws {
+        let saved = try savedState()
+        for change in [{ $0.buffer.removeLast() }, { $0.buffer.append(0) }, { $0.cancel = 2 }]
+            as [(inout TPMCommandResponseBuffer.SavedState) -> Void]
+        {
+            var state = saved
+            change(&state)
+            #expect(throws: HypervisorError.self) {
+                try TPMCommandResponseBuffer(tpm: EchoTPM()).restore(.tpmCRB(state))
+            }
+        }
+    }
+
+    @Test func refusesAnotherInterfacesState() throws {
+        let fifo = TPMInterface(tpm: EchoTPM())
+        #expect(throws: HypervisorError.self) { try crb.restore(fifo.capture()) }
+        #expect(throws: HypervisorError.self) { try fifo.restore(crb.capture()) }
+    }
+}
+
 @Suite struct SavedDevicesTests {
     let pointer = UnsafeMutableRawPointer.allocate(byteCount: 1 << 20, alignment: 4096)
     let memory: GuestMemory

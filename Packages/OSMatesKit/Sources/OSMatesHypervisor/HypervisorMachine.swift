@@ -43,7 +43,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private var deviceTree = Data()
     let gate = MachineGate()
     private var disks: [NVMeController] = []
-    private var tpm: TPMInterface?
+    private var tpm: (any TPMDevice)?
     private var realTimeClock: PL031?
     private let guestRAM: GuestRAM
     let ram: GuestMemory
@@ -161,8 +161,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         guard let processor = boot.processor else { throw VirtualMachineSpecError.noProcessor }
         // A TPM whose state is damaged stops the start before any VM exists (ADR-0051).
         let tpm = try boot.tpmState.map { state in
-            try TPMInterface(
-                tpm: TPM(state: state, restoring: volatileState) { [weak self] failure in self?.tpmStalled(failure) })
+            let kind = TPMInterfaceKind(guestSystem: spec.guestSystem)
+            let tpm = try TPM(state: state, bufferSize: kind.bufferSize, restoring: volatileState) { [weak self] in
+                self?.tpmStalled($0)
+            }
+            return kind.makeDevice(tpm: tpm)
         }
         self.tpm = tpm
         let limits = try HypervisorLimits.host()
@@ -193,7 +196,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         self.realTimeClock = realTimeClock
         let caches = Self.processorCaches()
         let tables = ACPITables(
-            cpuCount: spec.cpuCount, caches: caches, interruptController: interruptController, hasTPM: tpm != nil,
+            cpuCount: spec.cpuCount, caches: caches, interruptController: interruptController, tpm: tpm?.kind,
             batterySerial: identity.serial(of: "battery/0"), hasGenerationCounter: spec.generation != nil)
         let generationCounter = spec.generation.map { GenerationCounter(memory: ram, generation: $0) }
         self.generationCounter = generationCounter
@@ -269,7 +272,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         // Written where vCPU 0 enters the firmware, by `start` and each reset, never by a restore.
         deviceTree = MachineDescription(
             cpuCount: spec.cpuCount, memorySize: spec.memorySize, interruptController: interruptController,
-            hasTPM: tpm != nil
+            tpm: tpm?.kind
         ).deviceTree().encoded()
 
         cpus = (0..<spec.cpuCount).map { VirtualCPU(index: $0, processorID: processor.midr, machine: self) }

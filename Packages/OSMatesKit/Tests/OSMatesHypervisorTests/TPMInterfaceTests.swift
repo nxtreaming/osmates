@@ -11,6 +11,10 @@ import Testing
 
         let bufferSize = 4096
         let localities = Mutex<[UInt8]>([])
+        let commands = Mutex<[Data]>([])
+        // What it answers instead of the command.
+        let response = Mutex<Data?>(nil)
+        let cancels = Mutex(0)
         let restarts = Mutex(0)
         let stops = Mutex(0)
         let isDamaged = Mutex(false)
@@ -19,10 +23,13 @@ import Testing
         func execute(_ command: Data, locality: UInt8) -> Data {
             Thread.sleep(forTimeInterval: delay.withLock { $0 } / .seconds(1))
             localities.withLock { $0.append(locality) }
-            return command
+            commands.withLock { $0.append(command) }
+            return response.withLock { $0 } ?? command
         }
 
-        func cancel() {}
+        func cancel() {
+            cancels.withLock { $0 += 1 }
+        }
 
         func volatileState() -> Data {
             Data([0x76, 0x6F, 0x6C])

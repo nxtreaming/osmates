@@ -77,7 +77,7 @@ import Testing
         let loaded = try Loaded(
             ACPITables(
                 cpuCount: 4, caches: ProcessorCacheTests.thisMac, redistributorRegion: HypervisorLimitsTests.region,
-                messageFrameSize: 0x10000, messageInterrupts: 96..<160, hasTPM: true, batterySerial: Self.serial
+                messageFrameSize: 0x10000, messageInterrupts: 96..<160, tpm: .fifo, batterySerial: Self.serial
             ).files())
         let rootPointer = try #require(loaded.blobs[ACPITables.rootPointerFile]?.data)
         #expect(String(decoding: rootPointer[0..<8], as: UTF8.self) == "RSD PTR ")
@@ -117,7 +117,7 @@ import Testing
     static func dsdt(serial: String = serial) throws -> Data {
         let files = ACPITables(
             cpuCount: 1, caches: [], redistributorRegion: HypervisorLimitsTests.region, messageFrameSize: 0x10000,
-            messageInterrupts: 96..<160, hasTPM: false, batterySerial: serial
+            messageInterrupts: 96..<160, tpm: nil, batterySerial: serial
         ).files()
         return try #require(files.first { $0.name == ACPITables.tablesFile }).data
     }
@@ -218,7 +218,7 @@ import Testing
         let loaded = try Loaded(
             ACPITables(
                 cpuCount: 1, caches: [], redistributorRegion: HypervisorLimitsTests.region, messageFrameSize: 0x10000,
-                messageInterrupts: 96..<160, hasTPM: true, batterySerial: Self.serial
+                messageInterrupts: 96..<160, tpm: .fifo, batterySerial: Self.serial
             ).files())
         let tables = try #require(loaded.blobs[ACPITables.tablesFile]?.data)
         let device = try #require(tables.firstRange(of: Data("TPM0".utf8)))
@@ -294,7 +294,7 @@ extension ACPITablesTests {
             memory: GuestMemory(base: 0x4000_0000, size: 4096, pointer: pointer), generation: .random(onVolume: nil))
         return ACPITables(
             cpuCount: 1, caches: [], redistributorRegion: HypervisorLimitsTests.region, messageFrameSize: 0x10000,
-            messageInterrupts: 96..<160, hasTPM: false, batterySerial: serial, hasGenerationCounter: true
+            messageInterrupts: 96..<160, tpm: nil, batterySerial: serial, hasGenerationCounter: true
         ).files() + counter.files
     }
 
@@ -351,7 +351,7 @@ extension ACPITablesTests {
         #expect(tables.firstRange(of: Data("VGIA".utf8)) == nil)
         let files = ACPITables(
             cpuCount: 1, caches: [], redistributorRegion: HypervisorLimitsTests.region, messageFrameSize: 0x10000,
-            messageInterrupts: 96..<160, hasTPM: false, batterySerial: Self.serial
+            messageInterrupts: 96..<160, tpm: nil, batterySerial: Self.serial
         ).files()
         let commands = try #require(files.first { $0.name == ACPITables.loaderFile }).data
         #expect(commands.firstRange(of: Data(GenerationCounter.blobFile.utf8)) == nil)
@@ -361,12 +361,14 @@ extension ACPITablesTests {
 // MARK: - Processors and the debug port (ADR-0076)
 
 extension ACPITablesTests {
-    // The tables the XSDT points to, by signature, once the loader ran.
-    static func tables(cpuCount: Int, caches: [ProcessorCache] = ProcessorCacheTests.thisMac) throws -> [String: Data] {
+    // The XSDT's tables and the DSDT, by signature.
+    static func tables(
+        cpuCount: Int, caches: [ProcessorCache] = ProcessorCacheTests.thisMac, tpm: TPMInterfaceKind? = nil
+    ) throws -> [String: Data] {
         let loaded = try Loaded(
             ACPITables(
                 cpuCount: cpuCount, caches: caches, redistributorRegion: HypervisorLimitsTests.region,
-                messageFrameSize: 0x10000, messageInterrupts: 96..<160, hasTPM: false, batterySerial: serial
+                messageFrameSize: 0x10000, messageInterrupts: 96..<160, tpm: tpm, batterySerial: serial
             ).files())
         let rootPointer = try #require(loaded.blobs[ACPITables.rootPointerFile]?.data)
         let xsdt = try #require(loaded.table(at: rootPointer.integer(UInt64.self, at: 24)))
@@ -375,7 +377,38 @@ extension ACPITablesTests {
             let table = try #require(loaded.table(at: xsdt.integer(UInt64.self, at: offset)))
             tables[String(decoding: table[0..<4], as: UTF8.self)] = Data(table)
         }
+        let fixed = try #require(tables["FACP"])
+        let dsdt: Data = try #require(loaded.table(at: fixed.integer(UInt64.self, at: 140)))
+        tables["DSDT"] = dsdt
         return tables
+    }
+
+    // Byte for byte: the FIFO's as before, which Windows' PCR 1 measures, and the CRB's (ADR-0105).
+    @Test(
+        arguments: zip(
+            [TPMInterfaceKind.fifo, .commandResponseBuffer],
+            [
+                (controlArea: [UInt8](repeating: 0, count: 8), startMethod: UInt8(6), length: UInt8(0x50)),
+                (controlArea: [0x40, 0, 0, 0x0C, 0, 0, 0, 0], startMethod: 7, length: 0x10),
+            ]))
+    func describesTheTPMsInterface(
+        _ kind: TPMInterfaceKind, expected: (controlArea: [UInt8], startMethod: UInt8, length: UInt8)
+    ) throws {
+        let tables = try Self.tables(cpuCount: 1, caches: [], tpm: kind)
+        let tpm2 = try #require(tables["TPM2"])
+        #expect(tpm2.count == 64 && tpm2[8] == 4, "64 bytes, revision 4")
+        #expect(
+            [UInt8](tpm2[36..<64])
+                == [0, 0, 0, 0] + expected.controlArea + [expected.startMethod, 0, 0, 0]
+                + [UInt8](repeating: 0, count: 12))
+        let dsdt = try #require(tables["DSDT"])
+        // Memory32Fixed, read-write, at 0x0C00_0000.
+        let resource = Data([0x86, 0x09, 0x00, 0x01, 0x00, 0x00, 0x00, 0x0C, 0x00, expected.length, 0x00, 0x00])
+        let device = try #require(dsdt.firstRange(of: Data("TPM0".utf8)))
+        let crs = try #require(dsdt.firstRange(of: resource))
+        #expect(crs.lowerBound > device.upperBound)
+        #expect(dsdt.firstRange(of: Data("MSFT0101".utf8)) != nil)
+        #expect(dsdt.firstRange(of: Self.physicalPresence) != nil)
     }
 
     // As QEMU's virt machine writes it: the package at 36 with the L2, then each vCPU's level 1 instruction and data
@@ -489,7 +522,7 @@ extension ACPITablesTests {
             MachineDescription(
                 cpuCount: 20, memorySize: 1 << 30, distributorSize: 0x10000,
                 redistributorRegion: HypervisorLimitsTests.region,
-                messageFrameSize: 0x10000, messageInterrupts: 96..<160, hasTPM: false
+                messageFrameSize: 0x10000, messageInterrupts: 96..<160, tpm: nil
             ).deviceTree().children.first { $0.name == "cpus" })
         let names = cpus.children.map(\.name)
         #expect(names.prefix(16) == ArraySlice((0..<16).map { "cpu@\(String($0, radix: 16))" }))

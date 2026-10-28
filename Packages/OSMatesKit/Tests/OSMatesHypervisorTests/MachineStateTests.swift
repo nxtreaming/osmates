@@ -362,6 +362,19 @@ extension MachineStateTests {
         #expect(line.level.withLock { $0 }, "the GPU's legacy line is driven again")
     }
 
+    @Test func takesTheTPMsVolatileStateFromEitherInterface() throws {
+        let fifo = try TPMInterface(tpm: TPMInterfaceTests.EchoTPM()).capture()
+        let crb = try TPMCommandResponseBuffer(tpm: TPMInterfaceTests.EchoTPM()).capture()
+        for device in [fifo, crb] {
+            var state = SavedStates.state()
+            state.machine = MachineState.Machine(shape: Self.shape, devices: [.stateless, device])
+            let decoded = try MachineState.decoded(from: state.encoded())
+            #expect(decoded == state, "\(device.kind)")
+            #expect(decoded.machine?.tpmVolatileState == Data([0x76, 0x6F, 0x6C]), "\(device.kind)")
+        }
+        #expect(MachineState.Machine(shape: Self.shape, devices: [.stateless]).tpmVolatileState == nil)
+    }
+
     @Test func fitsTheSameMachine() {
         #expect(Self.shape.problems(on: Self.shape).isEmpty)
     }
