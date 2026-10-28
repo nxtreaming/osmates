@@ -42,7 +42,7 @@ public enum FuzzRunner {
             target: target.name, seconds: FuzzCampaign.inputSeconds(of: target, fuzzing: true), marker: nil)
         watchdog.start()
         defer { watchdog.stop() }
-        onThreadOfItsOwn { watchdog.time { bytes.withUnsafeBytes { target.run($0) } } }
+        onThreadOfItsOwn { watchdog.time { autoreleasepool { bytes.withUnsafeBytes { target.run($0) } } } }
     }
 
     // AddressSanitizer knows a thread it saw start, and shows where a trap on it was; a large stack too.
@@ -173,13 +173,14 @@ final class FuzzSession: Sendable {
         }
     }
 
-    // On disk before it runs, so that the input outlives a crash.
+    // On disk before it runs, so that the input outlives a crash. What Foundation autoreleases goes with the input: the
+    // thread's own pool is never drained.
     func one(_ bytes: UnsafeRawBufferPointer) {
         if let base = bytes.baseAddress {
             _ = pwrite(current, base, bytes.count, 0)
         }
         ftruncate(current, off_t(bytes.count))
-        watchdog.time { target.run(bytes) }
+        watchdog.time { autoreleasepool { target.run(bytes) } }
     }
 
     // The corpus in order, then mutations of it, some of which join the pool the next ones start from.

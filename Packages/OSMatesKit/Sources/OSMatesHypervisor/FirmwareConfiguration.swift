@@ -80,9 +80,7 @@ final class FirmwareConfiguration: MMIODevice, Resettable {
     // of the device it went to.
     func restore(_ saved: DeviceState) throws {
         guard case .firmwareConfiguration(let saved) = saved else { throw DeviceState.mismatch("fw_cfg", saved) }
-        guard (0...Int(UInt32.max)).contains(saved.offset), saved.dmaHigh <= UInt32.max else {
-            throw DeviceState.invalid("fw_cfg", "has an offset or a DMA address out of range")
-        }
+        guard saved.dmaHigh <= UInt32.max else { throw DeviceState.invalid("fw_cfg", "has a DMA address out of range") }
         try state.withLock { state in
             var restored = initial
             for (name, data) in saved.written {
@@ -90,6 +88,9 @@ final class FirmwareConfiguration: MMIODevice, Resettable {
                     let file = restored.files[selector], file.written != nil, file.data.count == data.count
                 else { throw DeviceState.invalid("fw_cfg", "has no writable file \(name) of \(data.count) bytes") }
                 restored.files[selector]?.data = data
+            }
+            guard (0...Self.contents(of: saved.selector, in: restored).count).contains(saved.offset) else {
+                throw DeviceState.invalid("fw_cfg", "has an offset past the end of its item")
             }
             restored.selector = saved.selector
             restored.offset = saved.offset
@@ -104,10 +105,11 @@ final class FirmwareConfiguration: MMIODevice, Resettable {
             let item = Self.contents(of: state.selector, in: state)
             var value: UInt64 = 0
             // Bytes come in order, whatever the width of the read.
-            for index in 0..<width where state.offset + index < item.count {
+            let count = min(width, max(0, item.count - state.offset))
+            for index in 0..<count {
                 value |= UInt64(item[item.startIndex + state.offset + index]) << (8 * index)
             }
-            state.offset += width
+            state.offset += count
             return value
         }
     }
@@ -134,7 +136,8 @@ final class FirmwareConfiguration: MMIODevice, Resettable {
         state.items[selector] ?? state.files[selector]?.data ?? Data()
     }
 
-    // A DMA request: control, length and address, big-endian, which the device clears when it has finished.
+    // A DMA request: control, length and address, big-endian, which the device clears when it has finished. As QEMU's
+    // As QEMU's fw_cfg_dma_transfer does.
     private func transfer(at address: UInt64) {
         guard let request = memory.read(address, count: 16) else { return }
         let control = UInt32(bigEndianBytes: request.prefix(4))
@@ -149,19 +152,23 @@ final class FirmwareConfiguration: MMIODevice, Resettable {
                 state.selector = UInt16(truncatingIfNeeded: control >> 16)
                 state.offset = 0
             }
+            guard length > 0, control & (0x02 | 0x04 | 0x10) != 0 else { return }
+            let item = Self.contents(of: state.selector, in: state)
+            let available = min(length, max(0, item.count - state.offset))
             if control & 0x02 != 0 {
-                let item = Self.contents(of: state.selector, in: state)
-                var chunk = Data(count: length)
-                let available = max(0, min(length, item.count - state.offset))
-                if available > 0 {
-                    chunk.replaceSubrange(
-                        0..<available,
-                        with: item[item.startIndex + state.offset..<item.startIndex + state.offset + available])
+                if let destination = memory.host(target, count: length) {
+                    item.withUnsafeBytes { bytes in
+                        guard available > 0, let source = bytes.baseAddress else { return }
+                        destination.copyMemory(from: source + state.offset, byteCount: available)
+                    }
+                    destination.advanced(by: available).initializeMemory(
+                        as: UInt8.self, repeating: 0, count: length - available)
+                } else {
+                    failed = true
                 }
-                failed = !memory.write(chunk, at: target)
             } else if control & 0x10 != 0 {
-                if var file = state.files[state.selector], let callback = file.written,
-                    let data = memory.read(target, count: length), state.offset + length <= file.data.count
+                if var file = state.files[state.selector], let callback = file.written, available == length,
+                    let data = memory.read(target, count: length)
                 {
                     file.data.replaceSubrange(state.offset..<state.offset + length, with: data)
                     state.files[state.selector] = file
@@ -170,9 +177,7 @@ final class FirmwareConfiguration: MMIODevice, Resettable {
                     failed = true
                 }
             }
-            if control & (0x02 | 0x04 | 0x10) != 0 {
-                state.offset += length
-            }
+            state.offset += available
         }
         if let (callback, data) = written {
             callback(data)

@@ -113,7 +113,7 @@ struct Virtqueue {
     }
 
     // As the driver could have set it up: a size of the device's, a vector of the table, rings in memory, and no more
-    // chains outstanding than the ring holds. `features` are those the driver took.
+    // chains outstanding than the ring holds. `features` are those the queue's flags may name.
     init(restoring saved: SavedState, maximumSize: UInt16, vectors: Int, features: UInt64, in memory: GuestMemory)
         throws(Failure)
     {

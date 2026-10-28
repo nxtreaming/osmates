@@ -131,6 +131,47 @@ extension VirtioPCITests {
             try restored.deviceLock.withLock { try restored.restoreTransport(saved, device: "the test's device") }
         }
     }
+
+    // What a driver wrote before a FEATURES_OK the device refused, or after it cleared FEATURES_OK again, is its own
+    // and restores; the queue keeps what the device took.
+    @Test func restoresFeaturesADriverWroteOutsideFeaturesOK() throws {
+        let driver = VirtioDriver()
+        let device = DeferredDevice(memory: driver.memory, driver: driver)
+        driver.attach(device)
+        driver.start(features: VirtioPCIFunction.version1 | 1 << 40, queueSizes: [16])
+        #expect(driver.common(0x14, width: 1) == 7, "FEATURES_OK did not stick")
+        let refused = device.deviceLock.withLock { device.capturedTransport() }
+        let first = DeferredDevice(memory: driver.memory, driver: driver)
+        try first.deviceLock.withLock { try first.restoreTransport(refused, device: "the test's device") }
+        #expect(first.deviceLock.withLock { first.capturedTransport() } == refused)
+
+        driver.start(features: VirtioPCIFunction.version1 | VirtioPCIFunction.indirectDescriptors, queueSizes: [16])
+        driver.setCommon(0x14, 7, width: 1)
+        driver.setCommon(0x08, 0)
+        driver.setCommon(0x0C, 0)
+        driver.setCommon(0x08, 1)
+        driver.setCommon(0x0C, 1 | 1 << 8)
+        let cleared = device.deviceLock.withLock { device.capturedTransport() }
+        #expect(cleared.queues[0].allowsIndirect && cleared.negotiatedFeatures == VirtioPCIFunction.version1 | 1 << 40)
+        let second = DeferredDevice(memory: driver.memory, driver: driver)
+        try second.deviceLock.withLock { try second.restoreTransport(cleared, device: "the test's device") }
+        #expect(second.deviceLock.withLock { second.capturedTransport() } == cleared)
+    }
+
+    // While FEATURES_OK holds, a queue's flags are those of the features the driver took.
+    @Test func refusesQueueFlagsTheDriverDidNotTake() throws {
+        let driver = VirtioDriver()
+        let device = DeferredDevice(memory: driver.memory, driver: driver)
+        driver.attach(device)
+        driver.start(features: VirtioPCIFunction.version1, queueSizes: [16])
+        var saved = device.deviceLock.withLock { device.capturedTransport() }
+        #expect(saved.status & VirtioPCIFunction.featuresOK != 0)
+        saved.queues[0].allowsIndirect = true
+        let restored = DeferredDevice(memory: driver.memory, driver: driver)
+        #expect(throws: HypervisorError.self) {
+            try restored.deviceLock.withLock { try restored.restoreTransport(saved, device: "the test's device") }
+        }
+    }
 }
 
 extension VirtioNetTests {
@@ -198,6 +239,44 @@ extension VirtioNetTests {
             link: FakeLink().link, interruptLine: sender.line, sendMessage: sender.message)
         defer { other.stop() }
         #expect(throws: HypervisorError.self) { try other.restore(saved) }
+    }
+
+    // A driver that clears FEATURES_OK after DRIVER_OK and writes features without offloads keeps those it started
+    // with, before and after FEATURES_OK holds again: its state restores. Offloads that are not the guest's do not.
+    @Test func restoresOffloadsADriverKeptAfterRewritingItsFeatures() throws {
+        func restores() throws -> VirtioNet.SavedState? {
+            device.quiesce()
+            defer { device.resume() }
+            guard case .network(let saved) = device.capture() else { return nil }
+            let restored = VirtioNet(
+                memory: driver.memory, macAddress: try #require(Self.mac), link: FakeLink().link,
+                interruptLine: { _ in }, sendMessage: { _, _ in })
+            defer { restored.stop() }
+            try restored.restore(.network(saved))
+            #expect(restored.capture() == .network(saved))
+            return saved
+        }
+        start(Self.netkvm)
+        driver.setCommon(0x14, 7, width: 1)
+        driver.setCommon(0x08, 0)
+        driver.setCommon(0x0C, 0)
+        driver.setCommon(0x08, 1)
+        driver.setCommon(0x0C, 0)
+        let cleared = try #require(try restores())
+        #expect(cleared.guestOffloads == VirtioNet.guestOffloadFeatures && cleared.transport.negotiatedFeatures == 0)
+
+        driver.setCommon(0x0C, 1)
+        driver.setCommon(0x14, 15, width: 1)
+        #expect(driver.common(0x14, width: 1) == 15, "FEATURES_OK again, on VERSION_1 alone")
+        var again = try #require(try restores())
+        #expect(again.guestOffloads == VirtioNet.guestOffloadFeatures)
+
+        again.guestOffloads |= VirtioNet.Feature.checksum
+        let other = VirtioNet(
+            memory: driver.memory, macAddress: try #require(Self.mac), link: FakeLink().link,
+            interruptLine: { _ in }, sendMessage: { _, _ in })
+        defer { other.stop() }
+        #expect(throws: HypervisorError.self) { try other.restore(.network(again)) }
     }
 
     @Test func takesNoFramesWhileQuiesced() throws {

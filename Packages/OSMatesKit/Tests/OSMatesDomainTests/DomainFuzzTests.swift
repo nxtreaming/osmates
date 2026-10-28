@@ -1,0 +1,442 @@
+import CryptoKit
+import Foundation
+import OSMatesTesting
+import Synchronization
+import Testing
+
+@testable import OSMatesDomain
+
+// What osmatesd reads of a guest: the agent's workspace stream and the patch made of it, a guest's SSH host keys, a
+// macOS disk's GPT (ADR-0103).
+enum DomainFuzzTargets {
+    static let all: [FuzzTarget] = [WorkspaceStreamFuzz.target, SSHHostKeyFuzz.target, GPTFuzz.target]
+    static let names = all.map(\.name)
+
+    static func named(_ name: String) -> FuzzTarget {
+        guard let target = all.first(where: { $0.name == name }) else { fatalError("no fuzz target named \(name)") }
+        return target
+    }
+}
+
+// Each target in a child of its own, at most OSMATES_FUZZ_JOBS at once beside the other modules' targets; `make test`
+// runs it after the unit tests.
+@Suite struct DomainFuzzTests {
+    @Test(.timeLimit(.minutes(FuzzCampaign.timeLimitMinutes)), arguments: DomainFuzzTargets.names)
+    func survives(_ name: String) async throws {
+        guard let campaign = try FuzzCampaign.make(for: DomainFuzzTargets.named(name)) else { return }
+        let survived = await FuzzCampaign.slots.run {
+            await #expect(processExitsWith: .success) { [campaign = campaign as FuzzCampaign] in
+                FuzzRunner.run(DomainFuzzTargets.named(campaign.target), campaign)
+            } != nil
+        }
+        guard survived else {
+            let finding = try FuzzRunner.finding(of: campaign)
+            Attachment.record(finding.input, named: "\(name)-\(finding.kind.rawValue).bin")
+            Attachment.record(finding.standardError, named: "\(name)-stderr.txt")
+            Issue.record(Comment(rawValue: finding.issue))
+            return
+        }
+        if campaign.seconds != nil {
+            for line in FuzzRunner.summary(of: campaign) { print(line) }
+        }
+        FuzzRunner.removeWork(of: campaign)
+    }
+
+    @Test(.enabled(if: FuzzCampaign.replay != nil)) func replays() throws {
+        guard let (name, file) = FuzzCampaign.replay, DomainFuzzTargets.names.contains(name) else { return }
+        try FuzzRunner.replay(DomainFuzzTargets.named(name), file: file)
+    }
+
+    @Test(.enabled(if: FuzzCampaign.writesSeeds)) func writesSeeds() throws {
+        for target in DomainFuzzTargets.all {
+            try FuzzCorpus.write(target.seeds, of: target.name)
+        }
+    }
+
+    @Test func everyTargetHasACorpus() throws {
+        for name in DomainFuzzTargets.names {
+            #expect(try !FuzzCorpus.inputs(of: name).isEmpty, "\(name)")
+        }
+    }
+
+    @Test func everyCorpusHasATarget() throws {
+        #expect(FuzzCorpus.suites["DomainFuzzTests"] == DomainFuzzTargets.names)
+        #expect(try FuzzCorpus.orphans() == [])
+    }
+}
+
+// `osmates-agent workspace changes` as it reaches osmatesd, in pieces of a size the input picks, then the patch of each
+// change it names, against old contents from the input. Each section's `diff --git` line is one line that reads back
+// to the change's path on both sides.
+enum WorkspaceStreamFuzz {
+    static let target = FuzzTarget(
+        name: "workspace-stream", maximumSize: 16384,
+        words: [0, 1, 64 << 10, (64 << 10) + 1, UInt64(WorkspaceLimits.fileBytes)],
+        tokens: [
+            "\"path\":", "\"change\":", "\"kind\":", "\"size\":", "\"sha256\":", "\"target\":", "\"leftOut\":",
+            "\"end\":true", "\"scanned\":", "\"added\"", "\"modified\"", "\"deleted\"", "\"link\"", "\"file\"",
+            "\\u0000", "\\n", "\\\"", ".git/", "../",
+        ].map { Array($0.utf8) },
+        seeds: seeds
+    ) { bytes in
+        var input = FuzzInput(bytes)
+        let format: GitObjectFormat = input.flag() ? .sha256 : .sha1
+        let old = input.bytes(upTo: 4096)
+        let piece = Int(input.integer(UInt16.self)) % 4096 + 1
+        let data = Data(input.rest())
+        var stream = WorkspaceStream()
+        var records: [WorkspaceStream.Record] = []
+        var offset = 0
+        do {
+            while offset < data.count {
+                records += try stream.read(data.subdata(in: offset..<min(offset + piece, data.count)))
+                offset += piece
+            }
+            try stream.finish()
+        } catch {
+            guard error is WorkspaceError else { fatalError("workspace-stream: it threw \(error)") }
+        }
+        var change: WorkspaceChange?
+        var body: [UInt8] = []
+        for record in records {
+            switch record {
+            case .change(let next):
+                if let change, !change.hasBody { patch(change, body: [], old: old, format: format) }
+                change = next
+                body = []
+            case .body(let bytes):
+                body += bytes
+            case .bodyEnd:
+                if let change { patch(change, body: body, old: old, format: format) }
+                change = nil
+            case .leftOut, .end:
+                break
+            }
+        }
+        if let change, !change.hasBody { patch(change, body: [], old: old, format: format) }
+    }
+
+    static func name(_ content: [UInt8], _ format: GitObjectFormat) -> String {
+        String(SHA256.hash(data: content).map { String(format: "%02x", $0) }.joined().prefix(format.nameLength))
+    }
+
+    static func patch(_ change: WorkspaceChange, body: [UInt8], old: [UInt8], format: GitObjectFormat) {
+        let content = change.kind == .link ? Array((change.target ?? "").utf8) : body
+        let mode: GitFileMode = change.kind == .link ? .link : change.executable ? .executable : .regular
+        let new =
+            change.change == .deleted ? nil : GitPatchSide(mode: mode, content: content, name: name(content, format))
+        let before = change.change == .added ? nil : GitPatchSide(mode: .regular, content: old, name: name(old, format))
+        let section: [UInt8]
+        do {
+            section = try GitPatch.section(GitPatchFile(path: change.path, old: before, new: new), format: format)
+        } catch {
+            return
+        }
+        guard !section.isEmpty else { return }
+        let line = Array(section.prefix { $0 != UInt8(ascii: "\n") })
+        let prefix = Array("diff --git ".utf8)
+        guard line.starts(with: prefix), !line.contains(where: { $0 < 0x20 || $0 == 0x7F }),
+            let read = names(Array(line.dropFirst(prefix.count))),
+            read.0 == Array(("a/" + change.path).utf8), read.1 == Array(("b/" + change.path).utf8)
+        else { fatalError("workspace-stream: a diff --git line that does not name its path") }
+    }
+
+    // The two names of a `diff --git` line, each read back from git's quoting or split in the middle as git does.
+    static func names(_ text: [UInt8]) -> ([UInt8], [UInt8])? {
+        if text.first == UInt8(ascii: "\"") {
+            guard let first = unquoted(text), first.1.first == UInt8(ascii: " "),
+                let second = unquoted(Array(first.1.dropFirst())), second.1.isEmpty
+            else { return nil }
+            return (first.0, second.0)
+        }
+        guard text.count % 2 == 1, text[text.count / 2] == UInt8(ascii: " ") else { return nil }
+        return (Array(text[..<(text.count / 2)]), Array(text[(text.count / 2 + 1)...]))
+    }
+
+    // A C-style quoted name and what follows it.
+    static func unquoted(_ text: [UInt8]) -> ([UInt8], ArraySlice<UInt8>)? {
+        guard text.first == UInt8(ascii: "\"") else { return nil }
+        let letters: [UInt8: UInt8] = [
+            UInt8(ascii: "a"): 0x07, UInt8(ascii: "b"): 0x08, UInt8(ascii: "t"): 0x09, UInt8(ascii: "n"): 0x0A,
+            UInt8(ascii: "v"): 0x0B, UInt8(ascii: "f"): 0x0C, UInt8(ascii: "r"): 0x0D, UInt8(ascii: "\""): 0x22,
+            UInt8(ascii: "\\"): 0x5C,
+        ]
+        var name: [UInt8] = []
+        var index = 1
+        while index < text.count {
+            let byte = text[index]
+            switch byte {
+            case UInt8(ascii: "\""):
+                return (name, text[(index + 1)...])
+            case UInt8(ascii: "\\"):
+                guard index + 1 < text.count else { return nil }
+                if let letter = letters[text[index + 1]] {
+                    name.append(letter)
+                    index += 2
+                } else {
+                    guard index + 3 < text.count else { return nil }
+                    let digits = text[(index + 1)...(index + 3)].map { Int($0) - Int(UInt8(ascii: "0")) }
+                    guard digits.allSatisfy({ (0...7).contains($0) }) else { return nil }
+                    name.append(UInt8(truncatingIfNeeded: digits[0] << 6 | digits[1] << 3 | digits[2]))
+                    index += 4
+                }
+            default:
+                name.append(byte)
+                index += 1
+            }
+        }
+        return nil
+    }
+
+    static func record(_ fields: [String: Any]) -> Data {
+        guard let json = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]) else {
+            fatalError("workspace-stream: a seed that is not JSON")
+        }
+        return Data(withUnsafeBytes(of: UInt32(json.count).bigEndian, Array.init)) + json
+    }
+
+    static func file(_ path: String, _ body: String, change: String = "added", executable: Bool = false) -> Data {
+        let bytes = Data(body.utf8)
+        return record([
+            "path": path, "change": change, "kind": "file", "executable": executable, "size": bytes.count,
+            "sha256": SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined(),
+        ]) + bytes
+    }
+
+    static func program(format: GitObjectFormat = .sha1, old: String, piece: UInt16, _ stream: Data) -> [UInt8] {
+        var program = FuzzProgram()
+        program.flag(format == .sha256)
+        program.bytes(Array(old.utf8))
+        program.integer(piece)
+        program.rest([UInt8](stream))
+        return program.bytes
+    }
+
+    // The stream WorkspaceStreamTests reads: files added and changed, one executable, a link, a deletion, a file left
+    // out, paths with spaces, quotes and bytes past ASCII, binary content, and the end.
+    static var seeds: [FuzzSeed] {
+        let end = record(["end": true, "scanned": 9])
+        return [
+            FuzzSeed(
+                "changes",
+                program(
+                    old: "int a;\nint b;\n", piece: 6,
+                    file("src/a.c", "int a;\n") + file("src/b.c", "int a;\nint c;\n", change: "modified")
+                        + file("run.sh", "#!/bin/sh\necho hi", executable: true)
+                        + record(["path": "gone.txt", "change": "deleted", "kind": "file", "size": 0])
+                        + record(["path": "latest", "change": "added", "kind": "link", "target": "src/a.c"])
+                        + record(["leftOut": "big.bin", "reason": "over 100 MiB"]) + end)),
+            FuzzSeed(
+                "quoted-paths",
+                program(
+                    format: .sha256, old: "", piece: 4095,
+                    file("dir/a b é.txt", "x\n") + file("tab\there \"q\" \\.txt", "y")
+                        + file("bin/data", "\u{0}\u{1}\u{2}binary", change: "modified") + end)),
+        ]
+    }
+}
+
+// A line from a guest's host key file, as osmatesd reads it through the agent, then the lines the host writes of the
+// key it took: each a line without control characters, which reads back to the same key.
+enum SSHHostKeyFuzz {
+    static let target = FuzzTarget(
+        name: "ssh-host-key", maximumSize: Int(SSHHostKeys.maximumFileSize),
+        words: [11, 19, 32, 51, UInt64(SSHPublicKey.maximumBlobSize)],
+        tokens: SSHPublicKey.types.sorted().map { Array($0.utf8) } + [Array(" ".utf8), Array("=".utf8), [0x0D, 0x0A]],
+        seeds: seeds
+    ) { bytes in
+        guard let key = try? SSHPublicKey(Data(bytes)) else { return }
+        for line in [key.line, key.knownHostsLine(alias: "osmates-debian")] {
+            guard !line.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else {
+                fatalError("ssh-host-key: a line the host writes holds a control character")
+            }
+        }
+        guard (try? SSHPublicKey(line: key.line)) == key else {
+            fatalError("ssh-host-key: a key's line does not read back to the key")
+        }
+    }
+
+    // One for each type, as ssh-keygen writes them, with a comment and the line's end.
+    static var seeds: [FuzzSeed] {
+        let p384 = (try? P384.Signing.PrivateKey(rawRepresentation: Data(repeating: 1, count: 48)))?.publicKey
+        let p521 = (try? P521.Signing.PrivateKey(rawRepresentation: Data(repeating: 1, count: 66)))?.publicKey
+        return [
+            FuzzSeed("ed25519", Array((SSHKeyLines.ed25519 + "\n").utf8)),
+            FuzzSeed("ecdsa-p256", Array((SSHKeyLines.ecdsa + "\r\n").utf8)),
+            FuzzSeed("ecdsa-p384", Array((ecdsa("nistp384", p384?.x963Representation) + "\n").utf8)),
+            FuzzSeed("ecdsa-p521", Array((ecdsa("nistp521", p521?.x963Representation) + "\r\n").utf8)),
+            FuzzSeed("rsa", Array((SSHKeyLines.rsa + "\n").utf8)),
+        ]
+    }
+
+    // RFC 5656 3.1's blob: the type, the curve's name and the public point, uncompressed.
+    static func ecdsa(_ curve: String, _ point: Data?) -> String {
+        guard let point else { fatalError("ssh-host-key: no \(curve) key") }
+        let blob = [Data("ecdsa-sha2-\(curve)".utf8), Data(curve.utf8), point].reduce(into: Data()) { blob, field in
+            blob.append(contentsOf: withUnsafeBytes(of: UInt32(field.count).bigEndian, Array.init))
+            blob.append(field)
+        }
+        return "ecdsa-sha2-\(curve) \(blob.base64EncodedString()) root@fixture"
+    }
+}
+
+// A macOS disk's head and partition array as an untrusted guest left them, patched in the MBR, the primary header and
+// the array, with the checksums made right again or not, then read and planned for a larger disk. Partitions lie
+// between the usable blocks and apart; the plan's moves and writes lie inside the disk; the grown table reads back
+// with the plan's partitions.
+enum GPTFuzz {
+    static let sizes: [UInt64] = [64 << 30, 80 << 30, (2 << 40) + (512 << 20)]
+
+    enum Layout: Int, CaseIterable {
+        case appleSilicon, systemOnly, windows
+    }
+
+    static func entries(_ layout: Layout, diskSize: UInt64, sectorSize: UInt64) -> [SyntheticGPT.Entry] {
+        switch layout {
+        case .appleSilicon:
+            return SyntheticGPT.appleSilicon(diskSize: diskSize, sectorSize: sectorSize)
+        case .systemOnly:
+            let first = 40_960 / sectorSize
+            return [SyntheticGPT.Entry(type: PartitionType.appleAPFS, first: first, last: diskSize / sectorSize / 2)]
+        case .windows:
+            let blocks = (1 << 30) / sectorSize
+            return [
+                SyntheticGPT.Entry(type: PartitionType.efiSystem, first: 2048, last: 2048 + blocks / 4 - 1),
+                SyntheticGPT.Entry(type: PartitionType.basicData, first: 2048 + blocks / 4, last: 2048 + blocks * 8),
+            ]
+        }
+    }
+
+    // A layout's disk at a sector size and a size: its first blocks, through the primary array, and its other writes.
+    // Built once for each, as most inputs share them.
+    struct Built {
+        var front: [UInt8]
+        var backup: [(offset: UInt64, bytes: Data)]
+    }
+
+    static let cache = Mutex<[String: Built]>([:])
+
+    static func base(_ layout: Layout, sectorSize: UInt64, size: UInt64) -> Built {
+        let key = "\(layout.rawValue)-\(sectorSize)-\(size)"
+        if let found = cache.withLock({ $0[key] }) { return found }
+        let writes = SyntheticGPT.writes(
+            sectorSize: sectorSize, diskSize: size, entries: entries(layout, diskSize: size, sectorSize: sectorSize))
+        let length = max(GUIDPartitionTable.headLength, Int(2 * sectorSize) + 128 * 128)
+        let made = Built(
+            front: [UInt8](SyntheticGPT.read(writes, at: 0, length: length)), backup: Array(writes.dropFirst(3)))
+        cache.withLock { $0[key] = made }
+        return made
+    }
+
+    static let target = FuzzTarget(
+        name: "gpt", maximumSize: 4096,
+        words: [1, 2, 34, 92, 128, 1024, 4096, 0xEE, UInt64(UInt32.max), 1 << 32],
+        seeds: seeds
+    ) { bytes in
+        var input = FuzzInput(bytes)
+        let sectorSize: UInt64 = input.flag() ? 4096 : 512
+        let layout = Layout.allCases[input.choice(Layout.allCases.count)]
+        let built = sizes[input.choice(sizes.count)]
+        let diskSize = input.flag() ? built : input.integer(UInt64.self) >> UInt64(input.choice(40))
+        let growth = UInt64(input.integer(UInt16.self)) + 1
+        let fixesChecksums = input.flag()
+        let made = base(layout, sectorSize: sectorSize, size: built)
+        let arrayStart = Int(2 * sectorSize)
+        var front = made.front
+        let header = Int(sectorSize)
+        input.patch(&front, regions: [446..<512, header..<header + 92, arrayStart..<arrayStart + 128 * 128])
+        if fixesChecksums { fixChecksums(&front, header: header) }
+        let disk = [(offset: UInt64(0), bytes: Data(front))] + made.backup
+        let head = SyntheticGPT.read(disk, at: 0, length: GUIDPartitionTable.headLength)
+        guard let location = try? GUIDPartitionTable.locate(head: head, diskSize: diskSize) else { return }
+        let entries = SyntheticGPT.read(disk, at: location.entries.lowerBound, length: location.entries.count)
+        guard let table = try? GUIDPartitionTable.parse(head: head, entries: entries, diskSize: diskSize) else {
+            return
+        }
+        check(table)
+        // As the library asks for a growth: whole MiB past the disk's size, up to the largest disk.
+        let megabytes = diskSize >> 20 + growth
+        guard megabytes <= UInt64.max >> 20 else { return }
+        let size = megabytes << 20
+        guard size > diskSize, size <= MachineConfiguration.maximumDiskSize,
+            let plan = try? MacOSDiskLayout.growthPlan(table, to: size)
+        else { return }
+        check(plan, from: diskSize, to: size)
+    }
+
+    // The entries' checksum over the array the header names, then the header's own.
+    static func fixChecksums(_ front: inout [UInt8], header: Int) {
+        let count = Int(GUIDPartitionTable.read32(front, header + 80))
+        let entrySize = Int(GUIDPartitionTable.read32(front, header + 84))
+        let entriesAt = Int(clamping: GUIDPartitionTable.read64(front, header + 72)) &* header
+        if count > 0, entrySize > 0, count <= 1024, entrySize <= 4096, entriesAt >= 0,
+            entriesAt <= front.count - count * entrySize
+        {
+            let crc = CRC32.checksum(Array(front[entriesAt..<entriesAt + count * entrySize]))
+            front.replaceSubrange(header + 88..<header + 92, with: GUIDPartitionTable.bytes(crc))
+        }
+        let size = Int(GUIDPartitionTable.read32(front, header + 12))
+        guard (92...header).contains(size) else { return }
+        front.replaceSubrange(header + 16..<header + 20, with: [0, 0, 0, 0])
+        let crc = CRC32.checksum(Array(front[header..<header + size]))
+        front.replaceSubrange(header + 16..<header + 20, with: GUIDPartitionTable.bytes(crc))
+    }
+
+    static func check(_ table: GUIDPartitionTable) {
+        let ordered = table.partitions.sorted { $0.first < $1.first }
+        for (index, partition) in ordered.enumerated() {
+            guard partition.first >= table.firstUsable, partition.first <= partition.last,
+                partition.last <= table.lastUsable
+            else { fatalError("gpt: a partition outside the usable blocks") }
+            if index > 0, ordered[index - 1].last >= partition.first {
+                fatalError("gpt: partitions that overlap")
+            }
+        }
+    }
+
+    static func check(_ plan: MacOSDiskGrowth, from old: UInt64, to size: UInt64) {
+        guard plan.oldBackup.upperBound <= old else { fatalError("gpt: the old backup lies past the old disk") }
+        if let move = plan.move {
+            guard move.from.upperBound <= old, move.to.upperBound <= size, move.from.count == move.to.count,
+                move.to.lowerBound >= move.from.lowerBound
+            else { fatalError("gpt: a move outside the disks") }
+        }
+        let writes = plan.table.encoded(diskSize: size)
+        for write in writes where write.offset > size || UInt64(write.bytes.count) > size - write.offset {
+            fatalError("gpt: a write past the grown disk")
+        }
+        check(plan.table)
+        guard let grown = try? SyntheticGPT.parsed(writes, diskSize: size), grown.partitions == plan.table.partitions
+        else { fatalError("gpt: the grown table does not read back") }
+    }
+
+    static func program(sectorSize: UInt64, layout: Layout, size: Int, growth: UInt16, _ patches: [(Int, Int, [UInt8])])
+        -> [UInt8]
+    {
+        var program = FuzzProgram()
+        program.flag(sectorSize == 4096)
+        program.choice(layout.rawValue, of: Layout.allCases.count)
+        program.choice(size, of: sizes.count)
+        program.flag(true)
+        program.integer(growth)
+        program.flag(true)
+        for (region, offset, bytes) in patches {
+            program.patch(region: region, of: 3, offset: offset, bytes)
+        }
+        return program.bytes
+    }
+
+    // Apple silicon's layout at both sector sizes, growing by a little and by much; a disk of the system container
+    // alone; Windows' layout, which macOS does not grow; and a partition moved past the usable end.
+    static var seeds: [FuzzSeed] {
+        [
+            FuzzSeed("apple-silicon-512", program(sectorSize: 512, layout: .appleSilicon, size: 0, growth: 1023, [])),
+            FuzzSeed("apple-silicon-4096", program(sectorSize: 4096, layout: .appleSilicon, size: 1, growth: 4, [])),
+            FuzzSeed("system-only", program(sectorSize: 512, layout: .systemOnly, size: 0, growth: 65535, [])),
+            FuzzSeed("windows", program(sectorSize: 512, layout: .windows, size: 2, growth: 10, [])),
+            FuzzSeed(
+                "past-the-end",
+                program(sectorSize: 512, layout: .appleSilicon, size: 0, growth: 1, [(2, 2 * 128 + 40, [0xFF, 0xFF])])),
+        ]
+    }
+}

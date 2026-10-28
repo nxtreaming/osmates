@@ -14,6 +14,8 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     static let edidFeature: UInt64 = 1 << 1
     // Host memory all resources may take together.
     static let resourceLimit = 256 << 20
+    // A resource's width or height at most, checked before their product.
+    static let largestSide = 1 << 14
     // A request's readable part: an ATTACH_BACKING of a 8K framebuffer in 4 KiB pages fits.
     private static let requestLimit = 1 << 20
     // viogpudo gives its framebuffers as much memory as BAR 0 has, at each start: one of 4088 x 4095 fits.
@@ -388,9 +390,9 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
 
     private func create(id: UInt32, format: UInt32, width: Int, height: Int) -> UInt32 {
         guard id != 0, resources[id] == nil else { return Response.invalidResource }
-        guard Self.bitmapInfo(format, alpha: false) != nil, width > 0, height > 0 else {
-            return Response.invalidParameter
-        }
+        guard Self.bitmapInfo(format, alpha: false) != nil, (1...Self.largestSide).contains(width),
+            (1...Self.largestSide).contains(height)
+        else { return Response.invalidParameter }
         let size = width * height * 4
         let used = resources.values.reduce(0) { $0 + $1.pixels.count }
         guard size <= Self.resourceLimit - used else { return Response.outOfMemory }
@@ -596,8 +598,8 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         guard case .gpu(let saved) = saved else { throw DeviceState.mismatch("the virtio GPU", saved) }
         let name = "the virtio GPU"
         func resource(_ saved: SavedResource) throws -> Resource {
-            guard Self.bitmapInfo(saved.format, alpha: false) != nil, saved.width > 0, saved.height > 0,
-                saved.width <= 1 << 14, saved.height <= 1 << 14, saved.pixels.count == saved.width * saved.height * 4
+            guard Self.bitmapInfo(saved.format, alpha: false) != nil, (1...Self.largestSide).contains(saved.width),
+                (1...Self.largestSide).contains(saved.height), saved.pixels.count == saved.width * saved.height * 4
             else { throw DeviceState.invalid(name, "has a resource of another format or size") }
             var resource = Resource(
                 format: saved.format, width: saved.width, height: saved.height, pixels: saved.pixels)

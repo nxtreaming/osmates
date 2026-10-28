@@ -1,7 +1,9 @@
 # ADR-0103: A threat model names each trust boundary, and every parser of untrusted bytes has a fuzz target
 
 - Status: accepted. Roadmap SF-10, in three parts; part 1 is the threat model, the harness, `make fuzz` and the
-  targets of the virtqueue, xHCI, the USB devices and NVMe. Amends:
+  targets of the virtqueue, xHCI, the USB devices and NVMe; part 2 the rest of the engine's devices, the host's side
+  of the agent protocol, the workspace stream, SSH host keys and a macOS disk's GPT, with fw_cfg's DMA as QEMU's.
+  Amends:
   - [ADR-0006](0006-project-structure-and-tooling.md), layout and automation: `make fuzz` and
     `scripts/fetch-libfuzzer.sh`; the corpus in `Packages/OSMatesKit/Fuzz`; `make test` runs the fuzz suites in a
     second `swift test` after the unit tests. Part 3 adds a library beside the guest agent's executable and
@@ -97,9 +99,80 @@
       keeps what the TD holds, as QEMU's HID devices cut a report to a short buffer; the guest loses the tail, the host
       nothing. The target checks an IN transfer's length for the DVD drive alone, whose CSW the host has to read
       whole, and the input stays out of the corpus.
-    - Parts 2 and 3: to come with their targets.
   - Engine checks on a Windows machine and `IntegrationTests.HypervisorEngine`, with the optical disc's 4 MiB files: to
     come in the group run after this part merges.
+  - Part 2's targets, each in the suite of the module whose code it reads: `virtio-pci`, `virtio-net`, `virtio-gpu`,
+    `mmio`, `fw-cfg` and `tpm-fifo` in `HypervisorFuzzTests`, `tpm-fifo` with `tpm-crb`'s stand-in TPM; `virtio-fs` in
+    `FUSEFuzzTests`, which replaces `FUSEServerTests.survivesMalformedRequests` and its unseeded random requests, and
+    checks after each input that INIT completes and nothing outside the share changed in the folder that holds it,
+    contents, modes, owners or times; `tpm-commands` in `TPMFuzzTests`; `console-faults` in `ApplicationFuzzTests`;
+    `agent-frames` and `agent-replies` in `GuestAgentFuzzTests`; `workspace-stream`, `ssh-host-key` and `gpt` in
+    `DomainFuzzTests`. Their corpus holds 61 seeds and 5 fixed findings. `FuzzCorpus.suites` names the six suites'
+    targets.
+  - Part 2's unit tests: `FirmwareConfigurationTests.aReadPastAnItemZeroFillsInGuestMemory`,
+    `aWriteThatDoesNotFitChangesNothing`, `theDataRegisterStopsAtTheEndOfItsItem` and `transfersGoOnFromTheOffset`;
+    `VirtioGPUTests.refusesAResourceTooLargeToHold`; `VirtioPCITests.restoresFeaturesADriverWroteOutsideFeaturesOK`
+    and `refusesQueueFlagsTheDriverDidNotTake`; `VirtioNetTests.restoresOffloadsADriverKeptAfterRewritingItsFeatures`.
+    Against the devices before this part, fw_cfg's offset was 32,768, 64 and 16 where it is 16, 16 and 4, and a
+    restore took an offset past its item; the GPU's first request trapped; the transport's restore threw, and so did
+    virtio-net's.
+  - The demonstration, on a local branch that was never pushed and is deleted: with `FirmwareConfiguration.swift` as
+    on main, `make fuzz FUZZ_TARGETS=fw-cfg` stopped in 2 seconds on `seed-generation`, a DMA read of 8 KiB from the
+    4 KiB `etc/vmgenid_guid`: "fw-cfg: the offset 8192 passed the end of item 33". With the read's fix alone undone,
+    it stopped after about 600 inputs at an "allocation-size-too-big" of 0x6e6e8000 bytes in `Data(count:)`,
+    `FirmwareConfiguration.swift:160`, with the input written (`crash-c984b5749c64`).
+  - `make fuzz FUZZ_SECONDS=60` on part 2's tree with no finding on 2026-10-29, the 23 targets main had then (before
+    `tpm-crb`), four at a time with `UnpackerFuzzTests`, at a load of 80 to 150 from other builds; part 2's inputs and
+    libFuzzer's coverage at the end:
+    `virtio-pci` 12,224 and 1,744, `virtio-net` 9,371 and 3,178, `virtio-gpu` 5,891 and 2,846, `mmio` 15,890 and 1,842,
+    `fw-cfg` 106,528 and 959, `tpm-fifo` 371,597 and 689, `virtio-fs` 22,640 and 4,354, `tpm-commands` 12,472 and 393,
+    `console-faults` 4,098 and 441, `agent-frames` 336,811 and 233, `agent-replies` 15,393 and 7,141,
+    `workspace-stream` 166,486 and 1,219, `ssh-host-key` 277,510 and 171, `gpt` 7,091 and 1,045. The run before it,
+    at a load of 90 to 170, failed `UnpackerFuzzTests` on their 3-minute limits beside four children under
+    AddressSanitizer; alone they took 24 seconds, and 22 in this run.
+  - After review's fixes, `make fuzz FUZZ_SECONDS=60` of the targets they touched, `tpm-crb` among them for the stand-in
+    TPM it now shares, with no finding on 2026-10-29 at a load of 13 to 25 from other builds: `virtio-net` 8,687 and
+    3,249, `virtio-gpu` 4,054 and 2,751, `virtio-pci` 5,175 and 1,681, `fw-cfg` 98,576 and 960, `tpm-fifo` 133,158 and
+    697, `tpm-crb` 5,581 and 602, `virtio-fs` 19,113 and 4,336, `ssh-host-key` 214,588 and 171.
+  - Part 2's findings, with their target and corpus file:
+    - `fw-cfg`, `crash-c984b5749c64`, and `crash-1d71afd8228e`, the bytes of `seed-generation`: a DMA read made
+      `Data(count:)` of the guest's 32-bit length, up to 4 GiB of host memory, and the offset moved by the guest's
+      length on a read, a skip and a failed write, and by the width on a data register read, past the item's end, where
+      a restore then took it. Reading found the write's other fault: it copied the guest's bytes before checking that
+      they fit. As QEMU's fw_cfg_dma_transfer, a read now writes what is left of the item and zeros past it in guest
+      memory, and fails without writing when its range leaves RAM; a write reads guest memory only into a writable item
+      that holds all of it; the offset moves only through the item's bytes, and a restore takes no offset past its item.
+    - `virtio-gpu`, `crash-039aa4259489`, found by the first `make fuzz`: RESOURCE_CREATE_2D multiplied the guest's
+      32-bit width and height, which overflowed and trapped at `VirtioGPU.swift:394`. Each side is now at most 16,384,
+      the bound a restore already kept, before their product; a larger one gets
+      VIRTIO_GPU_RESP_ERR_INVALID_PARAMETER, as a width of 0 does. A side over it had also saved a state that the
+      GPU's restore refused.
+    - `virtio-pci`, `crash-2b70d5d6a2a9`, found by the first fuzz run of `make test`: a driver that wrote features the
+      device lacks, which FEATURES_OK then refused, left a state that the device's own restore refused, so a snapshot
+      of that machine could not be restored. While FEATURES_OK does not hold, a restore now takes the driver's features
+      as written and checks a queue's indirect and event-index flags against what the device offered, since a driver
+      may clear FEATURES_OK after the device took them; while it holds, against the driver's features
+      (`VirtioPCITests.refusesQueueFlagsTheDriverDidNotTake`, from review).
+    - `virtio-net`, `crash-4514d410b98b`, built by hand from review: a driver that cleared FEATURES_OK after DRIVER_OK
+      and wrote features without its guest offloads kept those offloads, with FEATURES_OK set again on VERSION_1 or not,
+      and the device's restore checked them against the new features and refused the state. The `virtio-net` and
+      `virtio-gpu` targets let any refused restore pass and went on with the saved device, so neither could report it. A
+      restore now takes any guest offload the device has
+      (`VirtioNetTests.restoresOffloadsADriverKeptAfterRewritingItsFeatures`). The `virtio-gpu` target fails on any
+      refused restore, and `virtio-net` on any but that of a receive buffer whose descriptors the guest changed after
+      the device took it (point 9), whose head it leaves out of the state it restores. Before the fix, the input's
+      replay stopped at that check: "the virtio network device has offloads or buffers its driver did not give".
+    - The harness, found by the first `make fuzz`: `virtio-fs` ran out of memory after about 20,000 inputs, as what
+      Foundation autoreleased on the fuzz thread, the temporary folders' enumerators among it, was never released;
+      each input now runs in an autorelease pool. `agent-replies` waited 10 seconds on a reply cut short, as the
+      scripted agent waited for a request that the host, waiting for the rest of the reply until the request's
+      deadline, never sent; the agent now hangs up once no request follows a reply within 250 ms. The first full
+      `make fuzz` trapped in `MacOSDiskLayout.growthPlan`, `GUIDPartitionTable.swift:336`: the `gpt` target's new size
+      had wrapped past 2^64 to 1 MiB, smaller than the disk, which `DiskGrowth.validate` never lets a growth ask for;
+      the target now asks as the library does. None of these inputs is a fault of OSMates', so none joins the corpus.
+  - Engine checks of part 2 on a Windows machine, `IntegrationTests.HypervisorEngine`, and the agent's host side on
+    Debian: to come in the group run after this part merges.
+  - Part 3: to come with its targets.
 
 ## Context
 
@@ -162,9 +235,9 @@ Tools on this platform:
      another corpus input.
    - Each module's `FuzzTests` runs every target in an exit test, at most four children at once. The child keeps its
      standard error in a file, runs the target on a thread of its own, and writes each input to a file before running
-     it; a watchdog aborts an input past its limit, in the child and in a replay. A failed check is a `fatalError`
-     naming the property. When the child fails, the parent records the input and the end of the standard error as
-     attachments, the input as base64 in the issue when it is at most 4 KiB, a copy under
+     it in an autorelease pool of its own; a watchdog aborts an input past its limit, in the child and in a replay. A
+     failed check is a `fatalError` naming the property. When the child fails, the parent records the input and the
+     end of the standard error as attachments, the input as base64 in the issue when it is at most 4 KiB, a copy under
      `.build/fuzz/findings/<target>/` in `make fuzz`, and `OSMATES_FUZZ_REPLAY=<target>:<file>`, which runs it again in
      the test process. `make test` sets `SWIFT_BACKTRACE=enable=yes`, so a child that traps prints its file and line.
    - Each input builds its devices and ends at the barrier they already have for snapshots and stop, so a fault on a
@@ -191,8 +264,9 @@ Tools on this platform:
      contexts, transfer rings, event ring segments, with the machine's USB devices), `usb-hid`, `usb-serial`,
      `usb-storage` (Bulk-Only and SCSI), `nvme-prp` (PRP lists, DSM ranges), `nvme-commands` (part 1); `virtio-pci`,
      `virtio-net` (frames from the network too), `virtio-gpu`, `virtio-fs`, `mmio` (PL011, PL031, flash, generic event
-     device, power supply, PCI host), `fw-cfg` (and ramfb's configuration), `tpm-fifo`, `tpm-commands` (libtpms as
-     OSMates links it), `console-faults` (part 2).
+     device, power supply, the TPM's physical presence region, PCI host), `fw-cfg` (with ramfb's configuration and the
+     generation counter's address), `tpm-fifo`, `tpm-commands` (libtpms as OSMates links it), `console-faults`
+     (part 2).
    - Guest agent to the host: `agent-frames`, `agent-replies` (every reply and its bytes, through a scripted agent),
      `workspace-stream` (and the patch made from it), `ssh-host-key` (part 2).
    - The guest's files and disks on the Mac: `gpt` (part 2).
@@ -215,8 +289,12 @@ Tools on this platform:
    bad size is; a doorbell, a port's resume or wake, and a scheduled check each fetch at most 2^16 TRBs, Link TRBs among
    them, and Stop Endpoint's walk counts against its run of the command ring; a control transfer gives its device at
    most its wLength, as QEMU's do; the DVD drive stalls an IN transfer too short for its CSW; in part 2 fw_cfg
-   zero-fills past an item in guest memory and refuses a write that does not fit before reading guest memory, as QEMU
-   does. A finding that takes more than a day becomes an FX item.
+   zero-fills past an item in guest memory, refuses a write that does not fit before reading guest memory and moves
+   its offset only through the item, as QEMU does; a GPU resource's sides are bounded before their product, as a
+   restore bounds them; and a restore takes every state the guest's writes can leave, such as features a driver wrote
+   that FEATURES_OK refused and offloads it kept after it cleared FEATURES_OK, but for a receive buffer virtio-net holds
+   whose descriptors the guest changed since, which the restore walks again and refuses, at the cost of that guest's
+   own saved state. A finding that takes more than a day becomes an FX item.
 10. **CI.** Pull requests run `make test`, with its replays and fixed mutations, on the pinned stable Rust; no nightly
     and no libFuzzer download runs in them. Scheduled fuzzing on hosted runners waits for the public repository
     (RL-14), where they cost nothing. `make fuzz FUZZ_SECONDS=60` is a host gate of this item and of any later item
@@ -233,6 +311,9 @@ Tools on this platform:
 - A trap in a parser fails one test with its input and its standard error, in CI too, not the whole run.
 - `make test` takes longer, all of it after the unit tests: on 2026-10-28, with other builds on the Mac, its Swift tests
   took 199 seconds where main's took 140 on the same build, the second run 53 of them, `UnpackerFuzzTests` among them.
+  Part 2's 14 targets add little: on 2026-10-29 the second run took 37 seconds, and 39 with part 1's targets alone on
+  the same build, as their children run four at a time beside `UnpackerFuzzTests`, which take the longest. While a
+  group run's guest loaded the Mac, `UnpackerFuzzTests` once passed their 3-minute limits there.
 - `make fuzz` downloads libfuzzer-sys' crate and builds libFuzzer on first use, builds the package again with
   AddressSanitizer and coverage, and from part 3 needs a nightly Rust and cargo-fuzz, which it installs into `.build`.
 - AddressSanitizer covers OSMates' Swift and the agent's Rust, not libtpms and libcrypto, which come prebuilt;

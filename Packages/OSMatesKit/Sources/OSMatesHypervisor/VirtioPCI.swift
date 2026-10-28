@@ -202,11 +202,13 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
     }
 
     // With `deviceLock` held, into a device that has not run. It stays quiesced until `resume`.
+    // Before FEATURES_OK the driver's features are only what it wrote, so queue flags go against the offered features.
     func restoreTransport(_ saved: TransportState, device: String) throws {
         try restoreFunction(saved.function)
         let vectors = queueSizes.count + 1
         let mapped = { (vector: UInt16) in vector == Self.noVector || Int(vector) < vectors }
-        guard saved.queues.count == queueSizes.count, saved.negotiatedFeatures & ~offeredFeatures == 0,
+        let featuresOK = saved.status & Self.featuresOK != 0
+        guard saved.queues.count == queueSizes.count, !featuresOK || saved.negotiatedFeatures & ~offeredFeatures == 0,
             mapped(saved.configurationVector),
             saved.deferred.vectors.allSatisfy(mapped), saved.deferred.status & ~0b11 == 0,
             saved.interruptStatus & ~0b11 == 0
@@ -217,7 +219,7 @@ class VirtioPCIFunction: PCIFunction, @unchecked Sendable {
                 restored.append(
                     try Virtqueue(
                         restoring: queue, maximumSize: queueSizes[index], vectors: vectors,
-                        features: saved.negotiatedFeatures, in: memory))
+                        features: featuresOK ? saved.negotiatedFeatures : offeredFeatures, in: memory))
             } catch {
                 throw DeviceState.invalid(device, "has queue \(index) outside memory or of another shape")
             }

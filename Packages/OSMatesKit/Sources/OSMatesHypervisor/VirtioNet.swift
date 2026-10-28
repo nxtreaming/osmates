@@ -218,7 +218,8 @@ final class VirtioNet: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         }
         try deviceLock.withLock {
             try restoreTransport(saved.transport, device: name)
-            guard saved.guestOffloads & ~(negotiatedFeatures & Self.guestOffloadFeatures) == 0,
+            // Not by the driver's features: a driver that cleared FEATURES_OK and wrote others keeps its offloads.
+            guard saved.guestOffloads & ~Self.guestOffloadFeatures == 0,
                 saved.receiveHeads.count <= Int(queues[Queue.receive].size)
             else { throw DeviceState.invalid(name, "has offloads or buffers its driver did not give") }
             do {

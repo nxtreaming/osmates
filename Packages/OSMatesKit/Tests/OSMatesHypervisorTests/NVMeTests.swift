@@ -2007,6 +2007,23 @@ import Testing
         device.write(UInt64(selector.byteSwapped), at: 0x08, width: 2)
     }
 
+    // A request at the start of RAM, as EDK2's QemuFwCfgLib places one, and its status once the device took it.
+    @discardableResult
+    func dma(_ device: FirmwareConfiguration, control: UInt32, length: UInt32, target: UInt64) -> UInt32 {
+        var request = Data()
+        for field in [control, length, UInt32(target >> 32), UInt32(target & 0xFFFF_FFFF)] {
+            request.append(contentsOf: field.bigEndianBytes)
+        }
+        memory.write(request, at: 0x4000_0000)
+        device.write(UInt64(0x4000_0000).byteSwapped, at: 0x10, width: 8)
+        return memory.read(0x4000_0000, count: 4).map(UInt32.init(bigEndianBytes:)) ?? .max
+    }
+
+    func offset(_ device: FirmwareConfiguration) -> Int? {
+        guard case .firmwareConfiguration(let saved) = device.capture() else { return nil }
+        return saved.offset
+    }
+
     @Test func readsTheSignatureAndTheFileDirectory() {
         let device = FirmwareConfiguration(
             base: 0x0902_0000, memory: memory, files: [.init(name: "etc/ramfb", data: Data(count: 28))])
@@ -2037,5 +2054,87 @@ import Testing
         #expect(memory.read(0x4000_0000, count: 4) == Data(count: 4))
         #expect(ramfb.mode == Ramfb.Mode(address: 0x4000_1000, width: 64, height: 32, stride: 256))
         #expect(ramfb.image()?.width == 64)
+    }
+
+    // As QEMU's fw_cfg_dma_transfer: what is left of the item, then zeros in guest memory, and the offset at the item's
+    // end, not the length's; a range that leaves RAM fails and writes nothing.
+    @Test func aReadPastAnItemZeroFillsInGuestMemory() {
+        let file = Data((1...16).map { UInt8($0) })
+        let device = FirmwareConfiguration(
+            base: 0x0902_0000, memory: memory, files: [.init(name: "etc/sixteen", data: file)])
+        memory.write(Data(repeating: 0xEE, count: 0x8000), at: 0x4000_1000)
+        #expect(dma(device, control: 0x0020_0000 | 0x08 | 0x02, length: 0x8000, target: 0x4000_1000) == 0)
+        #expect(memory.read(0x4000_1000, count: 16) == file)
+        #expect(memory.read(0x4000_1010, count: 0x8000 - 16) == Data(count: 0x8000 - 16))
+        #expect(offset(device) == 16)
+        #expect(device.read(at: 0, width: 4) == 0, "nothing more of the item")
+
+        memory.write(Data(repeating: 0xEE, count: 16), at: 0x4000_FFF0)
+        #expect(dma(device, control: 0x0020_0000 | 0x08 | 0x02, length: 32, target: 0x4000_FFF0) == 1)
+        #expect(memory.read(0x4000_FFF0, count: 16) == Data(repeating: 0xEE, count: 16))
+    }
+
+    // A write goes only into a writable item that holds all of it, else it fails before guest memory is read; the
+    // offset moves by what the item had, as QEMU's does.
+    @Test func aWriteThatDoesNotFitChangesNothing() {
+        let writes = Mutex<[Data]>([])
+        let device = FirmwareConfiguration(
+            base: 0x0902_0000, memory: memory,
+            files: [
+                .init(name: "etc/written", data: Data(count: 16)) { data in writes.withLock { $0.append(data) } },
+                .init(name: "etc/read-only", data: Data(count: 16)),
+            ])
+        memory.write(Data(repeating: 0x5A, count: 64), at: 0x4000_2000)
+        #expect(dma(device, control: 0x0020_0000 | 0x08 | 0x10, length: 64, target: 0x4000_2000) == 1)
+        #expect(writes.withLock { $0 }.isEmpty)
+        #expect(offset(device) == 16)
+        guard case .firmwareConfiguration(let saved) = device.capture() else { return }
+        #expect(saved.written.isEmpty, "the file is as it was")
+        #expect(dma(device, control: 0x0021_0000 | 0x08 | 0x10, length: 16, target: 0x4000_2000) == 1)
+
+        #expect(dma(device, control: 0x0020_0000 | 0x08 | 0x10, length: 16, target: 0x4000_2000) == 0)
+        #expect(writes.withLock { $0 } == [Data(repeating: 0x5A, count: 16)])
+    }
+
+    // The data register gives zeros past an item and leaves the offset at its end, which is as far as a restore takes.
+    @Test func theDataRegisterStopsAtTheEndOfItsItem() throws {
+        let device = FirmwareConfiguration(base: 0x0902_0000, memory: memory, files: [])
+        select(device, 0x0000)
+        #expect(device.read(at: 0, width: 8) == UInt64(UInt32(littleEndian: 0x554D_4551)))
+        #expect(device.read(at: 0, width: 8) == 0)
+        #expect(offset(device) == 4)
+        guard case .firmwareConfiguration(var saved) = device.capture() else { return }
+        saved.offset = 5
+        #expect(throws: HypervisorError.self) { try device.restore(.firmwareConfiguration(saved)) }
+    }
+
+    // A skip, the data register and DMA each go on where the last left the item, and a write lands at that offset.
+    @Test func transfersGoOnFromTheOffset() {
+        let file = Data((1...16).map { UInt8($0) })
+        let writes = Mutex<[Data]>([])
+        let device = FirmwareConfiguration(
+            base: 0x0902_0000, memory: memory,
+            files: [
+                .init(name: "etc/sixteen", data: file),
+                .init(name: "etc/written", data: Data(count: 8)) { data in writes.withLock { $0.append(data) } },
+            ])
+        memory.write(Data(repeating: 0xEE, count: 16), at: 0x4000_1000)
+        #expect(dma(device, control: 0x0020_0000 | 0x08 | 0x04, length: 5, target: 0) == 0)
+        #expect(dma(device, control: 0x02, length: 16, target: 0x4000_1000) == 0)
+        #expect(memory.read(0x4000_1000, count: 16) == file.suffix(11) + Data(count: 5))
+        #expect(offset(device) == 16)
+
+        select(device, 0x0020)
+        #expect(device.read(at: 0, width: 4) == 0x0403_0201)
+        #expect(device.read(at: 0, width: 2) == 0x0605)
+        #expect(dma(device, control: 0x02, length: 10, target: 0x4000_1000) == 0)
+        #expect(memory.read(0x4000_1000, count: 10) == file.suffix(10))
+        #expect(offset(device) == 16)
+
+        memory.write(Data([0xA1, 0xA2, 0xA3, 0xA4]), at: 0x4000_2000)
+        #expect(dma(device, control: 0x0021_0000 | 0x08 | 0x04, length: 4, target: 0) == 0)
+        #expect(dma(device, control: 0x10, length: 4, target: 0x4000_2000) == 0)
+        #expect(writes.withLock { $0 } == [Data([0, 0, 0, 0, 0xA1, 0xA2, 0xA3, 0xA4])])
+        #expect(offset(device) == 8)
     }
 }
