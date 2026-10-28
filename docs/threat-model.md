@@ -1,0 +1,321 @@
+# OSMates threat model
+
+OSMates runs other people's operating systems and lets AI agents drive them. The guest is untrusted: what it sends
+the host is validated, and a guest never reaches the Mac but through what OSMates hands it
+([ADR-0016](adr/0016-guest-agent.md), [ADR-0043](adr/0043-shared-folders.md)). An agent on MCP is held to what the
+person allowed, a profile and a lease of the machine
+([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)). This document says where untrusted bytes enter,
+which code reads them, in which process and thread, and what a fault there costs. Every parser of untrusted bytes has
+a row in [Parsers](#parsers), with a fuzz target or the reason it has none
+([ADR-0103](adr/0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md)). `ThreatModelTests` checks this
+document against the fuzz corpus.
+
+## Assets
+
+- The person's account on the Mac: their files, Keychain items, `~/.ssh`, and anything that runs as them.
+- Other machines: their disks, memory, shares and saved states.
+- The Mac's loopback services and the networks the Mac reaches (SF-12, SF-05).
+- Secrets kept out of guests (SF-06).
+- The audit trail ([ADR-0098](adr/0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md)).
+- The integrity of the images OSMates downloads and boots ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md),
+  [ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)).
+- The Mac's Gatekeeper checks on files that arrive from elsewhere.
+- A guest's own integrity against its unprivileged programs, where the agent runs as root or LocalSystem.
+
+## Processes
+
+[`architecture.md`](architecture.md#processes) has the processes and what each owns. Their security side:
+
+| Process | Runs as | Sandbox and entitlements | Untrusted bytes it reads | A crash costs | Code execution gives |
+|---|---|---|---|---|---|
+| `OSMates.app` | the person | hardened runtime; no App Sandbox | `osmates://` links any app opens, license files, Sparkle's signed feed | its windows; machines go on ([ADR-0005](adr/0005-process-model.md)) | the person's account |
+| `osmatesd` | the person | hardened runtime, `com.apple.security.virtualization`; no App Sandbox | signatures and checksum lists of downloads, the agent's workspace stream, a macOS disk's GPT, a guest's SSH host keys | requests and jobs in flight and their handles ([ADR-0031](adr/0031-jobs.md) point 9); machines go on and their workers rejoin ([ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md)); downloads resume | the person's account |
+| `osmatesd --unpack-image` | the person | as `osmatesd`; no sandbox ([ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)) | a downloaded or handed disk image: qcow2, tar, xz, raw, and its EFI boot files | one creation | the person's account |
+| `osmatesd --latest-restore-image` | the person | as `osmatesd` | Apple's restore image catalog, read by Virtualization.framework ([ADR-0068](adr/0068-the-newest-restore-image-is-looked-up-in-a-process-of-its-own.md)) | one lookup | the person's account |
+| `OSMatesWorker.app` | the person | hardened runtime, `com.apple.security.hypervisor` and `com.apple.security.virtualization`; no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; FUSE requests; an MCP client's clipboard PNG | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement |
+| `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
+| `osmates`, `osmates mcp` | the person | hardened runtime | an MCP client's messages and user-data; the person's own commands | that command, or that agent's session | the person's account |
+| `bsdtar`, `ssh`, `diskutil`, `hdiutil` | the person | Apple's | a folder pull's tar, a guest's sshd, ASIF images and ISOs | that pull, session or image | the person's account |
+| `osmates-agent` | root, or LocalSystem in Windows | none in the guest | the host's frames, the session helper's frames, gitignore files, clipboard bitmaps, the host's tar for `archive extract` | its service manager starts it again and the host retries ([ADR-0016](adr/0016-guest-agent.md) point 4) | root or LocalSystem in that guest |
+| the session helper, OSMates Agent.app in macOS | the signed-in guest user | none in the guest | the agent's frames over a pipe or a socket only root writes | it starts again for the next request | that guest user |
+
+## Trust boundaries
+
+### Guest to the worker's device models
+
+- What crosses: MMIO and PCI configuration accesses, and what a guest's drivers put in RAM for a device to read by
+  DMA: virtqueues, xHCI rings, contexts and TRBs, USB control and bulk data, NVMe queues and PRP lists, fw_cfg's DMA
+  descriptors, ramfb's configuration, TPM command buffers, the console's bytes.
+- Entry points, on the Hypervisor.framework engine: `VirtualCPU.swift` (data aborts, PSCI, system registers), then
+  `MMIO.swift`, `PCI.swift`, `VirtioPCI.swift`, `Virtqueue.swift`, `VirtioNet.swift`, `VirtioGPU.swift`,
+  `VirtioFileSystem.swift` with `OSMatesFUSE/FUSEServer.swift`, `XHCI.swift`, `USBHID.swift`, `USBSerialPort.swift`,
+  `USBMassStorage.swift` with `OpticalDrive.swift`, `NVMe.swift` with `NVMeQueues.swift`, `FirmwareConfiguration.swift`,
+  `Ramfb.swift`, `PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`, `PowerSupply.swift`,
+  `TPMInterface.swift` with `OSMatesTPM/TPM.swift`. A Virtualization.framework machine's devices are Apple's, in its XPC
+  service.
+- Process and thread: the worker. Registers run on the vCPU thread that trapped. xHCI serves transfers and the USB
+  devices on the vCPU that rang the doorbell, with the controller's lock held; the DVD drive reads its disc on a thread
+  of its own. virtio-net, gpu and fs work on queues of their own. NVMe's admin commands run on a queue and its I/O on a
+  pool. TPM commands run in libtpms on the TPM's queue. The console's output goes to its log on the vCPU thread.
+- A crash costs the machine, stopped as a pulled plug would; writes the worker made stay in the Mac's cache, and other
+  machines go on.
+- Code execution runs as the person, with the hypervisor entitlement.
+- Host memory a guest can make the worker take: 256 MiB of GPU resources, 2^16 TRBs a doorbell, a bulk or interrupt
+  transfer in parts of 1 MiB, a control transfer's data of its wLength, 64 KiB at most, an NVMe transfer of 128 KiB.
+- Controls: `GuestMemory` bounds every access; a virtqueue refuses loops, long chains, nested indirect tables and
+  buffers outside RAM; queue sizes are powers of 2 up to the device's; xHCI counts every TRB a doorbell fetches, Link
+  TRBs among them, gives a device no more of a control transfer than its wLength, and takes an output context, an
+  event ring segment or a buffer only inside RAM; NVMe refuses SGLs and walks a PRP list
+  only as far as the command's pages; ramfb bounds its stride and height before their product; the TPM's FIFO sizes a
+  command before it reads it; a restore checks every saved value as the guest's commands would
+  ([ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)); a device copies a guest structure once and checks the copy
+  (ADR-0103 point 11).
+- Left: fw_cfg's DMA, which allocates the guest's 32-bit length on a read and copies guest memory before its check on
+  a write, until SF-10 part 2; libtpms and libcrypto, which AddressSanitizer does not see; a value the guest changes
+  between two reads, which fuzzing cannot find.
+
+### Guest agent to the host
+
+- What crosses: the agent's frames: its hello, replies, events, file chunks, process output, clipboard text and BGRA
+  images, accessibility trees, tunnel data, the workspace stream, share and disk status, network information, and the
+  host key files the host reads through it.
+- Transport: vsock port 1023 on Virtualization.framework ([ADR-0016](adr/0016-guest-agent.md)), the USB serial port
+  on the engine ([ADR-0028](adr/0028-windows-guest-agent.md)), port 1024 while a macOS machine is made
+  ([ADR-0080](adr/0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md)).
+- Entry points: `OSMatesGuestAgent/GuestAgentChannel.swift` (frames), `GuestAgentClient.swift` (replies),
+  `ClipboardPixels.swift`, `OSMatesDomain/WorkspaceStream.swift` and `GitPatch.swift`, `OSMatesDomain/SSH.swift`
+  through `SSHAccess.readHostKeys`.
+- Process: the worker for frames and replies; `osmatesd` for the workspace stream and the host keys.
+- A crash costs the machine in the worker, or the requests in flight in `osmatesd`.
+- Code execution runs as the person.
+- Host memory: a message of 1 MiB at most, 64 unanswered requests, a host key file of 16 KiB.
+- Controls: the bootstrap, the same in every build ([ADR-0040](adr/0040-guest-agent-updates-itself.md)); sizes checked
+  before a frame is read; replies held to their request's shape ([ADR-0032](adr/0032-agent-protocol-2.md)); paths in a
+  patch quoted; host key types and lengths fixed.
+- Left: what the replies say to people and models, which [Guest text to people and models](#guest-text-to-people-and-models)
+  covers.
+
+### Guest files and disks on the Mac
+
+- What crosses: the GPT of a macOS machine's disk, which `osmatesd` reads to grow it
+  ([ADR-0088](adr/0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md)); files a guest hands the
+  Mac: folder pulls, clipboard files, files dragged out of the window ([ADR-0043](adr/0043-shared-folders.md),
+  [ADR-0045](adr/0045-clipboard.md)), writes into shares, and applied workspace patches
+  ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md)).
+- Entry points: `OSMatesDomain/GUIDPartitionTable.swift` through `FileMachineStore.growthPlan`;
+  `OSMatesPlatform/HostFiles.swift`, which extracts a pull with `/usr/bin/tar -x` without `-P`.
+- Process: `osmatesd`, a `bsdtar` child, and on the engine the worker's FUSE server.
+- A crash costs `osmatesd`'s requests in flight, or one pull.
+- Code execution runs as the person, in `osmatesd`, `bsdtar` or the worker.
+- Controls: bsdtar refuses `..` and entries a link would move; a share serves only its folder
+  ([ADR-0043](adr/0043-shared-folders.md)); no share holds or sits in OSMates' own folders, and an agent's paths on
+  the Mac refuse them ([ADR-0098](adr/0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md) point
+  12).
+- Left: no file from a guest carries `com.apple.quarantine`, so an app or a script a guest made and the person opens
+  from a pull, the clipboard or a drag skips Gatekeeper (SF-13). Shares and workspace patches keep none on purpose: the
+  person shares that folder with the guest.
+
+### Network to the worker
+
+- What crosses: Ethernet frames from the networks a machine is on. On the engine, vmnet hands them to the worker,
+  which puts them in virtio-net's receive buffers and reads the offload headers of what the guest sends
+  ([ADR-0042](adr/0042-virtio-net.md)). Virtualization.framework's network is Apple's.
+- Entry points: `OSMatesVmnet`, `VirtioNet.swift`, `EthernetFrames.swift`.
+- Process: the worker, on virtio-net's queue.
+- A crash costs the machine.
+- Code execution runs as the person, with the hypervisor entitlement.
+- Controls: frame and header lengths checked before a header is read.
+- Left: the egress filter of SF-05 reads DNS, TLS and HTTP in the worker; port forwards listen on loopback, where
+  any local process can connect ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)).
+
+### Downloaded images and signatures
+
+- What crosses: cloud images and their checksum lists and signatures, Debian's InRelease, Packages and firmware
+  package, Apple's restore images.
+- Entry points: `OSMatesImages/OpenPGP.swift` (v4 RSA keys, SHA-256 to SHA-512), `DebianArchive.swift`,
+  `OSMatesDomain/ImageChecksum.swift`; then the unpacker: `QCOW2Reader.swift`, `TarReader.swift`, `ByteSource.swift`
+  (xz through Compression), `ImageUnpacker.swift` and `OSMatesDomain/EFIBootCheck.swift`.
+- Process: `osmatesd` for signatures and checksums; `osmatesd --unpack-image` for the image.
+- A crash costs the download in `osmatesd`, or one creation in the unpacker.
+- Code execution runs as the person, in `osmatesd` or the unpacker, neither in a sandbox.
+- Controls: pinned keys and digests checked before an image is used
+  ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md)); the firmware package read only once its digest matches
+  the signed index; every field of qcow2, tar and xz bounded, in a process of its own
+  ([ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)).
+- Left: Compression's LZMA and zlib are Apple's.
+
+### Images and discs the person hands over
+
+- What crosses: disk images the person opens or names by an https URL with a checksum they give, ISOs, IPSWs, and
+  user-data files ([ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)).
+- Entry points: the unpacker and boot check of the boundary above; `OSMatesDomain/GuestUserData.swift`; `diskutil` and
+  `hdiutil` for ASIF images and ISOs. An ISO reaches the guest as a disc, which OSMates does not read.
+- Process: the unpacker; `osmates` or `osmates mcp` for user-data.
+- A crash costs one creation, or one command.
+- Code execution runs as the person, in the unpacker, `osmates` or `osmates mcp`.
+- Controls: as above, and the person's checksum for a URL.
+- Left: WG-06's check of an ISO's UDF volume and WIM image list before the copy, which adds a parser.
+
+### MCP clients to osmatesd
+
+- What crosses: JSON-RPC from the client that runs `osmates mcp`: tool calls with machine names, paths, text,
+  user-data, and base64 PNGs for the clipboard.
+- Entry points: `OSMatesMCP/StdioTransport.swift`, `JSONRPC.swift`, `MCPServer.swift`, `MachineTools.swift`,
+  `GuestTools.swift`; a clipboard PNG reaches `ClipboardPixels.bgra(fromPNG:)` in the worker, which hands it to
+  ImageIO.
+- Process: `osmates mcp`, the agent's own process; its requests reach `osmatesd` as binary plists over XPC
+  ([ADR-0007](adr/0007-ipc-contracts-and-wire-format.md)), where an `AgentGate` holds each to the person's grants,
+  the profile and the lease ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)).
+- A crash costs that agent's session; in ImageIO, the machine.
+- Code execution runs as the person, in `osmates mcp`, or in the worker with the hypervisor entitlement for ImageIO.
+- Controls: XPC peer requirements on OSMates' team and each program's signing identifier; approvals and leases;
+  tool results as data ([ADR-0012](adr/0012-mcp-server.md) point 5).
+- Left: ImageIO decodes whichever format the bytes are until SF-10 part 3 limits it to PNG.
+
+### Other local users and processes
+
+- What crosses: `osmates://` links any app may open, license files any app may hand the app, and connections to
+  port forwards on loopback. XPC to `osmatesd` takes only OSMates' signed programs.
+- Entry points: `OSMatesContracts/AppLink.swift`, `OSMatesDomain/Approval.swift` (`ApprovalID.init?(url:)`),
+  `OSMatesLicensing/SignedLicenseVerifier.swift`, `OSMatesPlatform/LoopbackListeners.swift`.
+- Process: the app for links and licenses; the worker for forwards.
+- A crash costs the app's windows, or one forward.
+- Code execution runs as the person, in the app or the worker.
+- Controls: the app takes only the links a machine window makes; a license is a JWS checked against OSMates' keys
+  ([ADR-0095](adr/0095-companies-pay-per-user-for-official-builds-and-a-license-file-locks-nothing.md)); forwards
+  listen on loopback only ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)).
+- Left: any local process of any user can connect to a forward.
+
+### Inside the guest
+
+- What crosses: the host's frames to the agent, the session helper's frames, a workspace's gitignore files, clipboard
+  bitmaps that guest programs put on the clipboard, and the tar the host sends for `archive extract`.
+- Entry points: `osmates-agent/src/protocol.rs` and `server.rs`; `vsock.rs`, which takes connections from the host's
+  CID only; `serial.rs`, which opens the Windows COM port with share mode 0; `helper/wire.rs` and `helper/windows.rs`,
+  whose pipe takes the first instance, no remote client and the helper's process; `gitignore.rs`;
+  `clipboard/formats.rs`; `archive.rs`.
+- Process: the agent, root or LocalSystem; the helper as the signed-in user.
+- A crash costs the agent's requests in flight; its service manager starts it again.
+- Code execution runs as root or LocalSystem in that guest, which matters to the guest's own users, not to the Mac.
+- Controls: the agent answers the host alone; its frames are sized before they are read
+  ([ADR-0032](adr/0032-agent-protocol-2.md)); the helper's pipe and socket take only the helper.
+- Left: the root or LocalSystem agent works on paths unprivileged guest users can write: `archive extract --owner`,
+  the workspace walk, file reads and writes, drag and drop. A race between a check and a use there is a risk fuzzing
+  cannot find. During an update the Windows COM port is free between the old agent's stop and the new agent's open; a
+  guest process that opens it first holds it, and the host treats whatever answers as untrusted
+  ([ADR-0040](adr/0040-guest-agent-updates-itself.md)).
+
+### Guest text to people and models
+
+Text from a guest, in tool results or on screen, is data and never instructions to the model that reads it.
+[ADR-0012](adr/0012-mcp-server.md) point 5 and SF-11's ADR-0102 own this boundary: what is marked as a guest's,
+the size limits, and the tools' descriptions.
+
+## Parsers
+
+| Parser | Code | Bytes from | Runs in | A crash costs | Target |
+|---|---|---|---|---|---|
+| Split virtqueues | `OSMatesHypervisor/Virtqueue.swift` | the guest | worker, vCPU and device queues | the machine | `virtqueue` |
+| xHCI registers, rings, contexts and TRBs | `OSMatesHypervisor/XHCI.swift` | the guest | worker, vCPU | the machine | `xhci` |
+| USB keyboard and tablet requests | `OSMatesHypervisor/USBHID.swift` | the guest | worker, vCPU | the machine | `usb-hid` |
+| USB serial port requests and bulk data | `OSMatesHypervisor/USBSerialPort.swift` | the guest | worker, vCPU and the port's threads | the machine | `usb-serial` |
+| Bulk-Only Transport and SCSI commands | `OSMatesHypervisor/USBMassStorage.swift`, `OpticalDrive.swift` | the guest | worker, vCPU and the drive's reader | the machine | `usb-storage` |
+| NVMe PRP lists and Dataset Management ranges | `OSMatesHypervisor/NVMe.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-prp` |
+| NVMe registers, queues and commands | `OSMatesHypervisor/NVMe.swift`, `NVMeQueues.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-commands` |
+| Virtualization.framework's devices | Apple's | the guest | `com.apple.Virtualization.VirtualMachine` | the machine | none: Apple's code |
+| The interrupt controller | Hypervisor.framework's GIC, in the kernel | the guest | macOS | the machine | none: Apple's code |
+| PSCI calls, trapped system registers, data abort syndromes | `OSMatesHypervisor/VirtualCPU.swift` | the guest | worker, vCPU | the machine | none: a fixed decode that needs a vCPU; anything else fails the machine |
+| An MCP client's clipboard image | ImageIO, from `OSMatesGuestAgent/ClipboardPixels.swift` | an MCP client | worker | the machine | none: Apple's code |
+| xz, gzip and zlib streams | Compression's LZMA and zlib | downloads, handed images, user-data | unpacker, `osmates mcp` | one creation, or the session | none: Apple's code |
+| Folder pulls | `/usr/bin/tar`, from `OSMatesPlatform/HostFiles.swift` | the guest | `bsdtar` | the pull | none: Apple's code |
+| SSH sessions | `/usr/bin/ssh` | the guest's sshd | `ssh` | the person's session | none: Apple's code |
+| ASIF images and ISOs | `diskutil`, `hdiutil` | the person, downloads | their own processes | that image | none: Apple's code |
+| The restore image catalog | Virtualization.framework | Apple's servers | `osmatesd --latest-restore-image` | one lookup | none: Apple's code |
+| Update feed and archives | Sparkle | OSMates' download server | `OSMates.app` and Sparkle's installer | the update | none: bytes authenticated before they are read; Sparkle checks the feed's and the archive's EdDSA signatures first ([ADR-0083](adr/0083-notarized-releases-and-sparkle-updates.md)) |
+| Requests to `osmatesd` | `OSMatesXPC/MessageEnvelope.swift` | OSMates' signed programs | `osmatesd` | requests in flight | none: a peer that is OSMates' own program, held to its signature; an agent's values reach validation through MCP |
+| `archive extract` in the agent | `osmates-agent/src/archive.rs` | the host's tar | the agent | the push | none: a peer that is OSMates' own program; the agent trusts the host's tar as it trusts its requests |
+| Debian's firmware package | `OSMatesImages/DebianArchive.swift` | a download | `osmatesd` | the creation | none: bytes authenticated before they are read; its SHA-256 matches the signed index first |
+| Port forwards, tunnels, process output and file reads | `OSMatesMCP/GuestTools.swift`, the worker's tunnels | the guest | worker, `osmatesd` | nothing: they are not parsed | none: bytes passed on unread |
+| TPM state files and a snapshot's volatile TPM state | `OSMatesTPM/TPM.swift`, `TPMStateFile.swift` | the machine's bundle | worker | the machine's start | none: a format only libtpms writes, the guest choosing values inside it, not its layout; OSMates' header and SHA-256 are checked before libtpms reads it |
+| A snapshot's saved device state | `OSMatesHypervisor/DeviceState.swift` and each device's `restore` | the machine's bundle | worker | the restore | none: a format only OSMates writes, the guest choosing values inside it, not its layout; each device checks every value on restore |
+
+## Not yet fuzzed
+
+- **SF-10** part 2: the virtio PCI transport (`VirtioPCI.swift`); virtio-net with frames from the network
+  (`VirtioNet.swift`, `EthernetFrames.swift`); virtio-gpu (`VirtioGPU.swift`); virtio-fs (`OSMatesFUSE/FUSEServer.swift`);
+  the MMIO devices (`PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`, `PowerSupply.swift`,
+  `PCI.swift`); fw_cfg and ramfb (`FirmwareConfiguration.swift`, `Ramfb.swift`); the TPM's FIFO (`TPMInterface.swift`)
+  and commands into libtpms (`OSMatesTPM/TPM.swift`); console lines (`ConsoleFaults.swift`); the agent's frames and
+  replies on the host (`GuestAgentChannel.swift`, `GuestAgentClient.swift`); the workspace stream and its patch
+  (`WorkspaceStream.swift`, `GitPatch.swift`); SSH host keys (`SSH.swift`); a macOS disk's GPT
+  (`GUIDPartitionTable.swift`). Reading found fw_cfg's DMA allocating the guest's 32-bit length on a read and copying
+  before its check on a write.
+- **SF-10** part 3: qcow2, tar and xz in the unpacker (`QCOW2Reader.swift`, `TarReader.swift`, `ByteSource.swift`),
+  which `UnpackerFuzzTests` mutate until then; the EFI boot check (`EFIBootCheck.swift`); OpenPGP (`OpenPGP.swift`);
+  checksums, InRelease and Packages (`ImageChecksum.swift`, `DebianArchive.swift`); MCP messages (`MCPServer.swift`);
+  user-data (`GuestUserData.swift`); `osmates://` links (`AppLink.swift`, `Approval.swift`); license files
+  (`SignedLicenseVerifier.swift`); in the agent, its frames (`protocol.rs`), the helper's wire (`helper/wire.rs`),
+  gitignore (`gitignore.rs`) and DIB bitmaps (`clipboard/formats.rs`); ImageIO held to PNG for an MCP client's
+  image; and the parsers of items merged before it: SF-08's control-string filter of the asciicast writer
+  (`Asciicast.swift`) and its recording index lines (`SessionRecording.swift`), UI-10's cut of the console tail
+  (`Diagnostics.swift`), image markers (`ImageMarkers.swift`) and redaction (`Redaction.swift`). Reading found the
+  agent's wildmatch backtracking exponentially.
+- **SF-05**: DNS, TLS ClientHello and HTTP in the worker's egress filter.
+- **SF-11**: the marks on guest strings in results.
+- **WE-07**: Isoch TRBs, the doorbell's judging, USB Audio Class requests.
+- **WE-16**: real devices' USB descriptors, the request policy, the asynchronous xHCI path.
+- **WG-06**: the UDF volume and WIM image list of a Windows ISO the person hands over.
+- **WG-11**: VMDK and other apps' disk formats.
+- **ST-05**: VMDK and other apps' machine bundles.
+- **LX-02**: autoinstall, kickstart and preseed ISOs.
+- **LX-04**: X11 and Wayland clipboard data in the agent.
+- **LX-05**: AT-SPI trees in the agent.
+- **LX-09**: the agent's DNS forwarder.
+
+## Residual risks
+
+- The worker runs without App Sandbox. A memory fault in a device model, in the parsing of the agent's replies or in
+  ImageIO runs as the person, with the hypervisor entitlement. This is the main residual risk; no item puts the worker
+  in a sandbox.
+- libtpms and libcrypto are C in the worker. libtpms is fuzzed upstream in OSS-Fuzz, not as OSMates builds it, and
+  AddressSanitizer does not see either; libtpms also reads the TPM state a machine's bundle holds.
+- Once WE-07 lands, one microphone grant serves every worker.
+- A guest can stop its own machine with an exception the engine does not emulate (`VirtualCPU.swift`). That costs
+  that machine only.
+- `make test`'s mutations have no coverage; only `make fuzz`'s libFuzzer has.
+- Any local process of any user can connect to a port forward on loopback
+  ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)).
+- Files from a guest carry no quarantine (SF-13).
+- The root or LocalSystem agent works on paths unprivileged guest users can write; a race between a check and a use
+  there is not something fuzzing finds.
+- During an update the Windows COM port is free between the old agent's stop and the new agent's open; a guest
+  process that opens it first holds it, and the host treats whatever answers as untrusted.
+- Apple's parsers: Virtualization.framework's devices, ImageIO, Compression, `bsdtar`, `ssh`, `diskutil` and
+  `hdiutil`. Their faults are Apple's to fix; this document says where each runs.
+- A device that reads a guest structure twice can see two values. Devices copy once and check the copy (ADR-0103
+  point 11); the fuzz targets run on one thread and cannot find a value the guest changes between two reads.
+- Fuzzing finds traps, hangs, oversized allocations and the properties a target states, not logic flaws such as a
+  share escape by a valid request; unit tests and reviews keep those.
+
+## Fuzzing
+
+- `make test` runs the unit tests, then, on the same build, every target's committed corpus and a fixed number of
+  seeded mutations, 400 a target unless it says otherwise, in children of their own, 4 at a time.
+- `make fuzz` runs each target for `FUZZ_SECONDS` (60), driven by libFuzzer with coverage under AddressSanitizer, 10
+  seconds an input at most, which the harness's watchdog holds it to; `FUZZ_TARGETS` takes a comma list of targets, each
+  with its corpus folder, and `FUZZ_JOBS` the children at once. The first run downloads libfuzzer-sys' crate, builds
+  libFuzzer into `.build/fuzz/libfuzzer` and the package with AddressSanitizer into `.build/fuzz/swift`. An allocation
+  over 512 MiB is a finding.
+- A finding fails its target's test case with the input and the end of the child's standard error attached, the input
+  as base64 in the issue when it is 4 KiB or less, and under `make fuzz` a copy in
+  `.build/fuzz/findings/<target>/crash-<12 hex digits of SHA-256>` beside its standard error.
+- `OSMATES_FUZZ_REPLAY=<target>:<file>` runs one input in the test process: with `SWIFT_BACKTRACE=enable=yes` and
+  `swift test --package-path Packages/OSMatesKit --filter FuzzTests/replays` the trap prints its line, and with
+  `make fuzz` AddressSanitizer reports it.
+- A fixed finding's input joins the corpus as `Packages/OSMatesKit/Fuzz/<target>/crash-<12 hex digits>`, which is only
+  ever added, with a unit test in the device's or parser's suite when the guest sees the change.
+- `OSMATES_FUZZ_WRITE_SEEDS=1 swift test --package-path Packages/OSMatesKit --filter FuzzTests/writesSeeds` writes
+  each target's seeds again as `seed-<label>`, once a target's encoding changed.
+- A new target: a `FuzzTarget` in the test module of the code it reads, in that module's registry and `FuzzTests`
+  suite, with seeds built the way its unit tests drive the code; its row here; then its seeds written and
+  `make fuzz FUZZ_TARGETS=<it>` run.

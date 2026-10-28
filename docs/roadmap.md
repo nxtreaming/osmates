@@ -111,6 +111,7 @@
 - Ngày 2026-10-27 LX-01 từ M lên L theo thiết kế, 9 ngày: thêm 2 ngày.
 - Ngày 2026-10-28 SF-07 từ M lên L theo thiết kế, 9 ngày: thêm 4 ngày.
 - Ngày 2026-10-28 SF-08 từ L lên XL theo thiết kế, 18 ngày trong ba phần: thêm 8 ngày.
+- Ngày 2026-10-28 SF-10 từ M lên L theo thiết kế, 13,5 ngày trong ba phần: thêm 8,5 ngày.
 - WG-13 nằm ngoài đường găng, nhưng một người làm nên vẫn tốn tới 2 ngày.
 
 ## 4. Danh sách task
@@ -564,12 +565,28 @@ Chung:
   - Tắt khóa màn hình trong guest. Màn hình VM không khóa theo host, khác với agent chạy trên desktop host.
   - Làm sau SF-05.
   - Xong khi: máy tạo bằng preset là clone dùng-một-lần không share, không clipboard, egress chỉ theo allowlist; guest không khóa màn hình sau 30 phút rảnh.
-- [ ] **SF-10** (P1, M) Threat model và fuzz mọi parser hướng guest: giao thức agent, virtqueue, TRB của xHCI, NVMe, descriptor USB, qcow2, OpenPGP (`cargo fuzz` cho agent).
+- [ ] **SF-10** (P1, L) Threat model và fuzz mọi parser hướng guest ([ADR-0103](adr/0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md)):
+  - `docs/threat-model.md`: tài sản, phần bảo mật của từng process (bảng của nó trỏ tới bảng Processes của `docs/architecture.md` và chỉ thêm các cột bảo mật), mười ranh giới tin cậy (guest tới device model của worker, guest agent tới host qua vsock hay cổng USB serial, file và đĩa của guest trên Mac, mạng tới worker, image tải về và chữ ký, image và đĩa người dùng đưa, client MCP tới `osmatesd`, user và process khác trên Mac, trong guest, chữ guest tới người và model của SF-11); parser nào chạy ở thread vCPU, queue của thiết bị, `osmatesd` hay process con, crash ở đó tốn gì; bảng mọi parser kèm fuzz target hay lý do không có.
+  - Swift: Xcode 27.1 không có libFuzzer (`-sanitize=fuzzer` bị từ chối) nhưng `swiftc` nhận `-sanitize-coverage`. Phần 1 mở đầu bằng spike nửa ngày: build libFuzzer từ mã nguồn (bản trong libfuzzer-sys 0.4.13) bằng clang của Xcode, link vào bản build ASan, gọi qua `LLVMFuzzerRunDriver`. Qua thì `make fuzz` có coverage; không qua thì dùng đột biến có seed của harness dưới ASan và ADR ghi bước hỏng.
+  - Harness trong `OSMatesTesting`: mỗi target chạy trong exit test của Swift Testing, input đang chạy ghi ra file, stderr giữ lại, watchdog dừng input quá giờ, mỗi input dựng thiết bị mới và chờ queue của nó xong; corpus commit trong `Packages/OSMatesKit/Fuzz`.
+  - `make test` chạy unit test trước, rồi phát lại mọi corpus và số đột biến cố định mỗi target (400; `qcow2`, `tar`, `xz` giữ 10.000, 5.000, 5.000 như hiện nay), tối đa 4 process con cùng lúc; `make fuzz` chạy mỗi target `FUZZ_SECONDS` (60) với AddressSanitizer, cấp phát trên 512 MiB tính là lỗi.
+  - Agent: crate thành lib và bin; `cargo fuzz` trên nightly ghim ngày trong `osmates-agent/fuzz`, không build gì ship; `cargo test` trên stable phát lại corpus. CI của PR không dùng nightly; fuzz theo lịch chờ repo public (RL-14).
+  - 35 target: virtqueue, virtio PCI, net (cả frame từ mạng), gpu, fs, xHCI (thanh ghi, ring lệnh, DCBAA, context, ring truyền, segment của event ring), HID, USB serial, mass storage và SCSI, PRP và DSM của NVMe, lệnh NVMe, MMIO, fw_cfg và ramfb, FIFO của TPM, lệnh TPM vào libtpms, dòng console, frame và reply của agent ở host, luồng workspace, host key SSH, GPT của đĩa macOS, qcow2, tar, xz, kiểm tra boot EFI, OpenPGP, checksum và InRelease, MCP, user-data cloud-init, link `osmates://`, file license; trong agent: frame, wire của helper, gitignore, DIB. "Descriptor USB" hiện là request điều khiển guest gửi tới thiết bị của OSMates (HID, serial, mass storage); `USBDescriptors` của thiết bị thật vào cùng WE-16.
+  - Ba phần, mỗi phần đánh dấu khi merge kèm lỗi tìm ra; lỗi target tìm ra sửa trong phần đó, input vào corpus:
+    - [ ] (1) spike, tài liệu, harness, virtqueue, xHCI, thiết bị USB, NVMe. Đọc code đã thấy: cộng địa chỉ guest có thể tràn trong xHCI (buffer của TRB, DCBAA, output context), segment của event ring ngoài RAM, một TD gom TRB khắp RAM.
+    - [ ] (2) phần còn lại của engine, phía host của giao thức agent, GPT và host key SSH. Đọc code đã thấy: DMA của fw_cfg cấp tới 4 GiB ở host khi đọc và chép trước khi kiểm khi ghi (`FirmwareConfiguration.swift:154`, `164`).
+    - [ ] (3) image, kiểm tra boot EFI, OpenPGP, user-data, MCP, link, license, ImageIO chỉ giải mã PNG từ client MCP, `cargo fuzz` cho agent, và parser của SF-08 (bộ lọc chuỗi điều khiển của asciicast, dòng index bản ghi) và UI-10 (cắt đuôi console, dấu ảnh, che thông tin) đã merge trước phần này. Đọc code đã thấy: wildmatch của gitignore trong agent quay lui hàm mũ.
+  - Parser của SF-05, SF-11, WE-07, WE-16, WG-06, WG-11, ST-05, LX-02, LX-04, LX-05, LX-09 thêm target cùng item đó.
+  - Từ M lên L theo thiết kế: 13,5 ngày.
+  - Xong khi: `ThreatModelTests` thấy `docs/threat-model.md` có mục cho từng ranh giới trên, mỗi dòng của bảng parser có target với corpus ít nhất một file hay lý do không có, mỗi folder corpus có dòng của nó; ADR-0103 ghi kết quả spike; `make test` qua với mọi corpus phát lại và số đột biến cố định; `make fuzz FUZZ_SECONDS=60` chạy cả 35 target (Swift với ASan, agent với `cargo fuzz`) không crash, không quá giờ, không cấp phát quá giới hạn; mỗi lỗi đã sửa có input trong corpus; sau phần sửa engine, các bước `agent`, `agent-file`, `network`, `file-copy`, `display`, `click`, `typing`, `shares`, `shares-reads`, `disk`, `trim`, `memory-snapshot`, `secure-boot` trên clone của `winbase-dd8add0` và `IntegrationTests.HypervisorEngine` (đĩa quang có hai file 4 MiB so khớp) qua; sau phần 3, `IntegrationTests.AgentCore` và `IntegrationTests.AgentProtocol` trên máy Debian của thư viện và các bước `agent-update`, `clipboard`, `workspace` trên clone đó qua.
 - [ ] **SF-11** (P1, S) Dữ liệu từ guest luôn là không tin cậy: mô tả tool tĩnh; giới hạn kích thước; đánh dấu chuỗi từ guest trong kết quả.
 - [ ] **SF-12** (P0, S) Guest không với tới dịch vụ chỉ nghe trên loopback của Mac (`127.0.0.1`, `::1`) ở mọi chế độ mạng, kể cả open.
   - Dịch vụ nghe mọi địa chỉ của Mac chỉ với tới ở chế độ open hoặc khi có rule `host` (SF-05).
   - Làm cùng bộ lọc trong worker của SF-05.
   - Xong khi: integration test trên cả hai engine, một dịch vụ cho mỗi loại địa chỉ, ở chế độ open, allowlist và blocked, đúng như trên; `vm info` nêu guest thấy gì của Mac.
+- [ ] **SF-13** (P2, S) File từ guest sang Mac mang quarantine như file tải về: kéo folder, file clipboard, kéo thả ra; share và patch workspace giữ nguyên vì người dùng chia sẻ folder đó có chủ ý ([threat model](threat-model.md#guest-files-and-disks-on-the-mac)).
+  - Qua `URLResourceValues.quarantineProperties` của Foundation.
+  - Xong khi: app hay script guest tạo, kéo ra, pull về hay dán từ clipboard vào Mac có `com.apple.quarantine` và Gatekeeper hỏi khi mở; file ghi vào share và patch workspace đã áp không có; test cho từng đường.
 - [ ] **AG-24** (P2, M) Agent chạy trong guest xin host snapshot, revert hay restart chính máy đó qua kênh guest agent.
   - Tắt mặc định, bật theo máy bằng scope `snapshots` của SF-01; sau revert, guest nhận thông báo đã về snapshot nào.
   - Làm sau SF-01 và UI-04.

@@ -16,7 +16,10 @@
   [ADR-0095](0095-companies-pay-per-user-for-official-builds-and-a-license-file-locks-nothing.md): the Info.plist file
   holds the license file's exported type and the app's document type, which no `INFOPLIST_KEY_` setting carries, and
   `make release` checks that only the app and `osmates` carry `OSMatesLicensing` and that no Release binary carries
-  the test key.
+  the test key. Layout and automation are amended by
+  [ADR-0103](0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md): `make fuzz` and `scripts/fetch-libfuzzer.sh`,
+  the fuzz corpus in `Packages/OSMatesKit/Fuzz`, and `make test`'s second `swift test`, of the fuzz suites, after the
+  unit tests.
 - Date: 2026-10-06
 - Evidence: a survey of the project structure and tooling of open-source macOS apps (2026-10-06)
 
