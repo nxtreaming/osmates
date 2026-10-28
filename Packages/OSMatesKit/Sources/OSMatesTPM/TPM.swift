@@ -24,12 +24,15 @@ public final class TPM: Sendable {
         var capacity: UInt32 = 0
     }
 
+    // libtpms' TPM_BUFFER_MAX.
+    public static let defaultBufferSize = 4096
+
     // `stalled` hears the first failed save of a state, and nil once it went through after failing. A restored
     // machine's TPM starts with the volatile state its `volatileState()` gave, beside the permanent state in
-    // `directory` (ADR-0064).
+    // `directory` (ADR-0064). `bufferSize` is the largest command and response, which the interface carries.
     public init(
-        state directory: URL, restoring volatile: Data? = nil, retryInterval: Duration = .seconds(2),
-        stalled: @escaping @Sendable (SaveFailure?) -> Void = { _ in }
+        state directory: URL, bufferSize: Int = TPM.defaultBufferSize, restoring volatile: Data? = nil,
+        retryInterval: Duration = .seconds(2), stalled: @escaping @Sendable (SaveFailure?) -> Void = { _ in }
     ) throws {
         self.directory = directory
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -42,16 +45,14 @@ public final class TPM: Sendable {
             try Self.check(TPMLIB_ChooseTPMVersion(TPMLIB_TPM_VERSION_2), "TPMLIB_ChooseTPMVersion")
             var callbacks = Self.callbacks
             try Self.check(TPMLIB_RegisterCallbacks(&callbacks), "TPMLIB_RegisterCallbacks")
-            try Self.start(in: directory, restoring: volatile)
+            try Self.start(in: directory, bufferSize: bufferSize, restoring: volatile)
         } catch {
             storage.withLock { $0 = Storage() }
             throw error
         }
         // A save that fails from now on holds the machine instead of failing the command.
         storage.withLock { $0.retries = true }
-        var minimum: UInt32 = 0
-        var maximum: UInt32 = 0
-        bufferSize = Int(TPMLIB_SetBufferSize(0, &minimum, &maximum))
+        self.bufferSize = Int(TPMLIB_SetBufferSize(0, nil, nil))
     }
 
     deinit {
@@ -69,7 +70,7 @@ public final class TPM: Sendable {
             var input = [UInt8](command)
             var size: UInt32 = 0
             let result = TPMLIB_Process(&response.buffer, &size, &response.capacity, &input, UInt32(input.count))
-            guard result == Self.success, let buffer = response.buffer else { return Self.failure }
+            guard result == Self.success, let buffer = response.buffer else { return Self.failureResponse }
             return Data(bytes: buffer, count: Int(size))
         }
     }
@@ -78,7 +79,7 @@ public final class TPM: Sendable {
     public func restart() throws {
         try commands.withLock { _ in
             TPMLIB_Terminate()
-            try Self.start(in: directory)
+            try Self.start(in: directory, bufferSize: bufferSize)
         }
     }
 
@@ -106,7 +107,7 @@ public final class TPM: Sendable {
 
     // A state that libtpms cannot take stops here, before it would start a TPM in failure mode. libtpms hands a volatile
     // state set before TPMLIB_MainInit to that one _TPM_Init, so a later restart starts from the NV state alone.
-    private static func start(in directory: URL, restoring volatile: Data? = nil) throws {
+    private static func start(in directory: URL, bufferSize: Int, restoring volatile: Data? = nil) throws {
         let permanent = file(TPM_PERMANENT_ALL_NAME, in: directory)
         if let contents = try read(permanent) {
             do throws(TPMStateFile.Problem) {
@@ -130,6 +131,8 @@ public final class TPM: Sendable {
             }
             try check(result, "TPMLIB_SetState")
         }
+        // Process-wide in libtpms, so each start sets it; libtpms advertises it as TPM_PT_MAX_COMMAND_SIZE.
+        _ = TPMLIB_SetBufferSize(UInt32(bufferSize), nil, nil)
         storage.withLock { $0.unsaved = nil }
         let result = TPMLIB_MainInit()
         let unsaved = storage.withLock { $0.unsaved }
@@ -181,8 +184,9 @@ public final class TPM: Sendable {
     // TPM_RETRY tells libtpms that there is no such state yet.
     private static let retry: TPM_RESULT = 0x800
 
-    // TPM_RC_FAILURE in a response header, for when libtpms cannot process a command at all.
-    private static let failure = Data([0x80, 0x01, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x01, 0x01])
+    // TPM_RC_FAILURE in a response header, for a command libtpms cannot process at all or a response an interface
+    // cannot carry.
+    public static let failureResponse = Data([0x80, 0x01, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x01, 0x01])
 
     private static func file(_ name: String, in directory: URL) -> URL {
         directory.appending(path: "tpm2-00.\(name)")
