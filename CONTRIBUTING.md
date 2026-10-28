@@ -105,8 +105,9 @@ once nobody has used the Mac for 10 minutes; on a Mac in use it records a known 
 its revert boots the disk ([ADR-0079](docs/adr/0079-snapshots-and-machine-settings.md) point 13).
 `IntegrationTests.CustomImages` makes Linux machines from vendors' arm64 disk images by URL, by a file it downloads and
 from an ASIF image `diskutil` makes of the Debian RAW, one at a time, and downloads about 6.5 GB into the image cache the
-first time; `runsAnImageWithoutCloudInit` presses Return through the image's first-boot questions, then types the
-agent's install command at a Debian nocloud machine's console
+first time; `runsAnImageWithoutCloudInit` presses Return through the image's first-boot questions, gives root a
+password at systemd-firstboot's question for it and logs in with it, then types the agent's install command at a Debian
+nocloud machine's console
 ([ADR-0090](docs/adr/0090-linux-machines-from-any-arm64-disk-image.md)). The unit tests' `ASIFImageTests` run
 `diskutil image create` and attach nothing, and `VendorImageTests` compares vendor images with QEMU's when
 `OSMATES_VENDOR_IMAGES` names a folder of them. `Tests/OSMatesImagesTests/Fixtures/make-qcow2-fixtures.sh` makes the
@@ -200,10 +201,10 @@ with memory of the machine, which needs the same room as `memory-snapshot`, and 
 ([ADR-0076](docs/adr/0076-processors-caches-and-activity.md)). The `clone` step renames the clone's processor with
 `vm set --processor-name` before its first start and checks Windows' name for it, and the `smbios`, `stops`,
 `snapshot-revert`, `memory-snapshot` and `moved-bundle` steps compare the processor as WMI and the registry give it
-([ADR-0096](docs/adr/0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md)). The `workspace` step
-pushes a small repository with a link into the machine, checks that the link is a file holding its target and that
-the account owns every item, with `git status` as the user signed in at the screen when Git for Windows is in the
-guest (with `OSMATES_WINDOWS_GIT=1` its absence fails the step), edits the copy with PowerShell and
+([ADR-0096](docs/adr/0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md)). The `workspace` step pushes
+a small repository with a link into the machine, checks that the link is a file holding its target and that the account
+owns every item, and that `git status` as the user signed in at the screen lists what the Mac's lists when Git for
+Windows is in the guest (with `OSMATES_WINDOWS_GIT=1` its absence fails the step), edits the copy with PowerShell and
 applies its diff on the Mac with Xcode's git; `share-events` waits in a FileSystemWatcher for the Mac's edit of a share
 and checks that the Mac's file keeps its time to the nanosecond
 ([ADR-0082](docs/adr/0082-workspaces-and-shares-on-virtualization.md)). The `agent-file` step checks the installed
@@ -296,9 +297,10 @@ process in that job cannot start one in the user's session. Build them with
 `cargo test --no-run --target aarch64-pc-windows-gnullvm`, copy the test executable into one folder of the guest
 beside the agent's `osmates-agent.exe`, which the tests start as the session helper, and start it with
 `Invoke-CimMethod -ClassName Win32_Process -MethodName Create` from `vm exec`, its output redirected to a file. The
-tests marked `#[ignore]` need the user's desktop, where Windows delivers a drop and a drag: run them with `--ignored`
-from `vm exec --desktop`. The accessibility tests among them open windows of their own, and two hang PowerShell forms
-for 10 and 20 seconds, then end them ([ADR-0058](docs/adr/0058-windows-accessibility-tree.md)).
+tests marked `#[ignore]` need the user's desktop, where Windows delivers a drop and a drag and
+`display::windows::set_mode_reads_back_the_source_mode` changes the display mode: run them with `--ignored` from
+`vm exec --desktop`. The accessibility tests among them open windows of their own, and two hang PowerShell forms for
+10 and 20 seconds, then end them ([ADR-0058](docs/adr/0058-windows-accessibility-tree.md)).
 
 Suites that start `osmates mcp` first allow the test runner on their machine with `osmates agents allow <runner>
 --for 24h`, on every run: the runner is signed ad hoc, and Xcode changes its code. `IntegrationTests.AgentSafety` also

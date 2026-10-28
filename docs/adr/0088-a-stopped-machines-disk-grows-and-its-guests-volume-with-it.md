@@ -24,6 +24,16 @@
     steps in all.
   - Point 12 is added on 2026-10-27, after group run 3 found BitLocker Off right after a growth: Windows encrypts the
     space C: gained by itself, so the agent leaves BitLocker alone and `disk-grow` waits for it.
+  - Point 6 is amended on 2026-10-28, after group run 5, where a Windows run cut at the `create` step went on at the
+    next start, `reagentc /enable` exited 0, and `reagentc /info` then failed with 0xd (`ERROR_INVALID_DATA`) and read
+    as WinRE off, so the try ended with "the enable step left the disk as it was". After each `reagentc` step the agent
+    flushes C: (`FlushFileBuffers` on `\\.\C:`) before its journal moves on: `/disable` copies WinRE's image to C:
+    and rewrites `ReAgent.xml`, the next step deletes the partition that held the other copy, and a power cut can lose
+    what NTFS has not written yet. A `reagentc /info` that fails no longer reads as WinRE off. Where the plan needs
+    WinRE's location, to choose between disabling and deleting WinRE's partition, to enable it again or to report it at
+    the finish, the try ends as a tool's failure in reagentc's words, with the note that WinRE is off once the growth
+    turned it off. Every other plan goes on as before: C: last extends, a disk that fills or that Windows does not see
+    grown yet answers so, and the extend, create and format steps run.
 - Date: 2026-10-26
 - Evidence:
   - Unit tests: `DiskGrowthTests`, `GUIDPartitionTableTests` (with the first 34 sectors and the backup header of
@@ -39,7 +49,11 @@
     `VirtualMachineToolboxDiskGrowthTests.swift`), `MachineSettingsModelTests` (in `DiskGrowthModelTests.swift`),
     `WindowsSuitePlanTests`, and the agent's `grow` tests: the Linux mounts, sysfs, cloud-init, growpart's exit codes
     and the resizer, diskutil's plists, and the Windows planner, with a run cut after every step, a step that changes
-    nothing, a refused layout and free space before C:.
+    nothing, a refused layout and free space before C:; for point 6's amendment,
+    `a_failed_winre_read_is_a_tools_failure_not_winre_off` and `a_failed_winre_read_stops_only_a_plan_that_needs_it`.
+    The flush runs only in a guest: the group run on main cuts a growth on two fresh clones of winbase-dd8add0 and
+    records, after the cut and after the start that finishes it, the size of `C:\Windows\System32\Recovery\Winre.wim`,
+    `ReAgent.xml` and `dism /Get-WimInfo`.
   - Written, not run yet: `MachineSettingsUITests` (`testStorageIsDisabledWhileRunning`,
     `testGrowsAStoppedMachinesDisk`, `testASmallerSizeIsNotOffered`), which need real input;
     `IntegrationTests.HostStorage.growsADiskThatSharesItsData`; `IntegrationTests.CloudImages`

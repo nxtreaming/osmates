@@ -24,6 +24,9 @@
     off.
   - Point 11 was amended on 2026-10-27: Debian 13 nocloud's first boot asks systemd-firstboot's questions before its
     login prompt.
+  - Point 11 was amended on 2026-10-28, after group run 5: Return at systemd-firstboot's root password question, as at
+    the others, sets none and locks root, whom the image otherwise lets in without one, so the login then asks for a
+    password that does not exist. A person gives root a password there, as `runsAnImageWithoutCloudInit` now does.
 - Date: 2026-10-27
 - Evidence:
   - Unit tests: `DiskImageFormatTests`, `EFIBootCheckTests` (disks built in memory: GPT, MBR, hybrid MBR, logical
@@ -47,6 +50,7 @@
     13's genericcloud GNU sparse tar.xz unpacked to the same bytes as `qemu-img convert -O raw` and `tar -xS` (6.6 s
     and 9.8 s).
   - Written, not run yet: `IntegrationTests.CustomImages`. Its results are recorded here after the merge.
+  - Point 11's amendment of 2026-10-28: `CustomImages.runsAnImageWithoutCloudInit`, run in the group run on main.
   - A probe on 2026-10-27 on main's build (c91aecb), a Fedora 44 machine from `CustomImages`' URL with its MIME
     user-data (cloud-init 25.3, NetworkManager 1.56.0, systemd 259.5): `hostname`, `hostnamectl --static` and
     `/etc/hostname` held the machine's name, not person-host, 60 s after the first boot too; the merged cloud-config

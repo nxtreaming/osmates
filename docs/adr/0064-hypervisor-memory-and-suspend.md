@@ -113,6 +113,13 @@
   Points 6 and 8 are amended by [ADR-0097](0097-the-engines-guest-memory-counts-once.md): a save reads and a restore
   writes guest memory from `hv_vm_allocate`, which nothing maps from the file, and the state probe reports the pages it
   never touched.
+
+  Point 16 was amended on 2026-10-28, after group run 5, where a machine from a spec file without
+  `machineIdentifierFile` suspended on Virtualization.framework and its memory never loaded ("invalid argument"): the
+  framework restores memory only into the machine identifier it was saved with, and such a spec got a new identifier
+  at every start. Its suspend keeps the platform's identifier in the saved state as `machine-identifier.bin`, and a
+  start from that saved state takes it. A library machine keeps its identifier in its bundle as before, and its saved
+  state holds none; only a library machine takes snapshots, so a snapshot never holds one.
 - Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26; part 4 2026-10-27
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which
@@ -213,6 +220,22 @@
     a pause, so that the queues point 15 saves run on the same disk after the resume. Where the design named Ubuntu
     26.04, it boots Debian 13 with Secure Boot and the TPM, as `bootsLinuxWithSecureBootAndATPM` does, to compare PCRs
     0, 1 and 7, and it checks no VM generation, which no Linux machine has in this build.
+
+    After group run 5 (2026-10-28, main `e11e29d`): point 16's amendment has `VirtualMachineConfigurationBuilderTests`
+    (`aResumeWithoutAnIdentifierFileTakesTheSavedOne`, `aSaveKeepsTheIdentifierOnlyWithoutAnIdentifierFile`,
+    `refusesASavedIdentifierItCannotRead`), and the group run on main runs `suspendsAMachineFromASpecFile` again. The
+    run's other failures were the tests': `suspendsAndResumesADebianMachine`'s counting loop died with `vm exec`'s
+    process group and now runs under `setsid`; `suspendsLinuxOnTheEngineInARow` read the save's line from `vm logs`,
+    which holds only the resumed worker's lines, and now reads the unified log; and the engine test's PCRs read
+    `ENOENT` before any suspend. A probe on 2026-10-28 found why: the kernel of Debian's `generic` image,
+    6.12.113+deb13-arm64, which the catalog has used since `d5a3f0a3` on 2026-10-27 (ADR-0079 point 13), builds no
+    `tpm_tis` (`CONFIG_TCG_TIS` not set, `tpm_crb` built in), so `MSFT0101` has no driver and no `tpm0`. The
+    `genericcloud` image's 6.12.113+deb13-cloud-arm64 bound it on 2026-10-25 (`tpm_tis MSFT0101:00: 2.0 TPM` in
+    `bootsLinuxWithSecureBootAndATPM`'s console), and Ubuntu 26.04's 7.0 kernel binds it and lists the engine TPM's
+    sha1, sha256, sha384 and sha512 banks. Both engine tests that boot `debian-13` with a TPM lost their driver with
+    that move. The TPM's banks stay as they are; the test prints what the guest has of a TPM and records a known issue
+    when it has none. Open: the engine's TPM over CRB, or an image whose kernel has `tpm_tis` for the engine's TPM
+    tests.
   - Part 4: `MemoryImageTests` (`writesWholeMebibytesAndLeavesBlocksWithoutDataAsHoles`,
     `writesUntouchedPagesAsZerosWithoutTouchingThem`, `readsBackEveryByte`, `leavesHolesAsZeros`,
     `writesARunOfBlocksInFewCalls`, `finishesShortWrites`, `failsCleanlyWhenAWriteFails`), also under the Thread
