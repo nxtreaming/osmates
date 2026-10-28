@@ -192,6 +192,7 @@ public enum AuditDetail {
         case .cpuCount(let count): ["cpu": AuditValue(count)]
         case .memorySize(let size): ["memory": AuditValue(size)]
         case .network(let choice): ["network": AuditValue(choice.description)]
+        case .processorName(let name): ["processorName": AuditValue(name)]
         case .snapshotPolicy(let policy): ["snapshotPolicy": AuditValue(String(describing: policy))]
         case .forward(let added): ["forward": .object(forward(added))]
         case .unforward(let key): ["unforward": AuditValue(key.spoken)]

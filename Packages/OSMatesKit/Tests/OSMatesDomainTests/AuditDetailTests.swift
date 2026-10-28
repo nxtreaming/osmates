@@ -95,6 +95,10 @@ import Testing
         #expect(AuditDetail.settingChange(.network(.nat)) == ["network": "nat"])
     }
 
+    @Test func recordsAProcessorRename() {
+        #expect(AuditDetail.settingChange(.processorName("Lab CPU")) == ["processorName": "Lab CPU"])
+    }
+
     @Test func capsArraysAt64() {
         let list = AuditValue.texts((0..<100).map(String.init))
         guard case .array(let values) = list else {
