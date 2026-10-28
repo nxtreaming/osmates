@@ -135,5 +135,5 @@ The tools cover machines, snapshots, programs, files, workspaces and the clipboa
 - Anything that takes longer than 30 seconds comes back as a job.
 - One call types for at most 30 seconds.
 - Agents sign in with the password in your Keychain, through `vm_sign_in`. It never appears in a tool result.
-- Keys and buttons a session holds go up when its `osmates mcp` ends, even when it's killed.
+- Keys and buttons a session holds go up when its `osmates mcp` ends, even when it's killed. An action that's still on its way when it's killed is dropped.
 - `vm_create` also makes a Linux machine from an arm64 disk image: an https URL with its `checksum`, or a file on your Mac. `user_data` takes cloud-init user-data.

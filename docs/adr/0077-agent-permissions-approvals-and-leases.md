@@ -59,6 +59,11 @@
   Points 10, 11 and 13 are amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md): a lease
   of a recorded machine starts with a screen of it, after the session's snapshot; the recording setting is the person's;
   recordings are read by the app and the command line only.
+  Point 9 is amended by [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md)
+  point 15 (2026-10-28): a lease that ends while it starts is not used, and its request fails; one the person paused
+  meanwhile does not act; a snapshot it took ends with the session unless the session's own release or the expiry
+  ended the lease; osmatesd sends a machine's worker one control message at a time, in order, each with the lease it
+  holds then.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

@@ -145,6 +145,12 @@ have no internet for a few minutes. Run it with no other machine running; it wri
 needs no password: it times 20 starts on each engine and 3 restores each of a 1 GiB and a 4 GiB memory snapshot from
 the worker's log, and fails where a step took more than a quarter of its limit. A start that is refused or does not run
 fails it with the machine's state and detail, and the others are still timed.
+`INTEGRATION_FILTER=IntegrationTests/InputPath make integration` prints the median and p95 of each phase of
+`input_actions`, for 200 presses on a held lease of a Debian machine and for the first press of 20 new sessions on the
+test guest. It reads the intervals `osmates mcp`, `osmatesd` and the worker mark in category `input-path`, which
+`log stream --signpost --style ndjson --predicate 'subsystem == "com.osmates.OSMates" AND category == "input-path"'`
+shows as they come; `log stream` needs an administrator account
+([ADR-0074](docs/adr/0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md) point 16).
 
 The Windows suite is a table of named steps ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md)).
 `OSMATES_WINDOWS_ISO=<iso> make windows-base` installs a base from the ISO and keeps it stopped as

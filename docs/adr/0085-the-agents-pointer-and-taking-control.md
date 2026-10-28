@@ -24,6 +24,10 @@
   Points 1 and 12 are amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md):
   `ControlState` says the session is recorded and the window's accessory shows it; OSMates' own screens carry no
   overlay.
+  Step 2 of point 5 is amended by
+  [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md) point 13 (2026-10-28):
+  on Virtualization.framework the cancelled input also ends at once in the handover between the keyboard and the
+  pointer, sending nothing.
 - Date: 2026-10-26
 - Evidence: `SharedControlTests`, `KeyRouterTests` (`watchingDeliversNothing`, `theFirstKeyForTheGuestTakesControl`,
   `aCommandTapTakesControlOnWindowsAndLinux`, `modifiersAloneAndTheReleaseChordDoNotTakeControl`,
