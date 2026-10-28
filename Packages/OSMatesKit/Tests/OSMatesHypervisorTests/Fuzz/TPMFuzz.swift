@@ -4,17 +4,18 @@ import Synchronization
 
 @testable import OSMatesHypervisor
 
-// Each operation waits for the command it started, so an input runs the same each time.
+// The TPM's interfaces as a guest reaches them, with a stand-in TPM: `tpm-crb` for the command response buffer, whose
+// operations each wait for the command they started, so an input runs the same each time; `tpm-fifo` for the FIFO in
+// every locality.
 enum TPMFuzz {
     enum Operation: Int, CaseIterable {
         case read, write, buffer, locality, start, cancel, reset, answer, roundTrip
     }
 
-    static let widths = [1, 2, 4, 8]
     // TPM2_Startup(TPM_SU_CLEAR).
     static let startup: [UInt8] = [0x80, 0x01, 0, 0, 0, 12, 0, 0, 0x01, 0x44, 0, 0]
 
-    // Its responses' headers give their size, as libtpms' do.
+    // Its responses' headers give their size, as libtpms' do; an answer shorter than a header has none.
     final class StandIn: TrustedPlatformModule {
         let bufferSize = 4096
         // The length of a fixed answer, or nil to echo.
@@ -24,7 +25,9 @@ enum TPMFuzz {
         func execute(_ command: Data, locality: UInt8) -> Data {
             executed.withLock { $0 += 1 }
             var response = answer.withLock { $0 }.map { Data(repeating: 0xA5, count: $0) } ?? command
-            withUnsafeBytes(of: UInt32(response.count).bigEndian) { response.replaceSubrange(2..<6, with: $0) }
+            if response.count >= 6 {
+                withUnsafeBytes(of: UInt32(response.count).bigEndian) { response.replaceSubrange(2..<6, with: $0) }
+            }
             return response
         }
 
@@ -46,11 +49,11 @@ enum TPMFuzz {
             switch Operation.allCases[input.choice(Operation.allCases.count)] {
             case .read:
                 let offset = UInt64(input.integer(UInt16.self) % 0x1000)
-                _ = crb.read(at: offset, width: widths[input.choice(widths.count)])
+                _ = crb.read(at: offset, width: PlatformDeviceFuzz.width(&input))
             case .write:
                 let value = input.integer(UInt64.self)
                 let offset = UInt64(input.integer(UInt16.self) % 0x1000)
-                crb.write(value, at: offset, width: widths[input.choice(widths.count)])
+                crb.write(value, at: offset, width: PlatformDeviceFuzz.width(&input))
             case .buffer:
                 let offset = 0x80 + Int(input.integer(UInt16.self) % 0xF80)
                 for (index, byte) in input.bytes(upTo: 0xF80).enumerated() where offset + index < 0x1000 {
@@ -104,14 +107,14 @@ enum TPMFuzz {
         mutating func read(_ offset: Int, width: Int) {
             operation(.read)
             program.integer(UInt16(offset))
-            program.choice(widths.firstIndex(of: width) ?? 0, of: widths.count)
+            program.choice(PlatformDeviceFuzz.widths.firstIndex(of: width) ?? 0, of: PlatformDeviceFuzz.widths.count)
         }
 
         mutating func write(_ value: UInt64, at offset: Int, width: Int = 4) {
             operation(.write)
             program.integer(value)
             program.integer(UInt16(offset))
-            program.choice(widths.firstIndex(of: width) ?? 0, of: widths.count)
+            program.choice(PlatformDeviceFuzz.widths.firstIndex(of: width) ?? 0, of: PlatformDeviceFuzz.widths.count)
         }
 
         mutating func buffer(_ bytes: [UInt8], at offset: Int = 0) {
@@ -209,5 +212,161 @@ enum TPMFuzz {
             FuzzSeed("oversized-header", oversizedHeader.program.bytes),
             FuzzSeed("oversized-response", oversizedResponse.program.bytes), FuzzSeed("cancel", cancel.program.bytes),
         ]
+    }
+
+    // MARK: - tpm-fifo
+
+    enum FIFOOperation: Int, CaseIterable {
+        case read, write, command, status, access, answer, drain, reset, restore
+    }
+
+    static let fifoRegisters: [UInt64] = [
+        0x00, 0x08, 0x0C, 0x10, 0x14, 0x18, 0x19, 0x1A, 0x1B, 0x24, 0x30, 0x80, 0xF00,
+    ]
+    static let answers = [0, 1, 6, 10, 64, 4096]
+
+    static let fifo = FuzzTarget(
+        name: "tpm-fifo", maximumSize: 8192,
+        words: [0x18, 0x24, 0x80, 0x1000, 0x4000, 0x4FFF, 1 << 5, 1 << 6, 1 << 24, 4096],
+        tokens: [startup], seeds: fifoSeeds
+    ) { bytes in
+        var input = FuzzInput(bytes)
+        let tpm = StandIn()
+        var interface = TPMInterface(tpm: tpm)
+        defer { interface.drain() }
+        while !input.isExhausted {
+            switch FIFOOperation.allCases[input.choice(FIFOOperation.allCases.count)] {
+            case .read:
+                _ = interface.read(at: fifoOffset(&input), width: PlatformDeviceFuzz.width(&input))
+            case .write:
+                interface.write(
+                    input.integer(UInt64.self), at: fifoOffset(&input), width: PlatformDeviceFuzz.width(&input))
+            case .command:
+                let locality = UInt64(input.choice(5)) << 12
+                let wide = input.flag()
+                let command = input.bytes(upTo: 4200)
+                var start = 0
+                // XDATA takes 8 bytes at a time, then what is left as 4, 2 and 1; the FIFO a byte at a time.
+                while start < command.count {
+                    let width = wide ? [8, 4, 2, 1].first { $0 <= command.count - start } ?? 1 : 1
+                    let value = command[start..<start + width].reversed().reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+                    interface.write(value, at: locality | (wide ? 0x80 : 0x24), width: width)
+                    start += width
+                }
+            case .status:
+                let locality = UInt64(input.choice(5)) << 12
+                let bits: [UInt64] = [1 << 6, 1 << 5, 1 << 1, 1 << 24]
+                interface.write(bits[input.choice(bits.count)], at: locality | 0x18, width: 4)
+            case .access:
+                let locality = UInt64(input.choice(5)) << 12
+                let bits: [UInt64] = [1 << 1, 1 << 5, 1 << 3, 1 << 4]
+                interface.write(bits[input.choice(bits.count)], at: locality, width: 1)
+            case .answer:
+                let length =
+                    input.flag() ? answers[input.choice(answers.count)] : Int(input.integer(UInt16.self)) % 4097
+                let echoes = input.flag()
+                tpm.answer.withLock { $0 = echoes ? nil : length }
+            case .drain:
+                interface.drain()
+            case .reset:
+                interface.reset()
+            case .restore:
+                interface.drain()
+                let restored = TPMInterface(tpm: tpm)
+                do {
+                    try restored.restore(try interface.capture())
+                } catch {
+                    fatalError("tpm-fifo: a state the interface saved between commands did not restore: \(error)")
+                }
+                interface = restored
+            }
+        }
+    }
+
+    // A locality and a register of it, or any offset of the five.
+    static func fifoOffset(_ input: inout FuzzInput) -> UInt64 {
+        let locality = UInt64(input.choice(5)) << 12
+        guard input.flag() else { return UInt64(input.integer(UInt16.self)) % MemoryMap.tpmSize }
+        return locality | fifoRegisters[input.choice(fifoRegisters.count)] + UInt64(input.byte() % 4)
+    }
+
+    struct FIFOProgram {
+        var program = FuzzProgram()
+
+        mutating func operation(_ operation: FIFOOperation) {
+            program.choice(operation.rawValue, of: FIFOOperation.allCases.count)
+        }
+
+        mutating func access(_ locality: Int, _ bit: Int) {
+            operation(.access)
+            program.choice(locality, of: 5)
+            program.choice(bit, of: 4)
+        }
+
+        mutating func status(_ locality: Int, _ bit: Int) {
+            operation(.status)
+            program.choice(locality, of: 5)
+            program.choice(bit, of: 4)
+        }
+
+        mutating func command(_ locality: Int, _ bytes: [UInt8], wide: Bool = false) {
+            operation(.command)
+            program.choice(locality, of: 5)
+            program.flag(wide)
+            program.bytes(bytes)
+        }
+
+        // `register` is one of fifoRegisters.
+        mutating func read(_ locality: Int, _ register: UInt64, width: Int = 4) {
+            operation(.read)
+            program.choice(locality, of: 5)
+            program.flag(true)
+            program.choice(fifoRegisters.firstIndex(of: register) ?? 0, of: fifoRegisters.count)
+            program.byte(0)
+            program.choice(PlatformDeviceFuzz.widths.firstIndex(of: width) ?? 2, of: PlatformDeviceFuzz.widths.count)
+        }
+    }
+
+    static var fifoSeeds: [FuzzSeed] {
+        // EDK2's Tpm2DeviceLibDTpm in locality 0: request use, ready, the command a byte at a time, go, the response.
+        var firmware = FIFOProgram()
+        firmware.access(0, 0)
+        firmware.status(0, 0)
+        firmware.read(0, 0x18)
+        firmware.command(0, startup)
+        firmware.read(0, 0x18)
+        firmware.status(0, 1)
+        firmware.operation(.drain)
+        firmware.read(0, 0x18)
+        for _ in 0..<10 { firmware.read(0, 0x24, width: 1) }
+        firmware.status(0, 2)
+        firmware.read(0, 0x24, width: 4)
+        firmware.status(0, 0)
+        firmware.operation(.restore)
+
+        // A driver of PTP's FIFO in locality 3 that seizes from locality 0 during a long answer, 8 bytes at a time
+        // through TPM_XDATA_FIFO, then a reset.
+        var seize = FIFOProgram()
+        seize.operation(.answer)
+        seize.program.flag(true)
+        seize.program.choice(5, of: answers.count)
+        seize.program.flag(false)
+        seize.access(0, 0)
+        seize.status(0, 0)
+        seize.command(0, startup, wide: true)
+        seize.status(0, 1)
+        seize.access(3, 2)
+        seize.read(3, 0x00, width: 1)
+        seize.status(3, 0)
+        seize.command(3, startup, wide: true)
+        seize.status(3, 1)
+        seize.operation(.drain)
+        seize.read(3, 0x80, width: 8)
+        seize.status(3, 3)
+        seize.access(0, 3)
+        seize.operation(.restore)
+        seize.operation(.reset)
+
+        return [FuzzSeed("firmware", firmware.program.bytes), FuzzSeed("seize", seize.program.bytes)]
     }
 }

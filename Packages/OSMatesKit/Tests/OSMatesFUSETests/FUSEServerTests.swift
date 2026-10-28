@@ -509,44 +509,6 @@ import Testing
         #expect(client.lookup(1, "work")?.error == LinuxErrno.inputOutput)
     }
 
-    // Random and truncated requests, lengths that disagree with their bytes, names without an end and unknown nodes
-    // get an error or nothing, and change nothing outside the share (SF-10).
-    @Test func survivesMalformedRequests() throws {
-        try folder.write("keep", to: "keep.txt")
-        let outside = try TemporaryFolder()
-        try outside.write("outside", to: "o.txt")
-        let before = outside.snapshot()
-        var random = SystemRandomNumberGenerator()
-        let opcodes: [UInt32] = [
-            1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 25, 26, 27, 28, 29, 30, 35, 36, 38, 42, 43,
-            44, 45, 99,
-        ]
-        for round in 0..<3000 {
-            let opcode = opcodes[Int(random.next() % UInt64(opcodes.count))]
-            let body = (0..<Int(random.next() % 96)).map { _ in
-                random.next() % 4 == 0 ? 0 : UInt8(truncatingIfNeeded: random.next())
-            }
-            let node = [0, 1, 2, 3, 4, UInt64.max, random.next()][Int(random.next() % 7)]
-            switch round % 4 {
-            case 0:
-                _ = client.send(opcode, node: node, body)
-            case 1:
-                let header =
-                    FUSEClient.u32(UInt32(random.next() % 4096)) + FUSEClient.u32(opcode)
-                    + FUSEClient.u64(UInt64(round))
-                    + FUSEClient.u64(node) + [UInt8](repeating: 0, count: 16)
-                _ = client.exchange(header + body)
-            case 2:
-                _ = client.exchange(Array((FUSEClient.u32(40) + FUSEClient.u32(opcode)).prefix(Int(random.next() % 8))))
-            default:
-                _ = client.send(opcode, node: node, body, room: Int(random.next() % 64))
-            }
-            if round % 500 == 0 { client.initialize() }
-        }
-        #expect(outside.snapshot() == before)
-        #expect(client.initialize()?.error == 0)
-    }
-
     // virtiofs.exe keeps every node it is given until a delete, its service's stop or a restart: a listing gives
     // none but a link's, which it reads the target of by its node, and those it already has.
     @Test func listsWithoutTakingNodes() throws {

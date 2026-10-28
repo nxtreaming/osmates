@@ -41,10 +41,10 @@ final class VirtioDriver {
         var length: Int
     }
 
-    init() {
-        let pointer = UnsafeMutableRawPointer.allocate(byteCount: Self.memorySize, alignment: 4096)
-        pointer.initializeMemory(as: UInt8.self, repeating: 0, count: Self.memorySize)
-        memory = GuestMemory(base: Self.base, size: UInt64(Self.memorySize), pointer: pointer)
+    init(memorySize: Int = VirtioDriver.memorySize) {
+        let pointer = UnsafeMutableRawPointer.allocate(byteCount: memorySize, alignment: 4096)
+        pointer.initializeMemory(as: UInt8.self, repeating: 0, count: memorySize)
+        memory = GuestMemory(base: Self.base, size: UInt64(memorySize), pointer: pointer)
     }
 
     deinit {
@@ -140,8 +140,13 @@ final class VirtioDriver {
     func allocate(_ length: Int) -> UInt64 {
         let address = heap
         heap += UInt64((length + 15) & ~15)
-        precondition(heap <= Self.base + UInt64(Self.memorySize), "the test ran out of guest memory")
+        precondition(heap <= Self.base + memory.size, "the test ran out of guest memory")
         return address
+    }
+
+    // Bytes `allocate` still has.
+    var available: Int {
+        Int(Self.base + memory.size - heap)
     }
 
     // A readable buffer holding `bytes`.
