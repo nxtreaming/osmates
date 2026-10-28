@@ -125,12 +125,14 @@ pub enum Next {
     Finish,
     // A journal of another disk, as a disk the guest swapped.
     Forget,
+    // reagentc /info failed where the plan needs WinRE's location: read as off, it would have the enable run again.
+    Fail(String),
 }
 
-// `enabled_on` is the partition `reagentc /info` names as WinRE's location on C:'s disk.
+// `winre` is the partition `reagentc /info` names as WinRE's location on C:'s disk, or /info's failure.
 pub fn plan(
     layout: &Layout,
-    enabled_on: Option<u32>,
+    winre: &Result<Option<u32>, String>,
     journal: Option<&Journal>,
     expected: u64,
 ) -> Next {
@@ -148,6 +150,10 @@ pub fn plan(
     };
     let after = layout.after(system);
     let unused = unused_after(layout, system);
+    let enabled_on = |recovery: &Partition| match winre {
+        Ok(location) => Ok(*location == Some(recovery.number)),
+        Err(reason) => Err(Next::Fail(reason.clone())),
+    };
     let Some(journal) = journal else {
         return match after.as_slice() {
             [] if unused <= SPACE_LEFT => Next::Fills,
@@ -156,7 +162,10 @@ pub fn plan(
                 if unused <= SPACE_LEFT {
                     return Next::Fills;
                 }
-                let was_enabled = enabled_on == Some(recovery.number);
+                let was_enabled = match enabled_on(recovery) {
+                    Ok(enabled) => enabled,
+                    Err(failed) => return failed,
+                };
                 Next::Run(Journal {
                     disk: layout.disk_id.clone(),
                     system: system.number,
@@ -188,17 +197,19 @@ pub fn plan(
         .find(|partition| partition.kind == Kind::Recovery);
     let grown = layout.length.saturating_sub(system.end()) <= journal.recovery_size + SPACE_LEFT;
     let step = match (grown, recovery) {
-        (false, Some(recovery)) if enabled_on == Some(recovery.number) => Step::Disable,
-        (false, Some(_)) => Step::Delete,
+        (false, Some(recovery)) => match enabled_on(recovery) {
+            Ok(true) => Step::Disable,
+            Ok(false) => Step::Delete,
+            Err(failed) => return failed,
+        },
         (false, None) => Step::Extend,
         (true, None) => Step::Create,
-        (true, Some(recovery)) if journal.step == Step::Enable => {
-            if journal.was_enabled && enabled_on != Some(recovery.number) {
-                Step::Enable
-            } else {
-                return Next::Finish;
-            }
-        }
+        // The finish reports whether WinRE is on, so it reads the location too.
+        (true, Some(recovery)) if journal.step == Step::Enable => match enabled_on(recovery) {
+            Ok(false) if journal.was_enabled => Step::Enable,
+            Ok(_) => return Next::Finish,
+            Err(failed) => return failed,
+        },
         (true, Some(_)) => Step::Format,
     };
     Next::Run(Journal {
@@ -292,7 +303,8 @@ pub fn winre_location(info: &str, disk: u32) -> Option<u32> {
 pub trait Disk {
     // The inner error is a layout the agent does not grow.
     fn layout(&mut self) -> Result<Result<Layout, String>, String>;
-    fn winre(&mut self, disk: u32) -> Result<Option<u32>, String>;
+    // The inner error is reagentc's failure in its words.
+    fn winre(&mut self, disk: u32) -> Result<Result<Option<u32>, String>, String>;
     fn volume(&mut self) -> (u64, u64);
     fn journal(&mut self) -> Option<Journal>;
     fn record(&mut self, journal: &Journal) -> Result<(), String>;
@@ -316,13 +328,14 @@ pub fn drive(disk: &mut impl Disk, expected: u64) -> Result<Growth, String> {
                 return Ok(Growth::because(Outcome::CannotGrow, reason, &read));
             }
         };
-        let enabled_on = disk.winre(layout.disk)?;
+        let winre = disk.winre(layout.disk)?;
         let journal = disk.journal();
         let read = sizes(&layout, disk.volume());
-        match plan(&layout, enabled_on, journal.as_ref(), expected) {
+        match plan(&layout, &winre, journal.as_ref(), expected) {
             Next::Fills => return Ok(Growth::new(Outcome::AlreadyFills, &read)),
             Next::Wait(reason) => return Ok(Growth::because(Outcome::NotYet, reason, &read)),
             Next::Refuse(reason) => return Ok(Growth::because(Outcome::CannotGrow, reason, &read)),
+            Next::Fail(reason) => return Ok(tool_failed(reason, journal.as_ref(), &read)),
             Next::Forget => disk.forget()?,
             Next::Extend => {
                 if let Err(reason) = disk.extend(&layout) {
@@ -345,21 +358,12 @@ pub fn drive(disk: &mut impl Disk, expected: u64) -> Result<Growth, String> {
                     })
                     .map(|recovery| Recovery {
                         size: recovery.length,
-                        enabled: enabled_on == Some(recovery.number),
+                        enabled: winre == Ok(Some(recovery.number)),
                     });
                 return Ok(Growth::new(Outcome::Grown, &read).with_recovery(recovery));
             }
             Next::Run(journal) => {
-                let failed = |reason: String| {
-                    let reason = if journal.was_enabled && journal.step > Step::Disable {
-                        format!(
-                            "{reason}; Windows RE is off until the growth finishes, or run reagentc /enable"
-                        )
-                    } else {
-                        reason
-                    };
-                    Ok(Growth::because(Outcome::ToolFailed, reason, &read))
-                };
+                let failed = |reason: String| Ok(tool_failed(reason, Some(&journal), &read));
                 // The tool succeeded, yet the disk is as it was before it ran.
                 if last == Some(journal.step) {
                     return failed(format!(
@@ -382,6 +386,18 @@ pub fn drive(disk: &mut impl Disk, expected: u64) -> Result<Growth, String> {
     Err(format!("the growth did not settle in {MOST_STEPS} steps"))
 }
 
+// Once the growth turned WinRE off, the reason says so and how to turn it on.
+fn tool_failed(reason: String, journal: Option<&Journal>, read: &Sizes) -> Growth {
+    let reason = if journal
+        .is_some_and(|journal| journal.was_enabled && journal.step > Step::Disable)
+    {
+        format!("{reason}; Windows RE is off until the growth finishes, or run reagentc /enable")
+    } else {
+        reason
+    };
+    Growth::because(Outcome::ToolFailed, reason, read)
+}
+
 #[cfg(windows)]
 pub use guest::grow;
 
@@ -392,10 +408,10 @@ mod guest {
     use std::path::PathBuf;
 
     use windows_sys::Win32::Foundation::{
-        CloseHandle, ERROR_MORE_DATA, GENERIC_READ, HANDLE, INVALID_HANDLE_VALUE,
+        CloseHandle, ERROR_MORE_DATA, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, GetDiskFreeSpaceExW,
+        CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, FlushFileBuffers, GetDiskFreeSpaceExW,
         IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, OPEN_EXISTING,
     };
     use windows_sys::Win32::System::IO::DeviceIoControl;
@@ -482,9 +498,15 @@ mod guest {
             read_layout().map_err(|error| format!("cannot read C:'s disk: {error}"))
         }
 
-        fn winre(&mut self, disk: u32) -> Result<Option<u32>, String> {
+        fn winre(&mut self, disk: u32) -> Result<Result<Option<u32>, String>, String> {
             let ran = self.tool("ReAgentc.exe", &["/info"])?;
-            Ok(winre_location(&String::from_utf8_lossy(&ran.stdout), disk))
+            if !ran.succeeded() {
+                return Ok(Err(ran.failure("reagentc /info")));
+            }
+            Ok(Ok(winre_location(
+                &String::from_utf8_lossy(&ran.stdout),
+                disk,
+            )))
         }
 
         fn volume(&mut self) -> (u64, u64) {
@@ -548,7 +570,11 @@ mod guest {
                     if !ran.succeeded() {
                         return Err(ran.failure(&format!("reagentc {switch}")));
                     }
-                    Ok(())
+                    // reagentc rewrote ReAgent.xml, and at /disable copied Winre.wim to C:, whose other copy the
+                    // next step deletes: the journal moves on once they are on the disk, not in Windows' cache.
+                    flush_system_volume().map_err(|error| {
+                        format!("cannot flush C: after reagentc {switch}: {error}")
+                    })
                 }
                 _ => {
                     let text = script(step, layout, journal).ok_or_else(|| {
@@ -590,12 +616,22 @@ mod guest {
         }
     }
 
-    fn open(path: &str) -> io::Result<Handle> {
+    // FlushFileBuffers on a volume's handle writes every file of that volume, which takes an administrator.
+    fn flush_system_volume() -> io::Result<()> {
+        let volume = open("\\\\.\\C:", GENERIC_READ | GENERIC_WRITE)?;
+        // SAFETY: the handle is open for writing.
+        if unsafe { FlushFileBuffers(volume.0) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn open(path: &str, access: u32) -> io::Result<Handle> {
         // SAFETY: the path is NUL-terminated.
         let handle = unsafe {
             CreateFileW(
                 wide(path).as_ptr(),
-                GENERIC_READ,
+                access,
                 FILE_SHARE_READ | FILE_SHARE_WRITE,
                 std::ptr::null(),
                 OPEN_EXISTING,
@@ -638,7 +674,7 @@ mod guest {
     // A layout the agent does not grow is the inner error.
     fn read_layout() -> io::Result<Result<Layout, String>> {
         let spans = || Ok(Err("C: spans more than one disk".to_string()));
-        let volume = open("\\\\.\\C:")?;
+        let volume = open("\\\\.\\C:", GENERIC_READ)?;
         // SAFETY: VOLUME_DISK_EXTENTS is plain data, for which zeros are valid.
         let mut extents: VOLUME_DISK_EXTENTS = unsafe { std::mem::zeroed() };
         // Room for one extent: a volume on more than one answers ERROR_MORE_DATA.
@@ -657,7 +693,7 @@ mod guest {
         }
         let number = extents.Extents[0].DiskNumber;
         let offset = extents.Extents[0].StartingOffset as u64;
-        let disk = open(&format!("\\\\.\\PhysicalDrive{number}"))?;
+        let disk = open(&format!("\\\\.\\PhysicalDrive{number}"), GENERIC_READ)?;
         let mut length = GET_LENGTH_INFORMATION::default();
         control(
             &disk,
@@ -795,6 +831,8 @@ mod tests {
         // reagentc /enable exits 0 and leaves WinRE where it was.
         enable_has_no_effect: bool,
         refusal: Option<String>,
+        // reagentc /info's failure, as after a cut that lost ReAgent.xml.
+        info_fails: Option<String>,
     }
 
     impl Guest {
@@ -808,6 +846,7 @@ mod tests {
                 cut_at: None,
                 enable_has_no_effect: false,
                 refusal: None,
+                info_fails: None,
             }
         }
 
@@ -869,12 +908,15 @@ mod tests {
             })
         }
 
-        fn winre(&mut self, disk: u32) -> Result<Option<u32>, String> {
-            Ok(if disk == self.layout.disk {
+        fn winre(&mut self, disk: u32) -> Result<Result<Option<u32>, String>, String> {
+            if let Some(reason) = &self.info_fails {
+                return Ok(Err(reason.clone()));
+            }
+            Ok(Ok(if disk == self.layout.disk {
                 self.enabled_on
             } else {
                 None
-            })
+            }))
         }
 
         fn volume(&mut self) -> (u64, u64) {
@@ -980,7 +1022,7 @@ mod tests {
     #[test]
     fn plans_the_kb_steps_with_their_sizes() {
         let layout = winbase(72 * GIB);
-        let Next::Run(journal) = plan(&layout, Some(4), None, 72 * GIB) else {
+        let Next::Run(journal) = plan(&layout, &Ok(Some(4)), None, 72 * GIB) else {
             panic!()
         };
         assert_eq!(journal.step, Step::Disable);
@@ -1018,7 +1060,7 @@ mod tests {
     fn extends_c_when_free_space_follows_it() {
         let mut layout = winbase(72 * GIB);
         layout.partitions.truncate(3);
-        assert_eq!(plan(&layout, None, None, 72 * GIB), Next::Extend);
+        assert_eq!(plan(&layout, &Ok(None), None, 72 * GIB), Next::Extend);
         let mut guest = Guest::new(layout, None);
         assert_eq!(
             drive(&mut guest, 72 * GIB).unwrap().result(),
@@ -1032,17 +1074,17 @@ mod tests {
         let mut filled = winbase(72 * GIB);
         filled.partitions.truncate(3);
         filled.partitions[2].length = 72 * GIB - 10 * MIB - filled.partitions[2].start;
-        assert_eq!(plan(&filled, None, None, 72 * GIB), Next::Fills);
+        assert_eq!(plan(&filled, &Ok(None), None, 72 * GIB), Next::Fills);
         // The disk the base had: WinRE ends it, and nothing is free.
         assert_eq!(
-            plan(&winbase(64 * GIB), Some(4), None, 64 * GIB),
+            plan(&winbase(64 * GIB), &Ok(Some(4)), None, 64 * GIB),
             Next::Fills
         );
     }
 
     #[test]
     fn waits_for_windows_to_see_the_size() {
-        let Next::Wait(reason) = plan(&winbase(64 * GIB), Some(4), None, 72 * GIB) else {
+        let Next::Wait(reason) = plan(&winbase(64 * GIB), &Ok(Some(4)), None, 72 * GIB) else {
             panic!()
         };
         assert!(reason.contains("not 77309411328"), "{reason}");
@@ -1057,7 +1099,7 @@ mod tests {
             140_000_000,
             "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7",
         ));
-        let Next::Refuse(reason) = plan(&layout, Some(4), None, 72 * GIB) else {
+        let Next::Refuse(reason) = plan(&layout, &Ok(Some(4)), None, 72 * GIB) else {
             panic!()
         };
         assert_eq!(
@@ -1109,6 +1151,104 @@ mod tests {
             ]
         );
         assert_eq!(guest.journal.as_ref().unwrap().step, Step::Enable);
+    }
+
+    // Group run 5: after a cut at create and the next start's format, reagentc /enable exited 0 and /info failed with
+    // 0xd. Read as WinRE off, the plan asked for the enable again; the failure is reagentc's, and nothing runs.
+    #[test]
+    fn a_failed_winre_read_is_a_tools_failure_not_winre_off() {
+        let mut layout = winbase(72 * GIB);
+        let recovery = layout.partitions.pop().unwrap();
+        let journal = Journal {
+            disk: DISK_ID.into(),
+            system: 3,
+            recovery_size: recovery.length,
+            recovery_attributes: RECOVERY_ATTRIBUTES,
+            was_enabled: true,
+            step: Step::Enable,
+        };
+        let mut guest = Guest::new(layout, None);
+        guest.apply(Step::Extend, &journal);
+        guest.apply(Step::Create, &journal);
+        guest.journal = Some(journal.clone());
+        guest.info_fails =
+            Some("reagentc /info exited with 13: REAGENTC.EXE: Operation failed: d".into());
+        let growth = drive(&mut guest, 72 * GIB).unwrap();
+        assert_eq!(growth.result(), Outcome::ToolFailed);
+        assert_eq!(
+            growth.reason(),
+            Some(
+                "reagentc /info exited with 13: REAGENTC.EXE: Operation failed: d; Windows RE is off until the \
+                 growth finishes, or run reagentc /enable"
+            )
+        );
+        assert!(guest.steps.is_empty());
+        assert_eq!(guest.journal, Some(journal));
+
+        // Before any step, the reason is reagentc's alone, and nothing runs either.
+        let mut fresh = Guest::new(winbase(72 * GIB), Some(4));
+        fresh.info_fails = Some("reagentc /info exited with 2".into());
+        let growth = drive(&mut fresh, 72 * GIB).unwrap();
+        assert_eq!(growth.result(), Outcome::ToolFailed);
+        assert_eq!(growth.reason(), Some("reagentc /info exited with 2"));
+        assert!(fresh.steps.is_empty() && fresh.journal.is_none());
+    }
+
+    // Only the plans that read WinRE's location stop at a failed /info: the others answer or run their steps.
+    #[test]
+    fn a_failed_winre_read_stops_only_a_plan_that_needs_it() {
+        let failed = || Some("reagentc /info exited with 2".to_string());
+        let mut last = winbase(72 * GIB);
+        last.partitions.truncate(3);
+        let mut guest = Guest::new(last, None);
+        guest.info_fails = failed();
+        assert_eq!(
+            drive(&mut guest, 72 * GIB).unwrap().result(),
+            Outcome::Grown
+        );
+
+        let mut filled = Guest::new(winbase(64 * GIB), Some(4));
+        filled.info_fails = failed();
+        assert_eq!(
+            drive(&mut filled, 64 * GIB).unwrap().result(),
+            Outcome::AlreadyFills
+        );
+        assert_eq!(
+            drive(&mut filled, 72 * GIB).unwrap().result(),
+            Outcome::NotYet
+        );
+        assert!(filled.steps.is_empty());
+
+        // After the delete, the extend, the create and a cut create's format run; the enable's plan reads WinRE.
+        let mut layout = winbase(72 * GIB);
+        let recovery = layout.partitions.pop().unwrap();
+        let journal = Journal {
+            disk: DISK_ID.into(),
+            system: 3,
+            recovery_size: recovery.length,
+            recovery_attributes: RECOVERY_ATTRIBUTES,
+            was_enabled: true,
+            step: Step::Extend,
+        };
+        let mut deleted = Guest::new(layout.clone(), None);
+        deleted.journal = Some(journal.clone());
+        deleted.info_fails = failed();
+        let growth = drive(&mut deleted, 72 * GIB).unwrap();
+        assert_eq!(growth.result(), Outcome::ToolFailed);
+        assert_eq!(deleted.steps, [Step::Extend, Step::Create]);
+        assert_eq!(deleted.journal.as_ref().unwrap().step, Step::Enable);
+
+        let mut cut = Guest::new(layout, None);
+        cut.apply(Step::Extend, &journal);
+        cut.apply(Step::Create, &journal);
+        cut.journal = Some(Journal {
+            step: Step::Create,
+            ..journal
+        });
+        cut.info_fails = failed();
+        let growth = drive(&mut cut, 72 * GIB).unwrap();
+        assert_eq!(growth.result(), Outcome::ToolFailed);
+        assert_eq!(cut.steps, [Step::Format]);
     }
 
     #[test]
@@ -1196,7 +1336,7 @@ mod tests {
             step: Step::Extend,
         };
         assert_eq!(
-            plan(&winbase(72 * GIB), Some(4), Some(&journal), 72 * GIB),
+            plan(&winbase(72 * GIB), &Ok(Some(4)), Some(&journal), 72 * GIB),
             Next::Forget
         );
         let mut guest = Guest::new(winbase(72 * GIB), Some(4));
