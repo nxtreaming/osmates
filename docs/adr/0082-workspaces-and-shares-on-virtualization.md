@@ -21,6 +21,8 @@
   Amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): a macOS machine gets
   the `MacGuestTools` share only at a cold boot whose last run saw no answer from its agent; a suspension and a snapshot
   with memory record whether their run had it.
+  Point 12 is amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md): the agent sandbox
+  preset records agents' sessions.
 - Date: 2026-10-26
 - Evidence: `ReturnPathTests`, `WorkspaceCollisionsTests`, `GitPatchTests`, `Base85Tests` (lines of git 2.54.0's `git
   diff --binary`), `LineDiffTests`, `WorkspaceStreamTests` (`refusesAStreamPastWhatTheAgentSends`), `WorkspaceTests`,

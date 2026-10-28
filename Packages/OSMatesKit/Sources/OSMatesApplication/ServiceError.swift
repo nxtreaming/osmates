@@ -61,6 +61,7 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // The ref names no element the guest holds now, and why (ADR-0058).
     case staleElement(ref: String, reason: String)
     case noSuchJob(String)
+    case noSuchRecording(String)
     // The Keychain has no password for the machine's account.
     case noPassword(machine: String)
     // The guest's clipboard is no longer the one a read began on.
@@ -339,6 +340,8 @@ extension ServiceError: CustomStringConvertible {
             "Element \(ref) is no longer in the guest's accessibility tree: \(reason). Read the elements again."
         case .noSuchJob(let job):
             "There is no job \(job); jobs are kept for an hour after they end, and until osmatesd restarts."
+        case .noSuchRecording(let recording):
+            "There is no recording \(recording); `osmates recordings list` lists them, and each is kept 14 days."
         case .noPassword(let machine):
             "OSMates has no password for \(machine); set it with `osmates vm password \(machine)`."
         case .clipboardChanged:

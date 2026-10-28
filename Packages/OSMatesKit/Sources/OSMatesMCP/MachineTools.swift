@@ -108,6 +108,7 @@ extension VirtualMachineToolbox {
             if let shortcuts = ShortcutProfile.effective(machine.shortcuts, for: machine.operatingSystem) {
                 lines.append("Shortcuts: \(describe(shortcuts)), for the person's keys in the window.")
             }
+            lines.append(describe(machine.recording ?? .off))
         }
         if let display = info.display {
             let scale = (info.status.display ?? info.configuration?.display).map { " at scale \($0.scale)" } ?? ""
@@ -261,7 +262,18 @@ extension VirtualMachineToolbox {
     public static func describe(_ preset: MachinePreset) -> String {
         switch preset {
         case .agentSandbox:
-            "Agent sandbox: ephemeral, no shares, the clipboard off; its network is its source's until SF-09."
+            "Agent sandbox: ephemeral, no shares, the clipboard off, agents' sessions recorded; its network is its "
+                + "source's until SF-09."
+        }
+    }
+
+    // Whether agents' sessions here are recorded, which only the person sets (ADR-0101).
+    public static func describe(_ recording: RecordingSetting) -> String {
+        switch recording {
+        case .off:
+            "Recording: off."
+        case .on:
+            "Recording: screens and output, kept 14 days; agents can't read recordings through OSMates."
         }
     }
 

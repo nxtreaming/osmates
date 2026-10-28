@@ -1,0 +1,717 @@
+import Foundation
+import OSMatesDomain
+
+// Nothing here reaches the caller: a recording that cannot be written says so in its index (ADR-0101 point 12).
+public actor SessionRecorder: SessionRecording {
+    private struct Key: Hashable {
+        var session: MachineOwner
+        var machine: VirtualMachineID
+    }
+
+    private struct Recording {
+        var id: RecordingID
+        var machine: RecordedMachine
+        var opened: Date
+        var toolCalls: Set<String> = []
+        var files = 0
+        var bytes: UInt64 = 0
+        var spent: [RecordingBudget: UInt64] = [:]
+        var capped: Set<RecordingBudget> = []
+        // Kinds whose last write met a volume without room, said once until one goes through.
+        var short: Set<RecordingBudget> = []
+        var lastFrame: UInt64?
+    }
+
+    private struct Cast {
+        var key: Key
+        var recording: RecordingID
+        var seq: UInt64
+        var writer: AsciicastWriter
+        // Output past the recording's budget or a failed write, only counted.
+        var stopped = false
+        var unwritten: UInt64 = 0
+        // Its header is in the file, so the index names it.
+        var listed = false
+    }
+
+    private struct Screen: Equatable {
+        var key: Key
+        var cause: RecordingIndexLine.Cause
+        var seq: UInt64?
+        var toolCall: String?
+        var token = UUID()
+    }
+
+    private enum Pending {
+        // Waits for a still display.
+        case waiting(Screen, Task<Void, Never>)
+        case taking(Screen, Task<Void, Never>)
+
+        var screen: Screen {
+            switch self {
+            case .waiting(let screen, _), .taking(let screen, _): screen
+            }
+        }
+    }
+
+    private let store: any RecordingStore
+    private let source: any RecordingSource
+    private let audit: any AuditRecorder
+    private let limits: RecordingLimits
+    private let now: @Sendable () -> Date
+    private let events: AsyncStream<VirtualMachineEvent>
+    private let eventInput: AsyncStream<VirtualMachineEvent>.Continuation
+
+    private var readingEvents = false
+    private var started = false
+    private var machines: [VirtualMachineID: RecordedMachine] = [:]
+    private var actors: [MachineOwner: AuditActor] = [:]
+    // A session that ended opens nothing more: its jobs and late replies outlive it.
+    private var ended: Set<MachineOwner> = []
+    private var recordings: [Key: Recording] = [:]
+    private var inFlight: [UInt64: (key: Key, call: RecordedCall)] = [:]
+    // Calls that started a job, whose output comes with their ticket until the job ends.
+    private var jobCalls: [UInt64: RecordedCall] = [:]
+    private var casts: [JobID: Cast] = [:]
+    private var pending: [VirtualMachineID: Pending] = [:]
+    // By the seq of the request that took the pending screen's place: an agent's screenshot, or its own call's next.
+    private var standIns: [UInt64: Screen] = [:]
+    private var deferred: [UInt64: Screen] = [:]
+    private var hourly: Task<Void, Never>?
+    private var prunePass: Task<Void, Never>?
+    private var pruneAgain = false
+    // Past `closeAll`, the trail is about to close.
+    private var closing = false
+
+    static let keptJobCalls = 1024
+
+    public init(
+        store: any RecordingStore, source: any RecordingSource, audit: any AuditRecorder,
+        limits: RecordingLimits = RecordingLimits(), now: @escaping @Sendable () -> Date = { .now }
+    ) {
+        self.store = store
+        self.source = source
+        self.audit = audit
+        self.limits = limits
+        self.now = now
+        (events, eventInput) = AsyncStream.makeStream(of: VirtualMachineEvent.self)
+    }
+
+    public func start() async {
+        guard !started else { return }
+        started = true
+        startReadingEvents()
+        try? store.prepare()
+        await closeLeftOpen()
+        await prune()
+        let interval = limits.pruneInterval
+        hourly = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: interval)
+                guard let self else { return }
+                await self.prune()
+            }
+        }
+    }
+
+    // MARK: - Requests
+
+    public func willServe(_ call: RecordedCall) async {
+        startReadingEvents()
+        guard !ended.contains(call.session) else { return }
+        actors[call.session] = call.actor
+        guard let machine = await recorded(call.machine) else { return }
+        guard machine.setting != .off else {
+            await close(machine: machine.id, .settingOff)
+            return
+        }
+        let key = Key(session: call.session, machine: machine.id)
+        inFlight[call.seq] = (key, call)
+        if call.startsJob {
+            jobCalls[call.seq] = call
+            if jobCalls.count > Self.keptJobCalls, let oldest = jobCalls.keys.min() {
+                jobCalls[oldest] = nil
+            }
+        }
+        guard let current = pending[machine.id] else { return }
+        let screen = current.screen
+        if screen.key.session == call.session, case .waiting(_, let task) = current, call.op == "screenshot" {
+            task.cancel()
+            pending[machine.id] = nil
+            standIns[call.seq] = screen
+            return
+        }
+        // A request of the same tool call never waits, as a held key's key up.
+        if screen.key.session == call.session, call.changesScreen, screen.toolCall == call.toolCall {
+            if case .waiting(_, let task) = current {
+                task.cancel()
+                pending[machine.id] = nil
+                deferred[call.seq] = screen
+            }
+            return
+        }
+        if call.changesScreen {
+            await flush(machine.id)
+        }
+    }
+
+    public func served(_ seq: UInt64, _ reply: RecordedReply) async {
+        guard let (key, call) = inFlight.removeValue(forKey: seq) else { return }
+        let standIn = standIns.removeValue(forKey: seq)
+        let moved = deferred.removeValue(forKey: seq)
+        if reply == .refused {
+            jobCalls[seq] = nil
+            restore(standIn ?? moved)
+            return
+        }
+        if reply != .ok {
+            jobCalls[seq] = nil
+        }
+        guard let machine = await recorded(call.machine), machine.setting != .off,
+            await openRecording(key, machine: machine, seq: seq) != nil
+        else { return }
+        recordings[key]?.toolCalls.insert(call.toolCall)
+        switch reply {
+        case .screenshot(let screenshot):
+            keep(screenshot, key, seq: seq, cause: .agent, after: standIn?.seq)
+        case .tree(let tree):
+            keep(tree, key, seq: seq)
+            restore(standIn)
+        case .ok, .failed, .refused:
+            restore(standIn)
+        }
+        if reply == .ok, !call.pointer.isEmpty {
+            write(.input(at: now(), seq: seq, pointer: call.pointer, more: call.morePointer), key)
+        }
+        if reply == .ok, call.changesScreen {
+            arm(Screen(key: key, cause: .after, seq: seq, toolCall: call.toolCall))
+        } else {
+            restore(moved)
+        }
+    }
+
+    // The screen of the lease's start, before the request that took it acts, at most the capture limit.
+    public func leaseStarted(_ lease: MachineLease, screen takesScreen: Bool) async {
+        startReadingEvents()
+        guard let machine = await recorded(AuditMachine(id: lease.machine)), machine.setting != .off else { return }
+        let key = Key(session: lease.holder.session, machine: machine.id)
+        let seq = inFlight.filter { $0.value.key == key }.keys.max()
+        guard await openRecording(key, machine: machine, seq: seq) != nil, takesScreen else { return }
+        let screen = Screen(key: key, cause: .lease, seq: seq, toolCall: nil)
+        do {
+            try await withDeadline(limits.captureLimit) { await self.capture(screen) }
+        } catch {
+            write(
+                .missed(
+                    at: now(), seq: seq, what: "screen", reason: "the capture took longer than \(limits.captureLimit)"),
+                key)
+        }
+    }
+
+    public func output(_ ticket: AuditTicket, job: JobID, _ stream: GuestOutputStream, _ data: Data) async {
+        startReadingEvents()
+        if casts[job] == nil {
+            await openCast(of: job, ticket: ticket)
+        }
+        guard var cast = casts[job], !data.isEmpty else { return }
+        defer { casts[job] = cast }
+        guard !cast.stopped else {
+            cast.unwritten += UInt64(data.count)
+            return
+        }
+        var writer = cast.writer
+        guard let event = writer.output(data, from: stream, at: now().timeIntervalSince(writer.start)) else {
+            cast.writer = writer
+            return
+        }
+        if writeMedia(event, to: RecordingFiles.cast(job), budget: .output, cast.key, seq: cast.seq, appending: true) {
+            cast.writer = writer
+        } else {
+            cast.stopped = true
+            cast.unwritten += UInt64(data.count)
+        }
+    }
+
+    public func jobEnded(_ ticket: AuditTicket, _ status: JobStatus) async {
+        if let seq = ticket.seq {
+            jobCalls[seq] = nil
+        }
+        endCast(status.id, Self.end(of: status))
+    }
+
+    public nonisolated func note(_ event: VirtualMachineEvent) {
+        guard event.kind.concernsRecordings else { return }
+        eventInput.yield(event)
+    }
+
+    public func sessionEnded(_ session: MachineOwner) async {
+        ended.insert(session)
+        inFlight = inFlight.filter { $0.value.key.session != session }
+        jobCalls = jobCalls.filter { $0.value.session != session }
+        standIns = standIns.filter { $0.value.key.session != session }
+        deferred = deferred.filter { $0.value.key.session != session }
+        for (machine, waiting) in pending where waiting.screen.key.session == session {
+            drop(machine)
+        }
+        for key in recordings.keys where key.session == session {
+            await close(key, .sessionEnded)
+        }
+        actors[session] = nil
+    }
+
+    public func closeAll(_ reason: RecordingCloseReason) async {
+        closing = true
+        hourly?.cancel()
+        await prunePass?.value
+        for key in recordings.keys {
+            await close(key, reason)
+        }
+    }
+
+    // MARK: - Machines
+
+    // Each machine's setting is read once, until an event says it changed.
+    private func recorded(_ machine: AuditMachine) async -> RecordedMachine? {
+        if let id = machine.id, let known = machines[id] {
+            return known
+        }
+        if let name = machine.name,
+            let known = machines.values.first(where: {
+                $0.name == name || $0.id.description.caseInsensitiveCompare(name) == .orderedSame
+            })
+        {
+            return known
+        }
+        guard let found = await source.recorded(machine) else { return nil }
+        machines[found.id] = found
+        return found
+    }
+
+    private func startReadingEvents() {
+        guard !readingEvents else { return }
+        readingEvents = true
+        let events = events
+        Task { [weak self] in
+            for await event in events {
+                await self?.handle(event)
+            }
+        }
+    }
+
+    private func handle(_ event: VirtualMachineEvent) async {
+        let id = event.machine
+        if event.kind.restartsFrames {
+            for key in recordings.keys where key.machine == id {
+                recordings[key]?.lastFrame = nil
+            }
+            drop(id)
+        }
+        switch event.kind {
+        case .created:
+            machines[id] = nil
+        case .settingsChanged:
+            machines[id] = nil
+            if let machine = await recorded(AuditMachine(id: id)), machine.setting == .off {
+                await close(machine: id, .settingOff)
+            }
+        case .deleted:
+            machines[id] = nil
+            drop(id)
+            await close(machine: id, .machineDeleted)
+        case .controlResumed:
+            guard let lease = await source.lease(of: id) else { return }
+            let key = Key(session: lease.holder.session, machine: id)
+            if recordings[key] != nil {
+                arm(Screen(key: key, cause: .resumed, seq: nil, toolCall: nil))
+            }
+        default:
+            break
+        }
+    }
+
+    // MARK: - Recordings
+
+    private func openRecording(_ key: Key, machine: RecordedMachine, seq: UInt64?) async -> RecordingID? {
+        if let current = recordings[key] {
+            guard limits.rolls(opened: current.opened, calls: current.toolCalls.count, now: now()) else {
+                return current.id
+            }
+            await close(key, .rolled)
+            // Another keep may have opened the next one while the close awaited the trail.
+            if let next = recordings[key] {
+                return next.id
+            }
+        }
+        guard !ended.contains(key.session) else { return nil }
+        let id = RecordingID()
+        let opened = now()
+        let actor = actors[key.session] ?? AuditActor(kind: .agent, session: AuditActor.session(key.session))
+        do {
+            try store.create(id, machine: machine.id)
+            let line = try RecordingIndexLine.open(at: opened, seq: seq, by: actor, machine: machine).line
+            try store.append(line, to: RecordingFiles.index, of: id, machine: machine.id)
+            recordings[key] = Recording(id: id, machine: machine, opened: opened, bytes: UInt64(line.count))
+        } catch {
+            try? store.remove(id, machine: machine.id)
+            return nil
+        }
+        await audit.recording(
+            .opened(
+                id, machine: machine.audited, session: actor.session ?? AuditActor.session(key.session),
+                setting: machine.setting))
+        return id
+    }
+
+    private func close(machine: VirtualMachineID, _ reason: RecordingCloseReason) async {
+        for key in recordings.keys where key.machine == machine {
+            await close(key, reason)
+        }
+    }
+
+    // Open casts end with the recording; the trail records the index's SHA-256 through its close line.
+    private func close(_ key: Key, _ reason: RecordingCloseReason) async {
+        guard let recording = recordings[key] else { return }
+        if case .waiting(let screen, let task)? = pending[key.machine], screen.key == key {
+            task.cancel()
+            pending[key.machine] = nil
+        }
+        for (job, cast) in casts where cast.recording == recording.id {
+            endCast(job, "recording closed")
+        }
+        let closed = recordings.removeValue(forKey: key) ?? recording
+        let machine = recording.machine
+        let line = RecordingIndexLine.close(
+            at: now(), reason: reason, calls: closed.toolCalls.count, files: closed.files, bytes: closed.bytes)
+        var digest = ""
+        do {
+            try store.append(try line.line, to: RecordingFiles.index, of: closed.id, machine: machine.id)
+            digest = try store.sha256(of: RecordingFiles.index, of: closed.id, machine: machine.id)
+        } catch {
+            digest = ""
+        }
+        await audit.recording(
+            .closed(
+                closed.id, machine: machine.audited, reason: reason, calls: closed.toolCalls.count, files: closed.files,
+                bytes: closed.bytes, sha256: digest))
+        if reason != .osmatesdExit {
+            Task { await self.prune() }
+        }
+    }
+
+    // An osmatesd that ended without closing its recordings left them to the next.
+    private func closeLeftOpen() async {
+        guard let stored = try? store.list() else { return }
+        let open = Set(recordings.values.map(\.id))
+        for recording in stored where !recording.isClosed && !open.contains(recording.id) {
+            var lines: [RecordingIndexLine] = []
+            var after = 0
+            while let page = try? store.index(
+                of: recording.id, after: after, limit: RecordingIndexQuery.maximumLimit,
+                maxBytes: RecordingIndexQuery.maximumBytes)
+            {
+                lines += page.lines.compactMap { try? RecordingIndexLine.parse($0) }
+                guard let next = page.next else { break }
+                after = next
+            }
+            let ended = Set(lines.filter { $0.type == .castEnd }.compactMap(\.job))
+            for cast in lines where cast.type == .cast {
+                guard let job = cast.job, !ended.contains(job), let file = cast.file else { continue }
+                let seconds = now().timeIntervalSince(cast.date ?? now())
+                try? store.append(
+                    AsciicastWriter.marker("recording closed", at: seconds), to: file, of: recording.id,
+                    machine: recording.machine)
+                let digest = (try? store.sha256(of: file, of: recording.id, machine: recording.machine)) ?? ""
+                var end = RecordingIndexLine(type: .castEnd, at: now(), seq: cast.seq)
+                end.job = job
+                end.sha256 = digest
+                end.end = "recording closed"
+                if let line = try? end.line {
+                    try? store.append(line, to: RecordingFiles.index, of: recording.id, machine: recording.machine)
+                }
+            }
+            let files = Set(lines.compactMap(\.file)).count
+            var close = RecordingIndexLine(type: .close, at: now())
+            close.reason = RecordingCloseReason.leftOpen.rawValue
+            close.files = files
+            close.bytes = recording.bytes
+            guard let line = try? close.line,
+                (try? store.append(line, to: RecordingFiles.index, of: recording.id, machine: recording.machine))
+                    != nil
+            else { continue }
+            let digest =
+                (try? store.sha256(of: RecordingFiles.index, of: recording.id, machine: recording.machine)) ?? ""
+            let machine = recording.open?.machine?.audited ?? AuditMachine(id: recording.machine)
+            await audit.recording(
+                .closed(
+                    recording.id, machine: machine, reason: .leftOpen, calls: nil, files: files,
+                    bytes: recording.bytes, sha256: digest))
+        }
+    }
+
+    // 14 days after a recording opened, or past the total oldest first. One pass at a time walks the store off the
+    // actor, so no request waits for it; a call during a pass asks for one more after it.
+    private func prune() async {
+        guard prunePass == nil else {
+            pruneAgain = true
+            return
+        }
+        repeat {
+            pruneAgain = false
+            guard !closing else { return }
+            let (store, audit, limits, date) = (store, audit, limits, now())
+            let pass = Task.detached(priority: .utility) {
+                await Self.prune(store: store, audit: audit, limits: limits, now: date)
+            }
+            prunePass = pass
+            await pass.value
+            prunePass = nil
+        } while pruneAgain
+    }
+
+    private static func prune(store: any RecordingStore, audit: any AuditRecorder, limits: RecordingLimits, now: Date)
+        async
+    {
+        guard let stored = try? store.list() else { return }
+        for (id, reason) in limits.expired(stored, now: now) {
+            guard let recording = stored.first(where: { $0.id == id }),
+                (try? store.remove(id, machine: recording.machine)) != nil
+            else { continue }
+            let machine = recording.open?.machine?.audited ?? AuditMachine(id: recording.machine)
+            await audit.recording(.removed(id, machine: machine, reason: reason))
+        }
+    }
+
+    // MARK: - Writing
+
+    @discardableResult
+    private func write(_ line: RecordingIndexLine, _ key: Key) -> Bool {
+        guard let recording = recordings[key], let data = try? line.line,
+            (try? store.append(data, to: RecordingFiles.index, of: recording.id, machine: key.machine)) != nil
+        else { return false }
+        recordings[key]?.bytes += UInt64(data.count)
+        return true
+    }
+
+    // A spent budget writes one `capped`; low room one `missed` until a write goes through again.
+    private func writeMedia(
+        _ data: Data, to file: String, budget: RecordingBudget, _ key: Key, seq: UInt64?, appending: Bool = false
+    ) -> Bool {
+        guard let recording = recordings[key], !recording.capped.contains(budget) else { return false }
+        let spent = recording.spent[budget] ?? 0
+        switch limits.mayWrite(budget, spent: spent, adding: UInt64(data.count), free: store.availableRoom()) {
+        case .capped(let kind)?:
+            recordings[key]?.capped.insert(kind)
+            write(.capped(at: now(), seq: seq, budget: kind), key)
+            return false
+        case .lowRoom(let free)?:
+            if recordings[key]?.short.insert(budget).inserted == true {
+                write(
+                    .missed(
+                        at: now(), seq: seq, what: budget.rawValue,
+                        reason: "the volume has \(free) bytes free, under the \(limits.freeRoom) machines need"), key)
+            }
+            return false
+        case nil:
+            break
+        }
+        do {
+            if appending {
+                try store.append(data, to: file, of: recording.id, machine: key.machine)
+            } else if try !store.writeOnce(data, named: file, of: recording.id, machine: key.machine) {
+                return true
+            }
+        } catch {
+            write(.missed(at: now(), seq: seq, what: file, reason: String(describing: error)), key)
+            return false
+        }
+        recordings[key]?.short.remove(budget)
+        recordings[key]?.spent[budget, default: 0] += UInt64(data.count)
+        recordings[key]?.bytes += UInt64(data.count)
+        if !appending {
+            recordings[key]?.files += 1
+        }
+        return true
+    }
+
+    // Stored by its SHA-256, so an unchanged screen is one file.
+    private func keep(
+        _ screenshot: Screenshot, _ key: Key, seq: UInt64?, cause: RecordingIndexLine.Cause, after: UInt64? = nil
+    ) {
+        let sha256 = AuditDigest.sha256Hex(screenshot.png)
+        let file = RecordingFiles.screen(sha256)
+        guard writeMedia(screenshot.png, to: file, budget: .screens, key, seq: seq) else { return }
+        write(
+            .screen(
+                at: now(), seq: seq, cause: cause, after: after, screenshot: screenshot, file: file, sha256: sha256),
+            key)
+        recordings[key]?.lastFrame = screenshot.frame
+    }
+
+    private func keep(_ tree: AccessibilityTree, _ key: Key, seq: UInt64) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(tree) else { return }
+        let file = RecordingFiles.tree(seq)
+        guard writeMedia(data, to: file, budget: .screens, key, seq: seq) else { return }
+        write(.tree(at: now(), seq: seq, file: file, bytes: data.count, sha256: AuditDigest.sha256Hex(data)), key)
+    }
+
+    // MARK: - Casts
+
+    // A job's first output opens its cast, which may come before the reply to the call that started it.
+    private func openCast(of job: JobID, ticket: AuditTicket) async {
+        guard let seq = ticket.seq, let call = jobCalls[seq] ?? inFlight[seq]?.call,
+            let machine = await recorded(call.machine), machine.setting != .off
+        else { return }
+        let key = Key(session: call.session, machine: machine.id)
+        guard let id = await openRecording(key, machine: machine, seq: seq), casts[job] == nil else { return }
+        var writer = AsciicastWriter(start: now(), title: call.program ?? "", limit: limits.cast)
+        let file = RecordingFiles.cast(job)
+        var cast = Cast(key: key, recording: id, seq: seq, writer: writer)
+        let header = writer.header()
+        // A spent budget or low room said so in its own line; the job's output is then not in the recording.
+        if writeMedia(header, to: file, budget: .output, key, seq: seq, appending: true) {
+            cast.writer = writer
+            cast.listed = true
+            recordings[key]?.files += 1
+            write(.cast(at: writer.start, seq: seq, job: job, file: file), key)
+        } else {
+            cast.stopped = true
+        }
+        casts[job] = cast
+    }
+
+    private func endCast(_ job: JobID, _ text: String) {
+        guard var cast = casts.removeValue(forKey: job), cast.listed else { return }
+        if !cast.stopped, let recording = recordings[cast.key] {
+            var writer = cast.writer
+            let end = writer.end(text, at: now().timeIntervalSince(writer.start))
+            if (try? store.append(end, to: RecordingFiles.cast(job), of: recording.id, machine: cast.key.machine))
+                != nil
+            {
+                cast.writer = writer
+                recordings[cast.key]?.bytes += UInt64(end.count)
+                recordings[cast.key]?.spent[.output, default: 0] += UInt64(end.count)
+            }
+        }
+        let writer = cast.writer
+        write(
+            .castEnd(
+                at: now(), seq: cast.seq, job: job, seen: writer.seen + cast.unwritten, kept: writer.kept,
+                removed: writer.removed, sha256: writer.sha256, end: text), cast.key)
+    }
+
+    private static func end(of status: JobStatus) -> String {
+        if status.state == .cancelled {
+            return "cancelled"
+        }
+        let exit: GuestProcessState? =
+            switch status.result {
+            case .process(let state): state
+            case .run(let run): run.exit
+            default: nil
+            }
+        if let exit {
+            if exit.timedOut { return "timed out" }
+            if let signal = exit.signal { return "signal \(signal)" }
+            if let code = exit.exitCode { return "exit \(code)" }
+        }
+        return status.state == .failed ? "failed" : status.state.rawValue
+    }
+
+    // MARK: - OSMates' own screens
+
+    // One pending screen a machine, which a screen-changing request of another tool call takes at once.
+    private func arm(_ screen: Screen) {
+        let machine = screen.key.machine
+        if case .waiting(_, let task)? = pending[machine] {
+            task.cancel()
+        }
+        let token = screen.token
+        pending[machine] = .waiting(
+            screen, Task { [weak self] in await self?.settle(machine, token) })
+    }
+
+    private func restore(_ screen: Screen?) {
+        guard let screen, pending[screen.key.machine] == nil, recordings[screen.key] != nil else { return }
+        arm(Screen(key: screen.key, cause: screen.cause, seq: screen.seq, toolCall: screen.toolCall))
+    }
+
+    private func drop(_ machine: VirtualMachineID) {
+        if case .waiting(_, let task)? = pending[machine] {
+            task.cancel()
+        }
+        pending[machine] = nil
+    }
+
+    private func waiting(_ machine: VirtualMachineID, _ token: UUID) -> Screen? {
+        guard case .waiting(let screen, _)? = pending[machine], screen.token == token else { return nil }
+        return screen
+    }
+
+    private func settle(_ machine: VirtualMachineID, _ token: UUID) async {
+        guard let screen = waiting(machine, token) else { return }
+        guard await holdsTheMachine(screen.key), let state = try? await source.displayState(of: machine) else {
+            if waiting(machine, token) != nil { pending[machine] = nil }
+            return
+        }
+        // An undrawn window satisfies no wait for a still display (ADR-0071).
+        if state.undrawn == nil, state.frame != recordings[screen.key]?.lastFrame {
+            _ = try? await source.waitForDisplay(
+                of: machine, until: .stable(quiet: limits.still), timeout: limits.settleLimit)
+        }
+        guard !Task.isCancelled, let screen = waiting(machine, token) else { return }
+        let taking = Task { await self.capture(screen) }
+        pending[machine] = .taking(screen, taking)
+        await taking.value
+        if case .taking(_, let current)? = pending[machine], current == taking {
+            pending[machine] = nil
+        }
+    }
+
+    // What waits for the machine's pending screen, at most the capture limit.
+    private func flush(_ machine: VirtualMachineID) async {
+        switch pending[machine] {
+        case .waiting(let screen, let task)?:
+            task.cancel()
+            let taking = Task { await self.capture(screen) }
+            pending[machine] = .taking(screen, taking)
+            _ = try? await withDeadline(limits.captureLimit) { await taking.value }
+            if case .taking(_, let current)? = pending[machine], current == taking {
+                pending[machine] = nil
+            }
+        case .taking(_, let taking)?:
+            _ = try? await withDeadline(limits.captureLimit) { await taking.value }
+        case nil:
+            return
+        }
+    }
+
+    private func holdsTheMachine(_ key: Key) async -> Bool {
+        guard let lease = await source.lease(of: key.machine) else { return false }
+        return lease.holder.session == key.session && !lease.isPaused
+    }
+
+    private func capture(_ screen: Screen) async {
+        let key = screen.key
+        guard recordings[key] != nil, await holdsTheMachine(key) else { return }
+        do {
+            let state = try await source.displayState(of: key.machine)
+            if let undrawn = state.undrawn {
+                write(.missed(at: now(), seq: screen.seq, what: "screen", reason: undrawn), key)
+                return
+            }
+            guard state.frame != recordings[key]?.lastFrame else { return }
+            let screenshot = try await source.screenshot(of: key.machine)
+            // The person may have taken the machine while the screen was taken.
+            guard !Task.isCancelled, recordings[key] != nil, screenshot.frame != recordings[key]?.lastFrame,
+                await holdsTheMachine(key)
+            else { return }
+            keep(screenshot, key, seq: screen.seq, cause: screen.cause)
+        } catch {
+            // A capture past its limit is cancelled, and the one waiting for it wrote why.
+            guard !Task.isCancelled else { return }
+            write(.missed(at: now(), seq: screen.seq, what: "screen", reason: String(describing: error)), key)
+        }
+    }
+}

@@ -2343,7 +2343,7 @@ extension VirtualMachineRunner: MachineControl {
             publish { $0.shortcuts = ShortcutProfile.effective(profile, for: current.spec.system) }
         case .forward, .unforward:
             try await applyForwards(change)
-        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy:
+        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording:
             throw ServiceError.invalidInput("A running machine does not take \(change); osmatesd records it.")
         }
         if var spec = assignment?.spec {

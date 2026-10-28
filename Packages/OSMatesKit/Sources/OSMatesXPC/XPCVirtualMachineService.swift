@@ -382,3 +382,17 @@ extension XPCVirtualMachineService: AuditService {
         }
     }
 }
+
+extension XPCVirtualMachineService: RecordingService {
+    public func recordings(machine: String?) async throws -> [RecordingSummary] {
+        try await send(.recordings(machine: machine), "recordings") {
+            if case .recordings(let recordings) = $0 { recordings } else { nil }
+        }
+    }
+
+    public func recordingIndex(_ query: RecordingIndexQuery) async throws -> RecordingIndexPage {
+        try await send(.recordingIndex(query), "recordingIndex") {
+            if case .recordingIndex(let page) = $0 { page } else { nil }
+        }
+    }
+}

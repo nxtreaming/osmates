@@ -417,6 +417,9 @@
     "Ready for %@" : {
 
     },
+    "Recorded" : {
+
+    },
     "Redo" : {
 
     },
@@ -559,6 +562,9 @@
 
     },
     "The snapshot of %@ was not taken" : {
+
+    },
+    "This agent session is recorded" : {
 
     },
     "To keep it running, click Cancel: it runs in the background without a window." : {

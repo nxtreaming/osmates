@@ -141,6 +141,27 @@ final class MachineSettingsUITests: XCTestCase {
                 .waitForExistence(timeout: 10))
     }
 
+    // SF-08: the Recording pane is reachable by keyboard and off at first; Screens and Output reaches the machine, and
+    // Show Recordings in Finder waits for a recording (ADR-0101).
+    @MainActor
+    func testRecordingPane() throws {
+        let (name, window) = try settingsWindow()
+        window.outlines.firstMatch.click()
+        for _ in 0..<6 {
+            window.typeKey(.downArrow, modifierFlags: [])
+        }
+        let picker = window.popUpButtons["settings.recording"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertEqual(picker.value as? String, "Off")
+        XCTAssertFalse(window.buttons["settings.showRecordings"].isEnabled)
+
+        picker.click()
+        app.menuItems["Screens and Output"].click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.recording == .on })
+        XCTAssertTrue(try UITestSupport.osmates("vm", "info", name).contains("Recording: screens and output,"))
+        XCTAssertFalse(window.buttons["settings.showRecordings"].isEnabled, "no agent's session was recorded yet")
+    }
+
     @MainActor
     func testASmallerSizeIsNotOffered() throws {
         let (name, window) = try settingsWindow()

@@ -137,13 +137,18 @@ public enum DaemonRequest: Codable, Sendable {
     case auditMachines
     case verifyAudit
 
+    // Agents' sessions' recordings, for the app and the command line only (ADR-0101 point 14).
+    case recordings(machine: String?)
+    case recordingIndex(RecordingIndexQuery)
+
     // A client sends it again when its session was cut before the reply (ADR-0093 point 15).
     public var isReadOnly: Bool {
         switch self {
         case .status, .listVirtualMachines, .info, .screenshot, .displayState, .waitForDisplay, .listTemplates,
             .latestRestoreImage, .library, .thumbnail, .offeredChecksum, .storageEstimate, .listSnapshots,
             .snapshotScreen, .resourceLimits, .log, .events, .job, .jobOutput, .listJobs, .machineAccess, .approvals,
-            .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit:
+            .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
+            .recordingIndex:
             true
         default:
             false
@@ -158,7 +163,7 @@ public enum DaemonRequest: Codable, Sendable {
         case .approvals, .answerApproval:
             [.app]
         case .permissions, .grant, .revoke, .sshEndpoint, .openGuestStream, .editSnapshot, .bringBackStatus,
-            .auditRecords, .auditMachines, .verifyAudit:
+            .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex:
             [.app, .person]
         case .openAgentSession:
             [.person]
@@ -231,6 +236,8 @@ public enum DaemonReply: Codable, Sendable {
     case auditPage(AuditPage)
     case auditMachines([AuditedMachine])
     case auditVerification(AuditVerification)
+    case recordings([RecordingSummary])
+    case recordingIndex(RecordingIndexPage)
     case done
     case failure(ServiceError)
     case rejected(String)

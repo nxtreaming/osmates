@@ -14,6 +14,12 @@ import Testing
         #expect(CloneRequest(source: "dev", name: "copy").applyingPreset == CloneRequest(source: "dev", name: "copy"))
         #expect(MachinePreset(rawValue: "agent-sandbox") == .agentSandbox)
     }
+
+    // The agent sandbox records agents' sessions; any other clone keeps its source's setting (ADR-0101 point 2).
+    @Test func agentSandboxRecords() {
+        #expect(CloneRequest(source: "dev", name: "sbx", preset: .agentSandbox).applyingPreset.recording == .on)
+        #expect(CloneRequest(source: "dev", name: "copy").applyingPreset.recording == nil, "nil keeps the source's")
+    }
 }
 
 // The guest's .git gets a configuration of OSMates' own (ADR-0082 point 6).

@@ -22,6 +22,9 @@
     drain is recorded; an `osmatesd` closes the trail when it exits, and the next one waits for it.
 
   Records a grey area under [ADR-0002](0002-public-apis-only.md): the keys of `log show --style ndjson` (point 9).
+  Points 2 and 6 are amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md): `begin`
+  returns the call's `seq` in its ticket, and the trail records a recording's opening, its close with its index's
+  SHA-256 and its removal, each awaited as a session's record is.
 - Date: 2026-10-28
 - Evidence: `AuditLineTests`, `AuditChainTests` (`namesTheLargestSeqWithoutOverflow`), `AuditDetailTests`,
   `AuditRetentionTests`, `AuditToolCallTests`, `AuditActorTests`,

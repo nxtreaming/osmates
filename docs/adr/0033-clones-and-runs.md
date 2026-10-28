@@ -30,6 +30,9 @@
   throwaway run keep their source's processor, which the UUID and serial number tell apart.
   Points 5 and 7 are amended by [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): what an
   ephemeral machine and a throwaway run did stays in the audit trail after they are deleted.
+  Points 3, 5 and 7 are amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md): a clone
+  keeps its source's recording setting, which only a preset sets otherwise, and the recording of an ephemeral machine
+  or a throwaway run outlives it.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

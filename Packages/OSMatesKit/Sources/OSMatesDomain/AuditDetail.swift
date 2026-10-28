@@ -196,6 +196,25 @@ public enum AuditDetail {
         case .snapshotPolicy(let policy): ["snapshotPolicy": AuditValue(String(describing: policy))]
         case .forward(let added): ["forward": .object(forward(added))]
         case .unforward(let key): ["unforward": AuditValue(key.spoken)]
+        case .recording(let setting): ["recording": AuditValue(setting.rawValue)]
+        }
+    }
+
+    // A recording's opening, close and removal, which name its index's digest and why (ADR-0101 point 3).
+    public static func recording(_ note: RecordingNote) -> Detail {
+        switch note {
+        case .opened(let id, _, let session, let setting):
+            [
+                "recording": AuditValue(id.description), "session": AuditValue(session),
+                "setting": AuditValue(setting.rawValue),
+            ]
+        case .closed(let id, _, let reason, let calls, let files, let bytes, let sha256):
+            [
+                "recording": AuditValue(id.description), "reason": AuditValue(reason.rawValue),
+                "files": AuditValue(files), "bytes": AuditValue(bytes), "sha256": AuditValue(sha256),
+            ].merging(calls.map { ["calls": AuditValue($0)] } ?? [:]) { _, new in new }
+        case .removed(let id, _, let reason):
+            ["recording": AuditValue(id.description), "reason": AuditValue(reason)]
         }
     }
 

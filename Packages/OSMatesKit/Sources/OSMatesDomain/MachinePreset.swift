@@ -1,5 +1,6 @@
 // Settings a clone takes together (ADR-0082 point 12). The agent sandbox is a throwaway machine an agent works in,
-// with no way to the Mac's files but its workspace; SF-09 adds its egress allowlist and screen lock.
+// with no way to the Mac's files but its workspace, whose agents' sessions are recorded (ADR-0101); SF-09 adds its
+// egress allowlist and screen lock.
 public enum MachinePreset: String, Codable, Hashable, Sendable, CaseIterable {
     case agentSandbox = "agent-sandbox"
 
@@ -10,6 +11,7 @@ public enum MachinePreset: String, Codable, Hashable, Sendable, CaseIterable {
             request.isEphemeral = true
             request.shares = []
             request.clipboard = .off
+            request.recording = .on
         }
         request.preset = self
         return request

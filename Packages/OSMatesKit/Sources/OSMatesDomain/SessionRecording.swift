@@ -1,0 +1,495 @@
+import Foundation
+
+// Whether osmatesd records agents' sessions on a machine (ADR-0101 point 2).
+public enum RecordingSetting: String, Codable, Hashable, Sendable, CaseIterable {
+    case off
+    // Screens, trees and program output.
+    case on
+}
+
+public struct RecordingID: Hashable, Sendable, Codable, LosslessStringConvertible, Comparable {
+    public let rawValue: String
+
+    public init() {
+        rawValue = "rec-" + UUID().uuidString.lowercased().filter(\.isHexDigit).prefix(12)
+    }
+
+    public init?(_ description: String) {
+        guard description.hasPrefix("rec-"), description.count == 16,
+            description.dropFirst(4).allSatisfy({ $0.isHexDigit && !$0.isUppercase })
+        else { return nil }
+        rawValue = description
+    }
+
+    public var description: String { rawValue }
+
+    public init(from decoder: any Decoder) throws {
+        let text = try decoder.singleValueContainer().decode(String.self)
+        guard let id = RecordingID(text) else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(
+                    codingPath: decoder.codingPath, debugDescription: "\(text) is not a recording id."))
+        }
+        self = id
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public static func < (lhs: RecordingID, rhs: RecordingID) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+}
+
+public struct RecordedMachine: Codable, Hashable, Sendable {
+    public var id: VirtualMachineID
+    public var name: String
+    public var system: GuestOperatingSystem
+    public var engine: VirtualMachineEngineKind
+    public var width: Int?
+    public var height: Int?
+    public var setting: RecordingSetting
+
+    public init(
+        id: VirtualMachineID, name: String, system: GuestOperatingSystem, engine: VirtualMachineEngineKind,
+        width: Int? = nil, height: Int? = nil, setting: RecordingSetting
+    ) {
+        self.id = id
+        self.name = name
+        self.system = system
+        self.engine = engine
+        self.width = width
+        self.height = height
+        self.setting = setting
+    }
+
+    public init(_ configuration: MachineConfiguration) {
+        self.init(
+            id: configuration.id, name: configuration.name, system: configuration.operatingSystem,
+            engine: configuration.engine, width: configuration.display?.width, height: configuration.display?.height,
+            setting: configuration.recording ?? .off)
+    }
+
+    public var audited: AuditMachine { AuditMachine(id: id, name: name) }
+}
+
+// A recording's files, by their path in its folder, and where an export puts them (ADR-0101 points 9 and 15).
+public enum RecordingFiles {
+    public static let index = "index.jsonl"
+
+    public static func screen(_ sha256: String) -> String { "screens/\(sha256).png" }
+    public static func tree(_ seq: UInt64) -> String { "trees/\(seq).json" }
+    public static func cast(_ job: JobID) -> String { "exec/\(job).cast" }
+
+    public static func exported(_ file: String) -> String {
+        guard let slash = file.firstIndex(of: "/") else { return file }
+        let name = file[file.index(after: slash)...]
+        switch file[..<slash] {
+        case "screens": return "images/" + name
+        case "exec": return "casts/" + name
+        default: return file
+        }
+    }
+}
+
+// One pointer action of a `perform`, in display pixels: never a key or text (ADR-0101 point 3).
+public struct RecordedPointer: Codable, Hashable, Sendable {
+    public enum Action: String, Codable, Hashable, Sendable {
+        case move, click, buttonDown, buttonUp, scroll, drag
+    }
+
+    public static let maximum = 64
+
+    public var action: Action
+    public var x: Int
+    public var y: Int
+    public var button: MouseButton?
+    public var count: Int?
+    public var deltaX: Double?
+    public var deltaY: Double?
+    // A drag's last point and how many points its path had.
+    public var endX: Int?
+    public var endY: Int?
+    public var points: Int?
+
+    public init(
+        action: Action, x: Int, y: Int, button: MouseButton? = nil, count: Int? = nil, deltaX: Double? = nil,
+        deltaY: Double? = nil, endX: Int? = nil, endY: Int? = nil, points: Int? = nil
+    ) {
+        self.action = action
+        self.x = x
+        self.y = y
+        self.button = button
+        self.count = count
+        self.deltaX = deltaX
+        self.deltaY = deltaY
+        self.endX = endX
+        self.endY = endY
+        self.points = points
+    }
+
+    public static func taken(from actions: [InputAction]) -> (pointer: [RecordedPointer], more: Int) {
+        let pointer = actions.compactMap(RecordedPointer.init(action:))
+        return (Array(pointer.prefix(maximum)), max(pointer.count - maximum, 0))
+    }
+
+    public init?(action: InputAction) {
+        switch action {
+        case .press, .keyDown, .keyUp, .type, .paste:
+            return nil
+        case .move(let point):
+            self.init(action: .move, x: point.x, y: point.y)
+        case .click(let point, let button, let count, _):
+            self.init(action: .click, x: point.x, y: point.y, button: button, count: count)
+        case .buttonDown(let button, let point):
+            self.init(action: .buttonDown, x: point.x, y: point.y, button: button)
+        case .buttonUp(let button, let point):
+            self.init(action: .buttonUp, x: point.x, y: point.y, button: button)
+        case .scroll(let point, let deltaX, let deltaY, _):
+            self.init(action: .scroll, x: point.x, y: point.y, deltaX: deltaX, deltaY: deltaY)
+        case .drag(let path, let button, _):
+            guard let first = path.first, let last = path.last else { return nil }
+            self.init(
+                action: .drag, x: first.x, y: first.y, button: button, endX: last.x, endY: last.y,
+                points: path.count)
+        }
+    }
+}
+
+public enum RecordingCloseReason: String, Codable, Hashable, Sendable, CaseIterable {
+    case sessionEnded, settingOff, machineDeleted, rolled, osmatesdExit, leftOpen
+}
+
+public enum RecordingBudget: String, Codable, Hashable, Sendable, CaseIterable {
+    // Screens and trees.
+    case screens
+    // Program output.
+    case output
+}
+
+// A line of a recording's index; which fields it carries depends on its type (ADR-0101 point 10).
+public struct RecordingIndexLine: Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
+        case open, screen, tree, input, cast, castEnd, missed, capped, close
+    }
+
+    public enum Cause: String, Codable, Hashable, Sendable {
+        // A screenshot osmatesd gave the agent.
+        case agent
+        // The session's lease of the machine started.
+        case lease
+        // The person gave the machine back.
+        case resumed
+        // After a request that can change the screen.
+        case after
+    }
+
+    public var type: Kind
+    // RFC 3339 in UTC with milliseconds, as the trail's.
+    public var time: String
+    // The trail's record of the request the line belongs to.
+    public var seq: UInt64?
+    // open
+    public var by: AuditActor?
+    public var machine: RecordedMachine?
+    // screen
+    public var cause: Cause?
+    // An agent's screenshot that stood for the after screen of this request.
+    public var after: UInt64?
+    public var frame: UInt64?
+    public var width: Int?
+    public var height: Int?
+    // screen, tree, castEnd, close
+    public var bytes: UInt64?
+    public var sha256: String?
+    // screen, tree, cast: the file's path in the recording's folder.
+    public var file: String?
+    // input
+    public var pointer: [RecordedPointer]?
+    public var more: Int?
+    // cast, castEnd
+    public var job: JobID?
+    public var seen: UInt64?
+    public var kept: UInt64?
+    public var removed: Int?
+    public var end: String?
+    // missed
+    public var what: String?
+    // missed, and a close's RecordingCloseReason
+    public var reason: String?
+    // capped
+    public var budget: RecordingBudget?
+    // close
+    public var calls: Int?
+    public var files: Int?
+
+    public init(type: Kind, at date: Date, seq: UInt64? = nil) {
+        self.type = type
+        time = AuditRecord.time(date)
+        self.seq = seq
+    }
+
+    public var date: Date? {
+        try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(time)
+    }
+
+    public var closeReason: RecordingCloseReason? {
+        type == .close ? reason.flatMap(RecordingCloseReason.init(rawValue:)) : nil
+    }
+
+    // The line as the index keeps it, with its `\n`.
+    public var line: Data {
+        get throws {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            return try encoder.encode(self) + Data([0x0A])
+        }
+    }
+
+    public static func parse(_ line: Data) throws -> RecordingIndexLine {
+        try JSONDecoder().decode(RecordingIndexLine.self, from: line)
+    }
+
+    public static func open(at date: Date, seq: UInt64?, by actor: AuditActor, machine: RecordedMachine)
+        -> RecordingIndexLine
+    {
+        var line = RecordingIndexLine(type: .open, at: date, seq: seq)
+        line.by = actor
+        line.machine = machine
+        return line
+    }
+
+    public static func screen(
+        at date: Date, seq: UInt64?, cause: Cause, after: UInt64? = nil, screenshot: Screenshot, file: String,
+        sha256: String
+    ) -> RecordingIndexLine {
+        var line = RecordingIndexLine(type: .screen, at: date, seq: seq)
+        line.cause = cause
+        line.after = after
+        line.frame = screenshot.frame
+        line.width = screenshot.width
+        line.height = screenshot.height
+        line.bytes = UInt64(screenshot.png.count)
+        line.sha256 = sha256
+        line.file = file
+        return line
+    }
+
+    public static func tree(at date: Date, seq: UInt64, file: String, bytes: Int, sha256: String)
+        -> RecordingIndexLine
+    {
+        var line = RecordingIndexLine(type: .tree, at: date, seq: seq)
+        line.file = file
+        line.bytes = UInt64(bytes)
+        line.sha256 = sha256
+        return line
+    }
+
+    public static func input(at date: Date, seq: UInt64, pointer: [RecordedPointer], more: Int) -> RecordingIndexLine {
+        var line = RecordingIndexLine(type: .input, at: date, seq: seq)
+        line.pointer = pointer
+        line.more = more > 0 ? more : nil
+        return line
+    }
+
+    public static func cast(at date: Date, seq: UInt64, job: JobID, file: String) -> RecordingIndexLine {
+        var line = RecordingIndexLine(type: .cast, at: date, seq: seq)
+        line.job = job
+        line.file = file
+        return line
+    }
+
+    public static func castEnd(
+        at date: Date, seq: UInt64?, job: JobID, seen: UInt64, kept: UInt64, removed: Int, sha256: String,
+        end: String
+    ) -> RecordingIndexLine {
+        var line = RecordingIndexLine(type: .castEnd, at: date, seq: seq)
+        line.job = job
+        line.seen = seen
+        line.kept = kept
+        line.removed = removed
+        line.sha256 = sha256
+        line.end = end
+        return line
+    }
+
+    public static func missed(at date: Date, seq: UInt64?, what: String, reason: String) -> RecordingIndexLine {
+        var line = RecordingIndexLine(type: .missed, at: date, seq: seq)
+        line.what = what
+        line.reason = reason
+        return line
+    }
+
+    public static func capped(at date: Date, seq: UInt64?, budget: RecordingBudget) -> RecordingIndexLine {
+        var line = RecordingIndexLine(type: .capped, at: date, seq: seq)
+        line.budget = budget
+        return line
+    }
+
+    public static func close(
+        at date: Date, reason: RecordingCloseReason, calls: Int, files: Int, bytes: UInt64
+    ) -> RecordingIndexLine {
+        var line = RecordingIndexLine(type: .close, at: date)
+        line.reason = reason.rawValue
+        line.calls = calls
+        line.files = files
+        line.bytes = bytes
+        return line
+    }
+}
+
+// What the trail records of a recording, beside the machine's other events (ADR-0101 point 3).
+public enum RecordingNote: Hashable, Sendable {
+    case opened(RecordingID, machine: AuditMachine, session: String, setting: RecordingSetting)
+    // A recording a crash left open has no count of its calls.
+    case closed(
+        RecordingID, machine: AuditMachine, reason: RecordingCloseReason, calls: Int?, files: Int, bytes: UInt64,
+        sha256: String)
+    case removed(RecordingID, machine: AuditMachine, reason: String)
+
+    public var op: String {
+        switch self {
+        case .opened: "recordingOpened"
+        case .closed: "recordingClosed"
+        case .removed: "recordingRemoved"
+        }
+    }
+
+    public var machine: AuditMachine {
+        switch self {
+        case .opened(_, let machine, _, _), .closed(_, let machine, _, _, _, _, _), .removed(_, let machine, _):
+            machine
+        }
+    }
+}
+
+// A recording on disk, from its index's first and last lines.
+public struct StoredRecording: Hashable, Sendable {
+    public var id: RecordingID
+    public var machine: VirtualMachineID
+    public var bytes: UInt64
+    public var open: RecordingIndexLine?
+    // Nil while it is open, or when a crash left it so.
+    public var close: RecordingIndexLine?
+    // When its folder was last changed, for one whose open line is unreadable.
+    public var modified: Date
+
+    public init(
+        id: RecordingID, machine: VirtualMachineID, bytes: UInt64, open: RecordingIndexLine?,
+        close: RecordingIndexLine?, modified: Date
+    ) {
+        self.id = id
+        self.machine = machine
+        self.bytes = bytes
+        self.open = open
+        self.close = close
+        self.modified = modified
+    }
+
+    public var opened: Date { open?.date ?? modified }
+    public var isClosed: Bool { close != nil }
+}
+
+public enum RecordingRefusal: Hashable, Sendable {
+    case capped(RecordingBudget)
+    case lowRoom(free: UInt64)
+}
+
+// How long and how much recordings keep (ADR-0101 point 11), and how screens are waited for (point 5).
+public struct RecordingLimits: Hashable, Sendable {
+    public var age: TimeInterval
+    public var screens: UInt64
+    public var output: UInt64
+    public var cast: UInt64
+    public var total: UInt64
+    public var roll: TimeInterval
+    public var rollCalls: Int
+    public var still: Duration
+    public var settleLimit: Duration
+    public var captureLimit: Duration
+    public var freeRoom: UInt64
+    public var pruneInterval: Duration
+
+    public init(
+        age: TimeInterval = 14 * 24 * 60 * 60, screens: UInt64 = 1 << 30, output: UInt64 = 512 << 20,
+        cast: UInt64 = 64 << 20, total: UInt64 = 10 << 30, roll: TimeInterval = 24 * 60 * 60, rollCalls: Int = 10_000,
+        still: Duration = .milliseconds(300), settleLimit: Duration = .seconds(2), captureLimit: Duration = .seconds(2),
+        freeRoom: UInt64 = HostRoom.toRun, pruneInterval: Duration = .seconds(60 * 60)
+    ) {
+        self.age = age
+        self.screens = screens
+        self.output = output
+        self.cast = cast
+        self.total = total
+        self.roll = roll
+        self.rollCalls = rollCalls
+        self.still = still
+        self.settleLimit = settleLimit
+        self.captureLimit = captureLimit
+        self.freeRoom = freeRoom
+        self.pruneInterval = pruneInterval
+    }
+
+    public func budget(_ kind: RecordingBudget) -> UInt64 {
+        switch kind {
+        case .screens: screens
+        case .output: output
+        }
+    }
+
+    // Those opened `age` ago, then the oldest closed ones while all of them pass `total`; never an open one.
+    public func expired(_ recordings: [StoredRecording], now: Date) -> [(id: RecordingID, reason: String)] {
+        let closed = recordings.filter(\.isClosed).sorted { ($0.opened, $0.id) < ($1.opened, $1.id) }
+        var removed: [(id: RecordingID, reason: String)] = []
+        var gone = Set<RecordingID>()
+        for recording in closed where now.timeIntervalSince(recording.opened) >= age {
+            removed.append((recording.id, "age"))
+            gone.insert(recording.id)
+        }
+        var size = recordings.filter { !gone.contains($0.id) }.reduce(UInt64(0)) { $0 + $1.bytes }
+        for recording in closed where !gone.contains(recording.id) && size > total {
+            removed.append((recording.id, "total"))
+            size -= min(size, recording.bytes)
+        }
+        return removed
+    }
+
+    // Each budget stops only its kind; an unknown room lets the write go.
+    public func mayWrite(_ kind: RecordingBudget, spent: UInt64, adding: UInt64, free: UInt64?) -> RecordingRefusal? {
+        if spent + adding > budget(kind) {
+            return .capped(kind)
+        }
+        if let free, free < freeRoom + adding {
+            return .lowRoom(free: free)
+        }
+        return nil
+    }
+
+    // The next keep after a roll opens another recording.
+    public func rolls(opened: Date, calls: Int, now: Date) -> Bool {
+        now.timeIntervalSince(opened) >= roll || calls >= rollCalls
+    }
+}
+
+extension VirtualMachineEvent.Kind {
+    // What a recorder hears of: what restarts the display's frames, the machine's settings and life, and leases.
+    public var concernsRecordings: Bool {
+        switch self {
+        case .state, .restarted, .resumedFromMemory, .created, .deleted, .settingsChanged, .controlStarted,
+            .controlPaused, .controlResumed, .controlEnded, .personTookControl:
+            true
+        default:
+            false
+        }
+    }
+
+    // A frame number kept before it may name another picture after it.
+    public var restartsFrames: Bool {
+        switch self {
+        case .state, .restarted, .resumedFromMemory: true
+        default: false
+        }
+    }
+}

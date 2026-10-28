@@ -9,6 +9,7 @@ final class ControlAccessory: NSTitlebarAccessoryViewController {
     private let symbol = NSImageView()
     private let headline = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
+    private let recorded = NSStackView()
     private let take = NSButton()
     private let resume = NSButton()
     private let end = NSButton()
@@ -50,13 +51,26 @@ final class ControlAccessory: NSTitlebarAccessoryViewController {
             button.action = action
             button.setAccessibilityIdentifier(identifier)
         }
+        let recordedSymbol = NSImageView(
+            image: NSImage(systemSymbolName: "record.circle", accessibilityDescription: nil) ?? NSImage())
+        let recordedLabel = NSTextField(labelWithString: String(localized: "Recorded"))
+        recordedLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        recordedLabel.textColor = .secondaryLabelColor
+        recorded.setViews([recordedSymbol, recordedLabel], in: .leading)
+        recorded.orientation = .horizontal
+        recorded.spacing = 4
+        recorded.setAccessibilityElement(true)
+        recorded.setAccessibilityRole(.staticText)
+        recorded.setAccessibilityLabel(String(localized: "This agent session is recorded"))
+        recorded.setAccessibilityIdentifier("control.recorded")
+        recorded.isHidden = true
         let texts = NSStackView(views: [headline, detail])
         texts.orientation = .horizontal
         texts.spacing = 8
         texts.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         headline.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         detail.setContentCompressionResistancePriority(.fittingSizeCompression, for: .horizontal)
-        let row = NSStackView(views: [symbol, texts, NSView(), take, resume, end, undo])
+        let row = NSStackView(views: [symbol, texts, recorded, NSView(), take, resume, end, undo])
         row.orientation = .horizontal
         row.spacing = 8
         row.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
@@ -85,5 +99,6 @@ final class ControlAccessory: NSTitlebarAccessoryViewController {
         resume.isHidden = !paused
         end.isHidden = !paused
         undo.isHidden = !paused || !state.canUndo
+        recorded.isHidden = !state.recorded
     }
 }

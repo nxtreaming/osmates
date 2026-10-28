@@ -88,6 +88,15 @@ import Testing
         #expect(try MachineConfiguration.decode(try machine.encoded()).shortcuts == .pc)
     }
 
+    @Test func writesRecordingOnlyOnceSet() throws {
+        var machine = configuration()
+        let object = try #require(JSONSerialization.jsonObject(with: try machine.encoded()) as? [String: Any])
+        #expect(object["recording"] == nil, "nothing writes it until it is set")
+        #expect(try MachineConfiguration.decode(try JSONSerialization.data(withJSONObject: object)).recording == nil)
+        machine.recording = .on
+        #expect(try MachineConfiguration.decode(try machine.encoded()).recording == .on)
+    }
+
     @Test func runsWindowsOnItsOwnFirmwareWithATPM() throws {
         var machine = configuration(system: .windows)
         machine.network = nil

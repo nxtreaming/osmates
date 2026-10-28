@@ -61,6 +61,9 @@
   [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) point 10 does. A restarted
   `osmatesd` takes the window choice from the worker's rejoin ([ADR-0010](0010-workers-rejoin-a-restarted-daemon.md)).
   It amends points 4 and 7 of [ADR-0013](0013-live-snapshots.md) and point 7 of ADR-0078.
+  Points 6, 8 and 11 are amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md):
+  `MachineSettingChange` gains the recording setting, applied at any time; the Settings window gains a Recording pane,
+  with its UI test.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

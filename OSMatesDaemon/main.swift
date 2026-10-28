@@ -80,14 +80,9 @@ let trail = AuditTrail(
     identity: AuditTrail.Identity(
         build: installed.own.signature, version: version, processIdentifier: getpid(), account: NSUserName()))
 let reader = AuditReader(store: auditStore, heads: auditHeads, snapshot: { await trail.snapshot() })
-// osmatesd exits only once the trail is closed: at SIGTERM, a restart for another build and an update's end.
-let closeAndExit: @Sendable () -> Void = {
-    Task {
-        await trail.close()
-        exit(EXIT_SUCCESS)
-    }
-}
-let termination = TerminationSignal(bound: .seconds(3)) { await trail.close() }
+// Agents' sessions on the machines the person chose, beside the trail, which anchors each recording (ADR-0101).
+let recordingStore = FileRecordingStore()
+let recordingReader = RecordingReader(store: recordingStore)
 let networks = VmnetNetworkProvider()
 // ssh runs the CLI beside osmatesd as its ProxyCommand, with OSMates' file, which avoids the names the person's own
 // configuration and this Mac use (ADR-0056).
@@ -144,16 +139,35 @@ let supervisor = VirtualMachineSupervisor(
     gate: gate,
     audit: trail
 )
-let jobs = JobQueue(service: supervisor, output: FileJobOutputStore(), host: hostFiles, gate: gate, audit: trail)
+let recorder = SessionRecorder(store: recordingStore, source: supervisor, audit: trail)
+// osmatesd exits only once its recordings and then the trail are closed: at SIGTERM, a restart for another build and
+// an update's end.
+let closeAndExit: @Sendable () -> Void = {
+    Task {
+        await recorder.closeAll(.osmatesdExit)
+        await trail.close()
+        exit(EXIT_SUCCESS)
+    }
+}
+let termination = TerminationSignal(bound: .seconds(3)) {
+    await recorder.closeAll(.osmatesdExit)
+    await trail.close()
+}
+let jobs = JobQueue(
+    service: supervisor, output: FileJobOutputStore(), host: hostFiles, gate: gate, audit: trail, recording: recorder)
 gate.nameHolders(running: supervisor, jobs: jobs)
 // The snapshots taken by schedule (ADR-0079).
 let automaticSnapshots = AutomaticSnapshots(supervisor: supervisor, library: library, gate: gate)
 let update = HostUpdate(
     supervisor: supervisor, library: library, jobs: jobs, gate: gate, app: installed, processIdentifier: getpid(),
     bringsBackAtStart: installed.own != .replaced, presenter: presenter, exit: closeAndExit)
-// One that only answers restarting leaves the trail's lock to the next osmatesd.
+// One that only answers restarting leaves the trail's lock to the next osmatesd, and its recordings to it.
 if installed.own != .replaced {
-    Task { await trail.open() }
+    Task {
+        await supervisor.record(with: recorder)
+        await trail.open()
+        await recorder.start()
+    }
 }
 // Downloads an earlier osmatesd left go on by themselves; an installation goes on once its worker rejoins. What an
 // earlier osmatesd left to delete goes first (ADR-0053). Then the machines an update marked come back (ADR-0093).
@@ -194,6 +208,8 @@ do {
         host: update,
         audit: trail,
         auditing: reader,
+        recording: recorder,
+        recordings: recordingReader,
         commandLineClient: { pid in
             access.commandLineClient(pid, signedAs: UpdateBootstrap.commandLineIdentifier).map {
                 AuditActor(commandLine: $0.process, client: $0.client)

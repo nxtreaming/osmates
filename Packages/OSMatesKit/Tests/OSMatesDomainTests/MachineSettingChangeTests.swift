@@ -223,4 +223,20 @@ import Testing
     @Test func describesTheChange() {
         #expect(MachineSettingChange.processorName("Lab CPU").description == "processor name Lab CPU")
     }
+
+    // Only recorded, at any time; off is the setting's absence (ADR-0101 point 2).
+    @Test func recordingAppliesAtAnyTime() throws {
+        var machine = Self.machine(.linux)
+        var spec = Self.spec(of: machine)
+        let before = spec
+        let on = MachineSettingChange.recording(.on)
+        #expect(on.timing == .anyTime)
+        try on.validate(for: spec)
+        on.apply(to: &machine)
+        on.apply(to: &spec)
+        #expect(machine.recording == .on && spec == before, "no worker takes it")
+        MachineSettingChange.recording(.off).apply(to: &machine)
+        #expect(machine.recording == nil)
+        #expect(on.description == "recording on")
+    }
 }

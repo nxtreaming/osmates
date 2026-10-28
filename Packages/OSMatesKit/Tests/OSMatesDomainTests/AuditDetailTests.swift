@@ -99,6 +99,29 @@ import Testing
         #expect(AuditDetail.settingChange(.processorName("Lab CPU")) == ["processorName": "Lab CPU"])
     }
 
+    // A recording's setting by its name, and its records with the index's SHA-256 and why (ADR-0101 point 3).
+    @Test func namesTheRecordingSetting() {
+        #expect(AuditDetail.settingChange(.recording(.on)) == ["recording": "on"])
+        let id = RecordingID()
+        let machine = AuditMachine(id: VirtualMachineID(), name: "dev")
+        let closed = RecordingNote.closed(
+            id, machine: machine, reason: .sessionEnded, calls: 4, files: 3, bytes: 900, sha256: "ab")
+        #expect(closed.op == "recordingClosed" && closed.machine == machine)
+        #expect(
+            AuditDetail.recording(closed) == [
+                "recording": AuditValue(id.description), "reason": "sessionEnded", "calls": 4, "files": 3,
+                "bytes": 900, "sha256": "ab",
+            ])
+        let left = RecordingNote.closed(
+            id, machine: machine, reason: .leftOpen, calls: nil, files: 1, bytes: 10, sha256: "cd")
+        #expect(AuditDetail.recording(left)["calls"] == nil)
+        #expect(
+            AuditDetail.recording(.opened(id, machine: machine, session: "500@1", setting: .on)) == [
+                "recording": AuditValue(id.description), "session": "500@1", "setting": "on",
+            ])
+        #expect(AuditDetail.recording(.removed(id, machine: machine, reason: "age"))["reason"] == "age")
+    }
+
     @Test func capsArraysAt64() {
         let list = AuditValue.texts((0..<100).map(String.init))
         guard case .array(let values) = list else {

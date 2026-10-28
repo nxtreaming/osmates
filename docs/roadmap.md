@@ -110,6 +110,7 @@
   và preset "agent sandbox".
 - Ngày 2026-10-27 LX-01 từ M lên L theo thiết kế, 9 ngày: thêm 2 ngày.
 - Ngày 2026-10-28 SF-07 từ M lên L theo thiết kế, 9 ngày: thêm 4 ngày.
+- Ngày 2026-10-28 SF-08 từ L lên XL theo thiết kế, 18 ngày trong ba phần: thêm 8 ngày.
 - WG-13 nằm ngoài đường găng, nhưng một người làm nên vẫn tốn tới 2 ngày.
 
 ## 4. Danh sách task
@@ -540,9 +541,19 @@ Chung:
   - Giới hạn: chương trình chạy bằng tài khoản của người, hay admin, viết lại được cả chuỗi; `verify` chỉ thấy so với head `osmatesd` giữ, head trong log hệ thống (vài ngày) hay bản Time Machine giữ.
   - Từ M lên L theo thiết kế: 9 ngày.
   - Xong khi: log của một máy còn đọc được sau `vm delete` và sau khi clone dùng-một-lần tự xóa; guest và agent qua MCP không xóa hay sửa được nó; sửa hay xóa một dòng trong file thì kiểm chuỗi hash báo đúng dòng đó. Kiểm bằng `IntegrationTests.Audit` trên máy Debian của thư viện và bước `audit` của bộ Windows trên clone của `winbase-dd8add0`; không file nào của trail chứa mật khẩu, chữ agent gõ hay nội dung clipboard.
-- [ ] **SF-08** (P1, L) Ghi lại phiên:
-  - Screenshot mỗi bước, asciicast cho exec, log egress, video HEVC tùy chọn.
-  - Giữ 14 ngày; xuất trajectory.
+- [ ] **SF-08** (P1, XL) Ghi lại phiên của agent ([ADR-0101](adr/0101-an-agents-session-is-recorded-beside-the-audit-trail.md)), bám vào audit trail của SF-07; ba phần, phần 1 trước:
+  - Theo máy, mặc định tắt: pane Recording trong Settings của máy, `osmates vm set --record off|on`; preset `agent-sandbox` bật; clone giữ của máy nguồn; agent không đổi được. `vm_info` và dòng agent trong cửa sổ máy nói phiên đang được ghi.
+  - Mỗi phiên `osmates mcp` trên mỗi máy một bản ghi: mở ở thứ đầu tiên được giữ (lease của phiên bắt đầu, lời gọi không bị từ chối hay phải hỏi, đầu ra của chương trình); đóng khi phiên kết thúc, tắt ghi, xóa máy, sau 24 giờ hay 10.000 tool call, hay khi `osmatesd` thoát.
+  - Bước là tool call MCP (phiên và id JSON-RPC), lấy từ trail; ticket của trail mang `seq` của lời gọi, trail có bản ghi mở, đóng (SHA-256 của index) và xóa. Bản ghi chỉ có media và index nêu `seq`; điểm của con trỏ nằm trong index, không vào trail.
+  - OSMates chỉ tự chụp khi phiên giữ lease của máy và người không giữ quyền (UI-13): lúc lease bắt đầu, trước khi request đầu chạy; lúc người trả quyền; sau mỗi request đổi màn hình đã chạy xong khi màn hình đứng yên 300 ms (tối đa 2 giây), chụp ngay trước request đổi màn hình của tool call khác, dời ra sau request cùng tool call, thay bằng screenshot của agent nếu nó tới trước; bỏ nếu khung không đổi hay cửa sổ không được vẽ. Screenshot và a11y tree agent nhận luôn được giữ.
+  - `vm_exec` và `vm_run`: asciicast v2, stdout và stderr thành `o` theo thứ tự tới, UTF-8 riêng từng stream, LF thành CRLF như tty, chỉ giữ OSC tiêu đề (0, 1, 2), bỏ OSC khác và DCS/APC/PM/SOS, cắt ở 64 MiB, marker cuối nêu exit; không ghi input.
+  - Ở `~/Library/Application Support/OSMates/Recordings`, ngoài bundle, ngoài Time Machine, 0700 và 0600; giữ 14 ngày tính từ lúc mở; mỗi bản 1 GiB ảnh và tree, 512 MiB đầu ra, 1 GiB video (phần 2); tổng 10 GiB (bỏ bản cũ nhất); không ghi khi volume còn dưới 6 GiB (`f_bavail` như thư viện). Lỗi ghi hay hết chỗ không chặn agent.
+  - Chỉ app và CLI của người đọc, theo trang tối đa 1.000 dòng hay 4 MiB; không tool MCP (vẫn 39), `osmatesd` từ chối phiên agent; chẩn đoán (UI-10) không lấy.
+  - `osmates recordings list [<máy>]`, `show <id>`, `export <id> [--to <thư mục>]`: ATIF v1.6 (`trajectory.json`, `images/`, `casts/`, `trees/`), `arguments` rỗng và detail của trail trong `extra`, kiểm SHA-256 từng file và index với trail.
+  - Phần 2: video HEVC (`--record video`) trong worker trên cả hai engine, chỉ thêm khung khi agent giữ lease mà không bị tạm dừng; encoder phần cứng, MP4 có fragment 10 giây, tối đa 5 khung/giây khi màn hình đổi.
+  - Phần 3, chờ SF-05: chép log egress của máy trong phiên vào bản ghi; máy ở chế độ open không có, như chủ dự án chọn cho SF-05.
+  - Từ L lên XL theo thiết kế: 18 ngày (11, 5 và 2).
+  - Xong khi: trên máy Debian của thư viện (Virtualization.framework) và clone của `winbase-dd8add0` (engine), máy bật ghi, một phiên `osmates mcp` chụp màn hình, bấm phím, gõ, đọc a11y tree (Windows) và chạy `vm_exec`; `osmates recordings export` ra ATIF có mỗi tool call một bước với `tool_call_id` là id JSON-RPC và một ảnh, không file nào có chữ đã gõ; ảnh agent nhận trùng SHA-256 trong trail, bước làm đổi màn hình có ảnh sau, bước không đổi gì trỏ tới ảnh mới nhất; file `.cast` cho đúng đầu ra và exit code; khi người tạm dừng agent thì OSMates không tự chụp; bản ghi của clone dùng-một-lần còn sau khi nó tự xóa; máy tắt ghi không có bản ghi; `tools/list` vẫn 39 tool, không tool nào đọc bản ghi; `tmutil isexcluded` nói thư mục Recordings ngoài backup; xóa sau 14 ngày và quá cap có bản ghi trong trail (`SessionRecorderTests`). Phần 2: bước `recording` với `--record video` có MP4 HEVC đúng cỡ màn hình, encoder phần cứng; số RSS và CPU của worker (Windows, và Debian không hiện cửa sổ) ghi vào ADR. Phần 3: máy allowlist có `egress.jsonl` của phiên.
 - [ ] **SF-09** (P0, S) Preset "agent sandbox":
   - Clone dùng-một-lần, không share, không clipboard, egress allowlist.
   - Preset `agent-sandbox` có từ DV-02 (clone dùng-một-lần, không share, tắt clipboard,

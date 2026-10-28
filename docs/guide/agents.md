@@ -97,6 +97,34 @@ osmates audit verify
 - If the trail can't be written, for example on a full disk, agents' calls are refused until it can. Yours go on.
 - Deleting OSMates' folder in Finder asks about locked files. `chflags -R nouchg,nouappnd ~/Library/Application\ Support/OSMates/Audit` unlocks them.
 
+## Record what agents do
+
+The audit trail says what an agent asked for. A recording shows what it saw and what its programs printed. Turn it on for a machine in its Settings window, Recording pane, or from the command line:
+
+```sh
+osmates vm set dev --record on
+osmates recordings list dev
+osmates recordings show rec-0123456789ab
+osmates recordings export rec-0123456789ab --to ~/Desktop/dev-session
+```
+
+Each machine is off until you turn it on. A clone made with the `agent-sandbox` preset is on, and any other clone keeps its source's setting. Agents can't change it.
+
+A recording covers one agent session on one machine, and keeps:
+
+- every screenshot the agent took;
+- a screen when the agent takes the machine, after each of its steps that can change the screen, and when you give the machine back;
+- the accessibility trees it read;
+- what its `vm_exec` and `vm_run` programs printed, as asciicast files.
+
+It keeps what the machine showed, typed text on screen included, but not what the agent sent: keys, pasted text, clipboard, file contents and command arguments are in the audit trail only as counts and sizes. OSMates takes screens of its own only while the agent holds the machine, never while you have it.
+
+- Recordings live in `~/Library/Application Support/OSMates/Recordings`, outside Time Machine, readable only by your account. Agents can't read them through OSMates; programs that run as you, an agent's shell included, can.
+- A recording is kept 14 days. Each keeps at most 1 GiB of screens and trees and 512 MiB of program output, and all of them at most 10 GiB, the oldest going first. While your disk has less than 6 GiB free, OSMates writes no screens, trees or output.
+- Recording never stops an agent. If something can't be written, the recording says so and the agent goes on.
+- `osmates recordings export` writes an [ATIF](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) v1.6 trajectory, with the screens, trees and casts beside it, and checks each file against the recording and the recording against the audit trail. Other agent tools read that format.
+- A cast holds what the guest printed, which may hide terminal tricks. Play it in asciinema's web player rather than in your terminal.
+
 ## Know what the tools do
 
 The tools cover machines, snapshots, programs, files, workspaces and the clipboard in the guest. They also cover the screen, forwarded ports, the lease and jobs.

@@ -42,7 +42,7 @@ struct OSMatesApp: App {
         let build = Self.installed.own.signature
         let connection = DaemonConnection.app(build: build)
         let service = XPCVirtualMachineService(connection: connection)
-        daemon = DaemonServices(service: service, jobs: service)
+        daemon = DaemonServices(service: service, jobs: service, recordings: service)
         let notifications = AppNotifications()
         self.notifications = notifications
         _library = State(
