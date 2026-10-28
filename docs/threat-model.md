@@ -54,8 +54,8 @@ document against the fuzz corpus.
   `USBHID.swift`, `USBSerialPort.swift`, `USBMassStorage.swift` with `OpticalDrive.swift`, `USBAudio.swift` with
   `MachineSound.swift`, `NVMe.swift` with `NVMeQueues.swift`, `FirmwareConfiguration.swift`,
   `Ramfb.swift`, `PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`, `PowerSupply.swift`,
-  `TPMInterface.swift` with `OSMatesTPM/TPM.swift`. A Virtualization.framework machine's devices are Apple's, in its XPC
-  service.
+  `TPMInterface.swift` and `TPMCommandResponseBuffer.swift` with `OSMatesTPM/TPM.swift`. A Virtualization.framework
+  machine's devices are Apple's, in its XPC service.
 - Process and thread: the worker. Registers run on the vCPU thread that trapped. xHCI serves transfers and the USB
   devices on the vCPU that rang the doorbell, with the controller's lock held; the DVD drive reads its disc on a thread
   of its own; isochronous data moves on the controller's `xHCI isochronous` thread, with the lock held, and the
@@ -76,7 +76,8 @@ document against the fuzz corpus.
   device declares, of at most 8 TRBs and one packet
   ([ADR-0099](adr/0099-engine-machines-play-and-record-through-a-usb-audio-device.md)); NVMe refuses SGLs and walks a
   PRP list only as far as the command's pages; ramfb bounds its stride and height before their product; the TPM's FIFO
-  sizes a command before it reads it; a restore checks every saved value as the guest's commands would
+  sizes a command before it reads it, and its CRB takes a command's size from its header, at most its 3968-byte buffer, at
+  fixed addresses, so neither reads nor writes guest RAM; a restore checks every saved value as the guest's commands would
   ([ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)); a device copies a guest structure once and checks the copy
   (ADR-0103 point 11).
 - Left: fw_cfg's DMA, which allocates the guest's 32-bit length on a read and copies guest memory before its check on
@@ -234,6 +235,7 @@ the size limits, and the tools' descriptions.
 | NVMe PRP lists and Dataset Management ranges | `OSMatesHypervisor/NVMe.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-prp` |
 | NVMe registers, queues and commands | `OSMatesHypervisor/NVMe.swift`, `NVMeQueues.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-commands` |
 | Marks, escapes and bounds on the guest's text in MCP results: payload blocks and their pages, inline marks, listings, `HostText`, the JSON form | `OSMatesDomain/GuestMarkup.swift`, `GuestText.swift`, `HostText.swift`, `OSMatesMCP/GuestData.swift` | the guest | `osmates mcp` | the agent's session | `guest-data` |
+| TPM CRB registers and command buffer | `OSMatesHypervisor/TPMCommandResponseBuffer.swift` | the guest | worker, vCPU and the TPM's queue | the machine | `tpm-crb` |
 | Virtualization.framework's devices | Apple's | the guest | `com.apple.Virtualization.VirtualMachine` | the machine | none: Apple's code |
 | The interrupt controller | Hypervisor.framework's GIC, in the kernel | the guest | macOS | the machine | none: Apple's code |
 | PSCI calls, trapped system registers, data abort syndromes | `OSMatesHypervisor/VirtualCPU.swift` | the guest | worker, vCPU | the machine | none: a fixed decode that needs a vCPU; anything else fails the machine |
