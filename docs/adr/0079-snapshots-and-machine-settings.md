@@ -109,15 +109,22 @@
   On the item's tree on 2026-10-27, by CLI: a library Debian 13 machine with a display reverted to its memory with the
   window closed, open and after a resize (snapshot 1 s, revert to the agent 4 s), was refused with the reason once its
   xHCI driver was unbound, and 3 of 3 first-boot memory snapshots whose memory was spoilt booted their disks to the
-  agent in 5 s.
+  agent in 5 s. Group run 4 on main `b309626`, 2026-10-27: the same with the window closed, open and resized to
+  1024x768 (snapshot 1 s, revert to the agent 1 to 2 s), the refusal, 3 of 3 spoilt memories and a paused machine's
+  disk snapshot booted to the agent, a suspend kept the marker and boot ID (suspend 1 s, resume to the agent 2 s) and
+  was refused without the xHCI driver, and the four `IntegrationTests.Snapshots` tests passed. Group run 5 on main
+  `e11e29d`, 2026-10-28: the Windows `memory-snapshot` step passed, the snapshot with the flush 2.65 s, the revert
+  0.79 s and the agent 2.69 s after it, at a load of 8.5 to 9; `IntegrationTests.CloudImages`' create, boot and
+  growth tests passed on 3 images.
   Points 1 and 9's amendment: group run 3 on main `2a65f79`, 2026-10-27: `snapshot list` of a Windows clone's 6
   snapshots, with what deleting each frees, took a median of 416 ms over 5 runs, the CLI's start included, against the
   200 ms the design set for a listing with sizes; `VirtualMachineToolboxSnapshotTests`
   (`snapshotsListIdsOriginAndKeptWithoutWhatDeletingFrees`, `aLineSaysWhatDeletingFreesWhenTheListingHasIt`),
   `FileMachineStoreTests.readsWhatDeletingFreesOnlyWhenAsked`, `SnapshotMessageTests.roundTripsTheNewRequests`,
   `PeerRoleTests.aSnapshotListingSaysWhatDeletingFreesOnlyWhenAsked`,
-  `MachineSettingsModelTests.automaticSnapshotsSizeCountsOnlyAutomaticSnapshots`, `SnapshotsModelTests`. The time
-  `vm_snapshots` takes on a Windows clone without them is measured in the group run on main.
+  `MachineSettingsModelTests.automaticSnapshotsSizeCountsOnlyAutomaticSnapshots`, `SnapshotsModelTests`. In group
+  run 5 on main `e11e29d`, `vm_snapshots` took a median of 1 ms on a Windows clone with 2 snapshots, `snapshot list`
+  28 ms.
   Point 2's amendment of 2026-10-28: `VirtualMachineSupervisorTests` (`aRevertStartsTheMachineAgainWithItsRunsWindow`,
   `aDiskRevertStartsARunWithoutItsNetworkWithoutIt`, `aMemoryRevertOfAStoppedMachineOpensItsWindow`,
   `aRevertAfterARejoinKeepsTheRunsWindow`, `bootsTheDiskWithItsNetworkWhenSavedMemoryDoesNotLoad`). A library Debian

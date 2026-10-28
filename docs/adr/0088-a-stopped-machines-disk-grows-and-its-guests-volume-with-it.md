@@ -59,7 +59,9 @@
     before the integration helpers matched a started process by its whole command and the wait began at the growth's
     event, `forwards`, `bitlocker` and `disk-grow` passed in one run on a fresh clone of winbase-dd8add0: BitLocker
     said On and 100% 43 s into the step's wait, which then began after the growth's event and the step's reads of C:
-    and WinRE, and at once after the restart; C: grew by 8192 MiB 6 s after the agent connected.
+    and WinRE, and at once after the restart; C: grew by 8192 MiB 6 s after the agent connected. Group run 5 on main
+    `e11e29d`: `bitlocker` and `disk-grow` passed on a fresh clone; BitLocker On and fully encrypted 49.6 s after the
+    growth, and 2.7 s after the restart.
 
 ## Context
 
