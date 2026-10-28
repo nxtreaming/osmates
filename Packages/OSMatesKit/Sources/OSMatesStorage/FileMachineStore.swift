@@ -263,6 +263,7 @@ public struct FileMachineStore: MachineStore {
         } catch {
             abandon(staging, written: written)
             if let error = error as? StorageError { throw error }
+            if let problem = error as? WindowsMediaProblem { throw problem }
             throw StorageError.writeFailed(staging.url.path, error.localizedDescription)
         }
     }
@@ -339,6 +340,7 @@ public struct FileMachineStore: MachineStore {
             abandon(staging, written: written)
             throw StorageError.writeFailed(staging.installationMedia.path, "the installation media was not received")
         }
+        let bootImage = WindowsInstallation.setupBootImage
         do {
             discard(Array(written.dropFirst(2)), of: staging)
             try DiskImageFile.copy(firmware.code, to: staging.firmwareCode)
@@ -354,9 +356,8 @@ public struct FileMachineStore: MachineStore {
                 bootImage: WindowsInstallation.setupBootImage
             ) { folder in
                 try MountedImage.copy(WindowsInstallation.setupFiles, from: staging.installationMedia, to: folder)
-                let bootImage = WindowsInstallation.setupBootImage
                 guard FileManager.default.fileExists(atPath: folder.appending(path: bootImage).path) else {
-                    throw DiscImageError(reason: "the installation media has no \(bootImage)")
+                    throw WindowsMediaProblem.missingSetupFile(bootImage)
                 }
                 try Data(answerFile.text.utf8).write(to: folder.appending(path: WindowsAnswerFile.fileName))
                 if let agent {
@@ -375,6 +376,7 @@ public struct FileMachineStore: MachineStore {
         } catch {
             abandon(staging, written: written)
             if let error = error as? StorageError { throw error }
+            if let problem = error as? WindowsMediaProblem { throw problem }
             let reason: String
             switch error {
             case let error as DiscImageError: reason = error.reason
@@ -428,6 +430,12 @@ public struct FileMachineStore: MachineStore {
                 staging.variableStore, staging.firmwareCode, staging.tpmState, staging.realTimeClock,
                 staging.answerFile, staging.serialLog, staging.thumbnail,
             ], of: staging)
+    }
+
+    public func discardInstallationFile(_ id: VirtualMachineID) async throws {
+        try await restageInstall(id)
+        let staging = stagingBundle(for: id)
+        discard([staging.installationMedia, staging.restoreImage].filter(exists), of: staging)
     }
 
     // The record goes only once the machine is in the library, so that a creation cut before that stays listed.

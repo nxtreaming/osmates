@@ -304,13 +304,13 @@ public final class GuestAgentChannel: GuestAgentUpdater {
                     guard prompt == "elevation", let user else {
                         throw violation("The agent named a prompt \(GuestText.quoted(prompt)) at the screen.")
                     }
-                    throw ServiceError.guestPromptShows(user: user)
+                    throw ServiceError.guestPromptShows(machine: nil, user: user)
                 }
                 if error.data?.locked == true {
                     guard let user else { throw violation("The agent reported a locked screen without its user.") }
-                    throw ServiceError.guestScreenLocked(user: user)
+                    throw ServiceError.guestScreenLocked(machine: nil, user: user)
                 }
-                throw ServiceError.guestNotSignedIn(atScreen: user, reason: message)
+                throw ServiceError.guestNotSignedIn(machine: nil, atScreen: user, reason: message)
             case RPCError.stale:
                 guard let ref = error.data?.ref, AccessibilityElement.isRef(ref), let reason = error.data?.reason else {
                     throw violation("The agent named a stale element without its ref or the reason.")
