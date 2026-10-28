@@ -26,6 +26,8 @@
   point 3). `vm_create`, `vm_snapshot` and `vm_clone`, which checked theirs after the person was asked or in the job,
   check them before, as do the tools that reach the guest, for their programs, paths and workspaces, `vm_forward`,
   `vm_write_clipboard` and `vm_logs`.
+  Points 1 and 9 are amended by [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): no tool
+  or resource reads the audit trail; the tool count stays 39.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests` (with `everyToolWithAnImageTakesItsSizeAndFormat`), `MCPServerTests`,
   `MCPApprovalTests` (`refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`),

@@ -253,12 +253,24 @@ final class MCPSession: @unchecked Sendable {
     // A call with no answer ends the process, as `IntegrationEnvironment.run` ends a command: a time limit cannot end a
     // test that waits on a pipe.
     func call(_ tool: String, _ arguments: [String: Any]) throws -> [String: Any] {
+        try answer(tool) { try send(tool, arguments) }
+    }
+
+    // The names tools/list gives.
+    func toolNames() throws -> [String] {
+        let result = try answer("tools/list") {
+            try send(method: "tools/list", params: ["_meta": Self.meta])
+        }
+        return ((result["tools"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }
+    }
+
+    private func answer(_ tool: String, sending: () throws -> Void) throws -> [String: Any] {
         let timeout = IntegrationEnvironment.commandTimeout
         let started = ContinuousClock.now
         let deadline = DispatchWorkItem { [process] in process.terminate() }
         DispatchQueue.global().asyncAfter(deadline: .now() + Double(timeout.components.seconds), execute: deadline)
         defer { deadline.cancel() }
-        try send(tool, arguments)
+        try sending()
         while true {
             if let newline = buffer.firstIndex(of: UInt8(ascii: "\n")) {
                 let line = buffer[..<newline]
@@ -280,22 +292,27 @@ final class MCPSession: @unchecked Sendable {
         }
     }
 
+    static var meta: [String: Any] {
+        [
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": [String: Any](),
+        ]
+    }
+
     // Writes a call without waiting for its answer, as an agent does that is killed before it comes.
     func send(_ tool: String, _ arguments: [String: Any]) throws {
+        try send(method: "tools/call", params: ["name": tool, "arguments": arguments, "_meta": Self.meta])
+    }
+
+    private func send(method: String, params: [String: Any]) throws {
         guard process.isRunning else { throw CommandFailure(command: "osmates mcp", output: "has ended") }
         nextID += 1
-        let request: [String: Any] = [
-            "jsonrpc": "2.0", "id": nextID, "method": "tools/call",
-            "params": [
-                "name": tool, "arguments": arguments,
-                "_meta": [
-                    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-                    "io.modelcontextprotocol/clientCapabilities": [String: Any](),
-                ],
-            ],
-        ]
+        let request: [String: Any] = ["jsonrpc": "2.0", "id": nextID, "method": method, "params": params]
         input.fileHandleForWriting.write(try JSONSerialization.data(withJSONObject: request) + Data("\n".utf8))
     }
+
+    // The JSON-RPC id of the last call sent, which the audit trail records with it (ADR-0098).
+    var lastID: Int { nextID }
 
     // SIGKILL, which lets the process send nothing more.
     func kill() {

@@ -78,6 +78,25 @@ osmates vm undo-session dev
 
 Undo Agent Session takes the machine's disks back to the snapshot its session began with. It asks first. A running machine is turned off without shutting down and starts again, so writes to shared folders it hadn't finished are lost. Otherwise shared folders, copies on your Mac and what the guest sent over its network stay as they are.
 
+## See what agents did
+
+OSMates records each agent's calls in an audit trail on your Mac: the agent's name, the tool, the machine and how the call ended. It also records what you change from the app and the command line, and when machines are created, started, stopped and deleted.
+
+The trail keeps no passwords, typed or pasted text, clipboard contents or command arguments. A command shows as its program and how many arguments it had. A file copy shows its size and SHA-256.
+
+```sh
+osmates audit show dev
+osmates audit machines
+osmates audit verify
+```
+
+- A machine's records stay after you delete it, and after a throwaway clone deletes itself. `osmates audit show` finds them by the machine's name or identifier.
+- The trail keeps 90 days. Past 1 GiB it drops files older than 14 days, never newer ones.
+- Agents can't read or change it through OSMates' MCP tools, and no shared folder or agent copy reaches it.
+- A program running as your account could rewrite it. `osmates audit verify` catches that against what OSMates logged to the system log in the last days, and against copies Time Machine keeps.
+- If the trail can't be written, for example on a full disk, agents' calls are refused until it can. Yours go on.
+- Deleting OSMates' folder in Finder asks about locked files. `chflags -R nouchg,nouappnd ~/Library/Application\ Support/OSMates/Audit` unlocks them.
+
 ## Know what the tools do
 
 The tools cover machines, snapshots, programs, files, workspaces and the clipboard in the guest. They also cover the screen, forwarded ports, the lease and jobs.

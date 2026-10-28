@@ -80,4 +80,4 @@ osmates status
 3. In Settings > General, choose Unregister.
 4. Quit OSMates and move it to the Trash.
 
-Machines you kept, agents' permissions and SSH keys stay in `~/Library/Application Support/OSMates`. Downloaded images stay in `~/Library/Caches/OSMates`. Delete both folders to remove them too.
+Machines you kept, agents' permissions, SSH keys and the audit trail stay in `~/Library/Application Support/OSMates`. Downloaded images stay in `~/Library/Caches/OSMates`. Delete both folders to remove them too. The audit trail's files are locked: run `chflags -R nouchg,nouappnd ~/Library/Application\ Support/OSMates/Audit` first.

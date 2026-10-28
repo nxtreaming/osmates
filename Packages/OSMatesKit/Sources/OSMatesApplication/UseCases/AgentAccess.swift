@@ -102,6 +102,19 @@ public actor AgentAccess {
         return session
     }
 
+    // The program above a command, found as for `osmates mcp` but for the audit trail only: nothing is saved and no
+    // session opens (ADR-0098 point 3). Nil unless the process runs and is OSMates' command-line tool.
+    public nonisolated func commandLineClient(_ processIdentifier: Int32, signedAs identifier: String)
+        -> (process: MachineOwner, client: AgentClient)?
+    {
+        guard let process = processes.owner(processIdentifier),
+            identities.signature(of: process)?.identifier == identifier
+        else { return nil }
+        return (
+            process, ClientLocator(processes: processes, identities: identities).client(of: process, reportedName: nil)
+        )
+    }
+
     private func sessionEnded(_ process: MachineOwner) {
         sessions[process] = nil
         sessionGrants.removeAll { $0.session == process }

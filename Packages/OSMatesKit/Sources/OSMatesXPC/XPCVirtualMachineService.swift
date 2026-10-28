@@ -364,3 +364,21 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         try await send(.listJobs, "listJobs") { if case .jobs(let jobs) = $0 { jobs } else { nil } }
     }
 }
+
+extension XPCVirtualMachineService: AuditService {
+    public func auditRecords(_ query: AuditQuery) async throws -> AuditPage {
+        try await send(.auditRecords(query), "auditRecords") { if case .auditPage(let page) = $0 { page } else { nil } }
+    }
+
+    public func auditMachines() async throws -> [AuditedMachine] {
+        try await send(.auditMachines, "auditMachines") {
+            if case .auditMachines(let machines) = $0 { machines } else { nil }
+        }
+    }
+
+    public func verifyAudit() async throws -> AuditVerification {
+        try await send(.verifyAudit, "verifyAudit") {
+            if case .auditVerification(let verification) = $0 { verification } else { nil }
+        }
+    }
+}

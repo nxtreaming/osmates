@@ -2,6 +2,9 @@
 
 - Status: accepted. The adapter rule is refined by [ADR-0011](0011-display-capture-and-input.md): an adapter
   covers one technology area.
+  The table is amended by [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): the domain
+  imports Apple's pure frameworks Compression ([ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md)) and
+  CryptoKit besides Foundation.
 - Date: 2026-10-06
 - Evidence: a survey of the architecture of open-source macOS apps (2026-10-06)
 

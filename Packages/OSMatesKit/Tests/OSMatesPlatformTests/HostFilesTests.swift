@@ -33,6 +33,21 @@ import Testing
         }
     }
 
+    // /private is a firmlink to /System/Volumes/Data/private, as /Users is: both name one folder on its volume, also
+    // below it where nothing exists yet.
+    @Test func namesAPathOnItsVolumeThroughFirmlinks() throws {
+        let root = try Self.temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root.appending(path: "a"), withIntermediateDirectories: true)
+        let files = HostFiles()
+        let folder = root.appending(path: "a").path(percentEncoded: false)
+        let onVolume = files.volumePath(folder)
+        #expect(onVolume.hasPrefix("/System/Volumes/Data/"), "\(onVolume)")
+        #expect(files.volumePath("/System/Volumes/Data" + folder) == onVolume)
+        #expect(files.volumePath(folder + "/new/x.txt") == onVolume + "/new/x.txt")
+        #expect(files.volumePath("/System/Volumes/Data" + folder + "/new") == onVolume + "/new")
+    }
+
     @Test func archivesSeveralItemsUnderAFolder() async throws {
         let root = try Self.temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }

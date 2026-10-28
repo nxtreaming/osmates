@@ -55,7 +55,8 @@ public struct FileTransfers: Sendable {
             let copy = try await service.fileDigest(destination, in: id)
             return TransferResult(
                 destination: destination, bytes: sent, files: 1,
-                verification: Self.compare(local, copy.sha256, bytes: copy.size))
+                verification: Self.compare(local, copy.sha256, bytes: copy.size),
+                sha256: local == copy.sha256 ? local : nil)
         case .folder:
             let archive = try host.archive(source, as: GuestFile.lastComponent(of: destination))
             let parent = GuestFile.parent(of: destination)
@@ -110,7 +111,8 @@ public struct FileTransfers: Sendable {
             let original = try await service.fileDigest(source, in: id)
             return TransferResult(
                 destination: destination, bytes: received, files: 1,
-                verification: Self.compare(local, original.sha256, bytes: original.size))
+                verification: Self.compare(local, original.sha256, bytes: original.size),
+                sha256: local == original.sha256 ? local : nil)
         case .directory:
             let folder = try host.extract(into: destination)
             let pack = Self.tar(["-c", "-f", "-", "-C", source, "."], windows: GuestFile.isWindowsPath(source))

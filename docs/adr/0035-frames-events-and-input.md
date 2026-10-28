@@ -28,6 +28,9 @@
   its session ends.
   Point 4 is amended by [ADR-0085](0085-the-agents-pointer-and-taking-control.md): an agent's pointer action waits
   for the window's pointer, and the person's touch cancels the agent's input in flight.
+  Point 7 and the last consequence are amended by
+  [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): lifecycle, lease, workspace and guest
+  network events also go to the audit trail, which a restart of `osmatesd` keeps.
 - Date: 2026-10-08
 - Evidence: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`,
   `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`,

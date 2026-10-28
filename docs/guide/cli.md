@@ -110,3 +110,15 @@ osmates vm set dev --disk 64G
 ```
 
 CPUs, memory, the network, the disk and the processor's name change while the machine is shut down, CPUs and memory within the limits of your Mac. The rest change at once. [The app](app.md#change-a-machines-settings) has the same settings.
+
+## Read the audit trail
+
+```sh
+osmates audit show dev --since 2026-10-28
+osmates audit show --session 812@1793170992 --json
+osmates audit machines --json
+osmates audit verify
+osmates audit verify --against /Volumes/Backup/OSMates-Audit
+```
+
+`audit show` prints the trail's records, oldest first, or its own JSON lines with `--json`. `audit verify` checks every record's hash and the chain between them, and names the file and line of each one that was changed, rewritten or deleted. `--against` also checks a copy of the trail's files, such as one Time Machine keeps. It exits 0 when it finds nothing wrong and 1 otherwise. Reading a backup needs Full Disk Access for your terminal. [AI agents](agents.md#see-what-agents-did) has what the trail keeps.

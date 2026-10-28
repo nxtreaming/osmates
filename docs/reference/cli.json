@@ -3909,7 +3909,7 @@
               }
             ],
             "commandName": "push",
-            "discussion": "A git work tree's top goes in with its tracked files and the untracked ones no rule ignores, with its submodules, and a .git of its objects, refs, index, hooks and a configuration OSMates writes, without credentials or the Mac's settings. Any other folder goes in whole. The Mac's git runs with no fsmonitor and reads only. A folder that is, holds or is inside a share a machine can write is refused, as are the machine library and the image cache. The guest path is the account's home and the folder's name unless --to names another, which must not exist or be an empty folder. A machine has one workspace; --replace forgets the one it had, whose copy stays in the guest.",
+            "discussion": "A git work tree's top goes in with its tracked files and the untracked ones no rule ignores, with its submodules, and a .git of its objects, refs, index, hooks and a configuration OSMates writes, without credentials or the Mac's settings. Any other folder goes in whole. The Mac's git runs with no fsmonitor and reads only. A folder that is, holds or is inside a share a machine can write is refused, as are OSMates' own folders. The guest path is the account's home and the folder's name unless --to names another, which must not exist or be an empty folder. A machine has one workspace; --replace forgets the one it had, whose copy stays in the guest.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -4676,6 +4676,176 @@
             "superCommands": [
               "osmates",
               "license"
+            ]
+          }
+        ],
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "Show and check the audit trail of what agents and you did with machines.",
+        "arguments": [],
+        "commandName": "audit",
+        "defaultSubcommand": "show",
+        "discussion": "osmatesd records each agent's call, with its program, tool and machine, and what you change from the app and the command line. The trail keeps no passwords, typed text, clipboard or command arguments. It outlives deleted machines and throwaway clones, and no agent can read or change it through OSMates' MCP tools. It keeps records 90 days; past 1 GiB, the oldest files older than 14 days go.",
+        "shouldDisplay": true,
+        "subcommands": [
+          {
+            "abstract": "Show the trail, or a machine's records, oldest first.",
+            "arguments": [
+              {
+                "abstract": "A machine's name or identifier, also once it is deleted.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Only the records of this session, as `<pid>@<start>` from a record's `by`.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "session"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "session"
+                },
+                "shouldDisplay": true,
+                "valueName": "session"
+              },
+              {
+                "abstract": "Only the records from this time on, such as 2026-10-28 or 2026-10-28T07:03:12Z.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "since"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "since"
+                },
+                "shouldDisplay": true,
+                "valueName": "since"
+              },
+              {
+                "abstract": "Print the trail's own lines, one JSON object a line.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "show",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "audit"
+            ]
+          },
+          {
+            "abstract": "List every machine in the trail, deleted ones and throwaway clones among them.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "machines",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "audit"
+            ]
+          },
+          {
+            "abstract": "Check the trail's chain, its heads in the system log and copies kept elsewhere.",
+            "arguments": [
+              {
+                "abstract": "A kept copy of the trail: a .jsonl file or a folder of them. Repeat it for more.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "against"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "against"
+                },
+                "shouldDisplay": true,
+                "valueName": "against"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "verify",
+            "discussion": "Names the file and line of each record that was changed, rewritten, deleted or moved. With --against, also checks a kept copy of the trail's files, such as Time Machine's, and each of its lines against the trail. Exits 1 when it finds a problem.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "audit"
             ]
           }
         ],

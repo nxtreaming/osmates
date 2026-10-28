@@ -88,8 +88,8 @@ public struct SharedFolder: Codable, Hashable, Sendable {
         }
     }
 
-    // The guest is untrusted: a share that holds the machine library hands it every machine's disks, its own among
-    // them, and one that holds the image cache the firmware and disks new machines start from.
+    // The guest is untrusted: a share of OSMates' own folders hands it every machine's disks, its own among them, the
+    // firmware and disks new machines start from, or the audit trail (ADR-0098 point 12).
     public static func validate(_ shares: [SharedFolder], outside protected: [URL]) throws {
         for share in shares where protected.contains(where: { overlap(share.folder, $0) }) {
             throw SharedFolderError.protectedFolder(share.folder.path(percentEncoded: false))
@@ -160,8 +160,8 @@ extension SharedFolderError: CustomStringConvertible {
         case .overlapping(let first, let second):
             "The folders of shares \"\(first)\" and \"\(second)\" overlap: share either one folder or the other."
         case .protectedFolder(let path):
-            "\(path) holds or is inside OSMates' machine library or image cache, whose disks and firmware a guest must "
-                + "not reach; share another folder."
+            "\(path) is or holds OSMates' own files, its machines' disks and firmware and its audit trail among them, "
+                + "which a guest must not reach; share another folder."
         case .tooMany(let count):
             "\(count) shares are more than the \(SharedFolder.limit) a machine can have."
         case .noSuchShare(let name):

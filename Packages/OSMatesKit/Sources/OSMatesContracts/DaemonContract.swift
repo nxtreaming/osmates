@@ -132,13 +132,18 @@ public enum DaemonRequest: Codable, Sendable {
     // The machines an update marked, as this osmatesd brings them back (ADR-0093 point 10).
     case bringBackStatus
 
+    // The audit trail, for the app and the command line only (ADR-0098 point 10).
+    case auditRecords(AuditQuery)
+    case auditMachines
+    case verifyAudit
+
     // A client sends it again when its session was cut before the reply (ADR-0093 point 15).
     public var isReadOnly: Bool {
         switch self {
         case .status, .listVirtualMachines, .info, .screenshot, .displayState, .waitForDisplay, .listTemplates,
             .latestRestoreImage, .library, .thumbnail, .offeredChecksum, .storageEstimate, .listSnapshots,
             .snapshotScreen, .resourceLimits, .log, .events, .job, .jobOutput, .listJobs, .machineAccess, .approvals,
-            .waitForApproval, .permissions, .bringBackStatus:
+            .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit:
             true
         default:
             false
@@ -152,7 +157,8 @@ public enum DaemonRequest: Codable, Sendable {
             [.worker]
         case .approvals, .answerApproval:
             [.app]
-        case .permissions, .grant, .revoke, .sshEndpoint, .openGuestStream, .editSnapshot, .bringBackStatus:
+        case .permissions, .grant, .revoke, .sshEndpoint, .openGuestStream, .editSnapshot, .bringBackStatus,
+            .auditRecords, .auditMachines, .verifyAudit:
             [.app, .person]
         case .openAgentSession:
             [.person]
@@ -222,6 +228,9 @@ public enum DaemonReply: Codable, Sendable {
     case grant(PermissionGrant)
     case count(Int)
     case bringBack([BringBack])
+    case auditPage(AuditPage)
+    case auditMachines([AuditedMachine])
+    case auditVerification(AuditVerification)
     case done
     case failure(ServiceError)
     case rejected(String)

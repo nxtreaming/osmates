@@ -71,6 +71,23 @@ let host = HostCapacity(
     virtualization: EngineLimits(
         cpuCounts: allowed.minimumAllowedCPUCount...allowed.maximumAllowedCPUCount,
         memorySizes: allowed.minimumAllowedMemorySize...allowed.maximumAllowedMemorySize))
+// The audit trail beside the library, which osmatesd alone writes and which outlives every machine (ADR-0098).
+let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+let auditStore = FileAuditStore()
+let auditHeads = SystemLogAuditHeads(imagePathSuffix: "/" + UpdateBootstrap.bundleProgram)
+let trail = AuditTrail(
+    store: auditStore, heads: auditHeads,
+    identity: AuditTrail.Identity(
+        build: installed.own.signature, version: version, processIdentifier: getpid(), account: NSUserName()))
+let reader = AuditReader(store: auditStore, heads: auditHeads, snapshot: { await trail.snapshot() })
+// osmatesd exits only once the trail is closed: at SIGTERM, a restart for another build and an update's end.
+let closeAndExit: @Sendable () -> Void = {
+    Task {
+        await trail.close()
+        exit(EXIT_SUCCESS)
+    }
+}
+let termination = TerminationSignal(bound: .seconds(3)) { await trail.close() }
 let networks = VmnetNetworkProvider()
 // ssh runs the CLI beside osmatesd as its ProxyCommand, with OSMates' file, which avoids the names the person's own
 // configuration and this Mac use (ADR-0056).
@@ -95,7 +112,11 @@ let library = MachineLibrary(
     hostBuild: ProcessInfo.processInfo.operatingSystemVersionString,
     appBuild: installed.own.build,
     hostUserID: getuid(),
-    gate: gate
+    gate: gate,
+    protecting: [
+        URL.applicationSupportDirectory.appending(path: "OSMates", directoryHint: .isDirectory),
+        URL.cachesDirectory.appending(path: "OSMates", directoryHint: .isDirectory),
+    ]
 )
 let processes = SystemProcessMonitor()
 let hostFiles = HostFiles()
@@ -113,22 +134,27 @@ let supervisor = VirtualMachineSupervisor(
     processes: processes,
     access: access,
     processIdentifier: getpid(),
-    version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
+    version: version,
     // The Mac's git reads a workspace's repository; the diffs no output names go beside the library (ADR-0082).
     workspaceTools: WorkspaceSync.Tools(
         git: SystemGit(), host: HostFiles(),
         diffs: URL.applicationSupportDirectory.appending(path: "OSMates/Workspaces", directoryHint: .isDirectory)),
     suspensions: FileSuspensionStore(),
     build: installed.own.build,
-    gate: gate
+    gate: gate,
+    audit: trail
 )
-let jobs = JobQueue(service: supervisor, output: FileJobOutputStore(), host: hostFiles, gate: gate)
+let jobs = JobQueue(service: supervisor, output: FileJobOutputStore(), host: hostFiles, gate: gate, audit: trail)
 gate.nameHolders(running: supervisor, jobs: jobs)
 // The snapshots taken by schedule (ADR-0079).
 let automaticSnapshots = AutomaticSnapshots(supervisor: supervisor, library: library, gate: gate)
 let update = HostUpdate(
     supervisor: supervisor, library: library, jobs: jobs, gate: gate, app: installed, processIdentifier: getpid(),
-    bringsBackAtStart: installed.own != .replaced, presenter: presenter, exit: { exit(EXIT_SUCCESS) })
+    bringsBackAtStart: installed.own != .replaced, presenter: presenter, exit: closeAndExit)
+// One that only answers restarting leaves the trail's lock to the next osmatesd.
+if installed.own != .replaced {
+    Task { await trail.open() }
+}
 // Downloads an earlier osmatesd left go on by themselves; an installation goes on once its worker rejoins. What an
 // earlier osmatesd left to delete goes first (ADR-0053). Then the machines an update marked come back (ADR-0093).
 Task {
@@ -159,16 +185,24 @@ do {
                 "Agent session of \(session.client.displayName, privacy: .public) in process \(session.process.processIdentifier)"
             )
             let gate = AgentGate(
-                session: session, supervisor: supervisor, queue: jobs, access: access, files: hostFiles)
-            return DaemonListener.Services(service: gate, jobs: gate, access: gate, sessions: gate)
+                session: session, supervisor: supervisor, queue: jobs, access: access, files: hostFiles,
+                protectedFolders: library.protectedFolders)
+            return DaemonListener.Services(service: gate, jobs: gate, access: gate, sessions: gate, session: session)
         },
         networkObject: { networks.serialization(for: $0) },
         build: installed.own.signature,
         host: update,
-        exit: { exit(EXIT_SUCCESS) }
+        audit: trail,
+        auditing: reader,
+        commandLineClient: { pid in
+            access.commandLineClient(pid, signedAs: UpdateBootstrap.commandLineIdentifier).map {
+                AuditActor(commandLine: $0.process, client: $0.client)
+            }
+        },
+        exit: closeAndExit
     )
     logger.info("osmatesd is listening on its programs' Mach services")
-    withExtendedLifetime(listener) {
+    withExtendedLifetime((listener, termination)) {
         dispatchMain()
     }
 } catch {

@@ -1,0 +1,403 @@
+import Foundation
+
+// What a record keeps of a request: names, counts, bytes and digests, never a secret, an argument, typed or pasted text,
+// a clipboard or a file's content (ADR-0098 point 3).
+public enum AuditDetail {
+    public typealias Detail = [String: AuditValue]
+
+    // The program, how many arguments and the names of the environment's variables; the arguments' text stays out,
+    // since a hash of a short command line can be guessed.
+    public static func exec(_ process: GuestProcessRequest, input: Data? = nil) -> Detail {
+        var detail: Detail = [
+            "program": AuditValue(process.arguments.first ?? ""),
+            "argc": AuditValue(process.arguments.count),
+        ]
+        if !process.environment.isEmpty {
+            detail["env"] = .texts(process.environment.keys.sorted())
+        }
+        if let folder = process.workingDirectory {
+            detail["cwd"] = AuditValue(folder)
+        }
+        if let user = process.user {
+            detail["user"] = AuditValue(user)
+        }
+        if process.runsOnDesktop {
+            detail["desktop"] = true
+        }
+        if let architecture = process.architecture {
+            detail["architecture"] = AuditValue(architecture.rawValue)
+        }
+        if let timeout = process.timeout {
+            detail["timeout"] = AuditValue(timeout.components.seconds)
+        }
+        if let input {
+            detail["inputBytes"] = AuditValue(input.count)
+        }
+        return detail
+    }
+
+    // How many actions of each kind, and how many characters were typed or pasted.
+    public static func input(_ actions: [InputAction]) -> Detail {
+        var counts: [String: Int] = [:]
+        var typed = 0
+        var pasted = 0
+        for action in actions {
+            counts[name(of: action), default: 0] += 1
+            switch action {
+            case .type(let text): typed += text.count
+            case .paste(let text): pasted += text.count
+            default: break
+            }
+        }
+        var detail: Detail = ["actions": .object(counts.mapValues { AuditValue($0) })]
+        if typed > 0 {
+            detail["typedCharacters"] = AuditValue(typed)
+        }
+        if pasted > 0 {
+            detail["pastedCharacters"] = AuditValue(pasted)
+        }
+        return detail
+    }
+
+    private static func name(of action: InputAction) -> String {
+        switch action {
+        case .press: "press"
+        case .keyDown: "keyDown"
+        case .keyUp: "keyUp"
+        case .type: "type"
+        case .paste: "paste"
+        case .move: "move"
+        case .click: "click"
+        case .buttonDown: "buttonDown"
+        case .buttonUp: "buttonUp"
+        case .drag: "drag"
+        case .scroll: "scroll"
+        }
+    }
+
+    // Never the password; a user-data by its size.
+    public static func machineRequest(_ request: MachineRequest) -> Detail {
+        var detail: Detail = [
+            "name": AuditValue(request.name), "template": AuditValue(request.image),
+            "cpu": AuditValue(request.cpuCount), "memory": AuditValue(request.memorySize),
+            "disk": AuditValue(request.diskSize),
+        ]
+        if let url = request.imageURL {
+            detail["image"] = AuditValue((url.host() ?? "") + url.path(percentEncoded: false))
+        }
+        if let file = request.installationFileName {
+            detail["file"] = AuditValue(file)
+        }
+        if let user = request.user {
+            detail["account"] = AuditValue(user)
+        }
+        if !request.authorizedKeys.isEmpty {
+            detail["authorizedKeys"] = AuditValue(request.authorizedKeys.count)
+        }
+        if let userData = request.userData {
+            detail["userDataBytes"] = AuditValue(userData.content.count)
+        }
+        if request.enablesRemoteLogin {
+            detail["remoteLogin"] = true
+        }
+        if let clipboard = request.clipboard {
+            detail["clipboard"] = AuditValue(clipboard.rawValue)
+        }
+        return detail
+    }
+
+    public static func clone(_ request: CloneRequest) -> Detail {
+        var detail: Detail = ["source": AuditValue(request.source), "name": AuditValue(request.name)]
+        if let snapshot = request.snapshot {
+            detail["snapshot"] = AuditValue(snapshot)
+        }
+        if request.isEphemeral {
+            detail["ephemeral"] = true
+        }
+        if let owner = request.ownerProcess {
+            detail["ownerProcess"] = AuditValue(owner)
+        }
+        if let clipboard = request.clipboard {
+            detail["clipboard"] = AuditValue(clipboard.rawValue)
+        }
+        if let shares = request.shares {
+            detail["shares"] = .list(shares.map { .object(share($0)) })
+        }
+        return detail
+    }
+
+    public static func run(_ request: RunRequest) -> Detail {
+        var detail: Detail = ["source": AuditValue(request.source), "process": .object(exec(request.process))]
+        if let snapshot = request.snapshot {
+            detail["snapshot"] = AuditValue(snapshot)
+        }
+        if !request.copiesIn.isEmpty {
+            detail["copiesIn"] = .list(request.copiesIn.map(copy))
+        }
+        if !request.copiesOut.isEmpty {
+            detail["copiesOut"] = .list(request.copiesOut.map(copy))
+        }
+        if let workspace = request.workspace {
+            detail["workspace"] = AuditValue(workspace.folder)
+        }
+        if let output = request.diffOutput {
+            detail["diffOutput"] = AuditValue(output)
+        }
+        return detail
+    }
+
+    private static func copy(_ copy: FileCopy) -> AuditValue {
+        .object(["host": AuditValue(copy.host), "guest": AuditValue(copy.guest)])
+    }
+
+    public static func transfer(_ transfer: FileTransfer) -> Detail {
+        var detail: Detail = [
+            "direction": AuditValue(transfer.direction.rawValue), "host": AuditValue(transfer.paths.host),
+            "guest": AuditValue(transfer.paths.guest),
+        ]
+        if let owner = transfer.owner {
+            detail["owner"] = AuditValue(owner)
+        }
+        return detail
+    }
+
+    public static func clipboardTransfer(_ transfer: ClipboardFileTransfer) -> Detail {
+        ["direction": AuditValue(transfer.direction.rawValue), "paths": .texts(transfer.paths)]
+    }
+
+    public static func fileChunk(path: String, offset: UInt64, bytes: Int) -> Detail {
+        ["path": AuditValue(path), "offset": AuditValue(offset), "bytes": AuditValue(bytes)]
+    }
+
+    private static func share(_ share: SharedFolder) -> Detail {
+        [
+            "name": AuditValue(share.name), "folder": AuditValue(share.folder.path(percentEncoded: false)),
+            "readOnly": AuditValue(share.readOnly),
+        ]
+    }
+
+    private static func forward(_ forward: PortForward) -> Detail {
+        [
+            "key": AuditValue(forward.key.spoken), "guest": AuditValue(String(describing: forward.guest)),
+            "guestPort": AuditValue(forward.guestPort),
+        ]
+    }
+
+    public static func settingChange(_ change: MachineSettingChange) -> Detail {
+        switch change {
+        case .clipboard(let sharing): ["clipboard": AuditValue(sharing.rawValue)]
+        case .share(let folder): ["share": .object(share(folder))]
+        case .unshare(let name): ["unshare": AuditValue(name)]
+        case .shortcuts(let profile): ["shortcuts": AuditValue(profile.rawValue)]
+        case .cpuCount(let count): ["cpu": AuditValue(count)]
+        case .memorySize(let size): ["memory": AuditValue(size)]
+        case .network(let choice): ["network": AuditValue(choice.description)]
+        case .processorName(let name): ["processorName": AuditValue(name)]
+        case .snapshotPolicy(let policy): ["snapshotPolicy": AuditValue(String(describing: policy))]
+        case .forward(let added): ["forward": .object(forward(added))]
+        case .unforward(let key): ["unforward": AuditValue(key.spoken)]
+        }
+    }
+
+    public static func forwards(adding: [PortForward], removing: [PortForward.Key]) -> Detail {
+        var detail: Detail = [:]
+        if !adding.isEmpty {
+            detail["add"] = .list(adding.map { .object(forward($0)) })
+        }
+        if !removing.isEmpty {
+            detail["remove"] = .texts(removing.map(\.spoken))
+        }
+        return detail
+    }
+
+    public static func answer(_ id: ApprovalID, _ answer: ApprovalAnswer) -> Detail {
+        switch answer {
+        case .deny:
+            return ["question": AuditValue(id.description), "answer": "deny"]
+        case .allow(let duration, let scopes, let folder, _):
+            var detail: Detail = [
+                "question": AuditValue(id.description), "answer": "allow",
+                "scopes": .texts(scopes.sorted().map(\.rawValue)),
+                "duration": AuditValue(duration?.rawValue ?? "once"),
+            ]
+            if let folder {
+                detail["folder"] = AuditValue(folder)
+            }
+            return detail
+        }
+    }
+
+    // Its size and SHA-256: a screenshot is data leaving the guest for the model.
+    public static func screenshot(_ screenshot: Screenshot) -> Detail {
+        [
+            "width": AuditValue(screenshot.width), "height": AuditValue(screenshot.height),
+            "frame": AuditValue(screenshot.frame), "bytes": AuditValue(screenshot.png.count),
+            "sha256": AuditValue(AuditDigest.sha256Hex(screenshot.png)),
+        ]
+    }
+
+    public static func drain(_ choices: [String: UpdateChoice]) -> Detail {
+        ["choices": .object(choices.mapValues { AuditValue($0.rawValue) })]
+    }
+
+    public static func job(_ request: JobRequest) -> Detail {
+        switch request {
+        case .createMachine(let machine): machineRequest(machine)
+        case .resumeCreation(let name): ["name": AuditValue(name)]
+        case .cloneMachine(let request): clone(request)
+        case .deleteMachine(let name): ["name": AuditValue(name)]
+        case .startMachine(_, let readiness, let options):
+            [
+                "readiness": AuditValue(readiness.rawValue), "window": AuditValue(options.opensWindow),
+                "network": AuditValue(!options.withoutNetwork),
+            ]
+        case .suspend: [:]
+        case .snapshot(_, let name, let memory):
+            name.map { ["name": AuditValue($0), "memory": AuditValue(memory)] } ?? ["memory": AuditValue(memory)]
+        case .revert(_, let snapshot): ["snapshot": AuditValue(snapshot)]
+        case .execute(_, let process, let input): exec(process, input: input)
+        case .run(let request): run(request)
+        case .transfer(let request): transfer(request)
+        case .clipboard(let request): clipboardTransfer(request)
+        case .compactDisk: [:]
+        case .growDisk(_, let size): ["size": AuditValue(size)]
+        case .workspacePush(_, let workspace, let replace):
+            [
+                "folder": AuditValue(workspace.folder), "guestPath": AuditValue(workspace.guestPath ?? ""),
+                "replace": AuditValue(replace),
+            ]
+        case .workspaceDiff(_, let output): output.map { ["output": AuditValue($0)] } ?? [:]
+        }
+    }
+
+    // A request that carries a secret keeps its error's case, not its text, which can quote what it carries.
+    public static func keepsErrorText(of kind: JobKind) -> Bool {
+        switch kind {
+        case .execute, .run, .createMachine, .resumeCreation, .clipboard: false
+        case .cloneMachine, .deleteMachine, .startMachine, .suspend, .snapshot, .revert, .transfer, .compactDisk,
+            .growDisk, .workspacePush, .workspaceDiff:
+            true
+        }
+    }
+
+    // From the status's structured fields, never its summary or progress, which can hold a command line.
+    public static func jobEnd(_ status: JobStatus) -> Detail {
+        var detail: Detail = ["kind": AuditValue(status.kind.rawValue), "state": AuditValue(status.state.rawValue)]
+        for (stream, bytes) in status.output {
+            detail[stream.rawValue + "Bytes"] = AuditValue(bytes)
+        }
+        if let result = status.result {
+            detail.merge(jobResult(result)) { _, new in new }
+        }
+        if let failure = status.failure, keepsErrorText(of: status.kind) {
+            detail["failure"] = AuditValue(GuestText.capped(GuestText.escaped(failure.description)))
+        }
+        return detail
+    }
+
+    private static func jobResult(_ result: JobResult) -> Detail {
+        switch result {
+        case .machine(let machine):
+            ["machineID": AuditValue(machine.id.description), "machineName": AuditValue(machine.name)]
+        case .deleted(let creation): ["creation": AuditValue(creation)]
+        case .started(let status, _, _): ["machineID": AuditValue(status.id.description)]
+        case .suspended(let status): ["machineID": AuditValue(status.id.description)]
+        case .snapshot(let snapshot): ["snapshot": AuditValue(snapshot.id.uuidString)]
+        case .reverted(let revert):
+            revert.savedBefore.map { ["savedBefore": AuditValue($0.id.uuidString)] } ?? [:]
+        case .process(let state): process(state)
+        case .run(let run):
+            process(run.exit).merging([
+                "clone": AuditValue(run.clone), "copiedOut": .list(run.copiedOut.map { .object(transferResult($0)) }),
+            ]) { _, new in new }
+        case .transfer(let transfer): transferResult(transfer)
+        case .clipboard(let copy): ["bytes": AuditValue(copy.bytes), "items": AuditValue(copy.paths.count)]
+        case .compaction: [:]
+        case .diskGrowth: [:]
+        case .workspace: [:]
+        case .workspaceDiff(let diff): ["patch": AuditValue(diff.patchPath), "patchBytes": AuditValue(diff.patchBytes)]
+        }
+    }
+
+    private static func process(_ state: GuestProcessState) -> Detail {
+        var detail: Detail = [:]
+        if let code = state.exitCode {
+            detail["exitCode"] = AuditValue(code)
+        }
+        if let signal = state.signal {
+            detail["signal"] = AuditValue(signal)
+        }
+        if state.timedOut {
+            detail["timedOut"] = true
+        }
+        return detail
+    }
+
+    private static func transferResult(_ result: TransferResult) -> Detail {
+        var detail: Detail = [
+            "destination": AuditValue(result.destination), "bytes": AuditValue(result.bytes),
+            "files": AuditValue(result.files), "verification": AuditValue(result.verification.status.rawValue),
+        ]
+        if let sha256 = result.sha256 {
+            detail["sha256"] = AuditValue(sha256)
+        }
+        return detail
+    }
+
+    // A guest request by what it names: bytes for what it carries, never the bytes themselves.
+    public static func guest(_ request: GuestRequest) -> Detail {
+        switch request {
+        case .startProcess(let process, let id, _): exec(process).merging(["process": AuditValue(id)]) { _, new in new }
+        case .writeInput(let process, let data, _, let closing, _):
+            ["process": AuditValue(process), "bytes": AuditValue(data.count), "closing": AuditValue(closing)]
+        case .readOutput(let process, let stream, _, _, _):
+            ["process": AuditValue(process), "stream": AuditValue(stream.rawValue)]
+        case .waitForProcess(let process, _), .releaseProcess(let process): ["process": AuditValue(process)]
+        case .signalProcess(let process, let signal):
+            ["process": AuditValue(process), "signal": AuditValue(signal.rawValue)]
+        case .readFile(let path, let offset, let length): fileChunk(path: path, offset: offset, bytes: length)
+        case .writeFile(let chunk):
+            fileChunk(path: chunk.path, offset: chunk.offset, bytes: chunk.data.count).merging([
+                "truncates": AuditValue(chunk.truncates)
+            ]) { _, new in new }
+        case .fileStatus(let path), .fileDigest(let path): ["path": AuditValue(path)]
+        case .info, .sessionState, .clipboardState: [:]
+        case .readClipboard(let part, _, let offset, let length):
+            ["part": AuditValue(part.rawValue), "offset": AuditValue(offset), "bytes": AuditValue(length)]
+        case .stageClipboard(_, let offset, let total, let data):
+            ["offset": AuditValue(offset), "total": AuditValue(total), "bytes": AuditValue(data.count)]
+        case .setClipboard(let set):
+            [
+                "textBytes": AuditValue(set.text?.length ?? 0), "imageBytes": AuditValue(set.png?.length ?? 0),
+                "files": AuditValue(set.files?.count ?? 0),
+            ]
+        case .accessibilityTree(let tree): ["scope": AuditValue(String(describing: tree.scope))]
+        case .elementAction(let action):
+            ["ref": AuditValue(action.ref), "action": AuditValue(String(describing: action.kind))]
+                .merging(action.value.map { ["valueCharacters": AuditValue($0.count)] } ?? [:]) { _, new in new }
+        }
+    }
+
+    public static func guestOp(_ request: GuestRequest) -> String {
+        switch request {
+        case .startProcess: "startProcess"
+        case .writeInput: "writeInput"
+        case .readOutput: "readOutput"
+        case .waitForProcess: "waitForProcess"
+        case .signalProcess: "signalProcess"
+        case .releaseProcess: "releaseProcess"
+        case .readFile: "readFile"
+        case .writeFile: "writeFile"
+        case .fileStatus: "fileStatus"
+        case .fileDigest: "fileDigest"
+        case .info: "guestInfo"
+        case .sessionState: "sessionState"
+        case .clipboardState: "clipboardState"
+        case .readClipboard: "readClipboard"
+        case .stageClipboard: "stageClipboard"
+        case .setClipboard: "setClipboard"
+        case .accessibilityTree: "accessibilityTree"
+        case .elementAction: "elementAction"
+        }
+    }
+}

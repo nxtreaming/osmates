@@ -12,6 +12,8 @@ public actor JobQueue {
         var beforeSilence: JobProgress??
         // A client read its final status or the end of its output (ADR-0093 point 7).
         var isRead = false
+        // The call that started it, which its end in the audit trail refers to (ADR-0098).
+        var ticket: AuditTicket?
     }
 
     // Creations run only as jobs, through the supervisor's own call for them (ADR-0047).
@@ -24,14 +26,17 @@ public actor JobQueue {
     private let progressInterval: Duration
     // A drain of an update takes no new job (ADR-0093 point 7).
     private let gate: UpdateGate
+    private let audit: (any AuditRecorder)?
     private var entries: [JobID: Entry] = [:]
 
     public init(
         service: VirtualMachineSupervisor, output: any JobOutputStore, host: any HostFileSystem,
         retention: Duration = .seconds(60 * 60), startTimeout: Duration = .seconds(180),
-        progressInterval: Duration = .seconds(1), gate: UpdateGate = UpdateGate()
+        progressInterval: Duration = .seconds(1), gate: UpdateGate = UpdateGate(),
+        audit: (any AuditRecorder)? = nil
     ) {
         self.gate = gate
+        self.audit = audit
         self.service = service
         self.output = output
         self.host = host
@@ -85,6 +90,9 @@ public actor JobQueue {
         entries[id]?.status.updatedAt = .now
         entries[id]?.task = nil
         entries[id]?.finishedAt = .now
+        if let audit, let entry = entries[id] {
+            Task { await audit.jobEnded(entry.status, ticket: entry.ticket) }
+        }
     }
 
     private func prune() async {
@@ -353,7 +361,8 @@ extension JobQueue: JobService {
         await prune()
         let id = JobID()
         let status = JobStatus(id: id, kind: request.kind, summary: request.summary, machine: request.machine)
-        entries[id] = Entry(status: status)
+        // Kept before the job's task starts, which a fast job can end first.
+        entries[id] = Entry(status: status, ticket: AuditContext.ticket)
         entries[id]?.task = Task { await execute(id, request, media: media) }
         return status
     }

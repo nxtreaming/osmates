@@ -161,6 +161,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case otherBuild(ServiceIdentity)
     // A process other than the machine's worker of this osmatesd holds its bundle (ADR-0093 point 14).
     case machineInUse(String, holder: WorkerLock)
+    // An agent's request that the audit trail cannot record, and why (ADR-0098 point 7).
+    case auditUnavailable(String)
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -491,6 +493,8 @@ extension ServiceError: CustomStringConvertible {
         case .machineInUse(let name, let holder):
             "\(name) runs in a worker of OSMates \(holder.build ?? "of another build") (process \(holder.pid)). Suspend "
                 + "it with `osmates vm suspend \(name)` or quit its window, then start it."
+        case .auditUnavailable(let reason):
+            "osmatesd cannot record this in its audit trail (\(reason)), so agents' requests are refused until it can."
         }
     }
 }

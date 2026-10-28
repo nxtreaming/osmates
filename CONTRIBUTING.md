@@ -301,6 +301,9 @@ terminal that runs `make integration` in Privacy & Security > Device Control and
 and the sheet is checked by hand ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)). Its pause test
 moves the real pointer and clicks a machine's window through the window server, on whatever is in front there: run it
 only at an otherwise idle Mac. `make contract` allows each client by its program the same way.
+`IntegrationTests.Audit` reads OSMates' audit trail and checks copies of its files in a temporary folder; it never
+changes the trail, and it restarts `osmatesd` twice to close two files
+([ADR-0098](docs/adr/0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md)).
 
 `make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor` by default), each through its
 own command-line tool, which must be installed and signed in. The first `screen_text` or `vm text` of a new build

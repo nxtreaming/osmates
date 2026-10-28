@@ -8,17 +8,20 @@ public struct AgentGate: Sendable {
     let queue: JobQueue
     let access: AgentAccess
     let files: any HostFileSystem
+    // OSMates' own folders, which no path of an agent's reaches (ADR-0098 point 12).
+    let protectedFolders: [URL]
     private let work = SessionWork()
 
     public init(
         session: AgentSession, supervisor: VirtualMachineSupervisor, queue: JobQueue, access: AgentAccess,
-        files: any HostFileSystem
+        files: any HostFileSystem, protectedFolders: [URL] = []
     ) {
         self.session = session
         self.supervisor = supervisor
         self.queue = queue
         self.access = access
         self.files = files
+        self.protectedFolders = protectedFolders
     }
 
     private var holder: LeaseHolder { LeaseHolder(session) }
@@ -483,12 +486,23 @@ extension AgentGate: JobService {
         }
     }
 
+    // Before any question: what the person would be asked about is never an agent's.
     private func resolved(_ path: String) throws -> String {
+        let resolved: String
         do {
-            return try files.resolve(path).path
+            resolved = try files.resolve(path).path
         } catch {
             throw ServiceError.invalidInput("\(path) on this Mac cannot be used: \(error)")
         }
+        let onVolume = URL(filePath: files.volumePath(resolved))
+        for folder in protectedFolders {
+            let protected = URL(filePath: files.volumePath(folder.path(percentEncoded: false)))
+            guard !SharedFolder.overlap(onVolume, protected) else {
+                throw ServiceError.invalidInput(
+                    "\(path) is in or holds OSMates' own folders; an agent cannot copy to or from there.")
+            }
+        }
+        return resolved
     }
 
     // The session's own jobs, and those of machines its client observes.

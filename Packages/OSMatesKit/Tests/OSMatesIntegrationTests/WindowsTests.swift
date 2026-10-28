@@ -1228,6 +1228,7 @@ extension IntegrationTests {
                 "desktop-programs": { try await runsDesktopPrograms($0) },
                 "desktop-run": { try await runsInAClone($0) },
                 "paste": { try await pastes($0) },
+                "audit": { try checksTheAuditTrail($0) },
                 "clipboard": { try await checksTheClipboard($0.name, in: $0.environment) },
                 "elements": { try await checksTheElements($0.name, in: $0.environment) },
                 "shares": { try await checksTheShares($0.name, in: $0.environment) },
@@ -1965,6 +1966,48 @@ extension IntegrationTests {
                         $0.contains("Xin chào") && $0.contains(number)
                     }
                 }, "the pasted text")
+        }
+
+        // ADR-0098: after file-copy, desktop-run and paste on this clone, the trail has the copy's SHA-256, the paste's
+        // characters, the throwaway run's clone from its creation to its deletion, the call that keeps the password
+        // again and the size of an agent's clipboard text. No trail file holds the pasted text, the password or the
+        // clipboard text.
+        func checksTheAuditTrail(_ run: WindowsRun) throws {
+            let (environment, name) = (run.environment, run.name)
+            // The password the clone already keeps, so that its sign-ins go on as before.
+            try IntegrationEnvironment.run(environment.cli, ["vm", "password", name], input: Self.password + "\n")
+            let clipped = "clip-\(Int.random(in: 100_000...999_999))"
+            let session = try MCPSession(environment: environment, machine: name)
+            defer { session.close() }
+            let written = try session.call("vm_write_clipboard", ["vm": name, "text": clipped])
+            #expect(written["isError"] as? Bool != true, "\(MCPSession.text(of: written))")
+            let records = try environment.auditRecords(of: name)
+            let copied = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+            #expect(
+                records.contains {
+                    $0.type == .job && $0.op == "transfer"
+                        && $0.detail["sha256"]?.string == AuditDigest.sha256Hex(copied)
+                }, "the file copy's SHA-256")
+            #expect(
+                records.contains { $0.op == "perform" && ($0.detail["pastedCharacters"]?.integer ?? 0) > 0 },
+                "the paste's characters")
+            #expect(
+                records.contains { $0.type == .call && $0.op == "setPassword" && $0.by?.kind == .cli },
+                "the password's call")
+            #expect(
+                records.contains {
+                    $0.op == "setClipboard" && $0.tool?.name == "vm_write_clipboard"
+                        && $0.detail["textBytes"] == AuditValue(clipped.utf8.count)
+                }, "the clipboard text's size")
+            for secret in ["Việt Nam", Self.password, clipped] {
+                #expect(try !environment.trailContains(secret), "\(secret) is in the trail")
+            }
+            let run = try #require(
+                records.last { $0.type == .job && $0.op == "run" && $0.detail["exitCode"] == 0 }, "the run's end")
+            let clone = try #require(run.detail["clone"]?.string)
+            let cloneRecords = try environment.auditRecords(of: clone)
+            #expect(cloneRecords.contains { $0.op == "created" && $0.detail["ephemeral"] == true })
+            #expect(cloneRecords.contains { $0.op == "deleted" })
         }
 
         // A window of the click's own on top, which repaints when clicked, so that the click needs no other step's.

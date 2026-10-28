@@ -1,0 +1,225 @@
+import ArgumentParser
+import Darwin
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesXPC
+
+// The audit trail osmatesd keeps of what agents, the app and the command line did with machines (ADR-0098).
+struct AuditCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "audit",
+        abstract: "Show and check the audit trail of what agents and you did with machines.",
+        discussion: """
+            osmatesd records each agent's call, with its program, tool and machine, and what you change from the app \
+            and the command line. The trail keeps no passwords, typed text, clipboard or command arguments. It \
+            outlives deleted machines and throwaway clones, and no agent can read or change it through OSMates' MCP \
+            tools. It keeps records 90 days; past 1 GiB, the oldest files older than 14 days go.
+            """,
+        subcommands: [Show.self, Machines.self, Verify.self],
+        defaultSubcommand: Show.self)
+
+    struct Show: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "show", abstract: "Show the trail, or a machine's records, oldest first.")
+
+        @Argument(help: "A machine's name or identifier, also once it is deleted.")
+        var machine: String?
+
+        @Option(help: "Only the records of this session, as `<pid>@<start>` from a record's `by`.")
+        var session: String?
+
+        @Option(help: "Only the records from this time on, such as 2026-10-28 or 2026-10-28T07:03:12Z.")
+        var since: String?
+
+        @Flag(help: "Print the trail's own lines, one JSON object a line.")
+        var json = false
+
+        func run() async throws {
+            let service = makeService()
+            var query = AuditQuery(machine: machine, session: session, since: try since.map(Self.date))
+            repeat {
+                let page = try await service.auditRecords(query)
+                for entry in page.entries {
+                    if json {
+                        printNow(entry.text)
+                    } else if case .success(let parsed) = AuditLine.parse(Data(entry.text.utf8)) {
+                        printNow(parsed.record.description)
+                    } else {
+                        printNow("\(entry.file) line \(entry.line) is not a record of the trail.")
+                    }
+                }
+                query.after = page.next
+            } while query.after != nil
+        }
+
+        static func date(_ text: String) throws -> Date {
+            if let date = try? Date.ISO8601FormatStyle().parse(text) {
+                return date
+            }
+            if let day = try? Date.ISO8601FormatStyle(timeZone: .current).year().month().day().parse(text) {
+                return day
+            }
+            throw ValidationError("\(text) is not a date such as 2026-10-28 or 2026-10-28T07:03:12Z.")
+        }
+    }
+
+    struct Machines: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "List every machine in the trail, deleted ones and throwaway clones among them.")
+
+        @OptionGroup var output: OutputOptions
+
+        func run() async throws {
+            let machines = try await makeService().auditMachines()
+            if output.json {
+                try output.printJSON(machines)
+                return
+            }
+            for machine in machines {
+                var parts = [machine.names.joined(separator: ", "), machine.id.description]
+                if let created = machine.created {
+                    parts.append("created \(created)")
+                }
+                if let origin = machine.origin {
+                    parts.append("from \(origin)")
+                }
+                if machine.isEphemeral {
+                    parts.append("throwaway")
+                }
+                if let creator = machine.creator {
+                    parts.append("by \(creator)")
+                }
+                if let deleted = machine.deleted {
+                    parts.append("deleted \(deleted)")
+                }
+                parts.append("\(machine.records) records")
+                print(parts.joined(separator: "  "))
+            }
+        }
+    }
+
+    struct Verify: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Check the trail's chain, its heads in the system log and copies kept elsewhere.",
+            discussion: """
+                Names the file and line of each record that was changed, rewritten, deleted or moved. With --against, \
+                also checks a kept copy of the trail's files, such as Time Machine's, and each of its lines against the \
+                trail. Exits 1 when it finds a problem.
+                """)
+
+        @Option(
+            name: .customLong("against"),
+            help: "A kept copy of the trail: a .jsonl file or a folder of them. Repeat it for more.")
+        var copies: [String] = []
+
+        @OptionGroup var output: OutputOptions
+
+        struct Report: Encodable {
+            var trail: AuditVerification
+            var copies: [CopyReport]
+            var problems: Int
+        }
+
+        struct CopyReport: Encodable {
+            var path: String
+            var files: Int
+            var problems: [AuditProblem]
+        }
+
+        func run() async throws {
+            let service = makeService()
+            let trail = try await service.verifyAudit()
+            var copies: [CopyReport] = []
+            for path in self.copies {
+                let files = try Self.read(path)
+                var problems = AuditChain.verify(files, heads: [], now: .now, startsAnywhere: true).problems
+                let seqs = files.flatMap { AuditLine.lines(of: $0.data).lines }.compactMap { line -> UInt64? in
+                    if case .success(let parsed) = AuditLine.parse(line) { parsed.record.seq } else { nil }
+                }
+                if let first = seqs.min(), let last = seqs.max() {
+                    let lines = try await Self.trailLines(first...last, from: service)
+                    problems += AuditChain.compare(copy: files, trail: lines, pruned: trail.pruned, now: .now)
+                }
+                copies.append(CopyReport(path: path, files: files.count, problems: problems))
+            }
+            let count = trail.problems.count + copies.reduce(0) { $0 + $1.problems.count }
+            if output.json {
+                try output.printJSON(Report(trail: trail, copies: copies, problems: count))
+            } else {
+                Self.show(trail)
+                for copy in copies {
+                    print("Checked \(copy.files) files of the copy in \(copy.path).")
+                    for problem in copy.problems {
+                        print(problem)
+                    }
+                }
+            }
+            if count > 0 {
+                throw ExitCode.failure
+            }
+        }
+
+        static func show(_ trail: AuditVerification) {
+            let records = trail.first.map { first in "records \(first) to \(trail.last ?? first)" } ?? "no records"
+            let span = trail.from.map { from in ", \(from) to \(trail.to ?? from)" } ?? ""
+            print("Checked \(trail.files) files, \(records)\(span).")
+            for problem in trail.problems {
+                print(problem)
+            }
+            for gap in trail.gaps {
+                print("\(gap.count) records could not be written from \(gap.from) to \(gap.to): \(gap.reason).")
+            }
+            for prune in trail.prunes {
+                print("Retention removed records \(prune.first) to \(prune.last) (\(prune.file)) at \(prune.time).")
+            }
+            if let head = trail.head {
+                let logged = trail.headsChecked - 1
+                print(
+                    "Head: record \(head.seq) (\(head.file) line \(head.line)); \(trail.headsMatched) of "
+                        + "\(trail.headsChecked) heads matched, osmatesd's and \(max(0, logged)) from the system log"
+                        + (trail.headsPruned > 0 ? ", \(trail.headsPruned) in records retention removed." : "."))
+            }
+            for note in trail.notes {
+                print(note)
+            }
+        }
+
+        // The copy's own files; a backup the terminal may not read says what it needs.
+        static func read(_ path: String) throws -> [AuditFile] {
+            let url = URL(filePath: (path as NSString).expandingTildeInPath)
+            do {
+                var isFolder: ObjCBool = false
+                guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isFolder)
+                else { throw ValidationError("\(path) does not exist.") }
+                let files =
+                    isFolder.boolValue
+                    ? try FileManager.default.contentsOfDirectory(atPath: url.path(percentEncoded: false))
+                        .filter { AuditFile.firstSeq(of: $0) != nil }.map { url.appending(path: $0) } : [url]
+                return try files.map { AuditFile(name: $0.lastPathComponent, data: try Data(contentsOf: $0)) }
+            } catch let error as CocoaError where error.code == .fileReadNoPermission {
+                throw ValidationError(
+                    "\(path) cannot be read: macOS keeps backups from programs without Full Disk Access. Give the "
+                        + "terminal Full Disk Access in System Settings > Privacy & Security, or copy the files first.")
+            }
+        }
+
+        static func trailLines(_ seqs: ClosedRange<UInt64>, from service: XPCVirtualMachineService) async throws
+            -> [UInt64: Data]
+        {
+            var lines: [UInt64: Data] = [:]
+            var query = AuditQuery(seqs: seqs)
+            repeat {
+                let page = try await service.auditRecords(query)
+                for entry in page.entries {
+                    let line = Data(entry.text.utf8)
+                    if case .success(let parsed) = AuditLine.parse(line) {
+                        lines[parsed.record.seq] = line
+                    }
+                }
+                query.after = page.next
+            } while query.after != nil
+            return lines
+        }
+    }
+}

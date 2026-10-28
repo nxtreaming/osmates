@@ -206,6 +206,8 @@ public actor VirtualMachineSupervisor {
     // The build osmatesd runs, and what an update lets it do (ADR-0093).
     private let build: AppBuild?
     private let gate: UpdateGate
+    // Lifecycle, leases, workspaces, the guest's network and osmatesd's own snapshots go to the trail (ADR-0098).
+    private let audit: (any AuditRecorder)?
     private let timing: Timing
     private var records: [VirtualMachineID: Record] = [:]
     private var events: [VirtualMachineEvent] = []
@@ -285,10 +287,12 @@ public actor VirtualMachineSupervisor {
         workspaceTools: WorkspaceSync.Tools? = nil,
         suspensions: (any SuspensionStore)? = nil,
         build: AppBuild? = nil,
-        gate: UpdateGate = UpdateGate()
+        gate: UpdateGate = UpdateGate(),
+        audit: (any AuditRecorder)? = nil
     ) {
         self.build = build
         self.gate = gate
+        self.audit = audit
         self.workspaceTools = workspaceTools
         self.suspensions = suspensions
         self.networks = networks
@@ -396,9 +400,16 @@ public actor VirtualMachineSupervisor {
         }
     }
 
-    private func append(_ kind: VirtualMachineEvent.Kind, for id: VirtualMachineID, name: String) {
+    private func append(
+        _ kind: VirtualMachineEvent.Kind, for id: VirtualMachineID, name: String,
+        configuration: MachineConfiguration? = nil
+    ) {
         lastSequence += 1
-        events.append(VirtualMachineEvent(sequence: lastSequence, machine: id, name: name, kind: kind))
+        let event = VirtualMachineEvent(sequence: lastSequence, machine: id, name: name, kind: kind)
+        events.append(event)
+        if kind.audited != nil {
+            audit?.note(.event(event, configuration))
+        }
         if events.count > Self.retainedEvents {
             events.removeFirst(events.count - Self.retainedEvents)
         }
@@ -2119,7 +2130,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         do {
             let machine = try await make(creation, media: media, resuming: resuming, progress: progress)
             activeCreations[id] = nil
-            append(.created, for: id, name: machine.name)
+            append(.created, for: id, name: machine.name, configuration: machine)
             return machine
         } catch {
             try await end(creation, after: error)
@@ -2357,7 +2368,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
             let machine = try await library.commitCreation(creation.id)
             activeCreations[creation.id] = nil
-            append(.created, for: creation.id, name: machine.name)
+            append(.created, for: creation.id, name: machine.name, configuration: machine)
             return machine
         } catch {
             try await end(creation, after: error)
@@ -2509,7 +2520,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             watch(owner, of: clone.id)
         }
         countLayout(of: clone)
-        append(.created, for: clone.id, name: clone.name)
+        append(.created, for: clone.id, name: clone.name, configuration: clone)
         return clone
     }
 
@@ -2834,7 +2845,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         try await library.commitSnapshot(snapshot, screen: screen, of: machine)
         append(.snapshotsChanged, for: machine.id, name: machine.name)
+        // A manual snapshot is the request's, which the trail records.
         if snapshot.origin.isAutomatic {
+            audit?.note(.snapshot(machine: AuditMachine(id: machine.id, name: machine.name), snapshot: snapshot))
             await prune(machine, kinds: [snapshot.origin.kind])
         }
         return snapshot
@@ -2844,6 +2857,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let (pruned, failure) = await library.prune(machine, kinds: kinds)
         if !pruned.isEmpty {
             append(.snapshotsChanged, for: machine.id, name: machine.name)
+            audit?.note(.snapshotsPruned(machine: AuditMachine(id: machine.id, name: machine.name), snapshots: pruned))
         }
         if let failure {
             append(.retentionFailed(reason: failure), for: machine.id, name: machine.name)

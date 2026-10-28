@@ -80,7 +80,7 @@ import Testing
                 try SharedFolder.validate([SharedFolder(name: "home", folder: URL(filePath: path))], outside: protected)
             }
         }
-        #expect(SharedFolderError.protectedFolder("/x").description.contains("image cache"))
+        #expect(SharedFolderError.protectedFolder("/x").description.contains("OSMates' own files"))
     }
 
     @Test func machinesHaveNoSharesUnlessGiven() throws {

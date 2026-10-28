@@ -7,6 +7,9 @@
   `build`, the sender's signature, instead of `DaemonContract.version`; a message of another build is answered with the
   bootstrap's `otherBuild` before its body is read, and the bootstrap's messages are plain XPC values that stay as they
   are from the first release on.
+  Amended by [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): a request carries its
+  sender's process identifier under `process` and, inside an agent's MCP request, the tool or method and the request's
+  id under `tool`.
 - Date: 2026-10-06
 
 ## Context

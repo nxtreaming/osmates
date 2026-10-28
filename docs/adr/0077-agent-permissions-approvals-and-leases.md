@@ -52,6 +52,10 @@
   each end of a session holds the other to a requirement of its running process, an agent's session needs no check of
   the command-line tool's file, and an outdated `osmatesd` opens the app once when an update holds and a newer client
   was refused.
+  Points 1, 2 and 11 are amended by [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): the
+  audit trail's requests are the app's and the command line's; `osmatesd` finds a command line's client as it finds an
+  agent's, for the trail only; an agent's paths on the Mac refuse OSMates' own folders before any question; reading the
+  trail is never an agent's.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

@@ -27,6 +27,9 @@
   Point 10 is amended by [ADR-0094](0094-a-machines-first-start-on-another-version-saves-it-first.md): a machine is
   saved as a snapshot before its first start on the new version, the bring back's among them, and one whose snapshot
   fails is not started and keeps its mark.
+  Points 5 and 7 are amended by [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): the
+  app's drain is recorded in the audit trail, and an `osmatesd` closes the trail when it exits, at SIGTERM too, while
+  the next one waits for its lock.
 - Date: 2026-10-27
 - Evidence: `AppBuildTests`, `AppSignatureTests` (`OSMatesSignatureProbe` run from `Contents/Helpers` of an ad hoc
   signed bundle, which is swapped with `renamex_np(RENAME_SWAP)` for another build and for a copy of the same build and

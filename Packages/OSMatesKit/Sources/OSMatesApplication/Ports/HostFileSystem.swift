@@ -32,6 +32,9 @@ public protocol HostFileSystem: Sendable {
     func resolve(_ path: String) throws -> ResolvedHostPath
     // True when `folder` is `item` or holds it, both resolved, as FileManager's relationship says.
     func contains(_ folder: String, _ item: String) -> Bool
+    // The path on its volume, through the deepest folder of it that exists: two paths name one item only in this form,
+    // since a firmlink makes /Users and /System/Volumes/Data/Users one folder.
+    func volumePath(_ path: String) -> String
     // Where a handed file is, from its descriptor.
     func path(of file: HandedFile) -> String?
 

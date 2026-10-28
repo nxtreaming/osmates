@@ -22,6 +22,8 @@ public final class FakeMachineControl: MachineControl {
         )
     >(([], nil, nil, nil, .zero, []))
     private let unmounted = Mutex<String?>(nil)
+    // The MCP tool call each screenshot was asked in, which `osmates mcp` sends with its requests (ADR-0098).
+    private let tools = Mutex<[AuditToolCall?]>([])
     public let guest: FakeGuestAgent
 
     public init(
@@ -80,8 +82,13 @@ public final class FakeMachineControl: MachineControl {
         }
     }
 
+    public var screenshotTools: [AuditToolCall?] {
+        tools.withLock { $0 }
+    }
+
     // A sized screenshot keeps the display's proportions within the size.
     public func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
+        tools.withLock { $0.append(AuditContext.tool) }
         await pass("screenshot")
         await withCheckedContinuation { continuation in
             let waits = held.withLock { held in

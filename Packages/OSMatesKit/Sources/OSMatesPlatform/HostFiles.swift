@@ -237,6 +237,23 @@ extension HostFiles {
         return relationship == .same || relationship == .contains
     }
 
+    public func volumePath(_ path: String) -> String {
+        var names = path.split(separator: "/").map(String.init)
+        var rest: [String] = []
+        while true {
+            let descriptor = open("/" + names.joined(separator: "/"), O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            if descriptor >= 0 {
+                defer { close(descriptor) }
+                var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+                guard fcntl(descriptor, F_GETPATH_NOFIRMLINK, &buffer) == 0 else { return path }
+                let folder = String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+                return rest.reduce(folder) { ($0.hasSuffix("/") ? $0 : $0 + "/") + $1 }
+            }
+            guard let last = names.popLast() else { return path }
+            rest.insert(last, at: 0)
+        }
+    }
+
     public func path(of file: HandedFile) -> String? {
         var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
         guard fcntl(file.handle.fileDescriptor, F_GETPATH, &buffer) == 0 else { return nil }
@@ -454,8 +471,16 @@ private final class TarProcess: Sendable {
         var attributes: posix_spawnattr_t?
         posix_spawnattr_init(&attributes)
         defer { posix_spawnattr_destroy(&attributes) }
-        // Only standard input, output and error reach tar.
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT))
+        // Only standard input, output and error reach tar, with every signal as the system sets it: osmatesd ignores
+        // SIGTERM to handle it itself, and `terminate` sends tar one.
+        var defaults = sigset_t()
+        sigfillset(&defaults)
+        posix_spawnattr_setsigdefault(&attributes, &defaults)
+        var mask = sigset_t()
+        sigemptyset(&mask)
+        posix_spawnattr_setsigmask(&attributes, &mask)
+        posix_spawnattr_setflags(
+            &attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
         // A name that is not ASCII goes as UTF-8, which the guest's tar reads, only in a UTF-8 locale.
         let environment = ProcessInfo.processInfo.environment.merging(["LC_ALL": "en_US.UTF-8"]) { $1 }
         let argv = ([HostFiles.tar.path] + arguments).map { strdup($0) } + [nil]
