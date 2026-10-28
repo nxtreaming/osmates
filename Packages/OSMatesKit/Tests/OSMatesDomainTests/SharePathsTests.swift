@@ -33,6 +33,14 @@ import Testing
         }
     }
 
+    @Test func knowsAShareFolderFromWhatItHolds() {
+        let paths = SharePaths(shares: [Self.work, Self.docs], guestRoot: SharePaths.linuxRoot)
+        #expect(paths.isShareFolder("/Users/dat/work") && paths.isShareFolder("/volumes/data/DOCS"))
+        for path in ["/Users/dat/work/src", "/Users/dat", "/Users/dat/workshop", "/", "work", "/Users/dat/work/"] {
+            #expect(!paths.isShareFolder(path), "\(path)")
+        }
+    }
+
     @Test func takesOnlyTheMountPointsAndDriveRoots() {
         #expect(SharePaths.isRoot("/mnt/osmates") && SharePaths.isRoot("/Volumes/osmates") && SharePaths.isRoot("Z:\\"))
         for root in ["/mnt", "/mnt/osmates/", "/tmp", "Z:", "/Volumes/My Shared Files"] {
