@@ -1,6 +1,7 @@
 import ArgumentParser
 import Foundation
 import OSMatesApplication
+import OSMatesClients
 import OSMatesDomain
 import OSMatesMCP
 import OSMatesXPC
@@ -30,7 +31,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 internet and resolves names, and whether its clock was set; it waits longer for a guest that writes \
                 to its disks while it boots, up to 10 minutes. --no-window starts a machine with its window closed, \
                 which the Dock icon opens; its screen and input still work. A machine whose network does not start \
-                stops with why; --no-network starts it once without its network device.
+                stops with why; --no-network starts it once without its network device. A macOS machine is refused \
+                while two macOS machines run, and exits 75; --queue has it wait for one of them to stop.
                 """)
 
         enum Readiness: String, ExpressibleByArgument, CaseIterable {
@@ -51,6 +53,10 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         @Flag(help: "Start once without the machine's network device.")
         var noNetwork = false
 
+        @Flag(
+            help: "A macOS machine waits for one of the two macOS machines that run to stop instead of being refused.")
+        var queue = false
+
         func validate() throws {
             guard machine.hasSuffix(".json") else { return }
             if noWindow {
@@ -59,11 +65,14 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             if noNetwork {
                 throw ValidationError("--no-network starts a library machine; edit the spec file's network instead.")
             }
+            if queue {
+                throw ValidationError("--queue starts a library machine; a spec file's machine does not wait.")
+            }
         }
 
         func run() async throws {
             let service = makeService()
-            let options = StartOptions(opensWindow: !noWindow, withoutNetwork: noNetwork)
+            let options = StartOptions(opensWindow: !noWindow, withoutNetwork: noNetwork, queue: queue)
             if machine.hasSuffix(".json") {
                 let spec = try JSONDecoder().decode(
                     VirtualMachineSpec.self, from: Data(contentsOf: URL(filePath: machine)))
@@ -80,7 +89,11 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             }
             guard wait != .none else {
                 let started = try await service.startMachine(named: machine, options: options)
-                printNow(starting ?? "Starting \(started.name) (\(started.id)).")
+                if let wait = started.macOSWait {
+                    printNow("\(started.name) is \(wait.summary).")
+                } else {
+                    printNow(starting ?? "Starting \(started.name) (\(started.id)).")
+                }
                 return
             }
             if let starting {
@@ -89,11 +102,6 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             let job = try await service.startJob(
                 .startMachine(name: machine, readiness: wait == .agent ? .agent : .running, options: options))
             let finished = try await follow(job, in: service)
-            if finished.state == .failed, finished.failure?.networkProblem != nil {
-                printError("osmates: \(finished.failure?.description ?? "")")
-                printError("Start it without a network with: osmates vm start \(machine) --no-network")
-                throw ExitCode.failure
-            }
             guard case .started(let status, let guest, let readiness) = try result(of: finished) else {
                 return
             }
@@ -129,6 +137,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                         "  (in a worker of OSMates \(status.workerBuild ?? ""), process "
                             + "\(status.workerProcessIdentifier.map(String.init) ?? "unknown"))"
                     case .paused: status.detail.map { "  (\($0))" } ?? ""
+                    case .starting: status.macOSWait.map { "  (\($0.summary))" } ?? ""
                     case .suspended: status.suspension.map { "  (\($0.summary))" } ?? ""
                     default: ""
                     }
@@ -167,6 +176,10 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 return
             }
             print(VirtualMachineToolbox.describe(info, namesMacDevices: true))
+            // The failure's own steps, as its error printed them (ADR-0104).
+            for line in info.status.lastFailure.map(CommandLineRecovery.actionLines(for:)) ?? [] {
+                print(line)
+            }
         }
     }
 
@@ -542,7 +555,7 @@ func runningMachine(_ text: String, in service: any VirtualMachineService, inclu
         return match
     }
     if let refusal = named.lazy.compactMap(\.suspendedRefusal).first {
-        throw ValidationError(refusal)
+        throw ServiceFailure(explanation: refusal)
     }
     throw ValidationError("No running virtual machine matches \"\(text)\".")
 }

@@ -51,14 +51,26 @@ public final class LibraryModel {
         }
     }
 
-    // A request that failed, with the error osmatesd or the connection gave, which the app words.
+    // A request that failed, with the error osmatesd or the connection gave; the app titles it, and its explanation
+    // offers what the library performs (ADR-0104).
     public struct Failure: Identifiable, Sendable {
         public let id = UUID()
         public var action: Action
         public var machine: String?
         public var error: any Error
         // The app a renewed host key opens.
-        public var sshApp: SSHApp? = nil
+        public var sshApp: SSHApp?
+
+        public init(action: Action, machine: String?, error: any Error, sshApp: SSHApp? = nil) {
+            self.action = action
+            self.machine = machine
+            self.error = error
+            self.sshApp = sshApp
+        }
+
+        public func recoverable(title: String) -> RecoverableFailure {
+            RecoverableFailure(title: title, error: error, performing: LibraryEntry.libraryActions)
+        }
     }
 
     public enum SSHApp: Hashable, Sendable {
@@ -437,26 +449,84 @@ public final class LibraryModel {
     // MARK: - Actions
 
     public func start(_ item: LibraryEntry) async {
-        guard item.canStart else { return }
         await start(item, options: StartOptions())
     }
 
-    // Once, after its network did not start (ADR-0078).
-    public func startWithoutNetwork(_ item: LibraryEntry) async {
-        guard item.canStartWithoutNetwork else { return }
-        await start(item, options: StartOptions(withoutNetwork: true))
-    }
-
+    // A start that waits in line opens its window in the background, when its turn comes (ADR-0074, ADR-0104).
     private func start(_ item: LibraryEntry, options: StartOptions) async {
+        guard item.canStart else { return }
         do {
-            _ = try await service.startMachine(named: item.name, options: options)
-            if item.hasDisplay {
+            let status = try await service.startMachine(named: item.name, options: options)
+            if item.hasDisplay, status.macOSWait == nil {
                 windowsToShow.insert(item.id)
             }
             try await reloadListing()
         } catch {
             fail(.start, item, error)
         }
+    }
+
+    // Cancel Start: a stop takes a waiting start out of the line.
+    public func cancelStart(_ item: LibraryEntry) async {
+        guard item.canCancelStart else { return }
+        do {
+            try await service.stop(item.id)
+            try await reloadListing()
+        } catch {
+            fail(.start, item, error)
+        }
+    }
+
+    // Start From Disk…, confirmed first: the saved memory goes, then the machine boots from its disk.
+    private func startFromDisk(_ item: LibraryEntry) async {
+        do {
+            _ = try await service.stop(item.id, force: false, workspace: .take, discardingMemory: true)
+            try await reloadListing()
+        } catch {
+            return fail(.start, item, error)
+        }
+        guard let stopped = self.item(item.id) else { return }
+        await start(stopped, options: StartOptions())
+    }
+
+    // What the library does for a failure's action; a page to open comes back for the view, which confirms a
+    // destructive action before it asks (ADR-0104).
+    public func perform(_ action: RecoveryAction, for failure: Failure? = nil) async -> URL? {
+        let item = action.machineName.flatMap { name in items.first { $0.name == name } }
+        switch action {
+        case .start(_, let withoutNetwork, let queue):
+            if let item {
+                await start(item, options: StartOptions(withoutNetwork: withoutNetwork, queue: queue))
+            }
+        case .startFromDisk:
+            if let item { await startFromDisk(item) }
+        case .resumeCreation(_, let file):
+            guard let item else { return nil }
+            if file != nil, item.needsInstallationFile {
+                selection = item.id
+                fileRequest = item.id
+            } else {
+                await resume(item)
+            }
+        case .delete:
+            if let item { await delete(item) }
+        case .renewHostKey:
+            if let item, let app = failure?.sshApp {
+                await connect(item, in: app, renewingHostKey: true)
+            }
+        case .openPage(let link):
+            return link.url
+        case .shutDown, .signIn, .setPassword, .snapshotWithoutMemory, .pushWorkspace, .listImages:
+            break
+        }
+        return nil
+    }
+
+    // A creation whose resume needs a file asks its detail for the open panel.
+    public private(set) var fileRequest: VirtualMachineID?
+
+    public func fileRequestTaken() {
+        fileRequest = nil
     }
 
     // The guest is asked to shut down, and the machine is stopped after 30 seconds, unless Windows works on its
@@ -774,14 +844,6 @@ public final class LibraryModel {
         sshSetupRequest = nil
     }
 
-    // Use the New Key: the pin becomes what the guest reports now, and the app opens as asked.
-    public func renewHostKey(_ failure: Failure) async {
-        guard failure.action == .renewHostKey, let app = failure.sshApp,
-            let item = items.first(where: { $0.name == failure.machine })
-        else { return }
-        await connect(item, in: app, renewingHostKey: true)
-    }
-
     private func connect(_ item: LibraryEntry, in app: SSHApp, renewingHostKey: Bool) async {
         pendingSSH = item.id
         defer { pendingSSH = nil }
@@ -791,9 +853,8 @@ public final class LibraryModel {
             case .terminal: try ssh.openTerminal(endpoint.name)
             case .vsCode: try await ssh.openVSCode(endpoint.hostName, endpoint.home)
             }
-        } catch ServiceError.sshHostKeyChanged(let name) {
-            failure = Failure(
-                action: .renewHostKey, machine: item.name, error: ServiceError.sshHostKeyChanged(name), sshApp: app)
+        } catch let error as ServiceError where error.explanation.actions.contains(.renewHostKey(machine: item.name)) {
+            failure = Failure(action: .renewHostKey, machine: item.name, error: error, sshApp: app)
         } catch {
             report(.ssh, machine: item.name, error: error)
         }

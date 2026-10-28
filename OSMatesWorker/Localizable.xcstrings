@@ -71,6 +71,9 @@
     "Cancel" : {
 
     },
+    "Cancel Start" : {
+
+    },
     "Capture Keyboard" : {
 
     },
@@ -223,6 +226,9 @@
 
     },
     "It continues by itself once the Mac’s disk has room. Force Stop is in the Machine menu." : {
+
+    },
+    "Its saved memory is discarded, with what was open in it. You can’t undo this." : {
 
     },
     "Keyboard" : {
@@ -498,7 +504,16 @@
     "Start" : {
 
     },
+    "Start From Disk" : {
+
+    },
+    "Start From Disk…" : {
+
+    },
     "Start Without Network" : {
+
+    },
+    "Start “%@” from its disk?" : {
 
     },
     "Start, pause or resume the machine" : {
@@ -544,6 +559,9 @@
 
     },
     "The Mac’s microphone did not start" : {
+
+    },
+    "The start of %@ was not cancelled" : {
 
     },
     "The Super key, alone." : {
@@ -644,6 +662,9 @@
 
     },
     "View" : {
+
+    },
+    "Wait to Start" : {
 
     },
     "Waiting for %@ to unlock the screen" : {

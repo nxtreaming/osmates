@@ -46,6 +46,18 @@ enum Confirmation {
         }
     }
 
+    // A start from the disk discards the saved memory, with what was open in the guest (ADR-0104).
+    static func startFromDisk(_ name: String, in model: LibraryModel) async {
+        guard
+            await ask(
+                String(localized: "Start “\(name)” from its disk?"),
+                detail: String(
+                    localized: "Its saved memory is discarded, with what was open in it. You can’t undo this."),
+                action: String(localized: "Start From Disk"))
+        else { return }
+        _ = await model.perform(.startFromDisk(machine: name))
+    }
+
     // A deleted machine takes its disk, snapshots and saved password; a deleted creation what it made so far.
     static func delete(_ item: LibraryEntry, in model: LibraryModel) async {
         let detail: String

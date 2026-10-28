@@ -1,4 +1,5 @@
 import AppKit
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
@@ -161,7 +162,7 @@ struct MachineFormView: View {
                             .accessibilityIdentifier("creator.measureAgain")
                     } label: {
                         Label(
-                            "OSMates could not measure the space it needs: \(CreationText.failure(failure))",
+                            "OSMates could not measure the space it needs: \(Explanation(failure).description)",
                             systemImage: "exclamationmark.circle"
                         )
                         .foregroundStyle(.red)

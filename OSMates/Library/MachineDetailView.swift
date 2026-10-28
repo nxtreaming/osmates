@@ -8,6 +8,7 @@ import SwiftUI
 struct MachineDetailView: View {
     @Environment(LibraryModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openURL) private var openURL
     let item: LibraryEntry
 
     var body: some View {
@@ -19,13 +20,15 @@ struct MachineDetailView: View {
                     .padding(.vertical, 8)
                 LabeledContent("System", value: system)
                 LabeledContent("State", value: CreationText.state(item.state))
-                if case .failed(let detail?) = item.state {
-                    Label(detail, systemImage: "exclamationmark.triangle")
+                if case .failed(let detail) = item.state, let words = failureWords ?? detail {
+                    Label(words, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.secondary)
-                    if item.canStartWithoutNetwork {
-                        Button("Start Without Network") { Task { await model.startWithoutNetwork(item) } }
-                            .accessibilityIdentifier("library.startWithoutNetwork")
-                    }
+                    failureButtons
+                } else if let wait = item.macOSWait {
+                    Label(wait.description, systemImage: "hourglass")
+                        .foregroundStyle(.secondary)
+                    Button("Cancel Start") { Task { await model.cancelStart(item) } }
+                        .accessibilityIdentifier("library.cancelStart")
                 } else if case .paused(let reason?) = item.state {
                     Label(reason, systemImage: "pause.circle")
                         .foregroundStyle(.secondary)
@@ -36,9 +39,10 @@ struct MachineDetailView: View {
                         }
                         LabeledContent("Saved Memory", value: CreationText.size(suspension.bytes))
                     }
-                    if let detail {
-                        Label(detail, systemImage: "exclamationmark.triangle")
+                    if let words = failureWords ?? detail {
+                        Label(words, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.secondary)
+                        failureButtons
                     }
                 }
                 switch item.shownNetwork {
@@ -179,6 +183,24 @@ struct MachineDetailView: View {
     private static let percent = FloatingPointFormatStyle<Double>.Percent().precision(.fractionLength(0))
     private static let power = Measurement<UnitPower>.FormatStyle(
         width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(1)))
+
+    // The failure's problem and suggestion, with the guest's words escaped (ADR-0102, ADR-0104).
+    private var failureWords: String? {
+        item.failure?.description
+    }
+
+    @ViewBuilder private var failureButtons: some View {
+        if !item.failureActions.isEmpty {
+            HStack {
+                ForEach(item.failureActions, id: \.self) { action in
+                    Button(RecoveryText.title(of: action)) {
+                        LibraryActions.perform(action, in: model, openURL: openURL)
+                    }
+                    .accessibilityIdentifier(RecoveryText.identifier(of: action))
+                }
+            }
+        }
+    }
 
     private var system: String {
         let title = item.systemTitle ?? CreationText.system(item.system)

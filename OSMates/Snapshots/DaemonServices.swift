@@ -1,4 +1,5 @@
 import OSMatesApplication
+import OSMatesDomain
 import SwiftUI
 
 // osmatesd's ports, which a machine's windows build their models with.
@@ -20,7 +21,7 @@ struct DaemonUnavailableView: View {
         ContentUnavailableView {
             Label("OSMates Is Not Running", systemImage: "exclamationmark.triangle")
         } description: {
-            Text(CreationText.failure(problem))
+            Text(Explanation(problem).description)
         }
     }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
@@ -89,7 +90,7 @@ struct MachineSettingsView: View {
         ) {
             Button("OK") {}
         } message: {
-            Text(model.failure.map(CreationText.failure) ?? "")
+            Text(model.failure.map { Explanation($0).description } ?? "")
         }
     }
 }
@@ -685,7 +686,7 @@ enum SettingsText {
         case .displaySize(let width, let height):
             String(localized: "“\(width)” × “\(height)” is not a size in whole pixels.")
         case nil:
-            CreationText.failure(error)
+            Explanation(error).description
         }
     }
 

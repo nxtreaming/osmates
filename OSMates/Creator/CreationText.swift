@@ -37,6 +37,7 @@ enum CreationText {
     static func state(_ state: LibraryEntry.State) -> String {
         switch state {
         case .starting: String(localized: "Starting")
+        case .waitingToStart: String(localized: "Waiting to Start")
         case .running: String(localized: "Running")
         case .paused: String(localized: "Paused")
         case .stopping: String(localized: "Shutting Down")
@@ -82,6 +83,7 @@ enum CreationText {
         case .verifying: return String(localized: "Verifying the image")
         case .unpacking: return String(localized: "Unpacking the image")
         case .copying: return String(localized: "Copying the installation file, \(amount)")
+        case .waitingForMacOS: return String(localized: "Waiting for a macOS machine to stop")
         case .installing:
             return system == .windows ? String(localized: "Installing Windows") : String(localized: "Installing macOS")
         case .startingMacOS: return String(localized: "Starting macOS for the first time")
@@ -99,8 +101,8 @@ enum CreationText {
             String(localized: "The installation stopped, as when the Mac restarts. Resume starts it over.")
         case .setUpStopped:
             String(localized: "The set-up stopped, as when the Mac restarts. Resume starts it again.")
-        case .failed(let reason):
-            reason
+        case .failed(let explanation):
+            explanation.description
         }
     }
 
@@ -218,39 +220,6 @@ enum CreationText {
             case .mime: String(localized: "a MIME document")
             }
         return compressed ? String(localized: "\(type), from gzip") : type
-    }
-
-    // osmatesd's own words for what failed, except where they name a command of the CLI.
-    static func failure(_ error: any Error) -> String {
-        switch error as? ServiceError {
-        case .creationExists(let name, interrupted: true):
-            String(
-                localized:
-                    "“\(name)” stopped while it was being created. Select it in the library to resume or delete it.")
-        case .creationExists(let name, interrupted: false):
-            String(localized: "“\(name)” is being created. Select it in the library to follow or stop it.")
-        case .installationFileNeeded(let name):
-            String(localized: "OSMates needs \(name) again. Resume, and choose the file again.")
-        case .unsupportedImage(let problem):
-            problem.description
-        case .imageChecksumRequired(let offered?):
-            String(localized: "The download needs a checksum; \(offered.lastPathComponent) beside the image lists it.")
-        case .unknownImage(let image):
-            String(localized: "OSMates has no image named “\(image)”.")
-        case .noPassword(let machine):
-            String(localized: "Your Keychain has no password for \(machine).")
-        case .guestNotSignedIn(nil, _):
-            String(localized: "Nobody is signed in at the machine’s screen.")
-        case .guestScreenLocked(let user):
-            String(localized: "\(user)’s screen in the machine is locked.")
-        case .sshHostKeyChanged(let name):
-            String(
-                localized:
-                    "\(name) reports a host key other than the one OSMates pinned at its first connection, so ssh refuses it. Use the new key only if the guest made new keys, as a revert to an older snapshot can."
-            )
-        default:
-            String(describing: error)
-        }
     }
 
     static func display(_ display: DisplaySpec?) -> String {

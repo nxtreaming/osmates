@@ -1,3 +1,5 @@
+import OSMatesApplication
+import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
@@ -134,7 +136,7 @@ private struct SSHSettingsSection: View {
                 Label(reason, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
             } else if let failure = library.sshSettingsFailure {
-                Label(CreationText.failure(failure), systemImage: "exclamationmark.triangle")
+                Label(Explanation(failure).description, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
             }
         }

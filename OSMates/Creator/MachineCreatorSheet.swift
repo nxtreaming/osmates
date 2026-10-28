@@ -1,3 +1,4 @@
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
@@ -80,7 +81,7 @@ private struct CreatorSteps: View {
         ) {
             Button("OK") {}
         } message: {
-            Text(verbatim: creator.failure.map(CreationText.failure) ?? "")
+            Text(verbatim: creator.failure.map { Explanation($0).description } ?? "")
         }
     }
 
