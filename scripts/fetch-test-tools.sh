@@ -1,10 +1,12 @@
 #!/bin/sh
-# Fetches what the Windows integration suite runs in its guest, each checked by its SHA-256:
+# Fetches what the integration suites run in their guests, each checked by its SHA-256:
 # - fio: fio 3.43 for Windows, which measures the disk (ADR-0046). GPLv2.
 # - windows-update: a pinned cumulative update for the suite's ISO build, which servicing-stop installs and stops the
 #   machine over (ADR-0060). 4.5 GB, from the Microsoft Update Catalog.
+# - alsa: alsa-utils and the libraries the Ubuntu 26.04 cloud image lacks, from resolute's release pocket, which
+#   IntegrationTests.HypervisorEngine installs from its seed disc to play and record (ADR-0099). About 3.8 MB.
 # Downloaded for the tests only, never committed or put in the app.
-# Usage: scripts/fetch-test-tools.sh <folder> fio|windows-update
+# Usage: scripts/fetch-test-tools.sh <folder> fio|windows-update|alsa
 set -eu
 output=$1
 tool=$2
@@ -35,8 +37,29 @@ windows-update)
     # The build the update brings, which the step checks the guest's against.
     echo 26300.9711 > "$folder/build.txt"
     ;;
+alsa)
+    pool=http://ports.ubuntu.com/ubuntu-ports/pool/main
+    fetch "$pool/a/alsa-utils/alsa-utils_1.2.15.2-1ubuntu1_arm64.deb" "$output/alsa/alsa-utils_1.2.15.2-1ubuntu1_arm64.deb" \
+        fdfbf3189392e35820d8d9e3c694f6b15f9fac4de0e8737fe2db95c902c7239e
+    fetch "$pool/a/alsa-lib/libasound2-data_1.2.15.3-1ubuntu1_all.deb" "$output/alsa/libasound2-data_1.2.15.3-1ubuntu1_all.deb" \
+        58de2389bf26156f357530db74065ca4b39e15497b956b7610f3030c1fd769b9
+    fetch "$pool/a/alsa-lib/libasound2t64_1.2.15.3-1ubuntu1_arm64.deb" "$output/alsa/libasound2t64_1.2.15.3-1ubuntu1_arm64.deb" \
+        d63988a3869ab50caad49a2cfbd7173f0d8c7851bc70d5c22b21e571146c795e
+    fetch "$pool/a/alsa-lib/libatopology2t64_1.2.15.3-1ubuntu1_arm64.deb" \
+        "$output/alsa/libatopology2t64_1.2.15.3-1ubuntu1_arm64.deb" \
+        03c7cee04e0a0e3fa158ca2bd333063fa82c920eefa1d0700958980b9908fd98
+    fetch "$pool/f/fftw3/libfftw3-single3_3.3.10-2fakesync1build3_arm64.deb" \
+        "$output/alsa/libfftw3-single3_3.3.10-2fakesync1build3_arm64.deb" \
+        639dda3f8a6fd35806dd7c50bc03603dc1c38cce5cda0fd2b6d21f89e086bb99
+    fetch "$pool/g/gcc-16/libgomp1_16-20260322-1ubuntu1_arm64.deb" "$output/alsa/libgomp1_16-20260322-1ubuntu1_arm64.deb" \
+        a9d1fc09eebccb7049b408ef51362ad6c44d0421570d47410af072b52d14481e
+    fetch "$pool/libs/libsamplerate/libsamplerate0_0.2.2-4build2_arm64.deb" \
+        "$output/alsa/libsamplerate0_0.2.2-4build2_arm64.deb" \
+        17484c4dde6fbd56c05dd902fecfd2ecdb8182f0da07cee37d8fbec926bcdfe4
+    touch "$output/alsa/fetched"
+    ;;
 *)
-    echo "usage: $0 <folder> fio|windows-update" >&2
+    echo "usage: $0 <folder> fio|windows-update|alsa" >&2
     exit 2
     ;;
 esac

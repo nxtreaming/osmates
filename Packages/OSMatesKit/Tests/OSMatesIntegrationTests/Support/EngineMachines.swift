@@ -11,7 +11,8 @@ extension IntegrationEnvironment {
         named name: String, firmware package: FirmwarePackage = .edk2,
         disks: [DiskSpec] = [], network: NetworkAttachment? = nil, display: DisplaySpec? = nil, tpm: Bool = false,
         shares: [SharedFolder] = [], cpuCount: Int = 2, memorySize: UInt64 = 1 << 30, directory: URL? = nil,
-        suspension: URL? = nil, processor: ProcessorModel = .standard
+        suspension: URL? = nil, processor: ProcessorModel = .standard, sound: SoundSettings? = nil,
+        id: VirtualMachineID = VirtualMachineID()
     ) async throws -> (VirtualMachineSpec, URL) {
         let firmware = try await ImageCache(unpacker: .inThisProcess).firmware(package)
         let work =
@@ -23,7 +24,7 @@ extension IntegrationEnvironment {
         try FileManager.default.copyItem(at: firmware.variables, to: variables)
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: variables.path)
         let spec = VirtualMachineSpec(
-            name: name, cpuCount: cpuCount, memorySize: memorySize,
+            id: id, name: name, cpuCount: cpuCount, memorySize: memorySize,
             boot: .firmware(
                 FirmwareBoot(
                     code: firmware.code, variables: variables,
@@ -31,18 +32,19 @@ extension IntegrationEnvironment {
                     processor: processor)),
             disks: disks, network: network,
             display: display, serialConsoleLog: work.appending(path: "serial.log"), suspension: suspension,
-            shares: shares)
+            shares: shares, sound: sound)
         try JSONEncoder().encode(spec).write(to: work.appending(path: "spec.json"))
         return (spec, work)
     }
 
-    // A copy of a cloud image, started, in which cloud-init runs `script` as a service at the first boot; returns the
-    // files to remove afterwards.
+    // A copy of a cloud image, started, in which cloud-init runs `script` as a service at the first boot, with
+    // `seedFiles` on the seed disc beside cloud-init's; returns the files to remove afterwards.
     func startEngineLinux(
         named name: String, image id: String = "ubuntu-26.04", firmware: FirmwarePackage = .edk2,
         tpm: Bool = false, display: DisplaySpec? = nil, running script: String, network: NetworkAttachment?,
         shares: [SharedFolder] = [], cpuCount: Int = 2, memorySize: UInt64 = 1 << 30, files: URL? = nil,
         dataDisks: [DiskSpec] = [], suspension: URL? = nil, processor: ProcessorModel = .standard,
+        seedFiles: [URL] = [], sound: SoundSettings? = nil, machine: VirtualMachineID = VirtualMachineID(),
         prepare: () throws -> [URL] = { [] }
     ) async throws -> (VirtualMachineSpec, [URL]) {
         let image = try #require(GuestImage.catalog.first { $0.id == id })
@@ -70,6 +72,9 @@ extension IntegrationEnvironment {
         try Data(userData.utf8).write(to: seed.appending(path: "user-data"))
         try Data("instance-id: \(unique)\nlocal-hostname: network\n".utf8).write(
             to: seed.appending(path: "meta-data"))
+        for file in seedFiles {
+            try FileManager.default.copyItem(at: file, to: seed.appending(path: file.lastPathComponent))
+        }
         try run(
             URL(filePath: "/usr/bin/hdiutil"), "makehybrid", "-quiet", "-ov", "-iso", "-joliet",
             "-default-volume-name", "cidata", "-o", disc.path, seed.path)
@@ -77,7 +82,7 @@ extension IntegrationEnvironment {
             named: name, firmware: firmware,
             disks: [DiskSpec(image: disk)] + dataDisks + [DiskSpec(image: disc, readOnly: true)], network: network,
             display: display, tpm: tpm, shares: shares, cpuCount: cpuCount, memorySize: memorySize, directory: files,
-            suspension: suspension, processor: processor)
+            suspension: suspension, processor: processor, sound: sound, id: machine)
         let prepared = try prepare()
         try run(cli, "vm", "start", work.appending(path: "spec.json").path)
         return (spec, [disk, seed, disc, work] + prepared)
