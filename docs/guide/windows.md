@@ -18,6 +18,8 @@ osmates vm start win
 
 You need your own license: OSMates installs Windows without activating it.
 
+A file that isn't Microsoft's ISO for Arm64 is refused once it's copied: one macOS finds no volume in, one without Setup's boot files, or an ISO for x64 PCs, whose Setup the firmware can't start. The creation keeps its name, settings and password, and waits for another file. Open Download Page goes to Microsoft's page; Choose the File and Resume…, or `osmates vm create win --resume --iso <file>`, takes the right one. The command exits 65.
+
 ## Know what the machine has
 
 - Secure Boot, with the keys and revocations of a PC sold in 2026. Windows keeps them current itself.

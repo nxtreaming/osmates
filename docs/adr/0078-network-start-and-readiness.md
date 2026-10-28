@@ -23,6 +23,11 @@
   (`SIO_TCP_INITIAL_RTO`), so its test of a closed port holds in Windows; any other target keeps the SYN's
   retransmissions, which a lossy path needs. Evidence: the agent's `network` tests,
   `a_closed_loopback_port_is_refused_at_once` among them, in a Windows guest in the group run on main.
+  Decisions 5, 7, 8 and 10 are amended by
+  [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): the problem's text no longer says
+  to start without a network, which is its action; status, report and job carry an explanation where they carried
+  `networkProblem`; osmatesd adds a change of macOS since a machine last had its network; an attachment
+  Virtualization.framework disconnects at a start names the host's cause.
 - Date: 2026-10-24
 - Evidence: `VmnetCallsTests`, `VmnetErrorTests`, `VmnetNetworkProviderTests`, `NetworkSpecTests`
   (`takesAnExternalInterfaceOnASharedNetwork`), `HostNetworkProblemTests`, `GuestReadinessCheckTests`,

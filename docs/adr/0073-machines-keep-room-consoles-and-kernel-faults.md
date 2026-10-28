@@ -26,6 +26,8 @@
   Point 8 is amended by [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md): a panicked
   machine's detail no longer quotes the kernel; it points to its `guestKernelFault` event and the console log, which
   hold the message.
+  Amended by [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): room is worded as what
+  to free, a write that fills the volume says so, and a refusal while a machine is paused for room can work later.
 - Date: 2026-10-24
 - Evidence: `HostRoomTests`, `VolumeWatchTests`, `GuestKernelFaultTests`, `CloudInitSeedTests`
   (`logsTheKernelConsoleFromTheSecondBoot`, `grubTakesOutTheImagesConsoles`), `VirtualMachineStateTests`,

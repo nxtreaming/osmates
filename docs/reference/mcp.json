@@ -1719,7 +1719,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Clones a machine (or one of its snapshots), starts the clone, copies files in, runs the program, copies files out whether it succeeded or not, and deletes the clone whatever happens; a clone the person took control of stays until they give it back, close its window or stop it. Returns the exit status and output like vm_exec. With desktop, a clone at its login screen is signed in first with the source's password. The source machine is not changed. The result starts with a warning when the clone had no internet, no name service or a clock that was not set, then the workspace's report.",
+      "description": "Clones a machine (or one of its snapshots), starts the clone, copies files in, runs the program, copies files out whether it succeeded or not, and deletes the clone whatever happens; a clone the person took control of stays until they give it back, close its window or stop it. Returns the exit status and output like vm_exec. With desktop, a clone at its login screen is signed in first with the source's password. The source machine is not changed. The result starts with a warning when the clone had no internet, no name service or a clock that was not set, then the workspace's report. A macOS clone waits while two macOS machines run.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1794,6 +1794,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "queue": {
+            "description": "A macOS machine waits while two run; false refuses instead. Default true.",
+            "type": "boolean"
           },
           "snapshot": {
             "description": "A snapshot of it to clone instead.",
@@ -1964,7 +1968,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Starts a machine by name, or from a spec file, as a job; a suspended machine resumes where it was, with its clock set. wait_for agent also waits for the guest agent, which vm_exec uses, and returns the guest's addresses and whether it reaches the internet, resolves names and has its clock set. A machine whose network did not start fails with why. open_window false starts it with its window closed; its screen and input still work.",
+      "description": "Starts a machine by name, or from a spec file, as a job; a suspended machine resumes where it was, with its clock set. wait_for agent also waits for the guest agent, which vm_exec uses, and returns the guest's addresses and whether it reaches the internet, resolves names and has its clock set. A machine whose network did not start fails with why. open_window false starts it with its window closed; its screen and input still work. A macOS machine waits while two run, and the job's progress says for which.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1978,6 +1982,10 @@
           },
           "open_window": {
             "description": "Default true.",
+            "type": "boolean"
+          },
+          "queue": {
+            "description": "A macOS machine waits while two run; false refuses instead. Default true.",
             "type": "boolean"
           },
           "wait_for": {

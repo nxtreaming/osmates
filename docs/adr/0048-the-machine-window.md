@@ -64,6 +64,9 @@
   Points 3 and 4 are amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md):
   Machine > Sound and the window's Sound item, a default of engine machines' toolbars, mute the machine and turn its
   microphone on or off.
+  Amended by [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): the window's alerts
+  offer the explanation's actions, OK staying the default, and a start that waits for a macOS machine shows Cancel
+  Start.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

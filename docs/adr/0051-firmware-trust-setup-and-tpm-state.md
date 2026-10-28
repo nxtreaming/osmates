@@ -11,6 +11,8 @@
   Setup without one. Roadmap WE-11, WE-12, WE-13, and the physical presence part of FX-05. Part 2 of
   [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves and restores point 8's physical presence interface with a
   snapshot's memory.
+  Point 3 is amended by [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): a Setup the
+  firmware cannot start is a wrong installation file, which the creation discards to wait for another.
 - Date: 2026-10-13
 - Evidence: `FirmwareVariableStoreTests` (`startsWindowsSetupOnce`), `WindowsAnswerFileTests`
   (`readsWhetherTheFirmwareStartedSetup`), `FileMachineStoreTests` (`revertsTheTPMStateWhole`,

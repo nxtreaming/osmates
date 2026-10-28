@@ -30,6 +30,8 @@
   `category` and `messageType`.
   Point 2 is amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): each settled
   state of a machine's microphone is a recorded event.
+  Point 3 is amended by [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): a job's end
+  keeps its failure's case for every kind.
 - Date: 2026-10-28
 - Evidence: `AuditLineTests`, `AuditChainTests` (`namesTheLargestSeqWithoutOverflow`), `AuditDetailTests`,
   `AuditRetentionTests`, `AuditToolCallTests`, `AuditActorTests`,

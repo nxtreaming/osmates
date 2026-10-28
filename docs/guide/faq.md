@@ -24,7 +24,7 @@ No. Every guest is an Arm64 system: Windows 11 on Arm, and arm64 Linux and macOS
 
 ## How many macOS machines can I run?
 
-Two at a time. That's Apple's limit.
+Two at a time. That's Apple's limit. A third can wait for one to stop: [macOS machines](macos.md#run-two-macos-machines-at-once) says how.
 
 ## Will it cost money?
 

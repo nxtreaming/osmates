@@ -57,6 +57,10 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 - `vm_start` with `wait_for: agent` returns once commands can run, and says when the guest has no internet, no name
   service or a clock that is off; `vm_run` warns the same way. A machine whose network did not start fails with why;
   `vm_start` with `network: false` starts it once without a network.
+- An error result's `error.actions` are calls that may fix it, with the arguments you give yourself as `needs`. One
+  marked `destructive` discards something, such as saved memory: run it only when the user asked for that.
+- A macOS `vm_start` or `vm_run` may return a running job that waits for one of the two macOS machines that run to
+  stop; its progress says for which, and `job_cancel` or `vm_stop` ends the wait.
 
 ## Do not break the user's machine
 

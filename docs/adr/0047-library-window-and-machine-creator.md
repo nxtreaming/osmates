@@ -29,6 +29,9 @@
   beta, the sidebar ends with "OSMates <version> beta" and a Known Issues link.
   Point 7 is amended by [ADR-0100](0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md):
   no image of any kind goes into diagnostics, `thumbnail.png` and snapshots' `screen.png` among them.
+  Amended by [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): the library's alerts
+  render explanations with their actions, a creation's failure is an explanation, and a creation whose installation
+  file is refused discards its copy and waits for another.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,

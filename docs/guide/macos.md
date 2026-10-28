@@ -15,6 +15,16 @@ For macOS 27 or later, `--password-stdin` is required. The machine then boots on
 
 Remote Login stays off unless you pass `--remote-login`.
 
+## Run two macOS machines at once
+
+Virtualization.framework runs at most two macOS machines at once, those of every app on your Mac. A third start is refused with the names of the two that run, before anything is saved or launched. Wait to Start in the app, or `--queue`, has it wait instead:
+
+```sh
+osmates vm start mac3 --queue
+```
+
+A machine that waits shows Waiting to Start, and Cancel Start, or `vm stop`, takes it out of the line. Once one of the two stops, the first in line starts. A stopped machine whose window stays doesn't count. Agents' starts and runs wait by themselves, and so does a creation's installation. When another app runs macOS machines, OSMates says so and doesn't wait for them.
+
 ## Install an older macOS
 
 An IPSW older than macOS 27 runs Setup Assistant at the first start. Once you're through it, open `/Volumes/My Shared Files` in the guest and install `OSMates Agent.pkg`. After that, `vm exec` and `vm copy` work there. Once the agent answers, the next start no longer shares that folder. It's shared again after a run in which the agent never answered.

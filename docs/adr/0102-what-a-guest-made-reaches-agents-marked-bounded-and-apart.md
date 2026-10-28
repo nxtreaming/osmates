@@ -15,7 +15,10 @@
   [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): a result carries the workspace report first and what
   the budget leaves of the patch, not 256 KiB. Adds to points 3 and 7 of
   [ADR-0103](0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md): the `guest-data` target, in `MCPFuzzTests`,
-  and `FuzzCorpus.suites`, which names each module's targets. Roadmap SF-11.
+  and `FuzzCorpus.suites`, which names each module's targets. Roadmap SF-11. Points 4 and 5 are amended by
+  [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): `ServiceError.text` is its
+  explanation's text, whose problem is `HostText`, so each case is worded once; an error result's structured content
+  carries `error`, whose `message` marks the guest's words inline.
 - Date: 2026-10-28
 - Evidence: `HostTextTests`, `GuestMarkupTests`, `GuestFieldsTests`, `GuestTextTests`, `ServiceErrorTextTests`,
   `IPv6AddressTests`, `TrajectoryBuilderTests` (`marksAFailuresWords`), `VirtualMachineRunnerTests`
@@ -31,10 +34,10 @@
   (`cutsWhatGuestInfoNames`, `cutsAnAgentsErrorMessage`, `cutsAHellosErrorMessage`), `GuestAgentClientNetworkTests`;
   `IntegrationTests.GuestData` on a Debian 13 machine of the library and the Windows suite's `guest-data` step on a
   clone of `winbase-dd8add0`, both through `osmates mcp`. `tools/list` as a 2025-06-18 client gets it, which carries no
-  server version, is 52,092 bytes for the full profile (SHA-256
-  `ccb8684975ac3d04d086b508f07170920c25a1baa7fb7fed6ce08c3f04223c86`), 43,194 for operator
-  (`71bb7b30f9ae531516d72db7e1c5422c34ba695ee189cb96c6d69b8c03bf06e1`) and 14,199 for read-only
-  (`fd11897e65d49fffe5cb8f09e4904b1c3dd226195141f4e70a96004c4a5823be`), the same bytes before and after the hostile
+  server version, is 52,691 bytes for the full profile (SHA-256
+  `9da6442573cc993d25e7225fff8d247a0d1928b5120b9ac8f3492e6b639dd04a`), 43,605 for operator
+  (`e4c3fc25ab80bbb759e197f433dc5fd8a3d861357ccb19048825414fc5c5c487`) and 14,417 for read-only
+  (`1c175b9e166c4ed167871f58f7811ecb4defa20d89d8671538607f35c2698e24`), the same bytes before and after the hostile
   guest. `MCPFuzzTests` with the `guest-data` target, whose seven seeds put a result together as the tools do, from a
   program's streams, a file's pages, the clipboard, the screen's lines, guest/info, a log, a spent budget, bytes that
   are not UTF-8 and cut quotes, and read it back as `GuestMarkupScan` and a client do. Its first run stopped on

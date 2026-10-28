@@ -24,6 +24,8 @@ No workaround yet.
 
 On macOS 27.0, the network sharing service that machines' networks use can stop answering unless the firewall's stealth mode is on. Then a machine stops instead of waiting, or starts without an address. Once it stops answering, only a restart of your Mac brings it back.
 
+The error names the step that failed and what the firewall reports, and says when macOS changed since a machine last had its network, as after an update.
+
 Workaround: in System Settings > Network > Firewall, turn the firewall on, choose Options and turn on Enable stealth mode. Then restart your Mac. To start a machine once without its network, use Start Without Network, or `osmates vm start <machine> --no-network`.
 
 ## Linux and macOS machines have no battery

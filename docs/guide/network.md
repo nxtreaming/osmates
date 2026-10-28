@@ -27,7 +27,7 @@ Machines on a shared network reach each other. When `osmatesd` restarts, they lo
 
 A machine's network starts within limits. Making a network and starting an interface get 8 seconds each, and Virtualization.framework's start gets 15.
 
-When macOS's network sharing service doesn't answer, a machine stops instead of waiting. A Linux or macOS machine on NAT starts anyway, and warns that the guest has no address. `vm info`, the events, the library and the window say which step failed. They also say what the firewall reports and how your Mac reaches the internet.
+When macOS's network sharing service doesn't answer, a machine stops instead of waiting. A Linux or macOS machine on NAT starts anyway, and warns that the guest has no address. `vm info`, the events, the library and the window say which step failed. They also say what the firewall reports and how your Mac reaches the internet, and when macOS changed since the machine last had its network, as after an update.
 
 Start such a machine once without its network:
 

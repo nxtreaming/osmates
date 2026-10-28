@@ -20,6 +20,8 @@ While a Windows machine runs, its detail shows how busy the guest keeps its CPUs
 
 A machine that's shutting down keeps Show Window and gets Force Stop…, which warns you while Windows installs updates.
 
+When something fails, the alert says what happened and what to do. Its buttons, such as Start Without Network, Wait to Start or Open Download Page, do it; OK just closes it. Start From Disk… and Delete… ask again first. A failed machine's detail keeps the same words and buttons.
+
 Help > Known Issues opens the [known issues](known-issues.md). Before 1.0, and on the beta channel, About OSMates says beta after the version, and the sidebar ends with the version and a Known Issues link.
 
 Help > Collect Diagnostics… saves a zip of OSMates' logs, reports and versions to attach to an issue. [Report a problem](diagnostics.md) has what it holds and what it never does.
@@ -38,6 +40,8 @@ The form takes the name, CPUs, memory, disk, display and account. It says what's
 Every Linux choice has a User Data row, for your own cloud-init user-data. For a URL, the form offers the vendor's checksum file when it finds one beside the image, with Use. [Linux machines](linux.md#make-one-from-any-disk-image) has the details.
 
 The installation file or disk image can stay in Downloads. The app hands it to the background service, which reads it without asking for access to the folder.
+
+A file that can't install its system, such as an ISO for x64 PCs, is refused once it's copied. The creation waits for another file, with Open Download Page beside Choose the File and Resume….
 
 The new machine's row shows its progress. Quitting the app doesn't stop a creation, and a download carries on by itself after the service restarts. An installation's window closes when the installation ends. Start then opens the new machine in a window of its own.
 
@@ -125,6 +129,6 @@ When the volume that holds a Windows machine's disk fills, the machine pauses. `
 
 Linux and macOS machines pause earlier, with about 4 GiB still free. They show why in the same places and refuse requests to the guest too. They carry on once the volume has had about 6 GiB free for a few seconds. Finder counts purgeable space too, so it can show more. `vm stop` and Shut Down let such a guest shut down cleanly on the room it kept.
 
-`vm start`, `vm clone`, `snapshot create` and `osmates run` refuse while the library's volume has less than 6 GiB free. They say how much to free.
+`vm start`, `vm clone`, `snapshot create` and `osmates run` refuse while the library's volume has less than 6 GiB free. They say how much to free, and on which volume. A copy or a download that fills the volume says so, and Resume goes on once there's room.
 
 Space Windows frees goes back to your Mac. NTFS trims as it deletes, and Optimize Drives retrims each week. `vm info` and the library show what the disk takes. Your Mac gets the space back once no snapshot or clone holds those blocks. A disk on an ExFAT or FAT volume can't give space back.
