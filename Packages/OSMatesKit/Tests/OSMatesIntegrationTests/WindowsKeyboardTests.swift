@@ -316,9 +316,15 @@ extension IntegrationTests.Windows {
         func notepad() throws -> ArraySlice<AccessibilityElement> {
             try environment.elements(of: name, ["--offscreen"]).tree.window(of: "Notepad.exe") ?? []
         }
-        let settings = try #require(
-            try notepad().first { $0.role == .button && $0.name == "Settings" && $0.actions.contains(.invoke) },
-            "Notepad's Settings button")
+        // Notepad may have just started.
+        var button: AccessibilityElement?
+        _ = try await environment.eventually(timeout: .seconds(30)) {
+            button = try notepad().first {
+                $0.role == .button && $0.name == "Settings" && $0.actions.contains(.invoke)
+            }
+            return button != nil
+        }
+        let settings = try #require(button, "Notepad's Settings button")
         _ = try environment.act(name, settings.ref, "invoke")
         var toggle: AccessibilityElement?
         _ = try await environment.eventually(timeout: .seconds(15)) {

@@ -104,7 +104,7 @@ extension IntegrationTests {
                     }, "cycle \(cycle): the snapshot's disk")
                 #expect(try guest("cat /proc/sys/kernel/random/boot_id") == boot, "cycle \(cycle): resumed, not booted")
                 try environment.run(environment.cli, "snapshot", "delete", name, snapshot)
-                let lines = (try? environment.workerLog(of: name, since: since)) ?? []
+                let lines = (try? environment.workersLog(of: name, since: since)) ?? []
                 let framework = lines.filter {
                     $0.contains("The framework saved") || $0.contains("The framework restored")
                 }

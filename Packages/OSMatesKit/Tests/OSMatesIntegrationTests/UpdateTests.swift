@@ -383,7 +383,19 @@ extension IntegrationTests {
             let name = "it-upd-windows-\(UUID().uuidString.prefix(6).lowercased())"
             try earlier.run(earlier.cli, "vm", "clone", base, name, "--clipboard", "off")
             defer { swap.delete(name) }
+            let cloned = try earlier.lastEvent(of: name)
             try earlier.run(earlier.cli, "vm", "start", name, "--wait", "agent", timeout: .seconds(900))
+            // `--wait agent` answers before the first start's restart; then the account signs in by itself
+            // (ADR-0055 point 1).
+            try #require(
+                try await earlier.eventually(timeout: .seconds(600), every: .seconds(2)) {
+                    let events = try earlier.events(of: name, after: cloned)
+                    guard let restarted = events.lastIndex(where: { $0.contains("the guest restarted") }) else {
+                        return false
+                    }
+                    return events[restarted...].contains { $0.contains(" is signed in") }
+                        && (try? earlier.guestOutput(name, options: ["--desktop"], "whoami.exe")) != nil
+                }, "the clone's first start restarts Windows, signs in and runs a desktop program")
             let windows = IntegrationTests.Windows()
             func power(_ script: String, in copy: IntegrationEnvironment) throws -> String {
                 try copy.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", script)

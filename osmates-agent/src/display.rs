@@ -489,6 +489,7 @@ mod windows {
         // On the user's desktop of an OSMates machine, from `vm exec --desktop`: another mode the driver lists, then
         // the one shown before.
         #[test]
+        #[ignore = "needs the user's desktop: run it as the user with --ignored"]
         fn set_mode_reads_back_the_source_mode() {
             let shown = gpu_alone()
                 .unwrap()
