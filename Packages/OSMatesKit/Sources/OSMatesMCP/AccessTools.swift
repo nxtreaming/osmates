@@ -56,7 +56,7 @@ extension VirtualMachineToolbox {
         do {
             outcome = try await access.waitForApproval(id, waiting: wait)
         } catch {
-            return .result(.failure(String(describing: error)))
+            return .result(.failure(GuestData.text(of: error)))
         }
         var plain = context
         plain.requestState = nil

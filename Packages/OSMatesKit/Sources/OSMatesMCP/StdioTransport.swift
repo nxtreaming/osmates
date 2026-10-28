@@ -1,5 +1,6 @@
 import Dispatch
 import Foundation
+import OSMatesDomain
 
 // Serves an MCP server on the process's standard input and output, one JSON-RPC message per line (the MCP stdio
 // transport). Logs go to standard error, never standard output.
@@ -41,16 +42,18 @@ public enum StdioTransport {
         await server.finish()
     }
 
+    // A message as one line's bytes: its keys in order, so the same answer is the same bytes in every process; DEL,
+    // C1 and hidden characters as \u escapes, as JSONEncoder writes only C0 that way (ADR-0102).
+    public static func encoded(_ message: JSONValue) -> Data? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes, .sortedKeys]
+        return (try? encoder.encode(message)).map(GuestText.escapedJSON)
+    }
+
     // Writes whole messages, one at a time, so that concurrent responses never interleave.
     private actor Output {
-        private let encoder: JSONEncoder = {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.withoutEscapingSlashes]
-            return encoder
-        }()
-
         func write(_ message: JSONValue) {
-            guard let data = try? encoder.encode(message) else { return }
+            guard let data = StdioTransport.encoded(message) else { return }
             FileHandle.standardOutput.write(data + Data("\n".utf8))
         }
     }

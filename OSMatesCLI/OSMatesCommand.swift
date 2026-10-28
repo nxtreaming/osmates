@@ -85,7 +85,8 @@ func follow(_ job: JobStatus, in service: XPCVirtualMachineService, quiet: Bool 
     while !status.state.isFinal {
         status = try await service.job(id, waiting: .seconds(30))
         if !quiet, let progress = status.progress {
-            let line = progress.message + (progress.fraction.map { String(format: " (%.0f%%)", $0 * 100) } ?? "")
+            let line =
+                progress.message.description + (progress.fraction.map { String(format: " (%.0f%%)", $0 * 100) } ?? "")
             if line != shown {
                 printError(line)
                 shown = line

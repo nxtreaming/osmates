@@ -407,7 +407,7 @@ public actor MCPServer {
                 response = JSONRPCMessage.error(error, id: id)
             } catch {
                 response = JSONRPCMessage.error(
-                    JSONRPCError(code: JSONRPCError.internalError, message: String(describing: error)), id: id)
+                    JSONRPCError(code: JSONRPCError.internalError, message: GuestData.text(of: error)), id: id)
             }
             // A cancelled request gets no response, nor one the process before a handoff gave.
             if let response, !Task.isCancelled, self.answeredBefore.remove(id) == nil {

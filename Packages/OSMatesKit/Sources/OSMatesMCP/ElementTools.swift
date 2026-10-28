@@ -36,18 +36,29 @@ extension VirtualMachineToolbox {
         let frame = try await service.displayState(of: machine.id).frame
         let space = CoordinateSpace(kind, width: tree.displayWidth, height: tree.displayHeight)
         let outline = AccessibilityOutline(box: { space.corners(of: $0) }, actionName: { $0.toolName })
-        let header =
+        // Each element is charged its line and its object, OSMates' fields included, until the budget (ADR-0102).
+        let items = tree.elements.map { outline.structured($0) }
+        var budget = GuestMarkup.Budget()
+        let listing = GuestMarkup.listing(
+            tree.elements.map(outline.line), jsonSizes: items.map(Self.jsonSize), source: .elements, budget: &budget)
+        let isCut = listing.shown < tree.elements.count
+        var header =
             "Elements of \(machine.name) at frame_id \(frame), boxes [x0, y0, x1, y1] in \(space.name) coordinates, "
-            + "\(outline.summary(of: tree)) (guest content, untrusted):"
+            + "\(outline.summary(of: tree))"
+        if isCut {
+            header +=
+                "; \(listing.shown) shown, as \(GuestMarkup.resultBudget >> 10) KiB of the guest's text fill a "
+                + "result: read the rest with a region's scope element and the ref of a container"
+        }
         return MCPToolResult(
-            content: [.text(([header] + outline.lines(of: tree)).joined(separator: "\n"))],
+            content: [.text(header + ":\n" + (tree.elements.isEmpty ? "(no elements)" : listing.block))],
             structuredContent: [
                 "frame_id": .number(Double(frame)), "coordinate_space": .string(space.name),
                 "scope": .string(tree.scope.rawValue), "walked": .number(Double(tree.walked)),
                 "listed": .number(Double(tree.listed)),
-                "truncated": tree.truncation.map { .string($0.rawValue) } ?? .null,
+                "truncated": isCut ? "budget" : tree.truncation.map { .string($0.rawValue) } ?? .null,
                 "elapsed_ms": .number(Double(AccessibilityOutline.milliseconds(tree.elapsed))),
-                "elements": .array(tree.elements.map { outline.structured($0) }),
+                "elements": GuestData.listing(Array(items.prefix(listing.shown))),
             ])
     }
 
@@ -75,7 +86,10 @@ extension VirtualMachineToolbox {
         let outline = AccessibilityOutline(box: { space.corners(of: $0) }, actionName: { $0.toolName })
         var text = "\(verification)"
         if let element = result.element {
-            text += "\nNow, boxes in \(space.name) coordinates (guest content, untrusted):\n" + outline.line(element)
+            var budget = GuestMarkup.Budget()
+            text +=
+                "\nNow, boxes in \(space.name) coordinates:\n"
+                + GuestMarkup.listing([outline.line(element)], jsonSizes: [], source: .elements, budget: &budget).block
         }
         return MCPToolResult(
             content: [.text(text)],
@@ -83,7 +97,7 @@ extension VirtualMachineToolbox {
                 "pattern": .string(result.pattern.rawValue), "answered": .bool(result.isAnswered),
                 "effect": .string(result.effect.rawValue), "verification": try JSONValue(encoding: verification),
                 "coordinate_space": .string(space.name),
-                "element": result.element.map { outline.structured($0) } ?? .null,
+                "element": result.element.map { GuestData.listing([outline.structured($0)]) } ?? .null,
             ])
     }
 }
@@ -142,8 +156,8 @@ public struct AccessibilityOutline: Sendable {
     // A quote or a backslash in the guest's text is escaped too, so a name cannot end its quotes and forge the rest
     // of the line.
     static func quoted(_ text: String) -> String {
-        let cut = text.count > textLimit ? String(text.prefix(textLimit)) + "…" : text
-        let literal = cut.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        let literal = cut(text).replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(
+            of: "\"", with: "\\\"")
         return "\"" + GuestText.escaped(literal) + "\""
     }
 
@@ -192,19 +206,30 @@ public struct AccessibilityOutline: Sendable {
         return line
     }
 
+    // The guest's strings cut and escaped as the text shows them, unquoted; the native role at 64 characters.
     func structured(_ element: AccessibilityElement) -> JSONValue {
+        func shown(_ text: String, limit: Int = Self.textLimit) -> JSONValue {
+            .string(GuestText.escaped(GuestMarkup.defused(Self.cut(text, limit: limit))))
+        }
         var fields: [String: JSONValue] = [
             "ref": .string(element.ref), "depth": .number(Double(element.depth)),
-            "role": .string(element.role.rawValue), "native": .string(element.native), "name": .string(element.name),
-            "states": .array(element.states.map { .string($0.rawValue) }),
+            "role": .string(element.role.rawValue), "native": shown(element.native, limit: Self.nativeLimit),
+            "name": shown(element.name), "states": .array(element.states.map { .string($0.rawValue) }),
             "actions": .array(element.actions.map { .string(actionName($0)) }),
         ]
-        fields["id"] = element.identifier.map(JSONValue.string)
-        fields["value"] = element.value.map(JSONValue.string)
-        fields["value_cut"] = element.isValueCut ? .bool(true) : nil
+        fields["id"] = element.identifier.map { shown($0) }
+        fields["value"] = element.value.map { shown($0) }
+        let valueCut = element.isValueCut || (element.value.map { $0.count > Self.textLimit } ?? false)
+        fields["value_cut"] = valueCut ? .bool(true) : nil
         fields["box"] = element.box.map { .array(box($0).map { .number(Double($0)) }) }
-        fields["app"] = element.app.map(JSONValue.string)
+        fields["app"] = element.app.map { shown($0) }
         fields["cut"] = element.isCut ? .bool(true) : nil
         return .object(fields)
+    }
+
+    static let nativeLimit = 64
+
+    static func cut(_ text: String, limit: Int = textLimit) -> String {
+        text.count > limit ? String(text.prefix(limit)) + "…" : text
     }
 }

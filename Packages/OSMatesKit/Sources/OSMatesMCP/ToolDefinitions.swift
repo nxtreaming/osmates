@@ -342,12 +342,12 @@ extension VirtualMachineToolbox {
             name: "vm_logs", title: "Read a virtual machine's logs",
             description: """
                 Returns the end of a machine's log: console (what the guest wrote to its serial console), worker \
-                (what OSMates logged while running it) or events.
+                (what OSMates logged while running it) or events, at most 32 KiB.
                 """,
             inputSchema: object(
                 [
                     "vm": vm, "source": string("Default console.", MachineLogSource.allCases.map(\.rawValue)),
-                    "max_bytes": integer("Default 16384.", 1...1_048_576),
+                    "max_bytes": integer("Default 16384.", 1...maximumLog),
                 ], required: ["vm"]),
             annotations: annotations(readOnly: true)),
         MCPTool(
@@ -360,8 +360,8 @@ extension VirtualMachineToolbox {
                 longer answering, an unresponsive guest, the login screen, sign-ins, locking, system prompts such as \
                 User Account Control, a share the guest does not see, the display showing a new size, after which \
                 coordinates are of that size, a disk compaction or growth starting and ending, the guest's system \
-                volume growing or not, and the disk image's piece count landing in vm_info. Pass after to get only \
-                newer events, and wait_seconds to wait for one.
+                volume growing or not, and the disk image's piece count landing in vm_info. At most 100 events a \
+                call: pass after to get only newer events, and wait_seconds to wait for one.
                 """,
             inputSchema: object(
                 [
@@ -429,7 +429,7 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_exec", title: "Run a program in a virtual machine",
             description: """
-                Runs a program in a running machine as a job and returns its exit status and output, up to 64 KiB of \
+                Runs a program in a running machine as a job and returns its exit status and output, up to 16 KiB of \
                 each stream; job_output reads the rest. It runs as root unless user names another account, and with \
                 desktop as the user at the screen; otherwise in Windows as LocalSystem, in C:\\ unless cwd says \
                 otherwise. background returns at once, for servers and builds. stdin is text for its standard input. \
@@ -446,13 +446,15 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_read_file", title: "Read a file in a virtual machine",
             description: """
-                Reads a file in a running machine, up to max_bytes. Text comes back as text; other bytes as base64. \
-                vm_pull copies larger files and folders to the Mac.
+                Reads a file in a running machine from offset, up to max_bytes, in whole characters. Text comes back \
+                as text; other bytes as base64. next_offset is where the next read starts; vm_pull copies larger \
+                files and folders to the Mac.
                 """,
             inputSchema: object(
                 [
                     "vm": vm, "path": string("Absolute path in the guest, such as /etc/hosts or C:\\Windows\\win.ini."),
-                    "max_bytes": integer("Default 262144.", 1...maximumFileLimit),
+                    "offset": integer("Where to start, in bytes; default 0.", 0...(1 << 53) - 1),
+                    "max_bytes": integer("Default 32768; vm_pull copies more.", 1...maximumFileLimit),
                 ], required: ["vm", "path"]),
             annotations: annotations(readOnly: true)),
         MCPTool(
@@ -473,8 +475,8 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_read_clipboard", title: "Read a virtual machine's clipboard",
             description: """
-                Reads the clipboard of the user signed in at a running Windows machine's screen: text, the first MiB \
-                of it with its full length; an image, scaled as screen_capture scales one; or the paths of files. \
+                Reads the clipboard of the user signed in at a running Windows machine's screen: text, the first 32 \
+                KiB of it with its full length; an image, scaled as screen_capture scales one; or the paths of files. \
                 It never reads the Mac's pasteboard, and withholds what was pasted from the Mac and what a program \
                 marked as concealed.
                 """,
@@ -533,7 +535,7 @@ extension VirtualMachineToolbox {
                 person took control of stays until they give it back, close its window or stop it. Returns the \
                 exit status and output like vm_exec. With desktop, a clone at its login screen is signed in first with the \
                 source's password. The source machine is not changed. The result starts with a warning when the \
-                clone had no internet, no name service or a clock that was not set.
+                clone had no internet, no name service or a clock that was not set, then the workspace's report.
                 """,
             inputSchema: object(
                 commandProperties.merging([
@@ -747,14 +749,15 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "job_output", title: "Read a job's output",
             description: """
-                Reads a program's standard output or error from a job, from offset, while it runs or after it ended; \
-                any offset can be read again. wait_seconds waits for output that has not come yet.
+                Reads a program's standard output or error from a job, from offset, while it runs or after it ended, \
+                in whole characters; next_offset is where the next read starts, and any offset can be read again. \
+                wait_seconds waits for output that has not come yet.
                 """,
             inputSchema: object(
                 [
                     "job": string("The job's id."), "stream": string("Default stdout.", ["stdout", "stderr"]),
                     "offset": integer("Default 0.", 0...Int(Int32.max)),
-                    "max_bytes": integer("Default 65536.", 1...524_288),
+                    "max_bytes": integer("Default 32768.", 1...outputLimit),
                     "wait_seconds": integer("Default 0.", 0...30),
                 ], required: ["job"]),
             annotations: annotations(readOnly: true)),

@@ -46,7 +46,7 @@ struct StoragePane: View {
                 }
                 if growth.isGrowing {
                     ProgressView(value: growth.progress?.fraction) {
-                        Text(growth.progress?.message ?? String(localized: "Growing the disk…"))
+                        Text(growth.progress?.message.description ?? String(localized: "Growing the disk…"))
                     }
                     Button("Cancel") { Task { await growth.cancel() } }
                 } else {
