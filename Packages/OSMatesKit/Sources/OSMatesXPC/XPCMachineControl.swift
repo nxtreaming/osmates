@@ -86,6 +86,10 @@ struct XPCMachineControl: MachineControl {
         try await send(.clipboardStatus) { if case .clipboardStatus(let status) = $0 { status } else { nil } }
     }
 
+    func soundStatus() async throws -> SoundStatus? {
+        try await send(.soundStatus) { if case .soundStatus(let status) = $0 { .some(status) } else { nil } }
+    }
+
     func shares() async throws -> [ShareStatus] {
         try await send(.shares) { if case .shares(let statuses) = $0 { statuses } else { nil } }
     }

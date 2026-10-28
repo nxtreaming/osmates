@@ -151,6 +151,8 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
             return .done
         case .clipboardStatus:
             return .clipboardStatus(try await control.clipboardStatus())
+        case .soundStatus:
+            return .soundStatus(try await control.soundStatus())
         case .shares:
             return .shares(try await control.shares())
         case .activity:

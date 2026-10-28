@@ -47,8 +47,17 @@ extension VirtualMachineToolbox {
     }
 
     func machineInfo(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
-        let info = try await service.info(of: try Self.string(arguments, "vm"))
-        return MCPToolResult(content: [.text(Self.describe(info))], structuredContent: try JSONValue(encoding: info))
+        let info = try await agentInfo(of: try Self.string(arguments, "vm"))
+        return MCPToolResult(
+            content: [.text(Self.describe(info, namesMacDevices: false))],
+            structuredContent: try JSONValue(encoding: info))
+    }
+
+    // An agent learns no name of the Mac's sound devices, from vm_info or the info resource (ADR-0099 point 13).
+    func agentInfo(of name: String) async throws -> MachineInfo {
+        var info = try await service.info(of: name)
+        info.sound = info.sound?.withoutMacDevices
+        return info
     }
 
     public static func describe(_ processor: ProcessorModel) -> String {
@@ -56,7 +65,8 @@ extension VirtualMachineToolbox {
             + String(format: "%08X", processor.midr) + "."
     }
 
-    public static func describe(_ info: MachineInfo) -> String {
+    // `vm info` names the Mac's sound devices; `vm_info` says the Mac's default output and input.
+    public static func describe(_ info: MachineInfo, namesMacDevices: Bool = false) -> String {
         var lines = [
             "\(info.status.name) (\(info.status.id)) is \(state(of: info.status))."
         ]
@@ -177,6 +187,9 @@ extension VirtualMachineToolbox {
         if let forwards = info.forwards, !forwards.isEmpty {
             lines.append(describeForwards(forwards))
         }
+        if let sound = info.sound {
+            lines.append(describe(sound, namesMacDevices: namesMacDevices))
+        }
         lines.append(
             info.snapshots.isEmpty
                 ? "No snapshots." : "Snapshots: " + info.snapshots.map(\.name).joined(separator: ", ") + ".")
@@ -192,6 +205,69 @@ extension VirtualMachineToolbox {
             lines.append("Undo Agent Session returns its disks to \(session.name).")
         }
         return lines.joined(separator: "\n")
+    }
+
+    // The settings, then what the Mac does with each stream, while the machine runs (ADR-0099).
+    public static func describe(_ sound: SoundStatus, namesMacDevices: Bool) -> String {
+        func named(_ device: String, _ fallback: String) -> String { namesMacDevices ? device : fallback }
+        var output: String
+        if sound.settings.muted {
+            output = "muted"
+        } else if let device = sound.output?.device {
+            output = "plays on \(named(device, "the Mac's default output"))"
+        } else {
+            output = "on"
+        }
+        if let played = sound.output, played.frames > 0 {
+            output += ", the guest played \(seconds(played.frames)) s"
+            if let peak = played.peak {
+                output += ", peak " + String(format: "%.1f", peak) + " dBFS"
+            }
+            if played.device != nil {
+                output += ", \(played.underruns) underruns"
+            }
+            if let latency = played.latency {
+                output += ", " + describe(latency)
+            }
+        }
+        var microphone = "microphone \(sound.microphone.spoken)"
+        if let recorded = sound.input {
+            if let device = recorded.device, sound.microphone == .live {
+                microphone += " from \(named(device, "the Mac's default input"))"
+            }
+            if recorded.frames > 0 {
+                microphone += ", \(seconds(recorded.frames)) s recorded"
+            }
+            if let latency = recorded.latency, sound.microphone == .live {
+                microphone += ", " + describe(latency)
+            }
+        }
+        var parts = [output, microphone]
+        if let access = sound.access {
+            let answer =
+                switch access {
+                case .granted: "macOS allows OSMates the microphone"
+                case .denied: "macOS denied OSMates the microphone"
+                case .undetermined: "macOS has not asked for the microphone"
+                }
+            parts.append(answer)
+        }
+        if sound.missedServices > 0 {
+            parts.append("\(sound.missedServices) transfers missed their time")
+        }
+        return "Sound: " + parts.joined(separator: "; ") + "."
+    }
+
+    private static func describe(_ latency: SoundLatency) -> String {
+        "latency \(milliseconds(latency.osmates)) ms of OSMates' and \(milliseconds(latency.device)) ms of the device's"
+    }
+
+    private static func seconds(_ frames: UInt64) -> String {
+        String(format: "%.1f", Double(frames) / 48_000)
+    }
+
+    private static func milliseconds(_ duration: Duration) -> Int {
+        Int((Double(duration / .microseconds(1)) / 1000).rounded())
     }
 
     // A growth the guest has yet to make, and why; macOS grows its container only through the agent (ADR-0088).

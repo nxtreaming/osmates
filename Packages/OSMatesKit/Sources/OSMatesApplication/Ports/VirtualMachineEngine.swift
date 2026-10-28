@@ -74,6 +74,13 @@ public protocol RunningMachine: Sendable {
     // The real-time clock counts `offset` from the Mac's UTC clock from now on, and the machine keeps it as it keeps
     // what the guest sets (ADR-0065). Throws on an engine whose clock the host does not keep.
     func setRealTimeClock(_ offset: RealTimeClockOffset) async throws
+    // The person's sound settings (ADR-0099). Throws on an engine without sound.
+    func setSound(_ settings: SoundSettings) async throws
+    // Whether an agent's lease drives the machine, which keeps the Mac's microphone from the guest (ADR-0099), apart
+    // from the settings so that neither change undoes the other; nothing on an engine without sound.
+    func setAgentDrives(_ drives: Bool) async
+    // Nil on an engine without sound.
+    func soundStatus() async -> SoundStatus?
 }
 
 public enum MemorySaving: Sendable, Equatable {
@@ -133,6 +140,10 @@ public enum MachineEvent: Sendable, Equatable {
     case restarted(lastScreen: Data?)
     // The guest's kernel console told of a panic, its end, an oops or a disk error (ADR-0073).
     case guestKernelFault(GuestKernelFault)
+    // What the window shows of the machine's sound, each time it settles in another state; the Mac's sound could not
+    // start, for this reason (ADR-0099).
+    case sound(SoundReport)
+    case soundUnavailable(String)
 }
 
 // What the display device made of a new size.

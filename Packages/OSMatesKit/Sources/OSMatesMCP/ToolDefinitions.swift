@@ -93,9 +93,11 @@ extension VirtualMachineToolbox {
                 the folders of the Mac it shares with the drive the guest sees them under, the ports of this Mac it \
                 forwards to the guest, its snapshots, the space its disk takes on the Mac, and whether its guest has \
                 yet to grow its system volume to fill a grown disk. It says when the machine's disk image is in so \
-                many pieces on the Mac that snapshots and clones hold it longer. For a running machine on the \
-                Hypervisor.framework engine that is not paused, activity gives how busy the guest kept its CPUs over \
-                the last 5 seconds, and the CPU and power its process takes on the Mac.
+                many pieces on the Mac that snapshots and clones hold it longer. For a machine on the \
+                Hypervisor.framework engine, sound gives whether the Mac mutes it, the microphone's state and macOS's \
+                answer, and while it runs the frames each stream took, the peak and the latency, without naming the \
+                Mac's devices. For a running machine on that engine that is not paused, activity gives how busy the \
+                guest kept its CPUs over the last 5 seconds, and the CPU and power its process takes on the Mac.
                 """,
             inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
         MCPTool(
@@ -179,11 +181,11 @@ extension VirtualMachineToolbox {
                 Makes a new machine from another, as it is now or as one of its snapshots was, without copying its \
                 disk. A running source keeps running; it is held while its disk is copied, longer when vm_info says \
                 its disk image is in many pieces. The clone has a new name, identity and MAC address, keeps its \
-                source's shared folders of the Mac, which it can change, does not share the clipboard, and has none \
-                of its source's forwards of this Mac's ports. ephemeral deletes it once it stops; bind_to_session \
-                stops it when this MCP session ends. preset agent-sandbox makes it ephemeral with no shares and the \
-                clipboard off, for an agent to work in on a copy of a folder that vm_workspace_push puts in once it \
-                runs; its network is the source's.
+                source's shared folders of the Mac, which it can change, does not share the clipboard, has none of its \
+                source's forwards of this Mac's ports, and is muted on the Mac. ephemeral deletes it once it stops; \
+                bind_to_session stops it when this MCP session ends. preset agent-sandbox makes it ephemeral with no \
+                shares and the clipboard off, for an agent to work in on a copy of a folder that vm_workspace_push \
+                puts in once it runs; its network is the source's.
                 """,
             inputSchema: object(
                 [

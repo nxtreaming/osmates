@@ -166,7 +166,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 try output.printJSON(info)
                 return
             }
-            print(VirtualMachineToolbox.describe(info))
+            print(VirtualMachineToolbox.describe(info, namesMacDevices: true))
         }
     }
 

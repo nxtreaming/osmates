@@ -238,6 +238,9 @@ public final class FakeMachine: RunningMachine {
         var suspends: [URL] = []
         var suspendFailure: (any Error)?
         var suspendHold = Hold()
+        var soundSettings: [SoundSettings] = []
+        var agentDrives: [Bool] = []
+        var soundStatus: SoundStatus?
         var restored = RestoredMemory(
             savedAt: Date(timeIntervalSince1970: 1_790_000_000), interruptController: .frameworkState)
         var consumed = 0
@@ -913,6 +916,40 @@ extension FakeMachine {
             if state.realTimeClockOffsets.last != offset {
                 state.realTimeClockOffsets.append(offset)
             }
+        }
+    }
+
+    // Each sound setting the machine was given, and each word on whether an agent drives, which `steps` also lists
+    // (ADR-0099).
+    public var soundSettings: [SoundSettings] {
+        state.withLock { $0.soundSettings }
+    }
+
+    public var agentDrives: [Bool] {
+        state.withLock { $0.agentDrives }
+    }
+
+    // What `soundStatus` answers; the last settings without counters otherwise.
+    public func setSoundStatus(_ status: SoundStatus?) {
+        state.withLock { $0.soundStatus = status }
+    }
+
+    public func setSound(_ settings: SoundSettings) async throws {
+        guard spec.boot.engine == .hypervisor else { throw SoundError.notOnThisEngine }
+        state.withLock { $0.soundSettings.append(settings) }
+    }
+
+    public func setAgentDrives(_ drives: Bool) async {
+        state.withLock { state in
+            state.agentDrives.append(drives)
+            state.steps.append("agent drives \(drives)")
+        }
+    }
+
+    public func soundStatus() async -> SoundStatus? {
+        guard spec.boot.engine == .hypervisor else { return nil }
+        return state.withLock { state in
+            state.soundStatus ?? SoundStatus(settings: state.soundSettings.last ?? spec.sound ?? .quiet)
         }
     }
 }

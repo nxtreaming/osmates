@@ -807,6 +807,17 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         throw VirtualizationError.realTimeClockUnavailable
     }
 
+    // Until LX-08 (ADR-0099).
+    func setSound(_ settings: SoundSettings) async throws {
+        throw SoundError.notOnThisEngine
+    }
+
+    func setAgentDrives(_ drives: Bool) async {}
+
+    func soundStatus() async -> SoundStatus? {
+        nil
+    }
+
     func connectGuestAgent() async throws -> GuestAgentConnection {
         try await connectAgent(on: \.port)
     }

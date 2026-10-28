@@ -52,6 +52,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var lastBuild: AppBuild?
     // Whether agents' sessions on it are recorded; absent is off (ADR-0101).
     public var recording: RecordingSetting?
+    // An engine machine's; absent there is muted with the microphone off (ADR-0099).
+    public var sound: SoundSettings?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -83,7 +85,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         firstAgentAnswer: Date? = nil,
         agentAnsweredInLastRun: Bool? = nil,
         lastBuild: AppBuild? = nil,
-        recording: RecordingSetting? = nil
+        recording: RecordingSetting? = nil,
+        sound: SoundSettings? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -118,6 +121,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.agentAnsweredInLastRun = agentAnsweredInLastRun
         self.lastBuild = lastBuild
         self.recording = recording
+        self.sound = sound
         self.processor = processor ?? ProcessorModel.standard(for: engine)
     }
 
@@ -151,6 +155,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         spec.shortcuts = shortcuts
         spec.generation = generation
         spec.forwards = forwards.flatMap { $0.isEmpty ? nil : $0 }
+        spec.sound = engine == .hypervisor ? sound ?? .quiet : sound
         spec.partitionGrowth = partitionGrowth.flatMap { $0.retries ? $0.diskSize : nil }
         // A throwaway clone ends when it stops, so it has nothing to suspend to (ADR-0064).
         spec.suspension = isEphemeral ? nil : bundle.suspension.url

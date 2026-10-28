@@ -267,6 +267,7 @@ public enum WorkerRequest: Codable, Sendable {
     case workerLog
     case apply(MachineSettingChange)
     case clipboardStatus
+    case soundStatus
     case shares
     case activity
     case remountShares
@@ -292,6 +293,7 @@ public enum WorkerReply: Codable, Sendable {
     case guestAgentWait(GuestAgentWait)
     case agentStatus(GuestAgentStatus)
     case clipboardStatus(ClipboardStatus)
+    case soundStatus(SoundStatus?)
     case shares([ShareStatus])
     case activity(MachineActivity?)
     case shareMount(ShareMount)

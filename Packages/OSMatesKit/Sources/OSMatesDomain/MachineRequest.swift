@@ -84,11 +84,13 @@ public struct CloneRequest: Codable, Hashable, Sendable {
     public var preset: MachinePreset?
     // Nil keeps the source's; only a preset sets it (ADR-0101).
     public var recording: RecordingSetting?
+    // Nil keeps an engine source's, and mutes an agent's clone; a throwaway run and a preset mute it (ADR-0099).
+    public var muted: Bool?
 
     public init(
         source: String, snapshot: String? = nil, name: String, isEphemeral: Bool = false, ownerProcess: Int32? = nil,
         clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil, creator: String? = nil,
-        preset: MachinePreset? = nil, recording: RecordingSetting? = nil
+        preset: MachinePreset? = nil, recording: RecordingSetting? = nil, muted: Bool? = nil
     ) {
         self.source = source
         self.snapshot = snapshot
@@ -100,6 +102,7 @@ public struct CloneRequest: Codable, Hashable, Sendable {
         self.creator = creator
         self.preset = preset
         self.recording = recording
+        self.muted = muted
     }
 
     // The request as its preset leaves it.

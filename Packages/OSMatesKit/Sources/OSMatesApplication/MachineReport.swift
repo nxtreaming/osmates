@@ -31,6 +31,8 @@ public struct MachineReport: Hashable, Sendable {
     // The version of the osmatesd of another build the worker meets, which ends the machine only through `end`
     // (ADR-0093 point 14).
     public var otherBuild: String?
+    // An engine machine's sound settings, microphone and Mac devices, without its counters (ADR-0099).
+    public var sound: SoundReport?
 
     public init(
         state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,
@@ -38,7 +40,7 @@ public struct MachineReport: Hashable, Sendable {
         shortcuts: ShortcutProfile? = nil, isTakingSnapshot: Bool = false, shutdownWait: ShutdownWait? = nil,
         isShutDownUnanswered: Bool = false, control: ControlState? = nil, network: GuestNetwork? = nil,
         networkProblem: HostNetworkProblem? = nil, canSuspend: Bool = false, isSuspending: Bool = false,
-        otherBuild: String? = nil
+        otherBuild: String? = nil, sound: SoundReport? = nil
     ) {
         self.state = state
         self.detail = detail
@@ -56,5 +58,6 @@ public struct MachineReport: Hashable, Sendable {
         self.canSuspend = canSuspend
         self.isSuspending = isSuspending
         self.otherBuild = otherBuild
+        self.sound = sound
     }
 }

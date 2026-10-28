@@ -698,3 +698,42 @@ extension AgentGateTests {
         #expect(world.control.inputOrigins.isEmpty)
     }
 }
+
+// An engine machine's sound reaches an agent without the Mac's device names, and an agent's clone of one is muted
+// whatever its request says (ADR-0099 points 11 and 13).
+extension AgentGateTests {
+    func windowsMachine(sound: SoundSettings) async throws -> MachineConfiguration {
+        var machine = try await world.machine()
+        machine.operatingSystem = .windows
+        machine.processor = ProcessorModel.standard(for: machine.engine)
+        machine.memorySize = 4 << 30
+        machine.sound = sound
+        try await world.store.update(machine)
+        return machine
+    }
+
+    @Test func anAgentLearnsNoMacSoundDevice() async throws {
+        let machine = try await windowsMachine(sound: .standard)
+        try await world.run(machine)
+        world.control.soundDevices = ("MacBook Pro Speakers", "MacBook Pro Microphone")
+        try await world.grant([.observe], on: .machine("dev"))
+        #expect(try await world.supervisor.info(of: "dev").sound?.input?.device == "MacBook Pro Microphone")
+
+        let info = try await world.gate(try await world.session()).info(of: "dev")
+
+        let sound = try #require(info.sound)
+        #expect(sound.output?.frames == 48_000 && sound.input?.frames == 48_000)
+        #expect(sound.output?.device == nil && sound.input?.device == nil)
+    }
+
+    @Test func anAgentsCloneIsMuted() async throws {
+        _ = try await windowsMachine(sound: .standard)
+        try await world.grant([.lifecycle], on: .machine("dev"))
+        try await world.grant([.lifecycle], on: .newMachines)
+
+        let clone = try await world.gate(try await world.session()).cloneMachine(
+            CloneRequest(source: "dev", name: "copy", muted: false))
+
+        #expect(clone.sound == .quiet)
+    }
+}

@@ -57,7 +57,7 @@ extension VirtualMachineToolbox {
         do {
             switch kind {
             case "info":
-                let info = try await service.info(of: name)
+                let info = try await agentInfo(of: name)
                 return [
                     .text(
                         uri: uri, mimeType: "application/json",

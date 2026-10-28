@@ -34,6 +34,8 @@ public protocol MachineControl: Sendable {
     // A setting that changes while the machine runs, before osmatesd records it.
     func apply(_ change: MachineSettingChange) async throws
     func clipboardStatus() async throws -> ClipboardStatus
+    // The machine's sound with its counters; nil on an engine without sound (ADR-0099).
+    func soundStatus() async throws -> SoundStatus?
     // What the guest sees of the machine's shares (ADR-0043).
     func shares() async throws -> [ShareStatus]
     // Nil while the machine is paused, and on an engine that cannot tell (ADR-0076).
