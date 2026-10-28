@@ -1003,6 +1003,29 @@
                 "valueName": "disk"
               },
               {
+                "abstract": "Record agents' sessions: off or on.",
+                "allValues": [
+                  "off",
+                  "on"
+                ],
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "record"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "record"
+                },
+                "shouldDisplay": true,
+                "valueName": "off|on"
+              },
+              {
                 "abstract": "Print machine-readable JSON.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -1023,7 +1046,7 @@
               }
             ],
             "commandName": "set",
-            "discussion": "--clipboard says how a Windows machine's clipboard meets the Mac's pasteboard: off, to-guest (the Mac's content on Edit > Paste in the machine's window), to-mac (what changes in the guest while its window is in front) or both.\n\n--shortcuts says how Command reaches a Windows or Linux guest from the machine's window: mac, the default, makes ⌘C Ctrl+C, ⌘Tab Alt+Tab and ⌘Space the Windows or Super key; pc makes Command the Windows or Super key. Agents' keys go as named either way. macOS machines get the Mac's keys as they are.\n\n--share gives a machine a folder of the Mac, which Windows shows under its share drive, such as Z:\\name, and Linux and macOS under /mnt/osmates/name and /Volumes/osmates/name once the guest agent has mounted them. A share of the same name is replaced, which is how --read-only goes on or off for one. --read-only keeps the guest from changing the shares the command gives. The Mac's changes to a writable share reach the guest's file watchers as changes; --no-events leaves them out for the shares the command gives. --unshare takes one away.\n\n--forward listens on the Mac's 127.0.0.1 and ::1 and carries each connection through the guest agent to the guest: to its localhost unless an address it has is given, such as 8080:80, 15353:53/udp or 9000:[::1]:9000. A forward of a port already forwarded replaces its target; --unforward 8080 or 15353/udp removes one. Mac ports below 1024 are refused: only root binds them there. A Mac program that starts later on the same port loses its localhost clients to the forward until --unforward removes it. Clones and `osmates run` get none.\n\n--cpus, --memory, --processor-name and --network change only while the machine is shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its engine's limits and its system's minimums. --network is nat, or shared:<name>, a network machines share; the machine keeps its MAC address. Machines on a shared network lose their connection for a few seconds, and get new addresses, when osmatesd restarts.\n\n--processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when the machine was made.\n\n--disk grows the disk of a machine that is shut down, such as to 96G, as a job that Control-C cancels; a disk never shrinks, and the same size asks the guest again. The guest grows its system volume to fill the disk at its next start, which `osmates vm info` shows. A macOS machine's recovery container moves to the disk's new end first. A snapshot keeps the size it was taken with, which a revert to it or a clone of it gives back. The other options apply once the disk has grown.\n\nA machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares and forwards.",
+            "discussion": "--clipboard says how a Windows machine's clipboard meets the Mac's pasteboard: off, to-guest (the Mac's content on Edit > Paste in the machine's window), to-mac (what changes in the guest while its window is in front) or both.\n\n--shortcuts says how Command reaches a Windows or Linux guest from the machine's window: mac, the default, makes ⌘C Ctrl+C, ⌘Tab Alt+Tab and ⌘Space the Windows or Super key; pc makes Command the Windows or Super key. Agents' keys go as named either way. macOS machines get the Mac's keys as they are.\n\n--share gives a machine a folder of the Mac, which Windows shows under its share drive, such as Z:\\name, and Linux and macOS under /mnt/osmates/name and /Volumes/osmates/name once the guest agent has mounted them. A share of the same name is replaced, which is how --read-only goes on or off for one. --read-only keeps the guest from changing the shares the command gives. The Mac's changes to a writable share reach the guest's file watchers as changes; --no-events leaves them out for the shares the command gives. --unshare takes one away.\n\n--forward listens on the Mac's 127.0.0.1 and ::1 and carries each connection through the guest agent to the guest: to its localhost unless an address it has is given, such as 8080:80, 15353:53/udp or 9000:[::1]:9000. A forward of a port already forwarded replaces its target; --unforward 8080 or 15353/udp removes one. Mac ports below 1024 are refused: only root binds them there. A Mac program that starts later on the same port loses its localhost clients to the forward until --unforward removes it. Clones and `osmates run` get none.\n\n--cpus, --memory, --processor-name and --network change only while the machine is shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its engine's limits and its system's minimums. --network is nat, or shared:<name>, a network machines share; the machine keeps its MAC address. Machines on a shared network lose their connection for a few seconds, and get new addresses, when osmatesd restarts.\n\n--record on keeps each agent's session on the machine: the screenshots it got, a screen after each of its steps while it held the machine, the accessibility trees it read and its programs' output, for 14 days, outside Time Machine; `osmates recordings` lists, shows and exports them. It applies at once, and an agent's session already going is recorded from its next call. Clones keep it; the agent-sandbox preset turns it on. Agents can't change it or read recordings through OSMates.\n\n--processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when the machine was made.\n\n--disk grows the disk of a machine that is shut down, such as to 96G, as a job that Control-C cancels; a disk never shrinks, and the same size asks the guest again. The guest grows its system volume to fill the disk at its next start, which `osmates vm info` shows. A macOS machine's recovery container moves to the disk's new end first. A snapshot keeps the size it was taken with, which a revert to it or a clone of it gives back. The other options apply once the disk has grown.\n\nA machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares and forwards.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -4846,6 +4869,137 @@
             "superCommands": [
               "osmates",
               "audit"
+            ]
+          }
+        ],
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "List, show and export recordings of agents' sessions.",
+        "arguments": [],
+        "commandName": "recordings",
+        "discussion": "A machine whose recording is on, with `osmates vm set <machine> --record on` or the agent-sandbox preset, keeps each agent's session on it: the screenshots the agent got, a screen after each of its steps while it held the machine, the accessibility trees it read and its programs' output. OSMates keeps a recording 14 days, outside Time Machine, at most 10 GiB for all of them. Agents can't read recordings through OSMates; programs that run as you can.\n\nexport writes an Agent Trajectory Interchange Format (ATIF) v1.6 folder, which other tools read. A cast holds what an untrusted guest printed: play it in asciinema's web player, not in your terminal.",
+        "shouldDisplay": true,
+        "subcommands": [
+          {
+            "abstract": "List recordings, oldest first, or a machine's.",
+            "arguments": [
+              {
+                "abstract": "A machine's name or identifier, also once it is deleted.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "list",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "recordings"
+            ]
+          },
+          {
+            "abstract": "Show a recording's steps, a line each, without what its programs printed or its trees.",
+            "arguments": [
+              {
+                "abstract": "The recording, such as rec-0123456789ab.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "recording"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "show",
+            "discussion": "Each step has its time, its tool and JSON-RPC id, its requests, how it ended and the screens it shows. --json prints the ATIF document, with the recording's own files as its paths.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "recordings"
+            ]
+          },
+          {
+            "abstract": "Export a recording as an ATIF v1.6 trajectory.",
+            "arguments": [
+              {
+                "abstract": "The recording, such as rec-0123456789ab.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "recording"
+              },
+              {
+                "abstract": "The folder to write; ./<recording> by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "to"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "to"
+                },
+                "shouldDisplay": true,
+                "valueName": "folder"
+              }
+            ],
+            "commandName": "export",
+            "discussion": "Writes trajectory.json with images/, trees/ and casts/ beside it into a new or empty folder, checking each file's SHA-256 against the recording's index while it copies and the index against the audit trail. Exits 1, naming what differs or is missing, or a recording that is still open, after writing the rest. A call the trail has no result for, such as one osmatesd's exit cut, is only a note.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "recordings"
             ]
           }
         ],

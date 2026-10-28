@@ -56,6 +56,9 @@
   audit trail's requests are the app's and the command line's; `osmatesd` finds a command line's client as it finds an
   agent's, for the trail only; an agent's paths on the Mac refuse OSMates' own folders before any question; reading the
   trail is never an agent's.
+  Points 10, 11 and 13 are amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md): a lease
+  of a recorded machine starts with a screen of it, after the session's snapshot; the recording setting is the person's;
+  recordings are read by the app and the command line only.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

@@ -107,6 +107,7 @@ osmates vm set win --shortcuts pc
 osmates vm set win --clipboard both
 osmates vm set win --processor-name "Lab CPU"
 osmates vm set dev --disk 64G
+osmates vm set dev --record on
 ```
 
 CPUs, memory, the network, the disk and the processor's name change while the machine is shut down, CPUs and memory within the limits of your Mac. The rest change at once. [The app](app.md#change-a-machines-settings) has the same settings.
@@ -122,3 +123,14 @@ osmates audit verify --against /Volumes/Backup/OSMates-Audit
 ```
 
 `audit show` prints the trail's records, oldest first, or its own JSON lines with `--json`. `audit verify` checks every record's hash and the chain between them, and names the file and line of each one that was changed, rewritten or deleted. `--against` also checks a copy of the trail's files, such as one Time Machine keeps. It exits 0 when it finds nothing wrong and 1 otherwise. Reading a backup needs Full Disk Access for your terminal. [AI agents](agents.md#see-what-agents-did) has what the trail keeps.
+
+## Read recordings of agents' sessions
+
+```sh
+osmates recordings list dev --json
+osmates recordings show rec-0123456789ab
+osmates recordings show rec-0123456789ab --json
+osmates recordings export rec-0123456789ab --to ./session
+```
+
+`recordings list` prints each recording with its machine, agent, when it opened and closed, its calls and its size. `recordings show` prints a line for each step with its tool, how it ended and its screens, or the whole trajectory with `--json`; it never prints what a program printed. `recordings export` writes `trajectory.json` with `images/`, `trees/` and `casts/` into a new or empty folder, and exits 1 naming each file that differs from the recording or is missing, a recording the audit trail doesn't match, or one that is still open. A call the audit trail has no result for, such as one cut by osmatesd's exit, is printed as a note. [AI agents](agents.md#record-what-agents-do) has what a recording keeps.

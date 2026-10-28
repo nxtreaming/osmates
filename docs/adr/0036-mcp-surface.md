@@ -28,6 +28,8 @@
   `vm_write_clipboard` and `vm_logs`.
   Points 1 and 9 are amended by [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): no tool
   or resource reads the audit trail; the tool count stays 39.
+  Points 1 and 9 are amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md): no tool or
+  resource reads a recording; the tool count stays 39; `vm_info` says whether the machine records agents' sessions.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests` (with `everyToolWithAnImageTakesItsSizeAndFormat`), `MCPServerTests`,
   `MCPApprovalTests` (`refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`),

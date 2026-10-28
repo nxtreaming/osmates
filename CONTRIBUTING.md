@@ -305,6 +305,10 @@ only at an otherwise idle Mac. `make contract` allows each client by its program
 `IntegrationTests.Audit` reads OSMates' audit trail and checks copies of its files in a temporary folder; it never
 changes the trail, and it restarts `osmatesd` twice to close two files
 ([ADR-0098](docs/adr/0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md)).
+`IntegrationTests.Recording` turns recording on only for the machines it makes and exports into a temporary folder;
+the recordings stay in `~/Library/Application Support/OSMates/Recordings` until they are pruned (14 days or the
+10 GiB cap)
+([ADR-0101](docs/adr/0101-an-agents-session-is-recorded-beside-the-audit-trail.md)).
 
 `make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor` by default), each through its
 own command-line tool, which must be installed and signed in. The first `screen_text` or `vm text` of a new build

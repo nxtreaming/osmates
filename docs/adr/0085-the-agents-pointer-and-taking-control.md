@@ -21,6 +21,9 @@
   Amended by part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a suspended machine has no agent to take
   control from or resume, so Take Control and Resume Agent are refused with how it resumes and are off in the library
   and the window, End Agent Session still ends the lease, and a quit suspends a machine the person holds as any other.
+  Points 1 and 12 are amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md):
+  `ControlState` says the session is recorded and the window's accessory shows it; OSMates' own screens carry no
+  overlay.
 - Date: 2026-10-26
 - Evidence: `SharedControlTests`, `KeyRouterTests` (`watchingDeliversNothing`, `theFirstKeyForTheGuestTakesControl`,
   `aCommandTapTakesControlOnWindowsAndLinux`, `modifiersAloneAndTheReleaseChordDoNotTakeControl`,
