@@ -109,6 +109,7 @@
 - Ngày 2026-10-26 DV-02 từ L lên XL theo thiết kế, 19,5 ngày: share trên máy VZ, phát lại thay đổi của Mac, workspace
   và preset "agent sandbox".
 - Ngày 2026-10-27 LX-01 từ M lên L theo thiết kế, 9 ngày: thêm 2 ngày.
+- Ngày 2026-10-28 SF-07 từ M lên L theo thiết kế, 9 ngày: thêm 4 ngày.
 - WG-13 nằm ngoài đường găng, nhưng một người làm nên vẫn tốn tới 2 ngày.
 
 ## 4. Danh sách task
@@ -524,8 +525,18 @@ Chung:
 - [ ] **SF-06** (P0, L) Proxy credential:
   - Guest chỉ có placeholder; proxy thay giá trị thật từ Keychain cho host trong allowlist, lọc phản hồi.
   - Giá trị thật không bao giờ vào guest hay kết quả MCP.
-- [ ] **SF-07** (P1, M) Audit log append-only ở host: JSONL có chuỗi hash, ghi tool call, exec, input, chuyển file, mạng, lifecycle.
-  - Xong khi: log của một máy còn đọc được sau `vm delete` và sau khi clone dùng-một-lần tự xóa; guest và agent qua MCP không xóa hay sửa được nó; sửa hay xóa một dòng trong file thì kiểm chuỗi hash báo đúng dòng đó.
+- [ ] **SF-07** (P1, L) Audit log append-only ở host ([ADR-0098](adr/0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md)): một trail JSON Lines trong `~/Library/Application Support/OSMates/Audit`, ngoài mọi bundle, chỉ `osmatesd` ghi.
+  - Ghi mỗi tool call MCP của agent (tên tool và id lời gọi) và mọi request của phiên agent có nêu máy, kể cả đọc, bị từ chối hay phải hỏi; mọi thay đổi từ app, CLI và cửa sổ máy; drain lúc cập nhật; kết thúc của job, nối với lời gọi đã chạy nó; phiên agent mở và đóng; lifecycle, lease, workspace và địa chỉ mạng của guest; snapshot và retention `osmatesd` tự làm.
+  - Ai làm: app, cửa sổ máy, `osmatesd`, CLI kèm client đã chạy nó (tìm như cho `osmates mcp`), hay agent kèm phiên và client theo chữ ký.
+  - Không secret: lệnh chỉ có chương trình, số đối số và tên biến môi trường; input chỉ có số đếm; copy file và screenshot có kích thước và SHA-256; user-data, file ghi qua tool, clipboard, input và đầu ra của chương trình chỉ có kích thước; không giữ chữ lỗi của request mang secret.
+  - Mỗi dòng có `seq`, `prev` và `hash` (SHA-256 của dòng khi chưa có member `hash`); file tên `<seq đầu>-<giờ UTC>.jsonl`, mở bằng bản ghi `file` nối với dòng cuối file trước; file đang ghi có cờ `uappnd`, file đã đóng `uchg`; giữ 90 ngày, quá 1 GiB thì bỏ file cũ hơn 14 ngày, có bản ghi `prune` trước mỗi lần bỏ.
+  - Không ghi được thì từ chối agent; người dùng vẫn làm tiếp và trail có bản ghi `gap`. Đọc và kiểm chạy riêng, không giữ request nào.
+  - Head (seq và hash cuối) vào log hệ thống ở mỗi file mới, khi phiên agent đóng, tối đa mỗi phút khi có bản ghi và khi đóng; `verify` đọc lại bằng `log show` và so mọi head.
+  - Share, workspace và mọi đường dẫn trên Mac của agent không với tới thư mục của OSMates trong Application Support và Caches; MCP không có tool đọc trail, `osmatesd` từ chối request của phiên agent.
+  - `osmates audit show [<máy>]`, `osmates audit machines`, `osmates audit verify [--against <bản giữ lại>]`; app xem trail ở UI-06.
+  - Giới hạn: chương trình chạy bằng tài khoản của người, hay admin, viết lại được cả chuỗi; `verify` chỉ thấy so với head `osmatesd` giữ, head trong log hệ thống (vài ngày) hay bản Time Machine giữ.
+  - Từ M lên L theo thiết kế: 9 ngày.
+  - Xong khi: log của một máy còn đọc được sau `vm delete` và sau khi clone dùng-một-lần tự xóa; guest và agent qua MCP không xóa hay sửa được nó; sửa hay xóa một dòng trong file thì kiểm chuỗi hash báo đúng dòng đó. Kiểm bằng `IntegrationTests.Audit` trên máy Debian của thư viện và bước `audit` của bộ Windows trên clone của `winbase-dd8add0`; không file nào của trail chứa mật khẩu, chữ agent gõ hay nội dung clipboard.
 - [ ] **SF-08** (P1, L) Ghi lại phiên:
   - Screenshot mỗi bước, asciicast cho exec, log egress, video HEVC tùy chọn.
   - Giữ 14 ngày; xuất trajectory.
