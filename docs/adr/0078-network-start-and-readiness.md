@@ -12,6 +12,9 @@
   and 10), and ssh alone waits on for an address. Point 12 is amended by
   [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md):
   the known issue is in `docs/guide/known-issues.md`, not the README.
+  Point 7 is amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 2 and
+  [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) point 10 (2026-10-28): a revert
+  or an update that starts a run without its network again from the disk starts it without the network too.
 - Date: 2026-10-24
 - Evidence: `VmnetCallsTests`, `VmnetErrorTests`, `VmnetNetworkProviderTests`, `NetworkSpecTests`
   (`takesAnExternalInterfaceOnASharedNetwork`), `HostNetworkProblemTests`, `GuestReadinessCheckTests`,
