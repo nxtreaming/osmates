@@ -87,6 +87,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var heldUpdates: [CheckedContinuation<Void, Never>] = []
         var connected = true
         var commands: [GuestCommand] = []
+        var refusedPrograms: [String: String] = [:]
+        var hostname = FakeGuestAgent.info.hostname
         var processes: [String: Process] = [:]
         var released: [String] = []
         var files: [String: Data] = [:]
@@ -505,6 +507,9 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         -> GuestProcessStart
     {
         try await answer("process/start")
+        if let reason = state.withLock({ $0.refusedPrograms[request.arguments.first ?? ""] }) {
+            throw ServiceError.guestRequestFailed(reason)
+        }
         if again {
             return try state.withLock { state in
                 guard let record = state.processes[id] else { throw ServiceError.noSuchGuestProcess(id) }
@@ -835,6 +840,17 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         return GuestFileDigest(size: UInt64(contents.count), sha256: hash)
     }
 
+    // What the guest calls itself.
+    public var hostname: String {
+        get { state.withLock { $0.hostname } }
+        set { state.withLock { $0.hostname = newValue } }
+    }
+
+    // The agent refuses to start `program`, as when the guest has no such program.
+    public func refuseToStart(_ program: String, because reason: String) {
+        state.withLock { $0.refusedPrograms[program] = reason }
+    }
+
     public static let info = GuestInfo(
         hostname: "fake", operatingSystem: "Fake Linux", kernel: "6.12",
         addresses: [GuestAddress(interface: "enp0s1", address: "192.168.64.2")])
@@ -843,8 +859,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         try await answer("guest/info")
         var info = Self.info
         let offset: Duration
-        (info.sharesRoot, info.addresses, info.operatingSystem, offset) = state.withLock { state in
-            (state.sharesRoot, state.addresses, state.operatingSystem, state.clockOffset)
+        (info.hostname, info.sharesRoot, info.addresses, info.operatingSystem, offset) = state.withLock { state in
+            (state.hostname, state.sharesRoot, state.addresses, state.operatingSystem, state.clockOffset)
         }
         info.time = Date.now.addingTimeInterval(offset / .seconds(1))
         return info

@@ -48,6 +48,20 @@ import Testing
         return try await harness.callTool("input_actions", .object(arguments))
     }
 
+    // Diagnostics are the person's: no tool gathers them, and vm_logs keeps its sources (ADR-0100 point 16).
+    @Test func listsNoDiagnosticsTool() throws {
+        let tools = VirtualMachineToolbox.allTools
+        #expect(tools.count == 39)
+        for tool in tools {
+            for text in [tool.name, tool.title, tool.description] {
+                #expect(!text.lowercased().contains("diagnos"), "\(tool.name)")
+            }
+        }
+        let logs = try #require(tools.first { $0.name == "vm_logs" })
+        let sources = logs.inputSchema["properties"]?["source"]?["enum"]?.arrayValue?.compactMap(\.stringValue)
+        #expect(sources == ["console", "worker", "events"])
+    }
+
     @Test func stopsAMachineOrPowersItOff() async throws {
         try await startMachine()
 

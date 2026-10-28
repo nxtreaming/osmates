@@ -222,6 +222,29 @@ import Testing
         }
     }
 
+    // ADR-0100 point 17: osmatesd's own log for the app and the person, at most 1 MiB, never for an agent's session.
+    @Test func servesItsOwnLogToThePersonOnly() async throws {
+        var router = router()
+        router.daemonLog = { since, limit in "since \(Int(since.timeIntervalSince1970)) up to \(limit)" }
+        let request = DaemonRequest.daemonLog(since: Date(timeIntervalSince1970: 60), limit: 1 << 20)
+        guard case .log(let text) = await send(request, from: peer(.commandLine), router: router) else {
+            Issue.record("the person's daemonLog")
+            return
+        }
+        #expect(text == "since 60 up to 1048576")
+        let tooMuch = DaemonRequest.daemonLog(since: .now, limit: (1 << 20) + 1)
+        guard case .failure(.invalidInput) = await send(tooMuch, from: peer(.app), router: router) else {
+            Issue.record("a limit over 1 MiB was served")
+            return
+        }
+        let agent = try await agentPeer()
+        guard case .failure(.notPermitted(let denial)) = await send(request, from: agent, router: router) else {
+            Issue.record("an agent's session read osmatesd's log")
+            return
+        }
+        #expect(denial.reason == .personOnly)
+    }
+
     @Test func bindsTheTicketForTheServices() async throws {
         let jobs = TicketReadingJobs()
         _ = await send(.startJob(.deleteMachine("dev"), file: nil), from: peer(.app), router: router(jobs: jobs))

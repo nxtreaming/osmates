@@ -1,0 +1,58 @@
+Date/Time:        2026-10-27 04:00:42.772 +0700
+End time:         2026-10-27 04:35:13.330 +0700
+OS Version:       macOS 27.0.1 (Build 26A434)
+Architecture:     arm64e
+Report Version:   73
+Incident Identifier: 5B1F2C3D-4E5F-4607-8819-2A3B4C5D6E70
+Share With Devs:  Yes
+
+Data Source:      Microstackshots
+Shared Cache:     C284A291-B68B-3D0D-A1A0-3F866F87EFDC slid base address 0x19b95c000
+
+Command:          osmatesd
+Path:             /Users/USER/*/OSMates.app/Contents/Helpers/osmatesd
+Codesigning ID:   com.osmates.OSMates.Daemon
+Team ID:          ABCDE12345
+Resource Coalition: 16479
+On Behalf Of:     3 samples UNKNOWN [19079, 64704, 66098] (3 samples originated by UNKNOWN [19079, 64704, 66098])
+Architecture:     arm64
+PID:              71177
+
+Event:            disk writes
+Action taken:     none
+Writes:           2259.70 MB of file backed memory dirtied over 2071 seconds (1091.35 KB per second average), exceeding limit of 24.86 KB per second over 86400 seconds
+Writes limit:     2147.48 MB
+Limit duration:   86400s
+Writes caused:    2259.70 MB
+Writes duration:  2071s
+Duration:         2070.56s
+Duration Sampled: 1946.56s (event starts 107.16s before samples, event ends 16.84s after samples)
+Steps:            7 (3070 samples lost, 10.49 MB/step)
+
+Hardware model:   Mac16,11
+Active cpus:      12
+Memory size:      24 GB
+HW page size:     16384
+VM page size:     16384
+
+Models:           UNKNOWN
+
+OS Cryptex File Extents: 2078
+
+Heaviest stack for the target process:
+  4  thread_start + 8 (libsystem_pthread.dylib + 7404) [0x19c1e4cec]
+  4  _pthread_start + 136 (libsystem_pthread.dylib + 27904) [0x19c1e9d00]
+  4  __NSThread__start__ + 732 (Foundation + 343208) [0x19d9a6ca8]
+  4  thunk for @escaping @callee_guaranteed @Sendable () -> () + 48 (<compiler-generated> in osmatesd + 13687100) [0x10173993c]
+  4  closure #2 in LibraryTrash.schedule(_:was:) + 36 (LibraryTrash.swift:86,41 in osmatesd + 14035048) [0x10178e868]
+  4  LibraryTrash.removeAll() + 1804 (LibraryTrash.swift:99,13 in osmatesd + 14036868) [0x10178ef84]
+  4  LibraryTrash.removeOne(_:was:) + 540 (LibraryTrash.swift:123,17 in osmatesd + 14037928) [0x10178f3a8]
+  4  closure #1 in variable initialization expression of static LibraryTrash.removeItem + 124 (LibraryTrash.swift:9,94 in osmatesd + 14019460) [0x10178ab84]
+  4  @objc _NSFileManagerBridge.removeItem(at:) + 184 (Foundation + 5414896) [0x19de7cff0]
+  4  _FileManagerImpl.removeItem(at:) + 180 (Foundation + 5485412) [0x19de8e364]
+  4  specialized static _FileOperations.removeFile(_:with:) + 296 (Foundation + 5715396) [0x19dec65c4]
+  4  specialized static _FileOperations._removeFile(_:_:with:) + 440 (Foundation + 5715004) [0x19dec643c]
+  4  specialized static _FileOperations._removeFile(_:_:state:) + 80 (Foundation + 5706968) [0x19dec44d8]
+  4  removefile + 332 (libremovefile.dylib + 2660) [0x1acde8a64]
+  4  __removefile_tree_walker + 624 (libremovefile.dylib + 3684) [0x1acde8e64]
+  4  __unlink + 8 (libsystem_kernel.dylib + 19632) [0x19c1a8cb0]

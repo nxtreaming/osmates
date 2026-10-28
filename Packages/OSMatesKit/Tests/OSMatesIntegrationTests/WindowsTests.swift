@@ -1219,6 +1219,7 @@ extension IntegrationTests {
                 "agent-silence": { try await outlivesAHeldAgent($0) },
                 "agent-down": { try await answersWhileTheAgentIsStopped($0) },
                 "stops": { try await stopsThroughTheAgent($0) },
+                "diagnostics": { try await collectsDiagnostics($0) },
                 "restarts": { try await restartsRepeatedly($0) },
                 "power-supply": { try await followsThePowerSupply($0) },
                 "secure-boot": { try await checksSecureBootAndTheTPM($0) },
@@ -1868,6 +1869,55 @@ extension IntegrationTests {
             try await run.showsTheDesktop()
             #expect(try environment.event("is signed in", of: name, after: mark) != nil)
             #expect(try hardware(of: name, in: environment) == started, "after a restart")
+        }
+
+        // UI-10: a clean stop through the agent, then `osmates diagnostics`: the guest part has that stop's 1074 and the
+        // storage and service queries' headers, and no name of the clone, its computer or the person (ADR-0100 point 7).
+        func collectsDiagnostics(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            // A clone keeps its source's computer name, so the guest says what it is.
+            let computer = try environment.guestOutput(name, "cmd.exe", "/c", "hostname")
+            let query = "/q:*[System[(EventID=1074)]]"
+            let earlier =
+                Self.agentStops(
+                    in: try environment.guestOutput(
+                        name, ["wevtutil.exe", "qe", "System", "/rd:true", "/f:text", query, "/c:10"])
+                ).max() ?? .distantPast
+            try await environment.stopsAndWaits(name)
+            try await run.startsAlone(name)
+            _ = try environment.guestOutput(name, "cmd.exe", "/c", "ver")
+            let id = try #require(try environment.virtualMachines().first { $0.name == name }?.id)
+            let folder = environment.workDirectory.appending(path: "diagnostics-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let output = try environment.run(environment.cli, "diagnostics", name, "--output", folder.path, "--json")
+            let result = try JSONDecoder().decode(DiagnosticsResult.self, from: Data(output.utf8))
+            let scan = try ArchiveScan.scan(URL(filePath: result.fileName))
+            #expect(scan.problems.isEmpty, "\(scan.problems)")
+            let guest = try #require(scan.files["machines/\(id)/guest.log"], "\(result.leftOut)")
+            #expect(guest.contains("== stornvme and disk errors and warnings, newest 50 =="))
+            #expect(guest.contains("== Service Control Manager 7031 and 7034, newest 20 =="))
+            #expect(
+                Self.agentStops(in: guest).contains { $0 > earlier },
+                "the step's own stop, after \(earlier): \(guest.prefix(2000))")
+            #expect(!computer.isEmpty)
+            for (path, text) in scan.files {
+                #expect(!text.contains(name), "\(path) names the clone")
+                #expect(!text.lowercased().contains(computer.lowercased()), "\(path) names the computer \(computer)")
+                #expect(!text.contains(NSHomeDirectory()), "\(path) has the home folder")
+            }
+            #expect(scan.files["logs/osmates.log"]?.contains("Hypervisor.framework on this Mac:") == true)
+        }
+
+        // User32 1074 events the agent started, by their `Date:` in UTC, as `wevtutil /f:text` prints them.
+        static func agentStops(in text: String) -> [Date] {
+            text.components(separatedBy: "Event[")
+                .filter { $0.contains("1074") && $0.lowercased().contains("osmates-agent.exe") }
+                .compactMap { event in
+                    event.firstMatch(of: /Date: (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)/).flatMap {
+                        try? Date.ISO8601FormatStyle().parse(String($0.1) + "Z")
+                    }
+                }
         }
 
         static let restarts = 20

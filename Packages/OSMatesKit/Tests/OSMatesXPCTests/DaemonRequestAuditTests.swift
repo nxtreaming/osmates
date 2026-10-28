@@ -60,6 +60,7 @@ import Testing
         .grant(GrantRequest(client: "c", target: .newMachines, scopes: [.observe], duration: .day)),
         .revoke(RevokeRequest(client: "c")), .bringBackStatus, .auditRecords(AuditQuery()), .auditMachines,
         .verifyAudit, .recordings(machine: nil), .recordingIndex(RecordingIndexQuery(id: RecordingID())),
+        .daemonLog(since: Date(timeIntervalSince1970: 0), limit: 1024),
     ]
 
     static let guests: [GuestRequest] = [
@@ -99,7 +100,8 @@ import Testing
             .listTemplates, .latestRestoreImage, .library, .inspectInstallationFile, .inspectDiskImage,
             .offeredChecksum, .storageEstimate, .events, .job, .jobOutput, .listJobs, .checkIn, .rejoin, .report,
             .reportProgress, .reportStep, .record, .openAgentSession, .machineAccess, .approvals, .waitForApproval,
-            .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex:
+            .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex,
+            .daemonLog:
             .none
         }
     }
@@ -110,7 +112,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 71, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 72, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 18)
     }
 
@@ -201,6 +203,14 @@ import Testing
         for request in [DaemonRequest.auditRecords(AuditQuery()), .auditMachines, .verifyAudit] {
             #expect(request.allowedCallers == [.app, .person])
             #expect(request.isReadOnly)
+        }
+    }
+
+    // osmatesd's own log for diagnostics: a read the trail does not record, for no caller (ADR-0100 point 17).
+    @Test func recordsNoReadOfOsmatesdsOwnLog() {
+        let request = DaemonRequest.daemonLog(since: .now, limit: 1 << 20)
+        for caller in DaemonCaller.allCases {
+            #expect(request.auditCall(by: caller) == nil, "\(caller)")
         }
     }
 }

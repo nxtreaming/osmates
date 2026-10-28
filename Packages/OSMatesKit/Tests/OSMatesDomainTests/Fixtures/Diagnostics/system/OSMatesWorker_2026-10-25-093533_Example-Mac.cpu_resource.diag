@@ -1,0 +1,123 @@
+Date/Time:        2026-10-25 09:32:55.022 +0700
+End time:         2026-10-25 09:35:32.349 +0700
+OS Version:       macOS 27.0.1 (Build 26A434)
+Architecture:     arm64e
+Report Version:   73
+Incident Identifier: 632DDFE1-973A-4C59-A5D7-80B5F9033C75
+Share With Devs:  Yes
+
+Data Source:      Microstackshots
+Shared Cache:     C284A291-B68B-3D0D-A1A0-3F866F87EFDC slid base address 0x19082c000 (System Primary)
+
+Command:          OSMatesWorker
+Path:             /Users/USER/*/OSMates.app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker
+Identifier:       com.osmates.OSMates.Worker
+Version:          0.1.0 (1)
+Team ID:          ABCDE12345
+Is First Party:   No
+Beta Identifier:  0B1E2C3D-4E5F-4607-8819-2A3B4C5D6E7F
+Resource Coalition: "com.osmates.OSMates.Worker"(81891)
+Architecture:     arm64
+Parent:           UNKNOWN [1]
+PID:              82112
+
+Event:            cpu usage
+Action taken:     none
+CPU:              90 seconds cpu time over 157 seconds (57% cpu average), exceeding limit of 50% cpu over 180 seconds
+CPU limit:        90s
+Limit duration:   180s
+CPU used:         90s
+CPU duration:     157s
+Duration:         157.33s
+Duration Sampled: 128.38s (event starts 24.04s before samples, event ends 4.90s after samples)
+Steps:            21 (12 gigacycles/step, 137 samples lost)
+
+Hardware model:   Mac16,11
+Active cpus:      12
+Memory size:      24 GB
+HW page size:     16384
+VM page size:     16384
+Shared cache residency: 8.21% (551.69 MB / 6717.50 MB)
+
+Time Since Boot:  398308s
+Time Awake Since Boot: 398308s
+Time Since Wake:  n/a (machine hasn't slept)
+
+Fan speed:        1365 rpm
+Total CPU Time:   122.965s
+Advisory levels:  Battery -> 2, User -> 2, ThermalPressure -> 0, Combined -> 2
+Free disk space:  81.18 GB/460.43 GB, low space threshold 3072 MB
+Vnodes Available: 78.49% (206568/263168)
+Models:           none
+
+Preferred User Language: en-VN, vi-VN
+Country Code:     VN
+Keyboards:        ABC
+OS Cryptex File Extents: 2078
+
+Heaviest stack for the target process:
+  21  thread_start + 8 (libsystem_pthread.dylib + 7404) [0x1910b4cec]
+  21  _pthread_start + 136 (libsystem_pthread.dylib + 27904) [0x1910b9d00]
+  21  __NSThread__start__ + 732 (Foundation + 343208) [0x192876ca8]
+  21  thunk for @escaping @callee_guaranteed @Sendable () -> () + 48 (<compiler-generated> in OSMatesWorker.debug.dylib + 8852764) [0x10313d51c]
+  21  closure #2 in static VirtualCPUThreads.start<A>(_:qualityOfService:running:) + 168 (VirtualCPUThreads.swift:29,25 in OSMatesWorker.debug.dylib + 11176108) [0x1033748ac]
+  21  protocol witness for ThreadedCPU.run() in conformance VirtualCPU + 12 (<compiler-generated> in OSMatesWorker.debug.dylib + 11174168) [0x103374118]
+  21  VirtualCPU.run() + 96 (VirtualCPU.swift:200,9 in OSMatesWorker.debug.dylib + 11050644) [0x103355e94]
+  21  specialized withExtendedLifetime<A, B, C>(_:_:) + 12 (VirtualCPU.swift in OSMatesWorker.debug.dylib + 11050644) [0x103355e94]
+  21  closure #1 in VirtualCPU.run() + 532 (VirtualCPU.swift:214,25 in OSMatesWorker.debug.dylib + 11051312) [0x103356130]
+  21  VirtualCPU.execute() + 624 (VirtualCPU.swift:265,23 in OSMatesWorker.debug.dylib + 11054192) [0x103356c70]
+  21  Hv::Vcpu::run() + 92 (Hypervisor + 39552) [0x22ec4da80]
+  19  hv_trap + 8 (Hypervisor + 55604) [0x22ec51934]
+
+
+Powerstats for:   OSMatesWorker [82112] [unique pid 14297304]
+UUID:             E6A620D2-D527-33A6-8CE2-D6E6F602A20A
+Path:             /Users/USER/*/OSMates.app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker
+Identifier:       com.osmates.OSMates.Worker
+Version:          0.1.0 (1)
+Team ID:          ABCDE12345
+Is First Party:   No
+Beta Identifier:  0B1E2C3D-4E5F-4607-8819-2A3B4C5D6E7F
+Resource Coalition: 21 samples "com.osmates.OSMates.Worker"(81891)
+Architecture:     arm64
+Parent:           UNKNOWN [1]
+UID:              501
+Footprint:        9311.84 MB
+Pageins:          2 pages
+Start time:       2026-10-25 09:33:19.063 +0700
+End time:         2026-10-25 09:35:27.445 +0700
+Num samples:      21 (100%)
+Energy:           121.37 mWh
+Num threads:      3
+Primary state:    19 samples Non-Frontmost App, Non-Suppressed, Kernel mode, Effective Thread QoS User Initiated, Requested Thread QoS User Initiated, Override Thread QoS Unspecified, p-core
+User Activity:    21 samples Idle, 0 samples Active
+Power Source:     0 samples on Battery, 21 samples on AC
+  21  thread_start + 8 (libsystem_pthread.dylib + 7404) [0x1910b4cec]
+    21  _pthread_start + 136 (libsystem_pthread.dylib + 27904) [0x1910b9d00]
+      21  __NSThread__start__ + 732 (Foundation + 343208) [0x192876ca8]
+        21  thunk for @escaping @callee_guaranteed @Sendable () -> () + 48 (<compiler-generated> in OSMatesWorker.debug.dylib + 8852764) [0x10313d51c]
+          21  closure #2 in static VirtualCPUThreads.start<A>(_:qualityOfService:running:) + 168 (VirtualCPUThreads.swift:29,25 in OSMatesWorker.debug.dylib + 11176108) [0x1033748ac]
+            21  protocol witness for ThreadedCPU.run() in conformance VirtualCPU + 12 (<compiler-generated> in OSMatesWorker.debug.dylib + 11174168) [0x103374118]
+              21  VirtualCPU.run() + 96 (VirtualCPU.swift:200,9 in OSMatesWorker.debug.dylib + 11050644) [0x103355e94]
+                21  specialized withExtendedLifetime<A, B, C>(_:_:) + 12 (VirtualCPU.swift in OSMatesWorker.debug.dylib + 11050644) [0x103355e94]
+                  21  closure #1 in VirtualCPU.run() + 532 (VirtualCPU.swift:214,25 in OSMatesWorker.debug.dylib + 11051312) [0x103356130]
+                    21  VirtualCPU.execute() + 624 (VirtualCPU.swift:265,23 in OSMatesWorker.debug.dylib + 11054192) [0x103356c70]
+                      21  Hv::Vcpu::run() + 92 (Hypervisor + 39552) [0x22ec4da80]
+                        19  hv_trap + 8 (Hypervisor + 55604) [0x22ec51934]
+                        1   hv_trap + 4 (Hypervisor + 55600) [0x22ec51930]
+                          1   <User mode>
+                        1   Hv::Vcpu::run_once() + 288 (Hypervisor + 39184) [0x22ec4d910]
+                          1   Hv::Vcpu::handle_exception_exit() + 288 (Hypervisor + 20296) [0x22ec48f48]
+                            1   HvCore::Hypervisor::VcpuStateManager::handle_exception_exit(Base::Bitfield<Arm::EsrElx>, Arm::VirtualAddress, HvCore::PhysicalAddress) + 828 (Hypervisor + 322700) [0x22ec92c8c]
+                              1   HvCore::Hypervisor::VcpuStateManager::handle_system_register_access_exit(Base::Bitfield<Arm::IssTrappedMsrMrsOrSystemInstructionExecution>) + 156 (Hypervisor + 404900) [0x22eca6da4]
+                                1   Arm::Emulator::read_pmccntr_el0() + 88 (Hypervisor + 109792) [0x22ec5ece0]
+                                  1   mach_absolute_time + 108 (libsystem_kernel.dylib + 4344) [0x1910750f8]
+                                    1   <User mode>
+
+  Binary Images:
+           0x10016c000 -                ???  com.osmates.OSMates.Worker 0.1.0 (1) <E6A620D2-D527-33A6-8CE2-D6E6F602A20A>  /Users/USER/*/OSMates.app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker
+           0x1028cc000 -        0x103b57fff  OSMatesWorker.debug.dylib (0)        <E30227BC-D479-34E9-B7AF-EBD8CFD5130F>  /Users/USER/*/OSMates.app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker.debug.dylib
+           0x191074000 -        0x1910b29ab  libsystem_kernel.dylib (13432.1.9)   <F63BF418-8F75-34A4-AAF1-8CAF2B9B6A05>  /usr/lib/system/libsystem_kernel.dylib
+           0x1910b3000 -        0x1910bf91b  libsystem_pthread.dylib (553.0.1)    <5A1828C3-CBC2-3B85-BD07-C8ED10021A41>  /usr/lib/system/libsystem_pthread.dylib
+           0x192823000 -        0x193ae0287  com.apple.Foundation 6.9 (5027.0.69) <4317F7C6-73D2-3BE9-B010-F318F1198A1B>  /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+           0x22ec44000 -        0x22ecd800f  com.apple.Hypervisor 1.0 (1)         <1B4F3A6A-0558-36C6-850D-886311584AFC>  /System/Library/Frameworks/Hypervisor.framework/Versions/A/Hypervisor
