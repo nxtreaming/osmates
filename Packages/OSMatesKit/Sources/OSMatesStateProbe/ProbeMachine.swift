@@ -13,6 +13,7 @@ final class ProbeMachine: MachineContext, @unchecked Sendable {
 
     let bus: MMIOBus
     let device = ProbeDevice()
+    private let guestRAM: GuestRAM
     let ram: GuestMemory
     let interruptController: InterruptController
     let gate = MachineGate()
@@ -27,15 +28,9 @@ final class ProbeMachine: MachineContext, @unchecked Sendable {
         resetCount = Atomic(resets)
         try check(hv_vm_create(nil), "hv_vm_create")
         interruptController = try InterruptController()
-        guard let pointer = mmap(nil, Int(Self.memorySize), PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0),
-            pointer != MAP_FAILED
-        else { throw HypervisorError.call("mmap", errno) }
-        ram = GuestMemory(base: MemoryMap.ram, size: Self.memorySize, pointer: pointer)
-        try check(
-            hv_vm_map(
-                pointer, MemoryMap.ram, Int(Self.memorySize),
-                hv_memory_flags_t(HV_MEMORY_READ | HV_MEMORY_WRITE | HV_MEMORY_EXEC)),
-            "hv_vm_map")
+        guestRAM = try GuestRAM(base: MemoryMap.ram, size: Self.memorySize)
+        try guestRAM.map()
+        ram = guestRAM.memory
         bus = MMIOBus(devices: [device])
         gate.change { holds, _ in holds.holdForSnapshot() }
         // The probe reads the framework's own MIDR_EL1.

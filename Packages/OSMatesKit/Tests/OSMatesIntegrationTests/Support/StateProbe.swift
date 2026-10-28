@@ -9,11 +9,13 @@ enum StateProbe {
         var physicalTimer: Bool
         var streamingVectorLength: Int?
         var gicDataBytes: Int?
+        var untouchedPagesRead: Int
         var failure: String?
     }
 
     struct RestoreReport: Decodable {
         var usedPath: String?
+        var untouchedPagesRead: Int
         var memoryMatches: Bool
         var mismatches: [String]
         var gicDataRestored: Bool?

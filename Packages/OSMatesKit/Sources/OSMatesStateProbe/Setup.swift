@@ -58,6 +58,15 @@ struct Setup {
         address &* 0x9E37_79B9_7F4A_7C15 | 1
     }
 
+    // Neither writeMemory, the guest nor a restore's 1 MiB blocks reach these bytes (ADR-0097).
+    static var untouched: Range<Int> {
+        9 << 20..<Int(ProbeMachine.memorySize) - (1 << 20)
+    }
+
+    static func touchedCount(of ram: GuestMemory) -> Int {
+        MemoryImage.touchedPages(of: ram, in: untouched).filter { $0 }.count
+    }
+
     // Whether memory holds the code, the pattern and zeros everywhere else.
     static func memoryMatches(_ ram: GuestMemory) -> Bool {
         var expected = Data(count: Int(ram.size))
