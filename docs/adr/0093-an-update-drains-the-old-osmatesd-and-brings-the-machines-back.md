@@ -30,6 +30,10 @@
   Points 5 and 7 are amended by [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): the
   app's drain is recorded in the audit trail, and an `osmatesd` closes the trail when it exits, at SIGTERM too, while
   the next one waits for its lock.
+  Points 4 and 10 are amended on 2026-10-28, with point 2 of [ADR-0079](0079-snapshots-and-machine-settings.md):
+  `after-update.json` also says whether the run left out its network device, and the machine comes back without it, from
+  its disk and when the memory the update saved does not load. It amends point 7 of
+  [ADR-0078](0078-network-start-and-readiness.md).
 - Date: 2026-10-27
 - Evidence: `AppBuildTests`, `AppSignatureTests` (`OSMatesSignatureProbe` run from `Contents/Helpers` of an ad hoc
   signed bundle, which is swapped with `renamex_np(RENAME_SWAP)` for another build and for a copy of the same build and
@@ -49,6 +53,11 @@
   after the merge; `IntegrationTests.ReleaseInstall`'s `updatesThroughSparkle`, `anUpdateGoesOnWithADownload`,
   `updatesByDraggingOverTheOldCopy` and `copiesElsewhereLeaveTheDaemonAlone` once two releases built after this ADR are
   on the feed.
+  Points 4 and 10's amendment: `AfterUpdateTests`, `UpdateBootstrapTests.theFilesMatchTheFixture`,
+  `HostUpdateTests.aMarkKeepsTheRunsWindowAndNetwork`, `VirtualMachineSupervisorBringBackTests`
+  (`aShutDownRunWithoutItsNetworkComesBackWithoutIt`,
+  `memoryTheUpdateSavedThatDoesNotLoadBootsTheDiskWithoutTheRunsNetwork`). No guest run: `IntegrationTests.Update`
+  starts no machine without its network.
 
 ## Context
 
@@ -141,7 +150,8 @@ engine machine whose engine stays the same.
    - `worker.lock` in a machine's bundle: JSON with `pid`, `build`, `machine` and `name`, written by the process that
      holds it with `O_EXLOCK`.
    - `after-update.json` in a machine's bundle: JSON with `action` (`resume`, `start`), `version` and `signature` of
-     the build that wrote it, and `window`, whether the machine's window was open.
+     the build that wrote it, `window`, whether the machine's window was open, and `withoutNetwork`, whether its run
+     left out the network device its configuration has.
    - `OSMATES_MCP_HANDOFF`, an environment variable naming a JSON file with `lines` (strings), `answered` (JSON-RPC
      ids) and `unread` (base64).
 5. **An outdated osmatesd.** `osmatesd` is outdated once it is replaced (point 2). It checks before any operation
@@ -210,15 +220,18 @@ engine machine whose engine stays the same.
    the sheet's choices again.
 10. **Bringing back.** An `osmatesd` that is not outdated, when it starts and after a drain of machines of another
     build, starts the library machines whose bundle holds `after-update.json`, one bring back after the other and one
-    machine at a time in name order, with their window as it was, skipping one that runs, whose file stays, and one
-    deleted meanwhile; the file goes once the start is made. Its answer to the app's question of what it brings back
-    waits until its start read the marks, and the machines a drain of machines of another build ends wait to come back
-    from the drain's start. Any start of such a machine does what follows: memory the update saved that does not load,
-    or whose record cannot be read, is discarded as `vm stop --discard` does and the machine starts from its disk, with
-    the reason in its running detail and the event `suspensionDiscarded`, which tells the app it started from its disk:
-    the owner's decision for memory that cannot be restored. A suspension the person made keeps point 16 of ADR-0064.
-    The new workers update the guest agents as ADR-0040 says; a Linux machine that was shut down gets the new agent in
-    its seed too.
+    machine at a time in name order, with their window and network as their run had them, skipping one that runs, whose
+    file stays, and one deleted meanwhile; the file goes once the start is made. A run without its network device
+    ([ADR-0078](0078-network-start-and-readiness.md) point 7) comes back from its disk without it, and the configuration
+    keeps it. Its answer to the app's question of what it brings back waits until its start read the marks, and the
+    machines a drain of machines of another build ends wait to come back from the drain's start. Any start of such a
+    machine does what follows: memory the update saved that does not load, or whose record cannot be read, is discarded
+    as `vm stop --discard` does and the machine starts from its disk, with the reason in its running detail and the
+    event `suspensionDiscarded`, which tells the app it started from its disk: the owner's decision for memory that
+    cannot be restored. That disk start takes the network as the mark records it, as a machine the update shut down
+    does: the memory and the mark come from the same run, unlike a revert's memory, whose disk starts with the
+    configuration's network (ADR-0079 point 2). A suspension the person made keeps point 16 of ADR-0064. The new workers
+    update the guest agents as ADR-0040 says; a Linux machine that was shut down gets the new agent in its seed too.
 11. **Checks of the running process.** Each end of a session requires the other's team and signing identifier as a
     process requirement, `XPCPeerRequirement.codeRequirement` of a `ProcessCodeRequirement`, which XPC evaluates for
     every message without the code's file. An agent's session is opened only on the command-line tool's service, so

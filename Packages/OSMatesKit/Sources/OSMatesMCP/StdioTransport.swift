@@ -66,8 +66,8 @@ final class LineInput: @unchecked Sendable {
         case handoff
     }
 
-    // Sendable because its state is touched only on `queue`.
-    private let queue = DispatchQueue(label: "com.osmates.mcp.input")
+    // Sendable because its state is touched only on `queue`, and in deinit, when no other reference is left.
+    let queue = DispatchQueue(label: "com.osmates.mcp.input")
     private let descriptor: Int32
     private var buffer: Data
     private var source: DispatchSourceRead?
@@ -78,6 +78,11 @@ final class LineInput: @unchecked Sendable {
     init(descriptor: Int32, unread: Data = Data()) {
         self.descriptor = descriptor
         buffer = unread
+    }
+
+    // Only cancel is documented to stop a source's events.
+    deinit {
+        source?.cancel()
     }
 
     // A line, or the handoff once it was asked for; nil once the input ended and every line was taken.
@@ -97,7 +102,10 @@ final class LineInput: @unchecked Sendable {
             }
             guard source == nil, !ended else { return deliver() }
             let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
-            source.setEventHandler { [unowned self] in self.read(available: Int(self.source?.data ?? 1)) }
+            source.setEventHandler { [weak self] in
+                guard let self else { return }
+                self.read(available: Int(self.source?.data ?? 1))
+            }
             self.source = source
             source.resume()
             deliver()

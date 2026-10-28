@@ -24,6 +24,9 @@
   Point 4 is amended by part 4 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) (point 20): a revert turns the
   running machine off once the snapshot before it is saved, without the guest's shutdown, on either engine; one already
   shutting down is waited for.
+  Points 4 and 7 are amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 2 (2026-10-28): a machine the
+  revert turns off starts again with its run's window choice, and from its disk without the network device its run
+  left out.
 - Date: 2026-10-07
 - Evidence: [spike S4](../spikes/2026-10-07-s4-live-snapshots.md), `IntegrationTests.Snapshots`
 

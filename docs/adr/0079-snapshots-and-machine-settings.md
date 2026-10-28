@@ -54,6 +54,13 @@
   engine machine's processor, which a memory snapshot's revert brings back; `MachineSettingChange` gains the processor's
   name, which changes while the machine is shut down, in the Hardware pane and with `vm set --processor-name`; MCP gets
   no tool for it.
+  Point 2 is amended on 2026-10-28, after a revert opened the window of a machine started without one: a machine the
+  revert turns off starts again with its run's window choice ([ADR-0071](0071-guest-programs-outlive-a-silent-agent.md)
+  point 13), and from its disk without the network device its run left out
+  ([ADR-0078](0078-network-start-and-readiness.md) point 7), as the update's bring back of
+  [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) point 10 does. A restarted
+  `osmatesd` takes the window choice from the worker's rejoin ([ADR-0010](0010-workers-rejoin-a-restarted-daemon.md)).
+  It amends points 4 and 7 of [ADR-0013](0013-live-snapshots.md) and point 7 of ADR-0078.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,
@@ -111,6 +118,11 @@
   `PeerRoleTests.aSnapshotListingSaysWhatDeletingFreesOnlyWhenAsked`,
   `MachineSettingsModelTests.automaticSnapshotsSizeCountsOnlyAutomaticSnapshots`, `SnapshotsModelTests`. The time
   `vm_snapshots` takes on a Windows clone without them is measured in the group run on main.
+  Point 2's amendment of 2026-10-28: `VirtualMachineSupervisorTests` (`aRevertStartsTheMachineAgainWithItsRunsWindow`,
+  `aDiskRevertStartsARunWithoutItsNetworkWithoutIt`, `aMemoryRevertOfAStoppedMachineOpensItsWindow`,
+  `aRevertAfterARejoinKeepsTheRunsWindow`, `bootsTheDiskWithItsNetworkWhenSavedMemoryDoesNotLoad`). A library Debian
+  machine started with `--no-window`, and with `--no-network`, reverted while it runs, is checked in the group run on
+  main.
 
 ## Context
 
@@ -171,10 +183,13 @@ What existed:
      undoing <client> session", so that the undo can be taken back.
    - A memory snapshot brings back its CPUs, memory and display, so that memory meets the configuration it was saved
      with. A disk-only snapshot keeps today's. The disk size follows the snapshot's.
+   - A machine the revert turned off starts again as its run had it: with its window or without, and from its disk
+     without the network device when the run left it out, though the configuration keeps it. Memory takes the network
+     it was saved with. A machine that was not running starts from memory with its window.
    - Saved memory that does not load (`MachineRestoreFailure.notRestored`: Virtualization's
      `restoreMachineStateFrom` failing, or the engine's saved state not fitting before anything is built) leaves the
-     machine stopped, and osmatesd starts the reverted disk in a new worker from the configuration; the machine's
-     status says why. A failure after the memory loaded stops the machine and fails.
+     machine stopped, and osmatesd starts the reverted disk in a new worker from the configuration, with that start's
+     window; the machine's status says why. A failure after the memory loaded stops the machine and fails.
    - The result, a `RevertResult`, names the snapshot taken before or why there is none, for a revert and for Undo
      Agent Session.
 3. **Automatic snapshots.** Each machine has a `SnapshotPolicy` in `config.json`:

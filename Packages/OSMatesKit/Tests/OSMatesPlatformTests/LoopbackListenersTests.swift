@@ -10,28 +10,37 @@ import Testing
 @Suite(.serialized, .timeLimit(.minutes(1))) struct LoopbackListenersTests {
     let listeners = LoopbackListeners()
 
-    // A port free on both 127.0.0.1 and ::1, for TCP and UDP. It is below the ephemeral range, from which other
-    // programs' connections take ports at any time, also one a test has just let go of.
-    static func freePort() throws -> UInt16 {
+    // Retries only a bind in the setup, before the action under test.
+    static func onHeldPort<Result>(_ setUp: (HeldPort) async throws -> Result) async throws -> Result {
         for _ in 0..<50 {
-            let port = UInt16.random(in: 20_000..<40_000)
-            let checks = [
-                (LoopbackListeners.Family.ipv4, SOCK_STREAM), (.ipv6, SOCK_STREAM), (.ipv4, SOCK_DGRAM),
-                (.ipv6, SOCK_DGRAM),
-            ]
-            let free = try checks.allSatisfy { family, type in
-                let socket = try TestSocket(family, type)
-                defer { socket.close() }
-                return (try? socket.bind(port)) != nil
+            let held = try HeldPort()
+            do {
+                return try await setUp(held)
+            } catch let error as POSIXError where error.code == .EADDRINUSE {
+                continue
+            } catch LoopbackListenError.inUse {
+                continue
             }
-            if free { return port }
         }
         throw POSIXError(.EADDRINUSE)
     }
 
+    func listening() async throws -> (port: UInt16, listener: any StreamListener) {
+        try await Self.onHeldPort { held in
+            held.release(SOCK_STREAM)
+            return (held.port, try await listeners.listenForStreams(on: held.port, probing: true))
+        }
+    }
+
+    func listeningForDatagrams() async throws -> (port: UInt16, listener: any DatagramListener) {
+        try await Self.onHeldPort { held in
+            held.release(SOCK_DGRAM)
+            return (held.port, try await listeners.listenForDatagrams(on: held.port))
+        }
+    }
+
     @Test func listensOnBothLoopbackAddresses() async throws {
-        let port = try Self.freePort()
-        let listener = try await listeners.listenForStreams(on: port, probing: true)
+        let (port, listener) = try await listening()
         defer { await listener.stop() }
         var accepted = listener.connections.makeAsyncIterator()
         for family in [LoopbackListeners.Family.ipv4, .ipv6] {
@@ -46,38 +55,41 @@ import Testing
     }
 
     @Test func bothOrNeither() async throws {
-        let port = try Self.freePort()
-        let holder = try TestSocket(.ipv6, SOCK_STREAM)
+        let held = try HeldPort()
+        let holder = try #require(held.take(.ipv6, SOCK_STREAM))
         defer { holder.close() }
-        try holder.bind(port)
         try holder.listen()
-        await #expect(throws: LoopbackListenError.inUse(address: "[::1]:\(port)")) {
-            _ = try await listeners.listenForStreams(on: port, probing: false)
+        held.release(SOCK_STREAM)
+        held.release(SOCK_DGRAM)
+        await #expect(throws: LoopbackListenError.inUse(address: "[::1]:\(held.port)")) {
+            _ = try await listeners.listenForStreams(on: held.port, probing: false)
         }
-        // Nothing stayed on 127.0.0.1.
-        let check = try TestSocket(.ipv4, SOCK_STREAM)
-        defer { check.close() }
-        try check.bind(port)
+        #expect(Self.descriptors(on: held.port) == [holder.descriptor], "nothing stayed on 127.0.0.1")
     }
 
     // A forward never takes the loopback clients of a Mac service already bound to every address.
     @Test func refusesAPortAListenerHoldsOnEveryAddress() async throws {
-        let port = try Self.freePort()
-        let service = try TestSocket(.ipv4, SOCK_STREAM, address: .any)
+        let (port, service) = try await Self.onHeldPort { held in
+            let service = try TestSocket(.ipv4, SOCK_STREAM, address: .any)
+            service.reuseAddress()
+            try service.bind(held.port)
+            try service.listen()
+            return (held.port, service)
+        }
         defer { service.close() }
-        service.reuseAddress()
-        try service.bind(port)
-        try service.listen()
         await #expect(throws: LoopbackListenError.inUse(address: "127.0.0.1:\(port)")) {
             _ = try await listeners.listenForStreams(on: port, probing: true)
         }
     }
 
     @Test func refusesAPortBoundButNotListening() async throws {
-        let port = try Self.freePort()
-        let bound = try TestSocket(.ipv4, SOCK_STREAM, address: .any)
+        let (port, bound) = try await Self.onHeldPort { held in
+            held.release(SOCK_STREAM, on: [.ipv4])
+            let bound = try TestSocket(.ipv4, SOCK_STREAM, address: .any)
+            try bound.bind(held.port)
+            return (held.port, bound)
+        }
         defer { bound.close() }
-        try bound.bind(port)
         let started = ContinuousClock.now
         await #expect(throws: LoopbackListenError.inUse(address: "127.0.0.1:\(port)")) {
             _ = try await listeners.listenForStreams(on: port, probing: true)
@@ -87,8 +99,7 @@ import Testing
 
     // A forward whose guest closes first leaves TIME_WAIT on the Mac; it binds again once its listener is closed.
     @Test func rebindsOverTimeWait() async throws {
-        let port = try Self.freePort()
-        let first = try await listeners.listenForStreams(on: port, probing: true)
+        let (port, first) = try await listening()
         let open = Self.descriptors(on: port)
         var accepted = first.connections.makeAsyncIterator()
         let client = try TestSocket(.ipv4, SOCK_STREAM)
@@ -117,9 +128,17 @@ import Testing
 
     // So that a removal and an addition of the same port in one request bind again (ADR-0084 point 3).
     @Test func aStopReturnsOnceItsSocketsAreClosed() async throws {
-        let port = try Self.freePort()
-        let streams = try await listeners.listenForStreams(on: port, probing: true)
-        let datagrams = try await listeners.listenForDatagrams(on: port)
+        let (port, streams, datagrams) = try await Self.onHeldPort { held in
+            held.release(SOCK_STREAM)
+            let streams = try await listeners.listenForStreams(on: held.port, probing: true)
+            held.release(SOCK_DGRAM)
+            do {
+                return (held.port, streams, try await listeners.listenForDatagrams(on: held.port))
+            } catch {
+                await streams.stop()
+                throw error
+            }
+        }
         let open = Self.descriptors(on: port)
         #expect(open.count == 4)
 
@@ -167,8 +186,7 @@ import Testing
     // The order ADR-0084 states: a Mac program that binds every address later still binds, and loopback clients reach
     // the forward.
     @Test func aLaterWildcardServiceLosesLoopbackClients() async throws {
-        let port = try Self.freePort()
-        let listener = try await listeners.listenForStreams(on: port, probing: true)
+        let (port, listener) = try await listening()
         defer { await listener.stop() }
         let service = try TestSocket(.ipv4, SOCK_STREAM, address: .any)
         defer { service.close() }
@@ -189,8 +207,7 @@ import Testing
     }
 
     @Test func streamsHalfClose() async throws {
-        let port = try Self.freePort()
-        let listener = try await listeners.listenForStreams(on: port, probing: true)
+        let (port, listener) = try await listening()
         defer { await listener.stop() }
         var accepted = listener.connections.makeAsyncIterator()
         let client = try TestSocket(.ipv6, SOCK_STREAM)
@@ -208,8 +225,7 @@ import Testing
     }
 
     @Test func resetSendsRST() async throws {
-        let port = try Self.freePort()
-        let listener = try await listeners.listenForStreams(on: port, probing: true)
+        let (port, listener) = try await listening()
         defer { await listener.stop() }
         var accepted = listener.connections.makeAsyncIterator()
         let client = try TestSocket(.ipv4, SOCK_STREAM)
@@ -221,8 +237,7 @@ import Testing
     }
 
     @Test func datagramsCarryTheirPeer() async throws {
-        let port = try Self.freePort()
-        let listener = try await listeners.listenForDatagrams(on: port)
+        let (port, listener) = try await listeningForDatagrams()
         defer { await listener.stop() }
         var received = listener.datagrams.makeAsyncIterator()
         let one = try TestSocket(.ipv4, SOCK_DGRAM)
@@ -243,8 +258,7 @@ import Testing
     }
 
     @Test func udpCarries65507Bytes() async throws {
-        let port = try Self.freePort()
-        let listener = try await listeners.listenForDatagrams(on: port)
+        let (port, listener) = try await listeningForDatagrams()
         defer { await listener.stop() }
         var received = listener.datagrams.makeAsyncIterator()
         let client = try TestSocket(.ipv4, SOCK_DGRAM)
@@ -265,6 +279,50 @@ import Testing
         await local.finishWriting()
         #expect(try remote.readToEnd() == Data("to the client".utf8))
         local.close(reset: false)
+    }
+}
+
+// Held on both loopbacks, TCP and UDP, from its pick to its use, below the ephemeral range.
+final class HeldPort {
+    struct Slot: Hashable {
+        let family: LoopbackListeners.Family
+        let type: Int32
+    }
+
+    static let slots = [LoopbackListeners.Family.ipv4, .ipv6].flatMap { family in
+        [SOCK_STREAM, SOCK_DGRAM].map { Slot(family: family, type: $0) }
+    }
+
+    let port: UInt16
+    private var sockets: [Slot: TestSocket]
+
+    init() throws {
+        for _ in 0..<50 {
+            let port = UInt16.random(in: 20_000..<40_000)
+            var bound: [Slot: TestSocket] = [:]
+            for slot in Self.slots {
+                let socket = try TestSocket(slot.family, slot.type)
+                guard (try? socket.bind(port)) != nil else { break }
+                bound[slot] = socket
+            }
+            if bound.count == Self.slots.count {
+                self.port = port
+                sockets = bound
+                return
+            }
+        }
+        throw POSIXError(.EADDRINUSE)
+    }
+
+    // Still bound, for the test to use.
+    func take(_ family: LoopbackListeners.Family, _ type: Int32) -> TestSocket? {
+        sockets.removeValue(forKey: Slot(family: family, type: type))
+    }
+
+    func release(_ type: Int32, on families: [LoopbackListeners.Family] = [.ipv4, .ipv6]) {
+        for family in families {
+            sockets.removeValue(forKey: Slot(family: family, type: type))?.close()
+        }
     }
 }
 

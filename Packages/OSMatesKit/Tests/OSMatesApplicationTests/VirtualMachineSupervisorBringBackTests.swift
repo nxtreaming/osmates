@@ -9,9 +9,14 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct VirtualMachineSupervisorBringBackTests {
     let world = UpdateWorld()
 
-    func mark(_ machine: MachineConfiguration, _ action: AfterUpdate.Action) async throws {
+    func mark(_ machine: MachineConfiguration, _ action: AfterUpdate.Action, withoutNetwork: Bool? = nil)
+        async throws
+    {
         try await world.store.setAfterUpdate(
-            AfterUpdate(action: action, version: "0.1.0", signature: "cccc3333", opensWindow: false), of: machine.id)
+            AfterUpdate(
+                action: action, version: "0.1.0", signature: "cccc3333", opensWindow: false,
+                withoutNetwork: withoutNetwork),
+            of: machine.id)
     }
 
     // The worker reports the machine running once it checked in.
@@ -101,6 +106,46 @@ import Testing
         #expect(await host.bringBackStatus() == [BringBack(name: "dev", step: .started, detail: nil)])
         let assignment = try await world.supervisor.checkIn(machine.id, worker: 7, control: FakeMachineControl())
         #expect(!assignment.opensWindow, "a machine whose window was closed comes back without it")
+    }
+
+    // A run without its network device that the update shut down comes back without it; the configuration keeps it.
+    @Test func aShutDownRunWithoutItsNetworkComesBackWithoutIt() async throws {
+        let machine = try await world.createMachine()
+        try #require(machine.network != nil)
+        try await mark(machine, .start, withoutNetwork: true)
+        let starting = startsWhenLaunched()
+        defer { starting.cancel() }
+
+        await world.host().bringBack()
+
+        #expect(world.launcher.launched == [machine.id])
+        let assignment = try await world.supervisor.checkIn(machine.id, worker: 7, control: FakeMachineControl())
+        #expect(assignment.spec.network == nil && !assignment.opensWindow)
+        #expect(try await world.library.machine(named: "dev").network == machine.network)
+    }
+
+    // The update's memory that does not load boots the disk as the mark says, as a shut-down run comes back.
+    @Test func memoryTheUpdateSavedThatDoesNotLoadBootsTheDiskWithoutTheRunsNetwork() async throws {
+        let machine = try await world.createMachine()
+        try #require(machine.network != nil)
+        try await mark(machine, .resume, withoutNetwork: true)
+        var suspension = UpdateWorld.suspension
+        suspension.withoutNetwork = true
+        await world.store.suspend(machine.id, suspension)
+
+        _ = try await world.supervisor.startMachine(named: "dev", options: StartOptions())
+        let first = try await world.supervisor.checkIn(machine.id, worker: 7, control: FakeMachineControl())
+        #expect(first.spec.savedState == .suspension && first.spec.network == nil)
+        try await world.supervisor.report(
+            WorkerReport(
+                .suspended, detail: "The saved memory did not load.", worker: 7, restoreFailure: "invalid argument",
+                suspension: suspension),
+            for: machine.id)
+
+        try await world.eventually { world.launcher.launched.count == 2 }
+        let second = try await world.supervisor.checkIn(machine.id, worker: 8, control: FakeMachineControl())
+        #expect(second.spec.savedState == nil && second.spec.network == nil)
+        #expect(try await world.library.machine(named: "dev").network == machine.network)
     }
 
     @Test func memoryTheUpdateSavedThatDoesNotLoadBootsTheDisk() async throws {

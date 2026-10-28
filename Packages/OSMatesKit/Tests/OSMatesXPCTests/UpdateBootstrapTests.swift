@@ -147,7 +147,8 @@ import XPC
         let lockKeys = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(lock)) as? [String: Any])
         #expect(files[bundle.workerLock.lastPathComponent] as? [String] == lockKeys.keys.sorted())
 
-        let mark = AfterUpdate(action: .resume, version: "0.2.0", signature: "aaaa1111", opensWindow: false)
+        let mark = AfterUpdate(
+            action: .resume, version: "0.2.0", signature: "aaaa1111", opensWindow: false, withoutNetwork: true)
         let markKeys = try #require(JSONSerialization.jsonObject(with: mark.encoded()) as? [String: Any])
         #expect(files[bundle.afterUpdate.lastPathComponent] as? [String] == markKeys.keys.sorted())
 

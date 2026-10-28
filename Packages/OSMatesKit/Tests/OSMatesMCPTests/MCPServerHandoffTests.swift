@@ -289,4 +289,27 @@ final class HandoffToolbox: MCPToolbox {
         #expect(await input.next() == .line(Data("later".utf8)))
         try pipe.fileHandleForWriting.close()
     }
+
+    // A reader released with input on its pipe and nobody at next(): the source's event, held on the queue until the
+    // reader is gone, reads nothing and does not reach it.
+    @Test func aReleasedReaderLeavesItsQueuedEventUnread() throws {
+        let pipe = Pipe()
+        let descriptor = pipe.fileHandleForReading.fileDescriptor
+        var input: LineInput? = LineInput(descriptor: descriptor)
+        input?.start()
+        let queue = try #require(input?.queue)
+        queue.suspend()
+        try pipe.fileHandleForWriting.write(contentsOf: Data("pending\n".utf8))
+        weak let released = input
+
+        input = nil
+        queue.resume()
+        queue.sync {}
+
+        #expect(released == nil)
+        _ = fcntl(descriptor, F_SETFL, O_NONBLOCK)
+        var bytes = [UInt8](repeating: 0, count: 16)
+        let count = read(descriptor, &bytes, bytes.count)
+        #expect(Data(bytes.prefix(max(count, 0))) == Data("pending\n".utf8))
+    }
 }

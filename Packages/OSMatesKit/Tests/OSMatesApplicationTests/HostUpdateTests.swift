@@ -190,6 +190,23 @@ import Testing
         try await world.eventually { try await world.jobs.job(job.id, waiting: .zero).state == .cancelled }
     }
 
+    // The mark keeps the run's window and network, which the next osmatesd starts it with (ADR-0093 points 4 and 10).
+    @Test func aMarkKeepsTheRunsWindowAndNetwork() async throws {
+        let host = world.host()
+        let machine = try await world.createMachine()
+        let control = try await world.run(machine, options: StartOptions(opensWindow: false, withoutNetwork: true))
+        control.onStop = {}
+        world.update()
+
+        _ = try await host.drain(
+            [machine.id.description: .shutDown], application: world.app.launchPath.path(percentEncoded: false),
+            caller: FakeInstalledApp.b.signature)
+
+        try await world.eventually { control.stopCount == 1 }
+        let mark = try #require(await world.store.afterUpdates[machine.id])
+        #expect(mark.action == .start && mark.opensWindow == false && mark.withoutNetwork == true)
+    }
+
     @Test func aMachineWaitsForTheJobOnItThatWaits() async throws {
         let host = world.host()
         let machine = try await world.createMachine()

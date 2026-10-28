@@ -344,8 +344,7 @@ public actor HostUpdate: UpdateHost {
         guard item.library, let build = app.own.build,
             let machine = try? await library.machine(named: item.name), !machine.isEphemeral
         else { return }
-        var mark = AfterUpdate(action: action, build: build)
-        mark.opensWindow = await supervisor.opensWindow(of: machine.id)
+        let mark = AfterUpdate(action: action, build: build, run: await supervisor.startOptions(of: machine))
         try await library.setAfterUpdate(mark, of: machine)
     }
 
@@ -431,8 +430,7 @@ public actor HostUpdate: UpdateHost {
         // The events since this start say whether the memory the update saved was discarded for the disk.
         let before = (try? await supervisor.events(after: nil, of: machine.name, waiting: .zero))?.last?.sequence
         do {
-            _ = try await supervisor.startMachine(
-                named: machine.name, options: StartOptions(opensWindow: mark.opensWindow ?? true))
+            _ = try await supervisor.startMachine(named: machine.name, options: mark.startOptions)
             let deadline = ContinuousClock.now + timing.startWait
             while await supervisor.isStarting(machine.id), ContinuousClock.now < deadline {
                 try await Task.sleep(for: timing.poll)

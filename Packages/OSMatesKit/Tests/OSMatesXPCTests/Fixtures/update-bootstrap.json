@@ -99,7 +99,7 @@
   },
   "files": {
     "worker.lock": ["build", "machine", "name", "pid"],
-    "after-update.json": ["action", "signature", "version", "window"]
+    "after-update.json": ["action", "signature", "version", "window", "withoutNetwork"]
   },
   "mcpHandoff": {
     "variable": "OSMATES_MCP_HANDOFF",

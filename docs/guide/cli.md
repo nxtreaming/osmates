@@ -97,7 +97,7 @@ osmates vm act win kqzxw41 set-value "hello"
 
 Coordinates are guest pixels from the top-left corner, as in screenshots. `vm type` types at the keyboard's pace, and `--method paste` goes through the guest's clipboard. `vm elements` and `vm act` read and use the controls of a Windows or macOS machine.
 
-`vm start --no-window` starts a machine with its window closed. Screenshots and input still work, and its Dock icon opens the window.
+`vm start --no-window` starts a machine with its window closed. Screenshots and input still work, and its Dock icon opens the window. A snapshot revert that starts the machine again keeps the window closed.
 
 ## Change a machine
 

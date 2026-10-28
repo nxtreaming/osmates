@@ -68,10 +68,11 @@ final class UpdateWorld: Sendable {
     }
 
     // A library machine running in a worker of this osmatesd, with its own control.
-    func run(_ machine: MachineConfiguration, worker: Int32 = 7, control: FakeMachineControl = FakeMachineControl())
-        async throws -> FakeMachineControl
-    {
-        _ = try await supervisor.startMachine(named: machine.name, options: StartOptions())
+    func run(
+        _ machine: MachineConfiguration, worker: Int32 = 7, control: FakeMachineControl = FakeMachineControl(),
+        options: StartOptions = StartOptions()
+    ) async throws -> FakeMachineControl {
+        _ = try await supervisor.startMachine(named: machine.name, options: options)
         _ = try await supervisor.checkIn(machine.id, worker: worker, control: control)
         try await supervisor.report(.running, detail: nil, for: machine.id)
         return control
