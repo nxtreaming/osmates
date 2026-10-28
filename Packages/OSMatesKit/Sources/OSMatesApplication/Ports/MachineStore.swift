@@ -33,7 +33,8 @@ public protocol MachineStore: Sendable {
     // The configuration a staging bundle holds, as a resumed macOS set-up boots it (ADR-0080).
     func stagedConfiguration(of id: VirtualMachineID) async throws -> MachineConfiguration
     // A Windows machine's firmware, which boots Setup once, and the answer disc it boots, with the answer file and
-    // the media's boot files, beside the installation media it received (ADR-0051).
+    // the media's boot files, beside the installation media it received (ADR-0051). Media that cannot boot Setup
+    // throws its `WindowsMediaProblem` (ADR-0104).
     func stageWindows(_ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile)
         async throws -> MachineBundle
     // The person's cloud-init user-data, in the staging bundle from the creation's start and then in the machine's;
@@ -42,6 +43,8 @@ public protocol MachineStore: Sendable {
     func userData(of id: VirtualMachineID) async throws -> GuestUserData?
     // Removes what an installation wrote, so that it starts over from the staged files.
     func restageInstall(_ id: VirtualMachineID) async throws
+    // Removes that and the handed file it staged, which cannot install its system; the record stays (ADR-0104).
+    func discardInstallationFile(_ id: VirtualMachineID) async throws
     // The staging bundle joins the library, and then loses what only the installation read and the record.
     func commitStaged(_ id: VirtualMachineID) async throws
     // True when a staging bundle with a creation's record went.
@@ -49,7 +52,7 @@ public protocol MachineStore: Sendable {
 
     // A handed file is read through its descriptor only, and copied from its start, with the bytes copied and the
     // file's size reported as the copy goes. A clone would let the system check osmatesd against the file's folder
-    // (ADR-0047).
+    // (ADR-0047). A copy that fills the volume throws `VolumeFilled` (ADR-0104).
     func size(of file: HandedFile) async throws -> UInt64
     func receive(_ file: HandedFile, at destination: URL, progress: @escaping @Sendable (UInt64, UInt64) -> Void)
         async throws
@@ -148,6 +151,15 @@ public protocol ImageProvider: Sendable {
     func downloadedPart(of image: RestoreImage) async -> UInt64
     // The size the server gives, without downloading.
     func downloadSize(of url: URL) async -> UInt64?
+}
+
+// A handed disk image the cache lost, with no file to unpack again; the library words it with the creation (ADR-0104).
+public struct DiskImageFileNeeded: Error, Hashable, Sendable {
+    public var file: String
+
+    public init(file: String) {
+        self.file = file
+    }
 }
 
 public protocol RestoreImageCatalog: Sendable {

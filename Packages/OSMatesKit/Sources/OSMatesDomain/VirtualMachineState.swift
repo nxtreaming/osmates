@@ -88,8 +88,10 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
     public var shutdownWait: ShutdownWait?
     // The agent that drives it, for lists (ADR-0077).
     public var control: ControlSummary?
-    // Why the host could not give the machine its network, until its next start (ADR-0078).
-    public var networkProblem: HostNetworkProblem?
+    // Why its last start failed, or why its saved memory did not load, until its next start (ADR-0104).
+    public var failure: Explanation?
+    // A macOS machine's start that waits for one of the two that run to stop (ADR-0104).
+    public var macOSWait: MacOSWait?
     // What a suspended machine saved, which its bundle keeps (ADR-0064).
     public var suspension: Suspension?
     // The version of a worker of another build that runs it (ADR-0093 point 14).
@@ -106,7 +108,8 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         display: DisplaySpec? = nil,
         shutdownWait: ShutdownWait? = nil,
         control: ControlSummary? = nil,
-        networkProblem: HostNetworkProblem? = nil,
+        failure: Explanation? = nil,
+        macOSWait: MacOSWait? = nil,
         suspension: Suspension? = nil,
         workerBuild: String? = nil,
         updatedAt: Date = .now
@@ -120,10 +123,18 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         self.display = display
         self.shutdownWait = shutdownWait
         self.control = control
-        self.networkProblem = networkProblem
+        self.failure = failure
+        self.macOSWait = macOSWait
         self.suspension = suspension
         self.workerBuild = workerBuild
         self.updatedAt = updatedAt
+    }
+}
+
+extension VirtualMachineStatus {
+    // What a machine that stays failed or suspended shows of its last start; one that ran since shows none (ADR-0104).
+    public var lastFailure: Explanation? {
+        state == .failed || state == .suspended ? failure : nil
     }
 }
 
@@ -154,9 +165,12 @@ public struct StartOptions: Codable, Hashable, Sendable {
     public var opensWindow: Bool
     // The machine runs without its network device, as a PC with its network card out (ADR-0078).
     public var withoutNetwork: Bool
+    // A macOS machine past the framework's two waits for one to stop, instead of being refused (ADR-0104).
+    public var queue: Bool
 
-    public init(opensWindow: Bool = true, withoutNetwork: Bool = false) {
+    public init(opensWindow: Bool = true, withoutNetwork: Bool = false, queue: Bool = false) {
         self.opensWindow = opensWindow
         self.withoutNetwork = withoutNetwork
+        self.queue = queue
     }
 }

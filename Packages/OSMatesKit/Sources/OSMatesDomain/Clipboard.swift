@@ -558,22 +558,22 @@ extension ClipboardError: CustomStringConvertible {
             "The image is not a PNG."
         case .textTooLarge(let bytes):
             "The text is \(bytes) bytes, over the clipboard's \(ClipboardLimits.maximumText >> 20) MiB; copy it as a "
-                + "file with `osmates vm copy`."
+                + "file instead."
         case .imageTooLarge(let width, let height):
             "The image is \(width) x \(height) pixels, over the clipboard's \(ClipboardLimits.maximumSide) pixels a "
-                + "side and \(ClipboardLimits.maximumPixelBytes >> 20) MiB; copy it as a file with `osmates vm copy`."
+                + "side and \(ClipboardLimits.maximumPixelBytes >> 20) MiB; copy it as a file instead."
         case .pngTooLarge(let bytes):
             "The PNG is \(bytes) bytes, over the clipboard's \(ClipboardLimits.maximumPNG >> 20) MiB."
         case .tooManyFiles(let count):
-            "\(count) files are more than the clipboard's \(ClipboardLimits.maximumFiles); copy them with "
-                + "`osmates vm copy`."
+            "\(count) files are more than the clipboard's \(ClipboardLimits.maximumFiles); copy them as files "
+                + "instead."
         case .filesTooLarge(let count, let bytes):
             "The files are \(count == 1 ? "1 item" : "\(count) items") of \(bytes) bytes, over the clipboard's "
                 + "\(ClipboardLimits.maximumFiles) items and \(ClipboardLimits.maximumFileBytes >> 30) GiB; copy them "
-                + "with `osmates vm copy`."
+                + "as files instead."
         case .filesNotListed:
-            "The guest could not list every file, as in a folder its user cannot open; copy them with "
-                + "`osmates vm copy`."
+            "The guest could not list every file, as in a folder its user cannot open; copy them as files "
+                + "instead."
         case .notAWindowsName(let name):
             "\(name.debugDescription) cannot be a file name in Windows; rename it on the Mac first."
         case .malformed(let reason):

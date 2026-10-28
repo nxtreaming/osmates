@@ -362,7 +362,7 @@ actor DisplayResizing {
         } catch ServiceError.guestFeatureUnavailable {
             guestWaits = nil
             return .notNeeded
-        } catch ServiceError.guestNotSignedIn(_, let reason) {
+        } catch ServiceError.guestNotSignedIn(_, _, let reason) {
             guestWaits = .noDesktop
             return .waits(.noDesktop, agentSays: reason)
         } catch ServiceError.guestAgentUnavailable(let reason) where agent.isConnected && pauses == self.pauses {

@@ -33,8 +33,8 @@ public struct WorkerReport: Codable, Hashable, Sendable {
     // Why a paused machine holds its guest, and what a stopping one waits for (ADR-0060).
     public var pauseReason: PauseReason?
     public var shutdownWait: ShutdownWait?
-    // Why a failed machine got no network.
-    public var networkProblem: HostNetworkProblem?
+    // Why a failed start failed, which osmatesd words with what only it knows (ADR-0104).
+    public var startFailure: StartFailure?
     public var worker: Int32
     // The worker ends with this report, as with a machine it could not stop that is still starting (ADR-0078).
     public var endsWorker: Bool
@@ -45,14 +45,14 @@ public struct WorkerReport: Codable, Hashable, Sendable {
 
     public init(
         _ state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,
-        shutdownWait: ShutdownWait? = nil, networkProblem: HostNetworkProblem? = nil, worker: Int32,
+        shutdownWait: ShutdownWait? = nil, startFailure: StartFailure? = nil, worker: Int32,
         endsWorker: Bool = false, restoreFailure: String? = nil, suspension: Suspension? = nil
     ) {
         self.state = state
         self.detail = detail
         self.pauseReason = pauseReason
         self.shutdownWait = shutdownWait
-        self.networkProblem = networkProblem
+        self.startFailure = startFailure
         self.worker = worker
         self.endsWorker = endsWorker
         self.restoreFailure = restoreFailure

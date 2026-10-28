@@ -8,6 +8,8 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
     case verifying
     case unpacking
     case copyingInstallationFile(copied: UInt64, total: UInt64)
+    // Two macOS machines run, and its installation or set-up waits for one to stop (ADR-0104).
+    case waitingForMacOS
     case installingMacOS(fraction: Double)
     // Windows Setup reports no progress.
     case installingWindows
@@ -41,6 +43,7 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
         case .unpacking: "Unpacking the image"
         case .copyingInstallationFile(let copied, let total):
             "Copying the installation file, \(copied >> 20) of \(total >> 20) MiB"
+        case .waitingForMacOS: "Waiting for a macOS machine to stop"
         case .installingMacOS(let fraction): "Installing macOS, \(Int((Self.clamped(fraction) ?? 0) * 100))%"
         case .installingWindows: "Installing Windows"
         case .startingMacOS: "Starting macOS for the first time"
@@ -75,22 +78,26 @@ public enum CreationPhase: String, Codable, Hashable, Sendable {
     }
 }
 
-public enum CreationInterruption: Codable, Hashable, Sendable, CustomStringConvertible {
+public enum CreationInterruption: Codable, Hashable, Sendable, CustomStringConvertible, HostTextConvertible {
     // osmatesd stopped while it read the handed file, whose descriptor ended with it.
     case installationFileNeeded(String)
     // The worker that installed the system is gone, as after a restart of the Mac.
     case installerStopped
     // The worker of a macOS machine's set-up boot is gone (ADR-0080).
     case setUpStopped
-    case failed(String)
+    case failed(Explanation)
 
-    public var description: String {
+    public var text: HostText {
         switch self {
-        case .installationFileNeeded(let name): "osmatesd stopped while it read \(name); hand it over again."
+        case .installationFileNeeded(let name): "osmatesd stopped while it read \(host: name); hand it over again."
         case .installerStopped: "The installation stopped with its worker, as when the Mac restarts."
         case .setUpStopped: "The set-up stopped with its worker, as when the Mac restarts; Resume starts it again."
-        case .failed(let reason): reason
+        case .failed(let explanation): explanation.text
         }
+    }
+
+    public var description: String {
+        text.description
     }
 }
 
@@ -120,7 +127,7 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
     // library shows the version of an IPSW once it is copied.
     public var restoreImage: RestoreImage?
     // Why the creation's last run failed; it waits for Resume or Delete, also after osmatesd restarts.
-    public var failure: String?
+    public var failure: Explanation?
     // A disk image's digest, once a checksum file gave it or a handed file was hashed: a resume fetches no checksum
     // file again, and finds a handed file's cache entry without the file (ADR-0090).
     public var imageDigest: FileDigest?
@@ -128,7 +135,7 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
     public init(
         id: VirtualMachineID = VirtualMachineID(), request: MachineRequest, startedAt: Date = .now,
         phase: CreationPhase = .download, installationFile: InstallationFileRecord? = nil, mediaStaged: Bool = false,
-        restoreImage: RestoreImage? = nil, failure: String? = nil, imageDigest: FileDigest? = nil
+        restoreImage: RestoreImage? = nil, failure: Explanation? = nil, imageDigest: FileDigest? = nil
     ) {
         self.id = id
         var request = request
@@ -160,6 +167,14 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
     // A copy that did not finish died with the descriptor it read.
     public var needsInstallationFile: Bool {
         installationFile != nil && !mediaStaged
+    }
+
+    // Why the handed file is the wrong one, while no other file is staged in its place (ADR-0104).
+    public var fileRefusal: Explanation? {
+        guard let failure, failure.kind == .wrongInput, request.installationFileName != nil, !mediaStaged else {
+            return nil
+        }
+        return failure
     }
 
     public func encoded() throws -> Data {

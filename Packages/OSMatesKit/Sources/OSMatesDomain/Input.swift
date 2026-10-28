@@ -490,7 +490,7 @@ extension InputError: CustomStringConvertible {
         case .typingTooLong(let duration):
             "Typing this takes \(duration.secondsText) s at the keyboard's pace, more than the "
                 + "\(InputAction.maximumTypingDuration.secondsText) s a request or a call may type. Paste it, write it "
-                + "to a file, or type it in parts (vm type --method keys does)."
+                + "to a file, or type it in parts with keys."
         case .callTooLong(let typing, let approach):
             "Typing this takes \(typing.secondsText) s at the keyboard's pace, and the agent's pointer may take "
                 + "\(approach.secondsText) s more to reach its targets: more than the "

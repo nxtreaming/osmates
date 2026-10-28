@@ -189,6 +189,18 @@ public actor FakeMachineStore: MachineStore {
         return configuration
     }
 
+    // Media that cannot boot Setup, as one macOS mounts no volume from, and a copy that fills its volume (ADR-0104).
+    public private(set) var mediaProblem: WindowsMediaProblem?
+    public private(set) var fillsOnReceive: String?
+
+    public func refuseMedia(_ problem: WindowsMediaProblem?) {
+        mediaProblem = problem
+    }
+
+    public func fillOnReceive(_ volume: String?) {
+        fillsOnReceive = volume
+    }
+
     public func stageWindows(
         _ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile
     )
@@ -197,6 +209,7 @@ public actor FakeMachineStore: MachineStore {
         guard received[stagingBundle(for: configuration.id).installationMedia] != nil else {
             throw FakeStoreError.noMedia
         }
+        if let mediaProblem { throw mediaProblem }
         answerFiles[configuration.id] = answerFile
         return try await stage(configuration)
     }
@@ -219,6 +232,17 @@ public actor FakeMachineStore: MachineStore {
         restaged.append(id)
         staged[id] = nil
         answerFiles[id] = nil
+    }
+
+    // The creations whose handed file was refused and discarded (ADR-0104).
+    public private(set) var discardedInstallationFiles: [VirtualMachineID] = []
+
+    public func discardInstallationFile(_ id: VirtualMachineID) async throws {
+        try await restageInstall(id)
+        discardedInstallationFiles.append(id)
+        let bundle = stagingBundle(for: id)
+        received[bundle.installationMedia] = nil
+        received[bundle.restoreImage] = nil
     }
 
     public func commitStaged(_ id: VirtualMachineID) async throws {
@@ -330,6 +354,7 @@ public actor FakeMachineStore: MachineStore {
         try file.handle.seek(toOffset: 0)
         let data = try file.handle.readToEnd() ?? Data()
         progress(UInt64(data.count / 2), UInt64(data.count))
+        if let fillsOnReceive { throw VolumeFilled(volume: fillsOnReceive) }
         if holdsCopies {
             await withTaskCancellationHandler {
                 await withCheckedContinuation { heldCopies.append($0) }
@@ -999,11 +1024,11 @@ public actor FakeImageProvider: ImageProvider {
             if !cachedDigests.contains(digest) {
                 try await download("url-\(digest.hex)", progress: progress)
             }
-        case .file:
+        case .file(let name):
             if let digest, cachedDigests.contains(digest) {
                 key = digest
             } else {
-                guard file != nil else { throw FakeStoreError.noMedia }
+                guard file != nil else { throw DiskImageFileNeeded(file: name) }
                 key = Self.handedDigest
                 try await download("file-\(key.hex)", progress: progress)
             }
@@ -1146,7 +1171,7 @@ public final class FakeRestoreImageCatalog: RestoreImageCatalog {
         public var description: String
     }
 
-    private let state = Mutex<(file: Result<RestoreImage, Refused>?, loaded: [URL], asked: Int)>((nil, [], 0))
+    private let state = Mutex<(file: Result<RestoreImage, any Error>?, loaded: [URL], asked: Int)>((nil, [], 0))
 
     public init() {}
 
@@ -1157,6 +1182,11 @@ public final class FakeRestoreImageCatalog: RestoreImageCatalog {
 
     public func refuseFiles(_ reason: String) {
         state.withLock { $0.file = .failure(Refused(description: reason)) }
+    }
+
+    // As Virtualization.framework refuses a file, or as this Mac cannot run its macOS (ADR-0104).
+    public func refuseFiles(as problem: RestoreImageProblem) {
+        state.withLock { $0.file = .failure(problem) }
     }
 
     public var loaded: [URL] {
@@ -1224,12 +1254,13 @@ extension MachineLibrary {
         defaultUser: String = "dat",
         personSSH: FakePersonSSHConfiguration = FakePersonSSHConfiguration(),
         macName: String = "dats-mac", bundleLock: FakeBundleLock = FakeBundleLock(), appBuild: AppBuild? = nil,
-        gate: UpdateGate = UpdateGate(), protecting: [URL] = []
+        hostBuild: String? = nil, gate: UpdateGate = UpdateGate(), protecting: [URL] = []
     ) -> MachineLibrary {
         MachineLibrary(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
             bundleLock: bundleLock, host: host, defaultUser: defaultUser, sshCommand: FakeSSHKeys.command,
-            personSSH: personSSH, macName: macName, appBuild: appBuild, gate: gate, protecting: protecting)
+            personSSH: personSSH, macName: macName, hostBuild: hostBuild, appBuild: appBuild, gate: gate,
+            protecting: protecting)
     }
 }
 

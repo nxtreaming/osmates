@@ -1,0 +1,77 @@
+import Foundation
+import OSMatesDomain
+
+// Errors only an agent's session gets: MCP is their one surface, so their words name its tools (ADR-0104 point 2).
+enum AgentSessionWords {
+    static func notPermitted(_ denial: PermissionDenial) -> Explanation {
+        let problem =
+            switch denial.reason {
+            case .profile(let profile):
+                "The \(profile.rawValue) profile this server runs with does not allow \(denial.operation). The person "
+                    + "chooses the profile when they register OSMates with the client."
+            case .personOnly:
+                "\(denial.operation) is for the person only; ask them to do it in OSMates or with the osmates command."
+            case .nothingToControl:
+                "Taking \(denial.operation)'s lease needs permission to change it first; ask for what you need by "
+                    + "calling the tool that does it."
+            }
+        return Explanation(problem: problem)
+    }
+
+    static func approvalPending(_ ticket: ApprovalTicket) -> Explanation {
+        Explanation(
+            problem: "OSMates is asking the person on the Mac whether to \(ticket.summary) (question \(ticket.id), "
+                + "open until \(ticket.expiresAt.formatted(.iso8601))).",
+            suggestion: "Call again with the same arguments once they answered.", kind: .temporary)
+    }
+
+    static func approvalRefused(_ summary: String, until: Date) -> Explanation {
+        Explanation(
+            problem: "The person did not allow you to \(summary). OSMates does not ask again before "
+                + "\(until.formatted(.iso8601)).",
+            suggestion: "Ask the person in your conversation instead.")
+    }
+
+    static func approvalExpired(_ summary: String) -> Explanation {
+        Explanation(
+            problem: "Nobody answered whether to \(summary) within 10 minutes.",
+            suggestion: "Call again to ask once more.", kind: .temporary)
+    }
+
+    static func controlHeld(by holder: String, until: Date) -> Explanation {
+        Explanation(
+            problem: "\(holder) drives this machine until \(until.formatted(.iso8601)).",
+            suggestion: "Wait with control_acquire and wait_seconds, or ask the person.", kind: .temporary)
+    }
+
+    static func controlPausedByPerson(_ machine: String, since: Date, interruptedInput: Bool) -> Explanation {
+        guard !interruptedInput else {
+            return Explanation(
+                problem: "The person took control of “\(machine)” at \(ServiceError.clock(since)); this action stopped "
+                    + "part way, and the keys and buttons it held were let go.")
+        }
+        return Explanation(
+            problem: "The person took control of “\(machine)” at \(ServiceError.clock(since)) and paused this session. "
+                + "Keys and buttons this session held were let go. Input and changes are refused until they choose "
+                + "Resume Agent; reading the screen, files and events still works.",
+            suggestion: "Wait for controlResumed with vm_events, then take a screenshot before acting again.",
+            kind: .temporary)
+    }
+
+    static func controlEnded(_ machine: String, interruptedInput: Bool) -> Explanation {
+        Explanation(
+            problem: interruptedInput
+                ? "This session's lease of “\(machine)” ended while this action ran: it stopped part way, and the "
+                    + "keys and buttons it held were let go."
+                : "This session's lease of “\(machine)” ended as it started, before this action reached the guest.",
+            suggestion: "vm_events says why the lease ended.")
+    }
+
+    static func notThisSessionsProcess(_ process: String) -> Explanation {
+        Explanation(problem: "Process \(process) was not started by this session.")
+    }
+
+    static func notThisSessionsJob(_ job: String) -> Explanation {
+        Explanation(problem: "Job \(job) was not started by this session.")
+    }
+}

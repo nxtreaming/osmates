@@ -242,7 +242,7 @@ extension DaemonReply {
         case .approvalPending(let ticket):
             AuditOutcome(.asked, error: "approvalPending", question: ticket.id.description)
         default:
-            AuditOutcome(.failed, error: caseName(of: error), text: keepingText ? error.description : nil)
+            AuditOutcome(.failed, error: error.caseName, text: keepingText ? error.description : nil)
         }
     }
 
@@ -252,14 +252,6 @@ extension DaemonReply {
         case .personOnly: "person only"
         case .nothingToControl: "nothing to control"
         }
-    }
-
-    // The case's name as its synthesized Codable writes it: the one key of its object.
-    static func caseName(of error: ServiceError) -> String {
-        guard let data = try? JSONEncoder().encode(error),
-            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let name = object.keys.first
-        else { return "error" }
-        return name
     }
 
     private static func detail(of reply: GuestReply) -> [String: AuditValue] {

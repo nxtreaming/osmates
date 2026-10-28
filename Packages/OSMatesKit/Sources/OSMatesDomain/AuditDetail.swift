@@ -310,8 +310,13 @@ public enum AuditDetail {
         if let result = status.result {
             detail.merge(jobResult(result)) { _, new in new }
         }
-        if let failure = status.failure, keepsErrorText(of: status.kind) {
-            detail["failure"] = AuditValue(GuestText.capped(GuestText.escaped(failure.description)))
+        if let failure = status.failure {
+            if let code = failure.explanation.code {
+                detail["failureCode"] = AuditValue(code)
+            }
+            if keepsErrorText(of: status.kind) {
+                detail["failure"] = AuditValue(GuestText.capped(GuestText.escaped(failure.description)))
+            }
         }
         return detail
     }

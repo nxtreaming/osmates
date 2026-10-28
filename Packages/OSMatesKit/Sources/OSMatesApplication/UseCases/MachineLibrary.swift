@@ -15,7 +15,8 @@ public actor MachineLibrary {
     // The Mac user's ID, which new Linux machines' accounts get, so that they own the Mac user's files in a share
     // (ADR-0082).
     private let hostUserID: UInt32?
-    private let hostBuild: String?
+    // The Mac's macOS build, which a suspension that does not load names (ADR-0104).
+    nonisolated let hostBuild: String?
     // The build of OSMates that runs osmatesd, which each library machine records (ADR-0094).
     private let appBuild: AppBuild?
     // The CLI ssh runs as its ProxyCommand, the person's ssh configuration, and the names the Mac answers to.
@@ -37,6 +38,8 @@ public actor MachineLibrary {
     private let gate: UpdateGate
     // OSMates' own folders, the audit trail's among them (ADR-0098 point 12).
     private let protecting: [URL]
+    // HostRoom.toRun, which a Debug osmatesd reads from its defaults for the group run's checks (ADR-0104).
+    private let roomToRun: @Sendable () -> UInt64
 
     public init(
         store: any MachineStore,
@@ -55,8 +58,10 @@ public actor MachineLibrary {
         appBuild: AppBuild? = nil,
         hostUserID: UInt32? = nil,
         gate: UpdateGate = UpdateGate(),
-        protecting: [URL] = []
+        protecting: [URL] = [],
+        roomToRun: @escaping @Sendable () -> UInt64 = { HostRoom.toRun }
     ) {
+        self.roomToRun = roomToRun
         self.gate = gate
         self.protecting = protecting
         self.hostBuild = hostBuild
@@ -290,11 +295,13 @@ public actor MachineLibrary {
         try await update(creation)
         let bundle = store.stagingBundle(for: creation.id)
         progress(.copyingInstallationFile(copied: 0, total: size))
-        try await examining {
-            try await store.receive(
-                file, at: template.system == .windows ? bundle.installationMedia : bundle.restoreImage
-            ) { copied, total in
-                progress(.copyingInstallationFile(copied: copied, total: total))
+        try await resumable(creation, file: installationFileKind(of: creation)) {
+            try await examining {
+                try await store.receive(
+                    file, at: template.system == .windows ? bundle.installationMedia : bundle.restoreImage
+                ) { copied, total in
+                    progress(.copyingInstallationFile(copied: copied, total: total))
+                }
             }
         }
         creation.mediaStaged = true
@@ -324,7 +331,9 @@ public actor MachineLibrary {
                 throw ServiceError.unknownImage(template.id)
             }
             let limit = try await room(for: template)
-            base = try await fetching { try await images.baseImage(of: image, limit: limit, progress: progress) }
+            base = try await resumable(creation, file: nil) {
+                try await fetching { try await images.baseImage(of: image, limit: limit, progress: progress) }
+            }
             source = ImageSource(
                 image: image.id, digest: base.digest.description, virtualSize: base.info.virtualSize)
         }
@@ -368,9 +377,11 @@ public actor MachineLibrary {
                 try await update(creation)
             }
             downloads[creation.id] = digest
-            let base = try await fetching {
-                try await images.diskImage(
-                    .download(url, checksum: checksum), file: nil, digest: digest, limit: limit, progress: progress)
+            let base = try await resumable(creation, file: nil) {
+                try await fetching {
+                    try await images.diskImage(
+                        .download(url, checksum: checksum), file: nil, digest: digest, limit: limit, progress: progress)
+                }
             }
             return (creation, base)
         }
@@ -383,9 +394,19 @@ public actor MachineLibrary {
             creation.phase = .copy
             try await update(creation)
         }
-        guard file != nil || known != nil else { throw ServiceError.installationFileNeeded(name) }
-        let base = try await examining {
-            try await images.diskImage(.file(name: name), file: file, digest: known, limit: limit, progress: progress)
+        guard file != nil || known != nil else {
+            throw ServiceError.installationFileNeeded(file: name, creation: creation.name, kind: .diskImage)
+        }
+        let base: BaseImage
+        do {
+            base = try await resumable(creation, file: .diskImage) {
+                try await examining {
+                    try await images.diskImage(
+                        .file(name: name), file: file, digest: known, limit: limit, progress: progress)
+                }
+            }
+        } catch let needed as DiskImageFileNeeded {
+            throw ServiceError.installationFileNeeded(file: needed.file, creation: creation.name, kind: .diskImage)
         }
         if !creation.mediaStaged || creation.imageDigest != base.digest {
             creation.imageDigest = base.digest
@@ -433,10 +454,14 @@ public actor MachineLibrary {
         let image: RestoreImage
         let file: URL
         if let handed = creation.installationFile {
-            guard creation.mediaStaged else { throw ServiceError.installationFileNeeded(handed.name) }
+            guard creation.mediaStaged else {
+                throw ServiceError.installationFileNeeded(file: handed.name, creation: creation.name, kind: .ipsw)
+            }
             file = store.stagingBundle(for: creation.id).restoreImage
             do {
                 image = try await restoreImages.image(at: file)
+            } catch let problem as RestoreImageProblem {
+                throw ServiceError.restoreImageRefused(creation: creation.name, file: handed.name, problem)
             } catch {
                 throw ServiceError.imageUnavailable("\(handed.name): \(error)")
             }
@@ -449,7 +474,9 @@ public actor MachineLibrary {
                 creation.restoreImage = image
                 try await update(creation)
             }
-            file = try await fetching { try await images.restoreImage(image, progress: progress) }
+            file = try await resumable(creation, file: nil) {
+                try await fetching { try await images.restoreImage(image, progress: progress) }
+            }
         }
         // The record keeps no password: the Keychain does.
         var request = creation.request
@@ -503,7 +530,8 @@ public actor MachineLibrary {
     {
         let template = try template(named: creation.request.image)
         guard creation.mediaStaged else {
-            throw ServiceError.installationFileNeeded(creation.installationFile?.name ?? "the ISO image")
+            throw ServiceError.installationFileNeeded(
+                file: creation.installationFile?.name ?? "the ISO image", creation: creation.name, kind: .iso)
         }
         guard let password = try password(ofCreation: creation.id), !password.isEmpty else {
             throw ServiceError.invalidSpecification("A Windows machine needs a password for its account.")
@@ -519,8 +547,14 @@ public actor MachineLibrary {
         var creation = creation
         creation.phase = .install
         try await update(creation)
-        let bundle = try await storing {
-            try await store.stageWindows(machine, firmware: firmware, answerFile: answers)
+        let bundle: MachineBundle
+        do {
+            bundle = try await storing {
+                try await store.stageWindows(machine, firmware: firmware, answerFile: answers)
+            }
+        } catch let problem as WindowsMediaProblem {
+            throw ServiceError.installationMediaRefused(
+                creation: creation.name, file: creation.installationFile?.name ?? "the ISO image", problem)
         }
         var install = machine.spec(in: bundle)
         install.suspension = nil
@@ -533,6 +567,28 @@ public actor MachineLibrary {
     // An installation starts over on a fresh disk, TPM and variable store, from the files the creation staged.
     public func restage(_ creation: MachineCreation) async throws {
         try await storing { try await store.restageInstall(creation.id) }
+    }
+
+    // A handed file that cannot install its system goes with what was staged from it; the creation keeps its name,
+    // request and Keychain password, and waits for another file (ADR-0104).
+    public func refuseInstallationFile(_ creation: MachineCreation, explanation: Explanation) async {
+        try? await store.discardInstallationFile(creation.id)
+        var refused = creation
+        refused.mediaStaged = false
+        refused.phase = .copy
+        refused.restoreImage = nil
+        refused.failure = explanation
+        try? await update(refused)
+    }
+
+    public nonisolated func installationFileKind(of creation: MachineCreation) -> InstallationFileKind? {
+        guard let template = try? template(named: creation.request.image) else { return nil }
+        return switch template.source {
+        case .diskImage: .diskImage
+        case .cloudImage: nil
+        case .restoreImage: .ipsw
+        case .installationMedia: .iso
+        }
     }
 
     public func commitStaged(_ machine: MachineConfiguration) async throws {
@@ -726,22 +782,25 @@ public actor MachineLibrary {
         async throws
     {
         var volume = try await storing { try await store.libraryVolume() }
-        if Self.shortfall(of: volume, for: purpose, memorySize: machine.memorySize, needing: needing) != nil,
-            await store.settleDeletes(within: Self.deleteWait)
+        let toRun = roomToRun()
+        if Self.shortfall(of: volume, for: purpose, memorySize: machine.memorySize, needing: needing, toRun: toRun)
+            != nil, await store.settleDeletes(within: Self.deleteWait)
         {
             volume = try await storing { try await store.libraryVolume() }
         }
-        if let refusal = Self.shortfall(of: volume, for: purpose, memorySize: machine.memorySize, needing: needing) {
+        if let refusal = Self.shortfall(
+            of: volume, for: purpose, memorySize: machine.memorySize, needing: needing, toRun: toRun)
+        {
             throw refusal
         }
     }
 
     private static func shortfall(
-        of volume: LibraryVolume, for purpose: SpacePurpose, memorySize: UInt64, needing: UInt64
+        of volume: LibraryVolume, for purpose: SpacePurpose, memorySize: UInt64, needing: UInt64, toRun: UInt64
     ) -> ServiceError? {
-        if volume.free < HostRoom.toRun {
+        if volume.free < toRun {
             return .insufficientSpace(
-                needed: HostRoom.toRun, available: volume.free, volume: volume.name,
+                needed: toRun, available: volume.free, volume: volume.name,
                 purpose: purpose == .memory ? .snapshot : purpose)
         }
         let memory = SavedStateFiles.spaceNeeded(forMemory: memorySize)
@@ -1081,9 +1140,7 @@ public actor MachineLibrary {
         do {
             return try await store.pinnedHostKeys(for: machine.id)
         } catch {
-            throw ServiceError.sshUnavailable(
-                "The host keys pinned for \(machine.name) cannot be read, so ssh is refused: \(error) Pin the keys its "
-                    + "guest reports now with `osmates ssh \(machine.name) --renew-host-key`.")
+            throw ServiceError.sshHostKeysUnreadable(machine: machine.name, reason: String(describing: error))
         }
     }
 
@@ -1473,6 +1530,18 @@ public actor MachineLibrary {
         }
     }
 
+    // A copy or a download that filled the volume, which the creation resumes from once there is room (ADR-0104).
+    private func resumable<Result: Sendable>(
+        _ creation: MachineCreation, file: InstallationFileKind?, _ operation: () async throws -> Result
+    ) async throws -> Result {
+        do {
+            return try await operation()
+        } catch let filled as VolumeFilled {
+            throw ServiceError.volumeFilled(
+                volume: filled.volume, purpose: .creation, creation: creation.name, file: file)
+        }
+    }
+
     private func storing<Result: Sendable>(_ operation: () async throws -> Result) async throws -> Result {
         try await mapping(operation, to: ServiceError.storageFailed)
     }
@@ -1494,6 +1563,14 @@ public actor MachineLibrary {
             return try await operation()
         } catch let error as ServiceError {
             throw error
+        } catch let error as VolumeFilled {
+            throw error
+        } catch let error as DiskImageFileNeeded {
+            throw error
+        } catch let problem as WindowsMediaProblem {
+            throw problem
+        } catch let problem as RestoreImageProblem {
+            throw problem
         } catch let error as CancellationError {
             throw error
         } catch {
