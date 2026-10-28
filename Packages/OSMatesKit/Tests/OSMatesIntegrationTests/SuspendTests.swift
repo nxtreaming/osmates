@@ -324,8 +324,9 @@ extension IntegrationTests.HypervisorEngine {
         // Debian's shim boots with the firmware's 2011 keys, so that the firmware measures the boot into the TPM.
         let (spec, files) = try await environment.startEngineLinux(
             named: "engine-suspend", image: "debian-13", firmware: .edk2SecureBoot, tpm: true,
-            running: Self.writingProbe, network: .nat(macAddress: try #require(MACAddress("02:05:a7:de:00:f0"))),
-            cpuCount: 4, files: work, suspension: place)
+            running: TPMProbe.script + "\n" + Self.writingProbe,
+            network: .nat(macAddress: try #require(MACAddress("02:05:a7:de:00:f0"))), cpuCount: 4, files: work,
+            suspension: place)
         defer {
             for file in files { try? FileManager.default.removeItem(at: file) }
         }
@@ -353,20 +354,16 @@ extension IntegrationTests.HypervisorEngine {
         let last = try #require(before.last)
         let lastCheck = try #require(checked.last)
         #expect(checked.allSatisfy { $0.bad == "none" }, "\(checked)")
-        let tpm = WritingProbe.tpmFacts(in: console())
-        if lastCheck.pcrs == "nodevice" {
+        let tpm = TPMProbe(console: console())
+        #expect(tpm["driver"] == "tpm_crb", "\(tpm.summary)")
+        let pcrs = lastCheck.pcrs.split(separator: ",").map(String.init)
+        if lastCheck.pcrs == "nodevice" || lastCheck.pcrs.hasPrefix("unreadable") {
             Attachment.record(console(), named: "\(spec.name)-console.txt")
-            // The engine's TPM is FIFO (TPM2 start method 6, MSFT0101). Debian's generic kernel 6.12.113+deb13-arm64,
-            // in the catalog since d5a3f0a3 (2026-10-27), builds no tpm_tis; genericcloud's 6.12.113+deb13-cloud-arm64
-            // bound it on 2026-10-25, and Ubuntu 26.04's 7.0 binds it with a sha256 bank (probed on 2026-10-28).
-            withKnownIssue(
-                "Debian 13's generic kernel has no tpm_tis, so the engine TPM's PCRs go unchecked across the suspend"
-            ) {
-                Issue.record("no /sys/class/tpm/tpm0: \(tpm.joined(separator: "; "))")
-            }
-        } else if lastCheck.pcrs.hasPrefix("unreadable") {
-            Attachment.record(console(), named: "\(spec.name)-console.txt")
-            Issue.record("the PCRs, \(lastCheck.pcrs): \(tpm.joined(separator: "; "))")
+            Issue.record("the PCRs, \(lastCheck.pcrs): \(tpm.summary)")
+        } else {
+            #expect(
+                pcrs.count == 3 && TPMProbe.isMeasured(pcrs[0]) && TPMProbe.isMeasured(pcrs[2]),
+                "PCRs 0 and 7 hold the boot's measurements: \(lastCheck.pcrs)")
         }
 
         let specFile = work.appending(path: "spec.json")
@@ -405,6 +402,9 @@ extension IntegrationTests.HypervisorEngine {
         print(
             "The engine's suspend took \(saved), the resume until the probe checked its files again \(wentOn); "
                 + "CLOCK_MONOTONIC moved \(skipped) between the probe's lines a second apart across it.")
+        print(
+            "Debian's TPM across the suspend: \(tpm.summary); PCRs 0, 1 and 7 before: \(lastCheck.pcrs), "
+                + "after: \(check.pcrs)")
         #expect(first.boot == last.boot, "resumed, not booted")
         #expect(skipped < .seconds(3), "CLOCK_MONOTONIC moved \(skipped) across the suspend")
         #expect((before + after).allSatisfy { $0.backwards == 0 }, "\((before + after).map(\.backwards))")
@@ -549,33 +549,11 @@ extension IntegrationTests.HypervisorEngine {
             with open("/dev/ttyAMA0", "w") as console:
                 console.write(line + "\n")
 
-        def listed(folder):
-            try:
-                return " ".join(sorted(os.listdir(folder)))
-            except OSError as error:
-                return f"none-{error.errno}"
-
-        def tpm_facts():
-            say(f"TPMFACT /sys/class/tpm: {listed('/sys/class/tpm')}")
-            say(f"TPMFACT tpm0: {listed('/sys/class/tpm/tpm0')}")
-            try:
-                say("TPMFACT tpm_version_major: " + open("/sys/class/tpm/tpm0/tpm_version_major").read().strip())
-            except OSError as error:
-                say(f"TPMFACT tpm_version_major: none-{error.errno}")
-            kernel = subprocess.run(["dmesg"], capture_output=True, text=True).stdout.splitlines()
-            for line in [line for line in kernel if "tpm" in line.lower()][:20]:
-                say("TPMFACT dmesg: " + line)
-
-        # nodevice: Linux bound no driver to the TPM; unreadable: tpm0 without a sha256 bank, whose banks it lists.
-        told = False
+        # nodevice: Linux bound no driver to the TPM; unreadable: tpm0 without a sha256 bank.
         def pcrs():
-            global told
             try:
                 return ",".join(open(f"/sys/class/tpm/tpm0/pcr-sha256/{index}").read().strip() for index in (0, 1, 7))
             except OSError as error:
-                if not told:
-                    told = True
-                    tpm_facts()
                 if not os.path.isdir("/sys/class/tpm/tpm0"):
                     return "nodevice"
                 return f"unreadable-{error.errno}"
@@ -655,11 +633,6 @@ enum WritingProbe {
             return Line(
                 count: count, monotonic: monotonic, backwards: backwards, boot: String($0.4), address: String($0.5))
         }
-    }
-
-    // What the probe found of the TPM when its PCRs did not read.
-    static func tpmFacts(in console: String) -> [String] {
-        console.matches(of: /TPMFACT [^\r\n]*/).map { String($0.output) }
     }
 
     static func checks(in console: String) -> [Check] {

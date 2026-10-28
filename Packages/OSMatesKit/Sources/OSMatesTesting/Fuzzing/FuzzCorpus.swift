@@ -30,6 +30,7 @@ public enum FuzzCorpus {
     public static let suites: [String: [String]] = [
         "HypervisorFuzzTests": [
             "virtqueue", "xhci", "usb-hid", "usb-serial", "usb-storage", "usb-audio", "nvme-prp", "nvme-commands",
+            "tpm-crb",
         ],
         "MCPFuzzTests": ["guest-data"],
     ]

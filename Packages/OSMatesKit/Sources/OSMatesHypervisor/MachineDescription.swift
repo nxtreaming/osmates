@@ -8,20 +8,20 @@ struct MachineDescription {
     let redistributorRegion: InterruptController.RedistributorRegion
     let messageFrameSize: UInt64
     let messageInterrupts: Range<UInt32>
-    let hasTPM: Bool
+    let tpm: TPMInterfaceKind?
 
-    init(cpuCount: Int, memorySize: UInt64, interruptController: InterruptController, hasTPM: Bool) {
+    init(cpuCount: Int, memorySize: UInt64, interruptController: InterruptController, tpm: TPMInterfaceKind?) {
         self.init(
             cpuCount: cpuCount, memorySize: memorySize, distributorSize: interruptController.distributorSize,
             redistributorRegion: interruptController.layout.redistributorRegion,
             messageFrameSize: interruptController.messageFrameSize,
-            messageInterrupts: interruptController.messageInterrupts, hasTPM: hasTPM)
+            messageInterrupts: interruptController.messageInterrupts, tpm: tpm)
     }
 
     init(
         cpuCount: Int, memorySize: UInt64, distributorSize: UInt64,
         redistributorRegion: InterruptController.RedistributorRegion, messageFrameSize: UInt64,
-        messageInterrupts: Range<UInt32>, hasTPM: Bool
+        messageInterrupts: Range<UInt32>, tpm: TPMInterfaceKind?
     ) {
         self.cpuCount = cpuCount
         self.memorySize = memorySize
@@ -29,7 +29,7 @@ struct MachineDescription {
         self.redistributorRegion = redistributorRegion
         self.messageFrameSize = messageFrameSize
         self.messageInterrupts = messageInterrupts
-        self.hasTPM = hasTPM
+        self.tpm = tpm
     }
 
     private static let gicHandle: UInt32 = 1
@@ -156,10 +156,12 @@ struct MachineDescription {
                 }
             })
 
-        if hasTPM {
-            let tpm = root.child("tpm@c000000")
-            tpm.set("compatible", string: "tcg,tpm-tis-mmio")
-            tpm.set("reg", regions: [(MemoryMap.tpm, MemoryMap.tpmSize)])
+        // EDK2's ArmVirtQemu finds a TPM by this binding alone and reads its interface from the TPM; the OS gets ACPI
+        // (ADR-0105).
+        if let tpm {
+            let node = root.child("tpm@c000000")
+            node.set("compatible", string: "tcg,tpm-tis-mmio")
+            node.set("reg", regions: [(MemoryMap.tpm, tpm.size)])
         }
 
         let flash = root.child("flash@0")

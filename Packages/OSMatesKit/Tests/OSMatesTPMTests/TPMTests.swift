@@ -229,4 +229,30 @@ import Testing
         try makeState()
         #expect(throws: TPMError.self) { try TPM(state: directory, restoring: Data(repeating: 0xAB, count: 64)) }
     }
+
+    // TPM2_GetCapability(TPM_CAP_TPM_PROPERTIES) of TPM_PT_MAX_COMMAND_SIZE and TPM_PT_MAX_RESPONSE_SIZE.
+    static let largest = Data([0x80, 0x01, 0, 0, 0, 22, 0, 0, 0x01, 0x7A, 0, 0, 0, 6, 0, 0, 0x01, 0x1E, 0, 0, 0, 2])
+
+    func largest(_ tpm: TPM) -> [UInt32] {
+        let response = [UInt8](tpm.execute(Self.largest, locality: 0))
+        guard response.count == 35, response.prefix(10) == [0x80, 0x01, 0, 0, 0, 35, 0, 0, 0, 0] else { return [] }
+        return [19, 23, 27, 31].map { offset in response[offset..<offset + 4].reduce(0) { $0 << 8 | UInt32($1) } }
+    }
+
+    // libtpms keeps the size across TPMLIB_Terminate, so each TPM sets its own (ADR-0105).
+    @Test func advertisesItsBufferAsTheLargestCommand() throws {
+        do {
+            let tpm = try TPM(state: directory, bufferSize: 3968)
+            #expect(tpm.bufferSize == 3968)
+            #expect(tpm.execute(Self.startup, locality: 0) == Self.succeeded)
+            #expect(largest(tpm) == [0x11E, 3968, 0x11F, 3968])
+            try tpm.restart()
+            #expect(tpm.execute(Self.startup, locality: 0) == Self.succeeded)
+            #expect(largest(tpm) == [0x11E, 3968, 0x11F, 3968], "after a reset")
+        }
+        let tpm = try TPM(state: directory)
+        #expect(tpm.bufferSize == 4096)
+        #expect(tpm.execute(Self.startup, locality: 0) == Self.succeeded)
+        #expect(largest(tpm) == [0x11E, 4096, 0x11F, 4096])
+    }
 }

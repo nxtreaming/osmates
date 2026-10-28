@@ -62,6 +62,7 @@ enum DeviceIdentifiers {
     static let acpiCreator = "OSMA"
     // The VM generation counter's `_HID`, of a vendor prefix unregistered with the UEFI Forum (ADR-0064).
     static let generationCounter = "OSMT0001"
-    // IBM's vendor ID, as libtpms reports IBM as the TPM's maker (ADR-0022).
+    // IBM's vendor ID in the FIFO's TPM_DID_VID and the CRB's TPM_CRB_INTF_ID, as libtpms reports IBM as the TPM's
+    // maker (ADR-0022).
     static let tpmDeviceAndVendor: UInt32 = 0x0001 << 16 | 0x1014
 }

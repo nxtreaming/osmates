@@ -33,8 +33,11 @@ struct MachineState: Codable, Equatable, Sendable {
 
         var tpmVolatileState: Data? {
             devices.lazy.compactMap { device -> Data? in
-                guard case .tpm(let tpm) = device else { return nil }
-                return tpm.volatileState
+                switch device {
+                case .tpm(let fifo): fifo.volatileState
+                case .tpmCRB(let crb): crb.volatileState
+                default: nil
+                }
             }.first
         }
     }

@@ -19,6 +19,7 @@ indirect enum DeviceState: Codable, Equatable, Sendable {
     case genericEvents(GenericEventDevice.SavedState)
     case powerSupply(PowerSupply.SavedState)
     case tpm(TPMInterface.SavedState)
+    case tpmCRB(TPMCommandResponseBuffer.SavedState)
     case physicalPresence(PhysicalPresence.SavedState)
     case pciHost(PCIHost.SavedState)
     case hostBridge(PCIFunction.SavedState)
@@ -41,7 +42,8 @@ indirect enum DeviceState: Codable, Equatable, Sendable {
         case .firmwareConfiguration: "fw_cfg"
         case .genericEvents: "the generic event device"
         case .powerSupply: "the battery and the AC adapter"
-        case .tpm: "the TPM"
+        case .tpm: "the TPM's FIFO"
+        case .tpmCRB: "the TPM's CRB"
         case .physicalPresence: "the TPM's physical presence interface"
         case .pciHost: "the PCI host"
         case .hostBridge: "the PCI host bridge"

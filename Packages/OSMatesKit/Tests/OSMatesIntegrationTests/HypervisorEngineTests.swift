@@ -1829,35 +1829,41 @@ extension IntegrationTests {
         }
 
         // Debian boots through shim with Microsoft's keys, measured into the TPM, with ACPI, SMBIOS and PPI (ADR-0051).
+        // Its generic kernel has tpm_crb and no tpm_tis, and binds the engine's CRB (ADR-0105).
         @Test(.timeLimit(.minutes(10)))
         func bootsLinuxWithSecureBootAndATPM() async throws {
             let environment = try #require(environment)
             let firmware = try await ImageCache(unpacker: .inThisProcess).firmware(.edk2SecureBoot)
-            let probe = """
-                echo "ppi=$(cat /sys/class/tpm/tpm0/ppi/version)" > /dev/ttyAMA0
-                """
             let (spec, files) = try await environment.startEngineLinux(
                 named: "secure-linux", image: "debian-13", firmware: .edk2SecureBoot, tpm: true,
-                display: DisplaySpec(width: 1280, height: 800), running: probe, network: nil)
+                display: DisplaySpec(width: 1280, height: 800), running: TPMProbe.script, network: nil)
             defer { remove(files) }
             defer { environment.stop(spec) }
 
             #expect(
                 try await environment.eventually(timeout: .seconds(300)) {
                     let console = Self.text(of: environment.console(of: spec))
-                    return console.contains("login:") && console.contains("ppi=")
+                    return console.contains("login:") && TPMProbe(console: console).isComplete
                 }, "\(Self.text(of: environment.console(of: spec)).suffix(3000))")
             let console = Self.text(of: environment.console(of: spec))
             Attachment.record(console, named: "\(spec.name)-console.txt")
             for line in [
                 "secureboot: Secure boot enabled", "TPMEventLog=", "ACPI: SPCR: console: pl011",
-                "ACPI: PCI Root Bridge [PCI0]", "OS now controls", "nvme0n1: p1", "tpm_tis MSFT0101:00: 2.0 TPM",
-                "SMBIOS 3.1.0 present.",
+                "ACPI: PCI Root Bridge [PCI0]", "OS now controls", "nvme0n1: p1", "SMBIOS 3.1.0 present.",
                 "DMI: OSMates Virtual Machine Arm64/Virtual Machine Arm64, BIOS \(firmware.version) ",
-                "DMI: Memory slots populated: 1/1", "ppi=1.3",
+                "DMI: Memory slots populated: 1/1",
             ] {
                 #expect(console.contains(line), "\(line)")
             }
+            let tpm = TPMProbe(console: console)
+            print("Debian's TPM: \(tpm.summary)")
+            #expect(tpm["driver"] == "tpm_crb", "\(tpm.summary)")
+            #expect(tpm["version"] == "2")
+            #expect(tpm["banks"] == tpm["allocated"] && tpm["banks"] == tpm["logged"], "\(tpm.summary)")
+            #expect(tpm["banks"]?.contains("sha256") == true, "\(tpm.summary)")
+            #expect(TPMProbe.isMeasured(tpm["pcr0"]) && TPMProbe.isMeasured(tpm["pcr7"]), "\(tpm.summary)")
+            #expect(tpm["ppi"] == "1.3")
+            #expect(!console.contains("Bad ACPI memory layout"))
             // The firmware started the TPM, so Linux need not.
             #expect(!console.contains("starting up the TPM manually"))
 
@@ -1911,6 +1917,34 @@ extension IntegrationTests {
             let detail = try environment.status(of: spec)?.detail ?? ""
             #expect(detail.contains("The TPM's state in \(permanent.path) is damaged"), "\(detail)")
             #expect(detail.contains("Revert the machine to a snapshot"), "\(detail)")
+        }
+
+        // Ubuntu's kernel has tpm_tis and tpm_crb; start method 7 gives the TPM to tpm_crb, which starts it, as the
+        // firmware without Secure Boot measures nothing (ADR-0105).
+        @Test(.timeLimit(.minutes(10)))
+        func findsTheTPMInUbuntu() async throws {
+            let environment = try #require(environment)
+            let (spec, files) = try await environment.startEngineLinux(
+                named: "ubuntu-tpm", image: "ubuntu-26.04", tpm: true, running: TPMProbe.script, network: nil)
+            defer { remove(files) }
+            defer { environment.stop(spec) }
+
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) {
+                    TPMProbe(console: Self.text(of: environment.console(of: spec))).isComplete
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(3000))")
+            let console = Self.text(of: environment.console(of: spec))
+            Attachment.record(console, named: "\(spec.name)-console.txt")
+            let tpm = TPMProbe(console: console)
+            print("Ubuntu's TPM: \(tpm.summary)")
+            #expect(tpm["driver"] == "tpm_crb", "\(tpm.summary)")
+            #expect(tpm["version"] == "2")
+            #expect(tpm["banks"] == tpm["allocated"], "\(tpm.summary)")
+            #expect(tpm["banks"]?.contains("sha256") == true, "\(tpm.summary)")
+            let complaints = console.split(separator: "\n").filter {
+                $0.contains("tpm_crb") && $0.contains("Firmware Bug")
+            }
+            #expect(complaints.isEmpty, "\(complaints)")
         }
 
         // The machine's spec, variables and serial log go in `directory`, a new folder of the work directory by default.
