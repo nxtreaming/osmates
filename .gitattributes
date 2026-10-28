@@ -15,3 +15,5 @@ ThirdParty/musl/COPYRIGHT -text
 ThirdParty/llvm-libunwind/LICENSE.TXT -text
 ThirdParty/llvm-compiler-rt/LICENSE.TXT -text
 ThirdParty/mingw-w64-runtime/COPYING.MinGW-w64-runtime.txt -text
+# Fuzz inputs, compared and merged as bytes (ADR-0103).
+Packages/OSMatesKit/Fuzz/** binary

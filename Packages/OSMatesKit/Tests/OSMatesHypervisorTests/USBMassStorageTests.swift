@@ -149,6 +149,14 @@ import Testing
         #expect(status() == Status(tag: 0x1234_5678, residue: 0, code: 0))
     }
 
+    // The fuzz target's crash-5bf2adcbbdc5: a host that reads the CSW into fewer than its 13 bytes (ADR-0103).
+    @Test func aStatusReadShorterThanItsWrapperStalls() throws {
+        ready()
+        #expect(command(Self.testUnitReady, expecting: 0, tag: 9) == .completed(Data()))
+        #expect(device.transferIn(endpoint: 1, length: 12) == .stalled)
+        #expect(status() == Status(tag: 9, residue: 0, code: 0), "the CSW waits for a transfer that holds it")
+    }
+
     // Cases 2, 3, 7, 8, 10 and 13.
     @Test func reportsAPhaseErrorWhenHostAndUnitDisagree() throws {
         ready()

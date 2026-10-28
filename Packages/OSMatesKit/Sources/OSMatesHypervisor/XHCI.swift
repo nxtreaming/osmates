@@ -13,7 +13,8 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     private static let doorbells: UInt64 = 0x2000
     // Event ring segments at most, as the power of two that HCSPARAMS2 gives.
     private static let segmentTableMax = 4
-    // TRBs one doorbell processes at most, so that a ring of Link TRBs cannot hold a vCPU forever.
+    // TRBs one doorbell, port resume, wake or scheduled check fetches at most, Link TRBs among them, so that a ring that
+    // loops or a TD that spans RAM holds a vCPU and `registers` only briefly.
     private static let trbLimit = 1 << 16
     // A bulk or interrupt TD moves in parts of this size, a multiple of every packet size, however large it is.
     private static let transferPart = 1 << 20
@@ -804,9 +805,11 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         let count = min(Int(interrupter.tableSize), 1 << Self.segmentTableMax)
         for entry in 0..<count {
             let address = interrupter.tableBase + UInt64(entry * 16)
+            // A segment outside RAM is refused as one of a bad size is, so every event's address is in RAM.
             guard let base = memory.load(UInt64.self, at: address),
                 let size = memory.load(UInt32.self, at: address + 8),
-                (16...4096).contains(Int(size & 0xFFFF))
+                (16...4096).contains(Int(size & 0xFFFF)),
+                memory.host(base & ~0x3F, count: Int(size & 0xFFFF) * 16) != nil
             else {
                 interrupter.segments = []
                 break
@@ -921,8 +924,8 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     }
 
     private func serve(port: Int) {
+        var budget = Self.trbLimit
         for id in state.slots.keys.sorted() where state.slots[id]?.port == port {
-            var budget = Self.trbLimit
             serve(slot: id, budget: &budget)
         }
     }
@@ -945,11 +948,11 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
 
     private func runCommands() {
         state.commandRingRunning = true
-        var processed = 0
-        while state.commandRingRunning, processed < Self.trbLimit,
+        var budget = Self.trbLimit
+        while state.commandRingRunning, budget > 0,
             let trb = memory.trb(at: state.commandRing.dequeue), trb.cycle == state.commandRing.cycle
         {
-            processed += 1
+            budget -= 1
             let address = state.commandRing.dequeue
             if trb.kind == .link {
                 state.commandRing.dequeue = trb.parameter & ~0xF
@@ -958,14 +961,14 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             }
             state.commandRing.dequeue += 16
             let slot = Int(trb.control >> 24)
-            let (code, completedSlot) = execute(trb, slot: slot)
+            let (code, completedSlot) = execute(trb, slot: slot, budget: &budget)
             var event = TRB.event(.commandCompletion, parameter: address, code: code)
             event.control |= UInt32(completedSlot) << 24
             post(event)
         }
     }
 
-    private func execute(_ trb: TRB, slot id: Int) -> (Completion, Int) {
+    private func execute(_ trb: TRB, slot id: Int, budget: inout Int) -> (Completion, Int) {
         switch trb.kind {
         case .enableSlot: return enableSlot()
         case .noOp: return (.success, 0)
@@ -983,7 +986,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         case .configureEndpoint: return (configureEndpoints(id, input: input, deconfigure: flag), id)
         case .evaluateContext: return (evaluateContext(id, input: input), id)
         case .resetEndpoint: return (resetEndpoint(id, endpoint), id)
-        case .stopEndpoint: return (stopEndpoint(id, endpoint), id)
+        case .stopEndpoint: return (stopEndpoint(id, endpoint, budget: &budget), id)
         case .setDequeue: return (setDequeue(id, endpoint, trb.parameter), id)
         case .resetDevice: return (resetDevice(id), id)
         default: return (.trbError, id)
@@ -998,12 +1001,16 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     }
 
     // Address Device (4.6.5): the slot gets its output context, the root hub port and the default control endpoint.
+    // An output context takes the room of all 32 contexts in RAM, as a restore requires, so that every context the slot
+    // later writes is in RAM; one that is not is refused as a missing one is.
     private func addressDevice(_ id: Int, input: UInt64, blockSetAddress: Bool) -> Completion {
+        let (entry, wraps) = state.contexts.addingReportingOverflow(UInt64(id) * 8)
         guard let drop = memory.load(UInt32.self, at: input), let add = memory.load(UInt32.self, at: input + 4),
             drop == 0, add == 0b11,
             let slotContext = memory.read(input + 0x20, count: 0x20),
             let controlContext = memory.read(input + 0x40, count: 0x20),
-            let output = memory.load(UInt64.self, at: state.contexts + UInt64(id) * 8), output != 0
+            !wraps, let output = memory.load(UInt64.self, at: entry), output != 0,
+            memory.host(output, count: 0x20 * 32) != nil
         else { return .parameterError }
         let route = slotContext.dword(0) & 0xF_FFFF
         let port = Int(slotContext.dword(1) >> 16 & 0xFF)
@@ -1092,17 +1099,16 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         return .success
     }
 
-    // Stop Endpoint (4.6.9): a transfer completes when it starts, so none is left half done.
     // Stop Endpoint (4.6.9). Before the command completes, a Transfer Event tells where the endpoint stood: Stopped
     // with what its TRB had left for a TD its device had, Stopped - Length Invalid at the dequeue pointer for a TD
     // that had not started or a ring with none (a Force Stopped Event). Windows waits two seconds for that event
     // each time it cancels a transfer.
-    private func stopEndpoint(_ id: Int, _ endpoint: Int) -> Completion {
+    private func stopEndpoint(_ id: Int, _ endpoint: Int, budget: inout Int) -> Completion {
         guard let slot = state.slots[id], var current = slot.endpoints[endpoint] else { return .endpointNotEnabled }
         guard current.state == .running else { return .contextStateError }
         current.state = .stopped
         var event = TRB.event(.transferEvent, parameter: current.ring.dequeue, code: .stoppedLengthInvalid)
-        if let td = fetchTD(current.ring, control: endpoint == 1), let first = td.trbs.first {
+        if let td = fetchTD(current.ring, control: endpoint == 1, budget: &budget), let first = td.trbs.first {
             var stopped = first
             var before = 0
             for (address, trb) in td.trbs where trb.kind == .normal {
@@ -1193,12 +1199,11 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         // A host polls an interrupt endpoint once per service interval (4.14.2), however fast its driver posts TDs.
         let now = endpoint.interval.map { _ in guestClock() }
         var progressed = false
-        tds: while budget > 0, let td = fetchTD(endpoint.ring, control: number == 1) {
+        tds: while budget > 0, let td = fetchTD(endpoint.ring, control: number == 1, budget: &budget) {
             if let now, let due = endpoint.due, now < due {
                 schedule(.service(slot: id, endpoint: number), in: due - now)
                 break tds
             }
-            budget -= td.trbs.count
             let outcome =
                 number == 1
                 ? control(td.trbs, device) : data(td.trbs, device, endpoint: number, progress: &endpoint.progress)
@@ -1233,16 +1238,15 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         return progressed
     }
 
-    // Nil until software has written the whole TD; a control TD runs from Setup to Status Stage (4.11.2.2).
-    private func fetchTD(_ ring: Ring, control: Bool) -> (trbs: [(UInt64, TRB)], next: Ring)? {
+    // Nil until software has written the whole TD, or once it has taken all of `budget`, one for each TRB it fetches,
+    // Link TRBs among them; a control TD runs from Setup to Status Stage (4.11.2.2).
+    private func fetchTD(_ ring: Ring, control: Bool, budget: inout Int) -> (trbs: [(UInt64, TRB)], next: Ring)? {
         var ring = ring
         var trbs: [(UInt64, TRB)] = []
-        var links = 0
         var statusStage = false
-        while let trb = memory.trb(at: ring.dequeue), trb.cycle == ring.cycle {
+        while budget > 0, let trb = memory.trb(at: ring.dequeue), trb.cycle == ring.cycle {
+            budget -= 1
             if trb.kind == .link {
-                links += 1
-                guard links < Self.trbLimit else { return nil }
                 ring.dequeue = trb.parameter & ~0xF
                 if trb.control & 0b10 != 0 { ring.cycle.toggle() }
                 continue
@@ -1267,9 +1271,11 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         let buffers = trbs.dropFirst().map(\.1).filter { $0.kind == .data || $0.kind == .normal }
         if setup.isIn {
             guard let reply = device.control(setup, data: Data()) else { return .stalled }
-            return .completed(.success, actual: scatter(reply, into: buffers))
+            guard let actual = scatter(reply, into: buffers) else { return .completed(.trbError, actual: 0) }
+            return .completed(.success, actual: actual)
         }
-        guard let data = gather(buffers) else { return .completed(.trbError, actual: 0) }
+        // The device takes no more than the wLength its setup names, as QEMU's do, however long the data stage is.
+        guard let data = gather(buffers, count: Int(setup.length)) else { return .completed(.trbError, actual: 0) }
         guard device.control(setup, data: data) != nil else { return .stalled }
         return .completed(.success, actual: data.count)
     }
@@ -1302,7 +1308,10 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
                     progress += count
                     continue
                 }
-                progress += scatter(part.prefix(count), into: buffers, at: progress)
+                guard let written = scatter(part.prefix(count), into: buffers, at: progress) else {
+                    return .completed(.trbError, actual: progress)
+                }
+                progress += written
                 if part.count < count {
                     return .completed(.success, actual: progress)
                 }
@@ -1311,8 +1320,9 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         return .completed(.success, actual: progress)
     }
 
-    // Writes `data` from byte `start` of the buffers on, as far as they reach.
-    private func scatter(_ data: Data, into buffers: [TRB], at start: Int = 0) -> Int {
+    // Writes `data` from byte `start` of the buffers on, as far as they reach; nil at a buffer outside RAM, as
+    // `gather` gives for one it cannot read. An address that wraps past 2^64 is outside RAM.
+    private func scatter(_ data: Data, into buffers: [TRB], at start: Int = 0) -> Int? {
         var position = 0
         var written = 0
         for trb in buffers where written < data.count {
@@ -1321,7 +1331,8 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             if skip < length {
                 let count = min(length - skip, data.count - written)
                 let part = data.subdata(in: data.startIndex + written..<data.startIndex + written + count)
-                memory.write(part, at: trb.parameter + UInt64(skip))
+                let (address, wraps) = trb.parameter.addingReportingOverflow(UInt64(skip))
+                guard !wraps, memory.write(part, at: address) else { return nil }
                 written += count
             }
             position += length
@@ -1342,8 +1353,8 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
                     let bytes = withUnsafeBytes(of: trb.parameter.littleEndian) { Array($0) }
                     data.append(contentsOf: bytes[min(lower - position, 8)..<min(upper - position, 8)])
                 } else {
-                    guard let part = memory.read(trb.parameter + UInt64(lower - position), count: upper - lower)
-                    else { return nil }
+                    let (address, wraps) = trb.parameter.addingReportingOverflow(UInt64(lower - position))
+                    guard !wraps, let part = memory.read(address, count: upper - lower) else { return nil }
                     data.append(part)
                 }
             }

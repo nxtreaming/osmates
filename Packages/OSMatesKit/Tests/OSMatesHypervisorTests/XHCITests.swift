@@ -15,6 +15,8 @@ import Testing
     let clock = TestClock()
     let checks = Checks()
     let notices = Notices()
+    // The ports with a device, from 1.
+    let connected: UInt64
     static let base: UInt64 = 0x4000_0000
     static let contexts = base + 0x1000
     static let commands = base + 0x2000
@@ -63,6 +65,8 @@ import Testing
         let held = Mutex(Data())
         let stalls = Mutex(false)
         let wake = Mutex<(@Sendable () -> Void)?>(nil)
+        // The data stage of each control request it took.
+        let controlData = Mutex<[Data]>([])
 
         func connect(wake: @escaping @Sendable () -> Void) {
             self.wake.withLock { $0 = wake }
@@ -73,7 +77,8 @@ import Testing
         }
 
         func control(_ setup: USBSetup, data: Data) -> Data? {
-            Data()
+            controlData.withLock { $0.append(data) }
+            return Data()
         }
 
         func transferIn(endpoint: Int, length: Int) -> USBTransfer {
@@ -122,12 +127,14 @@ import Testing
     }
 
     // With the test's clock and checks, or the host's uptime and the controller's own queue. Keys go without the
-    // keyboard's pace unless the test gives it.
-    init(onItsOwnQueue: Bool, keyInterval: Duration = .zero) {
+    // keyboard's pace unless the test gives it; `fourth` is on port 4.
+    init(
+        onItsOwnQueue: Bool, keyInterval: Duration = .zero, memorySize: Int = 1 << 20, fourth: (any USBDevice)? = nil
+    ) {
         input = USBInput(keyInterval: keyInterval)
-        let pointer = UnsafeMutableRawPointer.allocate(byteCount: 1 << 20, alignment: 4096)
-        pointer.initializeMemory(as: UInt8.self, repeating: 0, count: 1 << 20)
-        memory = GuestMemory(base: Self.base, size: 1 << 20, pointer: pointer)
+        let pointer = UnsafeMutableRawPointer.allocate(byteCount: memorySize, alignment: 4096)
+        pointer.initializeMemory(as: UInt8.self, repeating: 0, count: memorySize)
+        memory = GuestMemory(base: Self.base, size: UInt64(memorySize), pointer: pointer)
         let (line, clock, checks, notices) = (line, clock, checks, notices)
         let guestClock: @Sendable () -> Duration
         if onItsOwnQueue {
@@ -138,8 +145,10 @@ import Testing
         let after: @Sendable (Duration, @escaping @Sendable () -> Void) -> Void = { delay, work in
             checks.waiting.withLock { $0.append((delay, work)) }
         }
+        let devices: [any USBDevice] = [input.keyboard, input.tablet, loopback] + (fourth.map { [$0] } ?? [])
+        connected = UInt64(devices.count)
         controller = XHCIController(
-            memory: memory, devices: [input.keyboard, input.tablet, loopback],
+            memory: memory, devices: devices,
             interruptLine: { level in line.level.withLock { $0 = level } }, sendMessage: { _, _ in },
             guestClock: guestClock, after: onItsOwnQueue ? nil : after,
             notice: { line in notices.lines.withLock { $0.append(line) } })
@@ -168,7 +177,7 @@ import Testing
         set(0x1020, 0b10)
         set(0x40, 0b101)
         // The reset left CSC on each connected port, which posts its event once the controller runs (4.19.4).
-        #expect(events().map { $0.parameter >> 24 } == [1, 2, 3])
+        #expect(events().map { $0.parameter >> 24 } == Array(1...connected))
         set(0x1020, 0b11)
     }
 
@@ -210,7 +219,7 @@ import Testing
         return nextEvent()
     }
 
-    func controlTransfer(_ setup: USBSetup, length: Int, ioc: Bool = true) {
+    func controlTransfer(_ setup: USBSetup, length: Int, ioc: Bool = true, buffer: UInt64 = buffer) {
         let packet =
             UInt64(setup.requestType) | UInt64(setup.request) << 8 | UInt64(setup.value) << 16
             | UInt64(setup.index) << 32 | UInt64(setup.length) << 48
@@ -218,8 +227,7 @@ import Testing
         enqueue(controlRing, packet, status: 8, control: 2 << 10 | 1 << 6 | transferType << 16)
         if length > 0 {
             enqueue(
-                controlRing, Self.buffer, status: UInt32(length),
-                control: 3 << 10 | 1 << 2 | (setup.isIn ? 1 << 16 : 0))
+                controlRing, buffer, status: UInt32(length), control: 3 << 10 | 1 << 2 | (setup.isIn ? 1 << 16 : 0))
         }
         enqueue(controlRing, 0, control: 4 << 10 | (ioc ? 1 << 5 : 0) | (setup.isIn && length > 0 ? 0 : 1 << 16))
         set(0x2000 + 4, 1)
@@ -234,6 +242,16 @@ import Testing
         #expect(enabled.status >> 24 == 1)
         let slot = enabled.control >> 24
         memory.store(Self.output, at: Self.contexts + UInt64(slot) * 8)
+        prepareAddress(port: port, speed: speed, packetSize: packetSize)
+        set(0x440 + UInt64(port - 1) * 0x10, 1 << 4 | 1 << 9)
+        #expect(nextEvent()?.parameter == UInt64(port) << 24)
+        let addressed = try #require(command(11, parameter: Self.inputContext, slot: slot))
+        #expect(addressed.status >> 24 == 1)
+        return slot
+    }
+
+    // The input context of an Address Device for the device on `port`.
+    func prepareAddress(port: UInt32, speed: UInt32, packetSize: UInt32) {
         memory.store(UInt32(0), at: Self.inputContext)
         memory.store(UInt32(0b11), at: Self.inputContext + 4)
         // Slot context: one context entry, the speed and the root hub port.
@@ -242,20 +260,21 @@ import Testing
         // Control endpoint: 3 errors, control type, the packet size, the ring with cycle 1.
         memory.store(UInt32(3 << 1 | 4 << 3 | packetSize << 16), at: Self.inputContext + 0x40 + 4)
         memory.store(Self.control | 1, at: Self.inputContext + 0x40 + 8)
-        set(0x440 + UInt64(port - 1) * 0x10, 1 << 4 | 1 << 9)
-        #expect(nextEvent()?.parameter == UInt64(port) << 24)
-        let addressed = try #require(command(11, parameter: Self.inputContext, slot: slot))
-        #expect(addressed.status >> 24 == 1)
-        return slot
     }
 
     // The loopback device on port 3, with endpoint 2 OUT at DCI 4 and endpoint 1 IN at DCI 3.
     func configureLoopback() throws -> UInt32 {
-        let slot = try address(port: 3, speed: 3, packetSize: 64)
+        try configureBulk(port: 3)
+    }
+
+    // A high-speed device with a bulk IN endpoint 1 at DCI 3, whose ring is `inRing`, and a bulk OUT endpoint 2 at
+    // DCI 4, whose ring is `outRing`.
+    func configureBulk(port: UInt32, inRing: UInt64 = bulkIn, outRing: UInt64 = bulkOut) throws -> UInt32 {
+        let slot = try address(port: port, speed: 3, packetSize: 64)
         memory.store(UInt32(0), at: Self.inputContext)
         memory.store(UInt32(0b11001), at: Self.inputContext + 4)
         memory.store(UInt32(4 << 27 | 3 << 20), at: Self.inputContext + 0x20)
-        for (index, type, ring) in [(3, UInt32(6), Self.bulkIn), (4, UInt32(2), Self.bulkOut)] {
+        for (index, type, ring) in [(3, UInt32(6), inRing), (4, UInt32(2), outRing)] {
             let endpoint = Self.inputContext + 0x20 * UInt64(index + 1)
             memory.store(UInt32(3 << 1 | type << 3 | 512 << 16), at: endpoint + 4)
             memory.store(ring | 1, at: endpoint + 8)
@@ -1107,5 +1126,333 @@ import Testing
         let xs = reports.map { Int($0[$0.startIndex + 1]) | Int($0[$0.startIndex + 2]) << 8 }
         #expect(xs == xs.sorted() && Set(xs).count == steps + 1)
         #expect(Self.oneInterval(apart: times))
+    }
+
+    // MARK: - Guest addresses outside RAM (ADR-0103)
+
+    // A disc whose reads at or past 1 MiB wait until the test opens it.
+    final class HeldDisc: Sendable {
+        let gate = DispatchSemaphore(value: 0)
+        let held = Mutex(false)
+
+        func read(_ descriptor: Int32, _ buffer: UnsafeMutableRawPointer, _ count: Int, _ offset: off_t) -> Int {
+            if offset >= 1 << 20 {
+                held.withLock { $0 = true }
+                gate.wait()
+            }
+            return pread(descriptor, buffer, count, offset)
+        }
+    }
+
+    // TRBs one after another from `base`, with no Link: a ring longer than its TDs.
+    final class LinearRing {
+        let base: UInt64
+        var index = 0
+
+        init(base: UInt64) {
+            self.base = base
+        }
+
+        var next: UInt64 { base + UInt64(index * 16) }
+    }
+
+    func lay(_ ring: LinearRing, _ parameter: UInt64, status: UInt32, control: UInt32) {
+        memory.store(parameter, at: ring.next)
+        memory.store(status, at: ring.next + 8)
+        memory.store(control | 1, at: ring.next + 12)
+        ring.index += 1
+    }
+
+    func eventually(_ condition: () -> Bool) -> Bool {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            guard ContinuousClock.now < deadline else { return false }
+            Thread.sleep(forTimeInterval: 0.001)
+        }
+        return true
+    }
+
+    func nextEventWithin() -> TRB? {
+        var event: TRB?
+        _ = eventually {
+            event = nextEvent()
+            return event != nil
+        }
+        return event
+    }
+
+    // A Command Block Wrapper on the bulk OUT ring, or on `ring`, which the device takes at once. Its data phase is
+    // IN unless `out`.
+    func sendCommand(
+        _ slot: UInt32, _ cdb: [UInt8], expecting length: UInt32, tag: UInt32, out: Bool = false,
+        ring: LinearRing? = nil
+    ) -> TRB? {
+        var wrapper = Data("USBC".utf8)
+        for value in [tag, length] {
+            withUnsafeBytes(of: value.littleEndian) { wrapper.append(contentsOf: $0) }
+        }
+        wrapper.append(contentsOf: [length == 0 || out ? 0x00 : 0x80, 0, UInt8(cdb.count)])
+        wrapper.append(contentsOf: cdb + [UInt8](repeating: 0, count: 16 - cdb.count))
+        memory.write(wrapper, at: Self.buffer + 0x8_0000)
+        if let ring {
+            lay(ring, Self.buffer + 0x8_0000, status: 31, control: 1 << 10 | 1 << 5)
+        } else {
+            enqueue(bulkOutRing, Self.buffer + 0x8_0000, status: 31, control: 1 << 10 | 1 << 5)
+        }
+        set(0x2000 + UInt64(slot) * 4, 4)
+        return nextEventWithin()
+    }
+
+    // One IN TD of a TRB of `length` bytes: a Command Status Wrapper, or a command's data.
+    func receive(_ slot: UInt32, _ ring: LinearRing, length: UInt32) -> TRB? {
+        lay(ring, Self.buffer + 0x8_0000, status: length, control: 1 << 10 | 1 << 5 | 1 << 2)
+        set(0x2000 + UInt64(slot) * 4, 3)
+        return nextEventWithin()
+    }
+
+    // A Bulk-Only READ(10) of 2 MiB moves in two parts of 1 MiB. While the second is read from the disc, the guest
+    // rewrites the TRB that holds byte 1 MiB to an address whose part past 1 MiB wraps past 2^64.
+    @Test(.timeLimit(.minutes(1))) func aBufferAddressThatWrapsEndsTheTDWithATRBError() throws {
+        let image = FileManager.default.temporaryDirectory.appending(path: "osmates-xhci-\(UUID().uuidString).iso")
+        defer { try? FileManager.default.removeItem(at: image) }
+        try Data(count: 2 << 20).write(to: image)
+        let disc = HeldDisc()
+        let drive = try OpticalDrive(image: image, serial: "0123456789AB", readImage: disc.read)
+        let fixture = XHCITests(onItsOwnQueue: false, fourth: USBMassStorage(drive: drive, serial: "0123456789AB"))
+        defer {
+            disc.gate.signal()
+            fixture.controller.stop()
+        }
+        fixture.start()
+        let ring = LinearRing(base: Self.base + 0x3_0000)
+        let slot = try fixture.configureBulk(port: 4, inRing: ring.base)
+        fixture.controlTransfer(USBSetup(requestType: 0x00, request: 0x09, value: 1), length: 0)
+        #expect(fixture.nextEvent()?.status == 1 << 24)
+        // Two TEST UNIT READYs take the unit attentions of the drive's reset.
+        for tag in UInt32(1)...2 {
+            #expect(fixture.sendCommand(slot, [0, 0, 0, 0, 0, 0], expecting: 0, tag: tag)?.status == 1 << 24)
+            #expect(fixture.receive(slot, ring, length: 13)?.status == 1 << 24)
+        }
+
+        #expect(
+            fixture.sendCommand(slot, [0x28, 0, 0, 0, 0, 0, 0, 0x04, 0, 0], expecting: 2 << 20, tag: 3)?.status
+                == 1 << 24)
+        // 22 TRBs of 96 KiB but the last; the eleventh holds bytes 960 KiB to 1056 KiB.
+        let trbs = (0..<22).map { $0 < 21 ? UInt32(0x1_8000) : UInt32(2 << 20) - 21 * 0x1_8000 }
+        let eleventh = ring.base + UInt64(ring.index + 10) * 16
+        for (index, length) in trbs.enumerated() {
+            let last = index == trbs.count - 1
+            fixture.lay(ring, Self.buffer, status: length, control: 1 << 10 | (last ? 1 << 5 : 1 << 4) | 1 << 2)
+        }
+        fixture.set(0x2000 + UInt64(slot) * 4, 3)
+        #expect(fixture.eventually { disc.held.withLock { $0 } }, "the second part waits for the disc")
+        fixture.memory.store(UInt64(0xFFFF_FFFF_FFFF_F000), at: eleventh)
+        disc.gate.signal()
+        let failed = try #require(fixture.nextEventWithin())
+        #expect(failed.status >> 24 == 5, "TRB Error")
+        #expect(failed.parameter == eleventh)
+
+        // The controller goes on, and so does the device: its status, then an INQUIRY.
+        #expect(fixture.receive(slot, ring, length: 13)?.status == 1 << 24)
+        #expect(fixture.sendCommand(slot, [0x12, 0, 0, 0, 36, 0], expecting: 36, tag: 4)?.status == 1 << 24)
+        #expect(fixture.receive(slot, ring, length: 36)?.status == 1 << 24)
+        #expect(fixture.memory.read(Self.buffer + 0x8_0000, count: 1) == Data([0x05]))
+        #expect(fixture.receive(slot, ring, length: 13)?.status == 1 << 24)
+        #expect(fixture.memory.read(Self.buffer + 0x8_0000 + 12, count: 1) == Data([0]), "passed")
+    }
+
+    // A device context base array entry, or the array's own address, near 2^64.
+    @Test func anOutputContextOutsideMemoryIsRefused() throws {
+        start()
+        set(0x440, 1 << 4 | 1 << 9)
+        #expect(nextEvent()?.parameter == 1 << 24)
+        let slot = try #require(command(9)).control >> 24
+        prepareAddress(port: 1, speed: 1, packetSize: 8)
+        memory.store(UInt64(0xFFFF_FFFF_FFFF_FFE0), at: Self.contexts + UInt64(slot) * 8)
+        #expect(command(11, parameter: Self.inputContext, slot: slot).map { $0.status >> 24 } == 17)
+
+        for _ in 0..<15 {
+            #expect(command(9)?.status == 1 << 24)
+        }
+        set(0x40 + 0x30, 0xFFFF_FFFF_FFFF_FFC0, width: 8)
+        #expect(command(11, parameter: Self.inputContext, slot: 16).map { $0.status >> 24 } == 17)
+
+        set(0x40 + 0x30, Self.contexts, width: 8)
+        memory.store(Self.output, at: Self.contexts + UInt64(slot) * 8)
+        #expect(command(11, parameter: Self.inputContext, slot: slot)?.status == 1 << 24)
+    }
+
+    // Event ring segments near 2^64: the controller posts nothing, as with no ring, until a valid one comes.
+    @Test func anEventRingSegmentOutsideMemoryIsRefused() {
+        start()
+        memory.store(UInt64(0xFFFF_FFFF_FFFF_FFC0), at: Self.segmentTable)
+        set(0x1030, Self.segmentTable, width: 8)
+        for _ in 0..<8 {
+            enqueue(commandRing, 0, control: 23 << 10)
+        }
+        set(0x2000, 0)
+        set(0x440, 1 << 4 | 1 << 9)
+        #expect(nextEvent() == nil)
+        #expect(register(0x44) & 1 << 4 != 0, "the port's change shows in USBSTS")
+
+        memory.store(Self.events, at: Self.segmentTable)
+        set(0x1030, Self.segmentTable, width: 8)
+        restart(eventRing)
+        set(0x1038, Self.events | 0b1000, width: 8)
+        #expect(command(23)?.status == 1 << 24)
+    }
+
+    // A TD that never ends, a loop of chained TRBs, and one of 2^16 + 1 TRBs: each doorbell stops at the limit and
+    // moves none of it.
+    @Test(.timeLimit(.minutes(1))) func aLoopOfChainedTRBsStopsAtTheLimit() throws {
+        start()
+        let slot = try configureLoopback()
+        let loop = LinearRing(base: Self.base + 0x2_0000)
+        for _ in 0..<256 {
+            lay(loop, Self.buffer, status: 8, control: 1 << 10 | 1 << 4)
+        }
+        lay(loop, loop.base, status: 0, control: 6 << 10)
+        #expect(stopEndpoint(slot: slot, 4, suspend: false).count == 2)
+        #expect(command(16, parameter: loop.base | 1, slot: slot, flags: 4 << 16)?.status == 1 << 24)
+        let clock = ContinuousClock()
+        let started = clock.now
+        set(0x2000 + UInt64(slot) * 4, 4)
+        #expect(clock.now - started < .seconds(1))
+        #expect(memory.load(UInt32.self, at: Self.output + 0x20 * 4).map { $0 & 0b111 } == 1, "running")
+        #expect(command(23)?.status == 1 << 24)
+
+        let large = XHCITests(onItsOwnQueue: false, memorySize: 4 << 20)
+        large.start()
+        let bulk = try large.configureLoopback()
+        let across = LinearRing(base: Self.base + (1 << 20))
+        for index in 0...(1 << 16) {
+            large.lay(across, Self.buffer, status: 8, control: 1 << 10 | (index == 1 << 16 ? 1 << 5 : 1 << 4))
+        }
+        #expect(large.stopEndpoint(slot: bulk, 4, suspend: false).count == 2)
+        #expect(large.command(16, parameter: across.base | 1, slot: bulk, flags: 4 << 16)?.status == 1 << 24)
+        let again = clock.now
+        large.set(0x2000 + UInt64(bulk) * 4, 4)
+        #expect(clock.now - again < .seconds(1))
+        #expect(large.nextEvent() == nil, "no transfer")
+        #expect(large.memory.load(UInt32.self, at: Self.output + 0x20 * 4).map { $0 & 0b111 } == 1, "running")
+        #expect(large.command(23)?.status == 1 << 24)
+    }
+
+    // A TD behind 65,534 Link TRBs on a ring that loops back to them: the doorbell's 2^16 TRBs reach that TD once,
+    // since the Links count among them.
+    @Test(.timeLimit(.minutes(1))) func linkTRBsCountAgainstTheDoorbell() throws {
+        let large = XHCITests(onItsOwnQueue: false, memorySize: 4 << 20)
+        large.start()
+        let slot = try large.configureLoopback()
+        let chain = LinearRing(base: Self.base + (1 << 20))
+        for _ in 0..<(1 << 16) - 2 {
+            large.lay(chain, chain.next + 16, status: 0, control: 6 << 10)
+        }
+        let normal = chain.next
+        large.lay(chain, Self.buffer, status: 8, control: 1 << 10 | 1 << 5)
+        large.lay(chain, chain.base, status: 0, control: 6 << 10)
+        #expect(large.stopEndpoint(slot: slot, 4, suspend: false).count == 2)
+        #expect(large.command(16, parameter: chain.base | 1, slot: slot, flags: 4 << 16)?.status == 1 << 24)
+        let clock = ContinuousClock()
+        let started = clock.now
+        large.set(0x2000 + UInt64(slot) * 4, 4)
+        #expect(clock.now - started < .seconds(1))
+        let events = large.events()
+        #expect(events.map(\.parameter) == [normal])
+        #expect(events.map(\.status) == [1 << 24])
+        #expect(large.loopback.held.withLock { $0.count } == 8)
+        #expect(large.command(23)?.status == 1 << 24)
+    }
+
+    // A control OUT TD whose data stage is longer than its wLength: the device gets wLength bytes, and the controller
+    // reads no more of guest memory than that.
+    @Test func aControlDataStageGivesTheDeviceAtMostItsLength() throws {
+        start()
+        _ = try configureLoopback()
+        memory.write(Data([1, 2, 3, 4, 5, 6, 7, 8, 9]), at: Self.buffer)
+        let packet: UInt64 = 0x40 | 0x01 << 8 | 8 << 48
+        enqueue(controlRing, packet, status: 8, control: 2 << 10 | 1 << 6 | 2 << 16)
+        for index in 0..<12 {
+            enqueue(controlRing, Self.buffer, status: 0x1_FFFF, control: (index == 0 ? 3 : 1) << 10 | 1 << 4)
+        }
+        enqueue(controlRing, 0, control: 4 << 10 | 1 << 5 | 1 << 16)
+        set(0x2000 + 4, 1)
+        #expect(nextEvent()?.status == 1 << 24)
+        #expect(loopback.controlData.withLock { $0 } == [Data([1, 2, 3, 4, 5, 6, 7, 8])])
+    }
+
+    // An IN buffer past the end of RAM, on the default control endpoint and on a bulk endpoint; the next TD of each
+    // completes.
+    @Test func anInBufferOutsideMemoryEndsTheTDWithATRBError() throws {
+        start()
+        _ = try addressKeyboard()
+        let outside = Self.base + (1 << 20)
+        let descriptor = USBSetup(requestType: 0x80, request: 0x06, value: 0x0100, length: 18)
+        controlTransfer(descriptor, length: 18, buffer: outside)
+        #expect(nextEvent().map { $0.status >> 24 } == 5, "TRB Error")
+        controlTransfer(descriptor, length: 18)
+        #expect(nextEvent()?.status == 1 << 24)
+        #expect(memory.read(Self.buffer, count: 2) == Data([18, 1]))
+
+        let slot = try configureLoopback()
+        loopback.held.withLock { $0 = Data([1, 2, 3]) }
+        enqueue(bulkInRing, outside, status: 8, control: 1 << 10 | 1 << 5 | 1 << 2)
+        set(0x2000 + UInt64(slot) * 4, 3)
+        let failed = try #require(nextEvent())
+        #expect(failed.status >> 24 == 5, "TRB Error")
+        #expect(failed.parameter == Self.bulkIn)
+        loopback.held.withLock { $0 = Data([4, 5, 6]) }
+        enqueue(bulkInRing, Self.buffer, status: 8, control: 1 << 10 | 1 << 5 | 1 << 2)
+        set(0x2000 + UInt64(slot) * 4, 3)
+        let short = try #require(nextEvent())
+        #expect(short.status == 13 << 24 | 5, "a short packet")
+        #expect(memory.read(Self.buffer, count: 3) == Data([4, 5, 6]))
+    }
+
+    // A Bulk-Only command whose 1 MiB of OUT data comes in a TD of more than 1 MiB: the device takes the first part
+    // and holds the second until the host reads its status. Meanwhile the guest rewrites the TRB that holds byte 1 MiB
+    // to an address whose part past 1 MiB wraps past 2^64.
+    @Test(.timeLimit(.minutes(1))) func anOutBufferAddressThatWrapsEndsTheTDWithATRBError() throws {
+        let image = FileManager.default.temporaryDirectory.appending(path: "osmates-xhci-\(UUID().uuidString).iso")
+        defer { try? FileManager.default.removeItem(at: image) }
+        try Data(count: 1 << 20).write(to: image)
+        let drive = try OpticalDrive(image: image, serial: "0123456789AB")
+        let fixture = XHCITests(onItsOwnQueue: false, fourth: USBMassStorage(drive: drive, serial: "0123456789AB"))
+        defer { fixture.controller.stop() }
+        fixture.start()
+        let (inRing, outRing) = (LinearRing(base: Self.base + 0x3_0000), LinearRing(base: Self.base + 0x4_0000))
+        let slot = try fixture.configureBulk(port: 4, inRing: inRing.base, outRing: outRing.base)
+        fixture.controlTransfer(USBSetup(requestType: 0x00, request: 0x09, value: 1), length: 0)
+        #expect(fixture.nextEvent()?.status == 1 << 24)
+        for tag in UInt32(1)...2 {
+            #expect(
+                fixture.sendCommand(slot, [0, 0, 0, 0, 0, 0], expecting: 0, tag: tag, ring: outRing)?.status == 1 << 24)
+            #expect(fixture.receive(slot, inRing, length: 13)?.status == 1 << 24)
+        }
+
+        // A TEST UNIT READY the host follows with 1 MiB, which the device takes and drops.
+        #expect(
+            fixture.sendCommand(slot, [0, 0, 0, 0, 0, 0], expecting: 1 << 20, tag: 3, out: true, ring: outRing)?
+                .status == 1 << 24)
+        // 22 TRBs of 96 KiB; the eleventh holds bytes 960 KiB to 1056 KiB.
+        let eleventh = outRing.next + 10 * 16
+        for index in 0..<22 {
+            fixture.lay(outRing, Self.buffer, status: 0x1_8000, control: 1 << 10 | (index == 21 ? 1 << 5 : 1 << 4))
+        }
+        fixture.set(0x2000 + UInt64(slot) * 4, 4)
+        #expect(fixture.nextEvent() == nil, "the second part waits for the status")
+        fixture.memory.store(UInt64(0xFFFF_FFFF_FFFF_F000), at: eleventh)
+        #expect(fixture.receive(slot, inRing, length: 13)?.status == 1 << 24)
+        let failed = try #require(fixture.nextEventWithin())
+        #expect(failed.status >> 24 == 5, "TRB Error")
+        #expect(failed.parameter == eleventh)
+
+        // The controller goes on, and so does the device.
+        #expect(
+            fixture.sendCommand(slot, [0x12, 0, 0, 0, 36, 0], expecting: 36, tag: 4, ring: outRing)?.status == 1 << 24)
+        #expect(fixture.receive(slot, inRing, length: 36)?.status == 1 << 24)
+        #expect(fixture.memory.read(Self.buffer + 0x8_0000, count: 1) == Data([0x05]))
+        #expect(fixture.receive(slot, inRing, length: 13)?.status == 1 << 24)
+        #expect(fixture.memory.read(Self.buffer + 0x8_0000 + 12, count: 1) == Data([0]), "passed")
     }
 }

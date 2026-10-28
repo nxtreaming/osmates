@@ -25,7 +25,8 @@ Signing uses the development team in `Configs/Shared.xcconfig`.
 
 ```sh
 make build          # builds and signs .build/xcode/Build/Products/Debug/OSMates.app
-make test           # unit tests of the shared modules, the guest agent and the release's appcast check
+make test           # unit tests of the shared modules, then their fuzz corpus, the guest agent and the release's appcast check
+make fuzz           # each fuzz target for FUZZ_SECONDS (60) with libFuzzer under AddressSanitizer (FUZZ_TARGETS=xhci,nvme-prp)
 make build-tests    # builds the unit tests as Xcode does, through the OSMates scheme's test plan
 make integration    # end-to-end tests with real VMs (builds the app, an agent variant, the state probe and the Linux test guest)
 make windows-base   # installs the Windows suite's base from OSMATES_WINDOWS_ISO, or names the one that matches

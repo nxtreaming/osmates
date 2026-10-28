@@ -232,7 +232,8 @@ extension IntegrationTests {
         }
 
         // The firmware reads a file from a UDF disc in the USB DVD-ROM drive, which is on the fourth root hub port:
-        // after the keyboard, the tablet and the serial port.
+        // after the keyboard, the tablet and the serial port. Its shell then compares 4 MiB files, which it reads
+        // through many Bulk-Only transfers: two equal ones, then one with a byte changed past its first MiB (ADR-0103).
         @Test(.timeLimit(.minutes(10)))
         func readsAnOpticalDiscFromItsUSBDrive() async throws {
             let environment = try #require(environment)
@@ -243,6 +244,13 @@ extension IntegrationTests {
             defer { try? FileManager.default.removeItem(at: contents) }
             defer { try? FileManager.default.removeItem(at: disc) }
             try Data("optical-disc-read\n".utf8).write(to: contents.appending(path: "hello.txt"))
+            var random = [UInt8](repeating: 0, count: 4 << 20)
+            random.withUnsafeMutableBytes { arc4random_buf($0.baseAddress, $0.count) }
+            for name in ["a.bin", "b.bin"] {
+                try Data(random).write(to: contents.appending(path: name))
+            }
+            random[0x10_0005] ^= 0xFF
+            try Data(random).write(to: contents.appending(path: "c.bin"))
             try environment.run(
                 URL(filePath: "/usr/bin/hdiutil"), "makehybrid", "-quiet", "-ov", "-udf", "-udf-volume-name", "OSMATES",
                 "-o", disc.path, contents.path)
@@ -263,6 +271,18 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(30)) {
                     Self.text(of: environment.console(of: spec)).contains("\noptical-disc-read")
                 }, "\(Self.text(of: environment.console(of: spec)).suffix(500))")
+            try environment.run(environment.cli, "vm", "type", spec.name, "comp fs0:\\a.bin fs0:\\b.bin\n")
+            #expect(
+                try await environment.eventually(timeout: .seconds(180)) {
+                    Self.text(of: environment.console(of: spec)).contains("[no differences encountered]")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(1000))")
+            try environment.run(environment.cli, "vm", "type", spec.name, "comp fs0:\\a.bin fs0:\\c.bin\n")
+            #expect(
+                try await environment.eventually(timeout: .seconds(180)) {
+                    Self.text(of: environment.console(of: spec)).contains("[difference(s) encountered]")
+                }, "\(Self.text(of: environment.console(of: spec)).suffix(1000))")
+            let compared = Self.text(of: environment.console(of: spec))
+            #expect(compared.contains("00100005:"), "the changed byte's offset: \(compared.suffix(1000))")
         }
 
         // The firmware's driver of the virtio GPU takes no display event, so a new size waits for an OS driver's start

@@ -204,7 +204,9 @@ final class USBMassStorage: USBDevice, @unchecked Sendable {
                 phase.left -= count
                 state.phase = phase.left == 0 ? .status : .dataIn(phase)
                 return .completed(part)
+            // A transfer too short for the 13-byte CSW stalls, as QEMU's device does; the CSW waits for the next.
             case .status:
+                guard length >= 13 else { return .stalled }
                 state.phase = .command
                 return .completed(
                     Data(

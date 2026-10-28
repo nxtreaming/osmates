@@ -22,6 +22,7 @@ make update-variant # the next build of this tree, which IntegrationTests.Update
 make windows-base   # the Windows suite's base install, made once per change of what it installs from
 make uitest         # the app's UI tests; needs Automation Mode
 make contract       # real MCP clients against a machine; they call models
+make fuzz           # every fuzz target for FUZZ_SECONDS, with libFuzzer, under AddressSanitizer
 ```
 
 The macOS suite installs from `OSMATES_MACOS_IPSW` and runs only when it is set; `latest` installs the newest image
@@ -329,6 +330,20 @@ when a Windows machine starts, for the screens it reads during a stop and after 
 ([ADR-0060](docs/adr/0060-stops-wait-for-windows-servicing.md)). Vision reads no text in a virtual Mac,
 so its unit test runs only on a real one, not in CI.
 
+Every parser of untrusted bytes has a fuzz target ([ADR-0103](docs/adr/0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md),
+[`docs/threat-model.md`](docs/threat-model.md)). `make test` runs the unit tests first, then, in a second `swift test`
+on the same build, every target's corpus in `Packages/OSMatesKit/Fuzz` and a fixed number of seeded mutations, each
+target in a child of its own, at most `OSMATES_FUZZ_JOBS` (4) at once. `make fuzz` runs each target for
+`FUZZ_SECONDS` (60) with libFuzzer's coverage under AddressSanitizer; `FUZZ_TARGETS=xhci,nvme-prp` picks targets and
+`FUZZ_JOBS` how many run at once. Its first run downloads libfuzzer-sys' crate, checks its SHA-256, builds libFuzzer
+with Xcode's clang into `.build/fuzz/libfuzzer` and the package into `.build/fuzz/swift`. A finding fails its target
+with the input and the end of the child's standard error attached, and under `make fuzz` lands in
+`.build/fuzz/findings/<target>/`; `OSMATES_FUZZ_REPLAY=<target>:<file>` runs that input alone, in the test process
+with `swift test --package-path Packages/OSMatesKit --filter FuzzTests/replays` or under AddressSanitizer with
+`make fuzz`. A fixed finding's input joins the corpus as `crash-<12 hex digits>`, which is never rewritten;
+`OSMATES_FUZZ_WRITE_SEEDS=1 swift test --package-path Packages/OSMatesKit --filter FuzzTests/writesSeeds` writes the
+`seed-*` files again once a target's encoding changes.
+
 Signing uses the development team in `Configs/Shared.xcconfig`. To build without signing, run
 `make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO`, as CI does.
 
@@ -425,6 +440,13 @@ Rules:
   - Add a new unit test target to `UnitTests.xctestplan` in Xcode.
   - Cover behaviour that needs a signed build or a VM in `OSMatesIntegrationTests`.
   - Record a platform bug as a `withKnownIssue` canary, not as a skipped test.
+- **Untrusted bytes.** A change that adds or changes code reading bytes from a guest, a guest's disk, the network, a
+  download, a file or link another program hands over, or an MCP client adds or updates its row in
+  [`docs/threat-model.md`](docs/threat-model.md) and its fuzz target, writes its seeds, and runs
+  `make fuzz FUZZ_TARGETS=<its targets>`. Device code copies a guest structure once and checks the copy, as
+  `NVMeCommand`, `TRB` and the virtqueue's descriptors do; a guest address is checked to lie in RAM with its whole
+  extent when the device takes it, and arithmetic on one not yet checked uses `addingReportingOverflow`
+  ([ADR-0103](docs/adr/0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md)).
 - **Decisions.** A change to the process model, module boundaries, platform requirements or project
   conventions needs a new ADR in `docs/adr`. Number it after the last one, and write it as context, decision and
   consequences ([ADR-0001](docs/adr/0001-record-architecture-decisions.md)). Do not edit an accepted ADR's
