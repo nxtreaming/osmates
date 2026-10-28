@@ -395,6 +395,17 @@ import Testing
         #expect(type(of: send(Self.header(0x0102) + Self.words(1, 0))) == 0x1203)
     }
 
+    // Each side is bounded before their product, which a guest's 32-bit sizes would overflow; a restore keeps the same
+    // bounds (SF-10).
+    @Test func refusesAResourceTooLargeToHold() {
+        start()
+        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 0xFFFF_FFFF, 0xFFFF_FFFF))) == 0x1205)
+        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 0x8000_0000, 0x8000_0000))) == 0x1205)
+        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 16385, 1))) == 0x1205, "wider than 16,384")
+        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 1, 16385))) == 0x1205, "taller than 16,384")
+        #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 16384, 1))) == 0x1100)
+    }
+
     @Test func drawsTheCursorTheGuestSets() throws {
         start()
         // A 64 by 48 scanout, grey, and a 64 by 64 cursor resource with one opaque red pixel at its hot spot.
