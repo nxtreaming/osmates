@@ -222,12 +222,12 @@ private struct AgentStatusText: View {
             Text("Updating to \(version)")
                 .foregroundStyle(.secondary)
         } else if agent.identity != nil, let problem = agent.problem {
-            Text(problem)
+            Text(problem.description)
                 .foregroundStyle(.secondary)
         } else {
             Text("Not connected")
                 .foregroundStyle(.secondary)
-                .help(agent.problem ?? "")
+                .help(agent.problem?.description ?? "")
         }
     }
 }

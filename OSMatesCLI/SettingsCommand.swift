@@ -300,16 +300,16 @@ extension VirtualMachineCommand {
             }
             var lines: [String] = []
             if clipboard != nil, let status = info.clipboard {
-                lines.append(VirtualMachineToolbox.describe(status))
+                lines.append(VirtualMachineToolbox.describe(status).description)
             }
             if let shortcuts {
                 lines.append("Shortcuts: \(VirtualMachineToolbox.describe(shortcuts.profile)).")
             }
             if !share.isEmpty || !unshare.isEmpty {
-                lines.append(VirtualMachineToolbox.describeShares(info))
+                lines.append(VirtualMachineToolbox.describeShares(info).description)
             }
             if let forwards {
-                lines.append(VirtualMachineToolbox.describeForwards(forwards))
+                lines.append(VirtualMachineToolbox.describeForwards(forwards).description)
             }
             if let machine = info.configuration, cpus != nil || memory != nil || network != nil {
                 lines.append(

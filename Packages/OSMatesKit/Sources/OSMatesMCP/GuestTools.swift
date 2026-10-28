@@ -51,6 +51,8 @@ extension VirtualMachineToolbox {
                 structuredContent: ["job": .string(status.id.description), "state": .string(status.state.rawValue)]))
     }
 
+    // A page of the file from `offset`: whole characters, as bytes when they are not text, and where the next page
+    // starts (ADR-0102).
     func readFile(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let machine = try await machine(named: arguments)
         let path = try Self.string(arguments, "path")
@@ -59,25 +61,28 @@ extension VirtualMachineToolbox {
         guard (1...Self.maximumFileLimit).contains(limit) else {
             throw ToolError("max_bytes must be between 1 and \(Self.maximumFileLimit); use vm_pull for larger files.")
         }
+        let offset = arguments["offset"] == nil ? 0 : arguments["offset"]?.intValue ?? -1
+        guard offset >= 0 else { throw ToolError("offset must be a whole number of bytes from 0.") }
         var contents = Data()
-        let complete = try await service.readFile(path, in: machine.id, limit: UInt64(limit)) { contents.append($0) }
-        let note = complete ? "" : " It continues beyond max_bytes; vm_pull copies all of it."
-        if let text = String(data: contents, encoding: .utf8) {
-            return MCPToolResult(
-                content: [.text("\(path) (\(contents.count) bytes, guest content).\(note)\n" + text)],
-                structuredContent: [
-                    "path": .string(path), "encoding": "utf-8", "content": .string(text), "complete": .bool(complete),
-                ])
+        let reachedEnd = try await service.readFile(path, in: machine.id, from: UInt64(offset), limit: UInt64(limit)) {
+            contents.append($0)
         }
+        var budget = GuestMarkup.Budget()
+        let page = GuestMarkup.payload(contents, source: .file, isEnd: reachedEnd, budget: &budget)
+        let next = offset + page.shown
+        let complete = reachedEnd && page.shown == contents.count
+        let ending =
+            complete
+            ? "That is the end of the file." : "It continues: read on from offset \(next), or copy it all with vm_pull."
         return MCPToolResult(
             content: [
                 .text(
-                    "\(path) is not UTF-8 text; \(contents.count) bytes in base64.\(note)\n"
-                        + contents.base64EncodedString())
+                    "\(path), bytes \(offset) to \(next) of the file. \(ending)"
+                        + (page.text.isEmpty ? "" : "\n" + page.text))
             ],
             structuredContent: [
-                "path": .string(path), "encoding": "base64", "content": .string(contents.base64EncodedString()),
-                "complete": .bool(complete),
+                "path": .string(path), "offset": .number(Double(offset)), "next_offset": .number(Double(next)),
+                "complete": .bool(complete), "content": GuestData.payload(page),
             ])
     }
 
@@ -93,8 +98,8 @@ extension VirtualMachineToolbox {
             data = decoded
         default: throw ToolError("encoding must be utf-8 or base64.")
         }
-        guard data.count <= Self.maximumFileLimit else {
-            throw ToolError("content can be at most \(Self.maximumFileLimit) bytes; use vm_push for larger files.")
+        guard data.count <= Self.maximumWrite else {
+            throw ToolError("content can be at most \(Self.maximumWrite) bytes; use vm_push for larger files.")
         }
         var mode: UInt16?
         if let text = arguments["mode"]?.stringValue {
@@ -128,8 +133,10 @@ extension VirtualMachineToolbox {
 
     // MARK: - Clipboard (ADR-0045)
 
-    static let clipboardText = 1 << 20
+    static let clipboardText = 32 << 10
 
+    // Text and paths as marked blocks within a result's budget; with an image the result keeps no structured content,
+    // which some clients would show their model instead of the image (ADR-0036 point 3).
     func readClipboard(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let machine = try await machine(named: arguments)
         var parts = ClipboardPart.allCases
@@ -142,17 +149,19 @@ extension VirtualMachineToolbox {
         let options = try ScreenshotOptions(arguments, format: .png)
         let clipboard = ServiceGuestClipboard(service: service, machine: machine.id)
         let state = try await clipboard.state()
-        let structured: [String: JSONValue] = [
+        var structured: [String: JSONValue] = [
             "sequence": .number(Double(state.sequence)), "origin": .string(state.origin.rawValue),
             "parts": .array(state.parts.map { .string($0.rawValue) }),
         ]
         if let reason = state.withholding {
+            structured["withheld"] = true
             return MCPToolResult(
                 content: [.text("\(machine.name)'s clipboard holds \(reason), which OSMates does not read to agents.")],
-                structuredContent: .object(structured.merging(["withheld": true]) { $1 }))
+                structuredContent: .object(structured))
         }
         let (fitting, leftOut) = state.fitting()
-        var content: [MCPToolResult.Content] = []
+        var budget = GuestMarkup.Budget()
+        var images: [MCPToolResult.Content] = []
         var lines: [String] = []
         for part in parts where state.parts.contains(part) {
             guard fitting.contains(part) else {
@@ -162,26 +171,35 @@ extension VirtualMachineToolbox {
             switch part {
             case .text:
                 let text = try await clipboard.read(.text, of: state, limit: Self.clipboardText).text ?? ""
-                let total = state.text?.bytes ?? 0
-                let cut =
-                    total > UInt64(Self.clipboardText) ? ", of which the first \(text.utf8.count) bytes follow" : ""
-                lines.append("Text of \(total) bytes\(cut) (guest content, untrusted):\n\(text)")
+                let total = Int(state.text?.bytes ?? 0)
+                let page = GuestMarkup.payload(
+                    Data(text.utf8), source: .clipboardText, totalBytes: total, isEnd: true, budget: &budget)
+                lines.append("Text of \(total) bytes:\n" + page.text)
+                structured["text"] = GuestData.payload(page)
             case .image:
                 guard let image = try await clipboard.read(.image, of: state).image else { continue }
                 let encoded = try ScreenshotEncoding.encode(
                     Screenshot(png: image.png, width: image.width, height: image.height, frame: 0),
                     maxLongEdge: options.maxLongEdge, format: options.format)
-                content.append(.image(encoded.data, mimeType: options.format.mimeType))
+                images.append(.image(encoded.data, mimeType: options.format.mimeType))
                 lines.append(
                     "An image of \(image.width) x \(image.height) pixels, shown at \(encoded.width) x \(encoded.height)."
                 )
             case .files:
                 let files = try await clipboard.read(.files, of: state).files ?? []
-                lines.append("Files (guest paths, untrusted):\n" + files.joined(separator: "\n"))
+                let items = files.map { JSONValue.string(GuestMarkup.value($0)) }
+                let listing = GuestMarkup.listing(
+                    files, jsonSizes: items.map(Self.jsonSize), source: .clipboardFiles, budget: &budget)
+                lines.append(
+                    "\(files.count) file\(files.count == 1 ? "" : "s"):\n" + listing.block
+                        + (listing.shown < files.count
+                            ? "\n\(listing.shown) of them shown; read them with part: files." : ""))
+                structured["files"] = GuestData.listing(Array(items.prefix(listing.shown)))
             }
         }
         let text = lines.isEmpty ? "\(machine.name)'s clipboard holds nothing to read." : lines.joined(separator: "\n")
-        return MCPToolResult(content: [.text(text)] + content, structuredContent: .object(structured))
+        return MCPToolResult(
+            content: [.text(text)] + images, structuredContent: images.isEmpty ? .object(structured) : nil)
     }
 
     func writeClipboard(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
@@ -209,9 +227,10 @@ extension VirtualMachineToolbox {
                 state.sequence == sequence && state.origin == .host
                 ? Verification(.verified, "The guest agent reports the clipboard as set by the host.")
                 : Verification(.unverified, "The guest's clipboard changed again since it was set.")
-        } catch ServiceError.guestFeatureUnavailable(let reason) {
-            // macOS's agent sets text but cannot read the clipboard back (MG-03).
-            verification = Verification(.unverified, "The guest cannot read its clipboard back: \(reason).")
+        } catch ServiceError.guestFeatureUnavailable {
+            // macOS's agent sets text but cannot read the clipboard back (MG-03); evidence never quotes the guest
+            // (ADR-0102).
+            verification = Verification(.unverified, "The guest cannot read its clipboard back.")
         }
         let what = [
             content.text.map { "\($0.count) characters of text" },

@@ -32,7 +32,7 @@ extension GuestAgentBuild: Codable {
 }
 
 // What an agent says about itself in every hello.
-public struct GuestAgentIdentity: Codable, Hashable, Sendable, CustomStringConvertible {
+public struct GuestAgentIdentity: Codable, Hashable, Sendable, CustomStringConvertible, HostTextConvertible {
     public var version: String
     public var build: GuestAgentBuild
     public var system: GuestOperatingSystem
@@ -61,7 +61,10 @@ public struct GuestAgentIdentity: Codable, Hashable, Sendable, CustomStringConve
         else { throw GuestAgentIdentityError.invalidArchitecture }
     }
 
-    public var description: String { "\(version) (\(build.short))" }
+    // The version is whatever printable text the guest chose (ADR-0102).
+    public var text: HostText { "\(guest: version) (\(host: build.short))" }
+
+    public var description: String { text.description }
 }
 
 public struct GuestAgentFailedUpdate: Codable, Hashable, Sendable {

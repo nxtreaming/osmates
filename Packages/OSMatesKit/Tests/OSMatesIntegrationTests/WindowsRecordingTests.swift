@@ -60,7 +60,9 @@ extension IntegrationTests.Windows {
         #expect(
             try await environment.eventually(timeout: .seconds(30)) {
                 let listing = try session.call("screen_elements", ["vm": name])
-                let elements = (listing["structuredContent"] as? [String: Any])?["elements"] as? [[String: Any]] ?? []
+                let elements =
+                    ((listing["structuredContent"] as? [String: Any])?["elements"] as? [String: Any])?["guest_data"]
+                    as? [[String: Any]] ?? []
                 document = elements.first { $0["role"] as? String == "document" }
                 return document != nil
             }, "Notepad's document")
@@ -86,7 +88,9 @@ extension IntegrationTests.Windows {
         // The tree is read before the typing, so it holds no typed text.
         let listing = try call("screen_elements", ["vm": name])
         let elementsID = session.lastID
-        let elements = (listing["structuredContent"] as? [String: Any])?["elements"] as? [[String: Any]] ?? []
+        let elements =
+            ((listing["structuredContent"] as? [String: Any])?["elements"] as? [String: Any])?["guest_data"]
+            as? [[String: Any]] ?? []
         let again = try #require(elements.first { $0["role"] as? String == "document" }?["ref"] as? String)
         _ = try call("element_action", ["vm": name, "ref": again, "action": "focus"])
         let marker = IntegrationTests.Recording.marker()

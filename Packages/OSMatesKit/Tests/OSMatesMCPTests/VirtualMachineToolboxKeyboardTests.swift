@@ -52,7 +52,7 @@ extension VirtualMachineToolboxTests {
                 network: nil, account: GuestAccount(user: "dat"))
             machine.shortcuts = shortcuts
             let status = VirtualMachineStatus(id: machine.id, name: machine.name, state: .stopped)
-            return VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: machine))
+            return VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: machine)).description
         }
 
         #expect(described(.windows, nil).contains("Shortcuts: Mac Style, for the person's keys in the window."))

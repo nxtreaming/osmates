@@ -175,11 +175,12 @@ public enum JobState: String, Codable, Hashable, Sendable {
 public struct JobProgress: Codable, Hashable, Sendable {
     // From 0 to 1, when the job knows how far it is.
     public var fraction: Double?
-    public var message: String
+    // The guest's words in it stay pieces apart, as a silent agent's last error (ADR-0102).
+    public var message: HostText
     // A creation's step, for clients that show it their own way (ADR-0047).
     public var step: CreationStep?
 
-    public init(fraction: Double? = nil, message: String, step: CreationStep? = nil) {
+    public init(fraction: Double? = nil, message: HostText, step: CreationStep? = nil) {
         self.fraction = fraction
         self.message = message
         self.step = step
@@ -188,8 +189,8 @@ public struct JobProgress: Codable, Hashable, Sendable {
     // With why the creation's machine is paused, while it waits for room on the host's volume (ADR-0046).
     public init(_ step: CreationStep, pauseReason: String? = nil) {
         self.init(
-            fraction: step.fraction, message: step.description + (pauseReason.map { ", paused: \($0)" } ?? ""),
-            step: step)
+            fraction: step.fraction,
+            message: HostText(host: step.description + (pauseReason.map { ", paused: \($0)" } ?? "")), step: step)
     }
 }
 
@@ -259,15 +260,20 @@ public struct JobStatus: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-// A failed job's error, as text: the error itself belongs to the application layer.
-public struct ServiceFailure: Error, Codable, Hashable, Sendable, CustomStringConvertible {
-    public var description: String
+// A failed job's error, as text whose guest's words stay pieces apart (ADR-0102): the error itself belongs to the
+// application layer.
+public struct ServiceFailure: Error, Codable, Hashable, Sendable, CustomStringConvertible, HostTextConvertible {
+    public var text: HostText
     // Set when the host could not give the machine its network, which a start without one avoids (ADR-0078).
     public var networkProblem: HostNetworkProblem?
 
-    public init(_ description: String, networkProblem: HostNetworkProblem? = nil) {
-        self.description = description
+    public init(_ text: HostText, networkProblem: HostNetworkProblem? = nil) {
+        self.text = text
         self.networkProblem = networkProblem
+    }
+
+    public var description: String {
+        text.description
     }
 }
 

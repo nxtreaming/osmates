@@ -71,7 +71,7 @@ struct XPCMachineControl: MachineControl {
         do {
             return try await send(.agentStatus) { if case .agentStatus(let status) = $0 { status } else { nil } }
         } catch {
-            return GuestAgentStatus(problem: String(describing: error))
+            return GuestAgentStatus(problem: ServiceError.text(of: error))
         }
     }
 

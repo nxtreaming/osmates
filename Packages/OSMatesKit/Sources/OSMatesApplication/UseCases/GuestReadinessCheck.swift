@@ -61,9 +61,10 @@ public enum GuestReadinessCheck {
 
     // `sentAt` and `receivedAt` bracket the request that read `guestTime`; half its round trip is how uncertain the
     // offset is.
+    // The agent's error when the set failed stays apart from OSMates' reason (ADR-0102).
     public static func clock(guestTime: Date?, sentAt: Date, receivedAt: Date, setError: String?) -> GuestClock {
         guard let guestTime else {
-            return setError.map { .drifted(offsetMilliseconds: nil, reason: "it could not be set: \($0)") }
+            return setError.map { .drifted(offsetMilliseconds: nil, reason: "it could not be set", setError: $0) }
                 ?? .unchecked(reason: "the guest agent does not report its time")
         }
         let roundTrip = receivedAt.timeIntervalSince(sentAt)
@@ -71,7 +72,7 @@ public enum GuestReadinessCheck {
         let offset = guestTime.timeIntervalSince(midpoint)
         let milliseconds = Int((offset * 1000).rounded())
         if let setError {
-            return .drifted(offsetMilliseconds: milliseconds, reason: "it could not be set: \(setError)")
+            return .drifted(offsetMilliseconds: milliseconds, reason: "it could not be set", setError: setError)
         }
         let tolerance = GuestClock.tolerance / .seconds(1) + max(roundTrip, 0) / 2
         guard abs(offset) <= tolerance else {

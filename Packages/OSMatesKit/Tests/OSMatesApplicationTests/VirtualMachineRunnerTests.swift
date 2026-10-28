@@ -672,7 +672,7 @@ import Testing
         }
         #expect(machine.snapshots.isEmpty && machine.performed.isEmpty)
         #expect(try await runner.screenshot(maxPixelSize: nil).width == 800, "its screen still shows")
-        #expect(await runner.agentStatus().problem == "The machine is paused: \(Self.fullVolume).")
+        #expect(await runner.agentStatus().problem?.description == "The machine is paused: \(Self.fullVolume).")
         machine.guest.holdsDiskFlushes = false
         machine.finish(with: .stopped)
         await run.value

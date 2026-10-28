@@ -1,0 +1,65 @@
+import Foundation
+
+// A field in a value's JSON: keys joined by dots, `*` for any element of an array.
+public struct GuestPath: Hashable, Sendable, ExpressibleByStringLiteral, CustomStringConvertible {
+    public var keys: [String]
+
+    public init(_ text: String) {
+        keys = text.split(separator: ".").map(String.init)
+    }
+
+    public init(stringLiteral value: String) {
+        self.init(value)
+    }
+
+    public func matches(_ path: [String]) -> Bool {
+        path.count == keys.count && zip(keys, path).allSatisfy { key, step in key == "*" || key == step }
+    }
+
+    public var description: String {
+        keys.joined(separator: ".")
+    }
+}
+
+// The fields of what osmatesd reports that hold the guest's words, as their synthesized Codable names them (ADR-0102).
+// A field the guest fills that is missing here shows unmarked, which the hostile guest's scans find.
+public enum GuestFields {
+    public static let guestInfo: [GuestPath] = [
+        "hostname", "operatingSystem", "kernel", "sharesRoot", "addresses.*.interface",
+    ]
+
+    public static let readiness: [GuestPath] = ["clock.drifted.setError"]
+
+    // A machine's configuration: why a partition could not grow, and why a workspace's diff could not be taken.
+    public static let configuration: [GuestPath] = ["partitionGrowth.problem", "workspace.outstanding"]
+
+    // A snapshot keeps the growth its guest had yet to make, with the guest's reason.
+    public static let snapshot: [GuestPath] = ["partitionGrowth.problem"]
+
+    public static let machineInfo: [GuestPath] =
+        [
+            "agent.identity.version", "agent.identity.architecture", "agent.identity.failedUpdate.reason",
+            "agent.update.failed.reason",
+            "agent.session.user", "clipboard.channel.ready.user", "clipboard.channel.locked.user",
+            "clipboard.channel.unavailable._0", "clipboard.channel.failed._0", "clipboard.lastCarry.leftOut.*.reason",
+            "shares.*.problem", "shares.*.guestPath", "shares.*.unmounted", "shares.*.eventsOff",
+        ] + under("agent.guest", guestInfo) + under("agent.readiness", readiness)
+        + under("configuration", configuration) + under("snapshots.*", snapshot)
+
+    public static let event: [GuestPath] = [
+        "kind.agentConnected.agent", "kind.agentUpdating.from", "kind.agentUpdateFailed.reason",
+        "kind.signedIn.user", "kind.partitionGrown.volume", "kind.partitionGrowthWaits.reason",
+        "kind.partitionGrowthFailed.reason", "kind.clockChanged._0.drifted.setError", "kind.forwardRefused.reason",
+        "kind.sharesMounted.root", "kind.sharesNotMounted.reason", "kind.shareReplayOff.reason",
+        "kind.workspaceKept.reason", "kind.workspaceForgotten.reason", "kind.stopCodeShown._0.name",
+        "kind.guestKernelFault._0.message",
+    ]
+
+    public static func under(_ prefix: GuestPath, _ paths: [GuestPath]) -> [GuestPath] {
+        paths.map { GuestPath(prefix.description + "." + $0.description) }
+    }
+
+    public static func isGuest(_ path: [String], in list: [GuestPath]) -> Bool {
+        list.contains { $0.matches(path) }
+    }
+}

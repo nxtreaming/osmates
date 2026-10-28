@@ -4,7 +4,7 @@ import Foundation
 // guest's, so a marker counts only where the kernel puts it: right after the line's first printk timestamp, or at its
 // start, and with the format the kernel prints after it. Text a process chooses, a path or a task name of 15
 // characters at most, cannot make one.
-public struct GuestKernelFault: Codable, Hashable, Sendable, CustomStringConvertible {
+public struct GuestKernelFault: Codable, Hashable, Sendable, CustomStringConvertible, HostTextConvertible {
     public enum Kind: String, Codable, Hashable, Sendable {
         case panic
         // The panic's end line, which the kernel prints only when it stays down.
@@ -25,12 +25,16 @@ public struct GuestKernelFault: Codable, Hashable, Sendable, CustomStringConvert
 
     public static let messageLimit = 200
 
-    public var description: String {
+    public var text: HostText {
         switch kind {
-        case .panic, .panicHalted: "the guest's kernel panicked: \(message)"
-        case .oops: "the guest's kernel reported: \(message)"
-        case .storage: "the guest saw a disk error: \(message)"
+        case .panic, .panicHalted: "the guest's kernel panicked: \(guest: message)"
+        case .oops: "the guest's kernel reported: \(guest: message)"
+        case .storage: "the guest saw a disk error: \(guest: message)"
         }
+    }
+
+    public var description: String {
+        text.description
     }
 
     public static func faults(in text: some StringProtocol) -> [GuestKernelFault] {

@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 // A recording as ATIF v1.6: a step per MCP tool call of its session from the trail, with its screens from the index,
@@ -268,6 +269,17 @@ import Testing
             steps.map { $0.observation?.results.first?.content.first?.text } == [
                 "ok; job job-0123456789ab: ok, exit 3, 14 bytes of output", "refused: perform, profile observe",
             ])
+    }
+
+    // A failure's words may be the guest's, so the step marks them as the agent saw them (ADR-0102).
+    @Test func marksAFailuresWords() {
+        var trail = Trail()
+        let read = trail.call(
+            "vm_read_file", "8", "readFile", outcome: AuditOutcome(.failed, error: HostileGuest.hostile))
+        let steps = agentSteps(build(trail, [Self.open(seq: read)]).document)
+        #expect(
+            steps.first?.observation?.results.first?.content.first?.text
+                == "failed: " + GuestMarkup.inline(HostileGuest.hostile))
     }
 
     @Test func writesAbsolutePathsForShow() {

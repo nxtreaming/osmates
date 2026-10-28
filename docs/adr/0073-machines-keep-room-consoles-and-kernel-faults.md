@@ -23,6 +23,9 @@
   still waiting for its agent after 120 s: a wait for the agent and a start that would run a new program are refused
   with the hold's reason, which amends points 7 and 9 of
   [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md); the person's pause and a snapshot's hold keep their wait.
+  Point 8 is amended by [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md): a panicked
+  machine's detail no longer quotes the kernel; it points to its `guestKernelFault` event and the console log, which
+  hold the message.
 - Date: 2026-10-24
 - Evidence: `HostRoomTests`, `VolumeWatchTests`, `GuestKernelFaultTests`, `CloudInitSeedTests`
   (`logsTheKernelConsoleFromTheSecondBoot`, `grubTakesOutTheImagesConsoles`), `VirtualMachineStateTests`,

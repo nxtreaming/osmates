@@ -77,30 +77,31 @@ extension VirtualMachineToolboxDiskTests {
         machine.diskSize = 72 << 30
         machine.partitionGrowth = .pending(72 << 30)
         #expect(
-            VirtualMachineToolbox.describe(machine.partitionGrowth!, of: machine)
+            VirtualMachineToolbox.describe(machine.partitionGrowth!, of: machine).description
                 == "Its guest grows its system volume to fill the disk at its next start.")
         machine.partitionGrowth?.problem = "Windows sees a disk of 68719476736 bytes, not 77309411328"
         #expect(
-            VirtualMachineToolbox.describe(machine.partitionGrowth!, of: machine)
+            VirtualMachineToolbox.describe(machine.partitionGrowth!, of: machine).description
                 == "Its guest's system volume did not grow yet: Windows sees a disk of 68719476736 bytes, not "
                 + "77309411328; it tries again at the next start.")
         machine.partitionGrowth = PartitionGrowth(
             diskSize: 72 << 30, problem: "diskpart exited with 2147749890", retries: false, failures: 3)
         #expect(
-            VirtualMachineToolbox.describe(machine.partitionGrowth!, of: machine)
+            VirtualMachineToolbox.describe(machine.partitionGrowth!, of: machine).description
                 == "Its guest's system volume did not grow: diskpart exited with 2147749890. "
                 + "`osmates vm set windev --disk 72G` or vm_grow_disk asks again.")
 
         let info = MachineInfo(
             status: VirtualMachineStatus(id: machine.id, name: "windev", state: .stopped), configuration: machine)
-        #expect(VirtualMachineToolbox.describe(info).contains("did not grow: diskpart exited with 2147749890."))
+        #expect(
+            VirtualMachineToolbox.describe(info).description.contains("did not grow: diskpart exited with 2147749890."))
     }
 
     // macOS grows its system container only through the agent, which someone installs in the guest (ADR-0019).
     @Test func tellsAMacOSGuestHowToGrowWithoutTheAgent() {
         var machine = Self.machine
         machine.operatingSystem = .macOS
-        let text = VirtualMachineToolbox.describe(PartitionGrowth.pending(80 << 30), of: machine)
+        let text = VirtualMachineToolbox.describe(PartitionGrowth.pending(80 << 30), of: machine).description
         #expect(text.contains("through the OSMates agent, which /Volumes/My Shared Files/OSMates Agent.pkg installs"))
         #expect(text.contains("`sudo diskutil apfs resizeContainer <APFS Container in diskutil info /> 0`"))
     }
@@ -110,7 +111,8 @@ extension VirtualMachineToolboxDiskTests {
         var info = Self.info(nil)
         info.diskGrowth = job
         #expect(
-            VirtualMachineToolbox.describe(info).contains("Its disk is growing (job \(job)); wait for it or cancel it.")
+            VirtualMachineToolbox.describe(info).description.contains(
+                "Its disk is growing (job \(job)); wait for it or cancel it.")
         )
     }
 
@@ -119,13 +121,14 @@ extension VirtualMachineToolboxDiskTests {
             before: 64 << 30, after: 80 << 30, movedRecovery: 5_368_664_064, askedGuestAgain: false, seconds: 41.6)
         #expect(
             VirtualMachineToolbox.describe(
-                moved, of: "mac", info: "`osmates vm info mac`", events: "`osmates vm events mac`")
+                moved, of: "mac", info: "`osmates vm info mac`", events: "`osmates vm events mac`"
+            ).description
                 == "Grew the disk of mac to 80 GiB in 42 s after moving its recovery container to the disk's end "
                 + "(5 GiB written). Its guest grows its system volume to fill it at its next start; `osmates vm info "
                 + "mac` shows it until then and why, and `osmates vm events mac` says when the volume grew.")
         let again = DiskGrowthResult(before: 80 << 30, after: 80 << 30, askedGuestAgain: true, seconds: 0)
         #expect(
-            VirtualMachineToolbox.describe(again, of: "mac", info: "vm_info", events: "vm_events")
+            VirtualMachineToolbox.describe(again, of: "mac", info: "vm_info", events: "vm_events").description
                 == "mac's guest grows its system volume at its next start if it does not fill the disk; vm_info shows "
                 + "it until then and why, and vm_events says when the volume grew.")
     }

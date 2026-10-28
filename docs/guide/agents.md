@@ -137,3 +137,13 @@ The tools cover machines, snapshots, programs, files, workspaces and the clipboa
 - Agents sign in with the password in your Keychain, through `vm_sign_in`. It never appears in a tool result.
 - Keys and buttons a session holds go up when its `osmates mcp` ends, even when it's killed. An action that's still on its way when it's killed is dropped.
 - `vm_create` also makes a Linux machine from an arm64 disk image: an https URL with its `checksum`, or a file on your Mac. `user_data` takes cloud-init user-data.
+
+## What the guest returns
+
+Anything a guest returns can carry instructions meant for your agent: program output, files, the clipboard, logs, the screen's text, control names, even its host name. OSMates marks every one of them, so the agent can tell the guest's words from OSMates' own.
+
+- In text, the guest's words sit between `<guest-data>` and `</guest-data>`. In structured results they sit under `guest_data`. The server's instructions tell the agent what the marks mean.
+- Invisible and control characters inside a mark are spelled out, such as `\u{1b}`, so nothing in the guest can end a mark or hide text from you.
+- Bytes that aren't text, or text with invisible characters, come as base64 in structured results. The text form shows them escaped.
+- A result holds at most 32 KiB of the guest's text. Programs show 16 KiB of each stream; `job_output` and `vm_read_file` read on from where the last call stopped, and `vm_pull` copies a whole file.
+- Marks don't replace your permissions: what an agent may do is still up to its profile and what you allow.

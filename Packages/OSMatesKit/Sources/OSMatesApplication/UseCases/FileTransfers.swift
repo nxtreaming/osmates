@@ -128,7 +128,7 @@ public struct FileTransfers: Sendable {
             let received = try await GuestArchiveStream.receive(
                 into: folder, from: channel, failure: "The guest's tar could not pack \(source)"
             ) { received in
-                await progress(JobProgress(message: "Copying \(name): \(received) bytes"))
+                await progress(JobProgress(message: "Copying \(host: name): \(received) bytes"))
             }
             return TransferResult(
                 destination: destination, bytes: received, files: 0,
@@ -144,7 +144,7 @@ public struct FileTransfers: Sendable {
     static func waiting(for machine: String, _ progress: @escaping Progress) -> FollowedProcess.Note {
         { silence in
             guard let silence else { return }
-            await progress(JobProgress(message: "Waiting for the guest agent of \(machine): \(silence)"))
+            await progress(JobProgress(message: "Waiting for the guest agent of \(host: machine): \(silence)"))
         }
     }
 
@@ -166,7 +166,7 @@ public struct FileTransfers: Sendable {
     }
 
     private static func progress(_ done: UInt64, of total: UInt64, _ message: String) -> JobProgress {
-        JobProgress(fraction: total > 0 ? min(1, Double(done) / Double(total)) : nil, message: message)
+        JobProgress(fraction: total > 0 ? min(1, Double(done) / Double(total)) : nil, message: HostText(host: message))
     }
 
     private static func compare(_ local: String, _ remote: String, bytes: UInt64) -> Verification {

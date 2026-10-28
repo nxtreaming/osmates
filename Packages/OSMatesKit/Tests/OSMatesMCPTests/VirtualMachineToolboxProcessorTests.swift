@@ -18,7 +18,8 @@ import Testing
             network: nil, account: GuestAccount(user: "dat"))
         machine.origin = MachineOrigin(machine: VirtualMachineID(), name: "winbase")
 
-        let lines = VirtualMachineToolbox.describe(Self.info(machine)).split(separator: "\n").map(String.init)
+        let lines = VirtualMachineToolbox.describe(Self.info(machine)).description.split(separator: "\n").map(
+            String.init)
 
         let processor = try #require(lines.firstIndex { $0.hasPrefix("Processor:") })
         #expect(lines[processor] == "Processor: OSMates Virtual CPU by OSMates, 3072 MHz, ID 610F0000.")
@@ -26,7 +27,8 @@ import Testing
         #expect(lines[processor + 1] == "Cloned from winbase.")
         #expect(
             VirtualMachineToolbox.describe(
-                ProcessorModel(manufacturer: "OSMates Test", name: "Lab CPU", clockSpeed: 2468, midr: 0x610F_0001))
+                ProcessorModel(manufacturer: "OSMates Test", name: "Lab CPU", clockSpeed: 2468, midr: 0x610F_0001)
+            ).description
                 == "Processor: Lab CPU by OSMates Test, 2468 MHz, ID 610F0001.")
     }
 
@@ -35,6 +37,6 @@ import Testing
             name: "dev", cpuCount: 2, memorySize: 2 << 30, diskSize: 16 << 30, network: nil,
             account: GuestAccount(user: "dat"))
 
-        #expect(!VirtualMachineToolbox.describe(Self.info(machine)).contains("Processor:"))
+        #expect(!VirtualMachineToolbox.describe(Self.info(machine)).description.contains("Processor:"))
     }
 }

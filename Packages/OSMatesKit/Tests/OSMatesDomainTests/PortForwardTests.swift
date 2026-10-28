@@ -144,7 +144,7 @@ import Testing
     @Test func writesTheCanonicalForm() throws {
         #expect(try #require(IPv6Address("FD00:0000:0000::0005")).description == "fd00::5")
         #expect(try #require(IPv6Address("0:0:0:0:0:0:0:1")).description == "::1")
-        for text in ["", "1.2.3.4", "::1%en0", "[::1]", "fe80::1/64", "12345::"] {
+        for text in ["", "1.2.3.4", "::1%en0", "[::1]", "fe80::1/64", "12345::", "::1\u{0}osmcanary", " ::1"] {
             #expect(IPv6Address(text) == nil, "\(text)")
         }
     }

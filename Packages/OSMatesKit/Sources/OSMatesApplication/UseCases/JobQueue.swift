@@ -63,7 +63,8 @@ public actor JobQueue {
             if entry.beforeSilence == nil {
                 entries[id]?.beforeSilence = .some(entry.status.progress)
             }
-            entries[id]?.status.progress = JobProgress(message: "Waiting for the guest agent of \(machine): \(silence)")
+            entries[id]?.status.progress = JobProgress(
+                message: "Waiting for the guest agent of \(host: machine): \(silence)")
         } else if let before = entry.beforeSilence {
             entries[id]?.status.progress = before
             entries[id]?.beforeSilence = nil
@@ -130,7 +131,7 @@ public actor JobQueue {
             }
             finish(
                 id, Task.isCancelled ? .cancelled : .failed,
-                failure: ServiceFailure(String(describing: error), networkProblem: problem))
+                failure: ServiceFailure(ServiceError.text(of: error), networkProblem: problem))
         }
     }
 
@@ -151,10 +152,10 @@ public actor JobQueue {
             defer { watcher.cancel() }
             return .machine(try await service.resumeCreation(named: name, media: media, job: id))
         case .cloneMachine(let clone):
-            await progress(JobProgress(message: "Cloning \(clone.source) as \(clone.name)"))
+            await progress(JobProgress(message: "Cloning \(host: clone.source) as \(host: clone.name)"))
             return .machine(try await service.cloneMachine(clone))
         case .deleteMachine(let name):
-            await progress(JobProgress(message: "Deleting \(name)"))
+            await progress(JobProgress(message: "Deleting \(host: name)"))
             let creation = try await service.creations().contains {
                 $0.name == name || $0.id.description.caseInsensitiveCompare(name) == .orderedSame
             }
@@ -163,14 +164,14 @@ public actor JobQueue {
         case .startMachine(let name, let readiness, let options):
             return try await start(name, readiness: readiness, options: options, progress: progress)
         case .suspend(let machine):
-            await progress(JobProgress(message: "Saving \(machine)'s memory to suspend it"))
+            await progress(JobProgress(message: "Saving \(host: machine)'s memory to suspend it"))
             return .suspended(try await service.suspendMachine(named: machine))
         case .snapshot(let machine, let name, let includingMemory):
-            await progress(JobProgress(message: "Snapshotting \(machine)"))
+            await progress(JobProgress(message: "Snapshotting \(host: machine)"))
             return .snapshot(
                 try await service.createSnapshot(of: machine, named: name, includingMemory: includingMemory))
         case .revert(let machine, let snapshot):
-            await progress(JobProgress(message: "Reverting \(machine) to \(snapshot)"))
+            await progress(JobProgress(message: "Reverting \(host: machine) to \(host: snapshot)"))
             return .reverted(try await service.revert(machine, to: snapshot))
         case .execute(let machine, let process, let input):
             return .process(try await execute(process, input: input, in: running(machine), job: id, output: write))
@@ -184,7 +185,7 @@ public actor JobQueue {
         case .clipboard(let transfer):
             return .clipboard(try await copyClipboardFiles(transfer, progress: progress))
         case .compactDisk(let machine):
-            let message = "Compacting the disk of \(machine)"
+            let message: HostText = "Compacting the disk of \(host: machine)"
             await progress(JobProgress(fraction: 0, message: message))
             // The store reports from its copy's thread; the newest fraction is enough.
             let (fractions, reporter) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
@@ -212,7 +213,7 @@ public actor JobQueue {
     private func growDisk(
         _ machine: String, to size: UInt64, job: JobID, progress: @escaping FileTransfers.Progress
     ) async throws -> DiskGrowthResult {
-        await progress(JobProgress(message: "Growing the disk image of \(machine)"))
+        await progress(JobProgress(message: "Growing the disk image of \(host: machine)"))
         let (fractions, reporter) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
         let reporting = Task {
             for await fraction in fractions {
@@ -293,7 +294,7 @@ public actor JobQueue {
     private func start(
         _ name: String, readiness: MachineReadiness, options: StartOptions, progress: @escaping FileTransfers.Progress
     ) async throws -> JobResult {
-        await progress(JobProgress(message: "Starting \(name)"))
+        await progress(JobProgress(message: "Starting \(host: name)"))
         var status = try await service.startMachine(named: name, options: options)
         let deadline = ContinuousClock.now + startTimeout
         while status.state == .starting, ContinuousClock.now < deadline {
@@ -307,7 +308,7 @@ public actor JobQueue {
             throw ServiceError.launchFailed("\(name) is \(status.state.rawValue): \(status.detail ?? "no detail")")
         }
         guard readiness == .agent else { return .started(status, guest: nil, readiness: nil) }
-        let waiting = "Waiting for the guest agent of \(name)"
+        let waiting: HostText = "Waiting for the guest agent of \(host: name)"
         await progress(JobProgress(message: waiting))
         let guest: ReadyGuest
         do {

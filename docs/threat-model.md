@@ -233,6 +233,7 @@ the size limits, and the tools' descriptions.
 | USB Audio Class 2 requests, alternate settings and isochronous packets | `OSMatesHypervisor/USBAudio.swift`, `MachineSound.swift`, `SoundRate.swift` | the guest | worker, vCPU and `xHCI isochronous` | the machine | `usb-audio` |
 | NVMe PRP lists and Dataset Management ranges | `OSMatesHypervisor/NVMe.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-prp` |
 | NVMe registers, queues and commands | `OSMatesHypervisor/NVMe.swift`, `NVMeQueues.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-commands` |
+| Marks, escapes and bounds on the guest's text in MCP results: payload blocks and their pages, inline marks, listings, `HostText`, the JSON form | `OSMatesDomain/GuestMarkup.swift`, `GuestText.swift`, `HostText.swift`, `OSMatesMCP/GuestData.swift` | the guest | `osmates mcp` | the agent's session | `guest-data` |
 | Virtualization.framework's devices | Apple's | the guest | `com.apple.Virtualization.VirtualMachine` | the machine | none: Apple's code |
 | The interrupt controller | Hypervisor.framework's GIC, in the kernel | the guest | macOS | the machine | none: Apple's code |
 | PSCI calls, trapped system registers, data abort syndromes | `OSMatesHypervisor/VirtualCPU.swift` | the guest | worker, vCPU | the machine | none: a fixed decode that needs a vCPU; anything else fails the machine |
@@ -272,7 +273,6 @@ the size limits, and the tools' descriptions.
   (`Diagnostics.swift`), image markers (`ImageMarkers.swift`) and redaction (`Redaction.swift`). Reading found the
   agent's wildmatch backtracking exponentially.
 - **SF-05**: DNS, TLS ClientHello and HTTP in the worker's egress filter.
-- **SF-11**: the marks on guest strings in results.
 - **WE-16**: real devices' USB descriptors, the request policy, the asynchronous xHCI path.
 - **WG-06**: the UDF volume and WIM image list of a Windows ISO the person hands over.
 - **WG-11**: VMDK and other apps' disk formats.

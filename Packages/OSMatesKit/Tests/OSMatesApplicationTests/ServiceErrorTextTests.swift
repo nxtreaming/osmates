@@ -1,0 +1,119 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import Testing
+
+// The errors whose reason may be the guest agent's keep it as one guest piece, and their remedy outside (ADR-0102).
+@Suite struct ServiceErrorTextTests {
+    // Each case, with the guest's words in it and its sentence as main had it.
+    static let quoting: [(ServiceError, String, String)] = [
+        (.controlFailed("r"), "r", "The worker could not carry out the request: r"),
+        (.guestAgentUnavailable("r"), "r", "The guest agent is unavailable: r"),
+        (.guestRequestFailed("r"), "r", "The guest agent could not carry out the request: r"),
+        (.guestAgentBusy("r"), "r", "The guest agent is busy: r"),
+        (
+            .noSuchGuestProcess("p1"), "p1",
+            "The guest has no process p1; it ended and was released, or the guest restarted."
+        ),
+        (.guestFeatureUnavailable("r"), "r", "The guest cannot do that: r"),
+        (
+            .guestNotSignedIn(atScreen: "dat", reason: "r"), "dat",
+            "dat is signed in at the guest's screen, not the account the program names."
+        ),
+        (
+            .guestScreenLocked(user: "dat"), "dat",
+            "dat's screen in the guest is locked. Unlock it with `osmates vm sign-in <vm>` or vm_sign_in."
+        ),
+        (
+            .guestPromptShows(user: "dat"), "dat",
+            "A User Account Control prompt shows in the guest, which no program of dat's can read. Answer it at the "
+                + "machine's window or with `osmates vm key <vm>`."
+        ),
+        (
+            .staleElement(ref: "kqzxw3", reason: "r"), "r",
+            "Element kqzxw3 is no longer in the guest's accessibility tree: r. Read the elements again."
+        ),
+        (.guestProcessLost("r"), "r", "r"),
+        (.guestConnectFailed(.refused, "r"), "r", "r"),
+        (
+            .noSuchGuestTunnel("r"), "r",
+            "The guest agent says r: it or the guest restarted, or its memory was restored."
+        ),
+        (.workspaceRefused("r"), "r", "r"),
+        (.forwardUnavailable("r"), "r", "r"),
+        (
+            .guestAgentSilent(
+                GuestSilence(
+                    agentSilentFor: .seconds(41), quietFor: .seconds(41), answeredSinceStart: true, problem: "r")),
+            "r", "The guest agent has not answered for 41 seconds. The last connection to the agent failed: r."
+        ),
+    ]
+
+    @Test func theCasesThatQuoteTheAgentHoldOneGuestPiece() {
+        for (error, reason, golden) in Self.quoting {
+            let guests = error.text.pieces.filter { if case .guest = $0 { true } else { false } }
+            #expect(guests == [.guest(reason)], "\(error)")
+            #expect(error.description == golden, "\(error)")
+        }
+        let remedy = ServiceError.guestScreenLocked(user: "dat").text.pieces.last
+        #expect(
+            remedy == .host("'s screen in the guest is locked. Unlock it with `osmates vm sign-in <vm>` or vm_sign_in.")
+        )
+    }
+
+    @Test func otherCasesAreOSMatesWords() {
+        for error: ServiceError in [
+            .noSuchMachine("dev"), .guestNotSignedIn(atScreen: nil), .guestInputClosed, .noSuchJob("job-1"),
+            .invalidInput("x"),
+        ] {
+            #expect(!error.text.quotesGuest, "\(error)")
+            #expect(error.text.description == error.description)
+        }
+    }
+
+    // The workspace's and the tree's errors mark only what the guest sent; the rest is OSMates' check.
+    @Test func domainErrorsMarkWhatTheGuestSent() {
+        let cases: [(any HostTextConvertible & CustomStringConvertible, String?)] = [
+            (AccessibilityError.invalidTree("osmcanary"), "osmcanary"),
+            (AccessibilityError.invalidRequest("a limit"), nil),
+            (WorkspaceError.invalidPath("osmcanary"), "osmcanary"),
+            (WorkspaceError.brokenStream("osmcanary"), "osmcanary"),
+            (WorkspaceError.invalidFolder("/Users/dat/work"), nil),
+            (WorkspaceError.invalidGuestPath("work"), nil),
+        ]
+        for (error, guest) in cases {
+            let guests = error.text.pieces.filter { if case .guest = $0 { true } else { false } }
+            #expect(guests == (guest.map { [HostText.Piece.guest($0)] } ?? []), "\(error)")
+            #expect(error.description == error.text.description)
+        }
+        #expect(
+            WorkspaceError.invalidPath("a\u{1B}b").description
+                == "The guest named a\\u{1b}b in the workspace, which is not a relative path inside it.")
+    }
+
+    // A HostError's words are OSMates' own, whatever value it names.
+    @Test func hostErrorsQuoteNoGuest() {
+        let errors: [any HostError] = [
+            InputError.unsupportedClickCount(4), GuestRequestError.noProgram, SnapshotError.invalidName(" "),
+            PortForwardError.privilegedPort(80), SharedFolderError.invalidName("osmcanary"),
+            DisplayError.unsupportedScale(3), MachineConfigurationError.invalidName("osmcanary"),
+            NetworkSpecError.emptyName, ProcessorModelError.unknownClockSpeed, SnapshotPolicyError.keepOutOfRange(0),
+            ShortcutProfileError.notOnMacOS, LeaseError.notHeld(VirtualMachineID()),
+            AgentAccessError.unknownScope("osmcanary"), AgentOperationError.personOnly("a share"),
+            VirtualMachineSpecError.emptyName, ResourceLimitsError.cpuCount(99, allowed: 1...8),
+            ClipboardError.malformed("a digest is not SHA-256"), ClipboardError.notAWindowsName("a:b"),
+        ]
+        for error in errors {
+            #expect(!error.text.quotesGuest && error.text.description == error.description, "\(error)")
+        }
+    }
+
+    @Test func anyErrorHasItsOrigin() {
+        let failure = ServiceFailure("The agent said \(guest: "no")")
+        #expect(ServiceError.text(of: failure) == failure.text)
+        #expect(!ServiceError.text(of: CancellationError()).quotesGuest)
+        #expect(!ServiceError.text(of: SnapshotError.invalidName(" ")).quotesGuest)
+        let decoding = DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "osmcanary"))
+        #expect(ServiceError.text(of: decoding).pieces == [.guest(String(describing: decoding))])
+    }
+}

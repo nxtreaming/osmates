@@ -24,7 +24,8 @@ import Testing
 
     @Test func describesAFragmentedDisk() {
         let text = VirtualMachineToolbox.describe(
-            Self.info(DiskUsage(size: 64 << 30, allocated: 49_896 << 20, layout: Self.layout(295_835))))
+            Self.info(DiskUsage(size: 64 << 30, allocated: 49_896 << 20, layout: Self.layout(295_835)))
+        ).description
 
         #expect(
             text.contains(
@@ -35,11 +36,11 @@ import Testing
     // In the unit the disk is set in, after the resources (ADR-0075).
     @Test(.timeLimit(.minutes(1))) func describesWhatTheDiskTakes() async throws {
         let disk = DiskUsage(size: 64 << 30, allocated: 13_314_398_618)
-        let lines = VirtualMachineToolbox.describe(Self.info(disk)).split(separator: "\n")
+        let lines = VirtualMachineToolbox.describe(Self.info(disk)).description.split(separator: "\n")
         let resources = try #require(lines.firstIndex { $0.contains("64 GiB disk") })
 
         #expect(lines.dropFirst(resources + 1).first == "Its disk takes 12.4 of 64 GiB on the Mac.")
-        #expect(!VirtualMachineToolbox.describe(Self.info(nil)).contains("Its disk takes"))
+        #expect(!VirtualMachineToolbox.describe(Self.info(nil)).description.contains("Its disk takes"))
 
         let store = FakeMachineStore()
         let harness = Harness(store: store)
@@ -56,7 +57,7 @@ import Testing
             DiskUsage(size: 64 << 30, allocated: 1 << 30, layout: Self.layout(19_999)),
             DiskUsage(size: 64 << 30, allocated: 49_896 << 20), nil,
         ] {
-            #expect(!VirtualMachineToolbox.describe(Self.info(disk)).contains("pieces"))
+            #expect(!VirtualMachineToolbox.describe(Self.info(disk)).description.contains("pieces"))
         }
     }
 
@@ -66,7 +67,7 @@ import Testing
         var info = Self.info(DiskUsage(size: 64 << 30, allocated: 49_896 << 20, layout: Self.layout(295_835)))
         info.compaction = job
 
-        let text = VirtualMachineToolbox.describe(info)
+        let text = VirtualMachineToolbox.describe(info).description
 
         #expect(text.contains("Its disk image is being compacted (job \(job)); wait for it or cancel it."))
         #expect(!text.contains("vm compact"))
@@ -97,6 +98,7 @@ import Testing
 
     @Test func describesASnapshotInProgress() {
         let text = VirtualMachineToolbox.describe(Self.info(nil, state: .running, detail: "Taking a snapshot."))
+            .description
 
         #expect(text.hasPrefix("windev (\(Self.machine.id)) is running: Taking a snapshot."))
     }

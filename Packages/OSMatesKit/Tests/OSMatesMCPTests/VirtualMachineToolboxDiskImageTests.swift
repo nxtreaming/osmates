@@ -52,9 +52,9 @@ import Testing
     // vm_info tells an agent how to install a guest agent that never answered.
     @Test func infoNamesTheInstallCommandOfAnAgentThatNeverAnswered() {
         let status = VirtualMachineStatus(id: VirtualMachineID(), name: "box", state: .running)
-        #expect(!VirtualMachineToolbox.describe(MachineInfo(status: status)).contains("findfs"))
+        #expect(!VirtualMachineToolbox.describe(MachineInfo(status: status)).description.contains("findfs"))
         let info = MachineInfo(status: status, agentNeverAnswered: true)
-        #expect(VirtualMachineToolbox.describe(info).contains(CloudInitSeed.manualInstallCommand))
+        #expect(VirtualMachineToolbox.describe(info).description.contains(CloudInitSeed.manualInstallCommand))
     }
 
     @Test func handsAnImagesAbsolutePath() async throws {

@@ -9,8 +9,11 @@ import Testing
 extension VirtualMachineRunnerTests {
     static let panic = GuestKernelFault(kind: .panic, message: "sysrq triggered crash")
     static let panicHalted = GuestKernelFault(kind: .panicHalted, message: "sysrq triggered crash")
+    // The detail is OSMates' words; the kernel's are in the event and the console log (ADR-0102).
     static let panicked = FakeWorkerCoordinator.Report(
-        state: .failed, detail: "The guest's kernel panicked: sysrq triggered crash. OSMates turned the machine off.")
+        state: .failed,
+        detail: "The guest's kernel panicked; its event and the console log hold the kernel's message. OSMates turned "
+            + "the machine off.")
 
     @Test(.timeLimit(.minutes(1))) func recordsAPanicAndRunsOn() async throws {
         let (_, machine, run, coordinator) = try await machineWithAnAgent()
@@ -33,6 +36,7 @@ extension VirtualMachineRunnerTests {
 
         #expect(machine.stops == 1)
         #expect(coordinator.reports.last == Self.panicked)
+        #expect(coordinator.events.contains(.guestKernelFault(Self.panic)), "the event keeps the kernel's message")
         #expect(!coordinator.events.contains(.guestKernelFault(Self.panicHalted)), "the state says it")
         Self.expectNothingAfterTheFinalReport(coordinator)
     }

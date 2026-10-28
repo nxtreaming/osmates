@@ -424,12 +424,13 @@ public enum TrajectoryBuilder {
         return text
     }
 
+    // A failure's text may quote the guest, so it is marked as the agent saw it (ADR-0102).
     private static func describe(_ outcome: AuditOutcome) -> String {
         switch outcome.result {
         case .ok: "ok"
         case .refused: "refused: " + [outcome.operation, outcome.reason].compactMap(\.self).joined(separator: ", ")
         case .asked: "asked"
-        case .failed: "failed: \(outcome.error ?? "error")"
+        case .failed: "failed: " + (outcome.error.map(GuestMarkup.inline) ?? "error")
         case .cancelled: "cancelled"
         }
     }

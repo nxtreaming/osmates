@@ -162,7 +162,7 @@ import Testing
             creation: MachineCreation(request: request), state: .inProgress(step: .installingWindows, job: nil),
             pauseReason: "the volume holding /disk.img is full")
 
-        let line = VirtualMachineToolbox.describe(status)
+        let line = VirtualMachineToolbox.describe(status).description
 
         #expect(line.contains("creating, installing windows, paused: the volume holding /disk.img is full"), "\(line)")
     }
@@ -409,7 +409,7 @@ import Testing
             "screen_text", ["vm": "alpine", "coordinate_space": "screenshot", "screenshot_width": 512])
 
         #expect(text(result).contains("Save  [50, 100, 90, 110]"))
-        #expect(result["structuredContent"]?["lines"]?.arrayValue?.first?["box"] == [50, 100, 90, 110])
+        #expect(result["structuredContent"]?["lines"]?["guest_data"]?.arrayValue?.first?["box"] == [50, 100, 90, 110])
     }
 
     @Test func refusesScreenArgumentsBeforeTheWork() async throws {
@@ -497,8 +497,11 @@ import Testing
 
         #expect(result["isError"] == nil)
         #expect(result["structuredContent"]?["exit_code"] == 2)
-        #expect(result["structuredContent"]?["stdout"] == "false x")
-        #expect(result["structuredContent"]?["stderr"] == "dat")
+        #expect(result["structuredContent"]?["stdout"]?["guest_data"] == "false x")
+        #expect(result["structuredContent"]?["stdout"]?["shown"] == 7)
+        #expect(result["structuredContent"]?["stderr"]?["guest_data"] == "dat")
+        #expect(
+            text(result).contains("\n<guest-data source=\"stdout\" bytes=\"7\" shown=\"7\">\nfalse x\n</guest-data>"))
         #expect(result["structuredContent"]?["verification"]?["status"] == "verified")
         #expect(text(result).hasPrefix("Run false x in alpine: it exited with status 2."))
         #expect(control.guest.commands.first?.timeout == .seconds(5))
@@ -556,8 +559,9 @@ import Testing
         let output = try await harness.callTool("job_output", ["job": .string(job), "offset": 5])
 
         #expect(text(started).contains(job))
-        #expect(status["structuredContent"]?["stdout"] == "echo hi")
-        #expect(output["structuredContent"]?["data"] == "hi")
+        #expect(status["structuredContent"]?["stdout"]?["guest_data"] == "echo hi")
+        #expect(output["structuredContent"]?["data"]?["guest_data"] == "hi")
+        #expect(output["structuredContent"]?["next_offset"] == 7)
         #expect(output["structuredContent"]?["end"] == true)
     }
 
@@ -580,11 +584,14 @@ import Testing
         let text = try await harness.callTool("vm_read_file", ["vm": "alpine", "path": "/etc/motd"])
         let binary = try await harness.callTool("vm_read_file", ["vm": "alpine", "path": "/bin/x", "max_bytes": 3])
 
-        #expect(text["structuredContent"]?["content"] == "hello")
+        #expect(text["structuredContent"]?["content"]?["guest_data"] == "hello")
         #expect(text["structuredContent"]?["complete"] == true)
-        #expect(binary["structuredContent"]?["encoding"] == "base64")
-        #expect(binary["structuredContent"]?["content"] == .string(Data([0xFF, 0xFE, 0x00]).base64EncodedString()))
+        #expect(binary["structuredContent"]?["content"]?["encoding"] == "base64")
+        #expect(
+            binary["structuredContent"]?["content"]?["guest_data"]
+                == .string(Data([0xFF, 0xFE, 0x00]).base64EncodedString()))
         #expect(binary["structuredContent"]?["complete"] == false)
+        #expect(binary["structuredContent"]?["next_offset"] == 3)
     }
 
     @Test func refusesAModeThatIsNotOctal() async throws {
@@ -626,7 +633,12 @@ import Testing
         let info = try await harness.callTool("vm_info", ["vm": "alpine"])
         let events = try await harness.callTool("vm_events", ["vm": "alpine"])
 
-        #expect(text(info).contains("Guest agent 0.2.0 (aaaaaaaa) answers: Fake Linux"))
+        #expect(
+            text(info).contains(
+                "Guest agent <guest-data>0.2.0</guest-data> (aaaaaaaa) answers: <guest-data>Fake Linux</guest-data>, "
+                    + "host name <guest-data>fake</guest-data>, addresses 192.168.64.2."), "\(text(info))")
+        #expect(info["structuredContent"]?["agent"]?["guest"]?["hostname"]?["guest_data"] == "fake")
+        #expect(info["structuredContent"]?["agent"]?["identity"]?["version"]?["guest_data"] == "0.2.0")
         #expect(text(info).contains("Display 1024 x 768"))
         #expect(text(events).contains("#2") && text(events).contains("running"))
         #expect(text(events).contains("after 2"))
@@ -655,17 +667,21 @@ import Testing
 
         control.reportedAgentStatus = GuestAgentStatus(
             identity: old, update: .updating(to: "0.2.0 (aaaaaaaa)"),
-            problem: "The guest agent is being updated from 0.2.0 (01010101) to 0.2.0 (aaaaaaaa).")
+            problem: "The guest agent is being updated from \(old) to 0.2.0 (aaaaaaaa).")
         let updating = text(try await harness.callTool("vm_info", ["vm": "alpine"]))
         control.reportedAgentStatus = GuestAgentStatus(
             identity: old, update: .failed(reason: "Defender blocked it"),
-            problem: "The guest agent 0.2.0 (01010101) could not be updated to the app's 0.2.0 (aaaaaaaa), so it "
-                + "serves no requests: Defender blocked it. Starting the machine again tries again.")
+            problem: "The guest agent \(old) could not be updated to the app's 0.2.0 (aaaaaaaa), so it serves no "
+                + "requests: \(guest: "Defender blocked it"). Starting the machine again tries again.")
         let refused = text(try await harness.callTool("vm_info", ["vm": "alpine"]))
 
-        #expect(updating.contains("Guest agent: updating from 0.2.0 (01010101) to the app's 0.2.0 (aaaaaaaa)."))
-        #expect(refused.contains("Guest agent: The guest agent 0.2.0 (01010101) could not be updated"))
-        #expect(refused.contains("Defender blocked it"))
+        #expect(
+            updating.contains(
+                "Guest agent: updating from <guest-data>0.2.0</guest-data> (01010101) to the app's 0.2.0 (aaaaaaaa)."))
+        #expect(
+            refused.contains(
+                "Guest agent: The guest agent <guest-data>0.2.0</guest-data> (01010101) could not be updated"))
+        #expect(refused.contains("<guest-data>Defender blocked it</guest-data>"))
     }
 
     // macOS says whether OSMates Agent may use accessibility features, read live from its helper, and where the
@@ -704,21 +720,21 @@ import Testing
                     + "before macOS 27)."), "\(unknown)")
         #expect(allowed.contains("Accessibility: allowed."), "\(allowed)")
         #expect(!windows.contains("Accessibility"), "\(windows)")
-        #expect(notAllowed.contains("Screen: dat is signed in"))
+        #expect(notAllowed.contains("Screen: <guest-data>dat</guest-data> is signed in"))
     }
 
     // ADR-0076: whole percents and watts to a tenth, after the screen; no line without activity.
     @Test func describesActivity() async throws {
         let activity = MachineActivity(seconds: 5.02, guestCPUs: 4, guestBusy: 0.034, macCPU: 0.123, watts: 0.42)
         #expect(
-            VirtualMachineToolbox.describe(activity)
+            VirtualMachineToolbox.describe(activity).description
                 == "In the last 5 s the guest's 4 CPUs were 3% busy, and the machine took 12% CPU and 0.4 W on the Mac."
         )
         var untold = activity
         untold.watts = nil
         untold.guestCPUs = 1
         #expect(
-            VirtualMachineToolbox.describe(untold)
+            VirtualMachineToolbox.describe(untold).description
                 == "In the last 5 s the guest's CPU was 3% busy, and the machine took 12% CPU on the Mac.")
 
         try await startMachine()

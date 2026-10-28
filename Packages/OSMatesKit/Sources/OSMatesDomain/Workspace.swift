@@ -485,18 +485,24 @@ public enum WorkspaceError: Error, Equatable, Sendable {
     case brokenStream(String)
 }
 
-extension WorkspaceError: CustomStringConvertible {
-    public var description: String {
+// The guest's paths and its list of changes are its words; the rest checks what was asked (ADR-0102).
+extension WorkspaceError: CustomStringConvertible, HostTextConvertible {
+    public var text: HostText {
         switch self {
         case .invalidFolder(let path):
-            "\"\(path)\" is not a folder for a workspace: give an absolute path, without . or .. or a slash at its end."
+            "\"\(host: path)\" is not a folder for a workspace: give an absolute path, without . or .. or a slash at "
+                + "its end."
         case .invalidGuestPath(let path):
-            "\"\(path)\" is not a guest path for a workspace: give an absolute path."
+            "\"\(host: path)\" is not a guest path for a workspace: give an absolute path."
         case .invalidPath(let path):
-            "The guest named \(path) in the workspace, which is not a relative path inside it."
+            "The guest named \(guest: path) in the workspace, which is not a relative path inside it."
         case .brokenStream(let reason):
-            "The guest's list of changes is broken: \(reason)"
+            "The guest's list of changes is broken: \(guest: reason)"
         }
+    }
+
+    public var description: String {
+        text.description
     }
 }
 

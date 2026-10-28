@@ -191,11 +191,12 @@ public enum GuestNetwork: Codable, Hashable, Sendable, CustomStringConvertible {
     }
 }
 
-// The guest's clock once the worker set it and read it back (ADR-0078).
-public enum GuestClock: Codable, Hashable, Sendable, CustomStringConvertible {
+// The guest's clock once the worker set it and read it back (ADR-0078). The reason is OSMates'; the agent's error
+// when the set failed stays apart (ADR-0102).
+public enum GuestClock: Codable, Hashable, Sendable, CustomStringConvertible, HostTextConvertible {
     // Guest time minus the Mac's, within the tolerance and what the round trip leaves uncertain.
     case synced(offsetMilliseconds: Int)
-    case drifted(offsetMilliseconds: Int?, reason: String)
+    case drifted(offsetMilliseconds: Int?, reason: String, setError: String? = nil)
     case unchecked(reason: String)
 
     public static let tolerance = Duration.seconds(1)
@@ -204,13 +205,18 @@ public enum GuestClock: Codable, Hashable, Sendable, CustomStringConvertible {
         if case .synced = self { true } else { false }
     }
 
-    public var description: String {
+    public var text: HostText {
         switch self {
-        case .synced(let offset): "set; it is \(Self.spoken(offset)) off"
-        case .drifted(let offset?, let reason): "\(Self.spoken(offset)) off: \(reason)"
-        case .drifted(nil, let reason): "not set: \(reason)"
-        case .unchecked(let reason): "unchecked: \(reason)"
+        case .synced(let offset): "set; it is \(host: Self.spoken(offset)) off"
+        case .drifted(let offset, let reason, let setError):
+            (offset.map { "\(host: Self.spoken($0)) off: " } ?? "not set: ") + "\(host: reason)"
+                + (setError.map { ": \(guest: $0)" } ?? "")
+        case .unchecked(let reason): "unchecked: \(host: reason)"
         }
+    }
+
+    public var description: String {
+        text.description
     }
 
     private static func spoken(_ milliseconds: Int) -> String {
@@ -231,10 +237,10 @@ public struct GuestReadiness: Codable, Hashable, Sendable {
     }
 
     // One line for runs, nil when nothing warns.
-    public var warning: String? {
-        var parts: [String] = []
+    public var warning: HostText? {
+        var parts: [HostText] = []
         if network.warns {
-            parts.append("the guest's network: \(network)")
+            parts.append("the guest's network: \(host: network.description)")
         }
         if case .drifted = clock {
             parts.append("the guest's clock: \(clock)")

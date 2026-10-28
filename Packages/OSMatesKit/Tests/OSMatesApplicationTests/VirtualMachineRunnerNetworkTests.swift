@@ -189,14 +189,14 @@ import Testing
     @Test func aClockTheGuestMovesAfterTheSetDrifts() async throws {
         let (runner, machine, run, coordinator) = try await running { $0.clockOffset = .seconds(3) }
         try await eventually { await runner.agentStatus().readiness != nil }
-        guard case .drifted(let offset?, let reason)? = clocks(coordinator).first else {
+        guard case .drifted(let offset?, let reason, nil)? = clocks(coordinator).first else {
             Issue.record("\(clocks(coordinator))")
             return
         }
         #expect(abs(offset - 3000) < 500)
         #expect(reason.contains("time service"))
         let warning = try #require(await runner.agentStatus().readiness?.warning)
-        #expect(warning.contains("the guest's clock: 3.0 s off"))
+        #expect(warning.description.contains("the guest's clock: 3.0 s off"))
         machine.finish(with: .stopped)
         await run.value
     }
@@ -204,12 +204,13 @@ import Testing
     @Test func aClockThatCouldNotBeSetDrifts() async throws {
         let (_, machine, run, coordinator) = try await running { $0.refuseClockSettings(1) }
         try await eventually { !clocks(coordinator).isEmpty }
-        guard case .drifted(_, let reason)? = clocks(coordinator).first else {
+        guard case .drifted(_, let reason, let setError?)? = clocks(coordinator).first else {
             Issue.record("\(clocks(coordinator))")
             return
         }
-        #expect(reason.hasPrefix("it could not be set: "))
-        #expect(reason.contains("did not answer"))
+        // OSMates' reason, and the agent's error apart from it (ADR-0102).
+        #expect(reason == "it could not be set")
+        #expect(setError.contains("did not answer"))
         machine.finish(with: .stopped)
         await run.value
     }

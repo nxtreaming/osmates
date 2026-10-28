@@ -986,8 +986,13 @@ extension IntegrationTests {
                 "The engine's machine was failed \(ContinuousClock.now - panicked) after its console showed the panic")
             #expect(failed, "\(Self.text(of: environment.console(of: spec)).suffix(2000))")
             let detail = try environment.status(of: spec)?.detail ?? ""
-            #expect(detail.contains("The guest's kernel panicked: sysrq triggered crash"), "\(detail)")
-            #expect(try environment.events(of: spec).contains { $0.contains("the guest's kernel panicked") })
+            // The detail says where the kernel's words are; the event holds them (ADR-0102).
+            #expect(detail.contains("its event and the console log hold the kernel's message"), "\(detail)")
+            #expect(!detail.contains("sysrq"), "\(detail)")
+            #expect(
+                try environment.events(of: spec).contains {
+                    $0.contains("the guest's kernel panicked") && $0.contains("sysrq triggered crash")
+                })
         }
 
         // Timing-sensitive: the console no longer writes on a vCPU thread, so a host disk under load does not make the

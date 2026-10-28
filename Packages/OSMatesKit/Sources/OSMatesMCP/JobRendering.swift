@@ -2,7 +2,8 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 
-// A finished job reads as the result of the tool that started it, whichever call asks for it.
+// A finished job reads as the result of the tool that started it, whichever call asks for it. What the guest made in
+// it is marked and bounded (ADR-0102).
 extension VirtualMachineToolbox {
     func render(_ status: JobStatus) async throws -> MCPToolResult {
         switch status.state {
@@ -13,44 +14,26 @@ extension VirtualMachineToolbox {
                 content: [.text("Job \(status.id) (\(status.summary)) was cancelled.")],
                 structuredContent: ["job": .string(status.id.description), "state": "cancelled"], isError: true)
         case .failed:
-            var reason = status.failure?.description ?? ""
+            var reason = status.failure?.text ?? HostText()
             if status.kind == .startMachine, status.failure?.networkProblem != nil {
                 reason += " Start it once without a network with vm_start network: false."
             }
+            let text: HostText = "Job \(status.id) (\(host: status.summary)) failed: " + reason
             return MCPToolResult(
-                content: [.text("Job \(status.id) (\(status.summary)) failed: \(reason)")],
+                content: [.text(GuestData.bounded(text, limit: GuestMarkup.errorLimit))],
                 structuredContent: [
-                    "job": .string(status.id.description), "state": "failed", "error": .string(reason),
+                    "job": .string(status.id.description), "state": "failed",
+                    "error": .string(GuestData.bounded(reason, limit: GuestMarkup.errorLimit)),
                 ],
                 isError: true)
         case .succeeded:
             guard let result = status.result else { return pending(status) }
+            var budget = GuestMarkup.Budget()
             switch result {
             case .process(let exit):
-                return try await renderProcess(exit, of: status)
+                return try await renderProcess(exit, of: status, budget: &budget)
             case .run(let run):
-                var rendered = try await renderProcess(run.exit, of: status)
-                let copies = run.copiedOut.map { "Copied \($0.bytes) bytes to \($0.destination). \($0.verification)" }
-                rendered.content.append(
-                    .text(([" Ran in clone \(run.clone), which is deleted."] + copies).joined(separator: "\n")))
-                // The command ran anyway; a model reads the first line first (ADR-0078).
-                if let warning = run.readiness?.warning {
-                    rendered.content.insert(.text(warning), at: 0)
-                }
-                var fields: [String: JSONValue] = [
-                    "clone": .string(run.clone), "copied_out": try JSONValue(encoding: run.copiedOut),
-                ]
-                if let readiness = run.readiness {
-                    fields["network"] = try JSONValue(encoding: readiness.network)
-                    fields["clock"] = try JSONValue(encoding: readiness.clock)
-                }
-                if let diff = run.workspace {
-                    let workspace = Self.render(diff)
-                    rendered.content += workspace.content
-                    fields["workspace"] = workspace.structuredContent ?? [:]
-                }
-                rendered.structuredContent = rendered.structuredContent?.merging(.object(fields))
-                return rendered
+                return try await renderRun(run, of: status, budget: &budget)
             default:
                 var rendered = Self.render(result, of: status.machine)
                 rendered.structuredContent = rendered.structuredContent?.merging(["job": .string(status.id.description)]
@@ -58,6 +41,40 @@ extension VirtualMachineToolbox {
                 return rendered
             }
         }
+    }
+
+    // The command ran whatever the guest's readiness, which a model reads first (ADR-0078); then the workspace's
+    // report, before the guest's output can push it out of view (ADR-0102); the output; the patch with what is left.
+    private func renderRun(_ run: RunResult, of status: JobStatus, budget: inout GuestMarkup.Budget) async throws
+        -> MCPToolResult
+    {
+        var content: [MCPToolResult.Content] = []
+        var fields: [String: JSONValue] = [
+            "clone": .string(run.clone), "copied_out": try JSONValue(encoding: run.copiedOut),
+        ]
+        if let readiness = run.readiness {
+            if let warning = readiness.warning {
+                content.append(.text(GuestData.text(warning, budget: &budget)))
+            }
+            let marked = try GuestData.json(readiness)
+            fields["network"] = marked["network"] ?? .null
+            fields["clock"] = marked["clock"] ?? .null
+        }
+        var report: (text: String, json: JSONValue)?
+        if let diff = run.workspace {
+            report = Self.report(diff, budget: &budget)
+            content.append(.text(report?.text ?? ""))
+        }
+        let process = try await renderProcess(run.exit, of: status, budget: &budget)
+        content += process.content
+        if let diff = run.workspace, let report {
+            let patch = Self.patch(diff, budget: &budget)
+            content += patch.text.isEmpty ? [] : [.text(patch.text)]
+            fields["workspace"] = Self.workspaceFields(diff, report: report.json, patch: patch)
+        }
+        let copies = run.copiedOut.map { "Copied \($0.bytes) bytes to \($0.destination). \($0.verification)" }
+        content.append(.text((["Ran in clone \(run.clone), which is deleted."] + copies).joined(separator: "\n")))
+        return MCPToolResult(content: content, structuredContent: process.structuredContent?.merging(.object(fields)))
     }
 
     static func render(_ result: JobResult, of machine: String) -> MCPToolResult {
@@ -71,7 +88,7 @@ extension VirtualMachineToolbox {
                             + (configuration.tookTheImageSize ? ", the size of its disk image" : "")
                             + ". Start it with vm_start.")
                 ],
-                structuredContent: (try? JSONValue(encoding: configuration)) ?? [:])
+                structuredContent: (try? GuestData.json(configuration, marking: GuestFields.configuration)) ?? [:])
         case .deleted(let creation):
             return MCPToolResult(
                 content: [
@@ -81,29 +98,33 @@ extension VirtualMachineToolbox {
                             : "Deleted \(machine) and its disk and snapshots.")
                 ])
         case .started(let status, let guest, let readiness):
-            var text = "\(status.name) is \(Self.state(of: status))."
+            var text: HostText = "\(host: status.name) is \(host: Self.state(of: status))."
             if let guest {
                 text +=
-                    " Its agent answers: \(guest.operatingSystem), "
+                    " Its agent answers: \(guest: guest.operatingSystem), "
                     + (guest.addresses.isEmpty
-                        ? "no addresses." : guest.addresses.map(\.address).joined(separator: ", ") + ".")
+                        ? "no addresses." : "\(host: guest.addresses.map(\.address).joined(separator: ", ")).")
             }
             if let readiness {
                 if readiness.network.warns || readiness.network == .off {
-                    text += " Network: \(readiness.network)."
+                    text += " Network: \(host: readiness.network.description)."
                 }
                 if !readiness.clock.isSynced {
                     text += " Clock: \(readiness.clock)."
                 }
             }
             var structured = (try? JSONValue(encoding: status)) ?? [:]
-            if let guest, let encoded = try? JSONValue(encoding: guest) {
+            if let guest, let encoded = try? GuestData.json(guest) {
                 structured = structured.merging(["guest": encoded])
             }
-            if let readiness, let encoded = try? JSONValue(encoding: readiness) {
+            if let readiness, let encoded = try? GuestData.json(readiness) {
                 structured = structured.merging(["readiness": encoded])
             }
-            return MCPToolResult(content: [.text(text)], structuredContent: structured)
+            var quotes = GuestMarkup.Budget()
+            var json = GuestMarkup.Budget()
+            return MCPToolResult(
+                content: [.text(GuestData.text(text, budget: &quotes))],
+                structuredContent: GuestData.bounded(structured, budget: &json))
         case .suspended(let status):
             let saved = status.suspension.map { " Its memory was \($0.summary)." } ?? ""
             return MCPToolResult(
@@ -117,7 +138,7 @@ extension VirtualMachineToolbox {
                             + "\(snapshot.includesMemory ? " with its memory" : ""). Return to it with vm_revert."
                             + (snapshot.caveat.map { " \($0)" } ?? ""))
                 ],
-                structuredContent: (try? JSONValue(encoding: snapshot)) ?? [:])
+                structuredContent: (try? GuestData.json(snapshot, marking: GuestFields.snapshot)) ?? [:])
         case .reverted(let result):
             let saved =
                 result.savedBefore.map {
@@ -126,18 +147,27 @@ extension VirtualMachineToolbox {
                 } ?? result.notSavedBecause.map { " Nothing was saved first: \($0)" } ?? ""
             return MCPToolResult(
                 content: [.text("Reverted \(result.status.name); it is \(result.status.state.rawValue).\(saved)")],
-                structuredContent: (try? JSONValue(encoding: result)) ?? [:])
+                structuredContent: (try? GuestData.json(
+                    result, marking: GuestFields.under("savedBefore", GuestFields.snapshot)))
+                    ?? [:])
         case .transfer(let transfer):
             return MCPToolResult(
                 content: [.text("Copied \(transfer.bytes) bytes to \(transfer.destination). \(transfer.verification)")],
                 structuredContent: (try? JSONValue(encoding: transfer)) ?? [:],
                 isError: transfer.verification.status == .failed)
         case .clipboard(let copy):
+            // The files' names are the guest's.
+            var budget = GuestMarkup.Budget()
+            let items = copy.paths.map { JSONValue.string(GuestMarkup.value($0)) }
+            let listing = GuestMarkup.listing(
+                copy.paths, jsonSizes: items.map(Self.jsonSize), source: .clipboardFiles, budget: &budget)
             return MCPToolResult(
-                content: [
-                    .text("Copied \(copy.bytes) bytes through the clipboard to:\n" + copy.paths.joined(separator: "\n"))
-                ],
-                structuredContent: (try? JSONValue(encoding: copy)) ?? [:])
+                content: [.text("Copied \(copy.bytes) bytes through the clipboard to:\n" + listing.block)],
+                structuredContent: [
+                    "bytes": .number(Double(copy.bytes)),
+                    "paths": GuestData.listing(Array(items.prefix(listing.shown))),
+                    "listed": .number(Double(listing.shown)), "count": .number(Double(copy.paths.count)),
+                ])
         case .process(let exit):
             return MCPToolResult(content: [.text("The program \(Self.ending(of: exit)).")])
         case .run(let run):
@@ -155,7 +185,12 @@ extension VirtualMachineToolbox {
             text += " Take its changes with vm_workspace_diff."
             return MCPToolResult(content: [.text(text)], structuredContent: (try? JSONValue(encoding: record)) ?? [:])
         case .workspaceDiff(let diff):
-            return render(diff)
+            var budget = GuestMarkup.Budget()
+            let report = report(diff, budget: &budget)
+            let patch = patch(diff, budget: &budget)
+            return MCPToolResult(
+                content: [.text(report.text)] + (patch.text.isEmpty ? [] : [.text(patch.text)]),
+                structuredContent: workspaceFields(diff, report: report.json, patch: patch))
         case .diskGrowth(let growth):
             return MCPToolResult(
                 content: [.text(describe(growth, of: machine, info: "vm_info", events: "vm_events"))],
@@ -171,92 +206,163 @@ extension VirtualMachineToolbox {
         }
     }
 
-    // The report, and as much of the patch as fits in a result, decoded for reading only: the file is exact.
-    static func render(_ diff: WorkspaceDiffResult) -> MCPToolResult {
-        var content: [MCPToolResult.Content] = [.text(describe(diff))]
-        var structured: [String: JSONValue] = [
-            "patch_path": .string(diff.patchPath), "patch_bytes": .number(Double(diff.patchBytes)),
-            "report_path": .string(diff.reportPath), "report": (try? JSONValue(encoding: diff.report)) ?? [:],
-        ]
-        if diff.patchBytes > 0, let handle = FileHandle(forReadingAtPath: diff.patchPath) {
-            let data = (try? handle.read(upToCount: inlinePatch)) ?? Data()
-            try? handle.close()
-            let isCut = diff.patchBytes > UInt64(inlinePatch)
-            content.append(
-                .text(
-                    "The patch, written in the guest, as text\(isCut ? ", cut at \(inlinePatch >> 10) KiB" : ""):\n"
-                        + String(decoding: data, as: UTF8.self)))
-            structured["patch_truncated"] = .bool(isCut)
-        }
-        return MCPToolResult(content: content, structuredContent: .object(structured))
+    static func jsonSize(_ value: JSONValue) -> Int {
+        (try? JSONEncoder().encode(value).count) ?? 0
     }
 
-    static let inlinePatch = 256 << 10
+    // MARK: - Workspaces (ADR-0082)
+
+    // How many of each list of the report a result names; the report's file has them all.
+    static let reportItems = 50
+
+    // The counts outside marks, the guest's paths within `reportShare` of the budget, and the file that has the rest.
+    static func report(_ diff: WorkspaceDiffResult, budget: inout GuestMarkup.Budget) -> (text: String, json: JSONValue)
+    {
+        let share = min(GuestMarkup.reportShare, budget.remaining)
+        var quotes = GuestMarkup.Budget(share)
+        var text = GuestData.text(describe(diff, items: reportItems), budget: &quotes)
+        let report = diff.report
+        let shown = reportItems
+        var structured: [String: JSONValue] = [
+            "added": .number(Double(report.added)), "modified": .number(Double(report.modified)),
+            "deleted": .number(Double(report.deleted)), "scanned": .number(Double(report.scanned)),
+            "returnPaths": .array(
+                report.returnPaths.prefix(shown).map {
+                    [
+                        "path": GuestData.value($0.path), "group": .string($0.group.rawValue),
+                        "change": .string($0.change.rawValue),
+                    ]
+                }),
+            "links": .array(
+                report.links.prefix(shown).map {
+                    [
+                        "path": GuestData.value($0.path), "target": GuestData.value($0.target),
+                        "change": .string($0.change.rawValue),
+                    ]
+                }),
+            "executables": .array(report.executables.prefix(shown).map(GuestData.value)),
+            "leftOut": .array(
+                report.leftOut.prefix(shown).map {
+                    ["path": GuestData.value($0.path), "reason": GuestData.value($0.reason)]
+                }),
+            "collisions": .array(
+                report.collisions.prefix(shown).map {
+                    ["paths": .array($0.paths.map(GuestData.value)), "by": .string($0.by.rawValue)]
+                }),
+        ]
+        var json = GuestMarkup.Budget(share)
+        let bounded = GuestData.bounded(.object(structured), budget: &json)
+        let isCut =
+            text.contains("<\(GuestMarkup.tag)>\(GuestMarkup.ellipsis)</\(GuestMarkup.tag)>")
+            || [
+                report.returnPaths.count, report.links.count, report.executables.count, report.leftOut.count,
+                report.collisions.count,
+            ].contains { $0 > shown }
+        if isCut {
+            text += "\nSome paths are left out here; the report at \(diff.reportPath) has them all."
+        }
+        structured = bounded.objectValue ?? structured
+        structured["cut"] = .bool(isCut)
+        let used = max(share - quotes.remaining, share - json.remaining)
+        _ = budget.charge(text: used, json: used)
+        return (text, .object(structured))
+    }
+
+    // As much of the patch as the budget leaves, read from the file on the Mac; the file is exact.
+    static func patch(_ diff: WorkspaceDiffResult, budget: inout GuestMarkup.Budget) -> GuestMarkup.Payload {
+        let empty = GuestMarkup.Payload(text: "", value: "", encoding: nil, bytes: Int(diff.patchBytes), shown: 0)
+        guard diff.patchBytes > 0, let handle = FileHandle(forReadingAtPath: diff.patchPath) else { return empty }
+        let length = Int(min(diff.patchBytes, UInt64(budget.remaining)))
+        let data = (try? handle.read(upToCount: length)) ?? Data()
+        try? handle.close()
+        return GuestMarkup.payload(
+            data, source: .patch, totalBytes: Int(diff.patchBytes), isEnd: UInt64(data.count) >= diff.patchBytes,
+            budget: &budget)
+    }
+
+    static func workspaceFields(_ diff: WorkspaceDiffResult, report: JSONValue, patch: GuestMarkup.Payload)
+        -> JSONValue
+    {
+        [
+            "patch_path": .string(diff.patchPath), "patch_bytes": .number(Double(diff.patchBytes)),
+            "report_path": .string(diff.reportPath), "report": report, "patch": GuestData.payload(patch),
+        ]
+    }
 
     // The counts, then what can run on the Mac once applied, links, executables, what stayed out and collisions. The
-    // guest named every path, target and reason, which go to a terminal escaped.
-    public static func describe(_ diff: WorkspaceDiffResult) -> String {
+    // guest named every path, target and reason, which stay guest pieces; `items` bounds each list.
+    public static func describe(_ diff: WorkspaceDiffResult, items: Int = .max) -> HostText {
         let report = diff.report
-        let shown = GuestText.escaped
-        var lines = [
-            "\(report.changes) changes (\(report.added) added, \(report.modified) modified, \(report.deleted) deleted) "
-                + "in a patch of \(diff.patchBytes) bytes at \(diff.patchPath); the report is at \(diff.reportPath)."
+        func listed<Item>(_ list: [Item], _ line: (Item) -> HostText) -> HostText {
+            var text = list.prefix(items).map(line).joined(separator: ", ")
+            if list.count > items {
+                text += " and \(list.count - items) more"
+            }
+            return text
+        }
+        var lines: [HostText] = [
+            "\(report.changes) changes (\(report.added) added, \(report.modified) modified, \(report.deleted) "
+                + "deleted) in a patch of \(diff.patchBytes) bytes at \(host: diff.patchPath); the report is at "
+                + "\(host: diff.reportPath)."
         ]
         if report.returnPaths.isEmpty {
             lines.append("No return paths changed.")
         } else {
-            lines.append("Return paths, which can run something on this Mac once applied:")
+            lines.append(
+                "\(report.returnPaths.count) return path\(host: report.returnPaths.count == 1 ? "" : "s") changed, "
+                    + "which can run something on this Mac once applied:")
             for group in ReturnPathGroup.allCases {
                 let paths = report.returnPaths.filter { $0.group == group }
                 guard !paths.isEmpty else { continue }
                 lines.append(
-                    "  \(group.rawValue): "
-                        + paths.map { "\(shown($0.path)) (\($0.change.rawValue))" }.joined(separator: ", "))
+                    "  \(host: group.rawValue): " + listed(paths) { "\(guest: $0.path) (\(host: $0.change.rawValue))" })
             }
         }
         if !report.links.isEmpty {
-            lines.append(
-                "Links: " + report.links.map { "\(shown($0.path)) -> \(shown($0.target))" }.joined(separator: ", ")
-                    + ".")
+            lines.append("Links: " + listed(report.links) { "\(guest: $0.path) -> \(guest: $0.target)" } + ".")
         }
         if !report.executables.isEmpty {
-            lines.append("Executables added or changed: " + report.executables.map(shown).joined(separator: ", ") + ".")
+            lines.append("Executables added or changed: " + listed(report.executables) { "\(guest: $0)" } + ".")
         }
         if !report.leftOut.isEmpty {
             lines.append(
-                "Left out: "
-                    + report.leftOut.map { "\(shown($0.path)) (\(clause(shown($0.reason))))" }.joined(separator: ", ")
+                "Left out: " + listed(report.leftOut) { "\(guest: $0.path) (\(guest: clause($0.reason)))" }
                     + ".")
         }
         if !report.collisions.isEmpty {
             lines.append(
                 "Names that are one file on this Mac's volumes: "
-                    + report.collisions.map {
-                        "\($0.paths.map(shown).joined(separator: " and ")) (by \($0.by.rawValue))"
-                    }
-                    .joined(separator: "; ") + ".")
+                    + listed(report.collisions) { collision in
+                        collision.paths.map { "\(guest: $0)" }.joined(separator: " and ")
+                            + " (by \(host: collision.by.rawValue))"
+                    } + ".")
         }
         lines.append(
-            "Apply it in the folder as it was pushed: git apply \(SSHConfiguration.shellQuoted(diff.patchPath))")
+            "Apply it in the folder as it was pushed: git apply \(host: SSHConfiguration.shellQuoted(diff.patchPath))")
         return lines.joined(separator: "\n")
     }
 
-    // The exit, and as much of the output as fits in a result; the rest stays with the job.
-    private func renderProcess(_ exit: GuestProcessState, of status: JobStatus) async throws -> MCPToolResult {
-        let output = try await inline(.standardOutput, of: status)
-        let errors = try await inline(.standardError, of: status)
+    // MARK: - Programs
+
+    // The exit, and as much of each stream as the budget and 16 KiB leave, stdout first; the rest stays with the job.
+    private func renderProcess(_ exit: GuestProcessState, of status: JobStatus, budget: inout GuestMarkup.Budget)
+        async throws -> MCPToolResult
+    {
+        let output = try await page(.standardOutput, of: status, budget: &budget)
+        let errors = try await page(.standardError, of: status, budget: &budget)
         var text = "\(status.summary): it \(Self.ending(of: exit)). Verified: the guest agent reported how it ended."
-        if !output.text.isEmpty { text += "\nstdout:\n" + output.text }
-        if !errors.text.isEmpty { text += "\nstderr:\n" + errors.text }
-        if output.isCut || errors.isCut {
-            text +=
-                "\n(Output was cut at \(Self.inlineOutput / 1024) KiB per stream; job_output {\"job\": "
-                + "\"\(status.id)\", \"offset\": \(Self.inlineOutput)} reads the rest.)"
+        for page in [output, errors] where !page.text.isEmpty {
+            text += "\n" + page.text
+        }
+        let rest = [(output, "stdout"), (errors, "stderr")].filter { $0.0.shown < $0.0.bytes }.map { page, stream in
+            "job_output {\"job\": \"\(status.id)\", \"stream\": \"\(stream)\", \"offset\": \(page.shown)}"
+        }
+        if !rest.isEmpty {
+            text += "\n(The output was cut; " + rest.joined(separator: " and ") + " read on.)"
         }
         var structured: [String: JSONValue] = [
-            "job": .string(status.id.description), "stdout": .string(output.text), "stderr": .string(errors.text),
-            "timed_out": .bool(exit.timedOut), "stdout_truncated": .bool(output.isCut),
-            "stderr_truncated": .bool(errors.isCut),
+            "job": .string(status.id.description), "stdout": GuestData.payload(output),
+            "stderr": GuestData.payload(errors), "timed_out": .bool(exit.timedOut),
             "verification": ["status": "verified", "evidence": "The guest agent reported how it ended."],
         ]
         structured["exit_code"] = exit.exitCode.map { .number(Double($0)) } ?? .null
@@ -264,12 +370,16 @@ extension VirtualMachineToolbox {
         return MCPToolResult(content: [.text(text)], structuredContent: .object(structured))
     }
 
-    private func inline(_ stream: GuestOutputStream, of status: JobStatus) async throws -> (text: String, isCut: Bool) {
+    private func page(_ stream: GuestOutputStream, of status: JobStatus, budget: inout GuestMarkup.Budget)
+        async throws -> GuestMarkup.Payload
+    {
         let total = status.output[stream] ?? 0
-        guard total > 0 else { return ("", false) }
-        let chunk = try await jobs.jobOutput(
-            status.id, stream: stream, at: 0, length: Int(min(total, UInt64(Self.inlineOutput))), waiting: .zero)
-        return (String(decoding: chunk.data, as: UTF8.self), total > UInt64(Self.inlineOutput))
+        guard total > 0 else { return GuestMarkup.payload(Data(), source: .stream(stream), budget: &budget) }
+        let length = Int(min(total, UInt64(Self.inlineOutput)))
+        let chunk = try await jobs.jobOutput(status.id, stream: stream, at: 0, length: length, waiting: .zero)
+        return GuestMarkup.payload(
+            chunk.data, source: .stream(stream), totalBytes: Int(total), isEnd: UInt64(chunk.data.count) >= total,
+            cap: Self.inlineOutput, budget: &budget)
     }
 
     static func ending(of exit: GuestProcessState) -> String {

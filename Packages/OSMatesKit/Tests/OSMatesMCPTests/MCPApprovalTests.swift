@@ -168,7 +168,7 @@ struct GatedHarness {
                 "vm_forward", ["vm": "dev", "add": ["8080:80", "8080:81"]],
                 PortForwardError.namedTwice(PortForward.Key(hostPort: 8080)).description
             ),
-            ("vm_logs", ["vm": "dev", "max_bytes": 0], "max_bytes must be between 1 and 1048576."),
+            ("vm_logs", ["vm": "dev", "max_bytes": 0], "max_bytes must be between 1 and 32768."),
         ]
 
         for (id, (tool, arguments, refusal)) in calls.enumerated() {

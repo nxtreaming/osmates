@@ -37,7 +37,8 @@ extension VirtualMachineToolboxTests {
         #expect(
             text.contains(
                 "Elements of alpine at frame_id 1, boxes [x0, y0, x1, y1] in display coordinates, scope focused: 3 "
-                    + "listed of 9 walked in 84 ms (guest content, untrusted):"), "\(text)")
+                    + "listed of 9 walked in 84 ms:\n<guest-data source=\"elements\" bytes=\""), "\(text)")
+        #expect(text.hasSuffix("\n</guest-data>"))
         #expect(
             text.contains(
                 "\n  textbox \"Search box, Find a setting\" value \"display\" ref kqzxw2 [300, 40, 816, 72] focusable "
@@ -46,7 +47,7 @@ extension VirtualMachineToolboxTests {
         #expect(text.contains("actions invoke, select, scroll_into_view"), "\(text)")
         let structured = try #require(result["structuredContent"])
         #expect(structured["listed"] == 3 && structured["walked"] == 9 && structured["truncated"] == .null)
-        let field = try #require(structured["elements"]?.arrayValue?[1])
+        let field = try #require(structured["elements"]?["guest_data"]?.arrayValue?[1])
         #expect(field["box"] == [300, 40, 816, 72] && field["depth"] == 1 && field["id"] == "CommandSearchTextBox")
         #expect(field["actions"] == ["set_value", "focus"])
         let asked = try #require(control.guest.treeRequests.last?.request)
@@ -63,7 +64,8 @@ extension VirtualMachineToolboxTests {
 
         let result = try await harness.callTool("screen_elements", .object(arguments))
 
-        let box = try #require(result["structuredContent"]?["elements"]?.arrayValue?[1]["box"]?.arrayValue)
+        let box = try #require(
+            result["structuredContent"]?["elements"]?["guest_data"]?.arrayValue?[1]["box"]?.arrayValue)
         let expected: [Int] =
             space == "screenshot" ? [150, 20, 408, 36] : [292, 52, 796, 93]
         #expect(box.compactMap(\.intValue) == expected, "\(box)")
@@ -75,7 +77,8 @@ extension VirtualMachineToolboxTests {
         arguments["action"] = "focus"
         let acted = try await harness.callTool("element_action", .object(arguments))
 
-        let actedBox = try #require(acted["structuredContent"]?["element"]?["box"]?.arrayValue)
+        let actedBox = try #require(
+            acted["structuredContent"]?["element"]?["guest_data"]?.arrayValue?.first?["box"]?.arrayValue)
         #expect(actedBox.compactMap(\.intValue) == expected, "\(actedBox)")
         #expect(acted["structuredContent"]?["coordinate_space"] == .string(space))
         let corners = expected.map(String.init).joined(separator: ", ")
@@ -244,8 +247,8 @@ extension VirtualMachineToolboxTests {
         #expect(result["isError"] == true)
         #expect(
             text(result)
-                == "Element kqzxw3 is no longer in the guest's accessibility tree: it is gone. Read the elements again."
-        )
+                == "Element kqzxw3 is no longer in the guest's accessibility tree: <guest-data>it is gone</guest-data>. "
+                + "Read the elements again.")
         for wrong: [String: JSONValue] in [
             ["vm": "alpine", "ref": "kqzxw3", "action": "press"],
             ["vm": "alpine", "ref": "kqzxw3", "action": "setValue", "value": "x"],

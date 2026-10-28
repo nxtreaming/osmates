@@ -69,11 +69,11 @@ struct RunCommand: AsyncParsableCommand {
                 printError("Copied \(copied.bytes) bytes to \(copied.destination). \(copied.verification)")
             }
             if let diff = run.workspace {
-                printError(VirtualMachineToolbox.describe(diff))
+                printError(VirtualMachineToolbox.describe(diff).description)
             }
             // Once, after the command's own output (ADR-0078).
             if let warning = run.readiness?.warning {
-                printError(warning)
+                printError(warning.description)
             }
             let code = processExitCode(run.exit)
             if code != 0 { throw ExitCode(code) }

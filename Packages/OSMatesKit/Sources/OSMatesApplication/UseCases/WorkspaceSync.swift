@@ -72,7 +72,7 @@ public struct WorkspaceSync: Sendable {
             ?? WorkspaceRequest.defaultGuestPath(for: machine.operatingSystem, user: machine.account.user, name: name)
         try await checkGuestPath(guestPath, of: machine, in: id)
 
-        await progress(JobProgress(message: "Copying \(folder) for \(machine.name)"))
+        await progress(JobProgress(message: "Copying \(host: folder) for \(host: machine.name)"))
         let bundle = library.bundle(of: machine)
         let baseline = Self.path(bundle.workspaceBaseline)
         try? host.remove(Self.path(bundle.workspaceFolder))
@@ -97,7 +97,7 @@ public struct WorkspaceSync: Sendable {
             throw error
         }
 
-        await progress(JobProgress(message: "Copying \(folder) into \(machine.name) at \(guestPath)"))
+        await progress(JobProgress(message: "Copying \(host: folder) into \(host: machine.name) at \(host: guestPath)"))
         do {
             try await send(baseline, to: guestPath, of: machine, in: id, progress: progress)
         } catch {
@@ -351,7 +351,7 @@ public struct WorkspaceSync: Sendable {
         _ = try await GuestArchiveStream.send(
             archive, to: channel, failure: "The guest could not unpack the workspace"
         ) { sent in
-            await progress(JobProgress(message: "Copying the workspace into \(machine.name): \(sent) bytes"))
+            await progress(JobProgress(message: "Copying the workspace into \(host: machine.name): \(sent) bytes"))
         }
     }
 
@@ -375,7 +375,8 @@ public struct WorkspaceSync: Sendable {
         try host.makeFolder(returned)
         defer { try? host.remove(returned) }
 
-        await progress(JobProgress(message: "Listing the changes of \(record.guestPath) in \(machine.name)"))
+        await progress(
+            JobProgress(message: "Listing the changes of \(host: record.guestPath) in \(host: machine.name)"))
         let listed = try await listChanges(of: record, manifest: manifest, machine: machine, in: id, into: returned)
 
         let byPath = Dictionary(manifest.map { (Array($0.path.utf8), $0) }, uniquingKeysWith: { first, _ in first })
@@ -392,7 +393,7 @@ public struct WorkspaceSync: Sendable {
             }
         }
         let path = output ?? defaultOutput(for: machine)
-        await progress(JobProgress(message: "Writing the patch of \(changes.count) changes to \(path)"))
+        await progress(JobProgress(message: "Writing the patch of \(changes.count) changes to \(host: path)"))
         try host.makeFolder(Self.path(URL(filePath: path).deletingLastPathComponent()))
         let sink = try host.createFile(path)
         var written: UInt64 = 0

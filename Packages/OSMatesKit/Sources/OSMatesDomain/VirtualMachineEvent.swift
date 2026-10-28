@@ -114,23 +114,53 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
     public var id: UInt64 { sequence }
 }
 
-extension VirtualMachineEvent.Kind: CustomStringConvertible {
+extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible {
     // "8080 (tcp)" for the key 8080.
     private static func spoken(_ forward: String) -> String {
         guard let key = try? PortForward.Key(parsing: forward) else { return forward }
         return "\(key.hostPort) (\(key.transport.rawValue))"
     }
 
+    // The sentences that quote the guest keep its words as guest pieces (ADR-0102).
+    public var text: HostText {
+        switch self {
+        case .agentConnected(let agent): "guest agent \(guest: agent) connected"
+        case .agentUpdating(let from, let to): "updating the guest agent from \(guest: from) to \(host: to)"
+        case .agentUpdateFailed(let reason): "the guest agent could not be updated: \(guest: reason)"
+        case .signedIn(let user): "\(guest: user) is signed in"
+        case .partitionGrown(let volume, let size, let free):
+            "the guest's \(guest: volume) grew to \(host: DiskGrowth.spoken(size)), \(host: DiskGrowth.spoken(free)) free"
+        case .partitionGrowthWaits(let reason):
+            "the guest's system volume did not grow yet: \(guest: reason); it tries again at the next start"
+        case .partitionGrowthFailed(let reason, let retries):
+            "the guest's system volume did not grow: \(guest: reason)"
+                + (retries ? "; it tries again at the next start" : "")
+        case .clockChanged(let clock): "the guest's clock was \(clock)"
+        case .forwardRefused(let forward, let reason):
+            "a connection to Mac port \(host: Self.spoken(forward)) was refused: \(guest: reason)"
+        case .sharesMounted(let root, let remounted):
+            "the guest \(host: remounted ? "mounted its shares again" : "mounted its shares") at \(guest: root)"
+        case .sharesNotMounted(let reason): "the guest could not mount its shares: \(guest: reason)"
+        case .shareReplayOff(let reason): "the Mac's changes no longer reach the guest's watchers: \(guest: reason)"
+        case .workspaceKept(let reason):
+            "kept with its workspace's diff not taken, until `osmates workspace diff` or a delete: \(guest: reason)"
+        case .workspaceForgotten(let reason): "its workspace was forgotten: \(guest: reason)"
+        case .stopCodeShown(let code): "Windows' screen showed \(code) before it restarted"
+        case .guestKernelFault(let fault): fault.text
+        default: HostText(host: description)
+        }
+    }
+
     public var description: String {
         switch self {
         case .state(let state, let detail): detail.map { "\(state.rawValue): \($0)" } ?? state.rawValue
-        case .agentConnected(let agent): "guest agent \(agent) connected"
-        case .agentUpdating(let from, let to): "updating the guest agent from \(from) to \(to)"
-        case .agentUpdateFailed(let reason): "the guest agent could not be updated: \(reason)"
+        case .agentConnected, .agentUpdating, .agentUpdateFailed, .signedIn, .partitionGrown, .partitionGrowthWaits,
+            .partitionGrowthFailed, .clockChanged, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayOff,
+            .workspaceKept, .workspaceForgotten, .stopCodeShown, .guestKernelFault:
+            text.description
         case .agentLost: "the guest agent stopped answering"
         case .guestUnresponsive: "the guest is not responding"
         case .loginScreen: "the login screen shows"
-        case .signedIn(let user): "\(user) is signed in"
         case .locked: "the screen is locked"
         case .unlocked: "the screen is unlocked"
         case .dialogShown(let dialog): "a system prompt shows: \(dialog.rawValue)"
@@ -149,19 +179,11 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
         case .diskGrowthStarted(let job): "growing its disk (job \(job))"
         case .diskGrowthEnded: "no longer growing its disk"
         case .diskGrown(let size): "its disk grew to \(DiskGrowth.spoken(size))"
-        case .partitionGrown(let volume, let size, let free):
-            "the guest's \(GuestText.escaped(volume)) grew to \(DiskGrowth.spoken(size)), \(DiskGrowth.spoken(free)) free"
-        case .partitionGrowthWaits(let reason):
-            "the guest's system volume did not grow yet: \(GuestText.escaped(reason)); it tries again at the next start"
-        case .partitionGrowthFailed(let reason, let retries):
-            "the guest's system volume did not grow: \(GuestText.escaped(reason))"
-                + (retries ? "; it tries again at the next start" : "")
         case .restarted(let inARow?) where inARow > 0:
             "the guest restarted (\(inARow) quick restart\(inARow == 1 ? "" : "s") in a row)"
         case .restarted: "the guest restarted"
         case .resumedFromMemory(let restored): restored.description
         case .suspensionDiscarded: "its saved memory was discarded"
-        case .stopCodeShown(let code): "Windows' screen showed \(code) before it restarted"
         case .snapshotsChanged: "its snapshots changed"
         case .settingsChanged: "its settings changed"
         case .automaticSnapshotFailed(let reason): "an automatic snapshot could not be taken: \(reason)"
@@ -175,24 +197,13 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
         case .personTookControl: "the person used its window"
         case .keptCloneUnseen: "nobody sees this clone kept for the person"
         case .networkChanged(let network): "the guest's network: \(network)"
-        case .clockChanged(let clock): "the guest's clock was \(clock)"
         case .forwardUnavailable(let forward, let reason):
             "Mac port \(Self.spoken(forward)) is not forwarded: \(reason)"
-        case .forwardRefused(let forward, let reason):
-            "a connection to Mac port \(Self.spoken(forward)) was refused: \(reason)"
-        case .sharesMounted(let root, let remounted):
-            "the guest \(remounted ? "mounted its shares again" : "mounted its shares") at \(root)"
-        case .sharesNotMounted(let reason): "the guest could not mount its shares: \(reason)"
         case .shareReplayCollapsed(let paths): "\(paths) changes on the Mac reached the guest as their folders"
-        case .shareReplayOff(let reason): "the Mac's changes no longer reach the guest's watchers: \(reason)"
         case .workspacePushed(let folder, let guestPath): "\(folder) was copied in as the workspace at \(guestPath)"
         case .workspaceDiffTaken(let path, let changes, let returnPaths, let atStop):
             "the workspace's diff\(atStop ? ", taken at the stop," : "") is at \(path): \(changes) "
                 + "change\(changes == 1 ? "" : "s"), \(returnPaths) return path\(returnPaths == 1 ? "" : "s")"
-        case .workspaceKept(let reason):
-            "kept with its workspace's diff not taken, until `osmates workspace diff` or a delete: \(reason)"
-        case .workspaceForgotten(let reason): "its workspace was forgotten: \(reason)"
-        case .guestKernelFault(let fault): fault.description
         case .microphone(let state): "the microphone is \(state.spoken)"
         case .soundUnavailable(let reason): "the Mac's sound is unavailable: \(reason)"
         }
@@ -267,14 +278,14 @@ public struct GuestAgentStatus: Codable, Hashable, Sendable {
     public var update: GuestAgentUpdate?
     // What Windows last said of its display: its mode, and whether it draws at the machine's scale yet.
     public var display: GuestDisplayState?
-    // Why the agent did not answer, or is not used.
-    public var problem: String?
+    // Why the agent did not answer, or is not used; its words are pieces apart (ADR-0102).
+    public var problem: HostText?
     // The worker's last check of the guest's network and clock (ADR-0078).
     public var readiness: GuestReadiness?
 
     public init(
         identity: GuestAgentIdentity? = nil, guest: GuestInfo? = nil, session: GuestSessionState? = nil,
-        update: GuestAgentUpdate? = nil, display: GuestDisplayState? = nil, problem: String? = nil,
+        update: GuestAgentUpdate? = nil, display: GuestDisplayState? = nil, problem: HostText? = nil,
         readiness: GuestReadiness? = nil
     ) {
         self.identity = identity

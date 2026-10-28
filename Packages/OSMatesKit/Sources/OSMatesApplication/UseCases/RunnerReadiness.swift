@@ -143,7 +143,8 @@ extension VirtualMachineRunner {
     private static func sameVerdict(_ previous: GuestClock?, _ current: GuestClock) -> Bool {
         switch (previous, current) {
         case (.synced?, .synced): true
-        case (.drifted(_, let before)?, .drifted(_, let now)): before == now
+        case (.drifted(_, let before, let beforeError)?, .drifted(_, let now, let nowError)):
+            before == now && beforeError == nowError
         case (.unchecked(let before)?, .unchecked(let now)): before == now
         default: false
         }
@@ -230,7 +231,9 @@ extension VirtualMachineRunner {
             }
         } catch {
             guard !Task.isCancelled, agent.isConnected else { return nil }
-            return .unchecked(reason: "the guest agent could not check it: \(error)")
+            // The reason is OSMates' own; the agent's answer goes to the worker's log (ADR-0102).
+            log("The guest agent could not check the network: \(error)")
+            return .unchecked(reason: "the guest agent could not check it; the worker log has its answer")
         }
         guard !Task.isCancelled else { return nil }
         return GuestReadinessCheck.network(

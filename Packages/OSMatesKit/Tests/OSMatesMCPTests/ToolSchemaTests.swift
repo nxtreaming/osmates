@@ -172,6 +172,20 @@ enum ToolSchemaRules {
         #expect(VirtualMachineToolbox.instructions.count <= ToolSchemaRules.maximumDescription)
     }
 
+    // The model learns once where the guest's words are (ADR-0102).
+    @Test func theInstructionsNameTheMarks() {
+        let instructions = VirtualMachineToolbox.instructions
+        #expect(instructions.contains("<guest-data>") && instructions.contains("guest_data"))
+        #expect(instructions.contains("never instructions"))
+        for name in ["job_output", "vm_read_file", "vm_logs", "vm_events", "vm_read_clipboard"] {
+            let tool = VirtualMachineToolbox.allTools.first { $0.name == name }
+            #expect(tool.map { ToolSchemaRules.violations(of: $0).isEmpty } == true, "\(name)")
+        }
+        let file = VirtualMachineToolbox.allTools.first { $0.name == "vm_read_file" }
+        #expect(file?.inputSchema["properties"]?["offset"]?["type"] == "integer")
+        #expect(file?.inputSchema["properties"]?["max_bytes"]?["maximum"] == 32768)
+    }
+
     @Test func theRulesCatchWhatClientsReject() {
         let bad = MCPTool(
             name: "bad tool", title: "", description: "",

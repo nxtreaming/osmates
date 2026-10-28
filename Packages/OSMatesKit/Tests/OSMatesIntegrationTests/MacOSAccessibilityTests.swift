@@ -164,19 +164,24 @@ extension IntegrationTests.MacOS {
         #expect(searched.value == "Displays", "\(searched.value ?? "no value")")
 
         // The same through MCP: screen_elements lists System Settings, and Finder's MG04 behind it with its files and
-        // the boxes the CLI gives; element_action sets the search field.
-        let listing = try session.call("screen_elements", ["vm": name, "scope": "screen", "max_elements": 2000])
-        #expect(listing["isError"] as? Bool != true, "\(listing)")
-        let structured = (listing["structuredContent"] as? [String: Any])?["elements"] as? [[String: Any]] ?? []
+        // the boxes the CLI gives; element_action sets the search field. A listing stops at a result's 32 KiB of the
+        // guest's text, so Finder's window is read by its ref, as the cut listing says to (ADR-0102).
+        func listed(_ arguments: [String: Any]) throws -> [[String: Any]] {
+            let listing = try session.call("screen_elements", arguments.merging(["vm": name]) { $1 })
+            #expect(listing["isError"] as? Bool != true, "\(MCPSession.text(of: listing))")
+            return ((listing["structuredContent"] as? [String: Any])?["elements"] as? [String: Any])?["guest_data"]
+                as? [[String: Any]] ?? []
+        }
         func isRoot(_ element: [String: Any], of app: String) -> Bool {
             element["depth"] as? Int == 0 && element["app"] as? String == app
         }
-        #expect(structured.contains { isRoot($0, of: "System Settings") }, "\(MCPSession.text(of: listing))")
-        let finderAt = try #require(
-            structured.firstIndex { isRoot($0, of: "Finder") && $0["name"] as? String == "MG04" },
-            "Finder's MG04 through MCP: \(MCPSession.text(of: listing))")
-        let finderEnd = structured[(finderAt + 1)...].firstIndex { $0["depth"] as? Int == 0 } ?? structured.endIndex
-        let finder = structured[finderAt..<finderEnd]
+        let structured = try listed(["scope": "screen", "max_elements": 2000])
+        #expect(structured.contains { isRoot($0, of: "System Settings") }, "\(structured.prefix(3))")
+        let windows = try listed(["scope": "screen", "max_depth": 1])
+        let finderRef = try #require(
+            windows.first { isRoot($0, of: "Finder") && $0["name"] as? String == "MG04" }?["ref"] as? String,
+            "Finder's MG04 through MCP: \(windows.filter { $0["depth"] as? Int == 0 })")
+        let finder = try listed(["scope": "element", "ref": finderRef, "max_elements": 2000])
         for file in Self.files {
             #expect(
                 finder.contains {

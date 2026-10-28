@@ -720,7 +720,10 @@ import Testing
             Issue.record("expected a failure, not \(result.outcome)")
             return
         }
-        #expect(reason.contains("did not answer"))
+        // The result names the step; the agent's answer goes to the worker's log only (ADR-0102).
+        #expect(reason == "Windows' display/set failed; the worker log has the guest agent's answer")
+        #expect(!result.verification.evidence.contains("did not answer"))
+        #expect(log.lines.withLock { $0 }.contains { $0.hasPrefix("Windows' display/set failed: ") })
         await stop(run)
     }
 

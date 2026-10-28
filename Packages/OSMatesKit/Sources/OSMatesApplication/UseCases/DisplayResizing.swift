@@ -368,14 +368,22 @@ actor DisplayResizing {
         } catch ServiceError.guestAgentUnavailable(let reason) where agent.isConnected && pauses == self.pauses {
             // The agent is there and did not answer in time; a wait for an agent would never end.
             guestWaits = nil
-            return .failed(reason)
+            return failed(reason)
         } catch ServiceError.guestAgentUnavailable {
             guestWaits = .noAgent
             return .waits(.noAgent)
         } catch {
             guestWaits = nil
-            return .failed(String(describing: error))
+            return failed(String(describing: error))
         }
+    }
+
+    // The result names the step; the agent's words go to the worker's log only (ADR-0102).
+    static let setFailed = "Windows' display/set failed; the worker log has the guest agent's answer"
+
+    private func failed(_ answer: String) -> GuestStep {
+        log("Windows' display/set failed: \(answer)")
+        return .failed(Self.setFailed)
     }
 
     // Nil once the display shows it, or what it shows instead when the time is up or the guest is held, which shows

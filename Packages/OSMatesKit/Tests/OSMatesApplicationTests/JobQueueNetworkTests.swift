@@ -69,7 +69,7 @@ extension JobQueueTests {
             return
         }
         #expect(run.readiness?.network == .isolated(reason: "x"))
-        #expect(run.readiness?.warning?.hasPrefix("Warning: the guest's network: no internet: x") == true)
+        #expect(run.readiness?.warning?.description.hasPrefix("Warning: the guest's network: no internet: x") == true)
     }
 
     @Test func aRunWhoseCloneGotNoNetworkFailsWithTheProblem() async throws {

@@ -101,6 +101,9 @@ public enum WindowsSuitePlan {
         Step("recording", needs: [.desktop]),
         Step("clipboard", needs: [.desktop]),
         Step("elements", needs: [.desktop]),
+        // SF-11: a window title, the clipboard, output and a file with a byte order mark the guest made, read through
+        // `osmates mcp` marked and bounded (ADR-0102).
+        Step("guest-data", needs: [.desktop]),
         Step("shares", needs: [.desktop]),
         Step("shares-reads", needs: [.agent]),
         // DV-02: a Mac edit reaches a watcher in Windows within a second, and keeps its time (ADR-0082).

@@ -1,6 +1,11 @@
 import Foundation
 
 public struct GuestInfo: Codable, Hashable, Sendable {
+    // What the host keeps of the agent's answer: names cut on a character, addresses that are IP literals (ADR-0102).
+    public static let maximumField = 256
+    public static let maximumInterface = 64
+    public static let maximumAddresses = 64
+
     public var hostname: String
     public var operatingSystem: String
     public var kernel: String

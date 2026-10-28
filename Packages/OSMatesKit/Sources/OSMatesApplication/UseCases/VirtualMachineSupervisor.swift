@@ -1095,7 +1095,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     await control.agentStatus()
                 }
             } catch {
-                info.agent = GuestAgentStatus(problem: String(describing: error))
+                info.agent = GuestAgentStatus(problem: ServiceError.text(of: error))
             }
             info.shares = try? await answered(by: id, call: "the shares", within: quick) { try await control.shares() }
             if record.status.state == .running {
@@ -1788,14 +1788,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let control = try await controllableMachine(machine.id)
         let before = try? await session(of: control, in: machine.id)
         // A password typed at an unlocked screen goes to whatever has the keyboard, so nothing is typed on a guess.
+        let account = machine.account.user
         switch before?.isSignedIn {
         case true?:
-            return Verification(.verified, "\(before?.user ?? machine.account.user) is already signed in.")
+            let who = Self.who(before?.user, account: account)
+            return Verification(
+                .verified, "\(who == account ? who : "Another account (vm_info names it)") is already signed in.")
         case nil where before != nil && !assumingLocked:
             return Verification(
                 .unverified,
-                "Nothing was typed: \(before?.user ?? machine.account.user) is signed in, and the guest cannot tell "
-                    + "whether its screen is locked. If it shows the lock screen, say that it is locked.")
+                "Nothing was typed: \(Self.who(before?.user, account: account)) is signed in, and the guest cannot "
+                    + "tell whether its screen is locked. If it shows the lock screen, say that it is locked.")
         default:
             break
         }
@@ -1831,7 +1834,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let deadline = ContinuousClock.now + timing.signInVerification
         while ContinuousClock.now < deadline {
             if let state = try? await session(of: control, in: id), state.user != nil, !state.showsLoginScreen {
-                let user = state.user ?? machine.account.user
+                let user = Self.who(state.user, account: account)
                 switch state.isLocked {
                 case false?:
                     return Verification(.verified, "The guest agent reports \(user) signed in.")
@@ -1848,6 +1851,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         return Verification(
             .failed, "The guest agent still reports no one signed in; the password may be wrong.\(unseen)")
+    }
+
+    // Evidence is OSMates' words: it names the machine's account when the guest reports that one, and otherwise sends
+    // the reader to vm_info, which marks what the guest says (ADR-0102).
+    static func who(_ user: String?, account: String) -> String {
+        guard let user, user.caseInsensitiveCompare(account) != .orderedSame else { return account }
+        return "another account (vm_info names it)"
     }
 
     private func session(of control: any MachineControl, in id: VirtualMachineID) async throws -> GuestSessionState {
@@ -3199,7 +3209,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         _ machine: MachineConfiguration, with sync: WorkspaceSync, output: String?,
         progress: @escaping WorkspaceSync.Progress
     ) async throws -> WorkspaceDiffResult {
-        await progress(JobProgress(message: "Starting \(machine.name) to take its workspace's diff"))
+        await progress(JobProgress(message: "Starting \(host: machine.name) to take its workspace's diff"))
         let started = try await startMachine(named: machine.name, options: StartOptions(opensWindow: false))
         let result: WorkspaceDiffResult
         do {
@@ -3228,7 +3238,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw error
         }
         noteDiff(result, of: machine, atStop: false)
-        await progress(JobProgress(message: "Stopping \(machine.name)"))
+        await progress(JobProgress(message: "Stopping \(host: machine.name)"))
         _ = try await stop(machine.id, force: false, workspace: .taken)
         return result
     }

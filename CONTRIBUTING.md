@@ -331,6 +331,9 @@ changes the trail, and it restarts `osmatesd` twice to close two files
 the recordings stay in `~/Library/Application Support/OSMates/Recordings` until they are pruned (14 days or the
 10 GiB cap)
 ([ADR-0101](docs/adr/0101-an-agents-session-is-recorded-beside-the-audit-trail.md)).
+`IntegrationTests.GuestData` makes its own library Debian machine, writes hostile text in it, reads it through
+`osmates mcp` and deletes the machine; the Windows suite's `guest-data` step needs the desktop
+([ADR-0102](docs/adr/0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md)).
 `IntegrationTests.Diagnostics` runs `osmates diagnostics` on Debian machines of its own, one at a time, and the
 Windows suite's `diagnostics` step on the clone after a stop through its agent. Each reads the Mac's unified log, so
 run them from an administrator account. `ArchiveScan` unpacks every archive they make with `unzip`, checks each entry
@@ -457,11 +460,11 @@ Rules:
   - Record a platform bug as a `withKnownIssue` canary, not as a skipped test.
 - **Untrusted bytes.** A change that adds or changes code reading bytes from a guest, a guest's disk, the network, a
   download, a file or link another program hands over, or an MCP client adds or updates its row in
-  [`docs/threat-model.md`](docs/threat-model.md) and its fuzz target, writes its seeds, and runs
-  `make fuzz FUZZ_TARGETS=<its targets>`. Device code copies a guest structure once and checks the copy, as
-  `NVMeCommand`, `TRB` and the virtqueue's descriptors do; a guest address is checked to lie in RAM with its whole
-  extent when the device takes it, and arithmetic on one not yet checked uses `addingReportingOverflow`
-  ([ADR-0103](docs/adr/0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md)).
+  [`docs/threat-model.md`](docs/threat-model.md) and its fuzz target, names the target in its module's registry and
+  in `FuzzCorpus.suites`, writes its seeds, and runs `make fuzz FUZZ_TARGETS=<its targets>`. Device code copies a
+  guest structure once and checks the copy, as `NVMeCommand`, `TRB` and the virtqueue's descriptors do; a guest address
+  is checked to lie in RAM with its whole extent when the device takes it, and arithmetic on one not yet checked uses
+  `addingReportingOverflow` ([ADR-0103](docs/adr/0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md)).
 - **Decisions.** A change to the process model, module boundaries, platform requirements or project
   conventions needs a new ADR in `docs/adr`. Number it after the last one, and write it as context, decision and
   consequences ([ADR-0001](docs/adr/0001-record-architecture-decisions.md)). Do not edit an accepted ADR's

@@ -46,11 +46,14 @@ extension VirtualMachineToolbox {
         }
     }
 
+    // The guest's values are inline marks in the text and wrapped in the JSON, each form within the budget (ADR-0102).
     func machineInfo(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let info = try await agentInfo(of: try Self.string(arguments, "vm"))
+        var quotes = GuestMarkup.Budget()
+        var json = GuestMarkup.Budget()
         return MCPToolResult(
-            content: [.text(Self.describe(info, namesMacDevices: false))],
-            structuredContent: try JSONValue(encoding: info))
+            content: [.text(GuestData.text(Self.describe(info, namesMacDevices: false), budget: &quotes))],
+            structuredContent: GuestData.bounded(try GuestData.json(info), budget: &json))
     }
 
     // An agent learns no name of the Mac's sound devices, from vm_info or the info resource (ADR-0099 point 13).
@@ -66,22 +69,25 @@ extension VirtualMachineToolbox {
     }
 
     // `vm info` names the Mac's sound devices; `vm_info` says the Mac's default output and input.
-    public static func describe(_ info: MachineInfo, namesMacDevices: Bool = false) -> String {
-        var lines = [
-            "\(info.status.name) (\(info.status.id)) is \(state(of: info.status))."
+    // What the guest says is a guest piece; the CLI shows it escaped, `osmates mcp` marked (ADR-0102).
+    public static func describe(_ info: MachineInfo, namesMacDevices: Bool = false) -> HostText {
+        var lines: [HostText] = [
+            "\(host: info.status.name) (\(info.status.id)) is \(host: state(of: info.status))."
         ]
         if let suspension = info.status.suspension, info.status.state == .suspended {
-            lines.append(describe(suspension, of: info.status.name))
+            lines.append(HostText(host: describe(suspension, of: info.status.name)))
         }
         if let machine = info.configuration {
             lines.append(
-                "\(machine.operatingSystem.rawValue), \(machine.cpuCount) CPUs, \(machine.memorySize >> 30) GiB memory, "
-                    + "\(machine.diskSize >> 30) GiB disk, account \(machine.account.user)"
-                    + (machine.source.map { ", from \($0.location ?? $0.image)" } ?? "") + ".")
+                HostText(
+                    host: "\(machine.operatingSystem.rawValue), \(machine.cpuCount) CPUs, "
+                        + "\(machine.memorySize >> 30) GiB memory, \(machine.diskSize >> 30) GiB disk, account "
+                        + "\(machine.account.user)" + (machine.source.map { ", from \($0.location ?? $0.image)" } ?? "")
+                        + "."))
             if let disk = info.disk {
                 // String(format:), so that every Mac writes a point.
                 let allocated = String(format: "%.1f", Double(disk.allocated) / Double(1 << 30))
-                lines.append("Its disk takes \(allocated) of \(disk.size >> 30) GiB on the Mac.")
+                lines.append("Its disk takes \(host: allocated) of \(disk.size >> 30) GiB on the Mac.")
             }
             if let job = info.diskGrowth {
                 lines.append("Its disk is growing (job \(job)); wait for it or cancel it.")
@@ -93,18 +99,21 @@ extension VirtualMachineToolbox {
                 lines.append("Its disk image is being compacted (job \(job)); wait for it or cancel it.")
             } else if let disk = info.disk, disk.isFragmented, let extents = disk.layout?.extents {
                 lines.append(
-                    "Its disk image is in \(extents.formatted(.number.locale(Locale(identifier: "en_US")))) pieces on "
-                        + "the Mac, so snapshots and clones pause it longer. Run `osmates vm compact \(machine.name)` "
-                        + "while it is stopped to rewrite it.")
+                    "Its disk image is in \(host: extents.formatted(.number.locale(Locale(identifier: "en_US")))) "
+                        + "pieces on the Mac, so snapshots and clones pause it longer. Run `osmates vm compact "
+                        + "\(host: machine.name)` while it is stopped to rewrite it.")
             }
             if let processor = machine.processor {
-                lines.append(describe(processor))
+                lines.append(HostText(host: describe(processor)))
             }
             if let origin = machine.origin {
-                lines.append("Cloned from \(origin.name)" + (origin.snapshot.map { " at snapshot \($0)" } ?? "") + ".")
+                lines.append(
+                    HostText(
+                        host: "Cloned from \(origin.name)" + (origin.snapshot.map { " at snapshot \($0)" } ?? "") + ".")
+                )
             }
             if let preset = machine.preset {
-                lines.append(describe(preset))
+                lines.append(HostText(host: describe(preset)))
             }
             if machine.isEphemeral {
                 lines.append("Ephemeral: it is deleted when it stops.")
@@ -116,64 +125,25 @@ extension VirtualMachineToolbox {
                 lines.append("It stops when host process \(owner.processIdentifier) exits.")
             }
             if let shortcuts = ShortcutProfile.effective(machine.shortcuts, for: machine.operatingSystem) {
-                lines.append("Shortcuts: \(describe(shortcuts)), for the person's keys in the window.")
+                lines.append("Shortcuts: \(host: describe(shortcuts)), for the person's keys in the window.")
             }
-            lines.append(describe(machine.recording ?? .off))
+            lines.append(HostText(host: describe(machine.recording ?? .off)))
         }
         if let display = info.display {
             let scale = (info.status.display ?? info.configuration?.display).map { " at scale \($0.scale)" } ?? ""
-            lines.append("Display \(display.width) x \(display.height)\(scale), frame \(display.frame).")
+            lines.append("Display \(display.width) x \(display.height)\(host: scale), frame \(display.frame).")
         }
         if let guest = info.agent?.display {
-            lines.append(guest.description)
+            lines.append(HostText(host: guest.description))
         }
         if info.agentNeverAnswered {
-            lines.append(CloudInitSeed.neverAnsweredHint)
+            lines.append(HostText(host: CloudInitSeed.neverAnsweredHint))
         }
         if let agent = info.agent {
-            if let guest = agent.guest {
-                let named = agent.identity.map { "Guest agent \($0)" } ?? "Guest agent"
-                let addresses = guest.addresses.map(\.address).joined(separator: ", ")
-                lines.append(
-                    "\(named) answers: \(guest.operatingSystem), host name \(guest.hostname), "
-                        + (addresses.isEmpty ? "no addresses." : "addresses \(addresses)."))
-            } else if case .updating(let to) = agent.update {
-                let from = agent.identity.map { " from \($0)" } ?? ""
-                lines.append("Guest agent: updating\(from) to the app's \(to).")
-            } else {
-                lines.append("Guest agent: \(agent.problem ?? "not answering.")")
-            }
-            if let readiness = agent.readiness {
-                lines.append("Network: \(readiness.network).")
-                lines.append("Clock: \(readiness.clock).")
-            }
-            if let session = agent.session, session.isGraphical {
-                let state =
-                    session.showsLoginScreen
-                    ? "the login screen shows"
-                    : session.user == nil
-                        ? "nobody is signed in, and no login screen shows yet"
-                        : session.isLocked == true
-                            ? "\(session.user ?? "someone")'s screen is locked"
-                            : "\(session.user ?? "someone") is signed in"
-                                + (session.isLocked == nil
-                                    ? " (the guest cannot tell whether the screen is locked)" : "")
-                let prompts =
-                    session.dialogs.isEmpty
-                    ? "" : "; prompts: " + session.dialogs.map(\.rawValue).joined(separator: ", ")
-                lines.append("Screen: \(state)\(prompts).")
-                if let allowed = session.isAccessibilityAllowed {
-                    let pane = agent.guest.flatMap(MacAccessibilityPane.init(guest:))
-                    lines.append(
-                        allowed
-                            ? "Accessibility: allowed."
-                            : "Accessibility: not allowed yet; a person allows OSMates Agent in the machine's "
-                                + "\(MacAccessibilityPane.path(of: pane)).")
-                }
-            }
+            lines += describe(agent)
         }
         if let activity = info.activity {
-            lines.append(describe(activity))
+            lines.append(HostText(host: describe(activity)))
         }
         if let clipboard = info.clipboard, clipboard.sharing != .off || info.configuration?.operatingSystem == .windows
         {
@@ -188,21 +158,22 @@ extension VirtualMachineToolbox {
             lines.append(describeForwards(forwards))
         }
         if let sound = info.sound {
-            lines.append(describe(sound, namesMacDevices: namesMacDevices))
+            lines.append(HostText(host: describe(sound, namesMacDevices: namesMacDevices)))
         }
         lines.append(
             info.snapshots.isEmpty
-                ? "No snapshots." : "Snapshots: " + info.snapshots.map(\.name).joined(separator: ", ") + ".")
+                ? "No snapshots." : "Snapshots: \(host: info.snapshots.map(\.name).joined(separator: ", "))."
+        )
         if let access = info.access {
-            lines.append("You may: \(access.summary).")
+            lines.append("You may: \(host: access.summary).")
         }
         if let lease = info.control {
-            lines.append("Lease: \(lease.summary).")
+            lines.append("Lease: \(host: lease.summary).")
         }
         if info.configuration == nil {
             lines.append("Started from a spec file: it has no snapshots, so an agent's session on it cannot be undone.")
         } else if let session = info.sessionSnapshot {
-            lines.append("Undo Agent Session returns its disks to \(session.name).")
+            lines.append("Undo Agent Session returns its disks to \(host: session.name).")
         }
         return lines.joined(separator: "\n")
     }
@@ -270,22 +241,67 @@ extension VirtualMachineToolbox {
         Int((Double(duration / .microseconds(1)) / 1000).rounded())
     }
 
+    // The agent's identity, its answer, its problem and the screen, whose words are the guest's.
+    private static func describe(_ agent: GuestAgentStatus) -> [HostText] {
+        var lines: [HostText] = []
+        if let guest = agent.guest {
+            let named: HostText = agent.identity.map { "Guest agent \($0)" } ?? "Guest agent"
+            let addresses = guest.addresses.map(\.address).joined(separator: ", ")
+            lines.append(
+                "\(named) answers: \(guest: guest.operatingSystem), host name \(guest: guest.hostname), "
+                    + (addresses.isEmpty ? "no addresses." : "addresses \(host: addresses)."))
+        } else if case .updating(let to) = agent.update {
+            let from: HostText = agent.identity.map { " from \($0)" } ?? ""
+            lines.append("Guest agent: updating\(from) to the app's \(host: to).")
+        } else {
+            lines.append("Guest agent: " + (agent.problem ?? "not answering."))
+        }
+        if let readiness = agent.readiness {
+            lines.append("Network: \(host: readiness.network.description).")
+            lines.append("Clock: \(readiness.clock).")
+        }
+        if let session = agent.session, session.isGraphical {
+            let state: HostText =
+                if session.showsLoginScreen {
+                    "the login screen shows"
+                } else if let user = session.user {
+                    session.isLocked == true
+                        ? "\(guest: user)'s screen is locked"
+                        : "\(guest: user) is signed in"
+                            + (session.isLocked == nil ? " (the guest cannot tell whether the screen is locked)" : "")
+                } else {
+                    "nobody is signed in, and no login screen shows yet"
+                }
+            let prompts =
+                session.dialogs.isEmpty ? "" : "; prompts: " + session.dialogs.map(\.rawValue).joined(separator: ", ")
+            lines.append("Screen: \(state)\(host: prompts).")
+            if let allowed = session.isAccessibilityAllowed {
+                let pane = agent.guest.flatMap(MacAccessibilityPane.init(guest:))
+                lines.append(
+                    allowed
+                        ? "Accessibility: allowed."
+                        : "Accessibility: not allowed yet; a person allows OSMates Agent in the machine's "
+                            + "\(host: MacAccessibilityPane.path(of: pane)).")
+            }
+        }
+        return lines
+    }
+
     // A growth the guest has yet to make, and why; macOS grows its container only through the agent (ADR-0088).
-    public static func describe(_ growth: PartitionGrowth, of machine: MachineConfiguration) -> String {
+    public static func describe(_ growth: PartitionGrowth, of machine: MachineConfiguration) -> HostText {
         guard growth.retries else {
             let size =
                 growth.diskSize % (1 << 30) == 0 ? "\(growth.diskSize >> 30)G" : "\(growth.diskSize >> 20)M"
-            return "Its guest's system volume did not grow"
-                + (growth.problem.map { ": \(GuestText.escaped($0))" } ?? "")
-                + ". `osmates vm set \(machine.name) --disk \(size)` or vm_grow_disk asks again."
+            return "Its guest's system volume did not grow" + (growth.problem.map { ": \(guest: $0)" } ?? "")
+                + ". `osmates vm set \(host: machine.name) --disk \(host: size)` or vm_grow_disk asks again."
         }
-        var line =
+        var line: HostText =
             growth.problem.map {
-                "Its guest's system volume did not grow yet: \(GuestText.escaped($0)); it tries again at the next start."
+                "Its guest's system volume did not grow yet: \(guest: $0); it tries again at the next start."
             } ?? "Its guest grows its system volume to fill the disk at its next start."
         if machine.operatingSystem == .macOS {
             line +=
-                " macOS grows its system container through the OSMates agent, which \(MacGuestTools.package) installs; "
+                " macOS grows its system container through the OSMates agent, which \(host: MacGuestTools.package) installs; "
                 + "without it, run `sudo diskutil apfs resizeContainer <APFS Container in diskutil info /> 0` in the guest."
         }
         return line
@@ -354,25 +370,26 @@ extension VirtualMachineToolbox {
     }
 
     // Where the workspace came from and went, and its last diff, or why the machine was kept for it (ADR-0082).
-    public static func describe(_ workspace: WorkspaceRecord, of machine: String) -> String {
-        var line =
-            "Workspace: \(workspace.folder) at \(workspace.guestPath), pushed \(workspace.pushedAt.formatted(.iso8601)), "
-            + "\(workspace.files) files"
+    // Why a machine was kept for its diff may be the guest's words, as a failed diff's error.
+    public static func describe(_ workspace: WorkspaceRecord, of machine: String) -> HostText {
+        var line = HostText(
+            host: "Workspace: \(workspace.folder) at \(workspace.guestPath), pushed "
+                + "\(workspace.pushedAt.formatted(.iso8601)), \(workspace.files) files")
         if let commit = workspace.commit {
-            line += " at commit \(commit.prefix(12))"
+            line += " at commit \(host: String(commit.prefix(12)))"
         }
         if let reason = workspace.historyLeftOut {
-            line += "; without history: \(clause(reason))"
+            line += "; without history: \(host: clause(reason))"
         }
         if let diff = workspace.lastDiff {
-            line +=
-                ". Last diff \(diff.patchPath) at \(diff.takenAt.formatted(.iso8601)): \(diff.changes) changes, "
-                + "\(diff.returnPaths) return paths"
+            line += HostText(
+                host: ". Last diff \(diff.patchPath) at \(diff.takenAt.formatted(.iso8601)): \(diff.changes) changes, "
+                    + "\(diff.returnPaths) return paths")
         }
         if let outstanding = workspace.outstanding {
             line +=
-                ". Kept with its diff not taken, \(clause(outstanding)); take it with `osmates workspace diff "
-                + "\(machine)` or delete the machine"
+                ". Kept with its diff not taken, \(guest: clause(outstanding)); take it with `osmates "
+                + "workspace diff \(host: machine)` or delete the machine"
         }
         return line + "."
     }
@@ -384,8 +401,9 @@ extension VirtualMachineToolbox {
         }
     }
 
-    // The machine's shares, where the guest sees them, and those it does not see, with why (ADR-0043).
-    public static func describeShares(_ info: MachineInfo) -> String {
+    // The machine's shares, where the guest sees them, and those it does not see, with why (ADR-0043). The root and
+    // the reasons may be the guest's words.
+    public static func describeShares(_ info: MachineInfo) -> HostText {
         let statuses = info.shares ?? (info.configuration?.shares ?? []).map { ShareStatus(share: $0) }
         guard !statuses.isEmpty else { return "No shares." }
         let root = info.agent?.guest?.sharesRoot
@@ -394,41 +412,46 @@ extension VirtualMachineToolbox {
                 + "\(share.events || share.readOnly ? "" : ", without the Mac's changes as events"))"
         }
         let served = statuses.filter { $0.problem == nil }
-        let unseen = statuses.compactMap { status in status.problem.map { "\(status.share.name) (\(clause($0)))" } }
-        var line = "Shares" + (root.map { ", under \($0) in the guest" } ?? "") + ": "
-        line += served.isEmpty ? "none the guest sees" : served.map { named($0.share) }.joined(separator: ", ")
+        let unseen = statuses.compactMap { status -> HostText? in
+            status.problem.map { "\(host: status.share.name) (\(guest: clause($0)))" }
+        }
+        var line: HostText = "Shares" + (root.map { ", under \(guest: $0) in the guest" } ?? "") + ": "
+        line +=
+            served.isEmpty
+            ? "none the guest sees" : HostText(host: served.map { named($0.share) }.joined(separator: ", "))
         if !unseen.isEmpty {
             line += "; the guest does not see " + unseen.joined(separator: ", ")
         }
         let unmounted = served.filter { $0.unmounted != nil }
         if let reason = unmounted.first?.unmounted {
             line +=
-                "; the guest has not mounted " + unmounted.map(\.share.name).joined(separator: ", ") + " ("
-                + clause(reason) + ")"
+                "; the guest has not mounted \(host: unmounted.map(\.share.name).joined(separator: ", ")) ("
+                + HostText(guest: clause(reason)) + ")"
         }
         if let reason = served.lazy.compactMap(\.eventsOff).first {
-            line += "; the Mac's changes no longer reach the guest's watchers (\(clause(reason)))"
+            line += "; the Mac's changes no longer reach the guest's watchers (\(guest: clause(reason)))"
         }
         return line + "."
     }
 
     // One line a forward, as `vm info` and vm_forward give them (ADR-0084).
-    public static func describeForwards(_ statuses: [ForwardStatus]) -> String {
+    public static func describeForwards(_ statuses: [ForwardStatus]) -> HostText {
         guard !statuses.isEmpty else { return "No forwards of the Mac's ports." }
-        let lines = statuses.map { status in
-            var state =
+        let lines = statuses.map { status -> HostText in
+            var state: HostText =
                 switch status.state {
                 case .listening:
-                    "listening"
-                        + (status.connections == 0
-                            ? "" : ", \(status.connections) connection\(status.connections == 1 ? "" : "s")")
-                case .unavailable(let reason): "not listening: \(reason); trying again"
+                    HostText(
+                        host: "listening"
+                            + (status.connections == 0
+                                ? "" : ", \(status.connections) connection\(status.connections == 1 ? "" : "s")"))
+                case .unavailable(let reason): "not listening: \(host: reason); trying again"
                 case .stopped: "once running"
                 }
             if status.dropped > 0 {
                 state += ", \(status.dropped) dropped"
             }
-            return "  \(status.forward.summary): \(state)"
+            return "  \(host: status.forward.summary): \(state)"
         }
         return (["Forwards on the Mac's 127.0.0.1 and ::1:"] + lines).joined(separator: "\n")
     }
@@ -466,11 +489,11 @@ extension VirtualMachineToolbox {
         }
         let statuses = try await service.changeForwards(of: machine, adding: adding, removing: removing)
         return MCPToolResult(
-            content: [.text(Self.describeForwards(statuses))],
+            content: [.text(GuestData.text(Self.describeForwards(statuses)))],
             structuredContent: ["forwards": try JSONValue(encoding: statuses)])
     }
 
-    public static func describe(_ clipboard: ClipboardStatus) -> String {
+    public static func describe(_ clipboard: ClipboardStatus) -> HostText {
         let sharing =
             switch clipboard.sharing {
             case .off: "not shared with the Mac"
@@ -478,36 +501,40 @@ extension VirtualMachineToolbox {
             case .toMac: "shared from the guest to the Mac"
             case .both: "shared both ways with the Mac"
             }
-        var line = "Clipboard: \(sharing)"
+        var line: HostText = "Clipboard: \(host: sharing)"
         if clipboard.sharing != .off {
             line += "; " + describe(clipboard.channel)
         }
         if let carry = clipboard.lastCarry {
             let parts = carry.parts.map(\.rawValue).joined(separator: " and ")
             let to = carry.direction == .toGuest ? "the guest" : "the Mac"
-            line +=
-                ". Last carried \(parts.isEmpty ? "nothing" : parts) to \(to) at \(carry.date.formatted(.iso8601))"
+            line += HostText(
+                host:
+                    ". Last carried \(parts.isEmpty ? "nothing" : parts) to \(to) at \(carry.date.formatted(.iso8601))")
             if !carry.leftOut.isEmpty {
                 line +=
                     "; left out: "
-                    + carry.leftOut.map { "\($0.part.rawValue) (\(clause($0.reason)))" }.joined(separator: ", ")
+                    + carry.leftOut.map { "\(host: $0.part.rawValue) (\(guest: clause($0.reason)))" }
+                    .joined(separator: ", ")
             }
         }
         return line + "."
     }
 
-    public static func describe(_ channel: ClipboardChannel) -> String {
+    // The user and the reasons are the guest's words, or may be.
+    public static func describe(_ channel: ClipboardChannel) -> HostText {
         switch channel {
         case .off: "off"
         case .connecting: "waiting for the guest agent"
-        case .ready(let user): "ready for \(user)"
+        case .ready(let user): "ready for \(guest: user)"
         case .waitingForSignIn: "waiting for someone to sign in"
-        case .locked(let user): "waiting for \(user) to unlock the screen"
-        case .unavailable(let reason): "not available: \(clause(reason))"
+        case .locked(let user): "waiting for \(guest: user) to unlock the screen"
+        case .unavailable(let reason): "not available: \(guest: clause(reason))"
         case .copying(let direction, let fraction):
-            "copying to \(direction == .toGuest ? "the guest" : "the Mac")"
-                + (fraction.map { String(format: ", %.0f%%", $0 * 100) } ?? "")
-        case .failed(let reason): "failed: \(clause(reason))"
+            HostText(
+                host: "copying to \(direction == .toGuest ? "the guest" : "the Mac")"
+                    + (fraction.map { String(format: ", %.0f%%", $0 * 100) } ?? ""))
+        case .failed(let reason): "failed: \(guest: clause(reason))"
         }
     }
 
@@ -645,7 +672,7 @@ extension VirtualMachineToolbox {
                             + "vm_start."
                     ] + notes).joined(separator: " "))
             ],
-            structuredContent: try JSONValue(encoding: clone))
+            structuredContent: try GuestData.json(clone, marking: GuestFields.configuration))
     }
 
     // A suspended machine stops only with its memory discarded (ADR-0064).
@@ -688,7 +715,8 @@ extension VirtualMachineToolbox {
         return MCPToolResult(
             content: [.text(text)],
             structuredContent: [
-                "result": try JSONValue(encoding: result), "verification": try JSONValue(encoding: verification),
+                "result": try GuestData.json(result, marking: []),
+                "verification": try JSONValue(encoding: verification),
             ],
             isError: verification.status == .failed)
     }
@@ -723,9 +751,11 @@ extension VirtualMachineToolbox {
         // What deleting each frees takes a file system call per file, past the bound a listing has (ADR-0079).
         let snapshots = try await service.snapshots(of: name, includingReclaimableBytes: false)
         let lines = snapshots.map(Self.describe)
+        var budget = GuestMarkup.Budget()
+        let listed = try GuestData.json(snapshots, marking: GuestFields.under("*.record", GuestFields.snapshot))
         return MCPToolResult(
             content: [.text(lines.isEmpty ? "\(name) has no snapshots." : lines.joined(separator: "\n"))],
-            structuredContent: ["snapshots": try JSONValue(encoding: snapshots)])
+            structuredContent: GuestData.bounded(["snapshots": listed], budget: &budget))
     }
 
     func logs(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
@@ -733,20 +763,33 @@ extension VirtualMachineToolbox {
         guard let source = MachineLogSource(rawValue: arguments["source"]?.stringValue ?? "console") else {
             throw ToolError("source must be console, worker or events.")
         }
-        let limit = arguments["max_bytes"]?.intValue ?? 16 * 1024
-        guard (1...VirtualMachineSupervisor.maximumLog).contains(limit) else {
-            throw ToolError("max_bytes must be between 1 and \(VirtualMachineSupervisor.maximumLog).")
+        let limit = arguments["max_bytes"]?.intValue ?? Self.defaultLog
+        guard (1...Self.maximumLog).contains(limit) else {
+            throw ToolError("max_bytes must be between 1 and \(Self.maximumLog).")
         }
         let text = try await service.log(source, of: name, limit: limit)
+        var budget = GuestMarkup.Budget()
+        // The worker and events logs quote the guest too (ADR-0102).
+        let marked: GuestMarkup.Source =
+            switch source {
+            case .console: .consoleLog
+            case .worker: .workerLog
+            case .events: .eventsLog
+            }
+        let page = GuestMarkup.payload(Data(text.utf8), source: marked, fromEnd: true, isEnd: true, budget: &budget)
         return MCPToolResult(
             content: [
                 .text(
                     text.isEmpty
                         ? "\(name)'s \(source.rawValue) log is empty."
-                        : "The end of \(name)'s \(source.rawValue) log (guest output, untrusted):\n\(text)")
+                        : "The end of \(name)'s \(source.rawValue) log:\n" + page.text)
             ],
-            structuredContent: ["source": .string(source.rawValue), "text": .string(text)])
+            structuredContent: ["source": .string(source.rawValue), "text": GuestData.payload(page)])
     }
+
+    static let defaultLog = 16 << 10
+    static let maximumLog = 32 << 10
+    static let maximumEvents = 100
 
     func events(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let machine = arguments["vm"] == nil ? nil : try Self.string(arguments, "vm")
@@ -756,15 +799,28 @@ extension VirtualMachineToolbox {
             throw ToolError("wait_seconds is at most \(Self.maximumWait).")
         }
         let events = try await service.events(after: after, of: machine, waiting: .seconds(wait))
-        let last = events.last?.sequence ?? after ?? 0
-        let lines = events.map { "#\($0.sequence) \($0.date.formatted(.iso8601)) \($0.name): \($0.kind)" }
+        // At most 100 a call, and fewer when the guest's words in them fill the budget (ADR-0102).
+        var budget = GuestMarkup.Budget()
+        var lines: [String] = []
+        var listed: [JSONValue] = []
+        for event in events.prefix(Self.maximumEvents) {
+            let line = GuestData.text(
+                "#\(event.sequence) \(host: event.date.formatted(.iso8601)) \(host: event.name): \(event.kind)")
+            let json = try GuestData.json(event)
+            let text = line.utf8.count + 1
+            guard budget.charge(text: text, json: Self.jsonSize(json)) else { break }
+            lines.append(line)
+            listed.append(json)
+        }
+        let last = events.prefix(lines.count).last?.sequence ?? after ?? 0
+        let more = lines.count < events.count ? " More events follow: ask again with after \(last)." : ""
         return MCPToolResult(
             content: [
                 .text(
                     (lines.isEmpty ? "No new events." : lines.joined(separator: "\n"))
-                        + "\nAsk for later ones with after \(last).")
+                        + "\nAsk for later ones with after \(last).\(more)")
             ],
-            structuredContent: ["events": try JSONValue(encoding: events), "after": .number(Double(last))])
+            structuredContent: ["events": .array(listed), "after": .number(Double(last))])
     }
 }
 

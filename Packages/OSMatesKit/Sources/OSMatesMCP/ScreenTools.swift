@@ -122,25 +122,33 @@ extension VirtualMachineToolbox {
             let end = space.coordinates(of: DisplayPoint(x: line.x + line.width, y: line.y + line.height))
             return (line, [start.x, start.y, end.x, end.y])
         }
+        // The screen is the guest's: each line and its object are charged, until the budget (ADR-0102).
         let listing = boxes.map { line, box in
             "\(line.text)  [\(box.map(String.init).joined(separator: ", "))]"
         }
+        let items: [JSONValue] = boxes.map { line, box in
+            [
+                "text": .string(GuestMarkup.value(line.text)), "confidence": .number(line.confidence),
+                "box": .array(box.map { .number(Double($0)) }),
+            ]
+        }
+        var budget = GuestMarkup.Budget()
+        let block = GuestMarkup.listing(
+            listing, jsonSizes: items.map(Self.jsonSize), source: .screenText, budget: &budget)
+        let isCut = block.shown < listing.count
         return MCPToolResult(
             content: [
                 .text(
                     "Text on \(machine.name)'s screen at frame_id \(shot.frame), with boxes [x0, y0, x1, y1] in "
-                        + "\(space.name) coordinates (guest content, untrusted):\n"
-                        + (listing.isEmpty ? "(none found)" : listing.joined(separator: "\n")))
+                        + "\(space.name) coordinates:\n" + (listing.isEmpty ? "(none found)" : block.block)
+                        + (isCut
+                            ? "\nStopped at \(GuestMarkup.resultBudget >> 10) KiB of text after \(block.shown) of "
+                                + "\(listing.count) lines; pass a region to read the rest." : ""))
             ],
             structuredContent: [
                 "frame_id": .number(Double(shot.frame)), "coordinate_space": .string(space.name),
-                "lines": .array(
-                    boxes.map { line, box in
-                        [
-                            "text": .string(line.text), "confidence": .number(line.confidence),
-                            "box": .array(box.map { .number(Double($0)) }),
-                        ]
-                    }),
+                "lines": GuestData.listing(Array(items.prefix(block.shown))),
+                "truncated": isCut ? "budget" : .null,
             ])
     }
 
@@ -181,7 +189,7 @@ extension VirtualMachineToolbox {
                     content += try await run(step, on: machine, space: space, options: options)
                 }
             } catch {
-                let reason = (error as? ToolError)?.message ?? String(describing: error)
+                let reason = GuestData.text(of: error)
                 var text = "Action \(index + 1) of \(actions.count) failed: \(reason)"
                 if index + 1 < actions.count {
                     text +=
@@ -219,7 +227,7 @@ extension VirtualMachineToolbox {
     }
 
     private static func notPerformed(index: Int, of count: Int, _ error: any Error) -> MCPToolResult {
-        let reason = (error as? ToolError)?.message ?? String(describing: error)
+        let reason = GuestData.text(of: error)
         return MCPToolResult(
             content: [.text("Action \(index + 1) of \(count) failed: \(reason) Nothing was performed.")], isError: true)
     }
