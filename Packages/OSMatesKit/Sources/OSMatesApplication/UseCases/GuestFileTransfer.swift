@@ -3,10 +3,11 @@ import OSMatesDomain
 
 // No message carries more than one chunk (ADR-0016), so a file moves as chunks, several at a time.
 extension VirtualMachineService {
-    // Hands the file to `receive` in order, and returns whether the whole file was read.
+    // Hands the file from `start` to `receive` in order, at most `limit` bytes, and returns whether it reached the end.
     public func readFile(
         _ path: String,
         in id: VirtualMachineID,
+        from start: UInt64 = 0,
         limit: UInt64 = .max,
         receive: (Data) async throws -> Void
     ) async throws -> Bool {
@@ -19,7 +20,7 @@ extension VirtualMachineService {
                 let offset = issued
                 let length = Int(min(chunk, limit - offset))
                 issued += UInt64(length)
-                group.addTask { (offset, try await readFile(path, offset: offset, length: length, in: id)) }
+                group.addTask { (offset, try await readFile(path, offset: start + offset, length: length, in: id)) }
             }
             for _ in 0..<GuestFile.transferDepth where issued < limit {
                 issue()
@@ -43,7 +44,7 @@ extension VirtualMachineService {
         }
         if reachedEnd || expected < limit { return reachedEnd }
         // The file may end exactly at the limit; one more byte tells.
-        return try await readFile(path, offset: expected, length: 1, in: id).data.isEmpty
+        return try await readFile(path, offset: start + expected, length: 1, in: id).data.isEmpty
     }
 
     // The first chunk creates the file, with its mode and owner; the rest follow several at a time. Returns the size.

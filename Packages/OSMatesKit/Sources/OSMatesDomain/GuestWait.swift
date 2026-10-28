@@ -27,25 +27,30 @@ public struct GuestSilence: Codable, Hashable, Sendable {
     }
 }
 
-extension GuestSilence: CustomStringConvertible {
-    public var description: String {
-        var text =
+// The last connection's problem may be the agent's own words (ADR-0102).
+extension GuestSilence: CustomStringConvertible, HostTextConvertible {
+    public var text: HostText {
+        var text: HostText =
             answeredSinceStart
-            ? "The guest agent has not answered for \(agentSilentFor.spoken)"
-            : "The guest agent has not answered since the guest started \(agentSilentFor.spoken) ago"
+            ? "The guest agent has not answered for \(host: agentSilentFor.spoken)"
+            : "The guest agent has not answered since the guest started \(host: agentSilentFor.spoken) ago"
         if let sinceWrite {
-            text += "; the guest wrote to its disks \(sinceWrite.spoken) ago."
+            text += "; the guest wrote to its disks \(host: sinceWrite.spoken) ago."
         } else {
             text += "."
         }
         if let held {
-            text += " The machine is paused: \(held); the wait stands still meanwhile."
+            text += " The machine is paused: \(host: held); the wait stands still meanwhile."
         }
         if let problem {
-            text += " The last connection to the agent failed: \(problem)"
+            text += " The last connection to the agent failed: \(guest: problem)"
             if !problem.hasSuffix(".") { text += "." }
         }
         return text
+    }
+
+    public var description: String {
+        text.description
     }
 }
 

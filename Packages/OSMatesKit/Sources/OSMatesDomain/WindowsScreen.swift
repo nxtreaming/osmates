@@ -1,7 +1,8 @@
 import Foundation
 
 // What Windows' stop screen names, as "Stop code: PHASE1_INITIALIZATION_FAILED (0x32)".
-public struct WindowsStopCode: Codable, Hashable, Sendable, CustomStringConvertible {
+// The name is read off the guest's screen, so it stays a guest piece; the number is checked hexadecimal.
+public struct WindowsStopCode: Codable, Hashable, Sendable, CustomStringConvertible, HostTextConvertible {
     public var name: String?
     public var code: UInt32?
 
@@ -10,14 +11,21 @@ public struct WindowsStopCode: Codable, Hashable, Sendable, CustomStringConverti
         self.code = code
     }
 
-    public var description: String {
-        let hex = code.map { "0x" + String($0, radix: 16, uppercase: true) }
-        return switch (name, hex) {
-        case (let name?, let hex?): "Stop code: \(name) (\(hex))"
-        case (let name?, nil): "Stop code: \(name)"
-        case (nil, let hex?): "Stop code: \(hex)"
+    public var hex: String? {
+        code.map { "0x" + String($0, radix: 16, uppercase: true) }
+    }
+
+    public var text: HostText {
+        switch (name, hex) {
+        case (let name?, let hex?): "Stop code: \(guest: name) (\(host: hex))"
+        case (let name?, nil): "Stop code: \(guest: name)"
+        case (nil, let hex?): "Stop code: \(host: hex)"
         case (nil, nil): "Stop code unknown"
         }
+    }
+
+    public var description: String {
+        text.description
     }
 }
 

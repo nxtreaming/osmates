@@ -25,7 +25,7 @@ public struct DisposableRun: Sendable {
             throw ServiceError.workspaceRefused("osmatesd has no workspaces.")
         }
         let name = "\(request.source.prefix(40))-run-\(UUID().uuidString.prefix(8).lowercased())"
-        await progress(JobProgress(message: "Cloning \(request.source) as \(name)"))
+        await progress(JobProgress(message: "Cloning \(host: request.source) as \(host: name)"))
         let clone = try await service.cloneMachine(
             CloneRequest(
                 source: request.source, snapshot: request.snapshot, name: name, isEphemeral: true, clipboard: .off,
@@ -55,7 +55,7 @@ public struct DisposableRun: Sendable {
         _ request: RunRequest, in clone: MachineConfiguration, progress: @escaping FileTransfers.Progress,
         output: @escaping Output
     ) async throws -> RunResult {
-        await progress(JobProgress(message: "Starting \(clone.name)"))
+        await progress(JobProgress(message: "Starting \(host: clone.name)"))
         let started = try await service.startMachine(named: clone.name)
         let deadline = ContinuousClock.now + startTimeout
         var status = started
@@ -73,7 +73,7 @@ public struct DisposableRun: Sendable {
             }
             throw ServiceError.launchFailed("\(clone.name) did not start: \(status.detail ?? status.state.rawValue)")
         }
-        let waiting = "Waiting for the guest agent of \(clone.name)"
+        let waiting: HostText = "Waiting for the guest agent of \(host: clone.name)"
         // The command runs whatever the guest's network and clock are; the result says what they were (ADR-0078).
         let readiness = try await service.readyGuest(clone.id, timeout: startTimeout) { silence in
             await progress(JobProgress(message: silence.map { "\(waiting): \($0)" } ?? waiting))
@@ -87,7 +87,7 @@ public struct DisposableRun: Sendable {
                 FileTransfer(machine: clone.name, direction: .push, paths: copy, owner: owner),
                 in: clone.id, progress: progress)
         }
-        let running = JobProgress(message: "Running \(request.process.arguments.joined(separator: " "))")
+        let running = JobProgress(message: "Running \(host: request.process.arguments.joined(separator: " "))")
         await progress(running)
         let channel = try await service.startFollowing(request.process, in: clone.id, machine: clone.name) {
             silence in
@@ -149,7 +149,7 @@ public struct DisposableRun: Sendable {
         if request.process.runsOnDesktop {
             var session = try await settledSession(of: clone)
             if session.showsLoginScreen {
-                await progress(JobProgress(message: "Signing in to \(clone.name)"))
+                await progress(JobProgress(message: "Signing in to \(host: clone.name)"))
                 session = try await signIn(clone, of: request.source)
             }
             user = user ?? session.user
@@ -238,7 +238,9 @@ public struct DisposableRun: Sendable {
         do {
             try await service.discardRunClone(clone.id, workspace: workspace)
         } catch {
-            await progress(JobProgress(message: "\(clone.name) could not be stopped and deleted: \(error)"))
+            await progress(
+                JobProgress(
+                    message: "\(host: clone.name) could not be stopped and deleted: \(ServiceError.text(of: error))"))
         }
     }
 }

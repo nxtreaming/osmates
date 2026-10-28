@@ -106,8 +106,9 @@ public final class GuestAgentChannel: GuestAgentUpdater {
         }
         guard let error = hello.error else { throw violation("The agent sent a hello with no result.") }
         guard error.code == RPCError.unsupportedVersion else {
-            close(because: .guestAgentUnavailable(error.message))
-            throw ServiceError.guestAgentUnavailable(error.message)
+            let message = Self.agentMessage(error.message)
+            close(because: .guestAgentUnavailable(message))
+            throw ServiceError.guestAgentUnavailable(message)
         }
         return (try error.data?.identity.map(validated), false)
     }
@@ -260,6 +261,11 @@ public final class GuestAgentChannel: GuestAgentUpdater {
         }
     }
 
+    // An agent's message reaches terminals and models, so its control and hidden characters are escaped, and cut.
+    static func agentMessage(_ message: String) -> String {
+        GuestText.cut(GuestText.escaped(message), maximumBytes: GuestText.maximumLength).text
+    }
+
     static func isAccountName(_ name: String) -> Bool {
         (1...256).contains(name.utf8.count)
             && !name.unicodeScalars.contains { $0.properties.generalCategory == .control }
@@ -273,8 +279,7 @@ public final class GuestAgentChannel: GuestAgentUpdater {
             throw violation("The agent sent a reply that does not fit its request: \(error)")
         }
         if let error = decoded.error {
-            // An agent's message reaches terminals and models, so its control and bidi characters are escaped.
-            let message = GuestText.escaped(error.message)
+            let message = Self.agentMessage(error.message)
             switch error.code {
             case RPCError.helloRequired, RPCError.unsupportedVersion:
                 throw ServiceError.guestAgentUnavailable(message)

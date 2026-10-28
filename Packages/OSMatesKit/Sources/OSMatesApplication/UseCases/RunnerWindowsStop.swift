@@ -400,10 +400,14 @@ extension VirtualMachineRunner {
         }
     }
 
+    // The stop code's name is read off the guest's screen, so only its number is named here; the stopCodeShown event
+    // keeps the name (ADR-0102).
     static func loopDetail(_ inARow: Int, quickBoot: Duration, code: WindowsStopCode?, readsLate: Bool) -> String {
         "Windows restarted \(inARow) times in a row, each within \(quickBoot.spoken) of starting, so OSMates turned it "
             + "off. "
-            + (code.map { "Its screen showed \($0)." }
+            + (code.map {
+                "Its screen showed \($0.hex.map { "stop code \($0)" } ?? "a stop code"); vm events names it."
+            }
                 ?? (readsLate
                     ? "Its screen was not read yet; vm events shows its stop code once it is."
                     : "Its screen was not read in time."))

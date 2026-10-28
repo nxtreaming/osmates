@@ -296,9 +296,9 @@ public actor VirtualMachineRunner {
     var restarts = GuestRestarts()
     // A restart during a Windows stop, which the stop takes in.
     var restartedInStop = false
-    // The reason of a panic the guest's kernel printed in this life of the guest, which a stop nobody asked for then
-    // ends as failed (ADR-0073).
-    private var panic: String?
+    // The guest's kernel printed a panic in this life of the guest, which a stop nobody asked for then ends as failed
+    // (ADR-0073).
+    private var hasPanicked = false
     var restartCount: Task<Void, Never>?
     var lateStopCodes: Task<Void, Never>?
     private var reportListeners: [UUID: AsyncStream<MachineReport>.Continuation] = [:]
@@ -514,10 +514,10 @@ public actor VirtualMachineRunner {
                     await reportSuspended()
                 case .stopped:
                     // A Virtualization.framework guest that restarts after its panic ends the machine (ADR-0073).
-                    if let panic, !isShuttingDown, !isShutDownAsked, !isTerminating {
+                    if hasPanicked, !isShuttingDown, !isShutDownAsked, !isTerminating {
                         forcedState = .failed
-                        forcedOff = Self.panicked(panic)
-                        log(Self.panicked(panic))
+                        forcedOff = Self.panicked
+                        log(Self.panicked)
                     }
                     // Only a stop nobody asked for goes from running to stopped, which ends Setup (ADR-0072).
                     if isTerminating, state != .stopping {
@@ -560,7 +560,7 @@ public actor VirtualMachineRunner {
                     forgetReadiness()
                     restartedAt = .now
                     quiet.started(at: .now)
-                    panic = nil
+                    hasPanicked = false
                     await noteRestart(lastScreen)
                 case .guestKernelFault(let fault):
                     await note(fault)
@@ -1285,9 +1285,10 @@ public actor VirtualMachineRunner {
         return await resizing.windowAsks(request)
     }
 
-    static func panicked(_ reason: String) -> String {
-        "The guest's kernel panicked: \(reason). OSMates turned the machine off."
-    }
+    // The detail is OSMates' words: the kernel's are the guest's, which the event and the console log keep (ADR-0102).
+    static let panicked =
+        "The guest's kernel panicked; its event and the console log hold the kernel's message. OSMates turned the "
+        + "machine off."
 
     // A panic's end is printed only by a kernel that stays down: the machine is turned off as failed, also during a
     // stop, as a restart loop is (ADR-0060). Oopses and disk errors are events; the machine runs on (ADR-0073).
@@ -1295,11 +1296,12 @@ public actor VirtualMachineRunner {
         guard !hasLetGo, !isForcingStop else { return }
         switch fault.kind {
         case .panic:
-            panic = panic ?? fault.message
+            hasPanicked = true
             log("The guest's kernel panicked: \(fault.message)")
             await record(.guestKernelFault(fault))
         case .panicHalted:
-            await turnOffAsFailed(Self.panicked(panic ?? fault.message))
+            log("The guest's kernel halted after its panic: \(fault.message)")
+            await turnOffAsFailed(Self.panicked)
         case .oops, .storage:
             await record(.guestKernelFault(fault))
         }
@@ -1504,7 +1506,7 @@ public actor VirtualMachineRunner {
     // MARK: - Guest agent (ADR-0040)
 
     private enum AgentState {
-        case unavailable(problem: String?)
+        case unavailable(problem: HostText?)
         case updating(from: GuestAgentIdentity, to: GuestAgentPackage, until: ContinuousClock.Instant)
         case ready(any GuestAgent, GuestAgentIdentity)
         case refused(Refusal)
@@ -1524,7 +1526,7 @@ public actor VirtualMachineRunner {
     // An agent that serves no requests: another build the update could not replace, or one that breaks the rules.
     private struct Refusal {
         var identity: GuestAgentIdentity?
-        var problem: String
+        var problem: HostText
         var failedUpdate: String?
         // Kept open and idle while that agent runs, so that it is looked at again only once it has gone, not on every
         // heartbeat.
@@ -1537,9 +1539,9 @@ public actor VirtualMachineRunner {
     }
 
     private struct AgentFault: Error {
-        var problem: String
+        var problem: HostText
 
-        init(_ problem: String) {
+        init(_ problem: HostText) {
             self.problem = problem
         }
     }
@@ -1570,10 +1572,10 @@ public actor VirtualMachineRunner {
                 return try await body(agent)
             case .refused(let refusal):
                 if refusal.connection?.isConnected == true || finishedConnectSteps > steps {
-                    throw ServiceError.guestAgentUnavailable(refusal.problem)
+                    throw ServiceError.guestAgentUnavailable(refusal.problem.description)
                 }
                 startConnectStep()
-                problem = refusal.problem
+                problem = refusal.problem.description
             case .updating(let from, let to, let until):
                 if throughUpdates {
                     limit = max(deadline, until)
@@ -1583,7 +1585,7 @@ public actor VirtualMachineRunner {
                 startConnectStep()
                 problem =
                     "Nothing answered in the guest within \(wait.spoken). \(ServiceError.whereTheAgentComesFrom)"
-                    + (reason.map { " (\($0))" } ?? "")
+                    + (reason.map { " (\($0.description))" } ?? "")
             case .ready:
                 startConnectStep()
                 problem = "The connection to the guest agent closed, and it has not answered again."
@@ -1624,7 +1626,7 @@ public actor VirtualMachineRunner {
             } catch {
                 quiet.problem = String(describing: error)
                 if case .unavailable = agent {
-                    setAgent(.unavailable(problem: String(describing: error)))
+                    setAgent(.unavailable(problem: ServiceError.text(of: error)))
                 }
             }
             if let deadline, ContinuousClock.now + Self.guestAgentRetryInterval >= deadline { return nil }
@@ -1637,7 +1639,7 @@ public actor VirtualMachineRunner {
     private func adopt(_ connection: GuestAgentConnection, on machine: any RunningMachine) async -> Bool {
         restarts.agentAnswered()
         guard let identity = connection.identity else {
-            let problem =
+            let problem: HostText =
                 "The guest agent does not say which build it is; agents from before ADR-0040 have to be installed "
                 + "again by hand."
             setAgent(.refused(Refusal(identity: nil, problem: problem, connection: connection.updater)))
@@ -1673,22 +1675,23 @@ public actor VirtualMachineRunner {
         guard identity.system == system else {
             return .failure(
                 AgentFault(
-                    "The guest agent says it runs in \(identity.system.rawValue), but the machine runs "
-                        + "\(system.rawValue)."))
+                    "The guest agent says it runs in \(host: identity.system.rawValue), but the machine runs "
+                        + "\(host: system.rawValue)."))
         }
         let packages: [GuestAgentPackage]
         switch guestAgents {
         case .success(let all): packages = all
-        case .failure(.guestAgentUnavailable(let reason)): return .failure(AgentFault(reason))
-        case .failure(let error): return .failure(AgentFault(String(describing: error)))
+        case .failure(.guestAgentUnavailable(let reason)): return .failure(AgentFault(HostText(host: reason)))
+        case .failure(let error): return .failure(AgentFault(error.text))
         }
         guard let package = packages.first(where: { $0.system == system }) else {
-            return .failure(AgentFault("The app has no guest agent for \(system.rawValue)."))
+            return .failure(AgentFault("The app has no guest agent for \(host: system.rawValue)."))
         }
         guard identity.architecture == package.architecture else {
             return .failure(
                 AgentFault(
-                    "The guest agent runs on \(identity.architecture), but the app's runs on \(package.architecture)."))
+                    "The guest agent runs on \(guest: identity.architecture), but the app's runs on "
+                        + "\(host: package.architecture)."))
         }
         return .success(package)
     }
@@ -1809,8 +1812,9 @@ public actor VirtualMachineRunner {
         let reason = failedUpdates[UpdatePair(from: identity.build, to: package.agentBuild)]?.reason ?? "unknown"
         return Refusal(
             identity: identity,
-            problem: "The guest agent \(identity) could not be updated to the app's \(package), so it serves no "
-                + "requests: \(reason). Starting the machine again tries again.",
+            problem:
+                "The guest agent \(identity) could not be updated to the app's \(host: package.description), so it "
+                + "serves no requests: \(guest: reason). Starting the machine again tries again.",
             failedUpdate: reason, connection: connection)
     }
 
@@ -2799,7 +2803,7 @@ extension VirtualMachineRunner: MachineControl {
                 return (agent, identity)
             case .refused(let refusal):
                 if refusal.connection?.isConnected == true || finishedConnectSteps > steps {
-                    throw refused(refusal.problem)
+                    throw refused(refusal.problem.description)
                 }
                 startConnectStep()
             case .ready(let agent, _) where !agent.isConnected:
@@ -2889,7 +2893,7 @@ extension VirtualMachineRunner: MachineControl {
             var identity: GuestAgentIdentity?
             if case .ready(_, let ready) = agent { identity = ready }
             return GuestAgentStatus(
-                identity: identity, problem: "The machine is paused: \(pauseReason.description).",
+                identity: identity, problem: "The machine is paused: \(host: pauseReason.description).",
                 readiness: currentReadiness)
         }
         switch agent {
@@ -2904,19 +2908,20 @@ extension VirtualMachineRunner: MachineControl {
                         display: guestDisplay, readiness: readiness)
                 }
             } catch {
-                return GuestAgentStatus(identity: identity, problem: String(describing: error), readiness: readiness)
+                return GuestAgentStatus(
+                    identity: identity, problem: ServiceError.text(of: error), readiness: readiness)
             }
         case .updating(let from, let to, _):
             return GuestAgentStatus(
                 identity: from, update: .updating(to: to.description),
-                problem: "The guest agent is being updated from \(from) to \(to).")
+                problem: "The guest agent is being updated from \(from) to \(host: to.description).")
         case .refused(let refusal):
             return GuestAgentStatus(
                 identity: refusal.identity, update: refusal.failedUpdate.map { .failed(reason: $0) },
                 problem: refusal.problem)
         case .unavailable(let problem):
             startConnectStep()
-            return GuestAgentStatus(problem: problem ?? "The guest agent has not answered yet.")
+            return GuestAgentStatus(problem: problem ?? HostText(host: "The guest agent has not answered yet."))
         case .ready(_, let identity):
             startConnectStep()
             return GuestAgentStatus(identity: identity, problem: "The connection to the guest agent closed.")

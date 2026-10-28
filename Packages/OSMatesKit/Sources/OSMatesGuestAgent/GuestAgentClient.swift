@@ -163,17 +163,25 @@ public final class GuestAgentClient: GuestAgent {
             }
             time = Date(timeIntervalSince1970: Double(reported.seconds) + Double(reported.nanoseconds) / 1e9)
         }
+        // The guest's names are cut, not refused: a long host name would otherwise close the connection (ADR-0102).
+        let field = { (text: String) in GuestText.cut(text, maximumBytes: GuestInfo.maximumField).text }
+        let addresses = message.addresses.compactMap { address in
+            Self.canonicalAddress(address.address).map {
+                GuestAddress(
+                    interface: GuestText.cut(address.interface, maximumBytes: GuestInfo.maximumInterface).text,
+                    address: $0)
+            }
+        }.prefix(GuestInfo.maximumAddresses)
         return GuestInfo(
-            hostname: message.hostname, operatingSystem: message.operatingSystem, kernel: message.kernel,
-            addresses: message.addresses, sharesRoot: message.sharesRoot, time: time)
+            hostname: field(message.hostname), operatingSystem: field(message.operatingSystem),
+            kernel: field(message.kernel), addresses: Array(addresses), sharesRoot: message.sharesRoot, time: time)
     }
 
     static let longestClockOffset: Double = 100 * 365.25 * 86_400
 
-    private static func isIPAddress(_ text: String) -> Bool {
-        var v4 = in_addr()
-        var v6 = in6_addr()
-        return text.withCString { inet_pton(AF_INET, $0, &v4) == 1 || inet_pton(AF_INET6, $0, &v6) == 1 }
+    // The host's spelling of an IP literal, so nothing else the agent put in the string is kept.
+    private static func canonicalAddress(_ text: String) -> String? {
+        IPv4Address(text)?.description ?? IPv6Address(text)?.description
     }
 
     static let checkTargets = 4
@@ -205,7 +213,7 @@ public final class GuestAgentClient: GuestAgent {
         }
         var lookups: [NameLookup] = []
         for lookup in reply.lookups {
-            guard Self.isIPAddress(lookup.server) else {
+            guard let server = Self.canonicalAddress(lookup.server) else {
                 throw channel.violation("The agent named a name server \(GuestText.quoted(lookup.server)).")
             }
             guard let outcome = NameLookup.Outcome(rawValue: lookup.outcome) else {
@@ -214,7 +222,7 @@ public final class GuestAgentClient: GuestAgent {
             if let rcode = lookup.rcode, !(0...15).contains(rcode) {
                 throw channel.violation("The agent sent a response code \(rcode).")
             }
-            lookups.append(NameLookup(server: lookup.server, outcome: outcome, rcode: lookup.rcode))
+            lookups.append(NameLookup(server: server, outcome: outcome, rcode: lookup.rcode))
         }
         return NetworkCheck(probes: probes, lookups: lookups)
     }

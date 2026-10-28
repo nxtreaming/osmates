@@ -129,7 +129,7 @@ public struct DiagnosticsMachine: Encodable, Hashable, Sendable {
         agent = info.agent.map { status in
             Agent(
                 version: status.identity?.version, build: status.identity?.build.short,
-                failedUpdate: status.identity?.failedUpdate?.reason, problem: status.problem)
+                failedUpdate: status.identity?.failedUpdate?.reason, problem: status.problem?.description)
         }
         guest = info.agent?.guest.map { Guest(operatingSystem: $0.operatingSystem, kernel: $0.kernel) }
         session = info.agent?.session.map {

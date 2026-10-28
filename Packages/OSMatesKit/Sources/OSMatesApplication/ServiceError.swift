@@ -216,6 +216,62 @@ extension ServiceError {
         + "macOS 27 needs OSMates Agent.pkg from \(MacGuestTools.mountPoint) installed once."
 }
 
+// The sentences whose reason may be the guest agent's words, or wrap an error of unknown origin, keep it as a guest
+// piece and their remedy outside it (ADR-0102). Each is written once, here.
+extension ServiceError: HostTextConvertible {
+    public var text: HostText {
+        switch self {
+        case .controlFailed(let reason):
+            "The worker could not carry out the request: \(guest: reason)"
+        case .guestAgentUnavailable(let reason):
+            "The guest agent is unavailable: \(guest: reason)"
+        case .guestRequestFailed(let reason):
+            "The guest agent could not carry out the request: \(guest: reason)"
+        case .guestAgentBusy(let reason):
+            "The guest agent is busy: \(guest: reason)"
+        case .noSuchGuestProcess(let process):
+            "The guest has no process \(guest: process); it ended and was released, or the guest restarted."
+        case .guestFeatureUnavailable(let reason):
+            "The guest cannot do that: \(guest: reason)"
+        case .guestNotSignedIn(nil, _):
+            "Nobody is signed in at the guest's screen. Sign in with `osmates vm sign-in <vm>` or vm_sign_in."
+        case .guestNotSignedIn(let user?, _):
+            "\(guest: user) is signed in at the guest's screen, not the account the program names."
+        case .guestScreenLocked(let user):
+            "\(guest: user)'s screen in the guest is locked. Unlock it with `osmates vm sign-in <vm>` or vm_sign_in."
+        case .guestPromptShows(let user):
+            "A User Account Control prompt shows in the guest, which no program of \(guest: user)'s can read. Answer "
+                + "it at the machine's window or with `osmates vm key <vm>`."
+        case .staleElement(let ref, let reason):
+            "Element \(host: ref) is no longer in the guest's accessibility tree: \(guest: reason). Read the elements "
+                + "again."
+        case .guestProcessLost(let reason):
+            HostText(guest: reason)
+        case .guestConnectFailed(_, let reason):
+            HostText(guest: reason)
+        case .noSuchGuestTunnel(let reason):
+            "The guest agent says \(guest: reason): it or the guest restarted, or its memory was restored."
+        case .workspaceRefused(let reason):
+            HostText(guest: reason)
+        case .forwardUnavailable(let reason):
+            HostText(guest: reason)
+        case .guestAgentSilent(let silence):
+            silence.text
+        default:
+            HostText(host: description)
+        }
+    }
+
+    // An error OSMates made says so in its text; any other's words are of unknown origin and marked whole.
+    public static func text(of error: any Error) -> HostText {
+        switch error {
+        case let convertible as any HostTextConvertible: convertible.text
+        case is CancellationError: HostText(host: "The request was cancelled.")
+        default: HostText(guest: String(describing: error))
+        }
+    }
+}
+
 extension ServiceError: CustomStringConvertible {
     private static func gigabytes(_ bytes: UInt64) -> String {
         bytes.formatted(.byteCount(style: .file))
@@ -288,8 +344,11 @@ extension ServiceError: CustomStringConvertible {
             "Virtual machine \(id) has no display."
         case .invalidInput(let reason):
             "The input is invalid: \(reason)"
-        case .controlFailed(let reason):
-            "The worker could not carry out the request: \(reason)"
+        case .controlFailed, .guestAgentUnavailable, .guestRequestFailed, .guestAgentBusy, .noSuchGuestProcess,
+            .guestFeatureUnavailable, .guestNotSignedIn, .guestScreenLocked, .guestPromptShows, .staleElement,
+            .guestProcessLost, .guestConnectFailed, .noSuchGuestTunnel, .workspaceRefused, .forwardUnavailable,
+            .guestAgentSilent:
+            text.description
         case .unknownImage(let image):
             "There is no image named \"\(image)\": give an image of `osmates vm images`, the path of an arm64 disk "
                 + "image, or its https URL."
@@ -311,35 +370,14 @@ extension ServiceError: CustomStringConvertible {
             "\(name)'s memory cannot be saved: \(reason). A snapshot without memory can be taken."
         case .invalidGuestRequest(let reason):
             "The request to the guest is invalid: \(reason)"
-        case .guestAgentUnavailable(let reason):
-            "The guest agent is unavailable: \(reason)"
-        case .guestRequestFailed(let reason):
-            "The guest agent could not carry out the request: \(reason)"
-        case .guestAgentBusy(let reason):
-            "The guest agent is busy: \(reason)"
-        case .noSuchGuestProcess(let process):
-            "The guest has no process \(process); it ended and was released, or the guest restarted."
         case .guestInputClosed:
             "The program no longer reads its input."
         case .guestOutputDiscarded(let available):
             "That output was already read and discarded; it is available from offset \(available)."
-        case .guestFeatureUnavailable(let reason):
-            "The guest cannot do that: \(reason)"
-        case .guestNotSignedIn(nil, _):
-            "Nobody is signed in at the guest's screen. Sign in with `osmates vm sign-in <vm>` or vm_sign_in."
-        case .guestNotSignedIn(let user?, _):
-            "\(user) is signed in at the guest's screen, not the account the program names."
-        case .guestScreenLocked(let user):
-            "\(user)'s screen in the guest is locked. Unlock it with `osmates vm sign-in <vm>` or vm_sign_in."
-        case .guestPromptShows(let user):
-            "A User Account Control prompt shows in the guest, which no program of \(user)'s can read. Answer it at "
-                + "the machine's window or with `osmates vm key <vm>`."
         case .guestAccessibilityNotAllowed(let pane):
             "macOS in this machine has not allowed OSMates Agent to use accessibility features. A person at the "
                 + "machine's window allows it once: in macOS's request if it shows, otherwise in "
                 + "\(MacAccessibilityPane.path(of: pane)), by turning on OSMates Agent. Clones of the machine keep it."
-        case .staleElement(let ref, let reason):
-            "Element \(ref) is no longer in the guest's accessibility tree: \(reason). Read the elements again."
         case .noSuchJob(let job):
             "There is no job \(job); jobs are kept for an hour after they end, and until osmatesd restarts."
         case .noSuchRecording(let recording):
@@ -406,12 +444,8 @@ extension ServiceError: CustomStringConvertible {
             "osmatesd does not take the installation back: \(reason)."
         case .sshUnavailable(let reason):
             reason
-        case .guestAgentSilent(let silence):
-            silence.description
         case .guestAgentStalled(let machine, let program, let pid, let silence, let capped):
             Self.stalled(machine: machine, program: program, pid: pid, silence: silence, capped: capped)
-        case .guestProcessLost(let reason):
-            reason
         case .displayNotDrawn(let reason):
             reason
         case .workerNotAnswering(let machine, let call, let after, let worker, let isInput):
@@ -462,12 +496,6 @@ extension ServiceError: CustomStringConvertible {
             "Job \(job) was not started by this session."
         case .invalidForward(let reason):
             reason
-        case .forwardUnavailable(let reason):
-            reason
-        case .guestConnectFailed(_, let reason):
-            reason
-        case .noSuchGuestTunnel(let reason):
-            "The guest agent says \(reason): it or the guest restarted, or its memory was restored."
         case .sshHostKeyChanged(let name):
             "The host key of \(name) is not the one pinned at its first connection, so ssh refuses it. If the guest's "
                 + "keys were made again, as by a revert to a snapshot from before they were, renew the pin with "
@@ -481,8 +509,6 @@ extension ServiceError: CustomStringConvertible {
                 + ids.map(\.uuidString).joined(separator: ", ") + "."
         case .snapshotNameInUse(let name):
             "A snapshot of this machine is named \"\(name)\" already."
-        case .workspaceRefused(let reason):
-            reason
         case .noWorkspace(let name):
             "\(name) has no workspace; copy one in with `osmates workspace push \(name) <folder>`."
         case .gitUnavailable:

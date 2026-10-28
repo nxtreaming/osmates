@@ -15,10 +15,12 @@ public struct IPv6Address: Hashable, Sendable {
         self.bytes = bytes
     }
 
-    // Without brackets, a zone or a prefix length; Darwin's inet_pton would drop a zone.
+    // Without brackets, a zone or a prefix length; Darwin's inet_pton would drop a zone, and C stops at a NUL.
     public init?(_ text: some StringProtocol) {
         var address = in6_addr()
-        guard !text.contains("%"), String(text).withCString({ inet_pton(AF_INET6, $0, &address) }) == 1 else {
+        guard text.unicodeScalars.allSatisfy({ $0.properties.isASCIIHexDigit || $0 == ":" || $0 == "." }),
+            String(text).withCString({ inet_pton(AF_INET6, $0, &address) }) == 1
+        else {
             return nil
         }
         bytes = withUnsafeBytes(of: &address) { Array($0) }

@@ -378,14 +378,19 @@ public struct ElementActionResult: Codable, Hashable, Sendable {
     }
 }
 
-public enum AccessibilityError: Error, Hashable, Sendable, CustomStringConvertible {
+public enum AccessibilityError: Error, Hashable, Sendable, CustomStringConvertible, HostTextConvertible {
     case invalidRequest(String)
     case invalidTree(String)
 
-    public var description: String {
+    // A tree that breaks the protocol is described from what the guest sent (ADR-0102).
+    public var text: HostText {
         switch self {
-        case .invalidRequest(let reason): "The request for the guest's elements is invalid: \(reason)."
-        case .invalidTree(let reason): "The guest agent sent elements that break the protocol: \(reason)."
+        case .invalidRequest(let reason): "The request for the guest's elements is invalid: \(host: reason)."
+        case .invalidTree(let reason): "The guest agent sent elements that break the protocol: \(guest: reason)."
         }
+    }
+
+    public var description: String {
+        text.description
     }
 }
