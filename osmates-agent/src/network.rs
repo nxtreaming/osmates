@@ -143,13 +143,198 @@ fn connect_all(targets: &[SocketAddr], timeout: Duration) -> Vec<(Outcome, Optio
     })
 }
 
+// A remote target keeps the SYN's retransmissions, which a lossy path needs.
 fn connect(target: SocketAddr, timeout: Duration) -> (Outcome, Option<String>) {
-    match TcpStream::connect_timeout(&target, timeout) {
+    let connected = if target.ip().is_loopback() {
+        connect_local(target, timeout)
+    } else {
+        TcpStream::connect_timeout(&target, timeout)
+    };
+    match connected {
         Ok(stream) => {
             drop(stream);
             (Outcome::Connected, None)
         }
         Err(error) => outcome(&error),
+    }
+}
+
+// To the guest itself, where Windows answers a refused SYN with a reset and still sends the SYN again for about 2 s.
+// With no SYN sent again a refusal is at once, as libuv and the JDK set for loopback.
+#[cfg(unix)]
+pub fn connect_local(address: SocketAddr, timeout: Duration) -> io::Result<TcpStream> {
+    TcpStream::connect_timeout(&address, timeout)
+}
+
+#[cfg(windows)]
+pub use local::connect_local;
+
+#[cfg(windows)]
+mod local {
+    use std::io;
+    use std::net::{SocketAddr, TcpStream};
+    use std::os::windows::io::{FromRawSocket, RawSocket};
+    use std::ptr;
+    use std::sync::OnceLock;
+    use std::time::Duration;
+
+    use windows_sys::Win32::Networking::WinSock::{
+        AF_INET, AF_INET6, FD_SET, IN_ADDR, IN_ADDR_0, IN6_ADDR, IN6_ADDR_0, INVALID_SOCKET,
+        IPPROTO_TCP, SIO_TCP_INITIAL_RTO, SOCK_STREAM, SOCKADDR_IN, SOCKADDR_IN6, SOCKADDR_IN6_0,
+        SOCKET, SOCKET_ERROR, TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS, TCP_INITIAL_RTO_PARAMETERS,
+        TIMEVAL, WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED, WSADATA, WSAGetLastError,
+        WSAIoctl, WSASocketW, WSAStartup, connect, select,
+    };
+
+    fn last_error() -> io::Error {
+        // SAFETY: no arguments.
+        io::Error::from_raw_os_error(unsafe { WSAGetLastError() })
+    }
+
+    // std starts Winsock only with a socket of its own.
+    fn start_winsock() -> io::Result<()> {
+        static STARTED: OnceLock<i32> = OnceLock::new();
+        let result = *STARTED.get_or_init(|| {
+            // SAFETY: WSADATA is plain data that WSAStartup fills.
+            let mut data: WSADATA = unsafe { std::mem::zeroed() };
+            // SAFETY: `data` outlives the call.
+            unsafe { WSAStartup(0x202, &mut data) }
+        });
+        match result {
+            0 => Ok(()),
+            error => Err(io::Error::from_raw_os_error(error)),
+        }
+    }
+
+    // The rest is std's connect_timeout.
+    pub fn connect_local(address: SocketAddr, timeout: Duration) -> io::Result<TcpStream> {
+        start_winsock()?;
+        let family = if address.is_ipv4() { AF_INET } else { AF_INET6 };
+        // SAFETY: no protocol info, and the flags std's own sockets take.
+        let socket = unsafe {
+            WSASocketW(
+                i32::from(family),
+                SOCK_STREAM,
+                IPPROTO_TCP,
+                ptr::null(),
+                0,
+                WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT,
+            )
+        };
+        if socket == INVALID_SOCKET {
+            return Err(last_error());
+        }
+        // SAFETY: the socket is new, and the stream owns it from here.
+        let stream = unsafe { TcpStream::from_raw_socket(socket as RawSocket) };
+        let parameters = TCP_INITIAL_RTO_PARAMETERS {
+            // TCP_INITIAL_RTO_UNSPECIFIED_RTT.
+            Rtt: u16::MAX,
+            // mstcpip.h's (USHORT) -2 in a UCHAR field: 254.
+            MaxSynRetransmissions: TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS as u8,
+        };
+        let mut returned = 0;
+        // Windows before 10 1709 lacks the option and connects as before, so its failure is ignored.
+        // SAFETY: the input is the option's own type, with no output and no overlapped call.
+        let _ = unsafe {
+            WSAIoctl(
+                socket,
+                SIO_TCP_INITIAL_RTO,
+                (&raw const parameters).cast(),
+                size_of::<TCP_INITIAL_RTO_PARAMETERS>() as u32,
+                ptr::null_mut(),
+                0,
+                &mut returned,
+                ptr::null_mut(),
+                None,
+            )
+        };
+        stream.set_nonblocking(true)?;
+        let started = start_connect(socket, &address);
+        stream.set_nonblocking(false)?;
+        match started {
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                wait_connected(socket, &stream, timeout)?;
+            }
+            result => result?,
+        }
+        Ok(stream)
+    }
+
+    fn start_connect(socket: SOCKET, address: &SocketAddr) -> io::Result<()> {
+        let result = match address {
+            SocketAddr::V4(address) => {
+                let name = SOCKADDR_IN {
+                    sin_family: AF_INET,
+                    sin_port: address.port().to_be(),
+                    sin_addr: IN_ADDR {
+                        S_un: IN_ADDR_0 {
+                            S_addr: u32::from_ne_bytes(address.ip().octets()),
+                        },
+                    },
+                    sin_zero: [0; 8],
+                };
+                // SAFETY: `name` is a SOCKADDR_IN of the length given.
+                unsafe {
+                    connect(
+                        socket,
+                        (&raw const name).cast(),
+                        size_of::<SOCKADDR_IN>() as i32,
+                    )
+                }
+            }
+            SocketAddr::V6(address) => {
+                let name = SOCKADDR_IN6 {
+                    sin6_family: AF_INET6,
+                    sin6_port: address.port().to_be(),
+                    sin6_flowinfo: address.flowinfo(),
+                    sin6_addr: IN6_ADDR {
+                        u: IN6_ADDR_0 {
+                            Byte: address.ip().octets(),
+                        },
+                    },
+                    Anonymous: SOCKADDR_IN6_0 {
+                        sin6_scope_id: address.scope_id(),
+                    },
+                };
+                // SAFETY: `name` is a SOCKADDR_IN6 of the length given.
+                unsafe {
+                    connect(
+                        socket,
+                        (&raw const name).cast(),
+                        size_of::<SOCKADDR_IN6>() as i32,
+                    )
+                }
+            }
+        };
+        if result == SOCKET_ERROR {
+            Err(last_error())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn wait_connected(socket: SOCKET, stream: &TcpStream, timeout: Duration) -> io::Result<()> {
+        let mut one = FD_SET {
+            fd_count: 1,
+            fd_array: [0; 64],
+        };
+        one.fd_array[0] = socket;
+        let (mut writable, mut failed) = (one, one);
+        let wait = TIMEVAL {
+            tv_sec: i32::try_from(timeout.as_secs()).unwrap_or(i32::MAX),
+            tv_usec: timeout.subsec_micros() as i32,
+        };
+        // SAFETY: both sets hold the one socket, and Windows ignores the count.
+        let count = unsafe { select(1, ptr::null_mut(), &mut writable, &mut failed, &wait) };
+        match count {
+            SOCKET_ERROR => Err(last_error()),
+            0 => Err(io::ErrorKind::TimedOut.into()),
+            _ => match stream.take_error()? {
+                Some(error) => Err(error),
+                None if writable.fd_count == 1 => Ok(()),
+                None => Err(io::Error::other("the connect failed with no error")),
+            },
+        }
     }
 }
 
@@ -385,6 +570,28 @@ mod tests {
         assert_eq!(check.results[1].target, closed);
         assert_eq!(check.results[1].outcome, Outcome::Refused);
         assert!(check.lookups.is_empty());
+    }
+
+    #[test]
+    fn a_closed_loopback_port_is_refused_at_once() {
+        for address in ["127.0.0.1:0", "[::1]:0"] {
+            let Ok(listener) = TcpListener::bind(address) else {
+                continue;
+            };
+            let closed = listener.local_addr().unwrap();
+            drop(listener);
+            let started = Instant::now();
+            assert_eq!(
+                connect(closed, Duration::from_secs(5)),
+                (Outcome::Refused, None),
+                "{closed}"
+            );
+            assert!(
+                started.elapsed() < Duration::from_millis(500),
+                "{closed}: {:?}",
+                started.elapsed()
+            );
+        }
     }
 
     // RFC 5737's documentation range, which nothing answers.
