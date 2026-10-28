@@ -83,6 +83,7 @@ struct SnapshotCommand: AsyncParsableCommand {
                 running machine is turned off without its guest shutting down, one shutting down is waited for, and \
                 a suspended one's saved memory is discarded. A snapshot with memory resumes the machine where it \
                 was, with the processors, memory and display it had; one without boots it again if it was running. \
+                A machine the revert turned off starts again with its run's window and network choice. \
                 What the machine wrote since the snapshot is lost, with writes to its shares the guest still held.
                 """
         )

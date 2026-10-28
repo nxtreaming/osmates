@@ -20,21 +20,33 @@ public struct AfterUpdate: Codable, Hashable, Sendable {
     public var signature: String
     // Whether the machine's window was open, which it opens again with; nil opens it.
     public var opensWindow: Bool?
+    // Whether its run left out the network device its configuration has, which it leaves out again; nil keeps it.
+    public var withoutNetwork: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case action, version, signature
+        case action, version, signature, withoutNetwork
         case opensWindow = "window"
     }
 
-    public init(action: Action, version: String, signature: String, opensWindow: Bool? = nil) {
+    public init(
+        action: Action, version: String, signature: String, opensWindow: Bool? = nil, withoutNetwork: Bool? = nil
+    ) {
         self.action = action
         self.version = version
         self.signature = signature
         self.opensWindow = opensWindow
+        self.withoutNetwork = withoutNetwork
     }
 
-    public init(action: Action, build: AppBuild, opensWindow: Bool? = nil) {
-        self.init(action: action, version: build.version, signature: build.signature, opensWindow: opensWindow)
+    public init(action: Action, build: AppBuild, run: StartOptions?) {
+        self.init(
+            action: action, version: build.version, signature: build.signature, opensWindow: run?.opensWindow,
+            withoutNetwork: run?.withoutNetwork)
+    }
+
+    // The run's choices, which the machine comes back with (ADR-0093 point 10).
+    public var startOptions: StartOptions {
+        StartOptions(opensWindow: opensWindow ?? true, withoutNetwork: withoutNetwork ?? false)
     }
 
     public func encoded() throws -> Data {

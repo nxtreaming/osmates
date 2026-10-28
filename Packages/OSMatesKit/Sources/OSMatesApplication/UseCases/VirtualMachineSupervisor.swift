@@ -2907,7 +2907,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // Saves the machine first, as its policy says, then puts the snapshot back (ADR-0079). The machine counts as being
     // reverted from the start, and the snapshot it goes to stays until the end. Undo Agent Session ends `undoing`
-    // once the machine is saved, so that a save that fails leaves the session as it was.
+    // once the machine is saved, so that a save that fails leaves the session as it was. A machine that was running
+    // starts again with its run's window and network choice; memory takes the network it was saved with (ADR-0078).
     private func revertAndRestart(
         _ machine: MachineConfiguration, to target: SnapshotRecord, undoing session: AgentSessionMark?
     ) async throws -> RevertResult {
@@ -2915,7 +2916,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         await library.beginRevert(to: target)
         let saved: (before: SnapshotRecord?, notBecause: String?)
         let reverted: MachineConfiguration
-        let wasRunning: Bool
+        let run: StartOptions?
         do {
             saved = try await saveBeforeRevert(machine, to: target, undoing: session?.clientName)
             if let session {
@@ -2924,7 +2925,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     await markSessionEnded(session.session, on: [machine.id])
                 }
             }
-            (reverted, wasRunning) = try await revertFiles(of: machine, to: target)
+            (reverted, run) = try await revertFiles(of: machine, to: target)
         } catch {
             reverting.remove(machine.id)
             await library.endRevert(to: target)
@@ -2940,7 +2941,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 .workspaceForgotten(reason: "reverted to snapshot \(target.name), taken before the push"),
                 for: machine.id, name: machine.name)
         }
-        if target.includesMemory || wasRunning {
+        if target.includesMemory || run != nil {
             // After the files, so that the room the old ones give back counts; a refusal leaves the machine reverted
             // and stopped (ADR-0073).
             try await library.checkRoom(.start, for: reverted)
@@ -2958,9 +2959,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if spec.macGuestTools != nil {
                 spec.macGuestTools = target.macGuestTools ?? true
             }
-            status = try await launch(spec, installation: nil, lock: lock)
-        } else if wasRunning {
-            status = try await coldStart(reverted, options: StartOptions())
+            status = try await launch(spec, installation: nil, lock: lock, opensWindow: run?.opensWindow ?? true)
+        } else if let run {
+            status = try await coldStart(reverted, options: run)
         } else {
             status = VirtualMachineStatus(
                 id: machine.id, name: machine.name, state: .stopped, display: reverted.display)
@@ -3022,11 +3023,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // A compaction that read the old disk would swap it back over the reverted one. The running state is discarded, so
     // the machine is turned off without its guest's shutdown; one that was shutting down is waited for and stays
-    // stopped (ADR-0064 point 20).
+    // stopped (ADR-0064 point 20). `run` is the choice of the run it turned off, nil when it leaves the machine stopped.
     private func revertFiles(of machine: MachineConfiguration, to snapshot: SnapshotRecord) async throws
-        -> (machine: MachineConfiguration, wasRunning: Bool)
+        -> (machine: MachineConfiguration, run: StartOptions?)
     {
         let wasRunning = isActive(machine.id) && records[machine.id]?.status.state != .stopping
+        let run = wasRunning ? records[machine.id].map { choice(of: $0, for: machine) } : nil
         if wasRunning {
             try await turnOffForRevert(machine)
         } else if isActive(machine.id) {
@@ -3041,7 +3043,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         forgetLayout(of: machine.id)
         countLayout(of: machine)
-        return (reverted, wasRunning)
+        return (reverted, run)
+    }
+
+    private func choice(of record: Record, for machine: MachineConfiguration) -> StartOptions {
+        StartOptions(
+            opensWindow: record.opensWindow, withoutNetwork: record.spec.network == nil && machine.network != nil)
     }
 
     // A worker that has not checked in cannot be asked, so it is force-quit, which it answers as a forced stop
@@ -3613,9 +3620,10 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             append(.state(state, detail: nil), for: spec.id, name: spec.name)
             adoptInstall(creation)
         } else {
+            // The run's window choice, which a revert's start and an update's mark keep.
             records[spec.id] = Record(
                 spec: spec, status: status, control: control, stoppedAt: state.isFinal ? .now : nil,
-                lock: assignment.lock)
+                lock: assignment.lock, opensWindow: assignment.opensWindow)
             append(.state(state, detail: nil), for: spec.id, name: spec.name)
         }
         await adoptControl(of: assignment)
@@ -3761,13 +3769,15 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         await bootFromDisk(
             id,
             because: "Its memory, saved by OSMates \(marked.version) for the update, does not load in OSMates "
-                + "\(build?.version ?? identity.version): \(reason)")
+                + "\(build?.version ?? identity.version): \(reason)",
+            withoutNetwork: marked.startOptions.withoutNetwork)
     }
 
     // Saved memory the machine did not take left it stopped: it starts from the reverted disk with its configuration,
-    // network included, which a restore's spec may leave out (ADR-0078, ADR-0079). The snapshot its start took first is
+    // network included, which a restore's spec may leave out (ADR-0078, ADR-0079); memory the update saved leaves out
+    // the network its run left out, as the update's mark says (ADR-0093 point 10). The snapshot its start took first is
     // still to be told (ADR-0094).
-    private func bootFromDisk(_ id: VirtualMachineID, because failure: String) async {
+    private func bootFromDisk(_ id: VirtualMachineID, because failure: String, withoutNetwork: Bool = false) async {
         guard let record = records[id], record.status.state == .stopped else { return }
         var spec = record.spec
         spec.savedState = nil
@@ -3775,8 +3785,8 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         do {
             if let machine = try await library.machines().first(where: { $0.id == id }) {
                 _ = try await coldStart(
-                    machine, options: StartOptions(opensWindow: record.opensWindow), startNote: note,
-                    savedFirst: record.savedFirst)
+                    machine, options: StartOptions(opensWindow: record.opensWindow, withoutNetwork: withoutNetwork),
+                    startNote: note, savedFirst: record.savedFirst)
                 return
             }
             _ = try await launch(
@@ -4385,9 +4395,9 @@ extension VirtualMachineSupervisor {
         }
     }
 
-    // Whether the machine's run opened its window, which the next osmatesd's start does again.
-    public func opensWindow(of id: VirtualMachineID) -> Bool? {
-        records[id].map(\.opensWindow)
+    // The choices of the machine's run, which the next osmatesd's start makes again.
+    public func startOptions(of machine: MachineConfiguration) -> StartOptions? {
+        records[machine.id].map { choice(of: $0, for: machine) }
     }
 }
 

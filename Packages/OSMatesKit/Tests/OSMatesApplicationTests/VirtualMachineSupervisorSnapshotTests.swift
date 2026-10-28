@@ -455,12 +455,13 @@ extension VirtualMachineSupervisorTests {
         #expect(saved.origin == .beforeRevert(target: session.name, undoing: "claude-code"))
     }
 
-    // A memory snapshot of a run without the network, whose memory then does not load: osmatesd starts the disk with
-    // the configuration's network (ADR-0078).
+    // A memory snapshot of a run without the network or a window, whose memory then does not load: osmatesd starts the
+    // disk with the configuration's network and the run's window (ADR-0078, ADR-0079 point 2).
     @Test func bootsTheDiskWithItsNetworkWhenSavedMemoryDoesNotLoad() async throws {
         let supervisor = makeSupervisor()
         let machine = try await createMachine(in: supervisor)
-        _ = try await supervisor.startMachine(named: "dev", options: StartOptions(withoutNetwork: true))
+        _ = try await supervisor.startMachine(
+            named: "dev", options: StartOptions(opensWindow: false, withoutNetwork: true))
         _ = try await supervisor.checkIn(machine.id, worker: 7, control: control)
         try await supervisor.report(.running, detail: nil, for: machine.id)
         let warm = try await supervisor.createSnapshot(of: "dev", named: "warm", includingMemory: true)
@@ -468,6 +469,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await reverting(supervisor, "dev", to: "warm")
         let restore = try await supervisor.checkIn(machine.id, worker: 8, control: control)
         #expect(restore.spec.savedState != nil && restore.spec.network == nil)
+        #expect(!restore.opensWindow)
 
         try await supervisor.report(
             .stopped, detail: "The saved memory did not load: it differs", restoreFailure: "it differs",
@@ -477,8 +479,76 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.report(.running, detail: nil, for: machine.id)
 
         #expect(boot.spec.savedState == nil && boot.spec.network == machine.network)
+        #expect(!boot.opensWindow)
         let status = try await supervisor.info(of: "dev").status
         #expect(status.state == .running && status.detail?.contains("from its disk") == true)
+    }
+
+    // A revert that starts a running machine again keeps the window its run had, from memory or the disk (ADR-0079
+    // point 2).
+    @Test(arguments: [false, true], [false, true])
+    func aRevertStartsTheMachineAgainWithItsRunsWindow(opensWindow: Bool, includingMemory: Bool) async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+        _ = try await supervisor.startMachine(named: "dev", options: StartOptions(opensWindow: opensWindow))
+        _ = try await supervisor.checkIn(machine.id, worker: 7, control: control)
+        try await supervisor.report(.running, detail: nil, for: machine.id)
+        _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: includingMemory)
+
+        let result = try await reverting(supervisor, "dev", to: "clean")
+
+        #expect(result.status.state == .starting)
+        let again = try await supervisor.checkIn(machine.id, worker: 8, control: control)
+        #expect(again.opensWindow == opensWindow)
+        #expect((again.spec.savedState != nil) == includingMemory && again.spec.network == machine.network)
+    }
+
+    // A run without its network device starts again without it from the disk; the configuration keeps the network
+    // (ADR-0078 point 7).
+    @Test func aDiskRevertStartsARunWithoutItsNetworkWithoutIt() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+        _ = try await supervisor.startMachine(named: "dev", options: StartOptions(withoutNetwork: true))
+        _ = try await supervisor.checkIn(machine.id, worker: 7, control: control)
+        try await supervisor.report(.running, detail: nil, for: machine.id)
+        _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+
+        _ = try await reverting(supervisor, "dev", to: "clean")
+
+        let again = try await supervisor.checkIn(machine.id, worker: 8, control: control)
+        #expect(machine.network != nil && again.spec.network == nil && again.opensWindow)
+        #expect(try await library.machine(named: "dev").network == machine.network)
+    }
+
+    // A machine that was not running has no run to follow: memory starts it with its window.
+    @Test func aMemoryRevertOfAStoppedMachineOpensItsWindow() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+        _ = try await supervisor.startMachine(named: "dev", options: StartOptions(opensWindow: false))
+        _ = try await supervisor.checkIn(machine.id, worker: 7, control: control)
+        try await supervisor.report(.running, detail: nil, for: machine.id)
+        _ = try await supervisor.createSnapshot(of: "dev", named: "warm", includingMemory: true)
+        launcher.exit(7)
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+
+        _ = try await supervisor.revert("dev", to: "warm")
+
+        #expect(try await supervisor.checkIn(machine.id, worker: 8, control: control).opensWindow)
+    }
+
+    // A restarted osmatesd takes the run's window from the worker's rejoin, so that a revert keeps it.
+    @Test func aRevertAfterARejoinKeepsTheRunsWindow() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+        let spec = try await library.startSpec(for: machine)
+        _ = try await supervisor.rejoin(
+            MachineAssignment(spec: spec, opensWindow: false), state: .running, worker: 7, control: control)
+        #expect(await supervisor.startOptions(of: machine)?.opensWindow == false)
+        _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+
+        _ = try await reverting(supervisor, "dev", to: "clean")
+
+        #expect(try await !supervisor.checkIn(machine.id, worker: 8, control: control).opensWindow)
     }
 
     // The person's Keep holds a session's snapshot beside the last 3 (ADR-0077 point 10).
