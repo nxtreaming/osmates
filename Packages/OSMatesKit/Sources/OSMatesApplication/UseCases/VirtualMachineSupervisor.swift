@@ -2396,7 +2396,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // could not; nothing is sent to the machine (ADR-0051).
     private func waitForSetup(of spec: VirtualMachineSpec) async throws {
         let deadline = ContinuousClock.now + timing.setupBootTimeout
-        while WindowsInstallation.setupStart(in: library.console(of: spec)) != .started {
+        while WindowsInstallation.setupStart(in: library.console(of: spec, last: Self.maximumLog)) != .started {
             reapExitedWorkers()
             if let stopped = stopOnRequest(of: spec.id) {
                 throw ServiceError.installationFailed(stopped)
@@ -2418,7 +2418,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // Why the firmware could not start Windows Setup, once its console says so; a loader that fails after it started
     // returns to the firmware, which says that too.
     private func setupFailure(of spec: VirtualMachineSpec) -> String? {
-        guard case .failed(let status) = WindowsInstallation.setupStart(in: library.console(of: spec)) else {
+        guard
+            case .failed(let status) = WindowsInstallation.setupStart(
+                in: library.console(of: spec, last: Self.maximumLog))
+        else {
             return nil
         }
         return "The firmware could not start Windows Setup\(status.isEmpty ? "" : " (\(status))"). It needs "
@@ -3476,7 +3479,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             guard let spec = record?.spec ?? configuration.map(library.spec(for:)) else {
                 throw ServiceError.noSuchMachine(name)
             }
-            text = library.console(of: spec)
+            text = library.console(of: spec, last: limit)
         case .worker:
             guard isActive(id), let control = record?.control else {
                 throw ServiceError.invalidInput("A worker's log can be read while its machine runs.")

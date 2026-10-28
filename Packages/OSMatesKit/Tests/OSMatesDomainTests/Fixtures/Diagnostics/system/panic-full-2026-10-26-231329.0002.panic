@@ -1,0 +1,587 @@
+{"bug_type":"210","timestamp":"2026-10-26 23:13:29.00 +0700","os_version":"macOS 27.0.1 (26A434)","roots_installed":0,"incident_id":"F4528042-3DE5-4C72-A35F-6A2A14D3480F"}
+{
+  "PanicLogUtilizationMetrics": {
+    "OtherLogLengthInBytes": 73,
+    "PanicLogLengthInBytes": 7752,
+    "PanicRegionSizeInBytes": 1605632,
+    "PercentUsed": 41,
+    "StackshotLengthInBytes": 651199,
+    "UsedSizeInBytes": 659841
+  },
+  "binaryImages": [
+    [
+      "d46fc75b-a889-3796-a66c-d28fdd50fb68",
+      18446741874883837952,
+      "T"
+    ],
+    [
+      "00000000-0000-0000-0000-000000000000",
+      0,
+      "A"
+    ],
+    [
+      "f0a296ee-2d50-3d56-a383-289d9f2c382f",
+      18446741874851319056,
+      "T"
+    ]
+  ],
+  "bug_type": "210",
+  "build": "macOS 27.0.1 (26A434)",
+  "codeSigningMonitor": 2,
+  "crashReporterKey": "8D2E6F0A-1B3C-4D5E-8F90-A1B2C3D4E5F6",
+  "date": "2026-10-26 23:13:29.49 +0700",
+  "developerMode": 1,
+  "embeddedPanicHeaderVersion": "9",
+  "incident": "F4528042-3DE5-4C72-A35F-6A2A14D3480F",
+  "isLocked": 1,
+  "kernel": "Darwin Kernel Version 27.0.0: Tue Aug 11 21:05:48 PDT 2026; root:xnu-13432.1.9~1/RELEASE_ARM64_T6041",
+  "memoryStatus": {
+    "busyBufferCount": 0,
+    "compressions": 2834440980,
+    "compressorSize": 381723,
+    "decompressions": 1337856455,
+    "memoryPages": {
+      "active": 398806,
+      "fileBacked": 267988,
+      "free": 23887,
+      "inactive": 391648,
+      "purgeable": 394,
+      "speculative": 7766,
+      "throttled": 0,
+      "wired": 332858
+    },
+    "memoryPressure": false,
+    "memoryPressureDetails": {
+      "pagesReclaimed": 0,
+      "pagesWanted": 0
+    },
+    "pageSize": 16384
+  },
+  "notes": [
+    "Source: (null)",
+    "missing stackshot buffer or size",
+    "missing stackshot buffer or size",
+    "Process 44125 is in transition type 1",
+    "Process -56023 is in transition type 1"
+  ],
+  "otherString": "\n** Stackshot Succeeded ** Bytes Traced 651199 (Uncompressed 1546848) **\n",
+  "panicFlags": "0x802",
+  "panicProcessingFlags": "0x0",
+  "panicProcessingInfo": "Panic Timing info: (timing: Panic info created, timestamp: 12561426488953) ",
+  "panicString": "panic(cpu 1 caller 0xfffffe004dc7ffd0): Kernel data abort. at pc 0xfffffe004cd55d78, lr 0xf6c07e004db5dbb0 (saved state: 0xfffffe6bcf66b430)\n\t  x0:  0x0000000000000000 x1:  0xfffffe1875575450  x2:  0x0000000000000000  x3:  0x0000000000000000\n\t  x4:  0x0000000000000000 x5:  0x0000000000017700  x6:  0x0000000000000000  x7:  0x00000b6ca7c9786e\n\t  x8:  0x0000000000000000 x9:  0xfffffe28d3dbf4f0  x10: 0xfffffe004e1c10d8  x11: 0xfffffe004e1c2f98\n\t  x12: 0x00000b6ca7caf24a x13: 0x00000b6ca7caf24a  x14: 0x0000000080bd66e0  x15: 0x000000000148e92c\n\t  x16: 0x2badfe004e1c2f98 x17: 0x000000000000bd41  x18: 0x0000000000000000  x19: 0xfffffe1d37ae7800\n\t  x20: 0xfffffe1875575450 x21: 0x0000000000000000  x22: 0xfffffe1875575450  x23: 0xfffffe1d37ae7800\n\t  x24: 0x41bafe004cd55d4c x25: 0xfffffe1d3bf4e1b0  x26: 0xfffffe2306607250  x27: 0xfffffe1872cdf500\n\t  x28: 0xfffffe004e14f000 fp:  0xfffffe6bcf66b7d0  lr:  0xf6c07e004db5dbb0  sp:  0xfffffe6bcf66b780\n\t  pc:  0xfffffe004cd55d78 cpsr: 0x60400208         esr: 0x0000000096000006  far: 0x0000000000000000\n\nDebugger message: panic\nMemory ID: 0x6\nOS release type: User\nOS version: 26A434\nKernel version: Darwin Kernel Version 27.0.0: Tue Aug 11 21:05:48 PDT 2026; root:xnu-13432.1.9~1/RELEASE_ARM64_T6041\nFileset Kernelcache UUID: B236AF9BCB51782B61210B468C39922E\nKernel UUID: D46FC75B-A889-3796-A66C-D28FDD50FB68\nBoot session UUID: F4528042-3DE5-4C72-A35F-6A2A14D3480F\niBoot Stage 1 version: mBoot-20457.1.29\niBoot version: mBoot-20457.1.29\nsecure boot?: YES\nroots installed: 0\nPaniclog version: 16\nDebug Header address: 0xfffffe0028781000\nDebug Header entry count: 3\nTXM load address: 0xfffffe0038680000\nTXM UUID: 3B35DCEB-F998-3668-995D-74DFC7A0B6EB\nDebug Header kernelcache load address: 0xfffffe0048680000\nDebug Header kernelcache UUID: B236AF9B-CB51-782B-6121-0B468C39922E\nSPTM version: SPTM-820.0.22|2026-08-08:13:06:06.975686|\nSPTM load address: 0xfffffe0028680000\nSPTM UUID: 05E7870E-4D14-34C3-8430-16731B5FE8F1\nKernelCache slide: 0x000000004167c000\nKernelCache base:  0xfffffe0048680000\nKernel slide:      0x0000000041684000\nKernel text base:  0xfffffe0048688000\nKernel text exec slide: 0x00000000462dc000\nKernel text exec base:  0xfffffe004d2e0000\nmach_absolute_time: 0xb6ca7eabe50\nEpoch Time:        sec       usec\n  Boot    : 0x6ad75691 0x0000d136\n  Sleep   : 0x00000000 0x00000000\n  Wake    : 0x00000000 0x00000000\n  Calendar: 0x6adf5306 0x0004f5d0\n\nZone info:\n  Zone map: 0xfffffe100a000000 - 0xfffffe360a000000\n  . VM    : 0xfffffe100a000000 - 0xfffffe15d6000000\n  . RO    : 0xfffffe15d6000000 - 0xfffffe1870000000\n  . GEN0  : 0xfffffe1870000000 - 0xfffffe1e3c000000\n  . GEN1  : 0xfffffe1e3c000000 - 0xfffffe2408000000\n  . GEN2  : 0xfffffe2408000000 - 0xfffffe29d4000000\n  . GEN3  : 0xfffffe29d4000000 - 0xfffffe2fa0000000\n  . DATA  : 0xfffffe2fa0000000 - 0xfffffe360a000000\n  Metadata: 0xfffffe380c010000 - 0xfffffe3815810000\n  Bitmaps : 0xfffffe3815810000 - 0xfffffe3819df0000\n  Extra   : 0 - 0\n\nCORE 0 [EACC0] recently retired instr at 0x0000000000000000\nCORE 1 [EACC0] recently retired instr at 0x0000000000000000\nCORE 2 [EACC0] recently retired instr at 0x0000000000000000\nCORE 3 [EACC0] recently retired instr at 0x0000000000000000\nCORE 4 [PACC1] recently retired instr at 0x0000000000000000\nCORE 5 [PACC1] recently retired instr at 0x0000000000000000\nCORE 6 [PACC1] recently retired instr at 0x0000000000000000\nCORE 7 [PACC1] recently retired instr at 0x0000000000000000\nCORE 8 [PACC2] recently retired instr at 0x0000000000000000\nCORE 9 [PACC2] recently retired instr at 0x0000000000000000\nCORE 10 [PACC2] recently retired instr at 0x0000000000000000\nCORE 11 [PACC2] recently retired instr at 0x0000000000000000\nTPIDRx_ELy = {1: 0xfffffe1d39bac890  0: 0x0000000000000001  0ro: 0x000000016f0770e0 }\nCORE 0: PC=0xfffffe004d320d14, LR=0xfffffe004d320c7c, FP=0xfffffe6bce06b8d0\nCORE 1 is the one that panicked. Check the full backtrace for details.\nCORE 2: PC=0xfffffe004da90a5c, LR=0xfffffe004db178e0, FP=0xfffffe6bccceb800\nCORE 3: PC=0xfffffe004d2e36c0, LR=0x0000000191074c20, FP=0xfffffe6bcf70bf20\nCORE 4: PC=0xfffffe004dc68a00, LR=0xfffffe004d2e6c90, FP=0xfffffe9cb2017ff0\nCORE 5: PC=0x00000001910c3db8, LR=0x0000000105fa4bbc, FP=0x00000001731018e0\nCORE 6: PC=0xfffffe004d3761a4, LR=0xfffffe004d3761a0, FP=0xfffffe6bccd8bee0\nCORE 7: PC=0xfffffe004d3761a0, LR=0xfffffe004d3761a0, FP=0xfffffe6bce56bee0\nCORE 8: PC=0xfffffe004d456a24, LR=0xfffffe004d456a04, FP=0xfffffe6bcab3b8b0\nCORE 9: PC=0xfffffe004dc6689c, LR=0xfffffe004dc66888, FP=0xfffffe6bcd06bb70\nCORE 10: PC=0xfffffe004dc665cc, LR=0xfffffe004dc665b8, FP=0xfffffe6bceb5b760\nCORE 11: PC=0xfffffe004d2e36c4, LR=0x0000000190ecbde8, FP=0xfffffe6bcd14bf20\nCompressor Info: 5% of compressed pages limit (OK) and 11% of segments limit (OK) with 4 swapfiles and OK swap space\nPanicked task 0xfffffe2306607930: 0 pages, 1 threads: pid 44125: InternetSharing\nPanicked thread: 0xfffffe1d39bac890, backtrace: 0xfffffe6bcf66aa00, tid: 68397477\n\t\t  lr: 0xfffffe004d334b0c  fp: 0xfffffe6bcf66aaa0\n\t\t  lr: 0xfffffe004d4c5c28  fp: 0xfffffe6bcf66ab10\n\t\t  lr: 0xfffffe004d4c3a9c  fp: 0xfffffe6bcf66abd0\n\t\t  lr: 0xfffffe004d2e3664  fp: 0xfffffe6bcf66abe0\n\t\t  lr: 0xfffffe004d334e30  fp: 0xfffffe6bcf66b100\n\t\t  lr: 0xfffffe004dc6fcdc  fp: 0xfffffe6bcf66b120\n\t\t  lr: 0xfffffe004dc7ffd0  fp: 0xfffffe6bcf66b2a0\n\t\t  lr: 0xfffffe004d4c5a6c  fp: 0xfffffe6bcf66b350\n\t\t  lr: 0xfffffe004d4c3ae4  fp: 0xfffffe6bcf66b410\n\t\t  lr: 0xfffffe004d2e3664  fp: 0xfffffe6bcf66b420\n\t\t  lr: 0xfffffe004cd55d78  fp: 0xfffffe6bcf66b7d0\n\t\t  lr: 0xfffffe004db5dbb0  fp: 0xfffffe6bcf66b820\n\t\t  lr: 0xfffffe004cd578c0  fp: 0xfffffe6bcf66b840\n\t\t  lr: 0xfffffe004d8dece8  fp: 0xfffffe6bcf66b8a0\n\t\t  lr: 0xfffffe004d9756fc  fp: 0xfffffe6bcf66b930\n\t\t  lr: 0xfffffe004d975de4  fp: 0xfffffe6bcf66b970\n\t\t  lr: 0xfffffe004d8c4160  fp: 0xfffffe6bcf66ba10\n\t\t  lr: 0xfffffe004d8c564c  fp: 0xfffffe6bcf66bad0\n\t\t  lr: 0xfffffe004d8c5cc4  fp: 0xfffffe6bcf66bb50\n\t\t  lr: 0xfffffe004d8f1950  fp: 0xfffffe6bcf66bc40\n\t\t  lr: 0xfffffe004d39b184  fp: 0xfffffe6bcf66bd10\n\t\t  lr: 0xfffffe004d39fa90  fp: 0xfffffe6bcf66bd60\n\t\t  lr: 0xfffffe004d329ee8  fp: 0xfffffe6bcf66bdb0\n\t\t  lr: 0xfffffe004d2e4044  fp: 0xfffffe6bcf66bdc0\n\t\t  lr: 0xfffffe004d4c3870  fp: 0xfffffe6bcf66bde0\n\t\t  lr: 0xfffffe004d8f039c  fp: 0xfffffe6bcf66bdf0\n\t\t  lr: 0xfffffe004da801f0  fp: 0xfffffe6bcf66be50\n\t\t  lr: 0xfffffe004d4c3b78  fp: 0xfffffe6bcf66bf10\n\t\t  lr: 0xfffffe004d2e3664  fp: 0xfffffe6bcf66bf20\n\t\t  lr: 0x000000019107c5dc  fp: 0x0000000000000000\n      Kernel Extensions in backtrace:\n         com.apple.iokit.IOUserEthernet(1.0.1)[7D9B4C3B-9559-3443-9041-82C3D2ED258E]@0xfffffe004cd51ef0->0xfffffe004cd57dcf\n            dependency: com.apple.driver.AppleMobileFileIntegrity(1.0.5)[1ABDF511-33E5-35E2-A8BE-0AFD0FAB06C9]@0xfffffe004b166bb0->0xfffffe004b19e0db\n            dependency: com.apple.iokit.IONetworkingFamily(3.4)[6D6673F0-D592-36F4-B789-A5A6632C33B2]@0xfffffe004c508040->0xfffffe004c52610f\n\n\nlast started kext at 66551459804: com.apple.driver.usb.cdc.ncm\t5.0.0 (addr 0xfffffe0048f18d90, size 11098)\nPost-boot loaded kexts:\ncom.apple.driver.usb.AppleUSBHostiOSDevice [loaded at 0x6ad7615f]\ncom.apple.filesystems.udf [loaded at 0x6ad7597d]\ncom.apple.filesystems.autofs [loaded at 0x6ad756ee]\ncom.apple.driver.AppleTopCaseHIDEventDriver [loaded at 0x6ad7569d]\ncom.apple.driver.usb.cdc.ncm [loaded at 0x6ad7615f]\ncom.apple.driver.driverkit.serial [loaded at 0x6ad756ee]\ncom.apple.driver.AppleHIDKeyboard [loaded at 0x6ad7569d]\ncom.apple.driver.AppleMultitouchDriver [loaded at 0x6ad7569d]\ncom.apple.driver.AppleInputDeviceSupport [loaded at 0x6ad7569d]\ncom.apple.driver.usb.cdc.ecm [loaded at 0x6ad75697]\ncom.apple.driver.usb.cdc.acm [loaded at 0x6ad75697]\ncom.apple.driver.usb.serial [loaded at 0x6ad75697]\n\n",
+  "panicTimeInSecsAndUsecs": "wall 1793020678 s 325057 us",
+  "processByPid": {
+    "1": {
+      "codeSigningAuxiliaryInfo": 139586437120,
+      "copyOnWriteFaults": 77,
+      "csFlags": 570522385,
+      "csTrustLevel": 4294967295,
+      "flags": [
+        "sharedRegionSystem"
+      ],
+      "groupID": 0,
+      "jetsamCoalition": 3,
+      "pageFaults": 35530457,
+      "pageIns": 49868,
+      "parentPid": 0,
+      "pid": 1,
+      "processUptime": 523379.3271949291,
+      "procname": "launchd",
+      "rawFlags": "0x10040080001",
+      "residentMemoryBytes": 28541240,
+      "spawnFlags": 16448,
+      "systemTimeTask": 7174.18629175,
+      "threadById": {
+        "4182": {
+          "basePriority": 31,
+          "continuation": [
+            0,
+            6534816
+          ],
+          "id": 4182,
+          "lastRunTime": 9.853573791,
+          "notice": "Unmapped pages caused truncated backtrace (resampling disabled)",
+          "schedPriority": 31,
+          "snapshotFlags": [
+            "kUser64_p",
+            "kThreadTruncatedBT",
+            "kThreadFaultedBT",
+            "kThreadTriedFaultBT",
+            "kThreadTruncUserBT"
+          ],
+          "state": [
+            "TH_WAIT"
+          ],
+          "systemTime": 1.844133625,
+          "system_usec": 1844133,
+          "userFrames": [
+            [
+              16,
+              8717744
+            ]
+          ],
+          "userTime": 3e-06,
+          "user_usec": 3,
+          "waitEvent": [
+            1,
+            9465705857053727449
+          ]
+        },
+        "68374896": {
+          "basePriority": 37,
+          "continuation": [
+            0,
+            6043308
+          ],
+          "id": 68374896,
+          "lastRunTime": 3.857065125,
+          "schedPriority": 37,
+          "snapshotFlags": [
+            "kUser64_p",
+            "kThreadIdleWorker"
+          ],
+          "state": [
+            "TH_WAIT"
+          ],
+          "systemTime": 0.30781475,
+          "system_usec": 307814,
+          "userFrames": [
+            [
+              16,
+              8694252
+            ],
+            [
+              16,
+              8948960
+            ]
+          ],
+          "userTime": 0.119237666,
+          "user_usec": 119237,
+          "waitEvent": [
+            1,
+            8931955099577545449
+          ]
+        },
+        "68394931": {
+          "basePriority": 37,
+          "continuation": [
+            0,
+            6043308
+          ],
+          "id": 68394931,
+          "lastRunTime": 5.405079125,
+          "schedPriority": 37,
+          "snapshotFlags": [
+            "kUser64_p",
+            "kThreadIdleWorker"
+          ],
+          "state": [
+            "TH_WAIT"
+          ],
+          "systemTime": 0.000159416,
+          "system_usec": 159,
+          "userFrames": [
+            [
+              16,
+              8694252
+            ],
+            [
+              16,
+              8948960
+            ]
+          ],
+          "userTime": 3.9875e-05,
+          "user_usec": 39,
+          "waitEvent": [
+            1,
+            6749128397435336007
+          ]
+        }
+      },
+      "timesDidThrottle": 2,
+      "timesThrottled": 135,
+      "userID": 0,
+      "userTimeTask": 3109.174330166
+    },
+    "395": {
+      "codeSigningAuxiliaryInfo": 144119586122366976,
+      "copyOnWriteFaults": 153,
+      "csFlags": 570522385,
+      "csTrustLevel": 4294967295,
+      "flags": [
+        "isImpDonor",
+        "isDirtyTracked",
+        "sharedRegionSystem"
+      ],
+      "groupID": 0,
+      "jetsamCoalition": 324,
+      "pageFaults": 9306528,
+      "pageIns": 259118,
+      "parentPid": 1,
+      "pid": 395,
+      "processUptime": 523304.3271949291,
+      "procname": "apsd",
+      "rawFlags": "0x10044084001",
+      "residentMemoryBytes": 9683520,
+      "spawnFlags": 16448,
+      "systemTimeTask": 161.34203125,
+      "threadById": {
+        "4371": {
+          "basePriority": 31,
+          "continuation": [
+            0,
+            199048
+          ],
+          "dispatch_queue_label": "com.apple.main-thread",
+          "id": 4371,
+          "lastRunTime": 8.482034166,
+          "schedPriority": 31,
+          "snapshotFlags": [
+            "kUser64_p",
+            "kHasDispatchSerial",
+            "kThreadMain"
+          ],
+          "state": [
+            "TH_WAIT"
+          ],
+          "systemTime": 105.366583416,
+          "system_usec": 105366583,
+          "userFrames": [
+            [
+              16,
+              8686624
+            ],
+            [
+              16,
+              8722984
+            ],
+            [
+              16,
+              8687532
+            ],
+            [
+              16,
+              9759468
+            ],
+            [
+              16,
+              9753396
+            ],
+            [
+              16,
+              10647596
+            ],
+            [
+              16,
+              33885532
+            ],
+            [
+              16,
+              34380748
+            ],
+            [
+              20,
+              863684
+            ],
+            [
+              16,
+              4947584
+            ],
+            [
+              1,
+              0
+            ]
+          ],
+          "userTime": 150.532918375,
+          "user_usec": 150532918
+        },
+        "68393403": {
+          "basePriority": 31,
+          "continuation": [
+            0,
+            6043308
+          ],
+          "id": 68393403,
+          "lastRunTime": 8.481834541,
+          "schedPriority": 31,
+          "snapshotFlags": [
+            "kUser64_p",
+            "kThreadIdleWorker"
+          ],
+          "state": [
+            "TH_WAIT"
+          ],
+          "systemTime": 4.8208e-05,
+          "system_usec": 48,
+          "userFrames": [
+            [
+              16,
+              8694252
+            ],
+            [
+              16,
+              8948960
+            ]
+          ],
+          "userTime": 9.375e-06,
+          "user_usec": 9,
+          "waitEvent": [
+            1,
+            14429329225876876913
+          ]
+        },
+        "68393404": {
+          "basePriority": 31,
+          "continuation": [
+            0,
+            6043308
+          ],
+          "id": 68393404,
+          "lastRunTime": 523387.566821916,
+          "schedPriority": 31,
+          "snapshotFlags": [
+            "kUser64_p",
+            "kThreadIdleWorker"
+          ],
+          "state": [
+            "TH_WAIT"
+          ],
+          "systemTime": 0,
+          "system_usec": 0,
+          "userFrames": [
+            [
+              1,
+              0
+            ]
+          ],
+          "userTime": 0,
+          "user_usec": 0,
+          "waitEvent": [
+            1,
+            6012285809684380525
+          ]
+        }
+      },
+      "timesDidThrottle": 0,
+      "timesThrottled": 0,
+      "userID": 0,
+      "userTimeTask": 175.200778791,
+      "waitInfo": [
+        "thread 4371: mach_msg receive on port set 0xeb3ae7aa107485eb"
+      ]
+    },
+    "404": {
+      "codeSigningAuxiliaryInfo": 0,
+      "copyOnWriteFaults": 72,
+      "csFlags": 570506001,
+      "csTrustLevel": 4294967295,
+      "flags": [
+        "isImpDonor",
+        "uuidFaultFlags0x00700000",
+        "isDirtyTracked",
+        "sharedRegionSystem"
+      ],
+      "groupID": 0,
+      "jetsamCoalition": 342,
+      "pageFaults": 91780,
+      "pageIns": 2968,
+      "parentPid": 1,
+      "pid": 404,
+      "processUptime": 523304.3271949291,
+      "procname": "autofsd",
+      "rawFlags": "0x10044784001",
+      "residentMemoryBytes": 1982776,
+      "spawnFlags": 16448,
+      "systemTimeTask": 5.047839041,
+      "threadById": {
+        "6371": {
+          "basePriority": 20,
+          "continuation": [
+            0,
+            6534816
+          ],
+          "id": 6371,
+          "lastRunTime": 25.838837416,
+          "schedPriority": 20,
+          "snapshotFlags": [
+            "kUser64_p"
+          ],
+          "state": [
+            "TH_WAIT"
+          ],
+          "systemTime": 0.026212625,
+          "system_usec": 26212,
+          "userFrames": [
+            [
+              16,
+              8717744
+            ],
+            [
+              16,
+              7209400
+            ],
+            [
+              1,
+              0
+            ]
+          ],
+          "userTime": 1.5e-06,
+          "user_usec": 1,
+          "waitEvent": [
+            1,
+            388068741545806375
+          ]
+        },
+        "68385575": {
+          "basePriority": 20,
+          "continuation": [
+            0,
+            6043308
+          ],
+          "id": 68385575,
+          "lastRunTime": 25.85497275,
+          "schedPriority": 20,
+          "snapshotFlags": [
+            "kUser64_p",
+            "kThreadIOPassive",
+            "kThreadIdleWorker"
+          ],
+          "state": [
+            "TH_WAIT"
+          ],
+          "systemTime": 5.7875e-05,
+          "system_usec": 57,
+          "userFrames": [
+            [
+              1,
+              0
+            ]
+          ],
+          "userTime": 0,
+          "user_usec": 0,
+          "waitEvent": [
+            1,
+            17716552045343730157
+          ]
+        }
+      },
+      "timesDidThrottle": 0,
+      "timesThrottled": 0,
+      "userID": 0,
+      "userTimeTask": 0.160333958
+    },
+    "84299": {
+      "codeSigningAuxiliaryInfo": 0,
+      "copyOnWriteFaults": 157,
+      "csFlags": 1644245781,
+      "csTrustLevel": 4294967295,
+      "flags": [
+        "isImpDonor",
+        "uuidFaultFlags0x00700000",
+        "sharedRegionSystem"
+      ],
+      "groupID": 20,
+      "jetsamCoalition": 155715,
+      "pageFaults": 6204,
+      "pageIns": 182,
+      "parentPid": 1,
+      "pid": 84299,
+      "processUptime": 1456.327194929123,
+      "procname": "osmatesd",
+      "rawFlags": "0x10040784001",
+      "residentMemoryBytes": 5849736,
+      "spawnFlags": 16450,
+      "systemTimeTask": 0.064438416,
+      "threadById": {
+        "68047323": {
+          "basePriority": 31,
+          "continuation": [
+            0,
+            6534816
+          ],
+          "id": 68047323,
+          "lastRunTime": 1456.009065875,
+          "notice": "Unmapped pages caused truncated backtrace (resampling disabled)",
+          "schedPriority": 31,
+          "snapshotFlags": [
+            "kUser64_p",
+            "kThreadTruncatedBT",
+            "kThreadFaultedBT",
+            "kThreadTriedFaultBT",
+            "kThreadTruncUserBT"
+          ],
+          "state": [
+            "TH_WAIT"
+          ],
+          "systemTime": 8.25e-06,
+          "system_usec": 8,
+          "userFrames": [
+            [
+              16,
+              8717744
+            ],
+            [
+              16,
+              7209400
+            ],
+            [
+              1,
+              0
+            ]
+          ],
+          "userTime": 1.291e-06,
+          "user_usec": 1,
+          "waitEvent": [
+            1,
+            7717342301793282227
+          ]
+        },
+        "68377210": {
+          "basePriority": 31,
+          "continuation": [
+            0,
+            6043308
+          ],
+          "id": 68377210,
+          "lastRunTime": 62.615490291,
+          "schedPriority": 31,
+          "snapshotFlags": [
+            "kUser64_p",
+            "kThreadIdleWorker"
+          ],
+          "state": [
+            "TH_WAIT"
+          ],
+          "systemTime": 0.001451125,
+          "system_usec": 1451,
+          "userFrames": [
+            [
+              16,
+              8694252
+            ],
+            [
+              16,
+              8948960
+            ]
+          ],
+          "userTime": 0.000460583,
+          "user_usec": 460,
+          "waitEvent": [
+            1,
+            12284668264426692839
+          ]
+        }
+      },
+      "timesDidThrottle": 0,
+      "timesThrottled": 0,
+      "userID": 501,
+      "userTimeTask": 0.041870208
+    }
+  },
+  "product": "Mac16,11",
+  "roots_installed": 0,
+  "socId": "6040",
+  "socRevision": "11",
+  "trmStatus": 8192,
+  "wasUnlockedSinceBoot": 1
+}

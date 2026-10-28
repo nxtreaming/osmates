@@ -59,6 +59,49 @@ extension FileMachineStore {
             network: .nat(macAddress: seed.macAddress), account: GuestAccount(user: "dat"))
     }
 
+    // A console's end comes from the file's end, from its first whole UTF-8 sequence (ADR-0100 point 6).
+    @Test func readsTheEndOfTheConsole() throws {
+        let log = root.appending(path: "serial.log")
+        let line = "Đà Lạt booted \u{1B}[0m\n"
+        var text = ""
+        while text.utf8.count < 3 << 20 {
+            text += line
+        }
+        try Data(text.utf8).write(to: log)
+        var spec = VirtualMachineSpec(
+            name: "dev", cpuCount: 1, memorySize: 512 << 20,
+            boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/k"), commandLine: "")))
+        spec.serialConsoleLog = log
+        let limit = 128 << 10
+        let end = store.console(of: spec, last: limit)
+        #expect(end.utf8.count <= limit && end.utf8.count > limit - 4)
+        #expect(String(decoding: Data(text.utf8).suffix(limit), as: UTF8.self).hasSuffix(end))
+        #expect(!end.contains("\u{FFFD}"), "a cut sequence is skipped")
+        #expect(text.hasSuffix(end))
+        #expect(store.console(of: spec, last: 4 << 20) == text)
+        spec.serialConsoleLog = root.appending(path: "none.log")
+        #expect(store.console(of: spec, last: limit).isEmpty)
+    }
+
+    // 4 GiB of a sparse file before the end: reading from the start would not end in time.
+    @Test func readsOnlyTheEndOfALongConsole() throws {
+        let log = root.appending(path: "serial.log")
+        #expect(FileManager.default.createFile(atPath: log.path, contents: nil))
+        let handle = try FileHandle(forWritingTo: log)
+        try handle.truncate(atOffset: 4 << 30)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("login: \n".utf8))
+        try handle.close()
+        var spec = VirtualMachineSpec(
+            name: "dev", cpuCount: 1, memorySize: 512 << 20,
+            boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/k"), commandLine: "")))
+        spec.serialConsoleLog = log
+        let started = ContinuousClock.now
+        let end = store.console(of: spec, last: 16)
+        #expect(ContinuousClock.now - started < .seconds(1))
+        #expect(end.hasSuffix("login: \n") && end.utf8.count == 16)
+    }
+
     @Test func createsACompleteBundle() async throws {
         let configuration = configuration()
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
@@ -319,7 +362,7 @@ extension FileMachineStoreTests {
         #expect(disc.subdata(in: image..<image + 4096) == Self.mediaFiles["efi/microsoft/boot/efisys_noprompt.bin"])
 
         try Data("BdsDxe: starting Boot0001".utf8).write(to: staging.serialLog)
-        #expect(store.console(of: machine.spec(in: staging)) == "BdsDxe: starting Boot0001")
+        #expect(store.console(of: machine.spec(in: staging), last: 1 << 20) == "BdsDxe: starting Boot0001")
 
         try await store.commitStaged(machine.id)
         let bundle = store.bundle(for: machine.id)

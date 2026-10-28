@@ -141,6 +141,10 @@ public enum DaemonRequest: Codable, Sendable {
     case recordings(machine: String?)
     case recordingIndex(RecordingIndexQuery)
 
+    // osmatesd's own entries since a date, for diagnostics on an account that cannot read the unified log (ADR-0100
+    // point 17); the reply is `.log`.
+    case daemonLog(since: Date, limit: Int)
+
     // A client sends it again when its session was cut before the reply (ADR-0093 point 15).
     public var isReadOnly: Bool {
         switch self {
@@ -148,7 +152,7 @@ public enum DaemonRequest: Codable, Sendable {
             .latestRestoreImage, .library, .thumbnail, .offeredChecksum, .storageEstimate, .listSnapshots,
             .snapshotScreen, .resourceLimits, .log, .events, .job, .jobOutput, .listJobs, .machineAccess, .approvals,
             .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
-            .recordingIndex:
+            .recordingIndex, .daemonLog:
             true
         default:
             false
@@ -163,7 +167,7 @@ public enum DaemonRequest: Codable, Sendable {
         case .approvals, .answerApproval:
             [.app]
         case .permissions, .grant, .revoke, .sshEndpoint, .openGuestStream, .editSnapshot, .bringBackStatus,
-            .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex:
+            .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog:
             [.app, .person]
         case .openAgentSession:
             [.person]

@@ -1,0 +1,51 @@
+# Report a problem
+
+When something goes wrong, attach a diagnostics archive to your issue on GitHub. It holds what we ask for first: OSMates' logs, crash and panic reports, and versions. It's one zip of text files, at most 20 MiB, so GitHub takes it as it is.
+
+## Collect diagnostics in the app
+
+Choose Help > Collect Diagnostics…. The library window comes forward with a sheet:
+
+- Machine: the machine the problem is about, the selected one by default, or None.
+- Logs from: how far back logs go, from the last hour to the last 7 days. The last 24 hours by default.
+- A switch for each part, with what it holds. A part that can't be read says why.
+- Hide personal details, on by default.
+
+Choose Save… and where the archive goes. Collecting takes up to a few minutes; Cancel stops it and writes nothing. Show in Finder takes you to the file.
+
+## Collect diagnostics from the command line
+
+```sh
+osmates diagnostics
+osmates diagnostics dev --last 6h
+osmates diagnostics dev --output ~/Desktop --audit
+osmates diagnostics --list
+```
+
+It makes the same archive as the app. It writes `OSMates-Diagnostics-<date>.zip` into the current folder, or into the file or folder `--output` names, and never over a file that's there. `--last` takes 1h to 7d. `--leave-out logs`, `reports`, `panics`, `machines` or `guest` leaves a part out, `--audit` adds agent activity, and `--keep-personal-details` keeps names. `--list` shows what each part would hold and writes nothing. `--json` prints the result as JSON. Control-C cancels and writes nothing. A machine name that isn't in the library leaves the guest logs out, and the manifest says why.
+
+An AI agent with a shell can run it for you. No MCP tool collects diagnostics.
+
+## What goes in
+
+- OSMates' logs: what OSMates, `osmatesd`, `osmates` and the machines' workers logged, the updater's lines, Virtualization's errors, and the kernel's lines about OSMates.
+- Crash and resource reports of OSMates' processes, and of Virtualization's services that ran for them.
+- Panic and memory reports of your Mac, cut down to OSMates' processes.
+- Machines: each machine's settings, the end of its console, and the events `osmatesd` keeps.
+- Guest logs, for the chosen machine while it runs: the guest agent's log, or on Windows the System log's bugchecks, shutdowns, storage errors and service failures.
+- Agent activity, off by default: what agents, the app and the command line did, from the [audit trail](agents.md#see-what-agents-did).
+- Always: a manifest that says what each file holds and what was left out, OSMates' and your Mac's versions, and `osmatesd`'s jobs by their kind and state.
+
+## What never goes in
+
+No image of any kind: no screenshot, thumbnail or snapshot screen. No disk, memory, TPM state or NVRAM. No clipboard, typed text, or what's in workspaces and shares. No job's command line, no SSH key, token or password, and no license file.
+
+## Personal details
+
+Hide personal details replaces your home folder with `~`, your account's and your Mac's names, the names of machines and their guests, guest accounts, shared folders, the folders under your home, public IP addresses and hardware addresses. Secrets such as tokens and passwords go whether it's on or off.
+
+It can't hide what OSMates doesn't know: a name a guest wrote in its own log, or machine names while `osmatesd` doesn't answer, which the sheet says before you save. A name of one or two letters stays outside paths. Look through the archive before you attach it: it's text.
+
+## On a standard account
+
+macOS lets only administrators read its unified log and the system's reports. On a standard account the archive has `osmatesd`'s own log instead, with Machines on the running machines' logs too, and no panic or memory report.

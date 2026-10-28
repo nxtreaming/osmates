@@ -16,14 +16,16 @@ final class AcknowledgmentsUITests: XCTestCase {
     }
 
     @MainActor
-    func testHelpMenuOffersHelpKnownIssuesAndAcknowledgments() {
+    func testHelpMenuOffersHelpKnownIssuesDiagnosticsAndAcknowledgments() {
         let help = app.menuBars.menuBarItems["Help"]
         help.click()
         let items = help.menus.firstMatch.children(matching: .menuItem)
         let titles = (0..<items.count).map { items.element(boundBy: $0).title }
 
-        // A separator is a menu item without a title.
-        XCTAssertEqual(Array(titles.suffix(4)), ["OSMates Help", "", "Known Issues", "Acknowledgments"])
+        // A separator is a menu item without a title; Collect Diagnostics… follows Known Issues (ADR-0100).
+        XCTAssertEqual(
+            Array(titles.suffix(6)),
+            ["OSMates Help", "", "Known Issues", "Collect Diagnostics…", "", "Acknowledgments"])
         app.typeKey(.escape, modifierFlags: [])
     }
 

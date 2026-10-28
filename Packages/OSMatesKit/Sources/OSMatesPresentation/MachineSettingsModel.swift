@@ -517,7 +517,7 @@ public enum ByteSizeInput {
     }
 }
 
-// What a link or a menu asks a machine's window for, which the window takes once it shows (ADR-0079).
+// What a link or a menu asks a window for, which the window takes once it shows (ADR-0079).
 @MainActor
 @Observable
 public final class WindowRequests {
@@ -540,5 +540,17 @@ public final class WindowRequests {
 
     public func takeSnapshotSheet(of machine: VirtualMachineID) -> Bool {
         snapshotSheets.remove(machine) != nil
+    }
+
+    // Help > Collect Diagnostics…, which the library window takes as its sheet (ADR-0100 point 14).
+    public private(set) var diagnostics = false
+
+    public func requestDiagnostics() {
+        diagnostics = true
+    }
+
+    public func takeDiagnostics() -> Bool {
+        defer { diagnostics = false }
+        return diagnostics
     }
 }

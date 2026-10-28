@@ -79,6 +79,8 @@ public enum WindowsSuitePlan {
         Step("agent-silence", needs: [.agent]),
         Step("agent-down", needs: [.agent]),
         Step("stops", needs: [.desktop]),
+        // UI-10: the guest part of `osmates diagnostics` holds the 1074 of the step's own stop (ADR-0100).
+        Step("diagnostics", needs: [.agent]),
         // FX-10: 20 restarts, about 7 minutes.
         Step("restarts", needs: [.agent], modes: [.iso]),
         Step("power-supply", needs: [.agent]),

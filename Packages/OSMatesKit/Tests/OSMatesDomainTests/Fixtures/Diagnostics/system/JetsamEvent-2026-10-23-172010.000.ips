@@ -1,0 +1,199 @@
+{"bug_type":"298","timestamp":"2026-10-23 17:20:10.00 +0700","os_version":"macOS 27.0.1 (26A434)","roots_installed":0,"incident_id":"E499BADC-16DB-4A64-9F0D-680835E783D3"}
+{
+  "appleIntelligenceStatus": {
+    "state": "available"
+  },
+  "bug_type": "298",
+  "build": "macOS 27.0.1 (26A434)",
+  "codeSigningMonitor": 2,
+  "crashReporterKey": "8D2E6F0A-1B3C-4D5E-8F90-A1B2C3D4E5F6",
+  "date": "2026-10-23 17:20:10.80 +0700",
+  "developerMode": 1,
+  "genCounter": 0,
+  "incident": "E499BADC-16DB-4A64-9F0D-680835E783D3",
+  "kernel": "Darwin Kernel Version 27.0.0: Tue Aug 11 21:05:48 PDT 2026; root:xnu-13432.1.9~1/RELEASE_ARM64_T6041",
+  "largestProcess": "OSMatesWorker",
+  "memoryStatus": {
+    "compressions": 9167921032,
+    "compressorSize": 688695,
+    "decompressions": 8409948871,
+    "largestZone": "APFS_4K_OBJS",
+    "largestZoneSize": 415989760,
+    "memoryPages": {
+      "active": 280431,
+      "anonymous": 350262,
+      "fileBacked": 209131,
+      "free": 17946,
+      "inactive": 265706,
+      "purgeable": 0,
+      "speculative": 13257,
+      "throttled": 0,
+      "wired": 286001
+    },
+    "pageSize": 16384,
+    "uncompressed": 1093286,
+    "zoneMapCap": 9378430976,
+    "zoneMapSize": 1633157120
+  },
+  "processes": [
+    {
+      "age": 35482703967,
+      "coalition": 52312,
+      "cpuTime": 0.369828,
+      "csFlags": 1644245781,
+      "csTrustLevel": 4294967295,
+      "fds": 25,
+      "freeze_skip_reason:": "none",
+      "lifetimeMax": 621,
+      "mem_regions": 99,
+      "name": "osmatesd",
+      "physicalPages": {
+        "internal": [
+          1,
+          474
+        ]
+      },
+      "pid": 76594,
+      "priority": 40,
+      "purgeable": 0,
+      "rpages": 505,
+      "states": [
+        "active"
+      ],
+      "uuid": "951b1280-6481-3c27-a182-e6cdc39d95aa"
+    },
+    {
+      "age": 20418936388,
+      "coalition": 54127,
+      "cpuTime": 1597.337243,
+      "csFlags": 1644245781,
+      "csTrustLevel": 4294967295,
+      "fds": 64,
+      "freeze_skip_reason:": "none",
+      "lifetimeMax": 849014,
+      "mem_regions": 400,
+      "name": "OSMatesWorker",
+      "physicalPages": {
+        "internal": [
+          42116,
+          806303
+        ]
+      },
+      "pid": 18467,
+      "priority": 100,
+      "purgeable": 0,
+      "rpages": 849014,
+      "states": [
+        "active"
+      ],
+      "uuid": "5365cab4-695c-3b7e-bdde-b20951550fb1"
+    },
+    {
+      "age": 5927244185750,
+      "coalition": 863,
+      "cpuTime": 18.643376,
+      "csFlags": 570506001,
+      "csTrustLevel": 4294967295,
+      "fds": 25,
+      "freeze_skip_reason:": "none",
+      "idleDelta": 108340595,
+      "lifetimeMax": 9756,
+      "mem_regions": 248,
+      "name": "DockHelper",
+      "physicalPages": {
+        "internal": [
+          25,
+          1442
+        ]
+      },
+      "pid": 76836,
+      "priority": 0,
+      "purgeable": 0,
+      "rpages": 1576,
+      "states": [],
+      "uuid": "22ec629e-f02f-3ef8-b3b6-94bbb7671fef"
+    },
+    {
+      "age": 6017523351426,
+      "coalition": 384,
+      "cpuTime": 28517.653162,
+      "csFlags": 570522369,
+      "csTrustLevel": 4294967295,
+      "fds": 25,
+      "freeze_skip_reason:": "none",
+      "lifetimeMax": 270006,
+      "mem_regions": 3139,
+      "name": "WindowServer",
+      "physicalPages": {
+        "internal": [
+          3594,
+          14558
+        ]
+      },
+      "pid": 425,
+      "priority": 170,
+      "purgeable": 0,
+      "rpages": 85853,
+      "states": [
+        "active"
+      ],
+      "uuid": "ce154a09-a5fc-3fb4-a238-5749d2ebc351"
+    },
+    {
+      "age": 6019345450020,
+      "coalition": 3,
+      "cpuTime": 5250.454529,
+      "csFlags": 570522385,
+      "csTrustLevel": 4294967295,
+      "fds": 128,
+      "freeze_skip_reason:": "none",
+      "lifetimeMax": 1830,
+      "mem_regions": 1369,
+      "name": "launchd",
+      "physicalPages": {
+        "internal": [
+          897,
+          860
+        ]
+      },
+      "pid": 1,
+      "priority": 999,
+      "purgeable": 0,
+      "rpages": 1770,
+      "states": [
+        "active"
+      ],
+      "uuid": "d339377b-2ad6-3aed-8af7-2a437f8c71fe"
+    },
+    {
+      "age": 71696653953,
+      "coalition": 466,
+      "cpuTime": 0.725784,
+      "csFlags": 570522369,
+      "csTrustLevel": 4294967295,
+      "fds": 25,
+      "freeze_skip_reason:": "none",
+      "genCount": 0,
+      "idleDelta": 4658883937,
+      "killDelta": 1453384467,
+      "lifetimeMax": 470,
+      "mem_regions": 79,
+      "name": "com.apple.geod",
+      "physicalPages": {
+        "internal": [
+          25,
+          399
+        ]
+      },
+      "pid": 11091,
+      "priority": 0,
+      "purgeable": 0,
+      "reason": "idle-exit",
+      "rpages": 440,
+      "states": [],
+      "uuid": "d417665e-99b8-3715-9516-be35b6b0fc03"
+    }
+  ],
+  "product": "Mac16,11",
+  "timeDelta": 2704395
+}

@@ -25,6 +25,9 @@
   Points 2 and 6 are amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md): `begin`
   returns the call's `seq` in its ticket, and the trail records a recording's opening, its close with its index's
   SHA-256 and its removal, each awaited as a session's record is.
+  Point 9 is amended by [ADR-0100](0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md):
+  one runner of `log show`, `LogShow`, serves the trail's heads and diagnostics, which also read the keys `subsystem`,
+  `category` and `messageType`.
 - Date: 2026-10-28
 - Evidence: `AuditLineTests`, `AuditChainTests` (`namesTheLargestSeqWithoutOverflow`), `AuditDetailTests`,
   `AuditRetentionTests`, `AuditToolCallTests`, `AuditActorTests`,

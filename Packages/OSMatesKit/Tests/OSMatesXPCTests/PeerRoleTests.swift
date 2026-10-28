@@ -128,6 +128,12 @@ import Testing
         }
     }
 
+    // What diagnostics ask that agents never reach (ADR-0100 point 16).
+    @Test func osmatesdsOwnLogIsAReadForTheAppAndThePerson() {
+        let request = DaemonRequest.daemonLog(since: .now, limit: 1024)
+        #expect(request.isReadOnly && request.allowedCallers == [.app, .person])
+    }
+
     @Test func aCommandLineSessionIsThePersonUntilItOpensASession() async throws {
         let person = peer(.commandLine)
         #expect(person.caller == .person)

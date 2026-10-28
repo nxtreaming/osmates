@@ -249,14 +249,32 @@ public actor FakeMachineStore: MachineStore {
         return hadRecord
     }
 
-    private let consoles = Mutex<[VirtualMachineID: String]>([:])
+    private let consoles = Mutex<(texts: [VirtualMachineID: String], reads: [ConsoleRead])>(([:], []))
 
-    public nonisolated func setConsole(_ text: String, of id: VirtualMachineID) {
-        consoles.withLock { $0[id] = text }
+    public struct ConsoleRead: Hashable, Sendable {
+        public var machine: VirtualMachineID
+        public var limit: Int
+
+        public init(machine: VirtualMachineID, limit: Int) {
+            self.machine = machine
+            self.limit = limit
+        }
     }
 
-    public nonisolated func console(of spec: VirtualMachineSpec) -> String {
-        consoles.withLock { $0[spec.id] ?? "" }
+    public nonisolated func setConsole(_ text: String, of id: VirtualMachineID) {
+        consoles.withLock { $0.texts[id] = text }
+    }
+
+    // Each read of a console, as a file read from its end.
+    public nonisolated var consoleReads: [ConsoleRead] {
+        consoles.withLock { $0.reads }
+    }
+
+    public nonisolated func console(of spec: VirtualMachineSpec, last limit: Int) -> String {
+        consoles.withLock { consoles in
+            consoles.reads.append(ConsoleRead(machine: spec.id, limit: limit))
+            return String(decoding: (consoles.texts[spec.id] ?? "").utf8.suffix(limit), as: UTF8.self)
+        }
     }
 
     // MARK: - Handed files

@@ -181,6 +181,10 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task {
             do {
                 let assignment = try await runner.checkIn()
+                // The log then maps this process to its machine (ADR-0100 point 4).
+                logger.notice(
+                    "Worker of \(assignment.spec.name, privacy: .public) (\(assignment.spec.id.description, privacy: .public)), OSMates \(build.description, privacy: .public), \(assignment.spec.boot.engine.rawValue, privacy: .public)"
+                )
                 opensWindow = assignment.opensWindow
                 // An installation's window never stays: the worker ends with its creation (ADR-0063).
                 let model = MachineWindowModel(

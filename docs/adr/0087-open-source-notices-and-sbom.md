@@ -12,6 +12,8 @@
     disk image, and the workflow keeps the SBOM with its artifacts and attests it once the repository is public;
   - the consequence of [ADR-0043](0043-shared-folders.md) on WinFsp: the app's notices are Help > Acknowledgments,
     and the source is GitHub's archive of the `v2.1` tag.
+  Point 7 is amended by [ADR-0100](0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md):
+  Collect Diagnostics… follows Known Issues, and a separator comes before Acknowledgments.
 - Date: 2026-10-26
 - Evidence:
   - Unit tests: `SPDXDocumentTests`, `AcknowledgmentsTests`, `LicenseExpressionTests`, `LicensePolicyTests`,

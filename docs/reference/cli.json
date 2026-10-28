@@ -5006,6 +5006,182 @@
         "superCommands": [
           "osmates"
         ]
+      },
+      {
+        "abstract": "Save a zip of OSMates' logs, reports and versions to attach to an issue.",
+        "arguments": [
+          {
+            "abstract": "A machine whose console and guest agent's log go in more fully.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "positional",
+            "parsingStrategy": "default",
+            "shouldDisplay": true,
+            "valueName": "machine"
+          },
+          {
+            "abstract": "A file or folder to write into; the current folder by default.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "output"
+              },
+              {
+                "kind": "short",
+                "name": "o"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "output"
+            },
+            "shouldDisplay": true,
+            "valueName": "output"
+          },
+          {
+            "abstract": "How far back logs go, from 1h to 7d, such as 6h or 2d.",
+            "defaultValue": "24h",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "last"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "last"
+            },
+            "shouldDisplay": true,
+            "valueName": "last"
+          },
+          {
+            "abstract": "Leave out a part: logs, reports, panics, machines or guest.",
+            "allValues": [
+              "logs",
+              "reports",
+              "panics",
+              "machines",
+              "guest"
+            ],
+            "completionKind": {
+              "list": {
+                "values": [
+                  "logs",
+                  "reports",
+                  "panics",
+                  "machines",
+                  "guest"
+                ]
+              }
+            },
+            "isOptional": true,
+            "isRepeating": true,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "leave-out"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "leave-out"
+            },
+            "shouldDisplay": true,
+            "valueName": "leave-out"
+          },
+          {
+            "abstract": "Add agent activity from the audit trail.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "flag",
+            "names": [
+              {
+                "kind": "long",
+                "name": "audit"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "audit"
+            },
+            "shouldDisplay": true,
+            "valueName": "audit"
+          },
+          {
+            "abstract": "Keep the names of your account, Mac, machines and folders, and public addresses.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "flag",
+            "names": [
+              {
+                "kind": "long",
+                "name": "keep-personal-details"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "keep-personal-details"
+            },
+            "shouldDisplay": true,
+            "valueName": "keep-personal-details"
+          },
+          {
+            "abstract": "Show what each part would hold, and write nothing.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "flag",
+            "names": [
+              {
+                "kind": "long",
+                "name": "list"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "list"
+            },
+            "shouldDisplay": true,
+            "valueName": "list"
+          },
+          {
+            "abstract": "Print machine-readable JSON.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "flag",
+            "names": [
+              {
+                "kind": "long",
+                "name": "json"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "json"
+            },
+            "shouldDisplay": true,
+            "valueName": "json"
+          }
+        ],
+        "commandName": "diagnostics",
+        "discussion": "Gathers the same archive as Help > Collect Diagnostics… in the app: OSMates' logs, crash, resource, panic and memory reports of OSMates' processes, versions, the machines and, for the machine you name while it runs, its guest agent's log. Names of your account, Mac, machines, folders and public addresses are replaced unless you pass --keep-personal-details; secrets always are. It never holds an image, a disk, memory, clipboard, typed text or the license file, and stays under 20 MiB. Agent activity from the audit trail goes in only with --audit.",
+        "shouldDisplay": true,
+        "superCommands": [
+          "osmates"
+        ]
       }
     ]
   },

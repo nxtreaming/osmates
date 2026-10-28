@@ -810,8 +810,8 @@ public actor MachineLibrary {
         await store.thumbnail(of: id)
     }
 
-    public nonisolated func console(of spec: VirtualMachineSpec) -> String {
-        store.console(of: spec)
+    public nonisolated func console(of spec: VirtualMachineSpec, last limit: Int) -> String {
+        store.console(of: spec, last: limit)
     }
 
     // Writes the seed of a Linux machine again before a boot, with the current guest agent and name servers, and the

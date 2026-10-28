@@ -396,3 +396,11 @@ extension XPCVirtualMachineService: RecordingService {
         }
     }
 }
+
+extension XPCVirtualMachineService: DaemonLog {
+    public func daemonLog(since date: Date, limit: Int) async throws -> String {
+        try await send(.daemonLog(since: date, limit: limit), "daemonLog") {
+            if case .log(let text) = $0 { text } else { nil }
+        }
+    }
+}

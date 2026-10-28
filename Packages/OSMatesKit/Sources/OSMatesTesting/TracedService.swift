@@ -1,0 +1,202 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import Synchronization
+
+// osmatesd as a client reaches it, each call recorded by name; `status` can be made to fail or never answer, and any
+// call to answer late.
+public final class TracedService: VirtualMachineService {
+    public enum StatusScript: Sendable {
+        case answers
+        case fails(ServiceError)
+        case hangs
+    }
+
+    private let service: any VirtualMachineService
+    private let state = Mutex<(calls: [String], status: StatusScript, delays: [String: Duration])>(([], .answers, [:]))
+
+    public init(_ service: any VirtualMachineService) {
+        self.service = service
+    }
+
+    public var calls: [String] {
+        state.withLock { $0.calls }
+    }
+
+    public var statusScript: StatusScript {
+        get { state.withLock { $0.status } }
+        set { state.withLock { $0.status = newValue } }
+    }
+
+    public func delay(_ call: String, by duration: Duration) {
+        state.withLock { $0.delays[call] = duration }
+    }
+
+    private func current(_ name: String) async throws -> any VirtualMachineService {
+        let delay = state.withLock { state in
+            state.calls.append(name)
+            return state.delays[name]
+        }
+        if let delay {
+            try await Task.sleep(for: delay)
+        }
+        return service
+    }
+
+    public func status() async throws -> ServiceStatus {
+        let service = try await current("status")
+        switch statusScript {
+        case .answers: return try await service.status()
+        case .fails(let error): throw error
+        case .hangs:
+            try await Task.sleep(for: .seconds(3600))
+            throw CancellationError()
+        }
+    }
+    public func start(_ spec: VirtualMachineSpec) async throws -> VirtualMachineStatus {
+        try await current("start").start(spec)
+    }
+    public func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop, discardingMemory: Bool)
+        async throws
+        -> String?
+    {
+        try await current(force ? "forceStop" : "stop").stop(
+            id, force: force, workspace: workspace, discardingMemory: discardingMemory)
+    }
+    public func suspendMachine(named name: String) async throws -> VirtualMachineStatus {
+        try await current("suspendMachine").suspendMachine(named: name)
+    }
+    public func pause(_ id: VirtualMachineID) async throws { try await current("pause").pause(id) }
+    public func resume(_ id: VirtualMachineID) async throws { try await current("resume").resume(id) }
+    public func virtualMachines() async throws -> [VirtualMachineStatus] {
+        try await current("virtualMachines").virtualMachines()
+    }
+    public func info(of machine: String) async throws -> MachineInfo { try await current("info").info(of: machine) }
+    public func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo {
+        try await current("change").change(change, of: machine)
+    }
+    public func remountShares(of machine: String) async throws -> ShareMount {
+        try await current("remountShares").remountShares(of: machine)
+    }
+    public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
+        try await current("screenshot").screenshot(of: id)
+    }
+    public func displayState(of id: VirtualMachineID) async throws -> DisplayState {
+        try await current("displayState").displayState(of: id)
+    }
+    public func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration)
+        async throws
+        -> DisplayWait
+    {
+        try await current("waitForDisplay").waitForDisplay(of: id, until: condition, timeout: timeout)
+    }
+    public func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
+        try await current("perform").perform(actions, on: id)
+    }
+    public func showWindow(of id: VirtualMachineID) async throws { try await current("showWindow").showWindow(of: id) }
+    public func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws
+        -> DisplayResizeResult
+    {
+        try await current("resizeDisplay").resizeDisplay(of: machine, width: width, height: height, scale: scale)
+    }
+    public func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {
+        try await current("guest").guest(request, in: id)
+    }
+    public func waitForGuestAgent(of id: VirtualMachineID, upTo wait: Duration) async throws -> GuestAgentWait {
+        try await current("waitForGuestAgent").waitForGuestAgent(of: id, upTo: wait)
+    }
+    public func signIn(_ machine: String, assumingLocked: Bool) async throws -> Verification {
+        try await current("signIn").signIn(machine, assumingLocked: assumingLocked)
+    }
+    public func setPassword(_ password: String, of machine: String) async throws {
+        try await current("setPassword").setPassword(password, of: machine)
+    }
+    public func sshEndpoint(of machine: String, user: String?, renewHostKey: Bool) async throws -> SSHEndpoint {
+        try await current("sshEndpoint").sshEndpoint(of: machine, user: user, renewHostKey: renewHostKey)
+    }
+    public func openGuestStream(of machine: String, port: UInt16) async throws -> FileHandle {
+        try await current("openGuestStream").openGuestStream(of: machine, port: port)
+    }
+    public func changeForwards(of machine: String, adding: [PortForward], removing: [PortForward.Key]) async throws
+        -> [ForwardStatus]
+    {
+        try await current("changeForwards").changeForwards(of: machine, adding: adding, removing: removing)
+    }
+    public func templates() async throws -> [MachineTemplate] { try await current("templates").templates() }
+    public func latestRestoreImage() async throws -> RestoreImage {
+        try await current("latestRestoreImage").latestRestoreImage()
+    }
+    public func library() async throws -> LibraryListing { try await current("library").library() }
+    public func thumbnail(of machine: VirtualMachineID) async throws -> MachineThumbnail? {
+        try await current("thumbnail").thumbnail(of: machine)
+    }
+    public func inspectInstallationFile(_ file: HandedFile, for template: String) async throws -> InstallationFileInfo {
+        try await current("inspectInstallationFile").inspectInstallationFile(file, for: template)
+    }
+    public func inspectDiskImage(_ file: HandedFile) async throws -> DiskImageInfo {
+        try await current("inspectDiskImage").inspectDiskImage(file)
+    }
+    public func offeredChecksum(for url: URL) async throws -> URL? {
+        try await current("offeredChecksum").offeredChecksum(for: url)
+    }
+    public func storageEstimate(
+        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?
+    ) async throws -> StorageEstimate {
+        try await current("storageEstimate").storageEstimate(
+            template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image)
+    }
+    public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
+        try await current("cloneMachine").cloneMachine(request)
+    }
+    public func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
+        try await current("startMachine").startMachine(named: name, options: options)
+    }
+    public func deleteMachine(named name: String) async throws {
+        try await current("deleteMachine").deleteMachine(named: name)
+    }
+    public func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
+        -> SnapshotRecord
+    {
+        try await current("createSnapshot").createSnapshot(of: machine, named: name, includingMemory: includingMemory)
+    }
+    public func snapshots(of machine: String, includingReclaimableBytes: Bool) async throws -> [SnapshotDetails] {
+        try await current("snapshots").snapshots(of: machine, includingReclaimableBytes: includingReclaimableBytes)
+    }
+    public func revert(_ machine: String, to snapshot: String) async throws -> RevertResult {
+        try await current("revert").revert(machine, to: snapshot)
+    }
+    public func deleteSnapshot(_ snapshot: String, of machine: String) async throws {
+        try await current("deleteSnapshot").deleteSnapshot(snapshot, of: machine)
+    }
+    public func editSnapshot(_ snapshot: String, of machine: String, _ edit: SnapshotEdit) async throws
+        -> SnapshotRecord
+    {
+        try await current("editSnapshot").editSnapshot(snapshot, of: machine, edit)
+    }
+    public func snapshotScreen(_ snapshot: String, of machine: String) async throws -> Data? {
+        try await current("snapshotScreen").snapshotScreen(snapshot, of: machine)
+    }
+    public func resourceLimits(of machine: String) async throws -> ResourceLimits {
+        try await current("resourceLimits").resourceLimits(of: machine)
+    }
+    public func log(_ source: MachineLogSource, of machine: String, limit: Int) async throws -> String {
+        try await current("log").log(source, of: machine, limit: limit)
+    }
+    public func events(after sequence: UInt64?, of machine: String?, waiting wait: Duration) async throws
+        -> [VirtualMachineEvent]
+    {
+        try await current("events").events(after: sequence, of: machine, waiting: wait)
+    }
+    public func acquireControl(of machine: String, minutes: Int?, waiting wait: Duration) async throws -> MachineLease {
+        try await current("acquireControl").acquireControl(of: machine, minutes: minutes, waiting: wait)
+    }
+    public func releaseControl(of machine: String) async throws {
+        try await current("releaseControl").releaseControl(of: machine)
+    }
+    public func control(_ change: PersonControl, of machine: String) async throws -> MachineLease? {
+        try await current("control").control(change, of: machine)
+    }
+    public func undoAgentSession(of machine: String) async throws -> RevertResult {
+        try await current("undoAgentSession").undoAgentSession(of: machine)
+    }
+}

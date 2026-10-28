@@ -27,6 +27,8 @@
   bundle; an ASIF image is copied once into the image cache for `diskutil`.
   [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md) adds to point 4: in a
   beta, the sidebar ends with "OSMates <version> beta" and a Known Issues link.
+  Point 7 is amended by [ADR-0100](0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md):
+  no image of any kind goes into diagnostics, `thumbnail.png` and snapshots' `screen.png` among them.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,
@@ -152,7 +154,7 @@ The Human Interface Guidelines ask for:
    - The daemon serves a thumbnail it took less than 2 seconds ago, and writes the newest into the bundle as
      `thumbnail.png` at most every 30 seconds and just before it stops a machine, waiting at most 2 seconds for a
      worker's answer. A stopped machine shows that file.
-   - Diagnostics leave it out.
+   - Diagnostics leave it out (ADR-0100).
 8. **A machine's window.** Show Window yields activation to the worker and asks it to activate. A worker that
    becomes active, or is reopened from the Dock, shows its hidden window. A Start from the library shows the window
    once the machine runs, if OSMates is still the active app.

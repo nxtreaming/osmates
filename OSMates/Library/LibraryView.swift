@@ -14,10 +14,12 @@ struct LibraryView: View {
     @Environment(LicenseModel.self) private var license
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.diagnostics) private var diagnosticsFactory
     @AppStorage(SettingsPane.storageKey) private var settingsPane = SettingsPane.general
     @Environment(\.scenePhase) private var scenePhase
     @SceneStorage("library.selection") private var storedSelection = ""
     @State private var showsCreator = false
+    @State private var diagnostics: DiagnosticsModel?
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -63,6 +65,18 @@ struct LibraryView: View {
         }
         .sheet(isPresented: Binding(get: { update.isSheetShown }, set: { if !$0 { update.later() } })) {
             UpdateSheet()
+        }
+        .sheet(isPresented: Binding(get: { diagnostics != nil }, set: { if !$0 { diagnostics = nil } })) {
+            if let diagnostics {
+                DiagnosticsSheet(model: diagnostics)
+            }
+        }
+        // Help > Collect Diagnostics…, with the selected machine (ADR-0100 point 14).
+        .onChange(of: requests.diagnostics, initial: true) { _, asked in
+            if asked, requests.takeDiagnostics(), diagnostics == nil, let diagnosticsFactory {
+                let selected = model.selectedItem.flatMap { $0.isCreation ? nil : $0.name }
+                diagnostics = diagnosticsFactory.model(machine: selected)
+            }
         }
         .alert(
             model.failure.map(title(of:)) ?? "",

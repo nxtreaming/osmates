@@ -26,6 +26,8 @@
   Point 5 is amended by [ADR-0094](0094-a-machines-first-start-on-another-version-saves-it-first.md): after the
   open-source links the notes end with "Earlier version", the release before on the channel and the guide's way back,
   except for the first release.
+  Point 8 is amended by [ADR-0100](0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md):
+  Collect Diagnostics… and a separator sit between Known Issues and Acknowledgments.
 - Date: 2026-10-27
 - Evidence:
   - Unit tests: `GuideTests`, `RequirementsDocumentTests`, `ReleaseNotesTests`, `ClientListingTests`, and
