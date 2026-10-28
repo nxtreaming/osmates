@@ -160,7 +160,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
                 tpm: TPM(state: state, restoring: volatileState) { [weak self] failure in self?.tpmStalled(failure) })
         }
         self.tpm = tpm
-        let addressBits = try HypervisorLimits.host().addressBits(cpuCount: spec.cpuCount, memorySize: spec.memorySize)
+        let limits = try HypervisorLimits.host()
+        // Only an entitled process may ask, so the log keeps them for diagnostics (ADR-0100 point 4).
+        Self.logger.notice(
+            "Hypervisor.framework on this Mac: \(limits.maximumCPUCount) vCPUs, guest addresses of \(limits.defaultAddressBits) to \(limits.maximumAddressBits) bits, a \(limits.redistributorRegionSize >> 20) MiB redistributor region"
+        )
+        let addressBits = try limits.addressBits(cpuCount: spec.cpuCount, memorySize: spec.memorySize)
         let addressSpace = hv_vm_config_create()
         try check(hv_vm_config_set_ipa_size(addressSpace, addressBits), "hv_vm_config_set_ipa_size")
         try check(hv_vm_create(addressSpace), "hv_vm_create")

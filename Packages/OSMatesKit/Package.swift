@@ -67,7 +67,9 @@ let package = Package(
         // A process in an app whose bundle AppSignatureTests replace (ADR-0093).
         .executableTarget(name: "OSMatesSignatureProbe", dependencies: ["OSMatesPlatform"]),
 
-        .testTarget(name: "OSMatesDomainTests", dependencies: ["OSMatesDomain", "OSMatesTesting"]),
+        .testTarget(
+            name: "OSMatesDomainTests", dependencies: ["OSMatesDomain", "OSMatesTesting"],
+            resources: [.copy("Fixtures")]),
         .testTarget(name: "OSMatesApplicationTests", dependencies: ["OSMatesApplication", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesXPCTests",
@@ -81,7 +83,9 @@ let package = Package(
             dependencies: ["OSMatesStorage", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesPlatformTests",
-            dependencies: ["OSMatesPlatform", "OSMatesApplication", "OSMatesDomain", "OSMatesSignatureProbe"],
+            dependencies: [
+                "OSMatesPlatform", "OSMatesApplication", "OSMatesDomain", "OSMatesSignatureProbe", "OSMatesTesting",
+            ],
             resources: [.copy("Fixtures")]),
         .testTarget(
             name: "OSMatesImagesTests",

@@ -34,6 +34,7 @@ struct OSMatesApp: App {
             verifier: SignedLicenseVerifier()),
         read: LicenseFileReader.read)
     private let daemon: DaemonServices
+    private let diagnostics: DiagnosticsFactory
     private let notifications: AppNotifications
 
     // One connection serves every port; its interruptions reload the library (ADR-0047). An update finishes on a
@@ -43,6 +44,7 @@ struct OSMatesApp: App {
         let connection = DaemonConnection.app(build: build)
         let service = XPCVirtualMachineService(connection: connection)
         daemon = DaemonServices(service: service, jobs: service, recordings: service)
+        diagnostics = Self.diagnostics(service: service)
         let notifications = AppNotifications()
         self.notifications = notifications
         _library = State(
@@ -81,6 +83,17 @@ struct OSMatesApp: App {
                 }
                 return machines.allSatisfy(\.state.isFinal) && jobs.allSatisfy(\.state.isFinal)
             })
+    }
+
+    // The same adapters as `osmates diagnostics` (DiagnosticsCommand.swift); the file the person chose is replaced only
+    // once the archive is whole (ADR-0100).
+    private static func diagnostics(service: XPCVirtualMachineService) -> DiagnosticsFactory {
+        let app = AppFacts.installed(at: Bundle.main.bundleURL, build: installed.own.build)
+        return DiagnosticsFactory(
+            collector: DiagnosticsCollector(
+                service: service, jobs: service, audit: service, daemonLog: service, log: SystemLog(app: app.path),
+                reports: FileDiagnosticReports.forThisBuild, host: SystemHostFacts(), app: app),
+            write: { try DiagnosticsFiles.replace(at: $0, contents: $1) })
     }
 
     // The library's SSH: ~/.ssh/config's include and the CLI beside the app (ADR-0056).
@@ -129,6 +142,7 @@ struct OSMatesApp: App {
                     .environment(background)
                     .environment(requests)
                     .environment(\.daemon, daemon)
+                    .environment(\.diagnostics, diagnostics)
                     .environment(approvals)
                     .environment(update)
                     .environment(license)
@@ -161,7 +175,7 @@ struct OSMatesApp: App {
             AboutCommands()
             UpdateCommands(updater: appDelegate.updater)
             LibraryCommands()
-            HelpCommands()
+            HelpCommands(requests: requests)
         }
 
         WindowGroup("Snapshots", id: SnapshotsWindow.id, for: VirtualMachineID.self) { $machine in

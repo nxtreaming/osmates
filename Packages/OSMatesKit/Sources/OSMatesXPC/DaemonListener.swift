@@ -1,4 +1,5 @@
 import Dispatch
+import Foundation
 import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
@@ -35,6 +36,8 @@ public final class DaemonListener: Sendable {
 
     // The client above a command's process, for the audit trail only (ADR-0098 point 3).
     public typealias CommandLineClient = @Sendable (Int32) async -> AuditActor?
+    // osmatesd's own entries since a date, at most `limit` bytes (ADR-0100 point 17).
+    public typealias DaemonLogReader = @Sendable (Date, Int) throws -> String
 
     private let restart: Restart
 
@@ -50,6 +53,7 @@ public final class DaemonListener: Sendable {
         auditing: any AuditService,
         recording: (any SessionRecording)? = nil,
         recordings: (any RecordingService)? = nil,
+        daemonLog: @escaping DaemonLogReader,
         commandLineClient: @escaping CommandLineClient,
         exit: @escaping @Sendable () -> Void
     ) throws {
@@ -58,7 +62,7 @@ public final class DaemonListener: Sendable {
         let router = Router(
             person: person, coordinator: coordinator, openAgentSession: openAgentSession, networkObject: networkObject,
             build: build, host: host, restart: restart, audit: audit, auditing: auditing,
-            commandLineClient: commandLineClient, recording: recording, recordings: recordings)
+            commandLineClient: commandLineClient, recording: recording, recordings: recordings, daemonLog: daemonLog)
         do {
             let listeners = try PeerRole.allCases.map { role in
                 try XPCListener(
@@ -202,6 +206,7 @@ struct Router: Sendable {
     // Agents' sessions on recorded machines, and the recordings' pages (ADR-0101).
     var recording: (any SessionRecording)? = nil
     var recordings: (any RecordingService)? = nil
+    var daemonLog: DaemonListener.DaemonLogReader? = nil
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
 
@@ -573,6 +578,12 @@ struct Router: Sendable {
                 return (.recordings(try await recorded().recordings(machine: machine)), nil)
             case .recordingIndex(let query):
                 return (.recordingIndex(try await recorded().recordingIndex(query)), nil)
+            case .daemonLog(let since, let limit):
+                guard (1...Self.maximumDaemonLog).contains(limit) else {
+                    throw ServiceError.invalidInput("osmatesd's log is read in 1 to \(Self.maximumDaemonLog) bytes.")
+                }
+                guard let daemonLog else { throw ServiceError.invalidInput("This osmatesd serves no log of its own.") }
+                return (.log(try daemonLog(since, limit)), nil)
             }
         } catch let error as ServiceError {
             return (.failure(error), nil)
@@ -584,6 +595,8 @@ struct Router: Sendable {
 }
 
 extension Router {
+    static let maximumDaemonLog = 1 << 20
+
     // An agent's session is told what it may not do; anything else is a program that should not have asked.
     static func refusal(of request: DaemonRequest, by caller: DaemonCaller) -> ServiceError {
         let name = request.caseName

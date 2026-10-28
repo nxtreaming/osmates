@@ -416,6 +416,9 @@
     "Agent" : {
 
     },
+    "Agent activity" : {
+
+    },
     "Agents" : {
 
     },
@@ -520,6 +523,12 @@
     "Asking Apple for the newest macOS…" : {
 
     },
+    "Asking osmatesd…" : {
+
+    },
+    "Attach it to an issue on GitHub; check what it holds first." : {
+
+    },
     "Automatic Snapshots" : {
 
     },
@@ -595,6 +604,12 @@
 
     },
     "cloud-init would ignore this file: it is no MIME document and starts with none of #cloud-config, #!, #include and the other types cloud-init reads." : {
+
+    },
+    "Collect diagnostics to attach to an issue" : {
+
+    },
+    "Collect Diagnostics…" : {
 
     },
     "Copy the command, to type it in the guest" : {
@@ -701,6 +716,9 @@
     "Copyright" : {
 
     },
+    "Crash and resource reports" : {
+
+    },
     "Create" : {
 
     },
@@ -750,6 +768,9 @@
 
     },
     "Display" : {
+
+    },
+    "Done" : {
 
     },
     "Don’t Allow" : {
@@ -909,6 +930,9 @@
     "Guest CPU" : {
 
     },
+    "Guest logs" : {
+
+    },
     "Hardware" : {
 
     },
@@ -919,6 +943,9 @@
 
     },
     "Height" : {
+
+    },
+    "Hide personal details" : {
 
     },
     "Host Name" : {
@@ -1072,6 +1099,9 @@
     "Loaded by OSMates as a framework" : {
 
     },
+    "Logs from" : {
+
+    },
     "Lowercase letters, digits and hyphens" : {
 
     },
@@ -1136,6 +1166,9 @@
 
     },
     "Never" : {
+
+    },
+    "Never in the archive: images of any kind, disks, memory, TPM and NVRAM, clipboard and typed text, workspace and share contents, keys, tokens, passwords and the license file." : {
 
     },
     "New Machine" : {
@@ -1353,7 +1386,13 @@
     "Open in VS Code" : {
 
     },
+    "OSMates’ logs" : {
+
+    },
     "Paid through" : {
+
+    },
+    "Panic and memory reports" : {
 
     },
     "Password" : {
@@ -1502,6 +1541,19 @@
 
     },
     "Running" : {
+
+    },
+    "Saved %@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Saved %1$@, %2$@"
+          }
+        }
+      }
+    },
+    "Save…" : {
 
     },
     "Screens and Output" : {
@@ -1807,6 +1859,15 @@
     "The installation stopped, as when the Mac restarts. Resume starts it over." : {
 
     },
+    "The last %lld days" : {
+
+    },
+    "The last %lld hours" : {
+
+    },
+    "The last hour" : {
+
+    },
     "The license file is signed by an unknown key." : {
 
     },
@@ -2081,6 +2142,9 @@
         }
       }
     },
+    "What goes in" : {
+
+    },
     "What happens" : {
 
     },
@@ -2138,6 +2202,12 @@
           }
         }
       }
+    },
+    "Your account, Mac and machine names, folders and public addresses are replaced; secrets always are." : {
+
+    },
+    "Your account, Mac and machine names, folders and public addresses are replaced; secrets always are. osmatesd does not answer, so the names of machines and guests are not known and stay." : {
+
     },
     "Your Keychain has no password for %@." : {
 

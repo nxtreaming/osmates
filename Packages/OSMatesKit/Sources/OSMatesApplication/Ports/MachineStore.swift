@@ -59,8 +59,9 @@ public protocol MachineStore: Sendable {
     // The newest picture of a machine's screen, in its bundle or its staging bundle.
     func saveThumbnail(_ png: Data, for id: VirtualMachineID) async throws
     func thumbnail(of id: VirtualMachineID) async -> MachineThumbnail?
-    // What a machine has written to the serial console log that its spec names.
-    func console(of spec: VirtualMachineSpec) -> String
+    // The end of what a machine has written to the serial console log that its spec names: at most `limit` bytes,
+    // read from the file's end.
+    func console(of spec: VirtualMachineSpec, last limit: Int) -> String
 
     func snapshots(of id: VirtualMachineID) async throws -> [SnapshotRecord]
     // A stopped machine's snapshot keeps the machine's newest screen (ADR-0079); a suspended one's takes its saved

@@ -210,6 +210,7 @@ do {
         auditing: reader,
         recording: recorder,
         recordings: recordingReader,
+        daemonLog: { since, limit in try ProcessLog.text(since: since, limit: limit) },
         commandLineClient: { pid in
             access.commandLineClient(pid, signedAs: UpdateBootstrap.commandLineIdentifier).map {
                 AuditActor(commandLine: $0.process, client: $0.client)

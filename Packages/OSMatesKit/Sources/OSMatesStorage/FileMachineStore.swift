@@ -430,9 +430,17 @@ public struct FileMachineStore: MachineStore {
         return hadRecord
     }
 
-    public func console(of spec: VirtualMachineSpec) -> String {
-        guard let log = spec.serialConsoleLog, let contents = try? Data(contentsOf: log) else { return "" }
-        return String(decoding: contents, as: UTF8.self)
+    // Up to 64 MiB a run (ADR-0073): only the end is read, from its first whole UTF-8 sequence.
+    public func console(of spec: VirtualMachineSpec, last limit: Int) -> String {
+        guard let log = spec.serialConsoleLog, limit > 0, let file = try? FileHandle(forReadingFrom: log) else {
+            return ""
+        }
+        defer { try? file.close() }
+        guard let size = try? file.seekToEnd() else { return "" }
+        let start = size > UInt64(limit) ? size - UInt64(limit) : 0
+        guard (try? file.seek(toOffset: start)) != nil, let contents = try? file.readToEnd() else { return "" }
+        let whole = start == 0 ? contents[...] : contents.drop { $0 & 0xC0 == 0x80 }
+        return String(decoding: whole, as: UTF8.self)
     }
 
     // MARK: - Handed files (ADR-0047)
