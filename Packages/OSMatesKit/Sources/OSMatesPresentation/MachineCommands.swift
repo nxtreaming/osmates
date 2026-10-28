@@ -48,6 +48,11 @@ public struct MachineTraits: Hashable, Sendable {
         system == .windows
     }
 
+    // The engine's machines have the sound device (ADR-0099).
+    public var hasSound: Bool {
+        engine == .hypervisor
+    }
+
     public var sendKeys: [[SendKeys]] {
         SendKeys.groups(for: system, engine: engine)
     }

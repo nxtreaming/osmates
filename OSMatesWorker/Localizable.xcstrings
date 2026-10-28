@@ -195,6 +195,9 @@
     "Guest to Mac" : {
 
     },
+    "Held while an agent drives the machine" : {
+
+    },
     "Hide OSMates" : {
 
     },
@@ -294,10 +297,19 @@
     "Menu" : {
 
     },
+    "Microphone" : {
+
+    },
     "Minimize" : {
 
     },
     "Mission Control" : {
+
+    },
+    "Mute" : {
+
+    },
+    "Muted" : {
 
     },
     "Name:" : {
@@ -370,6 +382,12 @@
 
     },
     "Paused: the TPM cannot save its state" : {
+
+    },
+    "Plays on %@" : {
+
+    },
+    "Plays on the Mac’s output when the guest plays" : {
 
     },
     "Pointer of “%@”" : {
@@ -474,6 +492,9 @@
     "Shutting Down" : {
 
     },
+    "Sound" : {
+
+    },
     "Start" : {
 
     },
@@ -519,6 +540,12 @@
     "Target of “%@”" : {
 
     },
+    "The Mac plays nothing from this machine" : {
+
+    },
+    "The Mac’s microphone did not start" : {
+
+    },
     "The Super key, alone." : {
 
     },
@@ -543,6 +570,18 @@
     "The guest decides what this does; a Linux console usually restarts." : {
 
     },
+    "The guest hears %@" : {
+
+    },
+    "The guest hears no microphone" : {
+
+    },
+    "The guest hears the Mac’s microphone" : {
+
+    },
+    "The guest hears the Mac’s microphone when it records" : {
+
+    },
     "The guest is paused and cannot write what it holds: the disks are as after a power cut." : {
 
     },
@@ -561,7 +600,13 @@
     "The machine stops at once, as a computer that loses power does. Unsaved work in it is lost." : {
 
     },
+    "The microphone did not change" : {
+
+    },
     "The snapshot of %@ was not taken" : {
+
+    },
+    "The sound did not change" : {
 
     },
     "This agent session is recorded" : {
@@ -608,6 +653,12 @@
 
     },
     "Waiting for the guest agent" : {
+
+    },
+    "Waiting for your answer to macOS" : {
+
+    },
+    "Whether the Mac plays this machine’s sound, and whether it hears your microphone" : {
 
     },
     "Window" : {
@@ -683,6 +734,9 @@
 
     },
     "its spec file names no place for its memory" : {
+
+    },
+    "macOS denied the microphone: allow OSMates in System Settings > Privacy & Security > Microphone" : {
 
     },
     "macOS lists this under Device Control and Data Access. OSMates then turns off the Mac’s shortcuts, such as ⌘Space and Mission Control, while a machine’s window holds the keyboard. Any app allowed here can press buttons and type in other apps. Machines on OSMates’ own engine run their devices inside OSMates, so a guest that broke out of them would get the same control." : {

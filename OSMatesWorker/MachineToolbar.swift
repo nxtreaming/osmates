@@ -15,6 +15,7 @@ final class MachineToolbar: NSObject, NSToolbarDelegate {
     private let traits: MachineTraits
     private var primaryItem: NSToolbarItem?
     private(set) var clipboardItem: ClipboardToolbarItem?
+    private(set) var soundItem: SoundToolbarItem?
     private var shown: MachineCommands.Primary?
 
     init(traits: MachineTraits) {
@@ -24,6 +25,7 @@ final class MachineToolbar: NSObject, NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [Self.primary, Self.shutDown, Self.snapshot, .flexibleSpace, Self.keys]
             + (traits.hasClipboard ? [ClipboardToolbarItem.identifier] : [])
+            + (traits.hasSound ? [SoundToolbarItem.identifier] : [])
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -80,6 +82,13 @@ final class MachineToolbar: NSObject, NSToolbarDelegate {
                 item.show(status)
             }
             clipboardItem = item
+            return item
+        case SoundToolbarItem.identifier:
+            let item = SoundToolbarItem(
+                mute: { [weak controller] muted in controller?.setMuted(muted) },
+                microphone: { [weak controller] on in controller?.setMicrophone(on) })
+            item.show(controller.model.report.sound)
+            soundItem = item
             return item
         default:
             return nil

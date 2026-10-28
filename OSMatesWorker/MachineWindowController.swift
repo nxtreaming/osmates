@@ -184,6 +184,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             toolbarDelegate.clipboardItem?.show(clipboard)
             DockPresence.badge(for: clipboard)
         }
+        if let sound = report.sound {
+            toolbarDelegate.soundItem?.show(sound)
+        }
         if let display = report.display, display != shownDisplay {
             shownDisplay = display
             container?.displaySize = (display.width, display.height)
@@ -700,6 +703,22 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         run(failure: String(localized: "The clipboard setting did not change")) { try await $0.setClipboard(sharing) }
     }
 
+    @objc func toggleMute(_ sender: NSMenuItem) {
+        setMuted(!(model.report.sound?.settings.muted ?? true))
+    }
+
+    @objc func toggleMicrophone(_ sender: NSMenuItem) {
+        setMicrophone(!(model.report.sound?.settings.microphone ?? false))
+    }
+
+    func setMuted(_ muted: Bool) {
+        run(failure: String(localized: "The sound did not change")) { try await $0.setMuted(muted) }
+    }
+
+    func setMicrophone(_ on: Bool) {
+        run(failure: String(localized: "The microphone did not change")) { try await $0.setMicrophone(on) }
+    }
+
     @objc func toggleKeyboardCapture(_ sender: Any?) {
         guard let capture else { return }
         if capture.state.isCaptured {
@@ -805,10 +824,17 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
-    // Machine > Clipboard follows the channel as the toolbar's menu does.
+    // Machine > Clipboard follows the channel, and Machine > Sound the sound, as the toolbar's menus do.
     func menuNeedsUpdate(_ menu: NSMenu) {
-        guard let status = model.report.clipboard else { return }
-        let built = ClipboardToolbarItem.menu(for: status, target: self, action: #selector(chooseClipboard(_:)))
+        let built: NSMenu
+        if menu.identifier == SoundToolbarItem.menuIdentifier {
+            built = SoundToolbarItem.menu(
+                for: model.report.sound, target: self, mute: #selector(toggleMute(_:)),
+                microphone: #selector(toggleMicrophone(_:)))
+        } else {
+            guard let status = model.report.clipboard else { return }
+            built = ClipboardToolbarItem.menu(for: status, target: self, action: #selector(chooseClipboard(_:)))
+        }
         menu.removeAllItems()
         for item in built.items {
             built.removeItem(item)

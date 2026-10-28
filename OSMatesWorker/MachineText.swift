@@ -296,6 +296,35 @@ enum MachineText {
         }
     }
 
+    // What the Mac does with the machine's sound and its microphone (ADR-0099).
+    static func soundLines(_ report: SoundReport) -> [String] {
+        let output =
+            if report.settings.muted {
+                String(localized: "The Mac plays nothing from this machine")
+            } else if let device = report.output {
+                String(localized: "Plays on \(device)")
+            } else {
+                String(localized: "Plays on the Mac’s output when the guest plays")
+            }
+        let microphone =
+            switch report.microphone {
+            case .off: String(localized: "The guest hears no microphone")
+            case .idle: String(localized: "The guest hears the Mac’s microphone when it records")
+            case .asking: String(localized: "Waiting for your answer to macOS")
+            case .denied:
+                String(
+                    localized:
+                        "macOS denied the microphone: allow OSMates in System Settings > Privacy & Security > Microphone"
+                )
+            case .live:
+                report.input.map { String(localized: "The guest hears \($0)") }
+                    ?? String(localized: "The guest hears the Mac’s microphone")
+            case .heldForAgent: String(localized: "Held while an agent drives the machine")
+            case .unavailable: String(localized: "The Mac’s microphone did not start")
+            }
+        return [output, microphone]
+    }
+
     static func clipboard(_ sharing: ClipboardSharing) -> String {
         switch sharing {
         case .off: String(localized: "Off")

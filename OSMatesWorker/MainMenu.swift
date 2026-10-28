@@ -6,13 +6,13 @@ import OSMatesPresentation
 // ADR-0091).
 enum MainMenu {
     @MainActor
-    static func make(traits: MachineTraits, clipboardDelegate: NSMenuDelegate) -> NSMenu {
+    static func make(traits: MachineTraits, submenuDelegate: NSMenuDelegate) -> NSMenu {
         let menu = NSMenu()
         menu.addItem(item(with: applicationMenu()))
         menu.addItem(item(with: fileMenu()))
         menu.addItem(item(with: editMenu()))
         menu.addItem(item(with: viewMenu()))
-        menu.addItem(item(with: machineMenu(traits: traits, clipboardDelegate: clipboardDelegate)))
+        menu.addItem(item(with: machineMenu(traits: traits, submenuDelegate: submenuDelegate)))
         let window = windowMenu()
         menu.addItem(item(with: window))
         NSApp.windowsMenu = window
@@ -83,7 +83,7 @@ enum MainMenu {
     }
 
     @MainActor
-    private static func machineMenu(traits: MachineTraits, clipboardDelegate: NSMenuDelegate) -> NSMenu {
+    private static func machineMenu(traits: MachineTraits, submenuDelegate: NSMenuDelegate) -> NSMenu {
         let menu = NSMenu(title: String(localized: "Machine"))
         add(String(localized: "Start"), #selector(MachineWindowController.startMachine(_:)), "r", to: menu)
         add(String(localized: "Pause"), #selector(MachineWindowController.pauseOrResume(_:)), to: menu)
@@ -111,9 +111,17 @@ enum MainMenu {
         if traits.hasClipboard {
             let clipboard = NSMenuItem(title: String(localized: "Clipboard"), action: nil, keyEquivalent: "")
             let submenu = NSMenu(title: String(localized: "Clipboard"))
-            submenu.delegate = clipboardDelegate
+            submenu.delegate = submenuDelegate
             clipboard.submenu = submenu
             menu.addItem(clipboard)
+        }
+        if traits.hasSound {
+            let sound = NSMenuItem(title: String(localized: "Sound"), action: nil, keyEquivalent: "")
+            let submenu = NSMenu(title: String(localized: "Sound"))
+            submenu.identifier = SoundToolbarItem.menuIdentifier
+            submenu.delegate = submenuDelegate
+            sound.submenu = submenu
+            menu.addItem(sound)
         }
         if traits.hasShortcutStyles {
             let shortcuts = NSMenuItem(title: MachineText.keyboardShortcuts, action: nil, keyEquivalent: "")

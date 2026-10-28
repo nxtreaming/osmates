@@ -62,6 +62,11 @@ struct MachineSettingsView: View {
             Tab("Display", systemImage: "display", value: MachineSettingsPane.display) {
                 DisplayPane(model: model)
             }
+            if model.hasSound {
+                Tab("Sound", systemImage: "speaker.wave.2", value: MachineSettingsPane.sound) {
+                    SoundPane(model: model)
+                }
+            }
             Tab("Network", systemImage: "network", value: MachineSettingsPane.network) {
                 NetworkPane(model: model)
             }
@@ -650,6 +655,7 @@ enum SettingsText {
         case .hardware: String(localized: "Hardware")
         case .storage: String(localized: "Storage")
         case .display: String(localized: "Display")
+        case .sound: String(localized: "Sound")
         case .network: String(localized: "Network")
         case .sharing: String(localized: "Sharing")
         case .snapshots: String(localized: "Snapshots")
