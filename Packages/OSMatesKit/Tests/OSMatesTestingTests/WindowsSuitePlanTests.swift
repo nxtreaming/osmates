@@ -125,9 +125,9 @@ struct WindowsSuitePlanTests {
                 "install", "secure-boot-store", "first-desktop", "agent", "agent-file", "network", "ssh", "forwards",
                 "smbios", "processors", "clock", "device-ids", "file-copy", "workspace", "agent-update",
                 "agent-silence", "agent-down", "stops", "restarts", "power-supply", "secure-boot", "display", "pause",
-                "activity", "desktop-programs", "desktop-run", "paste", "audit", "clipboard", "elements", "shares",
-                "shares-reads", "share-events", "click", "keyboard-wake", "typing", "throughput", "disk", "trim",
-                "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete",
+                "activity", "desktop-programs", "desktop-run", "paste", "audit", "recording", "clipboard", "elements",
+                "shares", "shares-reads", "share-events", "click", "keyboard-wake", "typing", "throughput", "disk",
+                "trim", "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot", "disk-clone-delete",
                 "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker", "disk-grow",
                 "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert", "memory-snapshot",
                 "memory-snapshot-loop", "suspend", "settings-and-session", "clone", "keyboard-bugcheck", "moved-bundle",
@@ -137,6 +137,8 @@ struct WindowsSuitePlanTests {
         func step(_ id: String) throws -> Plan.Step { try #require(steps.first { $0.id == id }) }
         #expect(try step("install").needs.isEmpty && step("secure-boot-store").needs.isEmpty)
         #expect(try step("first-desktop").needs == [.firstStart])
+        // The recording drives Notepad after the trail's step (ADR-0101).
+        #expect(try step("recording").needs == [.desktop])
         #expect(try step("stops").needs == [.desktop])
         #expect(try step("keyboard-wake").needs == [.desktop])
         // FX-36: the agent held and stopped, after its update (ADR-0071).

@@ -1229,6 +1229,7 @@ extension IntegrationTests {
                 "desktop-run": { try await runsInAClone($0) },
                 "paste": { try await pastes($0) },
                 "audit": { try checksTheAuditTrail($0) },
+                "recording": { try await recordsTheSession($0) },
                 "clipboard": { try await checksTheClipboard($0.name, in: $0.environment) },
                 "elements": { try await checksTheElements($0.name, in: $0.environment) },
                 "shares": { try await checksTheShares($0.name, in: $0.environment) },
