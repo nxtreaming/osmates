@@ -387,6 +387,49 @@ final class EngineWindowUITests: EngineWindowUITestCase {
         worker.typeKey("w", modifierFlags: .command)
     }
 
+    // Machine > Sound > Mute changes the machine's setting, which `vm info` shows, and its checkmark and the toolbar's
+    // Sound item follow (ADR-0099).
+    func testSoundMenuMutesTheMachine() throws {
+        func muted() -> Bool? {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return (try? UITestSupport.osmates("vm", "info", spec.id.description, "--json")).flatMap {
+                try? decoder.decode(MachineInfo.self, from: Data($0.utf8))
+            }?.sound?.settings.muted
+        }
+        // The symbol of the toolbar's Sound item is described as Muted or Sound.
+        func toolbarShows(muted: Bool) -> Bool {
+            let items = window.toolbars.descendants(matching: .any)
+            let showsMuted = items["Muted"].firstMatch.exists
+            return muted ? showsMuted : !showsMuted && items["Sound"].firstMatch.exists
+        }
+        func openMute() -> XCUIElement {
+            worker.menuBars.menuBarItems["Machine"].click()
+            worker.menuBars.menuItems["Sound"].hover()
+            let mute = worker.menuBars.menuItems["machine.sound.mute"]
+            XCTAssertTrue(mute.waitForExistence(timeout: 5))
+            return mute
+        }
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { muted() == true }, "a spec file without sound is quiet")
+        XCTAssertTrue(window.toolbars.descendants(matching: .any)["Sound"].firstMatch.exists)
+        XCTAssertTrue(toolbarShows(muted: true))
+        var mute = openMute()
+        XCTAssertEqual(mute.value as? Int, 1, "Mute is checked")
+
+        mute.click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { muted() == false })
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { toolbarShows(muted: false) }, "the toolbar shows Sound")
+        mute = openMute()
+        XCTAssertEqual(mute.value as? Int, 0, "Mute is unchecked")
+
+        mute.click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { muted() == true })
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { toolbarShows(muted: true) }, "the toolbar shows Muted")
+        mute = openMute()
+        XCTAssertEqual(mute.value as? Int, 1, "Mute is checked again")
+        worker.typeKey(.escape, modifierFlags: [])
+    }
+
     func testTypesIntoTheShellAfterAClick() {
         capture()
 

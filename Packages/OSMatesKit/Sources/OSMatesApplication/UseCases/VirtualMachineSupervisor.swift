@@ -1111,8 +1111,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             info.forwards = try? await answered(by: id, call: "the forwards", within: quick) {
                 try await control.forwards()
             }
+            if record.spec.boot.engine == .hypervisor {
+                let status = try? await answered(by: id, call: "the sound", within: quick) {
+                    try await control.soundStatus()
+                }
+                info.sound = status ?? SoundStatus(settings: record.spec.sound ?? .quiet)
+            }
         } else if let configuration {
             info.clipboard = Self.clipboard(configuration.clipboard, unavailable: "The machine is not running.")
+        }
+        if info.sound == nil, let configuration, configuration.engine == .hypervisor {
+            info.sound = SoundStatus(settings: configuration.sound ?? .quiet)
         }
         if info.forwards == nil {
             info.forwards = Self.stopped(configuration?.forwards ?? record?.spec.forwards)
@@ -1336,6 +1345,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.invalidShare(error.description)
         } catch let error as ShortcutProfileError {
             throw ServiceError.shortcutsNotOnThisGuest(error.description)
+        } catch let error as SoundError {
+            throw ServiceError.soundNotOnThisMachine(error.description)
         } catch let error as ResourceLimitsError {
             throw ServiceError.settingOutOfRange(error.description)
         } catch let error as ProcessorModelError {
@@ -1360,7 +1371,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         case .whileStopped, .anyTime:
             guard let configuration else {
                 throw ServiceError.invalidSpecification(
-                    "A machine from a spec file changes only its clipboard, shares, shortcuts and forwards.")
+                    "A machine from a spec file changes only its clipboard, shares, shortcuts, forwards, mute and "
+                        + "microphone.")
             }
             if change.timing == .whileStopped {
                 if isActive(configuration.id) {
@@ -2507,7 +2519,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     source, files: library.snapshotFiles(snapshot, of: source), snapshot: snapshot,
                     as: request.name, isEphemeral: request.isEphemeral, owner: owner, clipboard: request.clipboard,
                     shares: request.shares, creator: request.creator,
-                    preset: request.preset, recording: request.recording)
+                    preset: request.preset, recording: request.recording, muted: request.muted)
             }
         } else if isActive(source.id) {
             // A running machine's disks are cloned as for a snapshot: once its agent, if it answers, has written the
@@ -2520,7 +2532,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     try await library.clone(
                         source, files: files, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
                         owner: owner, clipboard: request.clipboard, shares: request.shares, creator: request.creator,
-                        preset: request.preset, recording: request.recording,
+                        preset: request.preset, recording: request.recording, muted: request.muted,
                         staging: { _ = try await control.snapshot(into: files.url, includingMemory: false) })
                 }
             } catch {
@@ -2533,7 +2545,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 try await library.clone(
                     source, files: nil, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
                     owner: owner, clipboard: request.clipboard, shares: request.shares, creator: request.creator,
-                    preset: request.preset, recording: request.recording)
+                    preset: request.preset, recording: request.recording, muted: request.muted)
             }
         }
         if let owner {

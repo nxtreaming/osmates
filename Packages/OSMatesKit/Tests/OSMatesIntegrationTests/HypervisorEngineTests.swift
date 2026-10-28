@@ -597,7 +597,8 @@ extension IntegrationTests {
             #expect(
                 Set(report.filter { $0.hasPrefix("usb 1209:") }) == [
                     "usb 1209:0001 OSMates USB Keyboard", "usb 1209:0002 OSMates USB Tablet",
-                    "usb 1209:0003 OSMates DVD-ROM Drive", "usb 1209:0005 OSMates Serial Port",
+                    "usb 1209:0003 OSMates DVD-ROM Drive", "usb 1209:0004 OSMates Audio",
+                    "usb 1209:0005 OSMates Serial Port",
                 ], "\(report)")
             #expect(report.contains("sr0 OSMates"), "\(report)")
         }
@@ -1816,7 +1817,7 @@ extension IntegrationTests {
                 }
         }
 
-        private func remove(_ files: [URL]) {
+        func remove(_ files: [URL]) {
             for file in files {
                 try? FileManager.default.removeItem(at: file)
             }
@@ -1911,7 +1912,7 @@ extension IntegrationTests {
 
         // The console without its terminal escape sequences and carriage returns.
         // ECMA-48's control sequences, such as `ESC [ ! p`, and its operating system commands, such as `ESC ] 104 BEL`.
-        private static func text(of console: String) -> String {
+        static func text(of console: String) -> String {
             console.replacing(#/\x1B\[[\x30-\x3F]*[\x20-\x2F]*[\x40-\x7E]|\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)/#, with: "")
                 .replacingOccurrences(of: "\r", with: "")
         }

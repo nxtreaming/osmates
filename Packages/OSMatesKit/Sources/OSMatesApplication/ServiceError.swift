@@ -73,6 +73,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case clipboardNotOnThisGuest(String)
     // macOS machines have no keyboard shortcut style (ADR-0054).
     case shortcutsNotOnThisGuest(String)
+    // Machines on Virtualization.framework have no sound yet (ADR-0099).
+    case soundNotOnThisMachine(String)
     // A share the machine cannot have, and why (ADR-0043).
     case invalidShare(String)
     // The worker could not open a share's folder.
@@ -353,6 +355,8 @@ extension ServiceError: CustomStringConvertible {
         case .clipboardNotOnThisGuest(let reason):
             reason
         case .shortcutsNotOnThisGuest(let reason):
+            reason
+        case .soundNotOnThisMachine(let reason):
             reason
         case .invalidShare(let reason):
             reason

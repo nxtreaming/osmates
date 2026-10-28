@@ -86,6 +86,8 @@ public enum WindowsSuitePlan {
         Step("power-supply", needs: [.agent]),
         Step("secure-boot", needs: [.desktop]),
         Step("display", needs: [.desktop]),
+        // Tones both ways through the USB audio device, the switches and a suspend, then Core Audio (ADR-0099).
+        Step("sound", needs: [.desktop]),
         Step("pause", needs: [.agent]),
         Step("activity", needs: [.agent]),
         Step("desktop-programs", needs: [.desktop]),

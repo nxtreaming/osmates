@@ -25,6 +25,7 @@ let package = Package(
         .library(name: "OSMatesPresentation", targets: ["OSMatesPresentation"]),
         .library(name: "OSMatesSSH", targets: ["OSMatesSSH"]),
         .library(name: "OSMatesSBOM", targets: ["OSMatesSBOM"]),
+        .library(name: "OSMatesAudio", targets: ["OSMatesAudio"]),
         // For the app and the CLI only: no other process reads a license (ADR-0095).
         .library(name: "OSMatesLicensing", targets: ["OSMatesLicensing"]),
         // For the build tool osmates-sbom and the tests; no shipped target links it (ADR-0087).
@@ -52,6 +53,13 @@ let package = Package(
         .target(name: "OSMatesPresentation", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesSBOM"]),
         .target(name: "OSMatesSSH", dependencies: ["OSMatesDomain"]),
         .target(name: "OSMatesSBOM", dependencies: ["OSMatesDomain"]),
+        // What runs on Core Audio's realtime threads, with function effects checked as errors: the SDK's realtime-safe
+        // initializers are C and Objective-C only (ADR-0099).
+        .target(
+            name: "OSMatesAudioRealtime",
+            cSettings: [.enableWarning("function-effects"), .treatWarning("function-effects", as: .error)],
+            linkerSettings: [.linkedFramework("AVFAudio")]),
+        .target(name: "OSMatesAudio", dependencies: ["OSMatesDomain", "OSMatesAudioRealtime"]),
         .target(name: "OSMatesLicensing", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesThirdParty", dependencies: ["OSMatesDomain", "OSMatesSBOM"]),
         // libtpms and OpenSSL's libcrypto, which scripts/build-libtpms.sh builds (ADR-0022).
@@ -109,6 +117,8 @@ let package = Package(
         .testTarget(
             name: "OSMatesGuestAgentTests", dependencies: ["OSMatesGuestAgent", "OSMatesApplication", "OSMatesDomain"]),
         .testTarget(name: "OSMatesTestingTests", dependencies: ["OSMatesTesting"]),
+        .testTarget(
+            name: "OSMatesAudioTests", dependencies: ["OSMatesAudio", "OSMatesAudioRealtime", "OSMatesDomain"]),
         .testTarget(name: "OSMatesSSHTests", dependencies: ["OSMatesSSH", "OSMatesDomain"]),
         .testTarget(
             name: "OSMatesSBOMTests", dependencies: ["OSMatesSBOM", "OSMatesDomain"], resources: [.copy("Fixtures")]),
@@ -122,8 +132,8 @@ let package = Package(
         .testTarget(
             name: "OSMatesIntegrationTests",
             dependencies: [
-                "OSMatesClients", "OSMatesDomain", "OSMatesImages", "OSMatesPlatform", "OSMatesSBOM", "OSMatesStorage",
-                "OSMatesTesting", "OSMatesThirdParty",
+                "OSMatesAudio", "OSMatesClients", "OSMatesDomain", "OSMatesImages", "OSMatesPlatform", "OSMatesSBOM",
+                "OSMatesStorage", "OSMatesTesting", "OSMatesThirdParty",
             ]),
     ]
 )

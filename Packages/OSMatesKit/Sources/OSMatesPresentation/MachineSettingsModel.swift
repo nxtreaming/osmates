@@ -10,7 +10,7 @@ import Observation
 public final class MachineSettingsModel {
     // Where an error shows: under its control, or for a share under its row.
     public enum Field: Hashable, Sendable {
-        case processors, memory, processorName, display, network, clipboard, policy, recording
+        case processors, memory, processorName, display, network, clipboard, policy, recording, mute, microphone
         case share(String)
         case newShare
     }
@@ -51,6 +51,8 @@ public final class MachineSettingsModel {
     public private(set) var info: MachineInfo? {
         didSet {
             if let info { storage.update(info) }
+            // A link or the last pane may name the Sound pane for a machine without sound.
+            if pane == .sound, info?.configuration != nil, !hasSound { pane = .hardware }
         }
     }
     // The Storage pane's disk growth (ADR-0088).
@@ -410,6 +412,27 @@ public final class MachineSettingsModel {
         guard let confirmation = keepConfirmation else { return }
         keepConfirmation = nil
         await change(.snapshotPolicy(confirmation.policy), field: .policy)
+    }
+
+    // MARK: - Sound (ADR-0099)
+
+    // Engine machines have the sound device; Virtualization.framework machines have none until LX-08.
+    public var hasSound: Bool {
+        configuration?.engine == .hypervisor
+    }
+
+    // The worker's while the machine runs, else the configuration's; an engine machine without them is quiet.
+    public var sound: SoundStatus? {
+        guard hasSound else { return nil }
+        return info?.sound ?? SoundStatus(settings: configuration?.sound ?? .quiet)
+    }
+
+    public func setMuted(_ muted: Bool) async {
+        await change(.mute(muted), field: .mute)
+    }
+
+    public func setMicrophone(_ on: Bool) async {
+        await change(.microphone(on), field: .microphone)
     }
 
     // MARK: - Recording (ADR-0101)

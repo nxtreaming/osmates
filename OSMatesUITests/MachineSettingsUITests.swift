@@ -95,6 +95,14 @@ final class MachineSettingsUITests: XCTestCase {
         XCTAssertTrue(reopened.radioButtons["Private (NAT)"].waitForExistence(timeout: 5))
     }
 
+    // Machines on Virtualization.framework have no sound until LX-08 (ADR-0099).
+    @MainActor
+    func testLinuxMachineHasNoSoundPane() throws {
+        let (_, window) = try settingsWindow()
+        XCTAssertTrue(window.outlines.cells["Display"].waitForExistence(timeout: 5))
+        XCTAssertFalse(window.outlines.cells["Sound"].exists)
+    }
+
     @MainActor
     func testPanesAreReachableByKeyboard() throws {
         let (_, window) = try settingsWindow()

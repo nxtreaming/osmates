@@ -46,6 +46,9 @@ extension VirtualMachineRunner {
             await clipboard.sync?.observeAgent(drives: drives)
             publish { $0.control = state }
         }
+        if wasDriving != drives {
+            await noteSoundControl()
+        }
         if unseen {
             try? await coordinator.record(.keptCloneUnseen, for: id)
         }

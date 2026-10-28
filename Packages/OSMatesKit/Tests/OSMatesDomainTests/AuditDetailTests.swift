@@ -102,6 +102,8 @@ import Testing
     // A recording's setting by its name, and its records with the index's SHA-256 and why (ADR-0101 point 3).
     @Test func namesTheRecordingSetting() {
         #expect(AuditDetail.settingChange(.recording(.on)) == ["recording": "on"])
+        #expect(AuditDetail.settingChange(.mute(true)) == ["mute": true])
+        #expect(AuditDetail.settingChange(.microphone(false)) == ["microphone": false])
         let id = RecordingID()
         let machine = AuditMachine(id: VirtualMachineID(), name: "dev")
         let closed = RecordingNote.closed(

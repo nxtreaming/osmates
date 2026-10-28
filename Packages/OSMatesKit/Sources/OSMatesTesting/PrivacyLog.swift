@@ -18,14 +18,17 @@ public enum PrivacyLog {
         "kTCCServiceSystemPolicyRemovableVolumes", "kTCCServiceSystemPolicyNetworkVolumes",
     ]
 
-    // The lines that show one of `processes` asking for one of `services`.
+    // The lines that show one of `processes` asking for one of `services`. Without `preflights`, only requests that can
+    // prompt count, not a read of the answer such as AVAudioApplication's `recordPermission`.
     public static func requests(
-        in log: String, by processes: [String] = osmatesdAndWorkers, for services: [String] = fileServices
+        in log: String, by processes: [String] = osmatesdAndWorkers, for services: [String] = fileServices,
+        preflights: Bool = true
     ) -> [String] {
         let lines = log.split(whereSeparator: \.isNewline).map(String.init)
         let asked = Set(
             lines.compactMap { line in
-                line.contains("AUTHREQ_CTX:") && services.contains(where: line.contains) ? messageID(of: line) : nil
+                line.contains("AUTHREQ_CTX:") && services.contains(where: line.contains)
+                    && (preflights || line.contains("preflight=no")) ? messageID(of: line) : nil
             })
         return lines.filter { line in
             guard processes.contains(where: line.contains) else { return false }

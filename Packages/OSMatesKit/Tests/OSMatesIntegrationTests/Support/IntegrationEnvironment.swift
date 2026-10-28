@@ -39,6 +39,8 @@ struct IntegrationEnvironment: Sendable {
 
     // fio's Windows installer, which `make integration` downloads and checks (ADR-0046).
     static let fioInstaller = setting("OSMATES_FIO_MSI").map { URL(filePath: $0) }
+    // alsa-utils and its libraries for Ubuntu on the engine, which `make integration` fetches (ADR-0099).
+    static let alsaPackages = setting("OSMATES_ALSA_DEBS").map { URL(filePath: $0, directoryHint: .isDirectory) }
 
     // The state probe, which `make integration` builds and signs (ADR-0064).
     static let stateProbe = setting("OSMATES_STATE_PROBE").map { URL(filePath: $0) }

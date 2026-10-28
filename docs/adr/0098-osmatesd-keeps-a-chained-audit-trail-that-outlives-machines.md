@@ -28,6 +28,8 @@
   Point 9 is amended by [ADR-0100](0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md):
   one runner of `log show`, `LogShow`, serves the trail's heads and diagnostics, which also read the keys `subsystem`,
   `category` and `messageType`.
+  Point 2 is amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): each settled
+  state of a machine's microphone is a recorded event.
 - Date: 2026-10-28
 - Evidence: `AuditLineTests`, `AuditChainTests` (`namesTheLargestSeqWithoutOverflow`), `AuditDetailTests`,
   `AuditRetentionTests`, `AuditToolCallTests`, `AuditActorTests`,

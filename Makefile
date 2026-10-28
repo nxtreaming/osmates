@@ -18,6 +18,7 @@ ARCH_PROBES   := .cache/arch-probes
 STATE_PROBE   := .build/state-probe/osmates-state-probe
 TEST_TOOLS    := .cache/test-tools
 FIO_MSI       := $(TEST_TOOLS)/fio-3.43-x64.msi
+ALSA_DEBS     := $(TEST_TOOLS)/alsa
 WINDOWS_UPDATE := $(TEST_TOOLS)/windows-update/KB5127648
 ATTACHMENTS   := .cache/integration-attachments
 # CI has no signing identity and passes CODE_SIGNING_ALLOWED=NO instead.
@@ -147,6 +148,10 @@ $(STATE_PROBE): FORCE
 $(FIO_MSI): scripts/fetch-test-tools.sh
 	scripts/fetch-test-tools.sh $(TEST_TOOLS) fio
 
+## alsa-utils and its libraries for the Ubuntu engine guest's sound test, for the tests only (ADR-0099).
+$(ALSA_DEBS)/fetched: scripts/fetch-test-tools.sh
+	scripts/fetch-test-tools.sh $(TEST_TOOLS) alsa
+
 ## The cumulative update the Windows suite's servicing-stop installs, 4.5 GB, fetched only for the runs that take the
 ## step: from the ISO, or with OSMATES_WINDOWS_STEPS, which can name it in a range (ADR-0060).
 $(WINDOWS_UPDATE)/build.txt: scripts/fetch-test-tools.sh
@@ -168,7 +173,7 @@ integration windows-base uitest contract:
 		'echo "$(CURDIR) pid $$$$ since $$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$$OSMATES_INTEGRATION_LOCK" && exec "$$0" "$$@"' \
 		$(MAKE) --no-print-directory $@-locked
 
-integration: $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe $(FIO_MSI) $(WINDOWS_TOOLS)
+integration: $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe $(FIO_MSI) $(ALSA_DEBS)/fetched $(WINDOWS_TOOLS)
 windows-base uitest contract: $(TEST_GUEST)/Image
 
 ## Registers the LaunchAgent for the run and unregisters it afterwards.
@@ -177,6 +182,7 @@ integration-locked: build agent-variant $(STATE_PROBE)
 	OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		OSMATES_AGENT_VARIANT="$(abspath $(AGENT_VARIANT))" \
 		OSMATES_ARCH_PROBES="$(abspath $(ARCH_PROBES))" OSMATES_FIO_MSI="$(abspath $(FIO_MSI))" \
+		OSMATES_ALSA_DEBS="$(abspath $(ALSA_DEBS))" \
 		$(if $(WINDOWS_TOOLS),OSMATES_WINDOWS_UPDATE="$(abspath $(WINDOWS_UPDATE))") \
 		OSMATES_STATE_PROBE="$(abspath $(STATE_PROBE))" \
 		$(if $(wildcard $(UPDATE_VARIANT_APP)),OSMATES_UPDATE_VARIANT="$(abspath $(UPDATE_VARIANT_APP))") \

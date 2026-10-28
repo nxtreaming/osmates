@@ -7,9 +7,12 @@ import Testing
 struct PrivacyLogTests {
     static let header = "2026-10-12 05:29:26.642 Df tccd[6642:72c0940] [com.apple.TCC:access]"
 
-    static func request(_ id: String, service: String, accessing: String, binary: String) -> String {
+    static func request(
+        _ id: String, service: String, accessing: String, binary: String, preflight: Bool = false
+    ) -> String {
         """
-        \(header) AUTHREQ_CTX: msgID=\(id), function=TCCAccessRequest, service=\(service), preflight=no, query=1, \
+        \(header) AUTHREQ_CTX: msgID=\(id), function=TCCAccessRequest, service=\(service), \
+        preflight=\(preflight ? "yes" : "no"), query=1, \
         client_dict=(null), daemon_dict=<private>
         \(header) AUTHREQ_ATTRIBUTION: msgID=\(id), attribution={accessing={TCCDProcess: identifier=\(accessing), \
         pid=20424, auid=501, euid=501, binary_path=\(binary)}, requesting={TCCDProcess: \
@@ -52,6 +55,21 @@ struct PrivacyLogTests {
             binary: "/Applications/OSMates.app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker")
 
         #expect(PrivacyLog.requests(in: log).count == 2)
+    }
+
+    // A worker that reads macOS's answer for the microphone, as `vm info` does, asks the person nothing: without
+    // preflights it is left out, and a request that can prompt is found.
+    @Test func leavesOutPreflightsWhenAsked() {
+        let worker = "/Applications/OSMates.app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker"
+        let read = Self.request(
+            "74123.1", service: "kTCCServiceMicrophone", accessing: "com.osmates.OSMates.Worker", binary: worker,
+            preflight: true)
+        let asked = Self.request(
+            "74123.2", service: "kTCCServiceMicrophone", accessing: "com.osmates.OSMates.Worker", binary: worker)
+
+        #expect(PrivacyLog.requests(in: read, for: ["kTCCServiceMicrophone"], preflights: false).isEmpty)
+        #expect(PrivacyLog.requests(in: read, for: ["kTCCServiceMicrophone"]).count == 2)
+        #expect(PrivacyLog.requests(in: asked, for: ["kTCCServiceMicrophone"], preflights: false).count == 2)
     }
 
     @Test func leavesOutOtherProcessesAndOtherServices() {

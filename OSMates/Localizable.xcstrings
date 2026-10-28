@@ -945,6 +945,9 @@
     "Height" : {
 
     },
+    "Held while an agent drives the machine" : {
+
+    },
     "Hide personal details" : {
 
     },
@@ -976,6 +979,9 @@
 
     },
     "Included in OSMates" : {
+
+    },
+    "Input" : {
 
     },
     "Installation File" : {
@@ -1138,6 +1144,9 @@
     "Machines or jobs still run in the earlier OSMates. Choose what happens to them." : {
 
     },
+    "macOS denied it: allow OSMates in System Settings > Privacy & Security > Microphone" : {
+
+    },
     "Measuring the space it needs…" : {
 
     },
@@ -1153,10 +1162,19 @@
     "Memory is saved only while the machine runs or is suspended." : {
 
     },
+    "Microphone" : {
+
+    },
     "Missing from the app" : {
 
     },
     "Move OSMates to the Applications folder and open it from there, to register its background service." : {
+
+    },
+    "Mute" : {
+
+    },
+    "Muted, the Mac plays nothing from this machine, and the guest still plays. Machines that agents make or clone, and throwaway runs, start muted." : {
 
     },
     "Name" : {
@@ -1249,10 +1267,19 @@
     "Nothing is saved first." : {
 
     },
+    "Nothing, muted" : {
+
+    },
     "Notice" : {
 
     },
+    "Off, the guest records silence and macOS doesn’t ask. On, macOS asks once for OSMates, and the guest hears the Mac’s microphone only while it records and no agent drives the machine. Every machine and clone starts with it off." : {
+
+    },
     "OK" : {
+
+    },
+    "On, the guest records nothing now" : {
 
     },
     "OSMates" : {
@@ -1389,6 +1416,9 @@
     "OSMates’ logs" : {
 
     },
+    "Output" : {
+
+    },
     "Paid through" : {
 
     },
@@ -1402,6 +1432,9 @@
 
     },
     "People" : {
+
+    },
+    "Plays On" : {
 
     },
     "Power" : {
@@ -1456,6 +1489,9 @@
 
     },
     "Recording" : {
+
+    },
+    "Recording from %@" : {
 
     },
     "Register" : {
@@ -1572,6 +1608,9 @@
 
     },
     "Shutting down…" : {
+
+    },
+    "Sound" : {
 
     },
     "SSH" : {
@@ -1716,6 +1755,9 @@
 
     },
     "State" : {
+
+    },
+    "Status" : {
 
     },
     "Stop Creating" : {
@@ -1893,6 +1935,12 @@
 
     },
     "The machine stops at once, as a computer that loses power does. Unsaved work in it is lost." : {
+
+    },
+    "The Mac’s microphone did not start" : {
+
+    },
+    "The Mac’s output, when the guest plays" : {
 
     },
     "The newest macOS this Mac runs: %@ (%@)" : {
@@ -2127,6 +2175,9 @@
 
     },
     "Waiting for approval in Login Items" : {
+
+    },
+    "Waiting for your answer to macOS" : {
 
     },
     "Website" : {

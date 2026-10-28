@@ -5,7 +5,8 @@ import os
 // An xHCI 1.2 controller with USB 2.0 root hub ports and one interrupter; section numbers are the specification's.
 final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     // `state`, `stopped`, `checks` and `linkLines` are guarded by `registers`.
-    static let portCount = 8
+    // The keyboard 1, the tablet 2, the serial port 3, discs 4 to 8 and sound 9 (ADR-0099).
+    static let portCount = 9
     static let slotCount = 16
     private static let operational: UInt64 = 0x40
     private static let ports: UInt64 = 0x440
@@ -29,7 +30,11 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     private let registers = NSLock()
     private var state: State
     private let memory: GuestMemory
-    private let devices: [any USBDevice]
+    // What each port has, for the machine's life.
+    private let devices: [(any USBDevice)?]
+    private let isochronousDevices: [any USBIsochronousDevice]
+    // Set once in `init`; nil where a test moves isochronous data itself.
+    private var scheduler: IsochronousScheduler?
     // The guest's counter, which stands still while the machine holds the guest.
     private let guestClock: @Sendable () -> Duration
     private let after: @Sendable (Duration, @escaping @Sendable () -> Void) -> Void
@@ -44,16 +49,18 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     private var deferredWakes: Set<Int> = []
     private var deferredChecks: Set<Check> = []
 
+    // `devices` by port from 1, nil for an empty one.
     init(
-        memory: GuestMemory, devices: [any USBDevice], interruptLine: @escaping @Sendable (Bool) -> Void,
+        memory: GuestMemory, devices: [(any USBDevice)?], interruptLine: @escaping @Sendable (Bool) -> Void,
         sendMessage: @escaping @Sendable (UInt64, UInt32) -> Void,
         guestClock: @escaping @Sendable () -> Duration,
         after: (@Sendable (Duration, @escaping @Sendable () -> Void) -> Void)? = nil,
-        notice: (@Sendable (String) -> Void)? = nil
+        notice: (@Sendable (String) -> Void)? = nil, isochronousThread: Bool = true
     ) {
         precondition(devices.count <= Self.portCount)
         self.memory = memory
-        self.devices = devices
+        self.devices = devices + Array(repeating: nil, count: Self.portCount - devices.count)
+        isochronousDevices = devices.compactMap { $0 as? any USBIsochronousDevice }
         self.guestClock = guestClock
         let queue = DispatchQueue(label: "com.osmates.hypervisor.xhci.wake")
         self.after =
@@ -69,9 +76,23 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             interruptLine: interruptLine,
             sendMessage: sendMessage)
         registers.withLock { resetController() }
-        for (index, device) in devices.enumerated() {
-            device.connect { [weak self] in self?.wake(port: index + 1) }
+        for (index, device) in self.devices.enumerated() {
+            device?.connect { [weak self] in self?.wake(port: index + 1) }
         }
+        if isochronousThread {
+            scheduler = IsochronousScheduler(guestClock: guestClock) { [weak self] in self?.serviceIsochronous() }
+        }
+    }
+
+    // The keyboard, the tablet and the serial port, then discs from port 4, where Windows Setup's boot option looks for
+    // the first (ADR-0051), and sound on the last (ADR-0099).
+    static func ports(fixed: [any USBDevice], discs: [any USBDevice], sound: any USBDevice) throws
+        -> [(any USBDevice)?]
+    {
+        let room = portCount - fixed.count - 1
+        guard discs.count <= room else { throw HypervisorError.unsupported("more than \(room) optical discs") }
+        let empty = [(any USBDevice)?](repeating: nil, count: room - discs.count)
+        return fixed.map { Optional($0) } + discs.map { Optional($0) } + empty + [sound]
     }
 
     override func resetDevice() {
@@ -81,8 +102,9 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     // Before guest memory goes: from here on no device wake or check writes to it, and the devices' readers end.
     func stop() {
         registers.withLock { stopped = true }
+        scheduler?.stop()
         for device in devices {
-            device.stop()
+            device?.stop()
         }
     }
 
@@ -106,7 +128,10 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             for check in due {
                 perform(check)
             }
+            armWrap()
             updateInterrupt()
+            // The scheduler parked while the machine was saved.
+            scheduler?.wake()
         }
     }
 
@@ -123,6 +148,16 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         var isWaiting: Bool
         var interval: Duration?
         var due: Duration?
+        var type: UInt32
+        var maxPayload: Int
+        var isochronous: SavedIsochronous?
+    }
+
+    // The TDs judged from the dequeue pointer on, in order, and the last one's target (ADR-0099).
+    struct SavedIsochronous: Codable, Equatable, Sendable {
+        var interval: Int
+        var judged: [IsochronousSchedule.Placement]
+        var last: Int64?
     }
 
     struct SavedSlot: Codable, Equatable, Sendable {
@@ -158,8 +193,8 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     }
 
     // The registers, the command ring, the slots with their endpoints' progress, the interrupter with the events that
-    // wait for room, how far the microframe index had counted, and each port's device. Times by the guest's counter
-    // go on from the saved counter as they are.
+    // wait for room, the guest's counter at Run/Stop, from which the microframe index counts, and each port's slot and
+    // device. Times by the guest's counter go on from the saved counter as they are.
     struct SavedState: Codable, Equatable, Sendable {
         var function: PCIFunction.SavedState
         var command: UInt32
@@ -172,14 +207,16 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         var ports: [UInt32]
         var slots: [SavedSlot]
         var interrupter: SavedInterrupter
-        var microframes: Duration?
+        var started: Duration?
+        var lastWrap: Int64
         var suspendedAt: [Duration?]
-        var devices: [DeviceState]
+        var owners: [Int?]
+        var devices: [DeviceState?]
     }
 
     func capture() throws -> DeviceState {
         let function = capturedFunction()
-        let (saved, devices) = registers.withLock { () -> (SavedState, [any USBDevice]) in
+        let (saved, devices) = registers.withLock { () -> (SavedState, [(any USBDevice)?]) in
             let interrupter = state.interrupter
             let saved = SavedState(
                 function: function, command: state.command, status: state.status, notification: state.notification,
@@ -194,7 +231,12 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
                                 number: number, state: endpoint.state.rawValue,
                                 ring: SavedRing(dequeue: endpoint.ring.dequeue, cycle: endpoint.ring.cycle),
                                 progress: endpoint.progress, isWaiting: endpoint.isWaiting,
-                                interval: endpoint.interval, due: endpoint.due)
+                                interval: endpoint.interval, due: endpoint.due, type: endpoint.type,
+                                maxPayload: endpoint.maxPayload,
+                                isochronous: endpoint.isochronous.map {
+                                    SavedIsochronous(
+                                        interval: $0.interval, judged: $0.judged.map(\.placement), last: $0.last)
+                                })
                         })
                 },
                 interrupter: SavedInterrupter(
@@ -208,12 +250,12 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
                             parameter: $0.0.parameter, status: $0.0.status, control: $0.0.control,
                             interrupt: $0.interrupt)
                     }),
-                microframes: state.started.map { ContinuousClock.now - $0 }, suspendedAt: state.suspendedAt,
-                devices: [])
+                started: state.started, lastWrap: state.lastWrap, suspendedAt: state.suspendedAt,
+                owners: state.owners, devices: [])
             return (saved, devices)
         }
         var withDevices = saved
-        withDevices.devices = try devices.map { try $0.capture() }
+        withDevices.devices = try devices.map { try $0?.capture() }
         return .xhci(withDevices)
     }
 
@@ -225,10 +267,12 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         func check(_ condition: Bool, _ problem: String) throws {
             if !condition { throw DeviceState.invalid(name, problem) }
         }
-        try check(saved.devices.count == devices.count, "had \(saved.devices.count) devices and has \(devices.count)")
         try check(
-            saved.ports.count == Self.portCount && saved.suspendedAt.count == Self.portCount,
+            saved.ports.count == Self.portCount && saved.suspendedAt.count == Self.portCount
+                && saved.owners.count == Self.portCount && saved.devices.count == Self.portCount,
             "has another number of ports")
+        try check(
+            zip(saved.devices, devices).allSatisfy { ($0 == nil) == ($1 == nil) }, "had devices on other ports")
         let entries = 1 << Self.segmentTableMax
         let saving = saved.interrupter
         try check(
@@ -259,24 +303,39 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             try check(
                 (1...Self.slotCount).contains(slot.id) && slots[slot.id] == nil
                     && (slot.port == 0 && slot.context == 0 && slot.endpoints.isEmpty
-                        || (1...devices.count).contains(slot.port))
+                        || (1...Self.portCount).contains(slot.port) && devices[slot.port - 1] != nil)
                     && (slot.context == 0 || memory.host(slot.context, count: 0x20 * 32) != nil),
                 "has slot \(slot.id) of a shape it cannot have")
             var endpoints: [Int: Endpoint] = [:]
             for endpoint in slot.endpoints {
                 guard (1...31).contains(endpoint.number), endpoints[endpoint.number] == nil, endpoint.progress >= 0,
-                    let state = EndpointState(rawValue: endpoint.state), state != .disabled
+                    let state = EndpointState(rawValue: endpoint.state), state != .disabled,
+                    endpoint.type <= 7, (0...Self.payloadLimit).contains(endpoint.maxPayload)
                 else { throw DeviceState.invalid(name, "has an endpoint of slot \(slot.id) it cannot have") }
-                endpoints[endpoint.number] = Endpoint(
-                    state: state, ring: Ring(dequeue: endpoint.ring.dequeue, cycle: endpoint.ring.cycle),
-                    progress: endpoint.progress, isWaiting: endpoint.isWaiting, interval: endpoint.interval,
-                    due: endpoint.due)
+                let ring = Ring(dequeue: endpoint.ring.dequeue, cycle: endpoint.ring.cycle)
+                var restored = Endpoint(
+                    state: state, ring: ring, progress: endpoint.progress, isWaiting: endpoint.isWaiting,
+                    interval: endpoint.interval, due: endpoint.due, type: endpoint.type, maxPayload: endpoint.maxPayload
+                )
+                if let saving = endpoint.isochronous {
+                    guard Self.isIsochronous(endpoint.type), (1...(1 << 15)).contains(saving.interval),
+                        saving.judged.count <= IsochronousSchedule.judgedLimit,
+                        let isochronous = rejudged(saving, from: ring)
+                    else { throw DeviceState.invalid(name, "has an isochronous endpoint it cannot have") }
+                    restored.isochronous = isochronous
+                }
+                endpoints[endpoint.number] = restored
             }
             slots[slot.id] = Slot(port: slot.port, context: slot.context, endpoints: endpoints)
         }
+        for (index, owner) in saved.owners.enumerated() {
+            try check(owner.map { slots[$0]?.port == index + 1 } ?? true, "has port \(index + 1) on a slot not its own")
+        }
         try restoreFunction(saved.function)
         for (device, state) in zip(devices, saved.devices) {
-            try device.restore(state)
+            if let device, let state {
+                try device.restore(state)
+            }
         }
         registers.withLock {
             var restored = State(ports: saved.ports)
@@ -289,17 +348,37 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             restored.configuration = saved.configuration
             restored.slots = slots
             restored.interrupter = interrupter
-            restored.started = saved.microframes.map { ContinuousClock.now - $0 }
+            restored.started = saved.started
+            restored.lastWrap = saved.lastWrap
             restored.suspendedAt = saved.suspendedAt
+            restored.owners = saved.owners
             state = restored
-            for (index, since) in saved.suspendedAt.enumerated() where since != nil && devices.indices.contains(index) {
-                devices[index].setSuspended(true)
-                let wakeup = devices[index].isRemoteWakeupEnabled ? "on" : "off"
+            for (index, since) in saved.suspendedAt.enumerated() where since != nil {
+                guard let device = devices[index] else { continue }
+                device.setSuspended(true)
+                let wakeup = device.isRemoteWakeupEnabled ? "on" : "off"
                 logLink("xHCI port \(index + 1) restored in U3, remote wakeup \(wakeup)")
             }
             isQuiesced = true
-            deferredWakes = Set(1...max(1, devices.count))
+            deferredWakes = Set(1...Self.portCount)
         }
+    }
+
+    // The saved placements against the TDs that the restored memory holds from the dequeue pointer on.
+    private func rejudged(_ saved: SavedIsochronous, from ring: Ring) -> Isochronous? {
+        var isochronous = Isochronous(interval: saved.interval, fetched: ring)
+        isochronous.last = saved.last
+        for placement in saved.judged {
+            // Each TD was found within one doorbell's or wake's fetch when it was judged.
+            var budget = Self.trbLimit
+            guard
+                let td = fetchTD(
+                    isochronous.fetched, control: false, budget: &budget, limit: IsochronousSchedule.trbsPerTD)
+            else { return nil }
+            isochronous.judged.append(JudgedTD(placement: placement, trbs: td.trbs, next: td.next))
+            isochronous.fetched = td.next
+        }
+        return isochronous
     }
 
     // Events that wait for room on the event ring: a driver that reads none still gets its ports' changes, up to the
@@ -308,7 +387,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
 
     // With `registers` held: what a device's wake does.
     private func serveWake(_ port: Int) {
-        guard devices.indices.contains(port - 1) else { return }
+        guard devices.indices.contains(port - 1), devices[port - 1] != nil else { return }
         if state.ports[port - 1] >> 5 & 0xF == LinkState.u3 {
             signalWakeup(port)
         } else if state.running {
@@ -338,12 +417,41 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         // An interrupt endpoint's service interval, and the guest's counter from which it may move its next TD.
         var interval: Duration?
         var due: Duration?
+        // The context's EP Type and Max ESIT Payload (6.2.3).
+        var type: UInt32 = 0
+        var maxPayload = 0
+        var isochronous: Isochronous?
+    }
+
+    // An isochronous endpoint's TDs judged and not yet done, in ring order, and where the next is fetched (ADR-0099).
+    private struct Isochronous {
+        // The context's, in microframes.
+        var interval: Int
+        var judged: [JudgedTD] = []
+        var fetched: Ring
+        // The last judged TD's target; nil at a stream's start and after its ring ran empty.
+        var last: Int64?
+
+        // Software stopped the endpoint or moved its dequeue pointer: the next TD starts a stream.
+        mutating func restart(at ring: Ring) {
+            judged = []
+            fetched = ring
+            last = nil
+        }
+    }
+
+    private struct JudgedTD {
+        var placement: IsochronousSchedule.Placement
+        var trbs: [(UInt64, TRB)]
+        var next: Ring
     }
 
     // Work that waits for the guest's counter.
     private enum Check: Hashable {
         case wakeup(port: Int)
         case service(slot: Int, endpoint: Int)
+        // The next MFINDEX Wrap Event (4.14.2).
+        case wrap
     }
 
     private struct Slot {
@@ -372,6 +480,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         }
 
         var isFull: Bool {
+            guard !segments.isEmpty else { return false }
             let next = next
             return segments[next.segment].base + UInt64(next.index * 16) == dequeue & ~0xF
         }
@@ -388,11 +497,18 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         var ports: [UInt32]
         var slots: [Int: Slot] = [:]
         var interrupter = Interrupter()
-        var started: ContinuousClock.Instant?
+        // The guest's counter at Run/Stop, from which MFINDEX counts, and the last wrap posted.
+        var started: Duration?
+        var lastWrap: Int64 = 0
         // When the guest put each port in U3, by its counter, while the port's device is suspended.
         var suspendedAt: [Duration?] = Array(repeating: nil, count: XHCIController.portCount)
+        // The slot that last addressed each port's device, the only one it answers.
+        var owners: [Int?] = Array(repeating: nil, count: XHCIController.portCount)
+        // Isochronous service waited for room on the event ring.
+        var isochronousHeld = false
 
         var running: Bool { command & 1 != 0 }
+        var wrapsEnabled: Bool { command & 1 << 10 != 0 }
     }
 
     private struct LinkLines {
@@ -441,8 +557,11 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         case slotNotEnabled = 11
         case endpointNotEnabled = 12
         case shortPacket = 13
+        case ringUnderrun = 14
+        case ringOverrun = 15
         case parameterError = 17
         case contextStateError = 19
+        case missedService = 23
         case commandRingStopped = 24
         case stopped = 26
         case stoppedLengthInvalid = 27
@@ -454,7 +573,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             endSuspension(port)
         }
         let ports = (0..<Self.portCount).map { index -> UInt32 in
-            guard let device = devices.indices.contains(index) ? devices[index] : nil else {
+            guard let device = devices[index] else {
                 return PortStatus.power | LinkState.rxDetect << 5
             }
             device.reset()
@@ -503,8 +622,8 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         case 0x00: value = 0x0100_0000 | UInt32(Self.operational)
         // HCSPARAMS1: device slots, one interrupter, ports.
         case 0x04: value = UInt32(Self.slotCount) | 1 << 8 | UInt32(Self.portCount) << 24
-        // HCSPARAMS2: up to 2^ERST Max event ring segments.
-        case 0x08: value = UInt32(Self.segmentTableMax) << 4
+        // HCSPARAMS2: up to 2^ERST Max event ring segments; IST in frames, two (4.14.2.1.4).
+        case 0x08: value = UInt32(Self.segmentTableMax) << 4 | 1 << 3 | UInt32(IsochronousSchedule.threshold / 8)
         case 0x0C: value = 0
         // HCCPARAMS1: 64-bit addresses, no secondary stream IDs, extended capabilities from 0x20.
         case 0x10: value = 1 | 1 << 7 | UInt32(0x20 >> 2) << 16
@@ -589,11 +708,14 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             return
         }
         let wasRunning = state.running
+        let wrapped = state.wrapsEnabled
         // Run/Stop, Interrupter Enable, Host System Error Enable and Enable Wrap Event; CSS and CRS save nothing.
         state.command = value & (1 | 1 << 2 | 1 << 3 | 1 << 10)
         if state.running, !wasRunning {
             state.status &= ~Status.halted
-            state.started = .now
+            state.started = guestClock()
+            state.lastWrap = 0
+            armWrap()
             // Change bits set while halted, such as CSC after a reset, post their events now (4.19.2, 4.19.4).
             for number in 1...Self.portCount where state.ports[number - 1] & PortStatus.changes != 0 {
                 post(.event(.portStatusChange, parameter: UInt64(number) << 24, code: .success))
@@ -602,6 +724,9 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             state.status |= Status.halted
             state.commandRingRunning = false
             state.started = nil
+        } else if state.running, state.wrapsEnabled, !wrapped {
+            state.lastWrap = IsochronousSchedule.lastWrap(atOrBefore: microframe(now: guestClock()))
+            armWrap()
         }
     }
 
@@ -619,11 +744,25 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         state.commandRing.cycle = value & 1 != 0
     }
 
+    // MFINDEX counts the guest's counter, which stands still while the machine holds the guest and over the Mac's sleep
+    // (ADR-0099).
     private var microframeIndex: UInt32 {
+        UInt32(truncatingIfNeeded: microframe(now: guestClock())) & 0x3FFF
+    }
+
+    // Microframes since Run/Stop, never wrapping.
+    private func microframe(now: Duration) -> Int64 {
         guard let started = state.started else { return 0 }
-        let elapsed = ContinuousClock.now - started
-        let microseconds = elapsed.components.seconds * 1_000_000 + elapsed.components.attoseconds / 1_000_000_000_000
-        return UInt32(truncatingIfNeeded: microseconds / 125) & 0x3FFF
+        return Self.microframes(in: now - started)
+    }
+
+    static func microframes(in duration: Duration) -> Int64 {
+        let (seconds, attoseconds) = duration.components
+        return seconds * 8000 + attoseconds / 125_000_000_000_000
+    }
+
+    private func guestTime(ofMicroframe microframe: Int64) -> Duration? {
+        state.started.map { $0 + .microseconds(microframe * 125) }
     }
 
     // MARK: - Ports
@@ -663,7 +802,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         // A USB 2.0 port reset (4.19.5.1) finishes at once: the port is enabled, in U0.
         if value & PortStatus.reset != 0, status & PortStatus.connected != 0 {
             endSuspension(number)
-            devices[number - 1].reset()
+            devices[number - 1]?.reset()
             status = status & ~PortStatus.linkState | PortStatus.enabled | LinkState.u0 << 5
             notify |= PortStatus.resetChange
             suspends = false
@@ -685,8 +824,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     }
 
     private func suspend(_ number: Int) {
-        guard devices.indices.contains(number - 1) else { return }
-        let device = devices[number - 1]
+        guard let device = devices[number - 1] else { return }
         device.setSuspended(true)
         state.suspendedAt[number - 1] = guestClock()
         logLink("xHCI port \(number) suspended, remote wakeup \(device.isRemoteWakeupEnabled ? "on" : "off")")
@@ -698,7 +836,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     private func endSuspension(_ number: Int) -> Duration? {
         guard let since = state.suspendedAt[number - 1] else { return nil }
         state.suspendedAt[number - 1] = nil
-        devices[number - 1].setSuspended(false)
+        devices[number - 1]?.setSuspended(false)
         return since
     }
 
@@ -709,8 +847,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         guard status & PortStatus.enabled != 0, status >> 5 & 0xF == LinkState.u3,
             let since = state.suspendedAt[number - 1]
         else { return }
-        let device = devices[number - 1]
-        guard device.isRemoteWakeupEnabled, device.hasInput else { return }
+        guard let device = devices[number - 1], device.isRemoteWakeupEnabled, device.hasInput else { return }
         let idle = guestClock() - since
         guard idle >= Self.wakeDelay else {
             schedule(.wakeup(port: number), in: Self.wakeDelay - idle)
@@ -755,7 +892,35 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             if state.running, transfer(slot: slot, endpoint: endpoint, budget: &budget) {
                 serve(slot: slot, budget: &budget)
             }
+        case .wrap:
+            postWrap()
         }
+    }
+
+    // With Run/Stop and EWE, a wrap event at each wrap of MFINDEX, by the guest's counter (4.14.2): the check comes
+    // back until the counter got there.
+    private func armWrap() {
+        guard state.running, state.wrapsEnabled, let started = state.started else { return }
+        let next = IsochronousSchedule.nextWrap(after: state.lastWrap)
+        schedule(.wrap, in: max(.zero, started + .microseconds(next * 125) - guestClock()))
+    }
+
+    private func postWrap() {
+        guard state.running, state.wrapsEnabled else { return }
+        let wrap = IsochronousSchedule.lastWrap(atOrBefore: microframe(now: guestClock()))
+        // While events wait for room the wrap passes unposted, as isochronous TDs are not served, and the check comes
+        // back at the next one.
+        if wrap > state.lastWrap {
+            state.lastWrap = wrap
+            if !eventsBackUp {
+                post(.event(.mfindexWrap, parameter: 0, code: .success))
+            }
+        }
+        armWrap()
+    }
+
+    private var eventsBackUp: Bool {
+        !state.interrupter.backlog.isEmpty || state.interrupter.isFull
     }
 
     // A Port Status Change Event when a change bit goes from 0 to 1, only while the controller runs (4.19.2); PCD
@@ -837,6 +1002,9 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         while !state.interrupter.backlog.isEmpty, !state.interrupter.isFull {
             let (event, interrupt) = state.interrupter.backlog.removeFirst()
             write(event, interrupt: interrupt)
+        }
+        if state.isochronousHeld, !eventsBackUp {
+            scheduler?.wake()
         }
         let interrupter = state.interrupter
         if !interrupter.segments.isEmpty, interrupter.dequeue & 0b1000 == 0,
@@ -980,6 +1148,9 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         let flag = trb.control & 1 << 9 != 0
         switch trb.kind {
         case .disableSlot:
+            if let port = state.slots[id]?.port, port >= 1, state.owners[port - 1] == id {
+                state.owners[port - 1] = nil
+            }
             state.slots[id] = nil
             return (.success, id)
         case .addressDevice: return (addressDevice(id, input: input, blockSetAddress: flag), id)
@@ -1014,7 +1185,9 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         else { return .parameterError }
         let route = slotContext.dword(0) & 0xF_FFFF
         let port = Int(slotContext.dword(1) >> 16 & 0xFF)
-        guard route == 0, port >= 1, port <= devices.count, state.ports[port - 1] & PortStatus.enabled != 0 else {
+        guard route == 0, port >= 1, port <= Self.portCount, devices[port - 1] != nil,
+            state.ports[port - 1] & PortStatus.enabled != 0
+        else {
             return .transactionError
         }
         let slotState: UInt32 = blockSetAddress ? 1 : 2
@@ -1027,6 +1200,8 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         controlOutput.setDword(0, controlContext.dword(0) & ~0b111 | EndpointState.running.rawValue)
         memory.write(controlOutput, at: output + 0x20)
         state.slots[id] = Slot(port: port, context: output, endpoints: [1: Endpoint(state: .running, ring: ring)])
+        // A device answers the address it was given last, so a slot that addressed it before hears nothing more.
+        state.owners[port - 1] = id
         return .success
     }
 
@@ -1055,12 +1230,38 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             let ring = Ring(dequeue: context.qword(8) & ~0xF, cycle: context.dword(2) & 1 != 0)
             context.setDword(0, context.dword(0) & ~0b111 | EndpointState.running.rawValue)
             memory.write(context, at: slot.context + 0x20 * UInt64(endpoint))
-            slot.endpoints[endpoint] = Endpoint(state: .running, ring: ring, interval: Self.interval(of: context))
+            let type = context.dword(1) >> 3 & 0b111
+            var configured = Endpoint(
+                state: .running, ring: ring, interval: Self.interval(of: context), type: type,
+                maxPayload: Self.maxPayload(of: context))
+            if Self.isIsochronous(type) {
+                configured.isochronous = Isochronous(
+                    interval: 1 << Int(min(context.dword(0) >> 16 & 0xFF, 15)), fetched: ring)
+            }
+            slot.endpoints[endpoint] = configured
         }
         let entries = add & 1 != 0 ? slotContext.dword(0) >> 27 : UInt32(slot.endpoints.keys.max() ?? 1)
         setSlotContext(slot, entries: entries, state: slot.endpoints.count > 1 ? 3 : 2)
         state.slots[id] = slot
         return .success
+    }
+
+    private static func isIsochronous(_ type: UInt32) -> Bool {
+        type == 1 || type == 5
+    }
+
+    // The most bytes a context may give an interval, 24 bits.
+    private static let payloadLimit = 0xFF_FFFF
+
+    // Max ESIT Payload (6.2.3.8), or what the packet size, burst and Mult give where software left it zero, at most
+    // the 24 bits a restore takes.
+    private static func maxPayload(of context: Data) -> Int {
+        let payload = Int(context.dword(0) >> 24) << 16 | Int(context.dword(4) >> 16)
+        guard payload == 0 else { return payload }
+        let packet = Int(context.dword(1) >> 16)
+        let burst = Int(context.dword(1) >> 8 & 0xFF) + 1
+        let mult = Int(context.dword(0) >> 8 & 0b11) + 1
+        return min(packet * burst * mult, payloadLimit)
     }
 
     // An interrupt endpoint's service interval, 2^Interval x 125 µs (6.2.3.6).
@@ -1108,10 +1309,13 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         guard current.state == .running else { return .contextStateError }
         current.state = .stopped
         var event = TRB.event(.transferEvent, parameter: current.ring.dequeue, code: .stoppedLengthInvalid)
-        if let td = fetchTD(current.ring, control: endpoint == 1, budget: &budget), let first = td.trbs.first {
+        let limit = current.isochronous == nil ? Int.max : IsochronousSchedule.trbsPerTD
+        if let td = fetchTD(current.ring, control: endpoint == 1, budget: &budget, limit: limit),
+            let first = td.trbs.first
+        {
             var stopped = first
             var before = 0
-            for (address, trb) in td.trbs where trb.kind == .normal {
+            for (address, trb) in td.trbs where trb.kind == .normal || trb.kind == .isoch {
                 stopped = (address, trb)
                 if current.progress < before + Int(trb.length) { break }
                 before += Int(trb.length)
@@ -1125,6 +1329,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         event.control |= UInt32(endpoint) << 16 | UInt32(id) << 24
         post(event)
         current.isWaiting = false
+        current.isochronous?.restart(at: current.ring)
         save(current, id, endpoint)
         return .success
     }
@@ -1135,6 +1340,9 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         current.ring = Ring(dequeue: pointer & ~0xF, cycle: pointer & 1 != 0)
         current.progress = 0
         current.isWaiting = false
+        current.isochronous?.restart(at: current.ring)
+        // An endpoint in Error leaves it this way (4.6.10).
+        current.state = .stopped
         save(current, id, endpoint)
         return .success
     }
@@ -1193,9 +1401,16 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     private func transfer(slot id: Int, endpoint number: Int, budget: inout Int) -> Bool {
         guard var slot = state.slots[id], var endpoint = slot.endpoints[number], endpoint.state == .running,
             slot.port >= 1, state.ports[slot.port - 1] & PortStatus.enabled != 0,
-            state.ports[slot.port - 1] >> 5 & 0xF == LinkState.u0
+            state.ports[slot.port - 1] >> 5 & 0xF == LinkState.u0, let device = devices[slot.port - 1]
         else { return false }
-        let device = devices[slot.port - 1]
+        guard state.owners[slot.port - 1] == id else {
+            return endUnanswered(slot: id, endpoint: number, budget: &budget)
+        }
+        // Isochronous data moves on the scheduler's thread at its time; a doorbell only judges (ADR-0099).
+        if endpoint.isochronous != nil {
+            judge(slot: id, endpoint: number, budget: &budget)
+            return false
+        }
         // A host polls an interrupt endpoint once per service interval (4.14.2), however fast its driver posts TDs.
         let now = endpoint.interval.map { _ in guestClock() }
         var progressed = false
@@ -1238,9 +1453,43 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         return progressed
     }
 
+    // A slot whose device answers another slot's address since: its TD ends with a USB Transaction Error, as on a bus
+    // where the device no longer answers. The endpoint halts, unless it is isochronous: that one goes on to its next
+    // TD, and only a TD past its TRB cap ends with TRB Error and puts it in Error (ADR-0099 points 4 and 5).
+    private func endUnanswered(slot id: Int, endpoint number: Int, budget: inout Int) -> Bool {
+        guard let slot = state.slots[id], var endpoint = slot.endpoints[number] else { return false }
+        let isochronous = endpoint.isochronous != nil
+        guard
+            let td = fetchTD(
+                endpoint.ring, control: number == 1, budget: &budget,
+                limit: isochronous ? IsochronousSchedule.trbsPerTD : .max)
+        else { return false }
+        if isochronous {
+            guard td.trbs.count <= IsochronousSchedule.trbsPerTD else {
+                failIsochronous(td.trbs, slot: id, endpoint: number)
+                return true
+            }
+            endpoint.ring = td.next
+            endpoint.isochronous?.restart(at: td.next)
+            state.slots[id]?.endpoints[number] = endpoint
+            report(td.trbs, slot: id, endpoint: number, code: .transactionError, actual: 0)
+            return true
+        }
+        endpoint.state = .halted
+        endpoint.progress = 0
+        endpoint.isWaiting = false
+        state.slots[id]?.endpoints[number] = endpoint
+        setEndpointContext(slot, number, state: .halted, ring: endpoint.ring)
+        report(td.trbs, slot: id, endpoint: number, code: .transactionError, actual: 0)
+        return true
+    }
+
     // Nil until software has written the whole TD, or once it has taken all of `budget`, one for each TRB it fetches,
-    // Link TRBs among them; a control TD runs from Setup to Status Stage (4.11.2.2).
-    private func fetchTD(_ ring: Ring, control: Bool, budget: inout Int) -> (trbs: [(UInt64, TRB)], next: Ring)? {
+    // Link TRBs among them; a control TD runs from Setup to Status Stage (4.11.2.2). Past `limit` TRBs it ends there,
+    // with one more than the limit.
+    private func fetchTD(_ ring: Ring, control: Bool, budget: inout Int, limit: Int = .max) -> (
+        trbs: [(UInt64, TRB)], next: Ring
+    )? {
         var ring = ring
         var trbs: [(UInt64, TRB)] = []
         var statusStage = false
@@ -1253,6 +1502,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             }
             trbs.append((ring.dequeue, trb))
             ring.dequeue += 16
+            if trbs.count > limit { return (trbs, ring) }
             statusStage = statusStage || trb.kind == .status
             // A Status Stage may chain an Event Data TRB, which then ends the TD.
             let inControl = control && trbs[0].1.kind == .setup && !statusStage
@@ -1282,6 +1532,8 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
 
     // A bulk or interrupt TD; odd device context indexes are IN endpoints. An IN TD ends at a short part.
     private func data(_ trbs: [(UInt64, TRB)], _ device: any USBDevice, endpoint: Int, progress: inout Int) -> Outcome {
+        // Isoch TRBs go only on the isochronous endpoints a device declares (ADR-0099).
+        guard !trbs.contains(where: { $0.1.kind == .isoch }) else { return .completed(.trbError, actual: 0) }
         let buffers = trbs.map(\.1).filter { $0.kind == .normal }
         let total = buffers.reduce(0) { $0 + Int($1.length) }
         // Software rewrote the TD shorter while its device was part way through it.
@@ -1374,7 +1626,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             switch trb.kind {
             case .setup:
                 chunk = min(8, Int(trb.length))
-            case .data, .normal:
+            case .data, .normal, .isoch:
                 chunk = Int(trb.length)
                 if chunk > left {
                     chunk = left
@@ -1410,6 +1662,257 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
             }
         }
     }
+
+    // MARK: - Isochronous transfers (ADR-0099)
+
+    // The endpoint's address as the device's descriptors give it, from its device context index.
+    private static func address(of number: Int) -> UInt8 {
+        UInt8(number / 2) | (number % 2 == 1 ? 0x80 : 0)
+    }
+
+    // The endpoint as the port's device declares it in its current alternate settings; nil where it declares none.
+    private func declared(port: Int, endpoint number: Int) -> (any USBIsochronousDevice, USBIsochronousEndpoint)? {
+        guard port >= 1, let device = devices[port - 1] as? any USBIsochronousDevice,
+            let endpoint = device.isochronousEndpoints()[Self.address(of: number)]
+        else { return nil }
+        return (device, endpoint)
+    }
+
+    // An Isoch TRB, then Normal and Event Data TRBs (4.11.2.3).
+    private static func isIsochronousTD(_ trbs: [(UInt64, TRB)]) -> Bool {
+        trbs.first?.1.kind == .isoch && trbs.dropFirst().allSatisfy { $0.1.kind == .normal || $0.1.kind == .eventData }
+    }
+
+    // Judges the TDs written since, as a controller judges a TD when it fetches it: against MFINDEX now, so that a
+    // late scheduler turns none into Missed Service. Each breaks no bound or ends with TRB Error.
+    private func judge(slot id: Int, endpoint number: Int, budget: inout Int) {
+        guard let slot = state.slots[id], var endpoint = slot.endpoints[number], endpoint.state == .running,
+            var isochronous = endpoint.isochronous, state.started != nil
+        else { return }
+        let now = microframe(now: guestClock())
+        let declared = declared(port: slot.port, endpoint: number)?.1
+        let bytes = declared.map {
+            IsochronousSchedule.byteLimit(maxPayload: endpoint.maxPayload, packetSize: $0.packetSize)
+        }
+        let interval = IsochronousSchedule.interval(
+            context: isochronous.interval, descriptor: declared?.interval ?? 1)
+        var earliest: Int64?
+        while budget > 0, isochronous.judged.count < IsochronousSchedule.judgedLimit,
+            let td = fetchTD(
+                isochronous.fetched, control: false, budget: &budget, limit: IsochronousSchedule.trbsPerTD)
+        {
+            var placement = IsochronousSchedule.Placement.invalid
+            let length = td.trbs.reduce(0) { $1.1.kind == .eventData ? $0 : $0 + Int($1.1.length) }
+            if let bytes, td.trbs.count <= IsochronousSchedule.trbsPerTD, Self.isIsochronousTD(td.trbs), length <= bytes
+            {
+                let first = td.trbs[0].1
+                let starts = isochronous.last == nil
+                placement = IsochronousSchedule.place(
+                    isSIA: first.control & TRB.startASAP != 0, frameID: Int(first.control >> 20 & 0x7FF),
+                    last: isochronous.last, rung: now, interval: interval)
+                if case .at(let target) = placement {
+                    isochronous.last = target
+                    earliest = min(earliest ?? target, target)
+                    if starts {
+                        let kind = first.control & TRB.startASAP != 0 ? "SIA" : "Frame ID"
+                        logLink(
+                            "xHCI slot \(id) endpoint \(number) starts a stream with \(kind), \(target - now) "
+                                + "microframes ahead")
+                    }
+                }
+            }
+            isochronous.judged.append(JudgedTD(placement: placement, trbs: td.trbs, next: td.next))
+            isochronous.fetched = td.next
+            if placement == .invalid { break }
+        }
+        endpoint.isochronous = isochronous
+        state.slots[id]?.endpoints[number] = endpoint
+        settle(slot: id, endpoint: number)
+        if let earliest, let target = guestTime(ofMicroframe: earliest) {
+            scheduler?.wake(for: target)
+        }
+    }
+
+    // Reports the TDs at the head that move no data, in ring order: Missed Service, and TRB Error, which leaves the
+    // endpoint in Error until software moves its dequeue pointer.
+    private func settle(slot id: Int, endpoint number: Int) {
+        while let endpoint = state.slots[id]?.endpoints[number], endpoint.state == .running,
+            let head = endpoint.isochronous?.judged.first
+        {
+            switch head.placement {
+            case .at:
+                return
+            case .missed:
+                state.slots[id]?.endpoints[number]?.isochronous?.judged.removeFirst()
+                state.slots[id]?.endpoints[number]?.ring = head.next
+                reportMissed(head, slot: id, endpoint: number, count: 1)
+            case .invalid:
+                failIsochronous(head.trbs, slot: id, endpoint: number)
+                return
+            }
+        }
+    }
+
+    private func failIsochronous(_ trbs: [(UInt64, TRB)], slot id: Int, endpoint number: Int) {
+        guard let slot = state.slots[id], var endpoint = slot.endpoints[number] else { return }
+        endpoint.state = .error
+        endpoint.isochronous?.restart(at: endpoint.ring)
+        state.slots[id]?.endpoints[number] = endpoint
+        setEndpointContext(slot, number, state: .error, ring: endpoint.ring)
+        report(trbs, slot: id, endpoint: number, code: .trbError, actual: 0)
+    }
+
+    // One event for TDs skipped together, at the last one's last TRB.
+    private func reportMissed(_ last: JudgedTD, slot id: Int, endpoint number: Int, count: Int) {
+        var event = TRB.event(.transferEvent, parameter: last.trbs.last?.0 ?? 0, code: .missedService)
+        event.control |= UInt32(number) << 16 | UInt32(id) << 24
+        post(event)
+        if let port = state.slots[id]?.port, let device = devices[port - 1] as? any USBIsochronousDevice {
+            device.missedService(endpoint: Self.address(of: number), count: count)
+        }
+    }
+
+    // One wake of the scheduler: devices read what may wait outside the lock, then due TDs move under it. The next
+    // target by the guest's counter, or nil when nothing waits for a time.
+    func serviceIsochronous() -> Duration? {
+        for device in isochronousDevices {
+            device.prepare()
+        }
+        return registers.withLock {
+            let next = serveIsochronous()
+            updateInterrupt()
+            return next
+        }
+    }
+
+    private func serveIsochronous() -> Duration? {
+        guard !stopped, !isQuiesced, state.running, let started = state.started else { return nil }
+        // Nothing moves while events wait for room; `flushEvents` wakes the scheduler.
+        guard !eventsBackUp else {
+            state.isochronousHeld = true
+            return nil
+        }
+        let guestNow = guestClock()
+        let now = Self.microframes(in: guestNow - started)
+        let skipping = state.isochronousHeld
+        state.isochronousHeld = false
+        var budget = IsochronousSchedule.trbsPerWake
+        // What the wake fetches to judge, Link TRBs among them, for every endpoint together.
+        var judging = IsochronousSchedule.trbsPerWake
+        var next: Int64?
+        var latest: Int64?
+        for id in state.slots.keys.sorted() {
+            guard let slot = state.slots[id], slot.port >= 1, state.owners[slot.port - 1] == id,
+                state.ports[slot.port - 1] & PortStatus.enabled != 0,
+                state.ports[slot.port - 1] >> 5 & 0xF == LinkState.u0
+            else { continue }
+            for number in slot.endpoints.keys.sorted() where slot.endpoints[number]?.isochronous != nil {
+                // An endpoint its device does not declare takes no TD here; a doorbell ends one with TRB Error.
+                if declared(port: slot.port, endpoint: number) != nil {
+                    judge(slot: id, endpoint: number, budget: &judging)
+                }
+                if skipping {
+                    skip(slot: id, endpoint: number, before: now)
+                }
+                let served = serve(slot: id, endpoint: number, at: now, budget: &budget)
+                if let target = served.next { next = min(next ?? target, target) }
+                if let late = served.oldest { latest = min(latest ?? late, late) }
+            }
+        }
+        if let latest {
+            let lateness = (guestNow - (started + .microseconds(latest * 125))) / .microseconds(1)
+            Self.logger.debug("xHCI isochronous wake \(Int(lateness)) µs after its earliest target")
+        }
+        guard let next else { return nil }
+        // The wake's budget ran out: the rest goes on at once.
+        return budget > 0 ? guestTime(ofMicroframe: next) : guestNow
+    }
+
+    // Moves the endpoint's TDs that are due, however late the wake; reports an empty ring once at its service time.
+    private func serve(slot id: Int, endpoint number: Int, at now: Int64, budget: inout Int)
+        -> (next: Int64?, oldest: Int64?)
+    {
+        var oldest: Int64?
+        while budget > 0 {
+            settle(slot: id, endpoint: number)
+            guard let slot = state.slots[id], let endpoint = slot.endpoints[number], endpoint.state == .running,
+                let isochronous = endpoint.isochronous
+            else { return (nil, oldest) }
+            guard let head = isochronous.judged.first, case .at(let target) = head.placement else {
+                return (emptyRing(slot: id, endpoint: number, at: now), oldest)
+            }
+            if target > now { return (target, oldest) }
+            // Checked as it moves too: software may have set another alternate since it rang.
+            guard let (device, _) = declared(port: slot.port, endpoint: number) else {
+                failIsochronous(head.trbs, slot: id, endpoint: number)
+                return (nil, oldest)
+            }
+            oldest = oldest ?? target
+            budget -= head.trbs.count
+            state.slots[id]?.endpoints[number]?.isochronous?.judged.removeFirst()
+            state.slots[id]?.endpoints[number]?.ring = head.next
+            move(head, slot: id, endpoint: number, device: device)
+        }
+        return (now, oldest)
+    }
+
+    // The ring had no TD for the interval after the last one: one Ring Underrun or Overrun, and the next TD starts
+    // the stream again from its doorbell (4.10.3.1).
+    private func emptyRing(slot id: Int, endpoint number: Int, at now: Int64) -> Int64? {
+        guard let endpoint = state.slots[id]?.endpoints[number], let isochronous = endpoint.isochronous,
+            let last = isochronous.last
+        else { return nil }
+        let declared = declared(port: state.slots[id]?.port ?? 0, endpoint: number)?.1
+        let service =
+            last
+            + Int64(
+                IsochronousSchedule.interval(
+                    context: isochronous.interval, descriptor: declared?.interval ?? 1))
+        guard now >= service else { return service }
+        state.slots[id]?.endpoints[number]?.isochronous?.last = nil
+        var event = TRB.event(
+            .transferEvent, parameter: 0, code: number % 2 == 1 ? .ringOverrun : .ringUnderrun)
+        event.control |= UInt32(number) << 16 | UInt32(id) << 24
+        post(event)
+        return nil
+    }
+
+    // After events waited for room: the TDs whose time passed go, with one Missed Service.
+    private func skip(slot id: Int, endpoint number: Int, before now: Int64) {
+        guard var isochronous = state.slots[id]?.endpoints[number]?.isochronous else { return }
+        var skipped: JudgedTD?
+        var count = 0
+        while let head = isochronous.judged.first, case .at(let target) = head.placement, target < now {
+            isochronous.judged.removeFirst()
+            skipped = head
+            count += 1
+        }
+        guard let skipped else { return }
+        state.slots[id]?.endpoints[number]?.isochronous = isochronous
+        state.slots[id]?.endpoints[number]?.ring = skipped.next
+        reportMissed(skipped, slot: id, endpoint: number, count: count)
+    }
+
+    // One packet each way; an IN TD ends short when the device has less, and a TD with a buffer outside RAM ends with
+    // TRB Error.
+    private func move(_ td: JudgedTD, slot id: Int, endpoint number: Int, device: any USBIsochronousDevice) {
+        let buffers = td.trbs.map(\.1).filter { $0.kind == .isoch || $0.kind == .normal }
+        let total = buffers.reduce(0) { $0 + Int($1.length) }
+        let address = Self.address(of: number)
+        if number % 2 == 1 {
+            let data = device.isochronousIn(endpoint: address, maximum: total)
+            if let actual = scatter(data.prefix(total), into: buffers) {
+                report(td.trbs, slot: id, endpoint: number, code: .success, actual: actual)
+            } else {
+                report(td.trbs, slot: id, endpoint: number, code: .trbError, actual: 0)
+            }
+        } else if let data = gather(buffers) {
+            device.isochronousOut(endpoint: address, data: data)
+            report(td.trbs, slot: id, endpoint: number, code: .success, actual: total)
+        } else {
+            report(td.trbs, slot: id, endpoint: number, code: .trbError, actual: 0)
+        }
+    }
 }
 
 // A Transfer Request Block (4.11, 6.4).
@@ -1420,7 +1923,7 @@ struct TRB: Equatable {
 
     enum Kind: UInt32 {
         case normal = 1
-        case setup, data, status
+        case setup, data, status, isoch
         case link = 6
         case eventData
         case enableSlot = 9
@@ -1429,8 +1932,11 @@ struct TRB: Equatable {
         case noOp = 23
         case transferEvent = 32
         case commandCompletion, portStatusChange
+        case mfindexWrap = 39
     }
 
+    // An Isoch TRB's Start Isoch ASAP, and its Frame ID in bits 30:20 (6.4.1.3).
+    static let startASAP: UInt32 = 1 << 31
     static let interruptOnShort: UInt32 = 1 << 2
     static let chained: UInt32 = 1 << 4
     static let interruptOnCompletion: UInt32 = 1 << 5

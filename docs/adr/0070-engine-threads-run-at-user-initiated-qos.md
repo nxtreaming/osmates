@@ -9,6 +9,9 @@
   cache structures, debug port table and MPIDR groups, and WE-15's activity meter, are
   [ADR-0076](0076-processors-caches-and-activity.md), which amends point 1: the machine's own queue runs at
   user-initiated QoS too, as the activity meter's timer runs on it.
+  Point 1 is amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): the xHCI's
+  isochronous thread runs at user-initiated QoS too
+  (`IsochronousSchedulerTests.startsOnTheFirstWakeAtUserInitiatedQoS`).
 - Date: 2026-10-22
 - Evidence: `BlockIOThreadsTests.runsDiskWorkAtUserInitiatedQoS`, `VirtioNetTests.receivesAtUserInitiatedQoS`,
   `USBSerialPortTests.pumpsAtUserInitiatedQoS`, each failing without this decision;

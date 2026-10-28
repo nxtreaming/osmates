@@ -109,6 +109,84 @@ public struct HypervisorEngine: VirtualMachineEngine {
         }
     }
 
+    // The Mac's sound devices, which another adapter drives (ADR-0099). Samples are 16-bit at 48 kHz: stereo out,
+    // mono in. A stream starts on a queue of the machine's sound, never on a vCPU or with the USB controller's lock.
+    public struct SoundHost: Sendable {
+        public struct Output: Sendable {
+            // Takes interleaved frames without waiting; what does not fit is dropped.
+            public var write: @Sendable (UnsafeBufferPointer<Int16>) -> Void
+            // Frames taken and not yet played.
+            public var buffered: @Sendable () -> Int
+            // It plays at its device's pace, which the guest's feedback follows; a file takes what comes.
+            public var isPaced: Bool
+            public var device: @Sendable () -> String?
+            public var latency: @Sendable () -> SoundLatency?
+            public var underruns: @Sendable () -> Int
+            public var stop: @Sendable () -> Void
+
+            public init(
+                write: @escaping @Sendable (UnsafeBufferPointer<Int16>) -> Void,
+                buffered: @escaping @Sendable () -> Int, isPaced: Bool, device: @escaping @Sendable () -> String?,
+                latency: @escaping @Sendable () -> SoundLatency?, underruns: @escaping @Sendable () -> Int,
+                stop: @escaping @Sendable () -> Void
+            ) {
+                self.write = write
+                self.buffered = buffered
+                self.isPaced = isPaced
+                self.device = device
+                self.latency = latency
+                self.underruns = underruns
+                self.stop = stop
+            }
+        }
+
+        public struct Input: Sendable {
+            // Frames ready to read.
+            public var available: @Sendable () -> Int
+            // Fills the buffer with what is ready, at most its size, and returns the frames it wrote.
+            public var read: @Sendable (UnsafeMutableBufferPointer<Int16>) -> Int
+            // It records at its device's pace; a file gives what is asked.
+            public var isPaced: Bool
+            public var device: @Sendable () -> String?
+            public var latency: @Sendable () -> SoundLatency?
+            public var stop: @Sendable () -> Void
+
+            public init(
+                available: @escaping @Sendable () -> Int,
+                read: @escaping @Sendable (UnsafeMutableBufferPointer<Int16>) -> Int, isPaced: Bool,
+                device: @escaping @Sendable () -> String?, latency: @escaping @Sendable () -> SoundLatency?,
+                stop: @escaping @Sendable () -> Void
+            ) {
+                self.available = available
+                self.read = read
+                self.isPaced = isPaced
+                self.device = device
+                self.latency = latency
+                self.stop = stop
+            }
+        }
+
+        // `problem` tells why a running stream ended, as when its device went away.
+        public var startOutput: @Sendable (_ problem: @escaping @Sendable (String) -> Void) throws -> Output
+        public var startInput: @Sendable (_ problem: @escaping @Sendable (String) -> Void) throws -> Input
+        // macOS's answer for this process, read without asking.
+        public var microphoneAccess: @Sendable () -> MicrophoneAccess
+        // Asks the person through macOS; the answer comes on any thread.
+        public var requestMicrophoneAccess: @Sendable (@escaping @Sendable (Bool) -> Void) -> Void
+
+        public init(
+            startOutput: @escaping @Sendable (_ problem: @escaping @Sendable (String) -> Void) throws -> Output,
+            startInput: @escaping @Sendable (_ problem: @escaping @Sendable (String) -> Void) throws -> Input,
+            microphoneAccess: @escaping @Sendable () -> MicrophoneAccess,
+            requestMicrophoneAccess: @escaping @Sendable (@escaping @Sendable (Bool) -> Void) -> Void
+        ) {
+            self.startOutput = startOutput
+            self.startInput = startInput
+            self.microphoneAccess = microphoneAccess
+            self.requestMicrophoneAccess = requestMicrophoneAccess
+        }
+    }
+
     // Supplied by the composition root: the network comes from vmnet, or from the daemon.
     public typealias NetworkBinder = @Sendable (NetworkAttachment, NetworkLease?) async throws -> NetworkLink
     // Over the guest's serial port, which another adapter owns; `frozenTime` is how long the guest's clock stood still.
@@ -124,21 +202,23 @@ public struct HypervisorEngine: VirtualMachineEngine {
     private let powerSource: PowerSource
     private let diskImages: any DiskImageCopier
     private let serialPortID: @Sendable (VirtualMachineID) -> USBDeviceID?
+    private let sound: SoundHost?
     private let consoleLogs: any ConsoleLogs
     // The app's OSMatesEngineRevision, which saved states record (ADR-0093 point 12).
     private let engineRevision: String?
 
     // `serialPortID` gives one machine's serial port other IDs, for a test of the guest agent; nil keeps the
-    // engine's own.
+    // engine's own. Without `sound`, machines play and record silence.
     public init(
         presentDisplay: @escaping DisplayPresenter, bindNetwork: @escaping NetworkBinder,
         connectGuestAgent: @escaping GuestAgentConnector, makeFileServer: @escaping @Sendable () -> FileServer,
         dropFiles: @escaping DropHandler, dragOut: DragOut, powerSource: PowerSource, diskImages: any DiskImageCopier,
         consoleLogs: any ConsoleLogs,
-        serialPortID: @escaping @Sendable (VirtualMachineID) -> USBDeviceID? = { _ in nil },
+        serialPortID: @escaping @Sendable (VirtualMachineID) -> USBDeviceID? = { _ in nil }, sound: SoundHost? = nil,
         engineRevision: String?
     ) {
         self.engineRevision = engineRevision
+        self.sound = sound
         self.consoleLogs = consoleLogs
         self.presentDisplay = presentDisplay
         self.bindNetwork = bindNetwork
@@ -168,7 +248,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
         let machine = try HypervisorMachine(
             spec: spec, boot: boot, powerSource: powerSource, diskImages: diskImages, network: network,
             fileServer: makeFileServer(), connectGuestAgent: connectGuestAgent,
-            serialPortID: serialPortID(spec.id) ?? DeviceIdentifiers.serialPort, consoleLogs: consoleLogs,
+            serialPortID: serialPortID(spec.id) ?? DeviceIdentifiers.serialPort, sound: sound, consoleLogs: consoleLogs,
             engineRevision: engineRevision)
         if let display = machine.display, spec.display != nil {
             let isWindows = spec.guestSystem == .windows

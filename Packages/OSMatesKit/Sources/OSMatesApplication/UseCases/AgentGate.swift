@@ -122,6 +122,8 @@ extension AgentGate: VirtualMachineService {
         try await authorize(.observe(facts), facts)
         var info = try await supervisor.info(of: machine)
         info.access = try await access.machineAccess(for: session, on: [facts]).first
+        // An agent learns no name of the Mac's sound devices, through any tool or resource (ADR-0099 point 13).
+        info.sound = info.sound?.withoutMacDevices
         return info
     }
 
@@ -288,6 +290,7 @@ extension AgentGate: VirtualMachineService {
         request.shares = []
         request.clipboard = .off
         request.recording = nil
+        request.muted = true
         return request
     }
 

@@ -175,6 +175,15 @@ public final class MachineWindowModel {
         _ = try await service.change(.clipboard(sharing), of: spec.id.description)
     }
 
+    // The machine's mute and microphone, as from the Sound pane (ADR-0099).
+    public func setMuted(_ muted: Bool) async throws {
+        _ = try await service.change(.mute(muted), of: spec.id.description)
+    }
+
+    public func setMicrophone(_ on: Bool) async throws {
+        _ = try await service.change(.microphone(on), of: spec.id.description)
+    }
+
     // How Command reaches a Windows or Linux guest from the window; the runner's report tells the window (ADR-0054).
     public func setShortcuts(_ profile: ShortcutProfile) async throws {
         _ = try await service.change(.shortcuts(profile), of: spec.id.description)

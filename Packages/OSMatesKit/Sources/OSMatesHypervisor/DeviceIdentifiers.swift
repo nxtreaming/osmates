@@ -36,6 +36,9 @@ enum DeviceIdentifiers {
     static let tablet = USBDeviceID(vendor: usbVendor, product: 0x0002)
     static let opticalDrive = USBDeviceID(vendor: usbVendor, product: 0x0003)
     static let serialPort = USBDeviceID(vendor: usbVendor, product: 0x0005)
+    // The sound device (ADR-0099), on the ID ADR-0042 left unused.
+    static let audio = USBDeviceID(vendor: usbVendor, product: 0x0004)
+    static let audioProduct = "OSMates Audio"
     // The guest agent finds its port by this string, part of the bootstrap (ADR-0040); the IDs may change.
     static let serialPortProduct = "OSMates Serial Port"
 

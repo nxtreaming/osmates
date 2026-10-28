@@ -309,7 +309,9 @@ extension XHCITests {
         let (clock, checks) = (clock, checks)
         let newInput = USBInput()
         let restored = XHCIController(
-            memory: memory, devices: [newInput.keyboard, newInput.tablet, loopback], interruptLine: { _ in },
+            memory: memory,
+            devices: [newInput.keyboard, newInput.tablet, loopback, nil, nil, nil, nil, nil, isochronous],
+            interruptLine: { _ in },
             sendMessage: { _, _ in }, guestClock: { clock.now.withLock { $0 } },
             after: { delay, work in checks.waiting.withLock { $0.append((delay, work)) } })
         try restored.restore(saved)
@@ -332,7 +334,9 @@ extension XHCITests {
         notices.lines.withLock { $0 = [] }
         let newInput = USBInput()
         let restored = XHCIController(
-            memory: memory, devices: [newInput.keyboard, newInput.tablet, loopback], interruptLine: { _ in },
+            memory: memory,
+            devices: [newInput.keyboard, newInput.tablet, loopback, nil, nil, nil, nil, nil, isochronous],
+            interruptLine: { _ in },
             sendMessage: { _, _ in }, guestClock: { clock.now.withLock { $0 } },
             after: { delay, work in checks.waiting.withLock { $0.append((delay, work)) } },
             notice: { line in notices.lines.withLock { $0.append(line) } })
@@ -391,20 +395,15 @@ extension XHCITests {
         #expect(seen == 20)
     }
 
-    // MFINDEX counts 125 µs microframes in 14 bits; the restored one goes on from the saved one, at most as far as
-    // the time the save and restore took.
+    // MFINDEX counts the guest's counter, which a restore continues from the saved one (ADR-0099).
     @Test func continuesTheMicroframeIndex() throws {
         start()
-        Thread.sleep(forTimeInterval: 0.02)
-        let clock = ContinuousClock()
-        let read = clock.now
-        let before = Int(register(0x1000))
-        #expect(before > 0)
+        advance(.milliseconds(20))
+        #expect(register(0x1000) == 160)
         try restoreTheController()
-        let after = Int(register(0x1000))
-        let elapsed = (clock.now - read) / .microseconds(125)
-        let counted = (after - before) & 0x3FFF
-        #expect(elapsed >= 0x3FFF || Double(counted) <= elapsed + 1, "\(before), then \(after) \(elapsed) later")
+        #expect(register(0x1000) == 160)
+        advance(.milliseconds(1))
+        #expect(register(0x1000) == 168)
     }
 
     @Test func keepsAtMostTheBacklogItRestores() throws {

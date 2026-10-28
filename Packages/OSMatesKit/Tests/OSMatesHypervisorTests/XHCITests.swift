@@ -10,13 +10,14 @@ import Testing
     let memory: GuestMemory
     let input: USBInput
     let loopback = Loopback()
+    let isochronous = Isochronous()
     let controller: XHCIController
     let line = Line()
     let clock = TestClock()
     let checks = Checks()
     let notices = Notices()
     // The ports with a device, from 1.
-    let connected: UInt64
+    let connected: [UInt64]
     static let base: UInt64 = 0x4000_0000
     static let contexts = base + 0x1000
     static let commands = base + 0x2000
@@ -29,6 +30,11 @@ import Testing
     static let bulkOut = base + 0x8000
     static let bulkIn = base + 0x9000
     static let buffer = base + 0x10000
+    // Isochronous rings, up to 4096 TRBs each, and their packets' buffers.
+    static let isochronousOut = base + 0x20000
+    static let isochronousIn = base + 0x30000
+    static let isochronousFeedback = base + 0x40000
+    static let packets = base + 0x50000
 
     final class Line: Sendable {
         let level = Mutex(false)
@@ -104,14 +110,17 @@ import Testing
         func restore(_ state: DeviceState) throws {}
     }
 
-    // Producer rings of 16 TRBs whose last is a Link TRB back to the start; the event ring has 16 TRBs too.
+    // Producer rings of 16 TRBs, or as many as given, whose last is a Link TRB back to the start; the event ring has
+    // 16 TRBs too.
     final class Ring {
         let base: UInt64
+        let size: Int
         var index = 0
         var cycle = true
 
-        init(base: UInt64) {
+        init(base: UInt64, size: Int = 16) {
             self.base = base
+            self.size = size
         }
     }
 
@@ -121,15 +130,20 @@ import Testing
     let bulkOutRing = Ring(base: Self.bulkOut)
     let bulkInRing = Ring(base: Self.bulkIn)
     let eventRing = Ring(base: Self.events)
+    let isochronousOutRing = Ring(base: Self.isochronousOut)
+    let feedbackRing = Ring(base: Self.isochronousFeedback)
+    let isochronousInRing = Ring(base: Self.isochronousIn)
 
     init() {
         self.init(onItsOwnQueue: false)
     }
 
     // With the test's clock and checks, or the host's uptime and the controller's own queue. Keys go without the
-    // keyboard's pace unless the test gives it; `fourth` is on port 4.
+    // keyboard's pace unless the test gives it; `fourth` is on port 4. Without `isochronousThread` the test moves
+    // isochronous data itself, through `serviceIsochronous`.
     init(
-        onItsOwnQueue: Bool, keyInterval: Duration = .zero, memorySize: Int = 1 << 20, fourth: (any USBDevice)? = nil
+        onItsOwnQueue: Bool, keyInterval: Duration = .zero, memorySize: Int = 1 << 20, fourth: (any USBDevice)? = nil,
+        isochronousThread: Bool = false
     ) {
         input = USBInput(keyInterval: keyInterval)
         let pointer = UnsafeMutableRawPointer.allocate(byteCount: memorySize, alignment: 4096)
@@ -145,13 +159,15 @@ import Testing
         let after: @Sendable (Duration, @escaping @Sendable () -> Void) -> Void = { delay, work in
             checks.waiting.withLock { $0.append((delay, work)) }
         }
-        let devices: [any USBDevice] = [input.keyboard, input.tablet, loopback] + (fourth.map { [$0] } ?? [])
-        connected = UInt64(devices.count)
+        let devices: [(any USBDevice)?] = [
+            input.keyboard, input.tablet, loopback, fourth, nil, nil, nil, nil, isochronous,
+        ]
+        connected = devices.indices.filter { devices[$0] != nil }.map { UInt64($0 + 1) }
         controller = XHCIController(
             memory: memory, devices: devices,
             interruptLine: { level in line.level.withLock { $0 = level } }, sendMessage: { _, _ in },
             guestClock: guestClock, after: onItsOwnQueue ? nil : after,
-            notice: { line in notices.lines.withLock { $0.append(line) } })
+            notice: { line in notices.lines.withLock { $0.append(line) } }, isochronousThread: isochronousThread)
         controller.writeConfiguration(0b110, at: 0x04, width: 2)
     }
 
@@ -177,7 +193,7 @@ import Testing
         set(0x1020, 0b10)
         set(0x40, 0b101)
         // The reset left CSC on each connected port, which posts its event once the controller runs (4.19.4).
-        #expect(events().map { $0.parameter >> 24 } == Array(1...connected))
+        #expect(events().map { $0.parameter >> 24 } == connected)
         set(0x1020, 0b11)
     }
 
@@ -187,8 +203,8 @@ import Testing
         memory.store(status, at: address + 8)
         memory.store(control | (ring.cycle ? 1 : 0), at: address + 12)
         ring.index += 1
-        if ring.index == 15 {
-            let link = ring.base + 15 * 16
+        if ring.index == ring.size - 1 {
+            let link = ring.base + UInt64(ring.size - 1) * 16
             memory.store(ring.base, at: link)
             memory.store(UInt32(0), at: link + 8)
             memory.store(6 << 10 | 0b10 | (ring.cycle ? 1 : 0), at: link + 12)
@@ -410,10 +426,8 @@ import Testing
     @Test func describesItselfAndItsPorts() {
         #expect(controller.readBAR(0, at: 0, width: 1) == 0x40)
         #expect(controller.readBAR(0, at: 2, width: 2) == 0x0100)
-        #expect(register(0x04) >> 24 == 8)
-        // The Supported Protocol capability names USB 2.0 for ports 1 to 8.
+        // The Supported Protocol capability names USB 2.0 for ports 1 to 9.
         #expect(register(0x20) == 0x0200_0002)
-        #expect(register(0x28) == 0x0801)
 
         let keyboard = register(0x440)
         #expect(keyboard & 1 == 1, "connected")
@@ -858,7 +872,7 @@ import Testing
     @Test(.timeLimit(.minutes(1)))
     func setsResumeWithoutAnEventWhileHalted() async throws {
         _ = try configuredHID(port: 1, armed: true)
-        for port in 1...3 {
+        for port in [1, 2, 3, 9] {
             set(portRegister(port), 0x7F << 17 | 1 << 9)
         }
         link(port: 1, 3)

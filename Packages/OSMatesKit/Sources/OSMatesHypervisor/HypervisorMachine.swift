@@ -66,6 +66,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let guestAgent: HypervisorEngine.GuestAgentConnector?
     // The Mac's battery, which the battery and the AC adapter follow, notified through the event selector (ADR-0050).
     private let powerSource: HypervisorEngine.PowerSource
+    // The sound of the audio device on port 9, for the whole run (ADR-0099).
+    private let sound: MachineSound
     private var genericEvents: GenericEventDevice?
     private var supply: PowerSupply?
     private var interruptController: InterruptController?
@@ -88,7 +90,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         spec: VirtualMachineSpec, boot: FirmwareBoot, powerSource: HypervisorEngine.PowerSource,
         diskImages: any DiskImageCopier, network: Network? = nil, fileServer: HypervisorEngine.FileServer? = nil,
         connectGuestAgent: HypervisorEngine.GuestAgentConnector? = nil,
-        serialPortID: USBDeviceID, consoleLogs: any ConsoleLogs, engineRevision: String?
+        serialPortID: USBDeviceID, sound: HypervisorEngine.SoundHost? = nil, consoleLogs: any ConsoleLogs,
+        engineRevision: String?
     ) throws {
         self.spec = spec
         self.engineRevision = engineRevision
@@ -102,6 +105,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         serialPort = USBSerialPort(serial: identity.serial(of: "serial/0"), id: serialPortID)
         let (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
         (self.events, self.continuation) = (events, continuation)
+        self.sound = MachineSound(settings: spec.sound ?? .quiet, host: sound) { continuation.yield($0) }
         let faults = ConsoleFaults { continuation.yield(.guestKernelFault($0)) }
         self.faults = faults
         consoleLog = try spec.serialConsoleLog.map { log in try consoleLogs.open(log, lines: faults.read) }
@@ -148,6 +152,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         try await build()
         ram.write(deviceTree, at: MemoryMap.ram)
         _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram, generation: 0)
+        sound.announce()
     }
 
     // Writes nothing into guest memory: a restore reads the saved image into memory nothing touched (ADR-0064).
@@ -208,12 +213,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         func interruptLine(forSlot slot: Int) -> @Sendable (Bool) -> Void {
             { level in hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: slot), level) }
         }
-        // The keyboard, the tablet and the serial port keep their ports; discs take the ones after, where Windows
-        // Setup's boot option looks for the first (ADR-0051).
-        let devices: [any USBDevice] = [input.keyboard, input.tablet, serialPort]
+        let ports = try XHCIController.ports(
+            fixed: [input.keyboard, input.tablet, serialPort], discs: try opticalDrives(),
+            sound: USBAudioDevice(sound: sound))
         // A remote wakeup waits by the guest's counter, which a hold stops (ADR-0059).
         let usb = XHCIController(
-            memory: ram, devices: devices + (try opticalDrives(ports: XHCIController.portCount - devices.count)),
+            memory: ram, devices: ports,
             interruptLine: interruptLine(forSlot: PCISlots.usb), sendMessage: sendMessage,
             guestClock: { [weak self] in self?.gate.guestTime ?? .zero })
         self.usb = usb
@@ -304,11 +309,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         source.onChange { supply.update(source.battery()) }
     }
 
-    // Optical discs are in USB drives, on the root hub ports that are left.
-    private func opticalDrives(ports: Int) throws -> [any USBDevice] {
-        let discs = spec.disks.filter { $0.media == .opticalDisc }
-        guard discs.count <= ports else { throw HypervisorError.unsupported("more than \(ports) optical discs") }
-        return try discs.enumerated().map { index, disc in
+    // Optical discs are in USB drives.
+    private func opticalDrives() throws -> [any USBDevice] {
+        try spec.disks.filter { $0.media == .opticalDisc }.enumerated().map { index, disc in
             let serial = identity.serial(of: "optical/\(index)")
             return USBMassStorage(drive: try OpticalDrive(image: disc.image, serial: serial), serial: serial)
         }
@@ -462,6 +465,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
         gpu?.stop()
         usb?.stop()
+        sound.stop()
         networkDevice?.stop()
         fileSystem?.stop()
         running.withLock { _ in network?.link }?.stop()
@@ -536,6 +540,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             resumeDevices()
             gate.releaseSnapshot()
             display?.announceRestoredScanout()
+            sound.announce()
             if notifies { genericEvents?.raise(.generation) }
             Self.logger.notice(
                 "Restored \(self.spec.name, privacy: .public) from memory saved \(state.savedAt.formatted(.iso8601), privacy: .public) on \(state.hostBuild, privacy: .public), \(read >> 20) MiB, the GIC through its \(path.rawValue, privacy: .public), in \((clock.now - started) / .seconds(1), format: .fixed(precision: 2), privacy: .public) s"
@@ -928,6 +933,18 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         return await withCheckedContinuation { continuation in
             shareQueue.async { continuation.resume(returning: fileServer.setShares(shares, protected)) }
         }
+    }
+
+    public func setSound(_ settings: SoundSettings) async throws {
+        sound.set(settings)
+    }
+
+    public func setAgentDrives(_ drives: Bool) async {
+        sound.setAgentDrives(drives)
+    }
+
+    public func soundStatus() async -> SoundStatus? {
+        sound.status()
     }
 
     public func setRealTimeClock(_ offset: RealTimeClockOffset) async throws {

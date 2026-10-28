@@ -152,6 +152,13 @@ extension VirtualMachineCommand {
                 and an agent's session already going is recorded from its next call. Clones keep it; the agent-sandbox \
                 preset turns it on. Agents can't change it or read recordings through OSMates.
 
+                --mute and --no-mute say whether the Mac plays a Windows machine's sound; muted, the guest still \
+                plays. --microphone and --no-microphone say whether the guest hears the Mac's microphone. It's off on \
+                every new machine and clone. Turned on while the machine runs, macOS asks once whether OSMates may use \
+                the microphone; the guest hears it only while it records and no agent drives the machine, and silence \
+                otherwise. Both apply at once while the machine runs, and only to machines on OSMates' engine. \
+                Machines that agents make or clone, and throwaway runs, start muted.
+
                 --processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows \
                 reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when \
                 the machine was made.
@@ -162,8 +169,8 @@ extension VirtualMachineCommand {
                 container moves to the disk's new end first. A snapshot keeps the size it was taken with, which a \
                 revert to it or a clone of it gives back. The other options apply once the disk has grown.
 
-                A machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares and \
-                forwards.
+                A machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares, \
+                forwards, mute and microphone.
                 """)
 
         @Argument(help: "The machine's name or identifier.")
@@ -217,13 +224,19 @@ extension VirtualMachineCommand {
         @Option(help: ArgumentHelp("Record agents' sessions: off or on.", valueName: "off|on"))
         var record: RecordingArgument?
 
+        @Flag(inversion: .prefixedNo, help: "Mute the machine on the Mac; --no-mute plays its sound.")
+        var mute: Bool?
+
+        @Flag(inversion: .prefixedNo, help: "Whether the guest hears the Mac's microphone.")
+        var microphone: Bool?
+
         @OptionGroup var output: OutputOptions
 
         func validate() throws {
             guard
                 clipboard != nil || shortcuts != nil || !share.isEmpty || !unshare.isEmpty || cpus != nil
                     || memory != nil || network != nil || processorName != nil || !forward.isEmpty
-                    || !unforward.isEmpty || disk != nil || record != nil
+                    || !unforward.isEmpty || disk != nil || record != nil || mute != nil || microphone != nil
             else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --forward.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
             guard !noEvents || !share.isEmpty else { throw ValidationError("--no-events goes with --share.") }
@@ -243,6 +256,8 @@ extension VirtualMachineCommand {
                     network.map { MachineSettingChange.network($0.choice) },
                     processorName.map { MachineSettingChange.processorName($0) },
                     record.map { MachineSettingChange.recording($0.setting) },
+                    mute.map { MachineSettingChange.mute($0) },
+                    microphone.map { MachineSettingChange.microphone($0) },
                 ].compactMap(\.self)
             let service = makeService()
             var info: MachineInfo?
@@ -306,6 +321,9 @@ extension VirtualMachineCommand {
             }
             if record != nil, let machine = info.configuration {
                 lines.append(VirtualMachineToolbox.describe(machine.recording ?? .off))
+            }
+            if mute != nil || microphone != nil, let sound = info.sound {
+                lines.append(VirtualMachineToolbox.describe(sound, namesMacDevices: true))
             }
             print(lines.isEmpty ? "Changed \(machine)." : lines.joined(separator: "\n"))
         }

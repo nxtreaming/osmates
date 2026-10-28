@@ -120,6 +120,11 @@
   at every start. Its suspend keeps the platform's identifier in the saved state as `machine-identifier.bin`, and a
   start from that saved state takes it. A library machine keeps its identifier in its bundle as before, and its saved
   state holds none; only a library machine takes snapshots, so a snapshot never holds one.
+
+  Points 9 and 10 are amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): the USB
+  audio device saves its standard requests' state and alternate settings, the xHCI each endpoint's type and payload,
+  each isochronous endpoint's judged TDs and last target, each port's slot and the guest's counter at Run/Stop; the
+  quiesce parks the isochronous scheduler.
 - Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26; part 4 2026-10-27
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which

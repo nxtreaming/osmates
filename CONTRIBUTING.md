@@ -62,6 +62,14 @@ measures the disk with it. fio is GPLv2 and only for the tests; it is not commit
 need a quiet host with memory to spare, since the disk image goes through the host's page cache. The `disk` step then
 reads once more while the test keeps every processor of the Mac busy, and needs 70 percent of its quiet best
 ([ADR-0070](docs/adr/0070-engine-threads-run-at-user-initiated-qos.md)).
+`make integration` downloads alsa-utils and the six libraries it needs from Ubuntu's resolute release into
+`.cache/test-tools/alsa` once, each checked against its SHA-256: `IntegrationTests.HypervisorEngine.playsAndRecordsThroughUSBAudio`
+installs them in its Ubuntu guest from its seed disc. That test and the Windows suite's `sound` step have a Debug worker
+play into a file and record from one through its `TestSound` default, keyed by machine, which only a Debug build reads;
+the step deletes it after. The step then plays an inaudible tone through the Mac's default output, and records through
+the Mac's microphone only when macOS already allows the worker, never asking.
+`IntegrationTests.CoreAudioSound` plays silence on the Mac's default output, and records from its default input only when
+macOS already allows the test process ([ADR-0099](docs/adr/0099-engine-machines-play-and-record-through-a-usb-audio-device.md)).
 `make integration` also builds the state probe, `OSMatesStateProbe`, into `.build/state-probe` and signs it ad hoc with
 the hypervisor entitlement: `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC` saves a small machine's
 vCPUs and GIC with it in one process and restores them in another
@@ -385,6 +393,7 @@ into the app's Info.plist by the last build phase), and the engine refuses memor
 | Something a use case needs from the outside world | a port in `OSMatesApplication/Ports`, implemented by an adapter and faked in `OSMatesTesting` |
 | A message between processes | `OSMatesContracts`; the bootstrap of [ADR-0093](docs/adr/0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) in `UpdateBootstrap.swift`, `BootstrapMessages.swift` and `Packages/OSMatesKit/Tests/OSMatesXPCTests/Fixtures/update-bootstrap.json` stays as it is from the first release on |
 | Code that calls an Apple framework | the adapter module for that framework |
+| Code on a Core Audio realtime thread | `OSMatesAudioRealtime`, in C and Objective-C, which the SDK's realtime-safe initializers need, and nothing that blocks: the target treats function-effect warnings as errors ([ADR-0099](docs/adr/0099-engine-machines-play-and-record-through-a-usb-audio-device.md)) |
 | Code that runs in a guest | `osmates-agent/` (Rust); its protocol changes with `OSMatesGuestAgent` and ADR-0032, except the bootstrap of ADR-0040 and `osmates-agent/tests/fixtures/bootstrap.json`, which stay as they are from the first release on |
 | An MCP tool | its definition in `OSMatesMCP/ToolDefinitions.swift`, which `ToolSchemaTests` checks, the operations it may do in `ToolOperations.swift`, by which profiles list it, and the `AgentOperation` osmatesd classifies its requests as ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)), and the skill in `plugins/osmates` if it changes how tools are used |
 | Code or data from another project that the app links, carries or downloads | a folder in `ThirdParty` with its license and notices unchanged, a README and `component.json` ([`ThirdParty/README.md`](ThirdParty/README.md)); code linked into anything OSMates ships must pass the license policy, which every build checks ([ADR-0087](docs/adr/0087-open-source-notices-and-sbom.md)) |

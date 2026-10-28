@@ -197,6 +197,8 @@ public enum AuditDetail {
         case .forward(let added): ["forward": .object(forward(added))]
         case .unforward(let key): ["unforward": AuditValue(key.spoken)]
         case .recording(let setting): ["recording": AuditValue(setting.rawValue)]
+        case .mute(let on): ["mute": AuditValue(on)]
+        case .microphone(let on): ["microphone": AuditValue(on)]
         }
     }
 

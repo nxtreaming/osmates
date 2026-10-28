@@ -128,7 +128,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     copy: { [weak self] file, url in try await self?.copyDragged(file, to: url) }),
                 powerSource: HypervisorEngine.PowerSource(battery: power.battery, onChange: power.onChange),
                 diskImages: diskImages, consoleLogs: consoleLogs, serialPortID: testSerialPortID,
-                engineRevision: build.engine),
+                sound: SoundHosts.make(machine: id, logger: logger), engineRevision: build.engine),
         ])
         let guestAgents = Result { try GuestAgentPackages.load(from: resources) }.mapError { error in
             ServiceError.guestAgentUnavailable("The app's guest agents cannot be read: \(error)")
@@ -194,7 +194,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Task { await model.follow() }
                 Task { _ = try? await model.learnTraits() }
                 DockPresence.show(for: assignment.spec)
-                NSApp.mainMenu = MainMenu.make(traits: model.traits, clipboardDelegate: self)
+                NSApp.mainMenu = MainMenu.make(traits: model.traits, submenuDelegate: self)
                 // App Nap throttles a hidden worker; without .latencyCritical it still clamps it (ADR-0053).
                 let activity = ProcessInfo.processInfo.beginActivity(
                     options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],

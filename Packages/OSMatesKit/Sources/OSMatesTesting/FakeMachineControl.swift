@@ -22,6 +22,7 @@ public final class FakeMachineControl: MachineControl {
         )
     >(([], nil, nil, nil, .zero, []))
     private let unmounted = Mutex<String?>(nil)
+    private let macSoundDevices = Mutex<(output: String, input: String)?>(nil)
     // The MCP tool call each screenshot was asked in, which `osmates mcp` sends with its requests (ADR-0098).
     private let tools = Mutex<[AuditToolCall?]>([])
     public let guest: FakeGuestAgent
@@ -576,6 +577,23 @@ public final class FakeMachineControl: MachineControl {
                 if case .clipboard(let sharing) = change { sharing } else { nil }
             }.first ?? .off
         return ClipboardStatus(sharing: sharing, channel: sharing == .off ? .off : .ready(user: "dat"))
+    }
+
+    // The sound the changes applied so far leave an engine machine that started quiet, on the Mac's devices the test
+    // names (ADR-0099).
+    public func soundStatus() async throws -> SoundStatus? {
+        let settings = appliedChanges.reduce(SoundSettings?.none) { $1.applied(to: $0) }
+        var status = SoundStatus(settings: settings ?? .quiet)
+        if let devices = soundDevices {
+            status.output = SoundOutput(frames: 48_000, device: devices.output)
+            status.input = SoundInput(frames: 48_000, device: devices.input)
+        }
+        return status
+    }
+
+    public var soundDevices: (output: String, input: String)? {
+        get { macSoundDevices.withLock { $0 } }
+        set { macSoundDevices.withLock { $0 = newValue } }
     }
 
     // Why the guest has not mounted the shares; each served share says it.

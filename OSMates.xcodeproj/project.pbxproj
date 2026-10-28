@@ -32,6 +32,7 @@
 		1B000000000000000000001B /* OSMatesStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000001B /* OSMatesStorage */; };
 		1B000000000000000000001C /* OSMatesVision in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000001C /* OSMatesVision */; };
 		1B000000000000000000001D /* OSMatesContracts in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000001D /* OSMatesContracts */; };
+		1B000000000000000000001E /* OSMatesAudio in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000001E /* OSMatesAudio */; };
 		1B0000000000000000000021 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000021 /* OSMatesApplication */; };
 		1B0000000000000000000022 /* OSMatesContracts in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000022 /* OSMatesContracts */; };
 		1B0000000000000000000023 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000023 /* OSMatesPlatform */; };
@@ -252,6 +253,7 @@
 				1B000000000000000000001B /* OSMatesStorage in Frameworks */,
 				1B000000000000000000001C /* OSMatesVision in Frameworks */,
 				1B000000000000000000001D /* OSMatesContracts in Frameworks */,
+				1B000000000000000000001E /* OSMatesAudio in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -438,6 +440,7 @@
 				1A000000000000000000001B /* OSMatesStorage */,
 				1A000000000000000000001C /* OSMatesVision */,
 				1A000000000000000000001D /* OSMatesContracts */,
+				1A000000000000000000001E /* OSMatesAudio */,
 			);
 			productName = OSMatesWorker;
 			productReference = 0D0000000000000000000031 /* OSMatesWorker.app */;
@@ -946,6 +949,7 @@
 				INFOPLIST_FILE = OSMatesWorker/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
 				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "A machine records from your Mac’s microphone only when you turn its microphone on.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "$(OSMATES_COPYRIGHT)";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -970,6 +974,7 @@
 				INFOPLIST_FILE = OSMatesWorker/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = OSMates;
 				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "A machine records from your Mac’s microphone only when you turn its microphone on.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "$(OSMATES_COPYRIGHT)";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1256,6 +1261,10 @@
 		1A000000000000000000001D /* OSMatesContracts */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesContracts;
+		};
+		1A000000000000000000001E /* OSMatesAudio */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesAudio;
 		};
 		1A0000000000000000000021 /* OSMatesApplication */ = {
 			isa = XCSwiftPackageProductDependency;

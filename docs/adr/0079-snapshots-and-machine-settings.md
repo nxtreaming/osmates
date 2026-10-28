@@ -64,6 +64,9 @@
   Points 6, 8 and 11 are amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md):
   `MachineSettingChange` gains the recording setting, applied at any time; the Settings window gains a Recording pane,
   with its UI test.
+  Points 6, 8 and 9 are amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md):
+  `MachineSettingChange` gains `mute` and `microphone`, applied at any time and live while the machine runs; the
+  Settings window gains a Sound pane for engine machines; `vm set` gains `--[no-]mute` and `--[no-]microphone`.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

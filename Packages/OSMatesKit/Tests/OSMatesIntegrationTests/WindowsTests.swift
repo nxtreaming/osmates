@@ -1224,6 +1224,7 @@ extension IntegrationTests {
                 "power-supply": { try await followsThePowerSupply($0) },
                 "secure-boot": { try await checksSecureBootAndTheTPM($0) },
                 "display": { try await checksTheDisplay($0.name, in: $0.environment) },
+                "sound": { try await checksTheSound($0) },
                 "pause": { try await checksThePause($0.name, in: $0.environment) },
                 "activity": { try await reportsActivity($0) },
                 "desktop-programs": { try await runsDesktopPrograms($0) },
@@ -1629,6 +1630,7 @@ extension IntegrationTests {
                 "PCI\\VEN_1AF4&DEV_105A&SUBSYS_11011AF4&REV_01|VirtioFsDrv|0",
                 "USB\\VID_1209&PID_0001|HidUsb|0", "USB\\VID_1209&PID_0002|HidUsb|0",
                 "USB\\VID_1209&PID_0005|usbccgp|0", "USB\\VID_1209&PID_0005&MI_00|usbser|0",
+                "USB\\VID_1209&PID_0004|usbccgp|0", "USB\\VID_1209&PID_0004&MI_00|usbaudio2|0",
                 "DISPLAY\\OSM0001|monitor|0",
             ] {
                 #expect(devices.contains(device), "\(device) in \(devices)")

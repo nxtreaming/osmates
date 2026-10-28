@@ -765,7 +765,7 @@ public actor MachineLibrary {
     private func newMachine(for creation: MachineCreation, template: MachineTemplate) throws -> MachineConfiguration {
         let request = creation.request
         let user = request.user ?? defaultUser
-        let machine = MachineConfiguration(
+        var machine = MachineConfiguration(
             id: creation.id,
             name: request.name,
             operatingSystem: template.system,
@@ -780,6 +780,9 @@ public actor MachineLibrary {
             creator: request.creator,
             lastBuild: appBuild
         )
+        if machine.engine == .hypervisor {
+            machine.sound = Self.newSound(muted: request.creator != nil)
+        }
         do {
             try machine.validate()
             try GuestUserName.validate(user)
@@ -787,6 +790,11 @@ public actor MachineLibrary {
             throw ServiceError.invalidSpecification(String(describing: error))
         }
         return machine
+    }
+
+    // An engine machine's sound, with the microphone off whoever makes it (ADR-0099).
+    private static func newSound(muted: Bool) -> SoundSettings {
+        SoundSettings(muted: muted, microphone: false)
     }
 
     // A name belongs to a machine, to a creation, or to one being checked or cloned.
@@ -967,7 +975,7 @@ public actor MachineLibrary {
         _ source: MachineConfiguration, files: SnapshotFiles?, snapshot: SnapshotRecord?, as name: String,
         isEphemeral: Bool,
         owner: MachineOwner?, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil, creator: String? = nil,
-        preset: MachinePreset? = nil, recording: RecordingSetting? = nil,
+        preset: MachinePreset? = nil, recording: RecordingSetting? = nil, muted: Bool? = nil,
         staging: (@Sendable () async throws -> Void)? = nil
     ) async throws -> MachineConfiguration {
         // A Linux clone's seed carries the bundle's guest agent.
@@ -981,6 +989,11 @@ public actor MachineLibrary {
         clone.preset = preset
         // An agent's clone of a recorded machine is recorded too (ADR-0101 point 2).
         clone.recording = recording.map { $0 == .off ? nil : $0 } ?? source.recording
+        // The microphone is off on every clone, and an agent's clone is muted (ADR-0099).
+        if source.engine == .hypervisor {
+            let quiet = muted ?? (creator != nil || (source.sound ?? .quiet).muted)
+            clone.sound = Self.newSound(muted: quiet)
+        }
         // A workspace belongs to the machine it was pushed to (ADR-0082).
         clone.workspace = nil
         clone.id = VirtualMachineID()

@@ -174,6 +174,8 @@ public actor VirtualMachineRunner {
     // Read once the machine is made.
     var memorySaving = MemorySaving.unsupported("the machine has not started")
     var clipboard = RunnerClipboard()
+    // The microphone's state the events last recorded (ADR-0099).
+    var lastMicrophone: MicrophoneState?
     // What the guest sees of the machine's shares (ADR-0043).
     var shareStatuses: [ShareStatus] = []
     // Where the agent mounted the shares, and which; the Mac's changes replayed there (ADR-0082).
@@ -439,6 +441,8 @@ public actor VirtualMachineRunner {
         do {
             let machine = try await engine.makeMachine(for: assignment.spec, sharedNetwork: assignment.sharedNetwork)
             self.machine = machine
+            // A restored guest runs before `restore` returns, and may capture at once (ADR-0099 point 10).
+            await noteSoundControl()
             guard !isPoweredOff else { return await report(.stopped, detail: forcedOff) }
             await learnMemorySaving(of: machine)
             if let renewed = self.assignment, renewed.sharedNetwork != assignment.sharedNetwork {
@@ -560,6 +564,10 @@ public actor VirtualMachineRunner {
                     await noteRestart(lastScreen)
                 case .guestKernelFault(let fault):
                     await note(fault)
+                case .sound(let report):
+                    await noteSound(report)
+                case .soundUnavailable(let reason):
+                    await noteSoundUnavailable(reason)
                 }
             }
             monitor?.cancel()
@@ -2343,6 +2351,8 @@ extension VirtualMachineRunner: MachineControl {
             publish { $0.shortcuts = ShortcutProfile.effective(profile, for: current.spec.system) }
         case .forward, .unforward:
             try await applyForwards(change)
+        case .mute, .microphone:
+            try await applySound(change, to: current.spec)
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording:
             throw ServiceError.invalidInput("A running machine does not take \(change); osmatesd records it.")
         }

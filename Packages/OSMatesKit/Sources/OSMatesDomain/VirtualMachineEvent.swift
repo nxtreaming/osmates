@@ -92,6 +92,9 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         // A Linux guest's kernel panicked, oopsed or saw a disk error, as its console says (ADR-0073). The end of a
         // panic is never recorded: the machine's failed state says it.
         case guestKernelFault(GuestKernelFault)
+        // The machine's microphone settled in another state; the Mac's sound could not start (ADR-0099).
+        case microphone(MicrophoneState)
+        case soundUnavailable(reason: String)
     }
 
     public var sequence: UInt64
@@ -190,6 +193,8 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible {
             "kept with its workspace's diff not taken, until `osmates workspace diff` or a delete: \(reason)"
         case .workspaceForgotten(let reason): "its workspace was forgotten: \(reason)"
         case .guestKernelFault(let fault): fault.description
+        case .microphone(let state): "the microphone is \(state.spoken)"
+        case .soundUnavailable(let reason): "the Mac's sound is unavailable: \(reason)"
         }
     }
 }
@@ -221,13 +226,15 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     // A Linux machine whose agent never answered, once a wait for it ended or it ran the start timeout without it:
     // CloudInitSeed.neverAnsweredHint says how to install the agent (ADR-0090).
     public var agentNeverAnswered: Bool
+    // An engine machine's: the worker's while it runs, its settings while it is stopped (ADR-0099).
+    public var sound: SoundStatus?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
         agent: GuestAgentStatus? = nil, snapshots: [SnapshotRecord] = [], clipboard: ClipboardStatus? = nil,
         shares: [ShareStatus]? = nil, disk: DiskUsage? = nil, compaction: JobID? = nil, diskGrowth: JobID? = nil,
         access: MachineAccess? = nil, control: MachineLease? = nil, activity: MachineActivity? = nil,
-        forwards: [ForwardStatus]? = nil, agentNeverAnswered: Bool = false
+        forwards: [ForwardStatus]? = nil, agentNeverAnswered: Bool = false, sound: SoundStatus? = nil
     ) {
         self.status = status
         self.configuration = configuration
@@ -244,6 +251,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.activity = activity
         self.forwards = forwards
         self.agentNeverAnswered = agentNeverAnswered
+        self.sound = sound
     }
 
     // The latest snapshot of an agent's session, which Undo Agent Session reverts to.
@@ -315,6 +323,7 @@ extension VirtualMachineEvent.Kind {
         case .suspensionDiscarded: ("suspensionDiscarded", [:])
         case .stopCodeShown(let code): ("stopCodeShown", ["code": AuditValue(code.description)])
         case .guestKernelFault(let fault): ("guestKernelFault", ["fault": AuditValue(fault.description)])
+        case .microphone(let state): ("microphone", ["state": AuditValue(state.rawValue)])
         case .controlStarted(let holder): ("controlStarted", ["holder": AuditValue(holder)])
         case .controlPaused(let holder): ("controlPaused", ["holder": AuditValue(holder)])
         case .controlResumed(let holder): ("controlResumed", ["holder": AuditValue(holder)])
@@ -341,7 +350,7 @@ extension VirtualMachineEvent.Kind {
             .partitionGrowthWaits, .partitionGrowthFailed, .diskCounted, .snapshotsChanged, .settingsChanged,
             .automaticSnapshotFailed, .automaticSnapshotWithoutMemory, .retentionFailed, .clockChanged,
             .forwardUnavailable, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayCollapsed,
-            .shareReplayOff:
+            .shareReplayOff, .soundUnavailable:
             nil
         }
     }

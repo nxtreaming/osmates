@@ -21,6 +21,8 @@ document against the fuzz corpus.
   [ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)).
 - The Mac's Gatekeeper checks on files that arrive from elsewhere.
 - A guest's own integrity against its unprivileged programs, where the agent runs as root or LocalSystem.
+- The Mac's microphone, which one grant gives every worker
+  ([ADR-0099](adr/0099-engine-machines-play-and-record-through-a-usb-audio-device.md)).
 
 ## Processes
 
@@ -32,7 +34,7 @@ document against the fuzz corpus.
 | `osmatesd` | the person | hardened runtime, `com.apple.security.virtualization`; no App Sandbox | signatures and checksum lists of downloads, the agent's workspace stream, a macOS disk's GPT, a guest's SSH host keys | requests and jobs in flight and their handles ([ADR-0031](adr/0031-jobs.md) point 9); machines go on and their workers rejoin ([ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md)); downloads resume | the person's account |
 | `osmatesd --unpack-image` | the person | as `osmatesd`; no sandbox ([ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)) | a downloaded or handed disk image: qcow2, tar, xz, raw, and its EFI boot files | one creation | the person's account |
 | `osmatesd --latest-restore-image` | the person | as `osmatesd` | Apple's restore image catalog, read by Virtualization.framework ([ADR-0068](adr/0068-the-newest-restore-image-is-looked-up-in-a-process-of-its-own.md)) | one lookup | the person's account |
-| `OSMatesWorker.app` | the person | hardened runtime, `com.apple.security.hypervisor` and `com.apple.security.virtualization`; no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; FUSE requests; an MCP client's clipboard PNG | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement |
+| `OSMatesWorker.app` | the person | hardened runtime, `com.apple.security.hypervisor`, `com.apple.security.virtualization` and `com.apple.security.device.audio-input`; no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; FUSE requests; an MCP client's clipboard PNG | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement |
 | `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
 | `osmates`, `osmates mcp` | the person | hardened runtime | an MCP client's messages and user-data; the person's own commands | that command, or that agent's session | the person's account |
 | `bsdtar`, `ssh`, `diskutil`, `hdiutil` | the person | Apple's | a folder pull's tar, a guest's sshd, ASIF images and ISOs | that pull, session or image | the person's account |
@@ -44,30 +46,37 @@ document against the fuzz corpus.
 ### Guest to the worker's device models
 
 - What crosses: MMIO and PCI configuration accesses, and what a guest's drivers put in RAM for a device to read by
-  DMA: virtqueues, xHCI rings, contexts and TRBs, USB control and bulk data, NVMe queues and PRP lists, fw_cfg's DMA
-  descriptors, ramfb's configuration, TPM command buffers, the console's bytes.
+  DMA: virtqueues, xHCI rings, contexts and TRBs, USB control, bulk and isochronous data, NVMe queues and PRP lists,
+  fw_cfg's DMA descriptors, ramfb's configuration, TPM command buffers, the console's bytes.
 - Entry points, on the Hypervisor.framework engine: `VirtualCPU.swift` (data aborts, PSCI, system registers), then
   `MMIO.swift`, `PCI.swift`, `VirtioPCI.swift`, `Virtqueue.swift`, `VirtioNet.swift`, `VirtioGPU.swift`,
-  `VirtioFileSystem.swift` with `OSMatesFUSE/FUSEServer.swift`, `XHCI.swift`, `USBHID.swift`, `USBSerialPort.swift`,
-  `USBMassStorage.swift` with `OpticalDrive.swift`, `NVMe.swift` with `NVMeQueues.swift`, `FirmwareConfiguration.swift`,
+  `VirtioFileSystem.swift` with `OSMatesFUSE/FUSEServer.swift`, `XHCI.swift` with `IsochronousSchedule.swift`,
+  `USBHID.swift`, `USBSerialPort.swift`, `USBMassStorage.swift` with `OpticalDrive.swift`, `USBAudio.swift` with
+  `MachineSound.swift`, `NVMe.swift` with `NVMeQueues.swift`, `FirmwareConfiguration.swift`,
   `Ramfb.swift`, `PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`, `PowerSupply.swift`,
   `TPMInterface.swift` with `OSMatesTPM/TPM.swift`. A Virtualization.framework machine's devices are Apple's, in its XPC
   service.
 - Process and thread: the worker. Registers run on the vCPU thread that trapped. xHCI serves transfers and the USB
   devices on the vCPU that rang the doorbell, with the controller's lock held; the DVD drive reads its disc on a thread
-  of its own. virtio-net, gpu and fs work on queues of their own. NVMe's admin commands run on a queue and its I/O on a
-  pool. TPM commands run in libtpms on the TPM's queue. The console's output goes to its log on the vCPU thread.
+  of its own; isochronous data moves on the controller's `xHCI isochronous` thread, with the lock held, and the
+  machine's sound starts and stops the Mac's streams on a queue of its own. virtio-net, gpu and fs work on queues of
+  their own. NVMe's admin commands run on a queue and its I/O on a pool. TPM commands run in libtpms on the TPM's queue.
+  The console's output goes to its log on the vCPU thread.
 - A crash costs the machine, stopped as a pulled plug would; writes the worker made stay in the Mac's cache, and other
   machines go on.
 - Code execution runs as the person, with the hypervisor entitlement.
 - Host memory a guest can make the worker take: 256 MiB of GPU resources, 2^16 TRBs a doorbell, a bulk or interrupt
-  transfer in parts of 1 MiB, a control transfer's data of its wLength, 64 KiB at most, an NVMe transfer of 128 KiB.
+  transfer in parts of 1 MiB, a control transfer's data of its wLength, 64 KiB at most, an NVMe transfer of 128 KiB,
+  896 judged isochronous TDs of at most 8 TRBs an endpoint. The isochronous thread's work a millisecond: at most 1024
+  TRBs fetched to judge, Link TRBs among them, and 1024 moved, whatever the guest writes.
 - Controls: `GuestMemory` bounds every access; a virtqueue refuses loops, long chains, nested indirect tables and
-  buffers outside RAM; queue sizes are powers of 2 up to the device's; xHCI counts every TRB a doorbell fetches, Link
-  TRBs among them, gives a device no more of a control transfer than its wLength, and takes an output context, an
-  event ring segment or a buffer only inside RAM; NVMe refuses SGLs and walks a PRP list
-  only as far as the command's pages; ramfb bounds its stride and height before their product; the TPM's FIFO sizes a
-  command before it reads it; a restore checks every saved value as the guest's commands would
+  buffers outside RAM; queue sizes are powers of 2 up to the device's; xHCI counts every TRB a doorbell or a wake of the
+  isochronous thread fetches, Link TRBs among them, gives a device no more of a control transfer than its wLength, takes
+  an output context, an event ring segment or a buffer only inside RAM, and an isochronous TD only on an endpoint its
+  device declares, of at most 8 TRBs and one packet
+  ([ADR-0099](adr/0099-engine-machines-play-and-record-through-a-usb-audio-device.md)); NVMe refuses SGLs and walks a
+  PRP list only as far as the command's pages; ramfb bounds its stride and height before their product; the TPM's FIFO
+  sizes a command before it reads it; a restore checks every saved value as the guest's commands would
   ([ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)); a device copies a guest structure once and checks the copy
   (ADR-0103 point 11).
 - Left: fw_cfg's DMA, which allocates the guest's 32-bit length on a read and copies guest memory before its check on
@@ -217,9 +226,11 @@ the size limits, and the tools' descriptions.
 |---|---|---|---|---|---|
 | Split virtqueues | `OSMatesHypervisor/Virtqueue.swift` | the guest | worker, vCPU and device queues | the machine | `virtqueue` |
 | xHCI registers, rings, contexts and TRBs | `OSMatesHypervisor/XHCI.swift` | the guest | worker, vCPU | the machine | `xhci` |
+| xHCI isochronous TDs and the doorbell's judging | `OSMatesHypervisor/XHCI.swift`, `IsochronousSchedule.swift` | the guest | worker, vCPU and `xHCI isochronous` | the machine | `xhci` |
 | USB keyboard and tablet requests | `OSMatesHypervisor/USBHID.swift` | the guest | worker, vCPU | the machine | `usb-hid` |
 | USB serial port requests and bulk data | `OSMatesHypervisor/USBSerialPort.swift` | the guest | worker, vCPU and the port's threads | the machine | `usb-serial` |
 | Bulk-Only Transport and SCSI commands | `OSMatesHypervisor/USBMassStorage.swift`, `OpticalDrive.swift` | the guest | worker, vCPU and the drive's reader | the machine | `usb-storage` |
+| USB Audio Class 2 requests, alternate settings and isochronous packets | `OSMatesHypervisor/USBAudio.swift`, `MachineSound.swift`, `SoundRate.swift` | the guest | worker, vCPU and `xHCI isochronous` | the machine | `usb-audio` |
 | NVMe PRP lists and Dataset Management ranges | `OSMatesHypervisor/NVMe.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-prp` |
 | NVMe registers, queues and commands | `OSMatesHypervisor/NVMe.swift`, `NVMeQueues.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-commands` |
 | Virtualization.framework's devices | Apple's | the guest | `com.apple.Virtualization.VirtualMachine` | the machine | none: Apple's code |
@@ -262,7 +273,6 @@ the size limits, and the tools' descriptions.
   agent's wildmatch backtracking exponentially.
 - **SF-05**: DNS, TLS ClientHello and HTTP in the worker's egress filter.
 - **SF-11**: the marks on guest strings in results.
-- **WE-07**: Isoch TRBs, the doorbell's judging, USB Audio Class requests.
 - **WE-16**: real devices' USB descriptors, the request policy, the asynchronous xHCI path.
 - **WG-06**: the UDF volume and WIM image list of a Windows ISO the person hands over.
 - **WG-11**: VMDK and other apps' disk formats.
@@ -279,7 +289,9 @@ the size limits, and the tools' descriptions.
   in a sandbox.
 - libtpms and libcrypto are C in the worker. libtpms is fuzzed upstream in OSS-Fuzz, not as OSMates builds it, and
   AddressSanitizer does not see either; libtpms also reads the TPM state a machine's bundle holds.
-- Once WE-07 lands, one microphone grant serves every worker.
+- One microphone grant serves every worker. A guest that escapes into any worker's process inherits it; the
+  per-machine setting, off by default and on no clone, and the hold while an agent drives are the worker's code
+  ([ADR-0099](adr/0099-engine-machines-play-and-record-through-a-usb-audio-device.md)).
 - A guest can stop its own machine with an exception the engine does not emulate (`VirtualCPU.swift`). That costs
   that machine only.
 - `make test`'s mutations have no coverage; only `make fuzz`'s libFuzzer has.

@@ -34,6 +34,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var partitionGrowth: UInt64?
     // Whether a macOS guest gets the MacGuestTools share; a spec file may leave it out, which gives it (ADR-0093).
     public var macGuestTools: Bool?
+    // The engine's only; a spec file may leave it out, which is muted with the microphone off (ADR-0099).
+    public var sound: SoundSettings?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -56,7 +58,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         generation: MachineGeneration? = nil,
         forwards: [PortForward]? = nil,
         partitionGrowth: UInt64? = nil,
-        macGuestTools: Bool? = nil
+        macGuestTools: Bool? = nil,
+        sound: SoundSettings? = nil
     ) {
         self.id = id
         self.name = name
@@ -79,6 +82,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.forwards = forwards
         self.partitionGrowth = partitionGrowth
         self.macGuestTools = macGuestTools
+        self.sound = sound
     }
 
     public func validate() throws {
@@ -152,6 +156,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
             } catch {
                 throw VirtualMachineSpecError.invalidForwards(error)
             }
+        }
+        if sound != nil, boot.engine != .hypervisor {
+            throw VirtualMachineSpecError.invalidSound(.notOnThisEngine)
         }
     }
 
@@ -403,6 +410,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case noSuspensionPlace
     case noProcessor
     case invalidProcessor(ProcessorModelError)
+    case invalidSound(SoundError)
 }
 
 extension VirtualMachineSpecError: CustomStringConvertible {
@@ -442,6 +450,8 @@ extension VirtualMachineSpecError: CustomStringConvertible {
             "A machine on OSMates' engine names its processor, with its maker, name, speed and MIDR_EL1, in its "
                 + "configuration or in its spec file's firmware boot (ADR-0096)."
         case .invalidProcessor(let error):
+            error.description
+        case .invalidSound(let error):
             error.description
         }
     }

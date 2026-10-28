@@ -3,7 +3,7 @@ import Foundation
 // osmatesd checks it, the running machine's worker applies it, and then osmatesd records it (ADR-0045). Hardware and
 // the network change only while the machine is stopped, the snapshot policy and recording at any time (ADR-0079,
 // ADR-0101), forwards while it runs too (ADR-0084), and an engine machine's processor name while it is stopped
-// (ADR-0096).
+// (ADR-0096); an engine machine's mute and microphone while it runs too (ADR-0099).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
     case clipboard(ClipboardSharing)
     // Adds a share, or replaces the one of its name, as its Read Only flag does (ADR-0043).
@@ -20,6 +20,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     case forward(PortForward)
     case unforward(PortForward.Key)
     case recording(RecordingSetting)
+    case mute(Bool)
+    case microphone(Bool)
 
     public enum Timing: String, Codable, Hashable, Sendable {
         // The running machine's worker applies it first.
@@ -32,7 +34,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
 
     public var timing: Timing {
         switch self {
-        case .clipboard, .share, .unshare, .shortcuts, .forward, .unforward: .live
+        case .clipboard, .share, .unshare, .shortcuts, .forward, .unforward, .mute, .microphone: .live
         case .cpuCount, .memorySize, .network, .processorName: .whileStopped
         case .snapshotPolicy, .recording: .anyTime
         }
@@ -72,6 +74,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             }
         case .recording:
             break
+        case .mute, .microphone:
+            guard spec.boot.engine == .hypervisor else { throw SoundError.notOnThisEngine }
         }
     }
 
@@ -87,6 +91,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .snapshotPolicy(let policy): configuration.snapshotPolicy = policy
         case .forward, .unforward: configuration.forwards = Self.recorded(applied(to: configuration.forwards ?? []))
         case .recording(let setting): configuration.recording = setting == .off ? nil : setting
+        case .mute, .microphone: configuration.sound = applied(to: configuration.sound)
         }
     }
 
@@ -97,6 +102,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .share, .unshare: spec.shares = applied(to: spec.shares ?? [])
         case .shortcuts(let profile): spec.shortcuts = profile
         case .forward, .unforward: spec.forwards = Self.recorded(applied(to: spec.forwards ?? []))
+        case .mute, .microphone: spec.sound = applied(to: spec.sound)
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording: break
         }
     }
@@ -108,6 +114,17 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .unforward(let key): forwards.filter { $0.key != key }
         default: forwards
         }
+    }
+
+    // An engine machine without settings is quiet, so a change starts from there.
+    public func applied(to sound: SoundSettings?) -> SoundSettings? {
+        var settings = sound ?? .quiet
+        switch self {
+        case .mute(let on): settings.muted = on
+        case .microphone(let on): settings.microphone = on
+        default: return sound
+        }
+        return settings
     }
 
     // config.json and the spec carry no empty list.
@@ -152,6 +169,8 @@ extension MachineSettingChange: CustomStringConvertible {
             "forward \(forward.transport.rawValue) \(forward.hostPort) to \(forward.guest.endpoint(forward.guestPort))"
         case .unforward(let key): "unforward \(key.transport.rawValue) \(key.hostPort)"
         case .recording(let setting): "recording \(setting.rawValue)"
+        case .mute(let on): "mute \(on ? "on" : "off")"
+        case .microphone(let on): "microphone \(on ? "on" : "off")"
         }
     }
 }

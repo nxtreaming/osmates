@@ -5,7 +5,9 @@
   keeps `1209:0003` and the vendor `OSMates`, unregistered, as its table records. Part 2 of
   [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves the drive's state and a data phase part way through, for
   snapshots with memory. [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) has the engine's drive read
-  the disc on a thread of its own and answer NAK until the bytes are in.
+  the disc on a thread of its own and answer NAK until the bytes are in. Point 2 is amended by
+  [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): the root hub has nine ports, sound on
+  port 9; discs keep ports 4 to 8.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.HypervisorEngine` (EDK2 reads a UDF disc), `OpticalDriveTests`, `USBMassStorageTests`,
   `XHCITests`; Windows 11 Setup installing unattended from its ISO image with the answer file on a second disc;

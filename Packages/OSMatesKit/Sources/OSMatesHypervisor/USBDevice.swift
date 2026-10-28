@@ -67,6 +67,27 @@ extension USBDevice {
     func stop() {}
 }
 
+// A device with isochronous endpoints, whose data moves at the times the controller's schedule gives (ADR-0099). The
+// controller calls these with its lock held, but for `prepare`.
+protocol USBIsochronousDevice: USBDevice {
+    // The isochronous endpoints of the current alternate settings, by address, with each one's interval and packet
+    // size from its descriptor. Only these take isochronous transfers.
+    func isochronousEndpoints() -> [UInt8: USBIsochronousEndpoint]
+    // On the scheduler's thread before it moves data, without the controller's lock: work that may wait.
+    func prepare()
+    // One packet for an OUT endpoint, or from an IN one, at most `maximum` bytes.
+    func isochronousOut(endpoint: UInt8, data: Data)
+    func isochronousIn(endpoint: UInt8, maximum: Int) -> Data
+    // Transfers the controller skipped on an endpoint because their time had passed.
+    func missedService(endpoint: UInt8, count: Int)
+}
+
+struct USBIsochronousEndpoint: Equatable {
+    // In microframes.
+    var interval: Int
+    var packetSize: Int
+}
+
 enum USBSpeed {
     static let full: UInt32 = 1
     static let high: UInt32 = 3
@@ -80,9 +101,14 @@ struct USBStandardRequests {
     var isRemoteWakeupEnabled = false
     // The configuration declares remote wakeup; without it the feature stalls (USB 2.0, 9.4.9).
     let canWake: Bool
+    // How many alternate settings each interface of the configuration has, and the one each has now (USB 2.0, 9.6.5).
+    let alternateCounts: [UInt8]
+    private(set) var alternates: [UInt8]
 
-    init(canWake: Bool = false) {
+    init(canWake: Bool = false, alternateCounts: [UInt8] = [1]) {
         self.canWake = canWake
+        self.alternateCounts = alternateCounts
+        alternates = Array(repeating: 0, count: alternateCounts.count)
     }
 
     enum Reply {
@@ -96,26 +122,33 @@ struct USBStandardRequests {
         var configuration: UInt8
         var halted: [UInt8]
         var isRemoteWakeupEnabled: Bool
+        var alternates: [UInt8]
     }
 
     var saved: SavedState {
-        SavedState(configuration: configuration, halted: halted.sorted(), isRemoteWakeupEnabled: isRemoteWakeupEnabled)
+        SavedState(
+            configuration: configuration, halted: halted.sorted(), isRemoteWakeupEnabled: isRemoteWakeupEnabled,
+            alternates: alternates)
     }
 
-    // What the requests could have set: the one configuration, halts of the device's endpoints, and remote wakeup
-    // only where the configuration declares it.
+    // What the requests could have set: the one configuration, halts of the device's endpoints, remote wakeup only
+    // where the configuration declares it, and alternate settings the interfaces have, none before configuration.
     mutating func restore(_ saved: SavedState, endpoints: Set<UInt8>, device: String) throws {
         guard saved.configuration <= 1, Set(saved.halted).isSubset(of: endpoints),
-            !saved.isRemoteWakeupEnabled || canWake
+            !saved.isRemoteWakeupEnabled || canWake, saved.alternates.count == alternateCounts.count,
+            zip(saved.alternates, alternateCounts).allSatisfy({ $0 < $1 }),
+            saved.configuration == 1 || saved.alternates.allSatisfy({ $0 == 0 })
         else { throw DeviceState.invalid(device, "has standard requests' state it cannot have") }
         configuration = saved.configuration
         halted = Set(saved.halted)
         isRemoteWakeupEnabled = saved.isRemoteWakeupEnabled
+        alternates = saved.alternates
     }
 
-    // `endpoints` are the addresses of the endpoints of the device's one configuration and interface.
+    // `endpoints` are the addresses of the endpoints of the device's one configuration.
     mutating func handle(_ setup: USBSetup, endpoints: Set<UInt8>) -> Reply {
         let endpoint = UInt8(truncatingIfNeeded: setup.index)
+        let interface = Int(setup.index & 0xFF)
         switch (setup.requestType, setup.request) {
         case (0x80, 0x00):
             return .data(Data([isRemoteWakeupEnabled ? 0x02 : 0, 0]))
@@ -146,11 +179,17 @@ struct USBStandardRequests {
             guard setup.value <= 1 else { return .stall }
             configuration = UInt8(setup.value)
             halted = []
+            alternates = Array(repeating: 0, count: alternateCounts.count)
             return .data(Data())
         case (0x81, 0x0A):
-            return .data(Data([0]))
+            guard alternates.indices.contains(interface) else { return .stall }
+            return .data(Data([alternates[interface]]))
         case (0x01, 0x0B):
-            return setup.value == 0 ? .data(Data()) : .stall
+            guard configuration != 0 || setup.value == 0, alternateCounts.indices.contains(interface),
+                setup.value < alternateCounts[interface]
+            else { return .stall }
+            alternates[interface] = UInt8(setup.value)
+            return .data(Data())
         default:
             return .unhandled
         }
@@ -162,6 +201,10 @@ enum USBDescriptor {
 
     static func le(_ value: UInt16) -> [UInt8] {
         [UInt8(value & 0xFF), UInt8(value >> 8)]
+    }
+
+    static func le32(_ value: UInt32) -> [UInt8] {
+        withUnsafeBytes(of: value.littleEndian) { Array($0) }
     }
 
     // The language list for index 0, and the strings of the device in US English after it.

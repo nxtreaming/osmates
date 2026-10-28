@@ -23,6 +23,10 @@ import Testing
         for kind in left {
             #expect(kind.audited == nil, "\(kind)")
         }
+        // The microphone's settled states say when a machine listened; a sound problem is not a decision (ADR-0099).
+        let microphone = VirtualMachineEvent.Kind.microphone(.live).audited
+        #expect(microphone?.op == "microphone" && microphone?.detail["state"] == "live")
+        #expect(VirtualMachineEvent.Kind.soundUnavailable(reason: "no device").audited == nil)
         #expect(VirtualMachineEvent.Kind.state(.failed, detail: "a\nb").audited?.detail["detail"] == "a\\nb")
         #expect(VirtualMachineEvent.Kind.controlEnded(holder: "c", reason: .released).audited?.op == "controlEnded")
         let network = VirtualMachineEvent.Kind.networkChanged(.isolated(reason: "no route")).audited
