@@ -357,10 +357,23 @@ extension IntegrationTests {
             #expect(again?.contains("is not paused") == true, "\(String(describing: again))")
         }
 
-        // FX-24 (ADR-0074): what an MCP session holds goes up when the session ends, killed or closed, a key_down still on
-        // its way included. One agent's session drives a machine at a time, so each one acts once osmatesd saw the one
-        // before end (ADR-0077 point 9). A lease's end lets go too, so only a key_down that reaches the worker after it
-        // needs the caller's end.
+        // Times in ms after the line was sent, from the audit trail.
+        struct Kill: CustomStringConvertible {
+            var delay: Int
+            var call: Int?
+            var perform: Int?
+            var outcome: String?
+            var wentDown: Bool
+            var wentUp: Bool
+
+            var description: String {
+                "killed at \(delay) ms: call \(call.map { "\($0) ms" } ?? "none"), perform "
+                    + "\(perform.map { "\($0) ms" } ?? "none") (\(outcome ?? "no result")), key "
+                    + (wentDown ? (wentUp ? "down and up" : "down, still down") : "never down")
+            }
+        }
+
+        // FX-24 and FX-43: a session's end stops its input in flight and lets go what it holds (ADR-0074 point 13).
         @Test(.timeLimit(.minutes(10))) func aCallersKeysAndButtonsGoUpWhenItsSessionEnds() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "fx24-callers", in: environment)
@@ -386,6 +399,43 @@ extension IntegrationTests {
                 #expect(free, "the session before still drives \(spec.name)")
                 return try MCPSession(environment: environment, machine: spec.name)
             }
+            // Killed 0 to 50 ms after the send, the device set first by the person's input, which takes no lease.
+            func killed(from what: String, _ setDevice: () throws -> Void) async throws -> [Kill] {
+                var kills: [Kill] = []
+                for delay in [0, 5, 10, 20, 50] {
+                    let early = try await session()
+                    _ = try early.call("vm_info", ["vm": spec.name])
+                    try setDevice()
+                    let mark = environment.console(of: spec).count
+                    let started = Date.now
+                    try early.send(
+                        "input_actions", ["vm": spec.name, "actions": [["action": "key_down", "key": "ctrl"]]])
+                    let sent = Date.now
+                    try await Task.sleep(for: .milliseconds(delay))
+                    early.kill()
+                    try await Task.sleep(for: .seconds(3))
+                    // A result record names no session or tool, only the call it answers.
+                    let all = try environment.auditRecords(since: started)
+                    let records = all.filter {
+                        $0.by?.session?.hasPrefix("\(early.processIdentifier)@") == true
+                            && $0.tool?.name == "input_actions"
+                    }
+                    let perform = records.first { $0.type == .call && $0.op == "perform" }
+                    let result = perform.flatMap { call in all.first { $0.type == .result && $0.ref == call.seq } }
+                    func after(_ record: AuditRecord?) -> Int? {
+                        record?.date.map { Int(($0.timeIntervalSince(sent) * 1000).rounded()) }
+                    }
+                    let kill = Kill(
+                        delay: delay, call: after(records.first { $0.type == .call }), perform: after(perform),
+                        outcome: result?.outcome.map {
+                            [$0.result.rawValue, $0.error].compactMap { $0 }.joined(separator: " ")
+                        },
+                        wentDown: seen("KEY_LEFTCTRL", 1, since: mark), wentUp: seen("KEY_LEFTCTRL", 0, since: mark))
+                    print("From the \(what), \(kill).")
+                    kills.append(kill)
+                }
+                return kills
+            }
 
             let holding = try await session()
             var mark = environment.console(of: spec).count
@@ -402,26 +452,21 @@ extension IntegrationTests {
             button.kill()
             #expect(try await within(.seconds(2)) { seen("BTN_LEFT", 0, since: mark) }, "the left button went up")
 
-            // Killed before its answer, at times from before osmatesd had the key_down to after its reply. A session
-            // that already talked to osmatesd sends it at once. A key that went down without an answer before the kill
-            // was still on its way when the session ended.
-            var wentDown: [String] = []
-            for delay in [0, 5, 10, 20, 50] {
-                let early = try await session()
-                _ = try early.call("vm_info", ["vm": spec.name])
-                mark = environment.console(of: spec).count
-                try early.send("input_actions", ["vm": spec.name, "actions": [["action": "key_down", "key": "ctrl"]]])
-                try await Task.sleep(for: .milliseconds(delay))
-                early.kill()
-                let answered = early.answeredTheLastCall()
-                try await Task.sleep(for: .seconds(3))
-                if seen("KEY_LEFTCTRL", 1, since: mark) {
-                    wentDown.append("\(delay) ms \(answered ? "after" : "before") its answer")
-                    #expect(seen("KEY_LEFTCTRL", 0, since: mark), "\(events(since: mark, on: spec, in: environment))")
-                }
+            let keyboard = try await killed(from: "keyboard") {
+                try environment.run(environment.cli, "vm", "key", spec.name, "shift")
             }
-            print("The killed session's key_down went down when it was killed \(wentDown).")
-            #expect(!wentDown.isEmpty, "every kill came before osmatesd had the key_down")
+            let pointer = try await killed(from: "pointer") {
+                try environment.run(environment.cli, "vm", "move", spec.name, "300", "200")
+            }
+            for kill in keyboard + pointer where kill.wentDown {
+                #expect(kill.wentUp, "\(kill)")
+            }
+            #expect(keyboard.contains { $0.wentDown }, "no killed key_down reached the guest from the keyboard")
+            for (what, kills) in [("keyboard", keyboard), ("pointer", pointer)] {
+                #expect(
+                    kills.first { $0.delay == 20 }?.perform != nil,
+                    "osmatesd did not have the 20 ms kill's perform from the \(what)")
+            }
 
             let shift = try await session()
             mark = environment.console(of: spec).count

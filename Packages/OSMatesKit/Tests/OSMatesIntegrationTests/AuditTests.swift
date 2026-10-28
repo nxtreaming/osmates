@@ -300,6 +300,11 @@ extension IntegrationEnvironment {
         try records(run(cli, "audit", "show", "--session", session, "--json"))
     }
 
+    // Every record from the second of `date` on, those that name no machine among them.
+    func auditRecords(since date: Date) throws -> [AuditRecord] {
+        try records(run(cli, "audit", "show", "--since", date.formatted(.iso8601), "--json"))
+    }
+
     private func records(_ output: String) throws -> [AuditRecord] {
         try output.split(separator: "\n").map { line in try AuditLine.parse(Data(line.utf8)).get().record }
     }

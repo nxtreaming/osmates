@@ -314,18 +314,13 @@ final class MCPSession: @unchecked Sendable {
     // The JSON-RPC id of the last call sent, which the audit trail records with it (ADR-0098).
     var lastID: Int { nextID }
 
+    // The `<pid>` of the session the audit trail names `<pid>@<start>`.
+    var processIdentifier: Int32 { process.processIdentifier }
+
     // SIGKILL, which lets the process send nothing more.
     func kill() {
         Darwin.kill(process.processIdentifier, SIGKILL)
         process.waitUntilExit()
-    }
-
-    // Whether the answer to the last call sent came out before the process ended.
-    func answeredTheLastCall() -> Bool {
-        buffer.append(output.fileHandleForReading.readDataToEndOfFile())
-        return buffer.split(separator: UInt8(ascii: "\n")).contains { line in
-            (try? JSONSerialization.jsonObject(with: line) as? [String: Any])?["id"] as? Int == nextID
-        }
     }
 
     static func text(of result: [String: Any]) -> String {
