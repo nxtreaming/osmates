@@ -96,6 +96,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var clockSettings: [ClockSetting] = []
         var holdsClockSettings = false
         var refusedClockSettings = 0
+        var clockRefusal = "The agent did not answer."
+        var kernel = FakeGuestAgent.info.kernel
         var diskFlushes = 0
         var holdsDiskFlushes = false
         // A Linux guest that drives Virtualization.framework's USB controller, or what `usbControllersFailure` throws.
@@ -116,6 +118,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var shownDisplay: (width: Int, height: Int)?
         var hasDisplaySet = true
         var displaySetHangs = false
+        var displaySetRefusal: ServiceError?
         var displayKeepsItsSize = false
         var desktopRefusals = 0
         var displayScale = 1
@@ -463,6 +466,12 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     public var displaySetHangs: Bool {
         get { state.withLock { $0.displaySetHangs } }
         set { state.withLock { $0.displaySetHangs = newValue } }
+    }
+
+    // What display/set answers with instead of setting the mode, as an agent's own error.
+    public var displaySetRefusal: ServiceError? {
+        get { state.withLock { $0.displaySetRefusal } }
+        set { state.withLock { $0.displaySetRefusal = newValue } }
     }
 
     // Windows answers display/set, but the display keeps the size it shows.
@@ -859,8 +868,12 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         try await answer("guest/info")
         var info = Self.info
         let offset: Duration
-        (info.hostname, info.sharesRoot, info.addresses, info.operatingSystem, offset) = state.withLock { state in
-            (state.hostname, state.sharesRoot, state.addresses, state.operatingSystem, state.clockOffset)
+        (info.hostname, info.sharesRoot, info.addresses, info.operatingSystem, info.kernel, offset) = state.withLock {
+            state in
+            (
+                state.hostname, state.sharesRoot, state.addresses, state.operatingSystem, state.kernel,
+                state.clockOffset
+            )
         }
         info.time = Date.now.addingTimeInterval(offset / .seconds(1))
         return info
@@ -920,6 +933,11 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     public var operatingSystem: String {
         get { state.withLock { $0.operatingSystem } }
         set { state.withLock { $0.operatingSystem = newValue } }
+    }
+
+    public var kernel: String {
+        get { state.withLock { $0.kernel } }
+        set { state.withLock { $0.kernel = newValue } }
     }
 
     // Where Windows mounted the shares, once it has (ADR-0043).
@@ -1281,6 +1299,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         if displaySetHangs {
             try await Task.sleep(for: .seconds(3600))
         }
+        if let refusal = displaySetRefusal { throw refusal }
         return try state.withLock { state in
             guard state.hasDisplaySet else { throw ServiceError.guestFeatureUnavailable("no display/set in Linux") }
             guard state.session.user != nil, !state.session.showsLoginScreen else {
@@ -1309,9 +1328,12 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         set { state.withLock { $0.holdsClockSettings = newValue } }
     }
 
-    // The next `count` clock settings fail, as when the agent does not answer in time.
-    public func refuseClockSettings(_ count: Int) {
-        state.withLock { $0.refusedClockSettings = count }
+    // The next `count` clock settings fail, as when the agent does not answer in time, with the agent's words.
+    public func refuseClockSettings(_ count: Int, because reason: String = "The agent did not answer.") {
+        state.withLock { state in
+            state.refusedClockSettings = count
+            state.clockRefusal = reason
+        }
     }
 
     public func setClock(to date: Date) async throws {
@@ -1322,7 +1344,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         try state.withLock { state in
             if state.refusedClockSettings > 0 {
                 state.refusedClockSettings -= 1
-                throw ServiceError.guestAgentUnavailable("The agent did not answer.")
+                throw ServiceError.guestAgentUnavailable(state.clockRefusal)
             }
             let requests = state.answered.filter { $0 != "session/state" && $0 != "clock/set" }.count
             state.clockSettings.append(ClockSetting(date: date, build: state.identity?.build, requestsBefore: requests))

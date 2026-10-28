@@ -76,4 +76,36 @@ import Testing
         }
         #expect(!text.hasPrefix("Warning"))
     }
+
+    // The warning first, then the workspace's report with its count outside marks, then the program, then the patch
+    // (ADR-0102).
+    @Test func aRunPutsTheWorkspaceReportBeforeTheOutput() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "run-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let patch = folder.appending(path: "a.patch")
+        try Data("diff --git a/.git/hooks/pre-commit b/.git/hooks/pre-commit\n".utf8).write(to: patch)
+        let report = WorkspaceReport(
+            modified: 1,
+            returnPaths: [WorkspaceReport.ReturnPath(path: ".git/hooks/pre-commit", group: .hooks, change: .modified)])
+        let diff = WorkspaceDiffResult(
+            patchPath: patch.path(percentEncoded: false), patchBytes: 58,
+            reportPath: folder.appending(path: "a.json").path(percentEncoded: false), report: report)
+        let result = RunResult(
+            clone: "dev-run-1", exit: GuestProcessState(isRunning: false, exitCode: 0), copiedOut: [],
+            readiness: GuestReadiness(network: .noDNS(reason: "x"), clock: synced), workspace: diff)
+        let rendered = try await toolbox.render(
+            JobStatus(
+                id: JobID(), kind: .run, summary: "Run true in a clone of dev", machine: "dev", state: .succeeded,
+                result: .run(result)))
+
+        let texts = rendered.content.compactMap { if case .text(let text) = $0 { text } else { nil } }
+        #expect(texts.count == 5, "\(texts)")
+        #expect(texts.first?.hasPrefix("Warning:") == true)
+        #expect(texts.dropFirst().first?.contains("1 return path changed") == true)
+        #expect(texts.dropFirst().first?.contains("<guest-data>.git/hooks/pre-commit</guest-data>") == true)
+        #expect(texts.dropFirst(2).first?.hasPrefix("Run true in a clone of dev: it exited with status 0.") == true)
+        #expect(texts.dropFirst(3).first?.hasPrefix("<guest-data source=\"patch\"") == true)
+        #expect(rendered.structuredContent?["workspace"]?["patch"]?["shown"] == 58)
+    }
 }

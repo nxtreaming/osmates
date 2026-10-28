@@ -126,10 +126,9 @@ struct WindowsSuitePlanTests {
                 "smbios", "processors", "clock", "device-ids", "file-copy", "workspace", "agent-update",
                 "agent-silence", "agent-down", "stops", "diagnostics", "restarts", "power-supply", "secure-boot",
                 "display", "sound", "pause", "activity", "desktop-programs", "desktop-run", "paste", "audit",
-                "recording", "clipboard", "elements", "shares", "shares-reads", "share-events", "click",
-                "keyboard-wake", "typing",
-                "throughput", "disk", "trim", "disk-fragment", "disk-snapshot", "disk-clone", "disk-clone-boot",
-                "disk-clone-delete",
+                "recording", "clipboard", "elements", "guest-data", "shares", "shares-reads", "share-events", "click",
+                "keyboard-wake", "typing", "throughput", "disk", "trim", "disk-fragment", "disk-snapshot",
+                "disk-clone", "disk-clone-boot", "disk-clone-delete",
                 "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker", "disk-grow",
                 "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert", "memory-snapshot",
                 "memory-snapshot-loop", "suspend", "settings-and-session", "clone", "keyboard-bugcheck", "moved-bundle",
@@ -142,7 +141,7 @@ struct WindowsSuitePlanTests {
         // The recording drives Notepad after the trail's step (ADR-0101).
         #expect(try step("recording").needs == [.desktop])
         #expect(try step("stops").needs == [.desktop])
-        #expect(try step("diagnostics").needs == [.agent] && steps.count == 65)
+        #expect(try step("diagnostics").needs == [.agent] && steps.count == 66)
         // Windows plays and records in the signed-in session, after the display (ADR-0099).
         #expect(try step("sound").needs == [.desktop])
         #expect(try step("keyboard-wake").needs == [.desktop])

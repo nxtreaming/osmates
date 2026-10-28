@@ -654,7 +654,7 @@ extension VirtualMachineRunnerTests {
                 == .init(
                     state: .failed,
                     detail: "Windows restarted 5 times in a row, each within 3 minutes of starting, so OSMates turned "
-                        + "it off. Its screen showed Stop code: INACCESSIBLE_BOOT_DEVICE (0x7B)."))
+                        + "it off. Its screen showed stop code 0x7B; vm events names it."))
     }
 
     // OSMates' cut is no stop the window's Shut Down asked for, and keeps the loop's detail (ADR-0072).

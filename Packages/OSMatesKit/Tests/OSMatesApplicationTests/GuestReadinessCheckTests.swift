@@ -124,7 +124,7 @@ import Testing
                 guestTime: middle.addingTimeInterval(0.3), sentAt: sent, receivedAt: received, setError: nil)
                 == .synced(offsetMilliseconds: 300))
         guard
-            case .drifted(2500?, _) = GuestReadinessCheck.clock(
+            case .drifted(2500?, _, nil) = GuestReadinessCheck.clock(
                 guestTime: middle.addingTimeInterval(2.5), sentAt: sent, receivedAt: received, setError: nil)
         else {
             Issue.record("not drifted")
@@ -138,13 +138,10 @@ import Testing
             Issue.record("a slow round trip leaves 1.4 s within what it cannot tell")
             return
         }
-        guard
-            case .drifted(_, let reason) = GuestReadinessCheck.clock(
-                guestTime: middle, sentAt: sent, receivedAt: received, setError: "permission denied")
-        else {
-            Issue.record("not drifted")
-            return
-        }
-        #expect(reason.contains("permission denied"))
+        // The agent's error stays apart from OSMates' reason (ADR-0102).
+        let failed = GuestReadinessCheck.clock(
+            guestTime: middle, sentAt: sent, receivedAt: received, setError: "permission denied")
+        #expect(failed == .drifted(offsetMilliseconds: 0, reason: "it could not be set", setError: "permission denied"))
+        #expect(failed.text.pieces.last == .guest("permission denied"))
     }
 }

@@ -25,6 +25,23 @@ public enum FuzzCorpus {
         try inputs(in: folder(of: name))
     }
 
+    // Each module's FuzzTests suite and the targets in its registry, which the suite checks against this entry: a test
+    // target cannot see another's registry, and a folder no suite names would run nowhere.
+    public static let suites: [String: [String]] = [
+        "HypervisorFuzzTests": [
+            "virtqueue", "xhci", "usb-hid", "usb-serial", "usb-storage", "usb-audio", "nvme-prp", "nvme-commands",
+        ],
+        "MCPFuzzTests": ["guest-data"],
+    ]
+
+    // The folders no suite names.
+    public static func orphans() throws -> [String] {
+        let named = Set(suites.values.joined())
+        return try FileManager.default.contentsOfDirectory(atPath: root.path).filter {
+            !$0.hasPrefix(".") && !named.contains($0)
+        }.sorted()
+    }
+
     // The targets with a folder, which `make test` and `make fuzz` run.
     public static func targetCount() throws -> Int {
         try FileManager.default.contentsOfDirectory(atPath: root.path).count { name in

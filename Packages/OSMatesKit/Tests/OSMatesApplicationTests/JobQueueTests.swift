@@ -122,7 +122,8 @@ import Testing
         control.agentSilence = GuestSilence(
             agentSilentFor: .seconds(3), sinceWrite: .seconds(1), quietFor: .seconds(1), answeredSinceStart: true)
         try await eventually {
-            try await jobs.job(job.id, waiting: .zero).progress?.message.hasPrefix("Waiting for the guest agent")
+            try await jobs.job(job.id, waiting: .zero).progress?.message.description.hasPrefix(
+                "Waiting for the guest agent")
                 == true
         }
 
@@ -131,7 +132,7 @@ import Testing
         let status = try await finished(job)
 
         #expect(status.state == .failed)
-        #expect(status.failure == ServiceFailure(reason))
+        #expect(status.failure == ServiceFailure(ServiceError.guestProcessLost(reason).text))
         #expect(status.progress == nil, "the wait for the agent ended with the job")
     }
 
@@ -207,7 +208,7 @@ import Testing
         let status = try await finished(job)
 
         #expect(status.state == .failed)
-        #expect(status.failure == ServiceFailure(String(describing: ServiceError.noSuchMachine("nope"))))
+        #expect(status.failure == ServiceFailure(ServiceError.noSuchMachine("nope").text))
     }
 
     @Test func cancelsAJobThatWaits() async throws {

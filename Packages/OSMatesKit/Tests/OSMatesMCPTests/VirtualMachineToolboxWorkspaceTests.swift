@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesMCP
@@ -32,7 +33,8 @@ import Testing
         #expect(ToolSchemaRules.violations(of: run).isEmpty && ToolSchemaRules.violations(of: clone).isEmpty)
     }
 
-    @Test func aResultCarriesTheReportAndAtMost256KiBOfThePatch() throws {
+    // The report first, its paths marked, then what the budget leaves of the patch, marked as a block (ADR-0102).
+    @Test func aResultCarriesTheReportAndWhatTheBudgetLeavesOfThePatch() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "workspace-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -43,16 +45,43 @@ import Testing
             modified: 1, files: [WorkspaceReport.FileChange(path: ".mcp.json", change: .modified)],
             returnPaths: [WorkspaceReport.ReturnPath(path: ".mcp.json", group: .agents, change: .modified)])
         let result = VirtualMachineToolbox.render(
-            WorkspaceDiffResult(
-                patchPath: patch.path(percentEncoded: false), patchBytes: UInt64(bytes.count),
-                reportPath: folder.appending(path: "a.json").path(percentEncoded: false), report: report))
+            .workspaceDiff(
+                WorkspaceDiffResult(
+                    patchPath: patch.path(percentEncoded: false), patchBytes: UInt64(bytes.count),
+                    reportPath: folder.appending(path: "a.json").path(percentEncoded: false), report: report)),
+            of: "vm")
 
         let texts = result.content.compactMap { if case .text(let text) = $0 { text } else { nil } }
-        #expect(texts.first?.contains("agents: .mcp.json (modified)") == true)
+        #expect(texts.first?.contains("agents: <guest-data>.mcp.json</guest-data> (modified)") == true)
         let inline = try #require(texts.last)
-        #expect(inline.contains("cut at 256 KiB") && inline.utf8.count < (256 << 10) + 200)
-        #expect(result.structuredContent?["patch_truncated"] == true)
-        #expect(result.structuredContent?["report"]?["returnPaths"] != nil)
+        #expect(inline.hasPrefix("<guest-data source=\"patch\" bytes=\"\(300 << 10)\" shown=\""))
+        let shown = try #require(result.structuredContent?["patch"]?["shown"]?.intValue)
+        #expect(shown < GuestMarkup.resultBudget && shown > GuestMarkup.resultBudget - 200)
+        #expect(
+            result.structuredContent?["report"]?["returnPaths"]?.arrayValue?.first?["path"]?["guest_data"]
+                == ".mcp.json")
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(result.json))
+        #expect(GuestMarkupScan.problems(inResult: json).isEmpty)
+    }
+
+    // Each list names at most 50 items, the rest counted, and the report's file has them all (ADR-0102).
+    @Test func aReportNamesFiftyOfEachList() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "workspace-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let diff = try GuestDataMarkingTests.hostileDiff(in: folder, returnPaths: 120, leftOut: 60)
+        let result = VirtualMachineToolbox.render(.workspaceDiff(diff), of: "vm")
+
+        let report = try #require(result.content.first.flatMap { if case .text(let text) = $0 { text } else { nil } })
+        #expect(report.contains("120 return paths changed"))
+        #expect(report.contains(" and 70 more") && report.contains(" and 10 more"))
+        #expect(report.contains("Some paths are left out here; the report at \(diff.reportPath) has them all."))
+        let structured = try #require(result.structuredContent?["report"])
+        #expect(structured["returnPaths"]?.arrayValue?.count == VirtualMachineToolbox.reportItems)
+        #expect(structured["leftOut"]?.arrayValue?.count == VirtualMachineToolbox.reportItems)
+        #expect(structured["cut"] == true)
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(result.json))
+        #expect(GuestMarkupScan.problems(inResult: json).isEmpty)
     }
 
     // A guest's names reach the person's terminal with escape sequences and bidi controls shown, not run.
@@ -64,7 +93,8 @@ import Testing
             executables: ["run\u{7}"], leftOut: [WorkspaceLeftOut(path: "p\u{1B}", reason: "why\u{2066}")],
             collisions: [WorkspaceReport.Collision(paths: ["A\u{1B}", "a\u{1B}"], by: .case)])
         let text = VirtualMachineToolbox.describe(
-            WorkspaceDiffResult(patchPath: "/tmp/a.patch", patchBytes: 1, reportPath: "/tmp/a.json", report: report))
+            WorkspaceDiffResult(patchPath: "/tmp/a.patch", patchBytes: 1, reportPath: "/tmp/a.json", report: report)
+        ).description
 
         #expect(
             !text.unicodeScalars.contains { $0 == "\u{1B}" || $0 == "\u{7}" || $0 == "\u{202E}" || $0 == "\u{2066}" })
@@ -76,7 +106,8 @@ import Testing
         let text = VirtualMachineToolbox.describe(
             WorkspaceDiffResult(
                 patchPath: "/Users/dat/Library/Application Support/OSMates/Workspaces/it's/a.patch", patchBytes: 1,
-                reportPath: "/Users/dat/a.json", report: WorkspaceReport()))
+                reportPath: "/Users/dat/a.json", report: WorkspaceReport())
+        ).description
 
         #expect(
             text.hasSuffix(
@@ -97,7 +128,7 @@ import Testing
                 ShareStatus(share: docs, unmounted: "cannot mount the shares again while something uses /mnt/osmates"),
             ])
         #expect(
-            VirtualMachineToolbox.describeShares(info)
+            VirtualMachineToolbox.describeShares(info).description
                 == "Shares: work (/Users/dat/work), docs (/Users/dat/docs); the guest has not mounted docs (cannot "
                 + "mount the shares again while something uses /mnt/osmates); the Mac's changes no longer reach the "
                 + "guest's watchers (the guest reads the Mac's times late).")

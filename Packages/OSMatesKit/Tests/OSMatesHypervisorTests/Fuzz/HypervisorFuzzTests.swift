@@ -58,14 +58,10 @@ enum HypervisorFuzzTargets {
         }
     }
 
-    // A corpus whose target left the registry would run nowhere, though its row and folder stay. Only this module's
-    // targets exist so far; a corpus of another module's target needs this check to see that module's registry too.
+    // A corpus whose target left the registry would run nowhere, though its row and folder stay. FuzzCorpus.suites
+    // names every module's targets, and this registry is its entry.
     @Test func everyCorpusHasATarget() throws {
-        let folders = try FileManager.default.contentsOfDirectory(atPath: FuzzCorpus.root.path).filter {
-            !$0.hasPrefix(".")
-        }
-        for folder in folders {
-            #expect(HypervisorFuzzTargets.names.contains(folder), "\(folder) is no target's")
-        }
+        #expect(FuzzCorpus.suites["HypervisorFuzzTests"] == HypervisorFuzzTargets.names)
+        #expect(try FuzzCorpus.orphans() == [])
     }
 }

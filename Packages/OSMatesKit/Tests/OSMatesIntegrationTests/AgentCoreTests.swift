@@ -265,6 +265,24 @@ final class MCPSession: @unchecked Sendable {
     }
 
     private func answer(_ tool: String, sending: () throws -> Void) throws -> [String: Any] {
+        let line = try line(tool, sending: sending)
+        let message = try JSONSerialization.jsonObject(with: line) as? [String: Any]
+        return try #require(message?["result"] as? [String: Any], "\(String(decoding: line, as: UTF8.self))")
+    }
+
+    // The response's line as `osmates mcp` wrote it, for comparing what the server lists (ADR-0102).
+    func raw(_ method: String, _ params: [String: Any] = ["_meta": MCPSession.meta]) throws -> Data {
+        try line(method) { try send(method: method, params: params) }
+    }
+
+    // A response's result as the transport wrote it: its keys are in order, so it follows "result":.
+    static func result(in line: Data) throws -> Data {
+        let key = Data("\"result\":".utf8)
+        let start = try #require(line.range(of: key)?.upperBound, "\(String(decoding: line, as: UTF8.self))")
+        return Data(line[start..<line.index(before: line.endIndex)])
+    }
+
+    private func line(_ tool: String, sending: () throws -> Void) throws -> Data {
         let timeout = IntegrationEnvironment.commandTimeout
         let started = ContinuousClock.now
         let deadline = DispatchWorkItem { [process] in process.terminate() }
@@ -273,12 +291,11 @@ final class MCPSession: @unchecked Sendable {
         try sending()
         while true {
             if let newline = buffer.firstIndex(of: UInt8(ascii: "\n")) {
-                let line = buffer[..<newline]
+                let line = Data(buffer[..<newline])
                 buffer = Data(buffer[(newline + 1)...])
                 let message = try JSONSerialization.jsonObject(with: line) as? [String: Any]
                 if message?["id"] as? Int == nextID {
-                    return try #require(
-                        message?["result"] as? [String: Any], "\(String(decoding: line, as: UTF8.self))")
+                    return line
                 }
                 continue
             }

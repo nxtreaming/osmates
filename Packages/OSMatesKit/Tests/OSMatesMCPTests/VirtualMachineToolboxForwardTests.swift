@@ -73,7 +73,7 @@ extension VirtualMachineToolboxTests {
             ForwardStatus(forward: web, state: .listening, connections: 2, dropped: 1),
             ForwardStatus(forward: dns, state: .unavailable("[::1]:15353 (udp) is in use on the Mac")),
             ForwardStatus(forward: own, state: .stopped),
-        ])
+        ]).description
         #expect(
             text == """
                 Forwards on the Mac's 127.0.0.1 and ::1:
@@ -82,7 +82,7 @@ extension VirtualMachineToolboxTests {
                 trying again
                   tcp 9000 to [::1]:9000 in the guest: once running
                 """)
-        #expect(VirtualMachineToolbox.describeForwards([]) == "No forwards of the Mac's ports.")
+        #expect(VirtualMachineToolbox.describeForwards([]).description == "No forwards of the Mac's ports.")
     }
 
     @Test func operatorsForwardAndReadersDoNot() async throws {

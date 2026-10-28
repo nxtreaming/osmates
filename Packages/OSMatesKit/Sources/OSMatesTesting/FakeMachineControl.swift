@@ -529,6 +529,54 @@ public final class FakeMachineControl: MachineControl {
         set { checked.withLock { $0 = newValue } }
     }
 
+    // What a worker reports of its guest, as a fixture sets it at once with `report(_:)` (ADR-0102).
+    public struct WorkerState: Sendable {
+        public var agentStatus: GuestAgentStatus
+        public var clipboardStatus: ClipboardStatus
+        public var shares: [ShareStatus]
+        public var forwards: [ForwardStatus]
+        public var log: String
+
+        public init(
+            agentStatus: GuestAgentStatus, clipboardStatus: ClipboardStatus, shares: [ShareStatus],
+            forwards: [ForwardStatus], log: String
+        ) {
+            self.agentStatus = agentStatus
+            self.clipboardStatus = clipboardStatus
+            self.shares = shares
+            self.forwards = forwards
+            self.log = log
+        }
+    }
+
+    public func report(_ state: WorkerState) {
+        reportedAgentStatus = state.agentStatus
+        reportedClipboardStatus = state.clipboardStatus
+        reportedShares = state.shares
+        forwardStatuses = state.forwards
+        reportedWorkerLog = state.log
+    }
+
+    private let workerReport = Mutex<(clipboard: ClipboardStatus?, shares: [ShareStatus]?, log: String?)>(
+        (nil, nil, nil))
+
+    // What `clipboardStatus()` answers; without it, the sharing the changes applied so far leave.
+    public var reportedClipboardStatus: ClipboardStatus? {
+        get { workerReport.withLock { $0.clipboard } }
+        set { workerReport.withLock { $0.clipboard = newValue } }
+    }
+
+    // What `shares()` answers; without it, the shares the changes applied so far leave.
+    public var reportedShares: [ShareStatus]? {
+        get { workerReport.withLock { $0.shares } }
+        set { workerReport.withLock { $0.shares = newValue } }
+    }
+
+    public var reportedWorkerLog: String? {
+        get { workerReport.withLock { $0.log } }
+        set { workerReport.withLock { $0.log = newValue } }
+    }
+
     public func agentStatus() async -> GuestAgentStatus {
         if let reported = reportedAgentStatus {
             return reported
@@ -540,7 +588,7 @@ public final class FakeMachineControl: MachineControl {
 
     public func workerLog() async throws -> String {
         await pass("workerLog")
-        return "worker log"
+        return reportedWorkerLog ?? "worker log"
     }
 
     public var appliedChanges: [MachineSettingChange] {
@@ -591,6 +639,7 @@ public final class FakeMachineControl: MachineControl {
 
     public func clipboardStatus() async throws -> ClipboardStatus {
         if let failure = clipboardStatusFailure { throw failure }
+        if let reported = reportedClipboardStatus { return reported }
         let sharing =
             appliedChanges.reversed().lazy.compactMap { change in
                 if case .clipboard(let sharing) = change { sharing } else { nil }
@@ -623,6 +672,7 @@ public final class FakeMachineControl: MachineControl {
 
     // The shares the changes applied so far leave the machine.
     public func shares() async throws -> [ShareStatus] {
+        if let reported = reportedShares { return reported }
         let unmounted = sharesUnmounted
         return appliedChanges.reduce([SharedFolder]()) { $1.applied(to: $0) }.map {
             ShareStatus(share: $0, unmounted: unmounted)

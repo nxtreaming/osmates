@@ -20,13 +20,13 @@ import Testing
         let info = MachineInfo(
             status: VirtualMachineStatus(id: machine.id, name: "win", state: .stopped), configuration: machine)
         #expect(
-            VirtualMachineToolbox.describeShares(info)
+            VirtualMachineToolbox.describeShares(info).description
                 == "Shares: work (/Users/dat/work), docs (/Users/dat/docs, read-only).")
-        #expect(VirtualMachineToolbox.describe(info).contains("Shares: work"))
+        #expect(VirtualMachineToolbox.describe(info).description.contains("Shares: work"))
         let none = MachineInfo(
             status: VirtualMachineStatus(id: machine.id, name: "win", state: .stopped),
             configuration: Self.machine(shares: []))
-        #expect(VirtualMachineToolbox.describe(none).contains("No shares."))
+        #expect(VirtualMachineToolbox.describe(none).description.contains("No shares."))
     }
 
     @Test func namesTheGuestsDriveAndWhatItDoesNotSee() {
@@ -43,7 +43,7 @@ import Testing
                     share: Self.docs, problem: "the worker cannot open /Users/dat/docs: Operation not permitted."),
             ])
         #expect(
-            VirtualMachineToolbox.describeShares(info)
+            VirtualMachineToolbox.describeShares(info).description
                 == "Shares, under Z:\\ in the guest: work (/Users/dat/work); the guest does not see docs (the worker "
                 + "cannot open /Users/dat/docs: Operation not permitted).")
     }

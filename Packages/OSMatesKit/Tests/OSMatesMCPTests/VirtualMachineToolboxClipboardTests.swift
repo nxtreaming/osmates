@@ -11,22 +11,27 @@ extension VirtualMachineToolboxTests {
         try await startMachine()
         control.guest.copyInGuest(ClipboardContent(text: "Xin chào"))
         let text = try await harness.callTool("vm_read_clipboard", ["vm": "alpine"])
-        #expect(self.text(text).contains("Text of 9 bytes (guest content, untrusted):\nXin chào"), "\(self.text(text))")
+        #expect(
+            self.text(text).contains(
+                "Text of 9 bytes:\n<guest-data source=\"clipboard-text\" bytes=\"9\" shown=\"9\">\nXin chào\n</guest-data>"
+            ),
+            "\(self.text(text))")
+        #expect(text["structuredContent"]?["text"]?["guest_data"] == "Xin chào")
 
+        // 32 KiB of text, with its full length (ADR-0102).
         let long = String(repeating: "a", count: (1 << 20) + 10)
         control.guest.copyInGuest(ClipboardContent(text: long))
         let cut = self.text(try await harness.callTool("vm_read_clipboard", ["vm": "alpine", "part": "text"]))
-        #expect(cut.contains("Text of \((1 << 20) + 10) bytes, of which the first \(1 << 20) bytes follow"))
-        #expect(cut.count < (1 << 20) + 200)
+        #expect(cut.contains("<guest-data source=\"clipboard-text\" bytes=\"\((1 << 20) + 10)\" shown=\"32768\">"))
+        #expect(cut.count < (32 << 10) + 200)
 
-        // 1 MiB is not a multiple of 3, so the cut falls inside a character, which is left out.
+        // 32 KiB is not a multiple of 3, so the cut falls inside a character, which is left out.
         let vietnamese = String(repeating: "ạ", count: 400_000)
         control.guest.copyInGuest(ClipboardContent(text: vietnamese))
         let shown = self.text(try await harness.callTool("vm_read_clipboard", ["vm": "alpine", "part": "text"]))
-        let whole = (1 << 20) / 3 * 3
-        #expect(
-            shown.contains("Text of 1200000 bytes, of which the first \(whole) bytes follow"), "\(shown.prefix(200))")
-        #expect(shown.hasSuffix(String(repeating: "ạ", count: whole / 3)))
+        let whole = (32 << 10) / 3 * 3
+        #expect(shown.contains("bytes=\"1200000\" shown=\"\(whole)\""), "\(shown.prefix(200))")
+        #expect(shown.hasSuffix(String(repeating: "ạ", count: whole / 3) + "\n</guest-data>"))
         let format = try await harness.callTool("vm_read_clipboard", ["vm": "alpine", "format": "gif"])
         #expect(format["isError"] == true)
 
@@ -40,6 +45,13 @@ extension VirtualMachineToolboxTests {
         #expect(
             self.text(try await harness.callTool("vm_read_clipboard", ["vm": "alpine"])).contains(
                 "C:\\Users\\dat\\a.txt"))
+
+        // Text that takes the whole budget leaves the paths to a read of their own.
+        control.guest.copyInGuest(ClipboardContent(text: long, files: ["C:\\Users\\dat\\a.txt"]))
+        let both = self.text(try await harness.callTool("vm_read_clipboard", ["vm": "alpine"]))
+        #expect(both.contains("0 of them shown; read them with part: files."), "\(both.suffix(300))")
+        let files = self.text(try await harness.callTool("vm_read_clipboard", ["vm": "alpine", "part": "files"]))
+        #expect(files.contains("C:\\Users\\dat\\a.txt") && !files.contains("read them with part"))
     }
 
     @Test func refusesWithheldContent() async throws {
@@ -78,7 +90,8 @@ extension VirtualMachineToolboxTests {
 
         #expect(result["isError"] != true, "\(text(result))")
         #expect(result["structuredContent"]?["verification"]?["status"] == "unverified")
-        #expect(text(result).contains("cannot read the clipboard in macOS guests"), "\(text(result))")
+        #expect(text(result).contains("The guest cannot read its clipboard back."), "\(text(result))")
+        #expect(!text(result).contains("macOS guests"), "evidence never quotes the guest")
         #expect(control.guest.clipboard == ["from mcp"])
     }
 
@@ -91,7 +104,9 @@ extension VirtualMachineToolboxTests {
 
         for result in [read, write] {
             #expect(result["isError"] == true)
-            #expect(text(result).contains("dat's screen in the guest is locked"), "\(text(result))")
+            #expect(
+                text(result).contains("<guest-data>dat</guest-data>'s screen in the guest is locked"), "\(text(result))"
+            )
         }
         #expect(control.guest.clipboardSets.isEmpty)
     }
@@ -136,17 +151,19 @@ extension VirtualMachineToolboxTests {
 
         let info = text(try await harness.callTool("vm_info", ["vm": "alpine"]))
 
-        #expect(info.contains("Clipboard: shared both ways with the Mac; ready for dat."), "\(info)")
+        #expect(
+            info.contains("Clipboard: shared both ways with the Mac; ready for <guest-data>dat</guest-data>."),
+            "\(info)")
     }
 
     @Test func describesReasonsInsideOneSentence() {
         let stopped = ClipboardStatus(sharing: .both, channel: .unavailable("The machine is not running."))
         #expect(
-            VirtualMachineToolbox.describe(stopped)
+            VirtualMachineToolbox.describe(stopped).description
                 == "Clipboard: shared both ways with the Mac; not available: The machine is not running.")
         let locked = ClipboardStatus(sharing: .both, channel: .locked(user: "dat"))
         #expect(
-            VirtualMachineToolbox.describe(locked)
+            VirtualMachineToolbox.describe(locked).description
                 == "Clipboard: shared both ways with the Mac; waiting for dat to unlock the screen.")
 
         let carry = ClipboardTransfer(
@@ -154,7 +171,7 @@ extension VirtualMachineToolboxTests {
             date: Date(timeIntervalSince1970: 0))
         let failed = ClipboardStatus(sharing: .toMac, channel: .failed("The agent stopped."), lastCarry: carry)
         #expect(
-            VirtualMachineToolbox.describe(failed)
+            VirtualMachineToolbox.describe(failed).description
                 == "Clipboard: shared from the guest to the Mac; failed: The agent stopped. Last carried text to the Mac "
                 + "at 1970-01-01T00:00:00Z; left out: image (It is too large).")
     }

@@ -120,7 +120,9 @@ import Testing
 
         try await supervisor.report(.paused, detail: fullVolume, for: id)
 
-        try await until { try await progress(of: job)?.message == "Installing Windows, paused: \(fullVolume)" }
+        try await until {
+            try await progress(of: job)?.message.description == "Installing Windows, paused: \(fullVolume)"
+        }
         #expect(try await progress(of: job)?.step == .installingWindows)
         try await supervisor.report(.running, detail: nil, for: id)
         try await until { try await progress(of: job)?.message == "Installing Windows" }
@@ -150,7 +152,7 @@ import Testing
         let refused = try await jobs.startJob(.resumeCreation("win"))
         #expect(
             try await jobs.job(refused.id, waiting: .seconds(10)).failure
-                == ServiceFailure(ServiceError.installationFileNeeded("Win11_Arm64.iso").description))
+                == ServiceFailure(ServiceError.installationFileNeeded("Win11_Arm64.iso").text))
 
         let job = try await jobs.startJob(.resumeCreation("win"), media: try media())
         _ = try await launchedWorker()

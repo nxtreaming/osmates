@@ -104,7 +104,7 @@ import Testing
         #expect(GuestReadiness(network: .connected, clock: .synced(offsetMilliseconds: 3)).warning == nil)
         #expect(GuestReadiness(network: .off, clock: .synced(offsetMilliseconds: 3)).warning == nil)
         let warning = GuestReadiness(network: .noAddress, clock: .drifted(offsetMilliseconds: 4000, reason: "r"))
-            .warning
+            .warning?.description
         #expect(warning?.hasPrefix("Warning: the guest's network: no address") == true)
         #expect(warning?.contains("the guest's clock: 4.0 s off: r") == true)
     }

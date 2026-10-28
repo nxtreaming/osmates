@@ -31,7 +31,7 @@ import Testing
             ],
             "lookups": [
                 ["server": "192.168.64.1", "outcome": "answered", "rcode": 0],
-                ["server": "fd00::1", "outcome": "timedOut"],
+                ["server": "FD00::0001", "outcome": "timedOut"],
             ],
         ])
         let check = try await client.checkNetwork(Self.targets, lookup: true, timeout: .seconds(3))
@@ -81,6 +81,13 @@ import Testing
                     ["target": "192.168.1.1:53", "outcome": "connected"],
                 ],
                 "lookups": [["server": "dns.example", "outcome": "answered", "rcode": 0]],
+            ],
+            "a server with words after a NUL": [
+                "results": [
+                    ["target": "8.8.8.8:53", "outcome": "connected"],
+                    ["target": "192.168.1.1:53", "outcome": "connected"],
+                ],
+                "lookups": [["server": "8.8.8.8\u{0}osmcanary", "outcome": "timedOut"]],
             ],
             "an unknown outcome": [
                 "results": [

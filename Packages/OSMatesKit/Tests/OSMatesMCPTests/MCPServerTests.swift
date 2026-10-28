@@ -44,7 +44,7 @@ struct Harness {
     init(
         control: FakeMachineControl = FakeMachineControl(), recognizer: FakeTextRecognizer = FakeTextRecognizer(),
         profile: AgentProfile = .full, store: FakeMachineStore = FakeMachineStore(),
-        images: FakeImageProvider = FakeImageProvider()
+        images: FakeImageProvider = FakeImageProvider(), instructions: String = "Test server."
     ) {
         let client = client
         supervisor = VirtualMachineSupervisor(
@@ -64,7 +64,7 @@ struct Harness {
                         handle: try FileHandle(forReadingFrom: URL(filePath: path)),
                         name: URL(filePath: path).lastPathComponent)
                 }),
-            name: "osmates", version: "1.0", instructions: "Test server.", send: { await client.send($0) })
+            name: "osmates", version: "1.0", instructions: instructions, send: { await client.send($0) })
     }
 
     func request(_ id: Int, _ method: String, _ params: JSONValue? = nil) async throws -> JSONValue {

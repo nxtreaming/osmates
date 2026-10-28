@@ -36,7 +36,8 @@ import Testing
             hardware: MachineHardware(cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, display: nil))
 
         let line = VirtualMachineToolbox.describe(
-            SnapshotDetails(record: record, reclaimableBytes: 3 << 30, hasScreen: true))
+            SnapshotDetails(record: record, reclaimableBytes: 3 << 30, hasScreen: true)
+        ).description
 
         #expect(line.contains("frees about \((3 << 30 as UInt64).formatted(.byteCount(style: .file)))"), "\(line)")
     }
@@ -51,7 +52,8 @@ import Testing
             hardware: MachineHardware(cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, display: nil))
 
         let line = VirtualMachineToolbox.describe(
-            SnapshotDetails(record: record, reclaimableBytes: nil, hasScreen: false))
+            SnapshotDetails(record: record, reclaimableBytes: nil, hasScreen: false)
+        ).description
 
         #expect(line.hasPrefix("\(record.id) Before OSMates 0.3.0 (disk, "), "\(line)")
         #expect(line.contains("before its first start on OSMates 0.3.0, after 0.2.0"), "\(line)")

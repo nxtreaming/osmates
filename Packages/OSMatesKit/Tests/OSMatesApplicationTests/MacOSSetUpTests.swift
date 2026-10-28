@@ -736,7 +736,8 @@ import Testing
         for text in [String(logged.dropFirst(pressed.count)), reported] {
             #expect(text.utf8.count <= GuestText.maximumLength, "\(text.utf8.count)")
             #expect(!GuestText.hasControlCharacters(text))
-            #expect(text.hasPrefix("The guest agent could not carry out the request: shutdown failed: ]52;c;aGk="))
+            #expect(
+                text.hasPrefix("The guest agent could not carry out the request: shutdown failed:\\u{1b}]52;c;aGk="))
         }
         #expect(!GuestText.hasControlCharacters(failure.description))
     }

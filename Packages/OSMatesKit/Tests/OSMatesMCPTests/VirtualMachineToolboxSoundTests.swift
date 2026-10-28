@@ -37,11 +37,12 @@ import Testing
         let info = MachineInfo(
             status: VirtualMachineStatus(id: windows.id, name: "win", state: .running), configuration: windows,
             sound: Self.playing)
-        #expect(VirtualMachineToolbox.describe(info).contains("Sound: plays on the Mac's default output"))
-        #expect(VirtualMachineToolbox.describe(info, namesMacDevices: true).contains("MacBook Pro Speakers"))
+        #expect(VirtualMachineToolbox.describe(info).description.contains("Sound: plays on the Mac's default output"))
+        #expect(
+            VirtualMachineToolbox.describe(info, namesMacDevices: true).description.contains("MacBook Pro Speakers"))
         var linux = info
         linux.sound = nil
-        #expect(!VirtualMachineToolbox.describe(linux).contains("Sound:"))
+        #expect(!VirtualMachineToolbox.describe(linux).description.contains("Sound:"))
     }
 }
 
