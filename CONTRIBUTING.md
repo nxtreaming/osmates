@@ -64,9 +64,10 @@ reads once more while the test keeps every processor of the Mac busy, and needs 
 `make integration` also builds the state probe, `OSMatesStateProbe`, into `.build/state-probe` and signs it ad hoc with
 the hypervisor entitlement: `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC` saves a small machine's
 vCPUs and GIC with it in one process and restores them in another
-([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)), and `clearsTheActivePrioritiesAResetKeeps` resets one
-with an interrupt active on vCPU 0 ([ADR-0018](docs/adr/0018-hypervisor-engine.md)). The probe imports the engine for
-testing, so it builds in Debug only.
+([ADR-0064](docs/adr/0064-hypervisor-memory-and-suspend.md)) and checks that the save and the restore's read leave the
+pages it never wrote untouched ([ADR-0097](docs/adr/0097-the-engines-guest-memory-counts-once.md));
+`clearsTheActivePrioritiesAResetKeeps` resets one with an interrupt active on vCPU 0
+([ADR-0018](docs/adr/0018-hypervisor-engine.md)). The probe imports the engine for testing, so it builds in Debug only.
 `make integration`, `make windows-base`, `make contract` and `make uitest` share your `osmatesd`, its LaunchAgent and
 your library, so one runs at a time per user, its build included: a second says which checkout and process hold the
 lock and waits ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md)). A test process you start without make,

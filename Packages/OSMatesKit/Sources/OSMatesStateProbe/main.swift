@@ -37,6 +37,8 @@ struct SaveReport: Codable {
     var refusedValues: [String]
     var guestCounter: UInt64
     var memoryBytesWritten: Int
+    // Pages the probe never wrote that the save brought into memory: 0 (ADR-0097).
+    var untouchedPagesRead: Int
     var guest: [ProbeDevice.Slot]
     // mach_absolute_time as the guest wrote CNTPCT_EL0, less that count, and CNTPCT_EL0 less the CNTVCT_EL0 read just
     // before it, in microseconds.
@@ -49,6 +51,8 @@ struct RestoreReport: Codable {
     var requestedPath: String
     var usedPath: String?
     var memoryBytesRead: Int
+    // Pages the probe never wrote that the restore's read brought into memory: 0 (ADR-0097).
+    var untouchedPagesRead: Int
     var memoryMatches: Bool
     var mismatches: [String]
     var guest: [ProbeDevice.Slot]
@@ -128,7 +132,7 @@ func save(into folder: URL) -> Bool {
         refusedRegisters: [], physicalTimer: false, defaultVirtualTimerOffsets: [], featureWrites: [],
         refusedValues: [],
         guestCounter: 0,
-        memoryBytesWritten: 0, guest: [], physicalCountLag: [], physicalAfterVirtual: [])
+        memoryBytesWritten: 0, untouchedPagesRead: 0, guest: [], physicalCountLag: [], physicalAfterVirtual: [])
     defer { emit(report) }
     let machine: ProbeMachine
     do {
@@ -190,6 +194,11 @@ func save(into folder: URL) -> Bool {
             cpus: saved.cpus)
         try state.write(to: folder.appending(path: "machine.plist"))
         report.memoryBytesWritten = try MemoryImage.write(machine.ram, to: folder.appending(path: "memory.bin"))
+        report.untouchedPagesRead = Setup.touchedCount(of: machine.ram)
+        guard report.untouchedPagesRead == 0 else {
+            report.failure = "the save brought \(report.untouchedPagesRead) pages it never touched into memory"
+            return false
+        }
         return true
     } catch {
         report.failure = String(describing: error)
@@ -199,8 +208,9 @@ func save(into folder: URL) -> Bool {
 
 func restore(from folder: URL, preferring path: InterruptController.RestorePath) -> Bool {
     var report = RestoreReport(
-        requestedPath: path.rawValue, memoryBytesRead: 0, memoryMatches: false, mismatches: [], guest: [],
-        expectedInterrupts: [], counterDrift: [], physicalCountLag: [], physicalAfterVirtual: [], passed: false)
+        requestedPath: path.rawValue, memoryBytesRead: 0, untouchedPagesRead: 0, memoryMatches: false, mismatches: [],
+        guest: [], expectedInterrupts: [], counterDrift: [], physicalCountLag: [], physicalAfterVirtual: [],
+        passed: false)
     defer { emit(report) }
     let machine: ProbeMachine
     do {
@@ -213,6 +223,8 @@ func restore(from folder: URL, preferring path: InterruptController.RestorePath)
     do {
         let setup = Setup(firstSPI: machine.interruptController.firstSPI)
         report.memoryBytesRead = try MemoryImage.read(from: folder.appending(path: "memory.bin"), into: machine.ram)
+        // Before memoryMatches, which reads every page.
+        report.untouchedPagesRead = Setup.touchedCount(of: machine.ram)
         report.memoryMatches = Setup.memoryMatches(machine.ram)
         let state = try MachineState.read(from: folder.appending(path: "machine.plist"))
         let host = MachineState.Host(
@@ -260,8 +272,8 @@ func restore(from folder: URL, preferring path: InterruptController.RestorePath)
             slot.virtualCount >= cpu.registers[12]
         }
         report.passed =
-            report.failure == nil && used == path && report.memoryMatches && report.mismatches.isEmpty
-            && report.gicDataRestored != false && tookInterrupts && unmaskedInTime
+            report.failure == nil && used == path && report.untouchedPagesRead == 0 && report.memoryMatches
+            && report.mismatches.isEmpty && report.gicDataRestored != false && tookInterrupts && unmaskedInTime
             && report.counterDrift.allSatisfy { abs($0) < 50 }
             && report.physicalAfterVirtual.allSatisfy { $0 >= 0 && $0 < 10_000 }
         return report.passed

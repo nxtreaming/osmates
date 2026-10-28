@@ -193,7 +193,7 @@ enum MemoryImage {
     }
 
     // By mincore(2), for each page in `range`; all of them when it fails.
-    private static func touchedPages(of memory: GuestMemory, in range: Range<Int>) -> [Bool] {
+    static func touchedPages(of memory: GuestMemory, in range: Range<Int>) -> [Bool] {
         let pages = (range.count + page - 1) / page
         let hostPage = Int(getpagesize())
         var residency = [CChar](repeating: 0, count: (range.count + hostPage - 1) / hostPage)

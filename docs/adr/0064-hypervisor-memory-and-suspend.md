@@ -109,6 +109,10 @@
   Point 7 is amended by [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md): the MIDR_EL1 a
   restore checks is the machine's, which the restore's vCPUs get as a start's do; memory saved where
   Hypervisor.framework took it does not restore where it does not, since the MIDR_EL1 differs.
+
+  Points 6 and 8 are amended by [ADR-0097](0097-the-engines-guest-memory-counts-once.md): a save reads and a restore
+  writes guest memory from `hv_vm_allocate`, which nothing maps from the file, and the state probe reports the pages it
+  never touched.
 - Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26; part 4 2026-10-27
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which
@@ -819,9 +823,9 @@ only 2 of 28 cycles started with a load of 8 or less and 8 GiB of free, inactive
   Windows' memory took 2.3 to 2.8 s, while a busy Mac saved it in 5 to 30 s and splitting the disk's copies took up to
   13.2 s. The loop's 9 counted cycles in 10 need a Mac with more memory to spare than the development Mac had while it
   was in use.
-- A restored worker still counts each restored page twice in its footprint, the host's read and the guest's own: 11
-  to 13 GiB for an 8 GiB Windows. A restore that maps the file would bring that to 2 to 3 GiB, at the cost the probes
-  measured.
+- Until [ADR-0097](0097-the-engines-guest-memory-counts-once.md), a restored worker counted each restored page twice,
+  the host's read and the guest's own, 10.3 to 13.5 GiB for an 8 GiB Windows; memory from `hv_vm_allocate` counts it
+  once.
 - `memory.bin` takes more room for data in scattered pages and holds fewer pieces, which keeps a clone's first write
   and a delete's free short; a restore reads whole mebibytes, their pages of zeros too, into memory.
 - A snapshot whose guest agent does not flush within 2 seconds takes crash-consistent disks.

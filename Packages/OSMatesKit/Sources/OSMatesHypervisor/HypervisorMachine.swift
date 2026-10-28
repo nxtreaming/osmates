@@ -35,7 +35,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let snapshotQueue = DispatchQueue(label: "com.osmates.hypervisor.snapshot", qos: .userInitiated)
     private let diskImages: any DiskImageCopier
     private var cpus: [VirtualCPU] = []
-    private var memory: [(pointer: UnsafeMutableRawPointer, size: Int)] = []
+    private var firmwareMappings: [(pointer: UnsafeMutableRawPointer, size: Int)] = []
     private var uart: PL011?
     private(set) var bus = MMIOBus(devices: [])
     // What a reset starts over: the devices with state, and the device tree the firmware reads.
@@ -45,6 +45,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private var disks: [NVMeController] = []
     private var tpm: TPMInterface?
     private var realTimeClock: PL031?
+    private let guestRAM: GuestRAM
     let ram: GuestMemory
     private let identity: MachineIdentity
     // The display, when the spec has one: a ramfb for the firmware and a virtio GPU for the OS.
@@ -105,12 +106,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         self.faults = faults
         consoleLog = try spec.serialConsoleLog.map { log in try consoleLogs.open(log, lines: faults.read) }
         (windowInputs, windowInputContinuation) = AsyncStream.makeStream(of: InputAction.self)
-        let size = Int(spec.memorySize)
-        guard let pointer = mmap(nil, size, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0),
-            pointer != MAP_FAILED
-        else { throw HypervisorError.call("mmap", errno) }
-        memory.append((pointer, size))
-        let ram = GuestMemory(base: MemoryMap.ram, size: spec.memorySize, pointer: pointer)
+        let guestRAM = try GuestRAM(base: MemoryMap.ram, size: spec.memorySize)
+        self.guestRAM = guestRAM
+        let ram = guestRAM.memory
         self.ram = ram
         let ramfb = spec.display == nil ? nil : Ramfb(memory: ram)
         self.ramfb = ramfb
@@ -121,8 +119,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     }
 
     deinit {
-        for region in memory {
-            munmap(region.pointer, region.size)
+        for mapping in firmwareMappings {
+            munmap(mapping.pointer, mapping.size)
         }
     }
 
@@ -168,11 +166,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         try check(hv_vm_create(addressSpace), "hv_vm_create")
         let interruptController = try InterruptController()
         self.interruptController = interruptController
-        try check(
-            hv_vm_map(
-                ram.pointer, ram.base, Int(ram.size),
-                hv_memory_flags_t(HV_MEMORY_READ | HV_MEMORY_WRITE | HV_MEMORY_EXEC)),
-            "hv_vm_map")
+        try guestRAM.map()
         let code = try Flash(
             base: MemoryMap.codeFlash, memory: map(file: boot.code, writable: false), size: MemoryMap.flashSize,
             writable: false)
@@ -964,7 +958,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         guard let pointer = mmap(nil, size, protection, writable ? MAP_SHARED : MAP_PRIVATE, descriptor, 0),
             pointer != MAP_FAILED
         else { throw HypervisorError.firmwareUnavailable(file.path, String(cString: strerror(errno))) }
-        memory.append((pointer, size))
+        firmwareMappings.append((pointer, size))
         return pointer
     }
 }

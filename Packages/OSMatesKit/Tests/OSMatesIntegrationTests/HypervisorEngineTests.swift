@@ -125,7 +125,8 @@ extension IntegrationTests {
         // process and restores them in another, through Hypervisor.framework's GIC data, then through the GIC's
         // registers alone. Every register reads back as saved, and the guest takes the interrupts left pending and its
         // timers on a counter that went on from the save. A macOS update that takes away a register the engine saves,
-        // SME, or the GIC's data fails it.
+        // SME, or the GIC's data fails it. On memory from hv_vm_allocate, its save and its restore's read leave the
+        // pages it never wrote untouched (ADR-0097).
         @Test(.timeLimit(.minutes(5)))
         func restoresEveryRegisterAndTheGIC() throws {
             _ = try #require(environment)
@@ -138,6 +139,7 @@ extension IntegrationTests {
             #expect(save.status == 0, "\(save.output)")
             let saved = try JSONDecoder().decode(StateProbe.SaveReport.self, from: Data(save.output.utf8))
             #expect(saved.failure == nil)
+            #expect(saved.untouchedPagesRead == 0, "pages the probe never wrote, in memory after its save")
             #expect(saved.physicalTimer)
             #expect(saved.gicDataBytes != nil, "hv_gic_state_create gave no object")
             #expect(saved.refusedRegisters == (StateProbe.hasSME ? [] : StateProbe.smeRegisters))
@@ -148,6 +150,7 @@ extension IntegrationTests {
                 let report = try JSONDecoder().decode(StateProbe.RestoreReport.self, from: Data(restore.output.utf8))
                 #expect(report.failure == nil, "\(report.failure ?? "")")
                 #expect(report.usedPath == path)
+                #expect(report.untouchedPagesRead == 0, "pages the probe never wrote, in memory after the read")
                 #expect(report.memoryMatches)
                 #expect(report.mismatches.isEmpty, "\(report.mismatches)")
                 #expect(report.gicDataRestored == true)
@@ -1659,6 +1662,124 @@ extension IntegrationTests {
             // ADR-0002's canary: ri_energy_nj counts the worker's energy, or no watts show.
             #expect(busy.allSatisfy { $0.watts != nil } && busyWatts >= idleWatts + 1, "\(idle) \(busy)")
         }
+
+        // WE-22, ADR-0097: a page the host and the guest both touch counts once in the worker's footprint, and every
+        // page the guest touches counts.
+        @Test(.timeLimit(.minutes(15)))
+        func countsGuestMemoryOnce() async throws {
+            let environment = try #require(environment)
+            let work = environment.workDirectory.appending(
+                path: "uefi-footprint-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+            defer { remove([work]) }
+            let data = work.appending(path: "data.img")
+            FileManager.default.createFile(atPath: data.path, contents: nil)
+            try #require(truncate(data.path, 6 << 30) == 0)
+            let (spec, files) = try await environment.startEngineLinux(
+                named: "uefi-footprint", running: Self.footprintProbe, network: nil, cpuCount: 4,
+                memorySize: 4 << 30, files: work, dataDisks: [DiskSpec(image: data)],
+                suspension: work.appending(path: "suspended", directoryHint: .isDirectory))
+            defer { remove(files) }
+            defer { environment.stop(spec) }
+            defer {
+                if (try? environment.status(of: spec)?.state) == .suspended {
+                    _ = try? environment.run(environment.cli, "vm", "stop", spec.id.description, "--discard")
+                }
+            }
+            func console() -> String { Self.text(of: environment.console(of: spec)) }
+            func values(of name: String) -> [UInt64] {
+                console().matches(of: #/OSMATES-FOOTPRINT (\w+)(?: (\d+))?\n/#).filter { $0.output.1 == name }
+                    .map { $0.output.2.flatMap { UInt64($0) } ?? 0 }
+            }
+            func gibibytes(_ bytes: UInt64) -> Double { Double(bytes) / Double(1 << 30) }
+            func shown(_ bytes: UInt64) -> String { String(format: "%.2f GiB", gibibytes(bytes)) }
+            // The guest stands still for 10 s after each line. A reading is recorded as it is taken, for a run that
+            // fails later.
+            func footprint(
+                at name: String, timeout: Duration, where accepts: (UInt64) -> Bool = { _ in true }
+            ) async throws -> UInt64 {
+                let appeared = try await environment.eventually(timeout: timeout) {
+                    values(of: name).contains(where: accepts)
+                }
+                try #require(appeared, "no \(name): \(console().suffix(3000))")
+                let worker = try #require(try environment.status(of: spec)?.workerProcessIdentifier, "the worker")
+                let bytes = try HostMemorySqueeze.physicalFootprint(of: worker)
+                let reading = "Worker \(worker) at \(name): \(shown(bytes))"
+                print(reading)
+                Attachment.record(reading, named: "\(spec.name)-footprint-\(worker)-\(name).txt")
+                return bytes
+            }
+
+            let booted = try await footprint(at: "BOOTED", timeout: .seconds(300))
+            let read = try await footprint(at: "READ", timeout: .seconds(300))
+            let filled = try await footprint(at: "FILLED", timeout: .seconds(120))
+            let written = try #require(values(of: "SIZE").first, "\(console().suffix(3000))")
+            let readings =
+                "The worker counted \(shown(booted)) at boot, \(shown(read)) after reading 4 GiB, \(shown(filled)) "
+                + "after the guest wrote \(shown(written))."
+            print(readings)
+            Attachment.record(readings, named: "\(spec.name)-footprint.txt")
+            #expect(gibibytes(booted) <= 2, "charged up front: \(readings)")
+            #expect(gibibytes(filled) - gibibytes(booted) <= 4.2, "counted twice: \(readings)")
+            #expect(gibibytes(filled) - gibibytes(booted) >= gibibytes(written) - 1, "not counted: \(readings)")
+
+            let suspended = try environment.run(environment.cli, "vm", "suspend", spec.id.description)
+            try #require(try environment.status(of: spec)?.state == .suspended, "\(suspended)")
+            let last = try #require(values(of: "FILLED").last)
+            var resuming = spec
+            resuming.savedState = .suspension
+            let specFile = work.appending(path: "spec.json")
+            try JSONEncoder().encode(resuming).write(to: specFile)
+            let since = Date.now
+            try environment.run(environment.cli, "vm", "start", specFile.path)
+            // A whole round after the resume.
+            let again = try await footprint(at: "FILLED", timeout: .seconds(120)) { $0 >= last + 2 }
+            let restored = try environment.workerLog(of: spec.id.description, since: since).lazy
+                .compactMap { $0.firstMatch(of: /Restored \S+ from memory saved .+, (\d+) MiB/) }.first
+                .flatMap { UInt64($0.1) }.map { $0 << 20 }
+            let resumed =
+                "After a suspend and a resume that read \(restored.map(shown) ?? "an unknown size"), the new worker "
+                + "counted \(shown(again)) once the guest wrote its memory again."
+            print(resumed)
+            Attachment.record(resumed, named: "\(spec.name)-footprint-resumed.txt")
+            let restoredBytes = try #require(restored, "the worker's Restored line")
+            #expect(gibibytes(again) - gibibytes(booted) <= 4.2, "counted twice: \(resumed)")
+            #expect(gibibytes(again) >= gibibytes(restoredBytes) - 0.25, "not counted: \(resumed)")
+        }
+
+        // Reads 4 GiB of its data disk through the page cache, then writes a byte into every 4 KiB page of all its
+        // available memory but 128 MiB, again every 10 seconds.
+        static let footprintProbe = #"""
+            systemctl is-system-running --wait > /dev/null 2>&1
+            sync
+            echo 3 > /proc/sys/vm/drop_caches
+            for controller in /sys/class/nvme/nvme*; do
+              [ "$(tr -d ' ' < $controller/serial)" = OSMATES2 ] && data=/dev/$(basename $controller)n1
+            done
+            mark() { echo "OSMATES-FOOTPRINT $1" > /dev/ttyAMA0; sleep 10; }
+            mark BOOTED
+            [ -b "$data" ] && dd if=$data of=/dev/null bs=1M count=4096 status=none && mark READ
+            exec python3 -u - <<'PROBE'
+            import mmap, time
+
+            def say(line):
+                with open("/dev/ttyAMA0", "w") as console:
+                    console.write(line + "\n")
+
+            meminfo = dict(line.split(":", 1) for line in open("/proc/meminfo"))
+            size = (int(meminfo["MemAvailable"].split()[0]) * 1024 - (128 << 20)) // 4096 * 4096
+            memory = mmap.mmap(-1, size)
+            say(f"OSMATES-FOOTPRINT SIZE {size}")
+            count = 0
+            while True:
+                count += 1
+                value = count % 255 + 1
+                for offset in range(0, size, 4096):
+                    memory[offset] = value
+                say(f"OSMATES-FOOTPRINT FILLED {count}")
+                time.sleep(10)
+            PROBE
+            """#
 
         // Each thread of a process as `ps -M` lists it: its share of a processor in percent, and its priority.
         private static func threads(

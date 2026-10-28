@@ -92,6 +92,16 @@ struct HostMemorySqueeze {
         return categories.values.reduce(0) { $0 + ((($1["swapped"] as? NSNumber)?.uint64Value) ?? 0) }
     }
 
+    // The ledger Activity Monitor and footprint(1) show (ADR-0097).
+    static func physicalFootprint(of pid: Int32) throws -> UInt64 {
+        var information = rusage_info_v6()
+        let result = withUnsafeMutablePointer(to: &information) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V6, $0) }
+        }
+        guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EPERM) }
+        return information.ri_phys_footprint
+    }
+
     // Seconds since the last keyboard, mouse or trackpad event, read only.
     static var idleSeconds: Double {
         // kCGAnyInputEventType, ~0, which Swift does not import; without it the Mac never counts as idle.
