@@ -99,7 +99,7 @@ import Testing
     @Test func endingMakesTheNextLeaseAsk() throws {
         var book = LeaseBook()
         _ = try book.acquire(machine, by: first, at: start)
-        let ended = book.end(machine)
+        let ended = book.end(machine, because: .endedByPerson)
         let left = book.lease(of: machine)
         let next = try book.acquire(machine, by: first, at: minutes(1))
         #expect(ended?.holder == first)
@@ -111,7 +111,7 @@ import Testing
         var book = LeaseBook()
         _ = try book.acquire(machine, by: first, at: start)
         _ = book.pause(machine, at: minutes(1))
-        let ended = book.end(machine)
+        let ended = book.end(machine, because: .undone)
         let next = try book.acquire(machine, by: second, at: minutes(2))
         #expect(ended != nil)
         #expect(next.lease.holder == second)
@@ -126,6 +126,40 @@ import Testing
         #expect(Set(ended.map(\.machine)) == [machine, other])
         #expect(book.leases.isEmpty)
         #expect(throws: LeaseError.notHeld(machine)) { try book.release(machine, by: first.session) }
+    }
+
+    // A start that lost its lease reads why it ended (ADR-0074 point 15).
+    @Test func remembersWhyALeaseEnded() throws {
+        var book = LeaseBook()
+        func taken(at date: Date) throws -> MachineLease {
+            try book.acquire(machine, by: first, at: date).lease
+        }
+
+        let released = try taken(at: start)
+        _ = try book.release(machine, by: first.session)
+        #expect(book.lastEnd(of: machine) == EndedLease(released, .released))
+        let expired = try taken(at: minutes(1))
+        _ = book.expire(at: minutes(31))
+        #expect(book.lastEnd(of: machine) == EndedLease(expired, .expired))
+        let overtaken = try taken(at: minutes(40))
+        _ = try book.acquire(machine, by: second, at: minutes(70))
+        #expect(book.lastEnd(of: machine) == EndedLease(overtaken, .expired))
+        _ = book.end(machine, because: .machineDeleted)
+        let exited = try taken(at: minutes(80))
+        _ = book.sessionEnded(first.session)
+        #expect(book.lastEnd(of: machine) == EndedLease(exited, .sessionEnded))
+        for reason in [LeaseEnd.endedByPerson, .undone, .machineDeleted] {
+            let ended = try taken(at: minutes(90))
+            _ = book.end(machine, because: reason)
+            #expect(book.lastEnd(of: machine) == EndedLease(ended, reason))
+        }
+
+        _ = try taken(at: minutes(100))
+        #expect(book.lastEnd(of: machine)?.reason == .machineDeleted, "a new lease leaves the last end as it was")
+        #expect(book.lastEnd(of: VirtualMachineID()) == nil)
+        book.forgetEnd(of: machine)
+        #expect(book.lastEnd(of: machine) == nil)
+        #expect(book.lease(of: machine) != nil, "forgetting the end leaves the lease")
     }
 
     // Nothing in the book follows a machine's state: a stopped machine keeps its lease.

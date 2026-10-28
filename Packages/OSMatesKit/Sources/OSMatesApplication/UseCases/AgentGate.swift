@@ -26,8 +26,13 @@ public struct AgentGate: Sendable {
 
     private var holder: LeaseHolder { LeaseHolder(session) }
 
-    private func lookUp(_ name: String) async throws -> MachineFacts {
-        try await supervisor.facts(of: name)
+    // A request that names the machine by its identifier reads its configuration alone (ADR-0074 point 14).
+    private func lookUp(_ id: VirtualMachineID) async throws -> MachineFacts {
+        try await supervisor.facts(of: id)
+    }
+
+    private func lookUp(_ name: String, countingSnapshots: Bool = false) async throws -> MachineFacts {
+        try await supervisor.facts(of: name, countingSnapshots: countingSnapshots)
     }
 
     // The holder's every call renews its lease; a change takes it when it is free. What reaches the guest of a
@@ -92,7 +97,7 @@ extension AgentGate: VirtualMachineService {
     public func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop, discardingMemory: Bool)
         async throws -> String?
     {
-        let facts = try await lookUp(id.description)
+        let facts = try await lookUp(id)
         try await authorize(.stop(facts), facts)
         return try await supervisor.stop(id, force: force, workspace: .take, discardingMemory: discardingMemory)
     }
@@ -153,7 +158,7 @@ extension AgentGate: VirtualMachineService {
     }
 
     private func observe(_ id: VirtualMachineID) async throws {
-        let facts = try await lookUp(id.description)
+        let facts = try await lookUp(id)
         try await authorize(.observe(facts), facts)
     }
 
@@ -175,7 +180,7 @@ extension AgentGate: VirtualMachineService {
     }
 
     public func guest(_ request: GuestRequest, in id: VirtualMachineID) async throws -> GuestReply {
-        let facts = try await lookUp(id.description)
+        let facts = try await lookUp(id)
         switch request {
         case .startProcess(_, let process, true), .writeInput(let process, _, _, _, _),
             .readOutput(let process, _, _, _, _), .waitForProcess(let process, _), .signalProcess(let process, _),
@@ -301,7 +306,7 @@ extension AgentGate: VirtualMachineService {
     }
 
     public func deleteMachine(named name: String) async throws {
-        let facts = try await lookUp(name)
+        let facts = try await lookUp(name, countingSnapshots: true)
         try await authorize(.delete(facts, by: session.client.key), facts)
         try await supervisor.deleteMachine(named: name)
     }
@@ -416,9 +421,15 @@ extension AgentGate: VirtualMachineService {
 extension AgentGate: JobService {
     public func startJob(_ request: JobRequest, media: HandedFile?) async throws -> JobStatus {
         let request = try agents(request)
+        // Only what can delete a machine asks about its snapshots.
+        let deletes =
+            switch request {
+            case .deleteMachine, .workspaceDiff: true
+            default: false
+            }
         var facts: [String: MachineFacts] = [:]
         for name in Self.machines(of: request) {
-            facts[name] = try await self.lookUp(name)
+            facts[name] = try await self.lookUp(name, countingSnapshots: deletes)
         }
         var operations: [AgentOperation]
         do {
@@ -575,7 +586,7 @@ extension AgentGate: AgentAccessService {
     public func machineAccess() async throws -> [MachineAccess] {
         var machines: [MachineFacts] = []
         for status in try await supervisor.virtualMachines() {
-            if let machine = try? await lookUp(status.id.description) {
+            if let machine = try? await lookUp(status.id) {
                 machines.append(machine)
             }
         }
@@ -586,7 +597,7 @@ extension AgentGate: AgentAccessService {
 // The agent's input passes its grants and lease before it reaches the machine as its session's (ADR-0074, ADR-0077).
 extension AgentGate: ClientSessions {
     public func perform(_ actions: [InputAction], on id: VirtualMachineID, by caller: InputCaller) async throws {
-        let facts = try await lookUp(id.description)
+        let facts = try await lookUp(id)
         try await authorize(.input(facts), facts)
         try await supervisor.perform(actions, on: id, by: caller, origin: .agent)
     }

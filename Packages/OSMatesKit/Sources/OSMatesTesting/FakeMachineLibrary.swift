@@ -18,15 +18,28 @@ public actor FakeMachineStore: MachineStore {
 
     private var holdsListings = false
     private var heldListings: [CheckedContinuation<Void, Never>] = []
+    // Each call of `machines()`, `machine(_:)` and `snapshots(of:)`, as osmatesd's reads of the library.
+    public private(set) var listings = 0
+    public private(set) var configurationReads = 0
+    public private(set) var snapshotListings = 0
 
     public func machines() async throws -> [MachineConfiguration] {
+        listings += 1
         if holdsListings {
             await withCheckedContinuation { heldListings.append($0) }
         }
         return configurations.values.sorted { $0.name < $1.name }
     }
 
-    // Listings of the machines wait until `releaseListings()`.
+    public func machine(_ id: VirtualMachineID) async throws -> MachineConfiguration? {
+        configurationReads += 1
+        if holdsListings {
+            await withCheckedContinuation { heldListings.append($0) }
+        }
+        return configurations[id]
+    }
+
+    // Listings of the machines and reads of one machine wait until `releaseListings()`.
     public func holdListings() {
         holdsListings = true
     }
@@ -371,7 +384,8 @@ public actor FakeMachineStore: MachineStore {
     public private(set) var reverts: [(machine: VirtualMachineID, snapshot: UUID)] = []
 
     public func snapshots(of id: VirtualMachineID) async throws -> [SnapshotRecord] {
-        snapshotRecords[id] ?? []
+        snapshotListings += 1
+        return snapshotRecords[id] ?? []
     }
 
     // The screens of snapshots, by snapshot, and what deleting each frees, which a test sets.

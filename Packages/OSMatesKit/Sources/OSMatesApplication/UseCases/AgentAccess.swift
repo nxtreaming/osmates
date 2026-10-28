@@ -132,7 +132,7 @@ public actor AgentAccess {
     ) async throws {
         var facts = facts
         if facts == nil, let id = operation.machine {
-            facts = try? await self.facts(of: id)
+            facts = await self.facts(of: id)
         }
         guard session.profile.allows(operation.kind) else {
             throw ServiceError.notPermitted(
@@ -293,7 +293,7 @@ public actor AgentAccess {
         guard case .machine(let id) = target, depth < 8 else { return held }
         var facts = facts
         if facts == nil {
-            facts = try? await self.facts(of: id)
+            facts = await self.facts(of: id)
         }
         guard let facts, facts.creator == session.client.key else { return held }
         held.isCreator = true
@@ -309,8 +309,8 @@ public actor AgentAccess {
         return held
     }
 
-    private func facts(of id: VirtualMachineID) async throws -> MachineFacts? {
-        try await library.machines().first { $0.id == id }.map { MachineFacts($0) }
+    private func facts(of id: VirtualMachineID) async -> MachineFacts? {
+        await library.machine(id: id).map { MachineFacts($0) }
     }
 
     // What the session's client may do with each of the machines.

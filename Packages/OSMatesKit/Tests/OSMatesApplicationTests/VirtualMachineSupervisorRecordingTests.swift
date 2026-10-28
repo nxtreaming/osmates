@@ -85,6 +85,33 @@ import Testing
         #expect(await supervisor.recorded(AuditMachine(name: "nope")) == nil)
     }
 
+    // The recorder's lookup of a request's machine reads its configuration alone (ADR-0074 point 14).
+    @Test func findsARecordedMachineByItsIdentifier() async throws {
+        let machine = try await recorded(try await world.machine())
+        var spec = VirtualMachineSpec(
+            name: "test-guest", cpuCount: 1, memorySize: 512 << 20,
+            boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/Image"), commandLine: "")))
+        spec.id = VirtualMachineID()
+        _ = try await supervisor.start(spec)
+        func reads(_ body: () async -> Void) async -> (listings: Int, configurations: Int) {
+            let before = (await world.store.listings, await world.store.configurationReads)
+            await body()
+            return (await world.store.listings - before.0, await world.store.configurationReads - before.1)
+        }
+
+        var ofLibrary: RecordedMachine?
+        var ofSpecFile: RecordedMachine?
+        let library = await reads { ofLibrary = await supervisor.recorded(AuditMachine(id: machine.id)) }
+        let specFile = await reads { ofSpecFile = await supervisor.recorded(AuditMachine(id: spec.id)) }
+        let byName = await reads { _ = await supervisor.recorded(AuditMachine(name: machine.name)) }
+
+        #expect(ofLibrary?.id == machine.id && ofLibrary?.setting == .on)
+        #expect(ofSpecFile == nil)
+        #expect(library == (0, 1))
+        #expect(specFile == (0, 1))
+        #expect(byName == (1, 0))
+    }
+
     @Test func sendsTheRecordedFlagInControlState() async throws {
         let machine = try await world.machine()
         try await world.run(machine)
@@ -92,5 +119,32 @@ import Testing
         #expect(world.control.begunControls.last?.recorded == false)
         _ = try await supervisor.change(.recording(.on), of: machine.name)
         #expect(world.control.shownControls.last??.recorded == true, "the window says it at once")
+    }
+
+    // ADR-0074 point 15: the session's end while the recorder takes the lease's first screen fails the input.
+    @Test func aLeaseWhoseSessionEndsWhileItIsRecordedIsNotUsed() async throws {
+        await supervisor.record(with: recording)
+        let machine = try await recorded(try await world.machine())
+        try await world.run(machine)
+        try await world.grant([.input], on: .machine("dev"))
+        let gate = world.gate(try await world.session())
+        recording.holdLeaseStarts()
+        let input = Task { try await gate.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent) }
+        let deadline = ContinuousClock.now + .seconds(10)
+        while recording.heldLeaseStarts == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(recording.heldLeaseStarts == 1)
+
+        world.processes.exit(500)
+        while try await supervisor.info(of: "dev").control != nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        recording.releaseLeaseStarts()
+
+        await #expect(throws: ServiceError.controlEnded(machine: "dev", interruptedInput: false)) {
+            try await input.value
+        }
+        #expect(world.control.performers.isEmpty)
     }
 }

@@ -59,7 +59,7 @@ extension VirtualMachineRunner {
         let error =
             control?.lease.pausedSince.map {
                 ServiceError.controlPausedByPerson(machine: machineName, since: $0, interruptedInput: true)
-            } ?? ServiceError.controlEnded(machine: machineName)
+            } ?? ServiceError.controlEnded(machine: machineName, interruptedInput: true)
         var released: Task<Void, Never>?
         if let interrupted = agentInput {
             interrupted.task.cancel()

@@ -85,6 +85,11 @@ public actor MachineLibrary {
         }
     }
 
+    // An agent's request and a lease's start read the one machine they name (ADR-0074 point 14).
+    public func machine(id: VirtualMachineID) async -> MachineConfiguration? {
+        try? await store.machine(id)
+    }
+
     public func machine(named name: String) async throws -> MachineConfiguration {
         let machines = try await machines()
         guard

@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import os
 
 // Image results carry no structured content: Codex shows the model only the structured content when there is some,
 // and drops the image (openai/codex#10334). Everything the model needs is in the text beside the image.
@@ -15,8 +16,11 @@ extension VirtualMachineToolbox {
         -> CoordinateSpace
     {
         _ = try display(of: machine)
-        let shown = try await service.displayState(of: machine.id)
-        return CoordinateSpace(kind, width: shown.width, height: shown.height)
+        return Self.coordinateSpace(kind, shown: try await service.displayState(of: machine.id))
+    }
+
+    static func coordinateSpace(_ kind: CoordinateSpace.Kind, shown: DisplayState) -> CoordinateSpace {
+        CoordinateSpace(kind, width: shown.width, height: shown.height)
     }
 
     func captureScreen(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
@@ -148,8 +152,10 @@ extension VirtualMachineToolbox {
         }
         let kind = try CoordinateSpace.Kind(arguments)
         let options = try ScreenshotOptions(arguments)
-        let machine = try await machine(named: arguments)
-        let space = try await coordinateSpace(kind, of: machine)
+        let machine = try await signposted("lookup") { try await self.machine(named: arguments) }
+        _ = try display(of: machine)
+        let shown = try await signposted("display") { try await service.displayState(of: machine.id) }
+        let space = Self.coordinateSpace(kind, shown: shown)
         let isMac =
             actions.contains { $0["action"]?.stringValue == "type_text_at" }
             ? (try? await service.info(of: machine.name).configuration?.operatingSystem) == .macOS : false
@@ -166,7 +172,6 @@ extension VirtualMachineToolbox {
         } catch {
             return Self.notPerformed(index: 0, of: actions.count, error)
         }
-        let before = try await service.displayState(of: machine.id).frame
         var content: [MCPToolResult.Content] = []
         var inputs = 0
         for (index, actionSteps) in steps.enumerated() {
@@ -188,7 +193,7 @@ extension VirtualMachineToolbox {
         }
         var text = "Performed \(actions.count) action(s) on \(machine.name)."
         if inputs > 0 {
-            let verification = await verifyChange(of: machine, since: before)
+            let verification = await verifyChange(of: machine, since: shown.frame)
             text += " \(verification)"
         }
         if arguments["screenshot_after"]?.boolValue == true {
@@ -197,6 +202,20 @@ extension VirtualMachineToolbox {
             ).content
         }
         return MCPToolResult(content: [.text(text)] + content)
+    }
+
+    private func signposted<Value>(
+        _ phase: StaticString, _ names: String? = nil, _ body: () async throws -> Value
+    ) async rethrows -> Value {
+        let id = inputPathSignposter.makeSignpostID()
+        let interval =
+            if let names {
+                inputPathSignposter.beginInterval(phase, id: id, "\(names, privacy: .public)")
+            } else {
+                inputPathSignposter.beginInterval(phase, id: id)
+            }
+        defer { inputPathSignposter.endInterval(phase, interval) }
+        return try await body()
     }
 
     private static func notPerformed(index: Int, of count: Int, _ error: any Error) -> MCPToolResult {
@@ -208,6 +227,14 @@ extension VirtualMachineToolbox {
     private func run(
         _ step: InputStep, on machine: VirtualMachineStatus, space: CoordinateSpace, options: ScreenshotOptions
     ) async throws -> [MCPToolResult.Content] {
+        var interval: OSSignpostIntervalState?
+        if step.isInput {
+            interval = inputPathSignposter.beginInterval(
+                "step", id: inputPathSignposter.makeSignpostID(), "\(step.inputActions.caseNames, privacy: .public)")
+        }
+        defer {
+            if let interval { inputPathSignposter.endInterval("step", interval) }
+        }
         switch step {
         case .perform(let actions):
             try await service.perform(actions, on: machine.id)
@@ -246,8 +273,9 @@ extension VirtualMachineToolbox {
 
     // A display macOS draws nothing of cannot show a change, which says so (ADR-0071).
     func verifyChange(of machine: VirtualMachineStatus, since frame: UInt64) async -> Verification {
-        let wait = try? await service.waitForDisplay(
-            of: machine.id, until: .changed(since: frame), timeout: Self.inputSettle)
+        let wait = await signposted("verify") {
+            try? await service.waitForDisplay(of: machine.id, until: .changed(since: frame), timeout: Self.inputSettle)
+        }
         if let wait, wait.isSatisfied {
             return Verification(.verified, "The screen changed: frame_id \(frame) to \(wait.state.frame).")
         }
@@ -259,7 +287,7 @@ extension VirtualMachineToolbox {
     }
 
     func typeText(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
-        let machine = try await machine(named: arguments)
+        let machine = try await signposted("lookup") { try await self.machine(named: arguments) }
         _ = try display(of: machine)
         let text = try Self.string(arguments, "text")
         let submit: [InputAction] = arguments["submit"]?.boolValue == true ? [.press(Keystroke(.return))] : []
@@ -277,8 +305,8 @@ extension VirtualMachineToolbox {
             throw ToolError(String(describing: error))
         }
         let method = if case .type = entry { "keys" } else { "paste" }
-        let before = try await service.displayState(of: machine.id).frame
-        try await service.perform(actions, on: machine.id)
+        let before = try await signposted("display") { try await service.displayState(of: machine.id).frame }
+        try await signposted("step", actions.caseNames) { try await service.perform(actions, on: machine.id) }
         let verification = await verifyChange(of: machine, since: before)
         let how =
             method == "keys"

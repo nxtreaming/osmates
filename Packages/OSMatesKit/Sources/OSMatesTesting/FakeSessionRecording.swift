@@ -17,6 +17,7 @@ public final class FakeSessionRecording: SessionRecording, Sendable {
     }
 
     private let state = Mutex<[Entry]>([])
+    private let leaseStarts = Mutex<(holds: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
 
     public init() {}
 
@@ -36,9 +37,38 @@ public final class FakeSessionRecording: SessionRecording, Sendable {
         state.withLock { $0.append(entry) }
     }
 
+    // Lease starts wait until `releaseLeaseStarts()`, as a recorder whose first screen takes its 2 seconds.
+    public func holdLeaseStarts() {
+        leaseStarts.withLock { $0.holds = true }
+    }
+
+    public func releaseLeaseStarts() {
+        let waiting = leaseStarts.withLock { starts in
+            starts.holds = false
+            defer { starts.waiting = [] }
+            return starts.waiting
+        }
+        for continuation in waiting {
+            continuation.resume()
+        }
+    }
+
+    public var heldLeaseStarts: Int {
+        leaseStarts.withLock { $0.waiting.count }
+    }
+
     public func willServe(_ call: RecordedCall) async { add(.willServe(call)) }
     public func served(_ seq: UInt64, _ reply: RecordedReply) async { add(.served(seq, reply)) }
-    public func leaseStarted(_ lease: MachineLease, screen: Bool) async { add(.leaseStarted(lease, screen: screen)) }
+    public func leaseStarted(_ lease: MachineLease, screen: Bool) async {
+        add(.leaseStarted(lease, screen: screen))
+        await withCheckedContinuation { continuation in
+            let waits = leaseStarts.withLock { starts in
+                if starts.holds { starts.waiting.append(continuation) }
+                return starts.holds
+            }
+            if !waits { continuation.resume() }
+        }
+    }
 
     public func output(_ ticket: AuditTicket, job: JobID, _ stream: GuestOutputStream, _ data: Data) async {
         add(.output(ticket, job, stream, data))

@@ -130,6 +130,16 @@ extension LeaseError: CustomStringConvertible {
     }
 }
 
+public struct EndedLease: Hashable, Sendable {
+    public var lease: MachineLease
+    public var reason: LeaseEnd
+
+    public init(_ lease: MachineLease, _ reason: LeaseEnd) {
+        self.lease = lease
+        self.reason = reason
+    }
+}
+
 // The leases of every machine and their rules, without time or processes of its own: each call says when it is.
 public struct LeaseBook: Hashable, Sendable {
     public enum Acquisition: Hashable, Sendable {
@@ -145,11 +155,27 @@ public struct LeaseBook: Hashable, Sendable {
     }
 
     public private(set) var leases: [VirtualMachineID: MachineLease] = [:]
+    private var lastEnds: [VirtualMachineID: EndedLease] = [:]
 
     public init() {}
 
     public func lease(of machine: VirtualMachineID) -> MachineLease? {
         leases[machine]
+    }
+
+    // A start that lost its lease reads why, which a later lease leaves as it was (ADR-0074 point 15).
+    public func lastEnd(of machine: VirtualMachineID) -> EndedLease? {
+        lastEnds[machine]
+    }
+
+    public mutating func forgetEnd(of machine: VirtualMachineID) {
+        lastEnds[machine] = nil
+    }
+
+    private mutating func remove(_ machine: VirtualMachineID, because reason: LeaseEnd) -> MachineLease? {
+        guard let lease = leases.removeValue(forKey: machine) else { return nil }
+        lastEnds[machine] = EndedLease(lease, reason)
+        return lease
     }
 
     // Takes a free or expired lease, or renews the holder's. Another session's live lease is refused with it, and so is
@@ -166,6 +192,9 @@ public struct LeaseBook: Hashable, Sendable {
             }
             leases[machine] = lease
             return .renewed(lease)
+        }
+        if leases[machine] != nil {
+            _ = remove(machine, because: .expired)
         }
         let lease = MachineLease(
             machine: machine, holder: holder, acquiredAt: now, length: minutes ?? MachineLease.defaultMinutes)
@@ -185,8 +214,9 @@ public struct LeaseBook: Hashable, Sendable {
     public mutating func release(_ machine: VirtualMachineID, by session: MachineOwner) throws(LeaseError)
         -> MachineLease
     {
-        guard let lease = leases[machine], lease.holder.session == session else { throw .notHeld(machine) }
-        leases[machine] = nil
+        guard leases[machine]?.holder.session == session, let lease = remove(machine, because: .released) else {
+            throw .notHeld(machine)
+        }
         return lease
     }
 
@@ -207,15 +237,15 @@ public struct LeaseBook: Hashable, Sendable {
         return lease
     }
 
-    // End Session, Undo or a deletion.
-    public mutating func end(_ machine: VirtualMachineID) -> MachineLease? {
-        leases.removeValue(forKey: machine)
+    // End Session, Undo, a deletion, or a start whose snapshot failed.
+    public mutating func end(_ machine: VirtualMachineID, because reason: LeaseEnd) -> MachineLease? {
+        remove(machine, because: reason)
     }
 
     public mutating func expire(at now: Date) -> [MachineLease] {
         let expired = leases.values.filter { $0.hasExpired(at: now) }
         for lease in expired {
-            leases[lease.machine] = nil
+            _ = remove(lease.machine, because: .expired)
         }
         return expired
     }
@@ -223,7 +253,7 @@ public struct LeaseBook: Hashable, Sendable {
     public mutating func sessionEnded(_ session: MachineOwner) -> [MachineLease] {
         let ended = leases.values.filter { $0.holder.session == session }
         for lease in ended {
-            leases[lease.machine] = nil
+            _ = remove(lease.machine, because: .sessionEnded)
         }
         return ended
     }

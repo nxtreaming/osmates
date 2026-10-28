@@ -142,8 +142,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case controlHeld(by: String, until: Date)
     // The person took the machine from the agent; `interruptedInput` for the call whose input it stopped (ADR-0085).
     case controlPausedByPerson(machine: String, since: Date, interruptedInput: Bool)
-    // The lease ended while the call's input ran, which stopped it.
-    case controlEnded(machine: String)
+    // The lease ended: `interruptedInput` while the call's input ran, else as the call's lease started.
+    case controlEnded(machine: String, interruptedInput: Bool)
     case notThisSessionsProcess(String)
     case notThisSessionsJob(String)
     // A forward the machine cannot have, and why; a Mac port that cannot be bound, and by what (ADR-0084).
@@ -450,9 +450,12 @@ extension ServiceError: CustomStringConvertible {
                 + "this session held were let go. Input and changes are refused until they choose Resume Agent; reading "
                 + "the screen, files and events still works. Wait for controlResumed with vm_events, then take a "
                 + "screenshot before acting again."
-        case .controlEnded(let machine):
+        case .controlEnded(let machine, true):
             "This session's lease of “\(machine)” ended while this action ran: it stopped part way, and the keys and "
                 + "buttons it held were let go. vm_events says why the lease ended."
+        case .controlEnded(let machine, false):
+            "This session's lease of “\(machine)” ended as it started, before this action reached the guest. vm_events "
+                + "says why the lease ended."
         case .notThisSessionsProcess(let process):
             "Process \(process) was not started by this session."
         case .notThisSessionsJob(let job):
