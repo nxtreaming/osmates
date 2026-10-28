@@ -34,6 +34,7 @@
   [ADR-0022](0022-hypervisor-tpm.md) and [ADR-0039](0039-hypervisor-smbios.md) left for later: the TPM's volatile
   state in a snapshot, and the VM Generation ID. [ADR-0075](0075-disks-give-freed-blocks-back.md) adds to part 2's
   NVMe state, in place, whether Identify offers Dataset Management, which a restore keeps.
+  [ADR-0105](0105-the-engines-tpm-is-a-crb-except-for-windows.md) adds the TPM's CRB state to part 2.
   [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) checks point 14's room for memory in osmatesd too,
   before it asks the worker, waiting for the library's trash, and adds 6 GiB of free space for every snapshot.
 
@@ -134,10 +135,10 @@
   each vCPU's timer registers added to `VirtualCPU` for the run and not kept.
   - Part 2: the save and restore tests in `DeviceStateTests.swift`, which extend `VirtqueueTests`, `VirtioPCITests`,
     `VirtioNetTests`, `VirtioGPUTests`, `VirtioFileSystemTests`, `XHCITests`, `USBInputTests`, `USBSerialPortTests`,
-    `USBMassStorageTests`, `OpticalDriveTests` and `TPMInterfaceTests` and hold `SavedDevicesTests`; `NVMeTests`
-    (`restoresQueuesAndOutstandingEventRequests`, `keepsTheCompletionQueuesPhaseAndHead`,
-    `keepsTheCompletionsThatWaitForRoom`, `quiescesBeforeSaving`, `refusesAQueueOutsideMemory`); `MachineStateTests`
-    (`roundTripsEveryDeviceKind`, `refusesAnotherMachine`);
+    `USBMassStorageTests`, `OpticalDriveTests`, `TPMInterfaceTests` and `TPMCommandResponseBufferTests` and hold
+    `SavedDevicesTests`; `NVMeTests` (`restoresQueuesAndOutstandingEventRequests`,
+    `keepsTheCompletionQueuesPhaseAndHead`, `keepsTheCompletionsThatWaitForRoom`, `quiescesBeforeSaving`,
+    `refusesAQueueOutsideMemory`); `MachineStateTests` (`roundTripsEveryDeviceKind`, `refusesAnotherMachine`);
     `MachineDisplayTests.announcesARestoredScanoutWithoutShowingIt`; `GenerationCounterTests`; `ACPITablesTests`
     (`describesTheGenerationCounter`, `linksTheGenerationBlob`, `leavesTheCounterOutWithoutAGeneration`); `TPMTests`
     (`restoresVolatileState`, `forgetsVolatileStateAtTheNextReset`); `FUSEServerTests`
@@ -238,9 +239,11 @@
     `genericcloud` image's 6.12.113+deb13-cloud-arm64 bound it on 2026-10-25 (`tpm_tis MSFT0101:00: 2.0 TPM` in
     `bootsLinuxWithSecureBootAndATPM`'s console), and Ubuntu 26.04's 7.0 kernel binds it and lists the engine TPM's
     sha1, sha256, sha384 and sha512 banks. Both engine tests that boot `debian-13` with a TPM lost their driver with
-    that move. The TPM's banks stay as they are; the test prints what the guest has of a TPM and records a known issue
-    when it has none. Open: the engine's TPM over CRB, or an image whose kernel has `tpm_tis` for the engine's TPM
-    tests.
+    that move. The TPM's banks stayed as they were; the test printed what the guest had of a TPM and recorded a known
+    issue when it had none. That left open the engine's TPM over a CRB, or an image whose kernel has `tpm_tis`, for
+    the engine's TPM tests. [ADR-0105](0105-the-engines-tpm-is-a-crb-except-for-windows.md) answers it: a machine
+    whose guest is not Windows gets a CRB, which `tpm_crb` binds, and the test fails again without `tpm0` or with
+    PCRs 0 and 7 unmeasured.
   - Part 4: `MemoryImageTests` (`writesWholeMebibytesAndLeavesBlocksWithoutDataAsHoles`,
     `writesUntouchedPagesAsZerosWithoutTouchingThem`, `readsBackEveryByte`, `leavesHolesAsZeros`,
     `writesARunOfBlocksInFewCalls`, `finishesShortWrites`, `failsCleanlyWhenAWriteFails`), also under the Thread
@@ -576,9 +579,10 @@ only 2 of 28 cycles started with a load of 8 or less and 8 GiB of free, inactive
      ([ADR-0028](0028-windows-guest-agent.md)).
    - The DVD drive and its transport keep the drive's sense, attentions, power state, mode pages and a data phase
      part way through; its timers go on from the time they had run. A disc of another size is refused.
-   - The TPM: the FIFO interface's state, and libtpms' volatile state, which the restored TPM starts with through
-     `TPMLIB_SetState` before `TPMLIB_MainInit`, beside the permanent state its folder holds. libtpms hands it to that
-     one `_TPM_Init`, so a reset starts from the NV state.
+   - The TPM: its interface's state, the FIFO's or the CRB's
+     ([ADR-0105](0105-the-engines-tpm-is-a-crb-except-for-windows.md)), and libtpms' volatile state, which the
+     restored TPM starts with through `TPMLIB_SetState` before `TPMLIB_MainInit`, beside the permanent state its folder
+     holds. libtpms hands it to that one `_TPM_Init`, so a reset starts from the NV state.
    - fw_cfg: the selector, the offset and the files the guest wrote, given back without their callbacks. The flash
      banks: their command state. The PL011: its registers and input. The PL031: its offset from the Mac's clock. The
      generic event device: the events the guest has not read. The battery and the AC adapter: what the guest saw,

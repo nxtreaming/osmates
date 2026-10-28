@@ -10,10 +10,12 @@
   The `0x610F0000` row is amended by [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md):
   the machine's configuration holds the MIDR_EL1, and the engine sets it in every vCPU.
   The `1209:0004` row is amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): the
-  ID is the USB audio device's, `OSMates Audio`.
+  ID is the USB audio device's, `OSMates Audio`. The `1014:0001` row is amended by
+  [ADR-0105](0105-the-engines-tpm-is-a-crb-except-for-windows.md): a CRB carries it in `TPM_CRB_INTF_ID`.
 - Date: 2026-10-17
 - Evidence: `DeviceIdentifiersTests`, `NVMeTests.becomesReadyAndIdentifiesItself`, `XHCITests`, `VirtioGPUTests`,
-  `VirtioNetTests.answersAtTheDeviceNumbersItWasGiven`, `ACPITablesTests`, `GuestAgentChannelTests.keepsTheBootstrap`,
+  `VirtioNetTests.answersAtTheDeviceNumbersItWasGiven`, `ACPITablesTests`,
+  `TPMCommandResponseBufferTests.describesACRBInterfaceForTPM2`, `GuestAgentChannelTests.keepsTheBootstrap`,
   `MachineIdentityTests.namesEachDisksSubsystemTheSameAtEveryStart`, `USBSerialPortTests`,
   `WindowsDriverTests.bindsThroughTheINFsCompatibleID`, `WindowsSuitePlanTests`; the agent's
   `finds_the_serial_port_by_its_product_string`, `takes_no_other_port`, `keeps_the_channels` and
@@ -146,7 +148,7 @@ What reads the IDs:
 | `OSMates` | DVD-ROM drive's INQUIRY vendor and VPD 83h T10 designator | OSMates | unregistered with T10 | SPC-3, 6.4.2 and 7.6.3 | `DeviceIdentifiers.t10Vendor`, `OpticalDrive` |
 | `OSM`, product `0001` | EDID manufacturer and product, `MONITOR\OSM0001` | OSMates | unregistered; the UEFI Forum issues no more PNP IDs ([ADR-0030](0030-virtio-gpu.md)) | VESA E-EDID 1.4, 3.4 | `DeviceIdentifiers.displayManufacturer`, `.displayProduct`, `EDID` |
 | `OSMATE`, `OSMATES `, `OSMA` | ACPI OEM ID, OEM table ID, creator ID | OSMates | unregistered with the UEFI Forum | ACPI 6.5, 5.2.5.3 and 5.2.6 | `DeviceIdentifiers.acpiOEM`, `.acpiOEMTable`, `.acpiCreator`, `ACPITables` |
-| `1014:0001` | TPM's `TPM_DID_VID` | IBM's PCI vendor ID | borrowed: libtpms reports IBM as the TPM's maker ([ADR-0022](0022-hypervisor-tpm.md)) | TCG PC Client Platform TPM Profile, `TPM_DID_VID` | `DeviceIdentifiers.tpmDeviceAndVendor`, `TPMInterface` |
+| `1014:0001` | TPM's `TPM_DID_VID`, or a CRB's `TPM_CRB_INTF_ID` | IBM's PCI vendor ID | borrowed: libtpms reports IBM as the TPM's maker ([ADR-0022](0022-hypervisor-tpm.md)) | TCG PC Client Platform TPM Profile, `TPM_DID_VID` and `TPM_CRB_INTF_ID` | `DeviceIdentifiers.tpmDeviceAndVendor`, `TPMInterface`, `TPMCommandResponseBuffer` |
 | `OSMates`, `Virtual Machine Arm64`, … | SMBIOS strings | OSMates | free text, no registry ([ADR-0039](0039-hypervisor-smbios.md)) | SMBIOS 3.1 | `SMBIOSTables` |
 | random, locally administered | MAC address | OSMates | needs no OUI | IEEE 802, the locally administered bit | `MACAddress` |
 | `060000`, `0C0330`, `010802`, `038000`, `020000`, `018000` | PCI class codes | PCI-SIG | defined, not registered | PCI Code and ID Assignment | each device's `classCode` |

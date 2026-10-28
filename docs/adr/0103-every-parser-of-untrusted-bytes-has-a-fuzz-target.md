@@ -16,6 +16,9 @@
   Points 3 and 7 are amended by [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md):
   `guest-data`, in `MCPFuzzTests`, fuzzes the marks and bounds on guest text in MCP results, for guest text to people
   and models, and `FuzzCorpus.suites` names each module's targets, so a corpus folder no suite runs still fails.
+
+  `tpm-crb` comes with [ADR-0105](0105-the-engines-tpm-is-a-crb-except-for-windows.md); point 7's `tpm-fifo` stays in
+  part 2.
 - Date: 2026-10-28
 - Evidence:
   - Xcode 27.1 (27A9275): its toolchain's `usr/lib/clang/21.0.0/lib/darwin` has no `libclang_rt.fuzzer_osx.a`, and
