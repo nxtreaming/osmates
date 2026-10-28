@@ -108,9 +108,10 @@ osmates vm set win --clipboard both
 osmates vm set win --processor-name "Lab CPU"
 osmates vm set dev --disk 64G
 osmates vm set dev --record on
+osmates vm set win --no-mute --microphone
 ```
 
-CPUs, memory, the network, the disk and the processor's name change while the machine is shut down, CPUs and memory within the limits of your Mac. The rest change at once. [The app](app.md#change-a-machines-settings) has the same settings.
+CPUs, memory, the network, the disk and the processor's name change while the machine is shut down, CPUs and memory within the limits of your Mac. The rest change at once. `--mute` and `--microphone`, and their `--no-` forms, are for Windows machines: the microphone is off until you turn it on, and macOS asks once then. [The app](app.md#change-a-machines-settings) has the same settings.
 
 ## Read the audit trail
 

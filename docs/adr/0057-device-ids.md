@@ -9,6 +9,8 @@
   `OSMT0001`, unregistered, to the table.
   The `0x610F0000` row is amended by [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md):
   the machine's configuration holds the MIDR_EL1, and the engine sets it in every vCPU.
+  The `1209:0004` row is amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): the
+  ID is the USB audio device's, `OSMates Audio`.
 - Date: 2026-10-17
 - Evidence: `DeviceIdentifiersTests`, `NVMeTests.becomesReadyAndIdentifiesItself`, `XHCITests`, `VirtioGPUTests`,
   `VirtioNetTests.answersAtTheDeviceNumbersItWasGiven`, `ACPITablesTests`, `GuestAgentChannelTests.keepsTheBootstrap`,
@@ -131,7 +133,7 @@ What reads the IDs:
 | `00-00-00` | NVMe Identify IEEE OUI | none | none: recorded deviation, IEEE lists it as Xerox's | NVMe 1.4, Identify Controller | `DeviceIdentifiers.nvmeIEEE` |
 | `nqn.2014-08.org.nvmexpress:uuid:…` | NVMe subsystem NQN | NVM Express | needs no registration | NVMe 1.4, 7.9 | `NVMeController`, `MachineIdentity` |
 | `1af4:1041`, `1050`, `105a` | virtio net, GPU and file system | VIRTIO | needs no registration | VIRTIO 1.3, 4.1.2.1 | `VirtioPCIFunction` |
-| `1209:0001`, `0002`, `0003`, `0005` | USB keyboard, tablet, DVD-ROM drive, serial port; `0004` not used since [ADR-0042](0042-virtio-net.md) | pid.codes' test range | unregistered; pid.codes says test IDs must not ship | pid.codes `1209` | `DeviceIdentifiers.keyboard`, `.tablet`, `.opticalDrive`, `.serialPort` |
+| `1209:0001`, `0002`, `0003`, `0004`, `0005` | USB keyboard, tablet, DVD-ROM drive, audio device ([ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md), unused from [ADR-0042](0042-virtio-net.md) until then), serial port | pid.codes' test range | unregistered; pid.codes says test IDs must not ship | pid.codes `1209` | `DeviceIdentifiers.keyboard`, `.tablet`, `.opticalDrive`, `.audio`, `.serialPort` |
 | `OSMates Serial Port` | the serial port's iProduct, which the agent matches | OSMates | needs no registration; part of the bootstrap | USB 2.0, 9.6.1 and 9.6.7 | `DeviceIdentifiers.serialPortProduct`, `protocol::SERIAL_PORT_PRODUCT` |
 | `OSMates` | USB iManufacturer of every device | OSMates | needs no registration | USB 2.0, 9.6.7 | `USBDescriptor.manufacturer` |
 | `OSMates USB Keyboard`, `OSMates USB Tablet`, `OSMates DVD-ROM Drive` | the other devices' iProduct | OSMates | free text, no registry | USB 2.0, 9.6.1 and 9.6.7 | `USBHIDDevice.Profile`, `USBMassStorage` |

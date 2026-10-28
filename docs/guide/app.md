@@ -43,7 +43,7 @@ The new machine's row shows its progress. Quitting the app doesn't stop a creati
 
 ## Use a machine's window
 
-The window has the machine's menus and a toolbar: Start, Pause or Resume, Shut Down, Take Snapshot, Keys and, for Windows, Clipboard.
+The window has the machine's menus and a toolbar: Start, Pause or Resume, Shut Down, Take Snapshot, Keys and, for Windows, Clipboard and Sound. Sound, and Machine > Sound, mute the machine and turn its microphone on or off ([Windows machines](windows.md#hear-and-record-sound)).
 
 Click into the display and every key goes to the guest, ⌘Q and ⌘W too. ⌘V still pastes from your Mac into a Windows guest. Control-Option, or Machine > Release Keyboard, gives the keyboard back to your Mac.
 
@@ -95,6 +95,7 @@ Machine Settings… has these panes:
 - Hardware: processors, memory and a Windows machine's processor name, while the machine is shut down;
 - Storage: the disk's size, while the machine is shut down;
 - Display, any time;
+- Sound: a Windows machine's mute and microphone, and where it plays, any time;
 - Network, while the machine is shut down;
 - Sharing: shared folders, and a Windows machine's clipboard, any time;
 - Snapshots: how many to keep, and hourly or daily ones;

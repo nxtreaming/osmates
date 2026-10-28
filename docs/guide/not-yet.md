@@ -6,7 +6,7 @@ Some things OSMates doesn't do yet, and some limits come from Apple. Read it bef
 
 - USB devices from your Mac don't reach a guest.
 - You can't change or eject a disc while the machine runs. Shut the machine down first.
-- Machines have no sound.
+- Linux and macOS machines on Virtualization.framework have no sound.
 - Linux machines have no 3D. Windows has none on the GPU: see the [FAQ](faq.md#does-windows-get-3d).
 - Linux and macOS machines share no clipboard with your Mac.
 - Machines get NAT or a network they share. Bridged and host-only networks aren't there from the app or `vm set`, and neither is IPv6 on NAT.

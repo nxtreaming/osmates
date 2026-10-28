@@ -65,6 +65,8 @@
   `killingAWorkerFailsItsMachine`).
   [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md) adds the standard processor to the
   inputs' machine in points 3 and 4: a base whose `config.json` or manifest has none, or another, is stale.
+  Point 1 is amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): the `sound` step
+  comes after `display`, one more step.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,

@@ -61,6 +61,9 @@
   Point 3 is amended by [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md):
   About OSMates shows the library's panel without credits: the name OSMates, the version once, "beta" after it in a
   beta, and the app's copyright.
+  Points 3 and 4 are amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md):
+  Machine > Sound and the window's Sound item, a default of engine machines' toolbars, mute the machine and turn its
+  microphone on or off.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

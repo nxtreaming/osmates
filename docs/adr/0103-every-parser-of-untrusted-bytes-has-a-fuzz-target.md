@@ -8,6 +8,10 @@
     `osmates-agent/fuzz`, a cargo-fuzz crate on a nightly of its own that builds nothing OSMates ships.
   - Part 3 amends the evidence of [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md): `UnpackerFuzzTests`
     become the `qcow2`, `tar` and `xz` targets, with the same mutation counts and committed seeds.
+
+  Point 7 is amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): `xhci` takes
+  Isoch TRBs, with OSMates Audio on port 9 and the isochronous scheduler's wakes on its clock, and `usb-audio` fuzzes
+  that device and the machine's sound behind it.
 - Date: 2026-10-28
 - Evidence:
   - Xcode 27.1 (27A9275): its toolchain's `usr/lib/clang/21.0.0/lib/darwin` has no `libclang_rt.fuzzer_osx.a`, and
