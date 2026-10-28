@@ -39,7 +39,8 @@ import Testing
             output: [.standardOutput: 12], createdAt: date, updatedAt: date),
         JobStatus(
             id: JobID(), kind: .run, summary: "run dev -- deploy --token abc", machine: "dev", state: .failed,
-            failure: ServiceFailure("secret-failure-text"), createdAt: date, updatedAt: date),
+            failure: ServiceFailure(explanation: Explanation(problem: "secret-failure-text")), createdAt: date,
+            updatedAt: date),
     ])
 
     init() {

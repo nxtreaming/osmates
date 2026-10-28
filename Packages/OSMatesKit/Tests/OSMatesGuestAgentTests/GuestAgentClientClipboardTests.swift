@@ -199,13 +199,16 @@ import Testing
         }
         let client = try await agent.connect()
 
-        await #expect(throws: ServiceError.guestScreenLocked(user: "dat")) {
+        await #expect(throws: ServiceError.guestScreenLocked(machine: nil, user: "dat")) {
             _ = try await client.watchClipboard(after: nil, waiting: .zero)
         }
-        await #expect(throws: ServiceError.guestScreenLocked(user: "dat")) {
+        await #expect(throws: ServiceError.guestScreenLocked(machine: nil, user: "dat")) {
             _ = try await client.setClipboard(ClipboardContent(text: "x"), origin: .host, concealed: false)
         }
-        #expect(String(describing: ServiceError.guestScreenLocked(user: "dat")).contains("vm_sign_in"))
+        #expect(
+            ServiceError.guestScreenLocked(machine: nil, user: "dat").naming("win").explanation.actions == [
+                .signIn(machine: "win", locked: true)
+            ])
         #expect(client.isConnected)
     }
 

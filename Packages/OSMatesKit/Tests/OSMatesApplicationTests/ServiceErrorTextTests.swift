@@ -5,7 +5,7 @@ import Testing
 
 // The errors whose reason may be the guest agent's keep it as one guest piece, and their remedy outside (ADR-0102).
 @Suite struct ServiceErrorTextTests {
-    // Each case, with the guest's words in it and its sentence as main had it.
+    // Each case, with the guest's words in it and its explanation's sentence (ADR-0104).
     static let quoting: [(ServiceError, String, String)] = [
         (.controlFailed("r"), "r", "The worker could not carry out the request: r"),
         (.guestAgentUnavailable("r"), "r", "The guest agent is unavailable: r"),
@@ -17,27 +17,34 @@ import Testing
         ),
         (.guestFeatureUnavailable("r"), "r", "The guest cannot do that: r"),
         (
-            .guestNotSignedIn(atScreen: "dat", reason: "r"), "dat",
-            "dat is signed in at the guest's screen, not the account the program names."
+            .guestNotSignedIn(machine: nil, atScreen: "dat", reason: "r"), "dat",
+            "Another account than the one the program names is signed in at the guest's screen: dat. Name the "
+                + "account signed in, or sign in as the program's at the machine's window."
         ),
         (
-            .guestScreenLocked(user: "dat"), "dat",
-            "dat's screen in the guest is locked. Unlock it with `osmates vm sign-in <vm>` or vm_sign_in."
+            .guestNotSignedIn(machine: "win", atScreen: nil, reason: "r"), "r",
+            "Nobody is signed in at win's screen (the guest agent said r). Sign in first."
         ),
         (
-            .guestPromptShows(user: "dat"), "dat",
-            "A User Account Control prompt shows in the guest, which no program of dat's can read. Answer it at the "
-                + "machine's window or with `osmates vm key <vm>`."
+            .guestScreenLocked(machine: nil, user: "dat"), "dat",
+            "The guest's screen is locked with dat signed in, and the guest refuses the request until it is "
+                + "unlocked. Sign in to unlock it."
+        ),
+        (
+            .guestPromptShows(machine: nil, user: "dat"), "dat",
+            "A User Account Control prompt shows at the guest's screen, which no program of the signed-in "
+                + "account, dat, can read. Answer it at the machine's window, or with keys."
         ),
         (
             .staleElement(ref: "kqzxw3", reason: "r"), "r",
             "Element kqzxw3 is no longer in the guest's accessibility tree: r. Read the elements again."
         ),
         (.guestProcessLost("r"), "r", "r"),
-        (.guestConnectFailed(.refused, "r"), "r", "r"),
+        (.guestConnectFailed(.refused, "r"), "r", "The guest agent could not connect (refused): r"),
         (
             .noSuchGuestTunnel("r"), "r",
-            "The guest agent says r: it or the guest restarted, or its memory was restored."
+            "The guest agent no longer holds the tunnel and says r: it or the guest restarted, or its memory was "
+                + "restored."
         ),
         (.workspaceRefused("r"), "r", "r"),
         (.forwardUnavailable("r"), "r", "r"),
@@ -55,16 +62,16 @@ import Testing
             #expect(guests == [.guest(reason)], "\(error)")
             #expect(error.description == golden, "\(error)")
         }
-        let remedy = ServiceError.guestScreenLocked(user: "dat").text.pieces.last
+        let remedy = ServiceError.guestScreenLocked(machine: nil, user: "dat").text.pieces.last
         #expect(
-            remedy == .host("'s screen in the guest is locked. Unlock it with `osmates vm sign-in <vm>` or vm_sign_in.")
-        )
+            remedy
+                == .host(" signed in, and the guest refuses the request until it is unlocked. Sign in to unlock it."))
     }
 
     @Test func otherCasesAreOSMatesWords() {
         for error: ServiceError in [
-            .noSuchMachine("dev"), .guestNotSignedIn(atScreen: nil), .guestInputClosed, .noSuchJob("job-1"),
-            .invalidInput("x"),
+            .noSuchMachine("dev"), .guestNotSignedIn(machine: nil, atScreen: nil), .guestInputClosed,
+            .noSuchJob("job-1"), .invalidInput("x"),
         ] {
             #expect(!error.text.quotesGuest, "\(error)")
             #expect(error.text.description == error.description)
@@ -109,7 +116,7 @@ import Testing
     }
 
     @Test func anyErrorHasItsOrigin() {
-        let failure = ServiceFailure("The agent said \(guest: "no")")
+        let failure = ServiceFailure(explanation: Explanation(problem: "The agent said \(guest: "no")"))
         #expect(ServiceError.text(of: failure) == failure.text)
         #expect(!ServiceError.text(of: CancellationError()).quotesGuest)
         #expect(!ServiceError.text(of: SnapshotError.invalidName(" ")).quotesGuest)

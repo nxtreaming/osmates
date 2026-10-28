@@ -86,7 +86,7 @@ extension VirtualMachineSupervisorTests {
         #expect(await store.compactions.isEmpty)
         #expect(
             ServiceError.compactingRunningMachine("dev").description
-                == "Stop dev first: a disk is compacted only while its machine is stopped.")
+                == "dev runs, and a disk is compacted only while its machine is stopped. Shut it down first.")
     }
 
     // A compaction that read the disk before the revert swapped it would swap the old disk back over it.

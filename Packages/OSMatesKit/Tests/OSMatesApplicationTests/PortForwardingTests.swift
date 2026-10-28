@@ -334,7 +334,7 @@ import Testing
         try await eventually { client.wasReset }
         try await eventually {
             logs.values.contains {
-                $0.contains("The guest agent says there is no tunnel \"")
+                $0.contains("The guest agent no longer holds the tunnel and says there is no tunnel \"")
                     && $0.contains("\": it or the guest restarted")
             }
         }

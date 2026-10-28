@@ -44,12 +44,11 @@ extension JobQueueTests {
         while launcher.launched.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         _ = try await supervisor.checkIn(machine.id, worker: 7, control: control)
         try await supervisor.report(
-            .failed, detail: Self.hung.description, networkProblem: Self.hung, for: machine.id)
+            .failed, detail: Self.hung.description, startFailure: .network(Self.hung), for: machine.id)
         let status = try await finished(job)
 
         #expect(status.state == .failed)
-        #expect(status.failure?.networkProblem == Self.hung)
-        #expect(status.failure?.description == Self.hung.description)
+        #expect(status.failure?.explanation == ServiceError.networkUnavailable(machine: "dev", Self.hung).explanation)
     }
 
     @Test func aRunGoesOnInAnIsolatedCloneAndSaysSo() async throws {
@@ -78,12 +77,14 @@ extension JobQueueTests {
         let job = try await jobs.startJob(.run(RunRequest(source: "base", process: GuestProcessRequest(["echo"]))))
         let clone = try await launchedClone(of: source)
         _ = try await supervisor.checkIn(clone, worker: 21, control: control)
-        try await supervisor.report(.failed, detail: Self.hung.description, networkProblem: Self.hung, for: clone)
+        try await supervisor.report(
+            .failed, detail: Self.hung.description, startFailure: .network(Self.hung), for: clone)
         let status = try await finished(job)
         launcher.exit(21)
 
         #expect(status.state == .failed)
-        #expect(status.failure?.networkProblem == Self.hung)
+        let words = Self.hung.explanation(machine: nil).problem.description
+        #expect(status.failure?.explanation.problem.description.contains(words) == true)
     }
 
     // osmatesd deletes the clone once its worker has gone, which can be before the run looks again.
@@ -93,12 +94,13 @@ extension JobQueueTests {
         let job = try await jobs.startJob(.run(RunRequest(source: "base", process: GuestProcessRequest(["echo"]))))
         let clone = try await launchedClone(of: source)
         _ = try await supervisor.checkIn(clone, worker: 21, control: control)
-        try await supervisor.report(.failed, detail: Self.hung.description, networkProblem: Self.hung, for: clone)
+        try await supervisor.report(
+            .failed, detail: Self.hung.description, startFailure: .network(Self.hung), for: clone)
         launcher.exit(21)
         let status = try await finished(job)
 
         #expect(status.state == .failed)
-        #expect(status.failure?.description.contains(Self.hung.description) == true)
+        #expect(status.failure?.description.contains(Self.hung.explanation(machine: nil).problem.description) == true)
     }
 
     // A verdict ends the wait at once, whatever it is; without one the wait lasts its time.

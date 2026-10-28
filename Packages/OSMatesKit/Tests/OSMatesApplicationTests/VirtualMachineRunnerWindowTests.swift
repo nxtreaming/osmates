@@ -75,7 +75,7 @@ extension VirtualMachineRunnerTests {
         spec.display = DisplaySpec(width: 800, height: 600)
         let (runner, machine, run, _) = try await runningMachine(spec)
         try await runner.pause()
-        let paused = ServiceError.machinePaused(spec.id, PauseReason.person.description)
+        let paused = ServiceError.machinePaused(spec.id, PauseReason.person.description, reason: .person)
 
         await #expect(throws: paused) { try await runner.perform([.type("a")], by: .agent) }
         await #expect(throws: paused) { try await runner.guest(.info) }
@@ -90,7 +90,7 @@ extension VirtualMachineRunnerTests {
         try await eventually { coordinator.reportedStates.last == .paused }
 
         await #expect(throws: ServiceError.notPausedByPerson(spec.id, Self.fullVolume)) { try await runner.resume() }
-        await #expect(throws: ServiceError.machinePaused(spec.id, Self.fullVolume)) {
+        await #expect(throws: ServiceError.machinePaused(spec.id, Self.fullVolume, reason: Self.volumeFull)) {
             try await runner.requestShutDown()
         }
         #expect(machine.pauses.isEmpty && machine.stopRequests == 0)
@@ -167,7 +167,7 @@ extension VirtualMachineRunnerTests {
         machine.emit(.paused(Self.volumeFull))
         try await eventually { coordinator.reportedStates.last == .paused }
 
-        await #expect(throws: ServiceError.machinePaused(spec.id, Self.fullVolume)) {
+        await #expect(throws: ServiceError.machinePaused(spec.id, Self.fullVolume, reason: Self.volumeFull)) {
             try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: true)
         }
         #expect(machine.snapshots.isEmpty)
@@ -194,7 +194,7 @@ extension VirtualMachineRunnerTests {
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let runner = VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
-            timing: VirtualMachineRunner.Timing(shutDownRequestShown: .milliseconds(200)),
+            timing: VirtualMachineRunner.Timing(shutDownRequestShown: .milliseconds(200), startNetworkWindow: .zero),
             guestAgents: .success(FakeGuestAgent.packages))
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
         try await eventually { coordinator.reportedStates == [.running] }

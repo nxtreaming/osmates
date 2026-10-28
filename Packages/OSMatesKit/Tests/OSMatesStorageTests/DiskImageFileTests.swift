@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import OSMatesApplication
 import Synchronization
 import Testing
 
@@ -249,6 +250,39 @@ import Testing
 
         await #expect(throws: CancellationError.self) {
             try await DiskImageFile.compact(image, into: compacted, progress: { _ in }, isCancelled: { true })
+        }
+    }
+
+    // MARK: - Handed files
+
+    // ADR-0104: a copy the volume has no room for names the volume, or the folder when the volume's name is not read.
+    @Test(arguments: [ENOSPC, EDQUOT])
+    func aHandedCopyThatFillsItsVolumeNamesIt(_ code: Int32) throws {
+        let source = try file("win.iso", "ISO")
+        let handle = try FileHandle(forReadingFrom: source)
+        defer { try? handle.close() }
+        let destination = folder.appending(path: "staged.iso")
+        let full: HandedCopy.CopyData = { _, _, _ in code }
+
+        let volume = try FileMachineStore.volume(holding: folder).name
+        #expect(throws: VolumeFilled(volume: volume)) {
+            try HandedCopy(size: 3, progress: { _, _ in }, copyData: full)
+                .run(from: handle.fileDescriptor, name: "win.iso", to: destination)
+        }
+        let unnamed = HandedCopy(size: 3, progress: { _, _ in }, copyData: full, volumeName: { _ in nil })
+        #expect(throws: VolumeFilled(volume: destination.deletingLastPathComponent().path)) {
+            try unnamed.run(from: handle.fileDescriptor, name: "win.iso", to: destination)
+        }
+    }
+
+    @Test func aHandedCopyThatFailsOtherwiseCannotReadTheFile() throws {
+        let source = try file("win.iso", "ISO")
+        let handle = try FileHandle(forReadingFrom: source)
+        defer { try? handle.close() }
+        let copy = HandedCopy(size: 3, progress: { _, _ in }, copyData: { _, _, _ in EIO })
+
+        #expect(throws: StorageError.handedFileUnreadable("win.iso", String(cString: strerror(EIO)))) {
+            try copy.run(from: handle.fileDescriptor, name: "win.iso", to: folder.appending(path: "staged.iso"))
         }
     }
 }

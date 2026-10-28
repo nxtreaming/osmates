@@ -71,7 +71,7 @@ import Testing
         #expect(world.launcher.launched.isEmpty)
         #expect(
             ServiceError.machineInUse("dev", holder: WorkerLock(pid: 900, build: "0.1.0")).description.contains(
-                "osmates vm suspend dev"))
+                "Suspend it or quit its window"))
 
         let automatic = AutomaticSnapshots(supervisor: world.supervisor, library: world.library, gate: world.gate)
         await automatic.check(now: .now.addingTimeInterval(7 * 24 * 3600))

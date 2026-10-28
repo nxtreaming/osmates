@@ -28,10 +28,14 @@ import Testing
         let start = try #require(VirtualMachineToolbox.allTools.first { $0.name == "vm_start" })
         #expect(start.inputSchema["properties"]?["network"]?["type"] == "boolean")
         let request = try toolbox.startRequest(["name": "dev", "network": false])
-        #expect(request == .startMachine(name: "dev", readiness: .running, options: StartOptions(withoutNetwork: true)))
+        // An agent's macOS start waits in line unless it asks to be refused (ADR-0104).
+        #expect(
+            request
+                == .startMachine(
+                    name: "dev", readiness: .running, options: StartOptions(withoutNetwork: true, queue: true)))
         #expect(
             try toolbox.startRequest(["name": "dev"])
-                == .startMachine(name: "dev", readiness: .running, options: StartOptions()))
+                == .startMachine(name: "dev", readiness: .running, options: StartOptions(queue: true)))
     }
 
     @Test func aStartSaysWhatWarnsAndCarriesTheReadiness() throws {

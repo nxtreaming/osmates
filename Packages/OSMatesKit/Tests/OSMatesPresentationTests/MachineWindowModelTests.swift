@@ -300,7 +300,9 @@ import Testing
         _ = try await supervisor.checkIn(model.spec.id, worker: 42, control: control)
         try await supervisor.report(.failed, detail: "the disk is missing", for: model.spec.id)
 
-        await #expect(throws: ServiceError.launchFailed("the disk is missing")) { try await start.value }
+        await #expect(throws: ServiceFailure(explanation: Explanation(problem: "the disk is missing"))) {
+            try await start.value
+        }
         #expect(!model.isStarting)
     }
 
@@ -379,7 +381,9 @@ import Testing
         try await until { launcher.launched.count == 2 }
         _ = try await supervisor.checkIn(model.spec.id, worker: 42, control: control)
         try await supervisor.report(.failed, detail: "the disk is missing", for: model.spec.id)
-        await #expect(throws: ServiceError.launchFailed("the disk is missing")) { try await start.value }
+        await #expect(throws: ServiceFailure(explanation: Explanation(problem: "the disk is missing"))) {
+            try await start.value
+        }
         #expect(!(await isReplaced(model, within: .milliseconds(300))))
 
         _ = try await supervisor.startMachine(named: "dev")

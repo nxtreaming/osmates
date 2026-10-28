@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import Testing
 
@@ -104,6 +105,33 @@ import Testing
             _ = try await runParent(try stub(error: "it broke", status: 1), folder: folder)
         }
         #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    // ADR-0104: a volume that fills while the child writes the disk is a full volume to the library, not a failure.
+    @Test func theParentTellsAFullVolumeFromTheChildsLine() async throws {
+        #expect(ImageUnpacker.Outcome(VolumeFilled(volume: "Data")) == .volumeFilled(volume: "Data"))
+        let filled = String(
+            decoding: try JSONEncoder().encode(ImageUnpacker.Outcome.volumeFilled(volume: "Data")), as: UTF8.self)
+        let folder = try folder()
+        await #expect(throws: VolumeFilled(volume: "Data")) {
+            _ = try await runParent(try stub(output: filled, status: 1), folder: folder)
+        }
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    @Test func tellsAFullVolumeFromOtherWriteFailures() {
+        #expect(OutOfSpace.matches(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))))
+        #expect(OutOfSpace.matches(NSError(domain: NSPOSIXErrorDomain, code: Int(EDQUOT))))
+        #expect(OutOfSpace.matches(CocoaError(.fileWriteOutOfSpace)))
+        let wrapped = NSError(
+            domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
+            userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))])
+        #expect(OutOfSpace.matches(wrapped))
+        #expect(!OutOfSpace.matches(NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))))
+        #expect(OutOfSpace.matches(code: ENOSPC) && !OutOfSpace.matches(code: EIO))
+        let filled = OutOfSpace.filled(writing: root.appending(path: "disk.img"))
+        #expect(
+            !filled.volume.isEmpty && !filled.volume.hasPrefix("/"), "the volume's name, as the room checks give it")
     }
 
     @Test func aCancelEndsTheChild() async throws {

@@ -117,8 +117,10 @@ extension VirtualMachineSupervisorTests {
 
         await #expect(throws: ServiceError.machineSuspended("dev")) { try await supervisor.stop(machine.id) }
         #expect(await store.suspensions[machine.id] == Self.suspension)
-        #expect(ServiceError.machineSuspended("dev").description.contains("--discard"))
-        #expect(ServiceError.machineSuspended("dev").description.contains("discard_memory"))
+        #expect(
+            ServiceError.machineSuspended("dev").explanation.actions == [
+                .start(machine: "dev", withoutNetwork: false, queue: false), .startFromDisk(machine: "dev"),
+            ])
     }
 
     @Test func stopDiscardsASuspensionWhenAsked() async throws {
@@ -270,7 +272,7 @@ extension VirtualMachineSupervisorTests {
 
         #expect(status.state == .suspended && status.suspension == nil)
         #expect(status.detail?.contains("has no key withoutNetwork") == true, "\(status.detail ?? "")")
-        #expect(status.detail?.contains("osmates vm stop dev --discard") == true, "\(status.detail ?? "")")
+        #expect(status.detail?.contains("Start it from its disk") == true, "\(status.detail ?? "")")
     }
 
     @Test func refusesToStartOverASuspensionItCannotRead() async throws {

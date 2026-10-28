@@ -263,7 +263,7 @@ import Testing
         _ = try await supervisor.checkIn(full.id, worker: 8, control: busy)
         try await supervisor.report(.running, detail: nil, for: full.id)
         await #expect(
-            throws: ServiceError.workspaceRefused("/srv/app is not empty in full; push to another path with --to.")
+            throws: ServiceError.workspaceRefused("/srv/app is not empty in full; push it to another path.")
         ) {
             _ = try await push(to: "full", guestPath: "/srv/app")
         }

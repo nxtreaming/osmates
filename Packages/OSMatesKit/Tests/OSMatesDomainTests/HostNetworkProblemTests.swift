@@ -47,7 +47,7 @@ import Testing
         problem.internet = .through(HostRoute(interface: "utun4", isTunnel: true))
         #expect(problem.isFirewallOn == true && problem.isStealthModeOn == true)
         #expect(problem.description.contains("through utun4, a tunnel such as a VPN."))
-        #expect(problem.description.hasSuffix("Restart the Mac, or start the machine without a network."))
+        #expect(problem.description.hasSuffix("Restart the Mac and start the machine again."))
         problem.firewall = []
         problem.internet = .noRoute
         #expect(problem.isFirewallOn == nil && problem.isStealthModeOn == nil)
@@ -68,6 +68,74 @@ import Testing
         #expect(!problem.description.contains("turn the firewall on"))
         problem.firewall = ["Firewall stealth mode is on"]
         #expect(problem.description.contains("If the firewall or its stealth mode is off"))
+    }
+
+    // ADR-0104: the suggestion follows the cause, never says to start without a network, which is the action, nor to
+    // update; macOS's change since a machine last had its network joins the problem.
+    @Test func suggestsByCauseAndOffersTheStartWithoutNetworkAsItsAction() {
+        let unanswered = HostNetworkProblem(step: .createNetwork, cause: .noAnswer(afterMilliseconds: 8000))
+        let cases: [(HostNetworkProblem, String)] = [
+            (unanswered, "If the firewall or its stealth mode is off, turn the firewall on"),
+            (
+                HostNetworkProblem(
+                    step: .createNetwork, cause: .noAnswer(afterMilliseconds: 8000),
+                    firewall: ["Firewall is disabled. (State = 0)", "Firewall stealth mode is off"]),
+                "turn the firewall on in System Settings > Network > Firewall"
+            ),
+            (
+                HostNetworkProblem(
+                    step: .createNetwork, cause: .noAnswer(afterMilliseconds: 8000),
+                    firewall: ["Firewall is enabled. (State = 1)", "Firewall stealth mode is off"]),
+                "turn on Enable stealth mode"
+            ),
+            (
+                HostNetworkProblem(
+                    step: .createNetwork, cause: .pending(waitedMilliseconds: 9000),
+                    firewall: ["Firewall is enabled. (State = 1)", "Firewall stealth mode is on"]),
+                "Restart the Mac and start the machine again."
+            ),
+            (Self.refused(1009), "Turn off Internet Sharing in System Settings > General > Sharing"),
+            (Self.refused(1010), "vmnet says OSMates is missing authorization. Restart the Mac"),
+            (Self.refused(1005), "vmnet denied OSMates permission. Restart the Mac"),
+            (Self.refused(1002), "Quit apps to free memory"),
+            (Self.refused(1001), "Start the machine again."),
+            (
+                HostNetworkProblem(
+                    step: .startMachine, cause: .disconnected("The attachment failed (VZErrorDomain 7)")),
+                "If the firewall or its stealth mode is off"
+            ),
+        ]
+        for (problem, suggestion) in cases {
+            let explanation = problem.explanation(machine: "dev")
+            #expect(explanation.problem.description.hasPrefix("The network could not start:"))
+            #expect(explanation.suggestion?.contains(suggestion) == true, "\(problem.cause)")
+            #expect(explanation.suggestion?.localizedCaseInsensitiveContains("without a network") == false)
+            #expect(explanation.suggestion?.localizedCaseInsensitiveContains("update") == false)
+            #expect(explanation.actions == [.start(machine: "dev", withoutNetwork: true, queue: false)])
+            #expect(problem.explanation(machine: nil).actions.isEmpty)
+        }
+        let disconnected = HostNetworkProblem(step: .startMachine, cause: .disconnected("The attachment failed."))
+        #expect(
+            disconnected.description.contains(
+                "disconnected the machine's network as it started: The attachment failed."))
+        #expect(!disconnected.isUnanswered)
+    }
+
+    @Test func namesTheChangeOfMacOSSinceAMachineLastHadItsNetwork() {
+        var problem = HostNetworkProblem(step: .createNetwork, cause: .noAnswer(afterMilliseconds: 8000))
+        #expect(!problem.description.contains("macOS changed"))
+        problem.systemChange = HostSystemChange(
+            from: HostSystem(version: "27.0", build: "26A428"), to: HostSystem(version: "27.0.1", build: "26A434"))
+        #expect(
+            problem.explanation(machine: nil).problem.description.contains(
+                "macOS changed from 27.0 (26A428) to 27.0.1 (26A434) since a machine last had its network."))
+        #expect(HostSystemChange.between(nil, HostSystem(version: "27.0", build: "26A428")) == nil)
+        let same = HostSystem(version: "27.0", build: "26A428")
+        #expect(HostSystemChange.between(same, same) == nil)
+    }
+
+    static func refused(_ status: UInt32) -> HostNetworkProblem {
+        HostNetworkProblem(step: .startInterface, cause: .refused(status: status, meaning: "vmnet's words"))
     }
 
     @Test func roundTripsThroughJSON() throws {

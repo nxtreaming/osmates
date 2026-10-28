@@ -85,8 +85,8 @@ extension VirtualMachineSupervisorTests {
         await #expect {
             _ = try await supervisor.sshEndpoint(of: "dev", user: nil, renewHostKey: false)
         } throws: { error in
-            guard case ServiceError.sshUnavailable(let reason) = error else { return false }
-            return reason.contains("osmates ssh dev --renew-host-key")
+            guard case ServiceError.sshHostKeysUnreadable(machine: "dev", _) = error else { return false }
+            return (error as? ServiceError)?.explanation.actions == [.renewHostKey(machine: "dev")]
         }
         #expect(await store.pins[machine.id]?.keys == [try FakeSSHKeys.ed25519(1)], "the pin is as it was")
 
@@ -143,8 +143,7 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         _ = try await createMachine(in: supervisor)
 
-        await #expect(throws: ServiceError.sshUnavailable("dev is not running. Start it with `osmates vm start dev`."))
-        {
+        await #expect(throws: ServiceError.sshUnavailable("dev is not running; ssh reaches it once it is started.")) {
             _ = try await supervisor.sshEndpoint(of: "dev", user: nil, renewHostKey: false)
         }
         #expect(control.guest.commands.isEmpty)
@@ -157,6 +156,23 @@ extension VirtualMachineSupervisorTests {
 
         await #expect(throws: ServiceError.machinePaused(machine.id, Self.fullVolume)) {
             _ = try await supervisor.sshEndpoint(of: "dev", user: nil, renewHostKey: false)
+        }
+    }
+
+    // ADR-0104 point 11: osmatesd's own refusal keeps the hold's reason, which says the machine goes on by itself.
+    @Test func aRefusalWhilePausedForRoomSaysTheMachineContinuesByItself() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await sshMachine(supervisor)
+        let hold = PauseReason.volumeLow(path: "/Volumes/Low/disk.img", resumesAt: 6 << 30)
+        try await supervisor.report(.paused, detail: hold.description, pauseReason: hold, for: machine.id)
+
+        do {
+            _ = try await supervisor.guest(.clipboardState, in: machine.id)
+            Issue.record("the clipboard was read")
+        } catch let error as ServiceError {
+            #expect(error == .machinePaused(machine.id, hold.description, reason: hold))
+            #expect(error.explanation.kind == .temporary)
+            #expect(error.explanation.suggestion?.contains("continues by itself once the volume has room") == true)
         }
     }
 

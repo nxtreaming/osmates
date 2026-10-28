@@ -183,7 +183,9 @@ extension IntegrationTests {
             let other = environment.failure([
                 "vm", "exec", name, "--desktop", "--user", "Administrator", "--", "whoami.exe",
             ])
-            #expect(other?.lowercased().contains("osmates is signed in") == true, "\(other ?? "it ran")")
+            let another = "osmates: Another account than the one the program names is signed in at \(name)'s screen: "
+            let atScreen = other?.split(separator: "\n").first { $0.hasPrefix(another) }?.dropFirst(another.count)
+            #expect(atScreen?.lowercased().contains("osmates") == true, "\(other ?? "it ran")")
             let unknown = environment.failure([
                 "vm", "exec", name, "--desktop", "--user", "nosuchuser", "--", "whoami.exe",
             ])
@@ -551,10 +553,15 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(30)) {
                     try environment.run(environment.cli, "vm", "info", name).contains("screen is locked")
                 }, "the screen did not lock")
-            // WG-08: the agent answers for the lock before it asks the session helper (ADR-0058).
+            // WG-08: the agent answers for the lock before it asks the session helper (ADR-0058), and the failure's
+            // line signs in at the lock screen (ADR-0104).
             let elements = environment.failure(["vm", "elements", name])
-            #expect(
-                elements?.contains("screen in the guest is locked") == true, "\(elements ?? "it read the elements")")
+            let locked = [
+                "\(name)'s screen is locked with ",
+                " signed in, and the guest refuses the request until it is unlocked.",
+                "To sign in to \(name): osmates vm sign-in \(name) --locked",
+            ]
+            #expect(locked.allSatisfy { elements?.contains($0) == true }, "\(elements ?? "it read the elements")")
             #expect(
                 environment.failure(["vm", "exec", name, "--desktop", "--", "whoami.exe"]) == nil,
                 "a locked screen stopped a desktop program")
@@ -687,7 +694,8 @@ extension IntegrationTests {
             #expect {
                 _ = try environment.osmatesSSH(name, "whoami")
             } throws: { error in
-                (error as? CommandFailure)?.output.contains("-Command \"\(line)\"") == true
+                (error as? CommandFailure)?.output.contains("in an administrator PowerShell in \(name), run: \(line)")
+                    == true
             }
             try IntegrationEnvironment.run(
                 environment.cli, ["vm", "exec", name, "--", "powershell", "-NoProfile", "-Command", line],
@@ -2600,9 +2608,11 @@ extension IntegrationTests {
             let sourceFile = try run.bundle.configuration
             let recorded = try Data(contentsOf: sourceFile)
             let refusal = environment.failure(["vm", "set", name, "--processor-name", "X"])
+            let stopped = "\(name)'s processors, memory, processor name and network change only while it is shut down."
             #expect(
-                refusal?.contains("Shut down \(name) to change its processors, memory, processor name or network.")
-                    == true, "\(refusal ?? "changed")")
+                refusal?.contains(stopped) == true
+                    && refusal?.contains("To shut down \(name): osmates vm stop \(name)") == true,
+                "\(refusal ?? "changed")")
             #expect(try Data(contentsOf: sourceFile) == recorded, "config.json as it was")
             var load = try await startsADiskLoad(in: name, environment)
             var mark = try marksTheSource(name, in: environment)

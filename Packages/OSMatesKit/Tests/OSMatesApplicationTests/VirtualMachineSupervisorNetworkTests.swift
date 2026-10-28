@@ -24,14 +24,15 @@ extension VirtualMachineSupervisorTests {
         do {
             _ = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
             Issue.record("the check-in succeeded")
-        } catch ServiceError.networkUnavailable(let problem) {
+        } catch ServiceError.networkUnavailable(_, let problem) {
             #expect(problem.step == .sharedNetwork && problem.firewall.count == 2 && problem.internet != nil)
         }
         launcher.exit(4242)
         let status = try #require(try await supervisor.virtualMachines().first { $0.id == spec.id })
         #expect(status.state == .failed)
-        #expect(status.networkProblem?.cause == Self.hung.cause)
-        #expect(status.detail == status.networkProblem?.description)
+        #expect(status.failure?.code == "networkUnavailable")
+        #expect(status.failure?.problem.description.contains("did not answer within 8 seconds") == true)
+        #expect(status.detail == status.failure?.description)
         #expect(try await states(of: spec.id, in: supervisor) == ["starting", "failed"])
     }
 
@@ -123,14 +124,16 @@ extension VirtualMachineSupervisorTests {
         _ = try await supervisor.start(spec)
         _ = try await supervisor.checkIn(spec.id, worker: 4242, control: control)
         try await supervisor.report(
-            WorkerReport(.failed, detail: Self.hung.description, networkProblem: Self.hung, worker: 4242),
+            WorkerReport(.failed, detail: Self.hung.description, startFailure: .network(Self.hung), worker: 4242),
             for: spec.id)
-        #expect(try await supervisor.virtualMachines().first { $0.id == spec.id }?.networkProblem == Self.hung)
+        #expect(
+            try await supervisor.virtualMachines().first { $0.id == spec.id }?.failure
+                == ServiceError.networkUnavailable(machine: nil, Self.hung).explanation)
         launcher.exit(4242)
 
         let status = try await supervisor.start(spec)
 
-        #expect(status.networkProblem == nil)
+        #expect(status.failure == nil)
     }
 
     @Test func startsOnceWithoutTheNetworkAndKeepsItInTheConfiguration() async throws {

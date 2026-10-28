@@ -98,7 +98,8 @@ extension LibraryModelTests {
         #expect(failure.action == .renewHostKey && failure.sshApp == .terminal)
         #expect(ssh.terminals == ["dev"])
 
-        await model.renewHostKey(failure)
+        #expect(failure.recoverable(title: "").actions == [.renewHostKey(machine: "dev")])
+        _ = await model.perform(.renewHostKey(machine: "dev"), for: failure)
         #expect(ssh.terminals == ["dev", "dev"])
         running.cancel()
     }

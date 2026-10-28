@@ -36,7 +36,8 @@ import Testing
             id: JobID(), kind: .execute,
             summary: JobRequest.execute(machine: "dev", process: process, input: nil).summary, machine: "dev",
             state: .failed, progress: JobProgress(message: "Running /usr/bin/tool --password=s3-c"),
-            failure: ServiceFailure("tool --password=s3-c failed"), output: [.standardOutput: 12])
+            failure: ServiceFailure(explanation: Explanation(problem: "tool --password=s3-c failed")),
+            output: [.standardOutput: 12])
         let details: [[String: AuditValue]] = [
             AuditDetail.machineRequest(creation),
             AuditDetail.job(.createMachine(creation)),
@@ -150,8 +151,22 @@ import Testing
         #expect(!"\(detail)".contains("secret-summary") && !"\(detail)".contains("secret-progress"))
         let failed = JobStatus(
             id: JobID(), kind: .snapshot, summary: "", machine: "dev", state: .failed,
-            failure: ServiceFailure("The volume is full."))
+            failure: ServiceFailure(explanation: Explanation(problem: "The volume is full.")))
         #expect(AuditDetail.jobEnd(failed)["failure"] == "The volume is full.")
+    }
+
+    // ADR-0104: the case of a job's failure for every kind; its text only where the request carries no secret.
+    @Test func keepsAJobsFailureCodeForEveryKind() {
+        let explanation = Explanation(
+            code: "networkUnavailable", problem: "The network could not start: tool --password=s3-c.")
+        for kind in [JobKind.execute, .run, .createMachine, .startMachine] {
+            let failed = JobStatus(
+                id: JobID(), kind: kind, summary: "", machine: "dev", state: .failed,
+                failure: ServiceFailure(explanation: explanation))
+            let detail = AuditDetail.jobEnd(failed)
+            #expect(detail["failureCode"] == "networkUnavailable", "\(kind)")
+            #expect((detail["failure"] != nil) == (kind == .startMachine), "\(kind)")
+        }
     }
 
     @Test func describesEachRecordInOneLine() {

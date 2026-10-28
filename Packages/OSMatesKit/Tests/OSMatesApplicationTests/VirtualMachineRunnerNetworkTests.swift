@@ -14,7 +14,7 @@ import Testing
 
     func makeRunner(
         _ coordinator: FakeWorkerCoordinator, addressWithin: Duration = .seconds(5),
-        readinessRecheck: Duration = .seconds(30)
+        readinessRecheck: Duration = .seconds(30), startNetworkWindow: Duration = .zero
     ) -> VirtualMachineRunner {
         VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: host,
@@ -23,7 +23,7 @@ import Testing
                 guestAgentWait: .seconds(10), heartbeatInterval: .milliseconds(20),
                 heartbeatTimeout: .milliseconds(500), addressWithin: addressWithin, addressPoll: .milliseconds(10),
                 addressRecheck: .milliseconds(20), readinessRecheck: readinessRecheck,
-                probeTimeout: .milliseconds(100)),
+                probeTimeout: .milliseconds(100), startNetworkWindow: startNetworkWindow),
             guestAgents: .success(FakeGuestAgent.packages))
     }
 
@@ -45,11 +45,14 @@ import Testing
 
     func running(
         _ spec: VirtualMachineSpec? = nil, addressWithin: Duration = .seconds(5),
-        readinessRecheck: Duration = .seconds(30), before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
+        readinessRecheck: Duration = .seconds(30), startNetworkWindow: Duration = .zero,
+        before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         let spec = spec ?? self.spec
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
-        let runner = makeRunner(coordinator, addressWithin: addressWithin, readinessRecheck: readinessRecheck)
+        let runner = makeRunner(
+            coordinator, addressWithin: addressWithin, readinessRecheck: readinessRecheck,
+            startNetworkWindow: startNetworkWindow)
         engine.prepareGuest = start
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
         try await eventually { coordinator.reportedStates == [.running] }
@@ -66,9 +69,13 @@ import Testing
         let report = try #require(coordinator.workerReports.first)
         #expect(coordinator.workerReports.count == 1)
         #expect(report.state == .failed && report.worker == 77 && !report.endsWorker)
-        #expect(report.networkProblem?.firewall == host.firewall)
-        #expect(report.networkProblem?.internet == .through(HostRoute(interface: "en1", isTunnel: false)))
-        #expect(report.detail == report.networkProblem?.description)
+        guard case .network(let problem)? = report.startFailure else {
+            Issue.record("\(String(describing: report.startFailure))")
+            return
+        }
+        #expect(problem.firewall == host.firewall)
+        #expect(problem.internet == .through(HostRoute(interface: "en1", isTunnel: false)))
+        #expect(report.detail == problem.description)
     }
 
     // Virtualization.framework stops only a running or paused machine.
@@ -84,7 +91,11 @@ import Testing
 
         let report = try #require(coordinator.workerReports.last)
         #expect(report.state == .failed && report.endsWorker)
-        #expect(report.networkProblem?.step == .startMachine)
+        guard case .network(let problem)? = report.startFailure else {
+            Issue.record("\(String(describing: report.startFailure))")
+            return
+        }
+        #expect(problem.step == .startMachine)
         #expect(await runner.stopEndsWorker)
         await runner.releaseMachine()
         #expect(await runner.machineIsRunning)
@@ -350,6 +361,37 @@ import Testing
         #expect(coordinator.reports.contains { $0.detail?.hasPrefix("Network connection lost: The network") == true })
         coordinator.answerRejoins(with: MachineAssignment(spec: spec, sharedNetwork: NetworkLease(networkName: "lab")))
         await rejoin.value
+        machine.finish(with: .stopped)
+        await run.value
+    }
+}
+
+// ADR-0104: what a start that failed reports for osmatesd to word, and a NAT attachment Virtualization.framework
+// disconnects as the machine starts.
+extension VirtualMachineRunnerNetworkTests {
+    @Test(arguments: [StartFailure.machineLimit, .noRoom(volume: "Macintosh HD", available: nil)])
+    func aStartTheEngineRefusedReportsWhy(_ failure: StartFailure) async throws {
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        engine.failStarts(with: failure, staysRunning: false)
+
+        await makeRunner(coordinator).run(MachineAssignment(spec: spec))
+
+        let report = try #require(coordinator.workerReports.last)
+        #expect(report.state == .failed && report.startFailure == failure)
+        #expect(report.detail == failure.description)
+    }
+
+    @Test func anAttachmentDisconnectedAtTheStartNamesTheHostsCause() async throws {
+        let (_, machine, run, coordinator) = try await running(startNetworkWindow: .seconds(15))
+        machine.emit(.networkLost("The network attachment failed (VZErrorDomain 7)"))
+        // The readiness check that follows the loss can report the guest's network again.
+        func lost() -> String? {
+            networks(coordinator).lazy.compactMap { if case .lost(let reason) = $0 { reason } else { nil } }.first
+        }
+        try await eventually { lost() != nil }
+        let reason = try #require(lost())
+        #expect(reason.contains("Virtualization.framework disconnected the machine's network as it started"))
+        #expect(reason.contains("The Mac's firewall"))
         machine.finish(with: .stopped)
         await run.value
     }

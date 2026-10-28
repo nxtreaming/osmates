@@ -107,15 +107,15 @@ import Testing
         #expect(
             text(.start)
                 == "Macintosh HD has \(has) free, not counting purgeable space, and starting the machine needs \(needs) "
-                + "so that it does not pause for room. Free \(free) and try again.")
+                + "so that it does not pause for room. Free \(free) on Macintosh HD, then try again.")
         #expect(
             text(.clone)
                 == "Macintosh HD has \(has) free, not counting purgeable space, and cloning the machine needs \(needs), "
-                + "since both machines' writes take new room after it. Free \(free) and try again.")
+                + "since both machines' writes take new room after it. Free \(free) on Macintosh HD, then try again.")
         #expect(
             text(.snapshot)
                 == "Macintosh HD has \(has) free, not counting purgeable space, and a snapshot needs \(needs), since the "
-                + "machine's writes take new room after it. Free \(free) and try again.")
+                + "machine's writes take new room after it. Free \(free) on Macintosh HD, then try again.")
         #expect(text(.memory).hasPrefix("Macintosh HD has \(has) free, and saving the machine's memory needs up to"))
     }
 }

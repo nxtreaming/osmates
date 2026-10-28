@@ -104,9 +104,11 @@ extension VirtualMachineToolboxTests {
 
         for result in [read, write] {
             #expect(result["isError"] == true)
+            // ADR-0104: osmatesd names the machine; the user the agent named stays the guest's, marked (ADR-0102).
             #expect(
-                text(result).contains("<guest-data>dat</guest-data>'s screen in the guest is locked"), "\(text(result))"
-            )
+                text(result).contains("alpine's screen is locked with <guest-data>dat</guest-data> signed in"),
+                "\(text(result))")
+            #expect(text(result).contains(#"call vm_sign_in with {"locked":true,"vm":"alpine"}"#), "\(text(result))")
         }
         #expect(control.guest.clipboardSets.isEmpty)
     }

@@ -84,7 +84,7 @@ extension VirtualMachineSupervisorTests {
 
         await #expect(
             throws: ServiceError.controlFailed(
-                "mac is installing macOS; stop it without --force to cancel the installation.")
+                "mac is installing macOS; a stop that is not forced cancels the installation.")
         ) { try await supervisor.stop(spec.id, force: true) }
 
         #expect(control.powerOffCount == 0 && launcher.forceTerminated.isEmpty)

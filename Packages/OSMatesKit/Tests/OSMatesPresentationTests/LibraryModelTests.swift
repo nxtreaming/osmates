@@ -460,7 +460,8 @@ import Testing
     }
 
     @Test func reportsAResumeRefusedForSpace() async throws {
-        await store.record(MachineCreation(request: request("cut"), failure: "The network went away."))
+        let away = Explanation(problem: "The network went away.")
+        await store.record(MachineCreation(request: request("cut"), failure: away))
         await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 1 << 20, free: 1 << 20))
         let model = makeModel()
         let running = try await run(model)
@@ -469,7 +470,7 @@ import Testing
 
         try await until { model.failure != nil }
         #expect(model.failure?.action == .resume && model.failure?.machine == "cut")
-        #expect(item(model, "cut")?.state == .interrupted(.failed("The network went away.")))
+        #expect(item(model, "cut")?.state == .interrupted(.failed(away)))
         running.cancel()
     }
 

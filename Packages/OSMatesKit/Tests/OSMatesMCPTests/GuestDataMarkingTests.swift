@@ -159,7 +159,7 @@ import Testing
         let result = try await harness.callTool("vm_exec", ["vm": "alpine", "argv": ["hostile"]])
 
         #expect(result["isError"] == true)
-        let error = try #require(result["structuredContent"]?["error"]?.stringValue)
+        let error = try #require(result["structuredContent"]?["error"]?["message"]?.stringValue)
         #expect(error.hasPrefix("The guest agent could not carry out the request: <guest-data>OSMCANARY"))
         #expect(GuestMarkupScan.problems(inResult: try Self.foundation(result)).isEmpty)
     }

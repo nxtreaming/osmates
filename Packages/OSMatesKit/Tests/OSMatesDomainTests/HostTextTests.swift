@@ -50,7 +50,7 @@ import Testing
     }
 
     @Test func aJobsProgressAndFailureKeepThePieces() throws {
-        let failure = ServiceFailure("The agent said \(guest: HostileGuest.hostile)")
+        let failure = ServiceFailure(explanation: Explanation(problem: "The agent said \(guest: HostileGuest.hostile)"))
         #expect(failure.text.quotesGuest)
         #expect(!failure.description.unicodeScalars.contains { $0 == "\u{1B}" || $0 == "\u{202E}" })
         let progress = JobProgress(message: "Copying \(host: "a.txt")")

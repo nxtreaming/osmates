@@ -454,10 +454,8 @@ extension FileMachineStoreTests {
         ) { _, _ in }
 
         let staging = store.stagingBundle(for: machine.id)
-        await #expect(
-            throws: StorageError.writeFailed(
-                staging.url.path, "the installation media has no efi/microsoft/boot/efisys_noprompt.bin")
-        ) {
+        // A file Setup cannot boot from is the wrong one, which the library words with its creation (ADR-0104).
+        await #expect(throws: WindowsMediaProblem.missingSetupFile(WindowsInstallation.setupBootImage)) {
             try await store.stageWindows(
                 machine, firmware: firmware,
                 answerFile: WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret", scale: 2))
@@ -744,5 +742,34 @@ extension FileMachineStoreTests {
         await #expect(throws: StorageError.noSnapshot(kept.id)) {
             try await store.deleteSnapshot(kept.id, of: configuration.id)
         }
+    }
+}
+
+// ADR-0104: a refused installation file goes with what was staged from it; the creation's record stays. A write that
+// fills its volume is told apart from other failures.
+extension FileMachineStoreTests {
+    @Test func discardsARefusedInstallationFileAndKeepsTheCreation() async throws {
+        var machine = configuration(name: "win")
+        machine.operatingSystem = .windows
+        try await store.beginCreation(
+            MachineCreation(
+                id: machine.id,
+                request: MachineRequest(
+                    name: "win", image: "windows", cpuCount: 2, memorySize: 4 << 30, diskSize: 8 << 30)))
+        let staging = store.stagingBundle(for: machine.id)
+        let file = library.deletingLastPathComponent().appending(path: "win.iso")
+        try Data(count: 4096).write(to: file)
+        try await store.receive(
+            HandedFile(handle: FileHandle(forReadingFrom: file), name: "win.iso"),
+            at: staging.installationMedia
+        ) { _, _ in }
+        _ = try await store.stage(machine)
+        #expect(FileManager.default.fileExists(atPath: staging.installationMedia.path))
+
+        try await store.discardInstallationFile(machine.id)
+
+        #expect(!FileManager.default.fileExists(atPath: staging.installationMedia.path))
+        #expect(!FileManager.default.fileExists(atPath: staging.rootDisk.path))
+        #expect(FileManager.default.fileExists(atPath: staging.creationRecord.path))
     }
 }

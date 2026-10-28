@@ -332,6 +332,36 @@ final class LibraryUITests: XCTestCase {
         XCTAssertEqual(app.links["library.knownIssues"].label, "Known Issues")
     }
 
+    // ADR-0104: two macOS guests at once, so it runs only with the owner's exception to one guest at a time.
+    @MainActor
+    func testAThirdMacOSMachineWaitsForOneToStop() throws {
+        let source = ProcessInfo.processInfo.environment["OSMATES_UITEST_MACOS_MACHINE"] ?? ""
+        try XCTSkipIf(source.isEmpty, "OSMATES_UITEST_MACOS_MACHINE names a stopped macOS machine to clone")
+        let names = (1...3).map { _ in UITestSupport.uniqueName("ui-q") }
+        made += names
+        for name in names {
+            try UITestSupport.osmates("vm", "clone", source, name)
+            try UITestSupport.osmates("vm", "set", name, "--memory", "4G")
+        }
+        for name in names.prefix(2) {
+            try UITestSupport.osmates("vm", "start", name, "--wait", "agent")
+        }
+        select(names[2])
+
+        app.buttons["toolbar.start"].click()
+
+        let alert = app.sheets.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        XCTAssertTrue(alert.buttons["OK"].exists)
+        try app.performAccessibilityAudit()
+        alert.buttons["library.waitToStart"].click()
+        XCTAssertTrue(app.staticTexts["Waiting to Start"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["library.cancelStart"].exists)
+        try UITestSupport.osmates("vm", "stop", names[0])
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 120) { UITestSupport.status(of: names[2])?.state == .running })
+    }
+
     @MainActor
     func testPassesTheAccessibilityAudit() throws {
         let name = try machine()

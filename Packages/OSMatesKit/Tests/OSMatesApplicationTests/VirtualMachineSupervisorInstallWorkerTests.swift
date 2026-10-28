@@ -304,7 +304,7 @@ extension VirtualMachineSupervisorTests {
         await store.releaseCreationUpdates()
 
         try await deletion.value
-        await #expect(throws: ServiceError.installationFailed(Self.cannotStartSetup)) { try await creation.value }
+        await #expect(throws: Self.cannotStartSetup) { try await creation.value }
         #expect(try await supervisor.creations().isEmpty)
         #expect(await store.staged[id] == nil)
         #expect(try await events(of: id, in: supervisor).last == .deleted)
@@ -405,7 +405,7 @@ extension VirtualMachineSupervisorTests {
             Issue.record("expected the creation interrupted by its failure")
             return
         }
-        #expect(reason.contains("before it checked in"))
+        #expect(reason.description.contains("before it checked in"))
     }
 
     @Test func aMachineWhoseWorkerDiesBeforeItChecksInFails() async throws {
@@ -434,11 +434,10 @@ extension VirtualMachineSupervisorTests {
             try await supervisor.resumeCreation(named: "win")
         }
         launcher.exit(9)
-        await #expect(throws: ServiceError.installationFailed(Self.cannotStartSetup)) { try await creation.value }
+        await #expect(throws: Self.cannotStartSetup) { try await creation.value }
         #expect(
-            try await state(of: "win", in: supervisor)
-                == .interrupted(.failed("The installation failed: \(Self.cannotStartSetup)")))
-        #expect(await store.staged[id] != nil, "the staged files stay for Resume")
+            try await state(of: "win", in: supervisor) == .interrupted(.failed(Self.cannotStartSetup.explanation)))
+        #expect(await store.discardedInstallationFiles == [id], "the wrong file goes, and Resume takes another")
     }
 
     // MARK: - A restarted daemon
@@ -461,7 +460,7 @@ extension VirtualMachineSupervisorTests {
     @Test func refusesTheRejoinOfAFailedCreationsInstallation() async throws {
         let (id, assignment) = try await installationLeftBehind()
         var failed = try #require(await store.records[id])
-        failed.failure = "Setup failed."
+        failed.failure = Explanation(problem: "Setup failed.")
         await store.record(failed)
         let restarted = makeSupervisor(rejoinGrace: .seconds(10))
         await restarted.resume()
@@ -475,7 +474,8 @@ extension VirtualMachineSupervisorTests {
 
     // A resume claims its creation while it checks the space for the restore image it downloads again.
     @Test func refusesTheRejoinOfAnInstallationAResumeClaimed() async throws {
-        let creation = MachineCreation(request: Self.macRequest, phase: .install, failure: "The installer failed.")
+        let creation = MachineCreation(
+            request: Self.macRequest, phase: .install, failure: Explanation(problem: "The installer failed."))
         await store.record(creation)
         try secrets.store("secret", for: creation.id.description)
         let restarted = makeSupervisor(rejoinGrace: .seconds(10))
@@ -614,7 +614,7 @@ extension VirtualMachineSupervisorTests {
         let pending = MachineCreation(request: Self.windowsRequest, phase: .install)
         var older = Self.windowsRequest
         older.name = "old"
-        let failed = MachineCreation(request: older, phase: .install, failure: "Setup failed.")
+        let failed = MachineCreation(request: older, phase: .install, failure: Explanation(problem: "Setup failed."))
         await store.record(pending)
         await store.record(failed)
         bundleLock.setHolder(21, at: library.workerLock(of: pending.id))
@@ -630,7 +630,8 @@ extension VirtualMachineSupervisorTests {
                 "osmatesd force-quit a worker that still held win's staged files."
             ])
         #expect(try await forceQuits(failed.id, in: supervisor).count == 1)
-        #expect(try await state(of: "old", in: supervisor) == .interrupted(.failed("Setup failed.")))
+        #expect(
+            try await state(of: "old", in: supervisor) == .interrupted(.failed(Explanation(problem: "Setup failed."))))
     }
 
     @Test func refusesARejoinWhileTheGraceEndEndsTheWorker() async throws {
@@ -657,7 +658,8 @@ extension VirtualMachineSupervisorTests {
 
     // The grace ends for a failed creation alone too, and Resume waits for its worker's end.
     @Test func theGraceEndForceQuitsAFailedCreationsWorker() async throws {
-        let failed = MachineCreation(request: Self.windowsRequest, phase: .install, failure: "Setup failed.")
+        let failed = MachineCreation(
+            request: Self.windowsRequest, phase: .install, failure: Explanation(problem: "Setup failed."))
         await store.record(failed)
         bundleLock.setHolder(22, at: library.workerLock(of: failed.id))
         bundleLock.holdQuestions()
@@ -675,11 +677,13 @@ extension VirtualMachineSupervisorTests {
             try await forceQuits(failed.id, in: supervisor) == [
                 "osmatesd force-quit a worker that still held win's staged files."
             ])
-        #expect(try await state(of: "win", in: supervisor) == .interrupted(.failed("Setup failed.")))
+        #expect(
+            try await state(of: "win", in: supervisor) == .interrupted(.failed(Explanation(problem: "Setup failed."))))
     }
 
     @Test func deletingAnInterruptedCreationEndsTheWorkerThatHoldsIt() async throws {
-        let creation = MachineCreation(request: Self.windowsRequest, phase: .install, failure: "Setup failed.")
+        let creation = MachineCreation(
+            request: Self.windowsRequest, phase: .install, failure: Explanation(problem: "Setup failed."))
         await store.record(creation)
         bundleLock.setHolder(21, at: library.workerLock(of: creation.id))
         let quitBeforeDiscard = Seen()
@@ -697,7 +701,7 @@ extension VirtualMachineSupervisorTests {
         let creation = MachineCreation(
             request: Self.windowsRequest, phase: .install,
             installationFile: InstallationFileRecord(name: "Win11_Arm64.iso", size: 3), mediaStaged: true,
-            failure: "Setup failed.")
+            failure: Explanation(problem: "Setup failed."))
         await store.record(
             creation, received: [store.stagingBundle(for: creation.id).installationMedia: Data("ISO".utf8)])
         try secrets.store("secret", for: creation.id.description)

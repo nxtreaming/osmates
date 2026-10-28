@@ -34,7 +34,7 @@ import Testing
                 unresponsiveAfter: .milliseconds(200), agentUpdateWait: agentUpdateWait, pasteWait: pasteWait,
                 snapshotShownAfter: snapshotShownAfter, snapshotWait: snapshotWait,
                 agentPointerLimit: agentPointerLimit, approachBudget: approachBudget, approachWindow: approachWindow,
-                suspendFlush: suspendFlush, snapshotFlush: snapshotFlush),
+                suspendFlush: suspendFlush, snapshotFlush: snapshotFlush, startNetworkWindow: .zero),
             guestAgents: guestAgents, workerLog: { "worker log" }, capacity: capacity)
     }
 
@@ -502,7 +502,7 @@ import Testing
         let (runner, machine, run, _) = try await runningMachine()
         machine.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
 
-        await #expect(throws: ServiceError.guestNotSignedIn(atScreen: nil)) {
+        await #expect(throws: ServiceError.guestNotSignedIn(machine: nil, atScreen: nil)) {
             try await runner.perform([.paste("ä")], by: .agent)
         }
         #expect(machine.guest.clipboard.isEmpty && machine.performed.isEmpty)
@@ -661,7 +661,7 @@ import Testing
         machine.guest.holdsDiskFlushes = true
         machine.emit(.paused(Self.volumeFull))
         try await eventually { coordinator.reportedStates.last == .paused }
-        let paused = ServiceError.machinePaused(spec.id, Self.fullVolume)
+        let paused = ServiceError.machinePaused(spec.id, Self.fullVolume, reason: Self.volumeFull)
 
         await #expect(throws: paused) {
             try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false)
@@ -719,7 +719,7 @@ import Testing
 
         machine.emit(.paused(Self.volumeFull))
         try await eventually { coordinator.reportedStates == [.running, .paused, .running, .paused] }
-        await #expect(throws: ServiceError.machinePaused(spec.id, Self.fullVolume)) {
+        await #expect(throws: ServiceError.machinePaused(spec.id, Self.fullVolume, reason: Self.volumeFull)) {
             try await runner.perform([.type("a")], by: .agent)
         }
         machine.emit(.resumed)

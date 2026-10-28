@@ -159,7 +159,8 @@ extension IntegrationTests.Windows {
         defer { _ = try? environment.run(environment.cli, "job", "cancel", elevating) }
         try #require(try await consentShows(after: start, in: name, environment) != nil, "no prompt")
         let prompt = environment.failure(["vm", "elements", name])
-        #expect(prompt?.contains("A User Account Control prompt shows in the guest") == true, "\(prompt ?? "it read")")
+        let shows = "A User Account Control prompt shows at \(name)'s screen"
+        #expect(prompt?.contains(shows) == true, "\(prompt ?? "it read")")
         try environment.run(environment.cli, "vm", "key", name, "alt+y")
         var denied: AccessibilityElement?
         #expect(

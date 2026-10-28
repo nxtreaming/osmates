@@ -229,8 +229,8 @@ import Testing
                 _ = try await guest.access(.windows).authorize(Self.line, as: "dat")
             } throws: { error in
                 guard case ServiceError.sshUnavailable(let reason) = error else { return false }
-                return reason.contains("osmates vm exec dev -- powershell") && reason.contains(command)
-                    && reason.hasSuffix("; Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Any\"")
+                return reason.contains("in an administrator PowerShell in dev, run: ") && reason.contains(command)
+                    && reason.hasSuffix("; Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Any.")
             }
         }
     }

@@ -167,7 +167,8 @@ extension VirtualMachineRunnerTests {
         #expect(VirtualMachineSupervisor.who("DAT", account: "dat") == "dat")
         #expect(VirtualMachineSupervisor.who(nil, account: "dat") == "dat")
         #expect(
-            VirtualMachineSupervisor.who(HostileGuest.hostile, account: "dat") == "another account (vm_info names it)")
+            VirtualMachineSupervisor.who(HostileGuest.hostile, account: "dat")
+                == "another account (the machine's info names it)")
     }
 }
 

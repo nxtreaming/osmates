@@ -778,7 +778,7 @@ extension VirtualMachineSupervisorTests {
         #expect(try await supervisor.virtualMachines().isEmpty)
         #expect(
             try await supervisor.creations().map(\.state) == [
-                .interrupted(.failed("The installation failed: The installer failed."))
+                .interrupted(.failed(ServiceError.installationFailed("The installer failed.").explanation))
             ])
     }
 
@@ -845,12 +845,15 @@ extension VirtualMachineSupervisorTests {
         #expect(try await supervisor.virtualMachines().isEmpty)
         #expect(
             try await supervisor.creations().map(\.state) == [
-                .interrupted(.failed("The installation failed: The firmware did not start Windows Setup."))
+                .interrupted(
+                    .failed(ServiceError.installationFailed("The firmware did not start Windows Setup.").explanation))
             ])
+        #expect(await store.discardedInstallationFiles.isEmpty, "a firmware that said nothing keeps the copy")
     }
 
-    static let cannotStartSetup =
-        "The firmware could not start Windows Setup (Not Found). It needs Microsoft's ISO image of Windows 11 for Arm."
+    // An ISO for x64 PCs: the file is the wrong one, which goes, and the creation waits for another (ADR-0104).
+    static let cannotStartSetup = ServiceError.installationMediaRefused(
+        creation: "win", file: "Win11_Arm64.iso", .setupDidNotStart("Not Found"))
 
     @Test func failsAWindowsCreationWhoseFirmwareCannotLoadSetup() async throws {
         let supervisor = makeSupervisor()
@@ -862,12 +865,13 @@ extension VirtualMachineSupervisorTests {
 
         store.setConsole("BdsDxe: failed to load Boot0080 \"Windows Setup\" \(Self.setupPath): Not Found\r\n", of: id)
 
-        await #expect(throws: ServiceError.installationFailed(Self.cannotStartSetup)) { try await creation.value }
+        await #expect(throws: Self.cannotStartSetup) { try await creation.value }
         #expect(control.powerOffCount == 1 && launcher.forceTerminated.isEmpty)
         #expect(
-            try await supervisor.creations().map(\.state) == [
-                .interrupted(.failed("The installation failed: \(Self.cannotStartSetup)"))
-            ])
+            try await supervisor.creations().map(\.state) == [.interrupted(.failed(Self.cannotStartSetup.explanation))])
+        let refused = try #require(try await supervisor.creations().first?.creation)
+        #expect(!refused.mediaStaged && refused.phase == .copy && refused.needsInstallationFile)
+        #expect(await store.discardedInstallationFiles == [refused.id])
     }
 
     // A loader that started returns to the firmware when it fails, which then boots the next option.
@@ -885,7 +889,7 @@ extension VirtualMachineSupervisorTests {
             Self.startsSetup + "BdsDxe: failed to start Boot0080 \"Windows Setup\" \(Self.setupPath): Not Found\r\n",
             of: id)
 
-        await #expect(throws: ServiceError.installationFailed(Self.cannotStartSetup)) { try await creation.value }
+        await #expect(throws: Self.cannotStartSetup) { try await creation.value }
         #expect(control.powerOffCount == 1 && launcher.forceTerminated.isEmpty)
         #expect(control.performed.isEmpty)
     }

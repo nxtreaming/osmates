@@ -860,7 +860,7 @@ import Testing
         try await settled(coordinator)
         try await pause(coordinator)
 
-        await #expect(throws: ServiceError.machinePaused(spec.id, Self.fullVolume)) {
+        await #expect(throws: ServiceError.machinePaused(spec.id, Self.fullVolume, reason: Self.volumeFull)) {
             try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
         }
         #expect(try machine.resizes.isEmpty)
