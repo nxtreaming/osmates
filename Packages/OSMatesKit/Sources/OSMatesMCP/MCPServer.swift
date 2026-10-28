@@ -1,4 +1,6 @@
 import Foundation
+import OSMatesApplication
+import OSMatesDomain
 import Synchronization
 import os
 
@@ -596,8 +598,18 @@ public actor MCPServer {
                 + "or initialize first (\(Self.legacyVersions.joined(separator: ", "))).")
     }
 
-    // Nil when the request ends without a response, as a subscription the client cancelled does.
+    // Every request osmatesd gets while this answers carries the tool, or the method, and the request's id, which the
+    // audit trail records (ADR-0098 point 13).
     private func respond(to method: String, params: JSONValue?, id: JSONValue) async throws -> JSONValue? {
+        let name = method == "tools/call" ? params?["name"]?.stringValue ?? method : method
+        let call = id.intValue.map(String.init) ?? id.stringValue ?? ""
+        return try await AuditContext.$tool.withValue(AuditToolCall(name: name, call: call)) {
+            try await answer(method, params: params, id: id)
+        }
+    }
+
+    // Nil when the request ends without a response, as a subscription the client cancelled does.
+    private func answer(_ method: String, params: JSONValue?, id: JSONValue) async throws -> JSONValue? {
         if method == "initialize" {
             return initialize(params)
         }

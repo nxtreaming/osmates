@@ -1,0 +1,278 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+
+// Which requests the router records, and what of them (ADR-0098 point 2).
+extension DaemonRequest {
+    private enum Kind {
+        // A change, recorded whoever asks.
+        case change
+        // A read that names a machine, recorded for an agent's session only.
+        case read
+        // Waits, reads of events, jobs, approvals and the display's state, listings that name no machine, a worker's
+        // plumbing, a guest program's input and output after its start, and the trail itself.
+        case none
+    }
+
+    private var kind: Kind {
+        switch self {
+        case .start, .stop, .suspendMachine, .pause, .resume, .changeSetting, .remountShares, .perform,
+            .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards, .cloneMachine,
+            .startMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot, .editSnapshot,
+            .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
+            .answerApproval, .grant, .revoke:
+            .change
+        case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
+            .read
+        case .guest(let request, _):
+            switch request {
+            case .startProcess, .signalProcess, .writeFile, .stageClipboard, .setClipboard, .elementAction: .change
+            case .readFile, .fileStatus, .fileDigest, .info, .sessionState, .clipboardState, .readClipboard,
+                .accessibilityTree:
+                .read
+            case .writeInput, .readOutput, .waitForProcess, .releaseProcess: .none
+            }
+        case .status, .listVirtualMachines, .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent,
+            .listTemplates, .latestRestoreImage, .library, .inspectInstallationFile, .inspectDiskImage,
+            .offeredChecksum, .storageEstimate, .events, .job, .jobOutput, .listJobs, .checkIn, .rejoin, .report,
+            .reportProgress, .reportStep, .record, .openAgentSession, .machineAccess, .approvals, .waitForApproval,
+            .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit:
+            .none
+        }
+    }
+
+    // Nil for what this caller's request leaves out of the trail.
+    public func auditCall(by caller: DaemonCaller) -> AuditCall? {
+        switch kind {
+        case .none: return nil
+        case .read where caller != .agent: return nil
+        case .read, .change: break
+        }
+        var call = auditSummary
+        call.detail = auditDetail
+        call.keepsErrorText = keepsErrorText
+        if case .startJob(let request, _) = self {
+            call.op = request.kind.rawValue
+            call.startsJob = true
+        }
+        return call
+    }
+
+    // The request by its name and machine, for the first request of an agent's tool call and a refused caller.
+    public var auditSummary: AuditCall {
+        AuditCall(op: name, machine: auditMachine, keepsErrorText: keepsErrorText)
+    }
+
+    var name: String {
+        if case .guest(let request, _) = self {
+            return AuditDetail.guestOp(request)
+        }
+        return caseName
+    }
+
+    public var caseName: String {
+        Mirror(reflecting: self).children.first?.label ?? String(describing: self)
+    }
+
+    private var auditMachine: AuditMachine? {
+        switch self {
+        case .start(let spec): AuditMachine(id: spec.id, name: spec.name)
+        case .stop(let id, _, _, _), .pause(let id), .resume(let id), .screenshot(let id), .displayState(let id),
+            .waitForDisplay(let id, _, _), .perform(_, let id), .showWindow(let id), .guest(_, let id),
+            .waitForGuestAgent(let id, _), .thumbnail(let id), .checkIn(let id, _), .report(_, let id),
+            .reportProgress(_, let id), .reportStep(_, _, let id), .record(_, let id):
+            AuditMachine(id: id)
+        case .rejoin(let assignment, _, _): AuditMachine(id: assignment.spec.id, name: assignment.spec.name)
+        case .suspendMachine(let name), .info(let name), .changeSetting(_, let name), .remountShares(let name),
+            .resizeDisplay(let name, _, _, _), .signIn(let name, _), .setPassword(_, let name),
+            .sshEndpoint(let name, _, _), .openGuestStream(let name, _), .changeForwards(let name, _, _),
+            .startMachine(let name, _), .deleteMachine(let name), .createSnapshot(let name, _, _),
+            .listSnapshots(let name, _), .revertSnapshot(let name, _), .deleteSnapshot(let name, _),
+            .editSnapshot(let name, _, _), .snapshotScreen(let name, _), .resourceLimits(let name),
+            .log(_, let name, _), .acquireControl(let name, _, _), .releaseControl(let name),
+            .personControl(_, let name), .undoAgentSession(let name):
+            AuditMachine(name: name)
+        case .events(_, let name, _): name.map { AuditMachine(name: $0) }
+        case .cloneMachine(let request): AuditMachine(name: request.name)
+        case .startJob(let request, _): AuditMachine(name: request.machine)
+        case .grant(let request):
+            if case .machine(let name) = request.target { AuditMachine(name: name) } else { nil }
+        case .revoke(let request):
+            if case .machine(let name) = request.target { AuditMachine(name: name) } else { nil }
+        case .status, .listVirtualMachines, .listTemplates, .latestRestoreImage, .library, .inspectInstallationFile,
+            .inspectDiskImage, .offeredChecksum, .storageEstimate, .job, .jobOutput, .cancelJob, .listJobs,
+            .openAgentSession, .machineAccess, .approvals, .answerApproval, .waitForApproval, .permissions,
+            .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit:
+            nil
+        }
+    }
+
+    private var auditDetail: [String: AuditValue] {
+        switch self {
+        case .start(let spec):
+            ["cpu": AuditValue(spec.cpuCount), "memory": AuditValue(spec.memorySize)]
+        case .stop(_, let force, let workspace, let discardingMemory):
+            [
+                "force": AuditValue(force), "workspace": AuditValue(workspace.rawValue),
+                "discardMemory": AuditValue(discardingMemory),
+            ]
+        case .changeSetting(let change, _): AuditDetail.settingChange(change)
+        case .perform(let actions, _): AuditDetail.input(actions)
+        case .resizeDisplay(_, let width, let height, let scale):
+            ["width": AuditValue(width), "height": AuditValue(height)].merging(
+                scale.map { ["scale": AuditValue($0)] } ?? [:]
+            ) { _, new in new }
+        case .guest(let request, _): AuditDetail.guest(request)
+        case .signIn(_, let assumingLocked): ["assumingLocked": AuditValue(assumingLocked)]
+        case .sshEndpoint(_, let user, let renewHostKey):
+            ["renewHostKey": AuditValue(renewHostKey)].merging(user.map { ["user": AuditValue($0)] } ?? [:]) {
+                _, new in new
+            }
+        case .openGuestStream(_, let port): ["port": AuditValue(port)]
+        case .changeForwards(_, let add, let remove): AuditDetail.forwards(adding: add, removing: remove)
+        case .cloneMachine(let request): AuditDetail.clone(request)
+        case .startMachine(_, let options):
+            ["window": AuditValue(options.opensWindow), "network": AuditValue(!options.withoutNetwork)]
+        case .createSnapshot(_, let name, let memory):
+            ["memory": AuditValue(memory)].merging(name.map { ["name": AuditValue($0)] } ?? [:]) { _, new in new }
+        case .revertSnapshot(_, let snapshot), .deleteSnapshot(_, let snapshot), .snapshotScreen(_, let snapshot):
+            ["snapshot": AuditValue(snapshot)]
+        case .editSnapshot(_, let snapshot, let edit):
+            ["snapshot": AuditValue(snapshot)].merging(
+                [edit.name.map { ("name", AuditValue($0)) }, edit.isKept.map { ("kept", AuditValue($0)) }]
+                    .compactMap(\.self)
+            ) { _, new in new }
+        case .log(let source, _, let limit): ["source": AuditValue(source.rawValue), "limit": AuditValue(limit)]
+        case .startJob(let request, _): AuditDetail.job(request)
+        case .cancelJob(let id): ["job": AuditValue(id.description)]
+        case .acquireControl(_, let minutes, _): minutes.map { ["minutes": AuditValue($0)] } ?? [:]
+        case .personControl(let change, _): ["change": AuditValue(change.rawValue)]
+        case .answerApproval(let id, let answer): AuditDetail.answer(id, answer)
+        case .grant(let request):
+            [
+                "client": AuditValue(request.client), "target": AuditValue(Self.target(request.target)),
+                "scopes": .texts(request.scopes.sorted().map(\.rawValue)),
+                "folders": .texts(request.folders.map { $0.path + ($0.readOnly ? " (read-only)" : "") }),
+                "duration": AuditValue(request.duration.rawValue),
+            ]
+        case .revoke(let request):
+            [
+                "client": AuditValue(request.client), "target": AuditValue(Self.target(request.target)),
+                "scopes": .texts(request.scopes.sorted().map(\.rawValue)),
+            ]
+        case .suspendMachine, .pause, .resume, .listVirtualMachines, .info, .remountShares, .screenshot,
+            .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent, .setPassword, .listTemplates,
+            .latestRestoreImage, .library, .thumbnail, .inspectInstallationFile, .inspectDiskImage, .offeredChecksum,
+            .storageEstimate, .deleteMachine, .listSnapshots, .resourceLimits, .events, .job, .jobOutput, .listJobs,
+            .checkIn, .rejoin, .report, .reportProgress, .reportStep, .record, .openAgentSession, .machineAccess,
+            .releaseControl, .undoAgentSession, .approvals, .waitForApproval, .permissions, .bringBackStatus,
+            .auditRecords, .auditMachines, .verifyAudit, .status:
+            [:]
+        }
+    }
+
+    private static func target(_ target: GrantRequest.Target) -> String {
+        switch target {
+        case .machine(let name): "machine \(name)"
+        case .newMachines: "new machines"
+        }
+    }
+
+    private static func target(_ target: RevokeRequest.Target) -> String {
+        switch target {
+        case .everything: "everything"
+        case .machine(let name): "machine \(name)"
+        case .newMachines: "new machines"
+        }
+    }
+
+    // A request that carries a secret keeps its error's case only: programs, creations, clipboard copies, input, a
+    // password, signing in, and the guest's process, file writes and clipboard.
+    public var keepsErrorText: Bool {
+        switch self {
+        case .startJob(let request, _): AuditDetail.keepsErrorText(of: request.kind)
+        case .perform, .setPassword, .signIn: false
+        case .guest(let request, _):
+            switch request {
+            case .startProcess, .writeInput, .writeFile, .stageClipboard, .setClipboard, .readClipboard,
+                .elementAction:
+                false
+            default: true
+            }
+        default: true
+        }
+    }
+}
+
+extension DaemonReply {
+    // How a request ended and what its reply names: the error's case, and its text only when the request carries no
+    // secret; a refusal with its operation and reason; a question by its id.
+    public func auditOutcome(keepingText: Bool) -> (AuditOutcome, [String: AuditValue]) {
+        switch self {
+        case .failure(let error): (Self.outcome(of: error, keepingText: keepingText), [:])
+        case .rejected(let reason):
+            (AuditOutcome(.failed, error: "rejected", text: keepingText ? reason : nil), [:])
+        case .job(let status): (.ok, ["job": AuditValue(status.id.description)])
+        case .machine(let machine):
+            (.ok, ["machineID": AuditValue(machine.id.description), "machineName": AuditValue(machine.name)])
+        case .virtualMachine(let status):
+            (.ok, ["machineID": AuditValue(status.id.description), "state": AuditValue(status.state.rawValue)])
+        case .snapshot(let snapshot): (.ok, ["snapshot": AuditValue(snapshot.id.uuidString)])
+        case .reverted(let result):
+            (.ok, result.savedBefore.map { ["savedBefore": AuditValue($0.id.uuidString)] } ?? [:])
+        case .screenshot(let screenshot): (.ok, AuditDetail.screenshot(screenshot))
+        case .screen(let png):
+            (.ok, png.map { ["bytes": AuditValue($0.count), "sha256": AuditValue(AuditDigest.sha256Hex($0))] } ?? [:])
+        case .guest(let reply): (.ok, Self.detail(of: reply))
+        case .verification(let verification): (.ok, ["verification": AuditValue(verification.status.rawValue)])
+        case .lease(let lease): (.ok, lease.map { ["holder": AuditValue($0.holder.name)] } ?? [:])
+        case .grant(let grant): (.ok, ["grant": AuditValue(grant.id.uuidString)])
+        case .count(let count): (.ok, ["count": AuditValue(count)])
+        case .log(let text): (.ok, ["bytes": AuditValue(text.utf8.count)])
+        case .stopped(let diff): (.ok, diff.map { ["workspaceDiff": AuditValue($0)] } ?? [:])
+        default: (.ok, [:])
+        }
+    }
+
+    private static func outcome(of error: ServiceError, keepingText: Bool) -> AuditOutcome {
+        switch error {
+        case .notPermitted(let denial):
+            AuditOutcome(.refused, error: "notPermitted", operation: denial.operation, reason: reason(denial.reason))
+        case .approvalPending(let ticket):
+            AuditOutcome(.asked, error: "approvalPending", question: ticket.id.description)
+        default:
+            AuditOutcome(.failed, error: caseName(of: error), text: keepingText ? error.description : nil)
+        }
+    }
+
+    private static func reason(_ reason: PermissionDenial.Reason) -> String {
+        switch reason {
+        case .profile(let profile): "profile \(profile.rawValue)"
+        case .personOnly: "person only"
+        case .nothingToControl: "nothing to control"
+        }
+    }
+
+    // The case's name as its synthesized Codable writes it: the one key of its object.
+    static func caseName(of error: ServiceError) -> String {
+        guard let data = try? JSONEncoder().encode(error),
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let name = object.keys.first
+        else { return "error" }
+        return name
+    }
+
+    private static func detail(of reply: GuestReply) -> [String: AuditValue] {
+        switch reply {
+        case .process(let start): ["process": AuditValue(start.process), "pid": AuditValue(start.pid)]
+        case .taken(let bytes): ["taken": AuditValue(bytes)]
+        case .output(let chunk): ["bytes": AuditValue(chunk.data.count)]
+        case .processState(let state): state.exitCode.map { ["exitCode": AuditValue($0)] } ?? [:]
+        case .fileChunk(let chunk): ["bytes": AuditValue(chunk.data.count)]
+        case .fileStatus(let status): ["kind": AuditValue(status.kind.rawValue), "size": AuditValue(status.size)]
+        case .fileDigest(let digest): ["size": AuditValue(digest.size)]
+        case .clipboardChunk(let chunk): ["bytes": AuditValue(chunk.data.count)]
+        case .clipboardSequence(let sequence): ["sequence": AuditValue(sequence)]
+        case .accessibilityTree, .elementAction, .info, .session, .clipboardState, .done: [:]
+        }
+    }
+}

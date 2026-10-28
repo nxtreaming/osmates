@@ -1,0 +1,8 @@
+import OSMatesDomain
+
+public enum AuditContext {
+    // Set by `osmates mcp` while it answers a JSON-RPC request; the XPC client sends it with each request.
+    @TaskLocal public static var tool: AuditToolCall?
+    // Set by osmatesd's router while it serves a request; JobQueue keeps it with the job it starts.
+    @TaskLocal public static var ticket: AuditTicket?
+}

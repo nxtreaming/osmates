@@ -1192,12 +1192,12 @@ extension MachineLibrary {
         defaultUser: String = "dat",
         personSSH: FakePersonSSHConfiguration = FakePersonSSHConfiguration(),
         macName: String = "dats-mac", bundleLock: FakeBundleLock = FakeBundleLock(), appBuild: AppBuild? = nil,
-        gate: UpdateGate = UpdateGate()
+        gate: UpdateGate = UpdateGate(), protecting: [URL] = []
     ) -> MachineLibrary {
         MachineLibrary(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
             bundleLock: bundleLock, host: host, defaultUser: defaultUser, sshCommand: FakeSSHKeys.command,
-            personSSH: personSSH, macName: macName, appBuild: appBuild, gate: gate)
+            personSSH: personSSH, macName: macName, appBuild: appBuild, gate: gate, protecting: protecting)
     }
 }
 

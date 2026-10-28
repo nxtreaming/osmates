@@ -18,17 +18,23 @@ public final class DaemonListener: Sendable {
         public var access: any AgentAccessService
         // Input names the session's caller, so that what it holds goes up when the session ends (ADR-0074).
         public var sessions: any ClientSessions
+        // An agent's session, which the audit trail names (ADR-0098).
+        public var session: AgentSession?
 
         public init(
             service: any VirtualMachineService, jobs: any JobService, access: any AgentAccessService,
-            sessions: any ClientSessions
+            sessions: any ClientSessions, session: AgentSession? = nil
         ) {
             self.service = service
             self.jobs = jobs
             self.access = access
             self.sessions = sessions
+            self.session = session
         }
     }
+
+    // The client above a command's process, for the audit trail only (ADR-0098 point 3).
+    public typealias CommandLineClient = @Sendable (Int32) async -> AuditActor?
 
     private let restart: Restart
 
@@ -40,13 +46,17 @@ public final class DaemonListener: Sendable {
         networkObject: @escaping NetworkObjectProvider,
         build: String,
         host: any UpdateHost,
+        audit: any AuditRecorder,
+        auditing: any AuditService,
+        commandLineClient: @escaping CommandLineClient,
         exit: @escaping @Sendable () -> Void
     ) throws {
         let restart = Restart(exit: exit)
         self.restart = restart
         let router = Router(
             person: person, coordinator: coordinator, openAgentSession: openAgentSession, networkObject: networkObject,
-            build: build, host: host, restart: restart)
+            build: build, host: host, restart: restart, audit: audit, auditing: auditing,
+            commandLineClient: commandLineClient)
         do {
             let listeners = try PeerRole.allCases.map { role in
                 try XPCListener(
@@ -62,6 +72,7 @@ public final class DaemonListener: Sendable {
                         cancellationHandler: { _ in
                             peer.end()
                             Task { await peer.input.ended() }
+                            Task { await router.ended(peer) }
                         }
                     )
                     peer.session.withLock { $0 = session }
@@ -129,6 +140,11 @@ final class Peer: Sendable {
     let agent = Mutex<DaemonListener.Services?>(nil)
     // The session's caller, whatever its role, and its input requests in flight (ADR-0074).
     let input: SessionInput
+    // The MCP calls of an agent's session that reached osmatesd, the newest 1,024, and the client above a command,
+    // found at its first recorded request (ADR-0098).
+    private let calls = Mutex<(seen: Set<String>, order: [String])>(([], []))
+    let commandLine = Mutex<AuditActor?>(nil)
+    static let keptCalls = 1024
 
     init(role: PeerRole, sessions: any ClientSessions) {
         self.role = role
@@ -153,6 +169,18 @@ final class Peer: Sendable {
 
     var hasEnded: Bool { ended.withLock { $0 } }
 
+    // True for the first request of an MCP call.
+    func see(_ call: String) -> Bool {
+        calls.withLock { calls in
+            guard calls.seen.insert(call).inserted else { return false }
+            calls.order.append(call)
+            if calls.order.count > Self.keptCalls {
+                calls.seen.remove(calls.order.removeFirst())
+            }
+            return true
+        }
+    }
+
     func control(build: String) -> (any MachineControl)? {
         session.withLock { $0 }.map { XPCMachineControl(session: $0, build: build) }
     }
@@ -166,6 +194,9 @@ struct Router: Sendable {
     let build: String
     let host: any UpdateHost
     let restart: Restart
+    var audit: (any AuditRecorder)? = nil
+    var auditing: (any AuditService)? = nil
+    var commandLineClient: DaemonListener.CommandLineClient? = nil
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
 
@@ -200,8 +231,10 @@ struct Router: Sendable {
             peer.input.began()
         }
         let build = build
+        let (tool, process) = (MessageEnvelope.tool(of: pending.message), MessageEnvelope.process(of: pending.message))
         Task {
-            let (reply, attachment) = await respond(to: request, from: peer, isFirst: isFirst)
+            let (reply, attachment) = await respond(
+                to: request, from: peer, isFirst: isFirst, tool: tool, process: process)
             do {
                 pending.message.reply(try MessageEnvelope.encode(reply, attachment: attachment, build: build))
             } catch {
@@ -226,8 +259,100 @@ struct Router: Sendable {
         }
     }
 
+    // A recorded request's call is written before it is served and its result after; an agent's call that cannot be
+    // written is refused before anything acts on it (ADR-0098 points 6 and 7).
     func respond(
         to request: Result<(DaemonRequest, HandedFile?), any Error>,
+        from peer: Peer, isFirst: Bool, tool: AuditToolCall? = nil, process: Int32? = nil
+    ) async -> (DaemonReply, xpc_object_t?) {
+        guard let audit, case .success((let body, _)) = request else {
+            return await serve(request, from: peer, isFirst: isFirst)
+        }
+        let caller = peer.caller
+        let tool = caller == .agent ? tool : nil
+        guard body.allowedCallers.contains(caller) else {
+            let ticket = try? await audit.begin(
+                body.auditSummary, by: await actor(of: peer, caller, process: process), tool: tool)
+            let reply = await serve(request, from: peer, isFirst: isFirst)
+            await audit.end(ticket, reply.0.auditOutcome(keepingText: body.keepsErrorText).0, detail: [:])
+            return reply
+        }
+        let firstOfCall = tool.map { peer.see($0.call) } ?? false
+        guard let call = body.auditCall(by: caller) ?? (firstOfCall ? body.auditSummary : nil) else {
+            let reply = await serve(request, from: peer, isFirst: isFirst)
+            if case .openAgentSession = body, let session = peer.agent.withLock({ $0 })?.session {
+                await audit.session(AuditActor(agent: session), opened: true, detail: Self.detail(of: session))
+            }
+            return reply
+        }
+        let ticket: AuditTicket?
+        do {
+            ticket = try await audit.begin(call, by: await actor(of: peer, caller, process: process), tool: tool)
+        } catch let error as ServiceError {
+            return (.failure(error), nil)
+        } catch {
+            return (.failure(.auditUnavailable(String(describing: error))), nil)
+        }
+        let reply = await AuditContext.$ticket.withValue(ticket) {
+            await serve(request, from: peer, isFirst: isFirst)
+        }
+        let (outcome, detail) = reply.0.auditOutcome(keepingText: call.keepsErrorText)
+        await audit.end(ticket, outcome, detail: detail)
+        return reply
+    }
+
+    // An agent's session ends with its connection.
+    func ended(_ peer: Peer) async {
+        guard let session = peer.agent.withLock({ $0 })?.session else { return }
+        await audit?.session(AuditActor(agent: session), opened: false, detail: [:])
+    }
+
+    // Who asks: a command's process names the client above it, found once a connection and recorded as its session.
+    private func actor(of peer: Peer, _ caller: DaemonCaller, process: Int32?) async -> AuditActor {
+        switch caller {
+        case .app: return AuditActor(kind: .app)
+        case .worker: return AuditActor(kind: .window)
+        case .agent:
+            return peer.agent.withLock { $0 }?.session.map(AuditActor.init(agent:)) ?? AuditActor(kind: .agent)
+        case .person:
+            if let known = peer.commandLine.withLock({ $0 }) {
+                return known
+            }
+            let found =
+                if let process {
+                    await commandLineClient?(process) ?? AuditActor(kind: .cli, session: "\(process)")
+                } else { AuditActor(kind: .cli) }
+            let isFirst = peer.commandLine.withLock { known in
+                defer { known = known ?? found }
+                return known == nil
+            }
+            if isFirst {
+                await audit?.session(found, opened: true, detail: [:])
+            }
+            return peer.commandLine.withLock { $0 } ?? found
+        }
+    }
+
+    private static func detail(of session: AgentSession) -> [String: AuditValue] {
+        let client = session.client
+        var detail: [String: AuditValue] = [
+            "key": AuditValue(client.key), "kind": AuditValue(client.kind.rawValue), "name": AuditValue(client.name),
+            "profile": AuditValue(session.profile.rawValue),
+            "process": AuditValue(session.process.processIdentifier),
+        ]
+        for (key, value) in [
+            ("organization", client.organization), ("signer", client.signer), ("executable", client.executable),
+            ("reportedName", client.reportedName),
+        ] {
+            if let value {
+                detail[key] = AuditValue(value)
+            }
+        }
+        return detail
+    }
+
+    private func serve(
+        _ request: Result<(DaemonRequest, HandedFile?), any Error>,
         from peer: Peer, isFirst: Bool
     ) async -> (DaemonReply, xpc_object_t?) {
         do {
@@ -411,6 +536,12 @@ struct Router: Sendable {
                 return (.count(try await access.revoke(request)), nil)
             case .bringBackStatus:
                 return (.bringBack(await host.bringBackStatus()), nil)
+            case .auditRecords(let query):
+                return (.auditPage(try await reading().auditRecords(query)), nil)
+            case .auditMachines:
+                return (.auditMachines(try await reading().auditMachines()), nil)
+            case .verifyAudit:
+                return (.auditVerification(try await reading().verifyAudit()), nil)
             }
         } catch let error as ServiceError {
             return (.failure(error), nil)
@@ -424,11 +555,16 @@ struct Router: Sendable {
 extension Router {
     // An agent's session is told what it may not do; anything else is a program that should not have asked.
     static func refusal(of request: DaemonRequest, by caller: DaemonCaller) -> ServiceError {
-        let name = Mirror(reflecting: request).children.first?.label ?? String(describing: request)
+        let name = request.caseName
         guard caller == .agent else {
             return .invalidInput("osmatesd does not take \(name) from the \(caller.rawValue).")
         }
         return .notPermitted(PermissionDenial(operation: name, reason: .personOnly))
+    }
+
+    private func reading() throws -> any AuditService {
+        guard let auditing else { throw ServiceError.auditUnavailable("this osmatesd keeps no audit trail") }
+        return auditing
     }
 
     private func control(of peer: Peer) throws -> any MachineControl {
@@ -461,12 +597,17 @@ extension Router {
             guard let drain = request.drain else {
                 return BootstrapMessages.refused("The drain names no application.", build: build)
             }
+            let ticket = try? await audit?.begin(
+                AuditCall(op: "updateDrain", detail: AuditDetail.drain(drain.choices)), by: AuditActor(kind: .app),
+                tool: nil)
             do {
                 let plan = try await host.drain(drain.choices, application: drain.application, caller: request.sender)
+                await audit?.end(ticket, .ok, detail: [:])
                 return BootstrapMessages.plan(plan, build: build)
             } catch {
-                return BootstrapMessages.refused(
-                    (error as? ServiceError)?.description ?? String(describing: error), build: build)
+                let reason = (error as? ServiceError)?.description ?? String(describing: error)
+                await audit?.end(ticket, AuditOutcome(.failed, error: "drain", text: reason), detail: [:])
+                return BootstrapMessages.refused(reason, build: build)
             }
         case .foreignWorker where role == .worker:
             guard let worker = request.worker, let session = peer.session.withLock({ $0 }) else {

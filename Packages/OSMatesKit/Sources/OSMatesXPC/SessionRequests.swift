@@ -13,7 +13,7 @@ extension XPCSession {
         attachment: XPCObject? = nil,
         build: String
     ) async throws -> (reply: Reply, attachment: XPCObject?) {
-        let message = try MessageEnvelope.encode(body, attachment: attachment?.object, build: build)
+        let message = try MessageEnvelope.request(body, attachment: attachment?.object, build: build)
         return try await send(message) { dictionary in
             switch MessageEnvelope.peek(dictionary, build: build) {
             case .ours:

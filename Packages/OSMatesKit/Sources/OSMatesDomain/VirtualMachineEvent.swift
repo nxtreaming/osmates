@@ -292,3 +292,57 @@ public enum MachineLogSource: String, Codable, Hashable, Sendable, CaseIterable 
     // The machine's events.
     case events
 }
+
+extension VirtualMachineEvent.Kind {
+    // The events the audit trail keeps: lifecycle, leases, workspaces and the guest's network (ADR-0098 point 2). Each
+    // new kind decides here.
+    public var audited: (op: String, detail: [String: AuditValue])? {
+        switch self {
+        case .state(let state, let detail):
+            (
+                "state",
+                ["state": AuditValue(state.rawValue)].merging(detail.map { ["detail": AuditValue($0)] } ?? [:]) {
+                    _, new in new
+                }
+            )
+        case .created: ("created", [:])
+        case .deleted: ("deleted", [:])
+        case .creationStarted: ("creationStarted", [:])
+        case .creationInterrupted(let interruption):
+            ("creationInterrupted", ["reason": AuditValue(interruption.description)])
+        case .restarted(let inARow): ("restarted", inARow.map { ["inARow": AuditValue($0)] } ?? [:])
+        case .resumedFromMemory(let memory): ("resumedFromMemory", ["memory": AuditValue(memory.description)])
+        case .suspensionDiscarded: ("suspensionDiscarded", [:])
+        case .stopCodeShown(let code): ("stopCodeShown", ["code": AuditValue(code.description)])
+        case .guestKernelFault(let fault): ("guestKernelFault", ["fault": AuditValue(fault.description)])
+        case .controlStarted(let holder): ("controlStarted", ["holder": AuditValue(holder)])
+        case .controlPaused(let holder): ("controlPaused", ["holder": AuditValue(holder)])
+        case .controlResumed(let holder): ("controlResumed", ["holder": AuditValue(holder)])
+        case .controlEnded(let holder, let reason):
+            ("controlEnded", ["holder": AuditValue(holder), "reason": AuditValue(reason.rawValue)])
+        case .personTookControl: ("personTookControl", [:])
+        case .keptCloneUnseen: ("keptCloneUnseen", [:])
+        case .networkChanged(let network): ("networkChanged", ["network": AuditValue(network.description)])
+        case .workspacePushed(let folder, let guestPath):
+            ("workspacePushed", ["folder": AuditValue(folder), "guestPath": AuditValue(guestPath)])
+        case .workspaceDiffTaken(let path, let changes, let returnPaths, let atStop):
+            (
+                "workspaceDiffTaken",
+                [
+                    "path": AuditValue(path), "changes": AuditValue(changes), "returnPaths": AuditValue(returnPaths),
+                    "atStop": AuditValue(atStop),
+                ]
+            )
+        case .workspaceKept(let reason): ("workspaceKept", ["reason": AuditValue(reason)])
+        case .workspaceForgotten(let reason): ("workspaceForgotten", ["reason": AuditValue(reason)])
+        case .agentConnected, .agentUpdating, .agentUpdateFailed, .agentLost, .guestUnresponsive, .loginScreen,
+            .signedIn, .locked, .unlocked, .dialogShown, .dialogClosed, .displayChanged, .shareUnavailable,
+            .compactionStarted, .compactionEnded, .diskGrowthStarted, .diskGrowthEnded, .diskGrown, .partitionGrown,
+            .partitionGrowthWaits, .partitionGrowthFailed, .diskCounted, .snapshotsChanged, .settingsChanged,
+            .automaticSnapshotFailed, .automaticSnapshotWithoutMemory, .retentionFailed, .clockChanged,
+            .forwardUnavailable, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayCollapsed,
+            .shareReplayOff:
+            nil
+        }
+    }
+}

@@ -35,6 +35,8 @@ public actor MachineLibrary {
     private var revertTargets: Set<UUID> = []
     // An outdated osmatesd takes no file from its replaced bundle (ADR-0093 point 5).
     private let gate: UpdateGate
+    // OSMates' own folders, the audit trail's among them (ADR-0098 point 12).
+    private let protecting: [URL]
 
     public init(
         store: any MachineStore,
@@ -52,9 +54,11 @@ public actor MachineLibrary {
         hostBuild: String? = nil,
         appBuild: AppBuild? = nil,
         hostUserID: UInt32? = nil,
-        gate: UpdateGate = UpdateGate()
+        gate: UpdateGate = UpdateGate(),
+        protecting: [URL] = []
     ) {
         self.gate = gate
+        self.protecting = protecting
         self.hostBuild = hostBuild
         self.appBuild = appBuild
         self.hostUserID = hostUserID
@@ -876,10 +880,10 @@ public actor MachineLibrary {
         _ = try? await writeSSHConfiguration()
     }
 
-    // Folders no share may hold or be inside: the machines' disks, the images new machines start from (ADR-0043) and
-    // OSMates' ssh_config (ADR-0056).
+    // OSMates' own folders, which no share may hold or be inside: the machines' disks, the images new machines start
+    // from (ADR-0043), OSMates' ssh_config (ADR-0056) and its Application Support and Caches folders (ADR-0098).
     public nonisolated var protectedFolders: [URL] {
-        [store.library, images.directory, store.sshConfiguration.deletingLastPathComponent()]
+        [store.library, images.directory, store.sshConfiguration.deletingLastPathComponent()] + protecting
     }
 
     public nonisolated func checkShares(_ shares: [SharedFolder]) throws {

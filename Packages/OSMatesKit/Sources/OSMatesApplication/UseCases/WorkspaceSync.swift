@@ -132,16 +132,21 @@ public struct WorkspaceSync: Sendable {
         return tree
     }
 
-    // The Mac's git would read what a guest wrote through a share; the library and image cache hold every disk.
+    // The Mac's git would read what a guest wrote through a share; OSMates' own folders hold every disk and the audit
+    // trail.
     private func refuseReachable(_ path: String, as subject: String) async throws {
         let url = URL(filePath: path).standardizedFileURL
-        for protected in library.protectedFolders where SharedFolder.overlap(url, protected) {
+        let onVolume = URL(filePath: host.volumePath(url.path(percentEncoded: false)))
+        func reaches(_ folder: URL) -> Bool {
+            SharedFolder.overlap(onVolume, URL(filePath: host.volumePath(folder.path(percentEncoded: false))))
+        }
+        for protected in library.protectedFolders where reaches(protected) {
             throw ServiceError.workspaceRefused(
-                "\(subject), \(url.path(percentEncoded: false)), holds or is inside OSMates' machine library or image "
-                    + "cache; push another folder.")
+                "\(subject), \(url.path(percentEncoded: false)), holds or is inside OSMates' own folders; push another "
+                    + "folder.")
         }
         for machine in try await library.machines() {
-            for share in machine.shares where !share.readOnly && share.overlaps(url) {
+            for share in machine.shares where !share.readOnly && reaches(share.folder) {
                 throw ServiceError.workspaceRefused(
                     "\(subject), \(url.path(percentEncoded: false)), is, holds or is inside share \(share.name) of "
                         + "\(machine.name), which its guest can write; make the share read-only, or push another "

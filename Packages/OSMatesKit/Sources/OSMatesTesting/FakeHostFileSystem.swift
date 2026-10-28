@@ -15,6 +15,7 @@ public final class FakeHostFileSystem: HostFileSystem {
         var unpackedLink: String?
         var links: Set<String> = []
         var aliases: [String: String] = [:]
+        var firmlinks: [String: String] = [:]
         var handed: [String: String] = [:]
         var linkTargets: [String: String] = [:]
         var specials: Set<String> = []
@@ -138,6 +139,11 @@ public final class FakeHostFileSystem: HostFileSystem {
         state.withLock { $0.aliases[path] = target }
     }
 
+    // A folder also reached by `path`, as macOS makes /Users of /System/Volumes/Data/Users.
+    public func firmlink(_ path: String, to volume: String) {
+        state.withLock { $0.firmlinks[path] = volume }
+    }
+
     // Where a file handed over with this name is.
     public func hand(_ name: String, from path: String) {
         state.withLock { $0.handed[name] = path }
@@ -159,6 +165,15 @@ public final class FakeHostFileSystem: HostFileSystem {
 
     public func contains(_ folder: String, _ item: String) -> Bool {
         item == folder || item.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/")
+    }
+
+    public func volumePath(_ path: String) -> String {
+        state.withLock { state in
+            for (link, volume) in state.firmlinks where path == link || path.hasPrefix(link + "/") {
+                return volume + path.dropFirst(link.count)
+            }
+            return path
+        }
     }
 
     public func path(of file: HandedFile) -> String? {

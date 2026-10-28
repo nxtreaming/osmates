@@ -379,12 +379,17 @@ public struct TransferResult: Codable, Hashable, Sendable {
     public var bytes: UInt64
     public var files: Int
     public var verification: Verification
+    // The file's SHA-256 both ends had; nil for a folder.
+    public var sha256: String?
 
-    public init(destination: String, bytes: UInt64, files: Int, verification: Verification) {
+    public init(
+        destination: String, bytes: UInt64, files: Int, verification: Verification, sha256: String? = nil
+    ) {
         self.destination = destination
         self.bytes = bytes
         self.files = files
         self.verification = verification
+        self.sha256 = sha256
     }
 }
 

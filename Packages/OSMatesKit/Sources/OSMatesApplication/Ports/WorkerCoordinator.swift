@@ -79,8 +79,7 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
     public var lock: URL?
     // Set when the machine joins a network that the supervisor owns (`NetworkOwnership.daemon`).
     public var sharedNetwork: NetworkLease?
-    // Folders no share may hold or be inside, as osmatesd has them: the machine library and the image cache
-    // (ADR-0043).
+    // Folders no share may hold or be inside, as osmatesd has them: OSMates' own (ADR-0043, ADR-0098).
     public var protectedFolders: [URL]
     public var installation: Installation?
     // False: the worker builds the machine's window without showing it (ADR-0071).

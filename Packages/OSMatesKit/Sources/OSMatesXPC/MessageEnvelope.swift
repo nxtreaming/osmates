@@ -8,6 +8,10 @@ import XPC
 enum MessageEnvelope {
     static let bodyKey = "body"
     static let attachmentKey = "attachment"
+    // The sender's process, and inside an agent's MCP request the tool or method and the request's id, which osmatesd
+    // records as reported (ADR-0098 point 13).
+    static let processKey = "process"
+    static let toolKey = "tool"
 
     enum Kind: Equatable {
         // Read whatever its build, as BootstrapMessages has it.
@@ -17,9 +21,10 @@ enum MessageEnvelope {
         case ours
     }
 
-    static func encode(_ body: some Encodable, attachment: xpc_object_t? = nil, build: String) throws
-        -> XPCDictionary
-    {
+    static func encode(
+        _ body: some Encodable, attachment: xpc_object_t? = nil, build: String, process: Int32? = nil,
+        tool: AuditToolCall? = nil
+    ) throws -> XPCDictionary {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         let data = try encoder.encode(body)
@@ -30,7 +35,33 @@ enum MessageEnvelope {
         if let attachment {
             dictionary[attachmentKey] = attachment
         }
+        if let process {
+            dictionary[processKey] = Int64(process)
+        }
+        if let tool {
+            dictionary[toolKey] = tool.name + "#" + tool.call
+        }
         return dictionary
+    }
+
+    // A request names its process and, inside an agent's MCP request, the tool call `osmates mcp` answers.
+    static func request(_ body: some Encodable, attachment: xpc_object_t? = nil, build: String) throws
+        -> XPCDictionary
+    {
+        try encode(body, attachment: attachment, build: build, process: getpid(), tool: AuditContext.tool)
+    }
+
+    // A name never holds `#`; a value out of bounds is dropped.
+    static func tool(of dictionary: XPCDictionary) -> AuditToolCall? {
+        guard let text: String = dictionary[toolKey], text.utf8.count <= 2 * AuditToolCall.maximumLength + 1,
+            let mark = text.firstIndex(of: "#")
+        else { return nil }
+        return AuditToolCall(name: String(text[..<mark]), call: String(text[text.index(after: mark)...]))
+    }
+
+    static func process(of dictionary: XPCDictionary) -> Int32? {
+        let process: Int64? = dictionary[processKey]
+        return process.flatMap { Int32(exactly: $0) }.flatMap { $0 > 0 ? $0 : nil }
     }
 
     static func peek(_ dictionary: XPCDictionary, build: String) -> Kind {
