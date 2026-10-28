@@ -7,6 +7,9 @@ import Synchronization
 import XPC
 import os
 
+// The phases of an agent's input in osmatesd and the worker (ADR-0074 point 16).
+let inputPathSignposter = OSSignposter(subsystem: "com.osmates.OSMates", category: "input-path")
+
 public final class DaemonListener: Sendable {
     public typealias NetworkObjectProvider = @Sendable (NetworkLease) -> xpc_object_t?
     // Opens an agent's session for `osmates mcp`, whose requests then go to the services it returns (ADR-0077).
@@ -240,9 +243,14 @@ struct Router: Sendable {
         if isInput {
             peer.input.began()
         }
+        let name = (try? request.get().0.caseName) ?? "undecodable"
+        let interval = inputPathSignposter.beginInterval(
+            "request", id: inputPathSignposter.makeSignpostID(),
+            "\(name, privacy: .public) \(peer.caller.rawValue, privacy: .public)")
         let build = build
         let (tool, process) = (MessageEnvelope.tool(of: pending.message), MessageEnvelope.process(of: pending.message))
         Task {
+            defer { inputPathSignposter.endInterval("request", interval) }
             let (reply, attachment) = await respond(
                 to: request, from: peer, isFirst: isFirst, tool: tool, process: process)
             do {
@@ -296,7 +304,9 @@ struct Router: Sendable {
             return reply
         }
         let ticket: AuditTicket?
+        let interval = inputPathSignposter.beginInterval("audit", id: inputPathSignposter.makeSignpostID())
         do {
+            defer { inputPathSignposter.endInterval("audit", interval) }
             ticket = try await audit.begin(call, by: await actor(of: peer, caller, process: process), tool: tool)
         } catch let error as ServiceError {
             return (.failure(error), nil)

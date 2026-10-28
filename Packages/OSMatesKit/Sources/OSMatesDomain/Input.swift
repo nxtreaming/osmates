@@ -95,6 +95,13 @@ public enum InputAction: Codable, Hashable, Sendable {
     }
 }
 
+extension [InputAction] {
+    // The actions' own names, which a signpost may carry: never a key's text or a point.
+    public var caseNames: String {
+        map { Mirror(reflecting: $0).children.first?.label ?? "action" }.joined(separator: ",")
+    }
+}
+
 // Who sent input to a machine. osmatesd names each client's session when it accepts it; a client never names itself,
 // so one cannot let go of another's keys (ADR-0074).
 public enum InputCaller: Hashable, Codable, Sendable {
