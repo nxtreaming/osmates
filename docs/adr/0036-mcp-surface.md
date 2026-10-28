@@ -30,6 +30,10 @@
   or resource reads the audit trail; the tool count stays 39.
   Points 1 and 9 are amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md): no tool or
   resource reads a recording; the tool count stays 39; `vm_info` says whether the machine records agents' sessions.
+  Points 2, 3 and 9 are amended by [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md): both
+  forms of a result carry the guest's text inside `<guest-data>` marks and `guest_data` members, bounded at 32 KiB; a
+  clipboard read with an image keeps no structured content; the info and events resources are marked; the tool count
+  stays 39.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests` (with `everyToolWithAnImageTakesItsSizeAndFormat`), `MCPServerTests`,
   `MCPApprovalTests` (`refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`),

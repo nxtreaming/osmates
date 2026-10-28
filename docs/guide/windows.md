@@ -86,7 +86,7 @@ osmates vm copy notes.txt 'win:C:\Users\Public\'
 
 ## Get Windows back when it won't start
 
-A Windows that restarts 5 times in a row, each within 3 minutes, is turned off. That counts restarts before its guest agent answered, or with a stop code on screen. `vm info` names the stop code.
+A Windows that restarts 5 times in a row, each within 3 minutes, is turned off. That counts restarts before its guest agent answered, or with a stop code on screen. `vm info` gives the stop code's number and `vm events` its name.
 
 After two failed starts, Windows goes to Windows RE, as a PC does. Windows RE waits there, or rolls back an update that a cut left half done. Then Windows boots, after a restart or at the next start.
 

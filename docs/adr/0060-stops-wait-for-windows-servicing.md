@@ -46,7 +46,9 @@
   the stop's wait and the recovery key, which they say the README covers, are in `docs/guide/windows.md`. Point 4 is
   amended by part 4 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) (point 20): a revert turns a running, paused
   or starting machine off once the snapshot its policy takes first is saved, without the guest's shutdown, and still
-  waits for a machine that was already shutting down.
+  waits for a machine that was already shutting down. Point 7 is amended by
+  [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md): the loop's detail names the stop
+  code's number only, or says a stop code showed; its `stopCodeShown` event keeps the name read off the screen.
 - Date: 2026-10-18
 - Evidence: `WindowsScreenTests`, `GuestRestartsTests`, `ShutdownWaitTests`, `DeadlineTests`,
   `TextRecognitionDeadlineTests`, `TerminationSignalTests`, `NVMeTests.countsTheBytesOfWritesThatWentThrough`,

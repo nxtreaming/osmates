@@ -9,6 +9,8 @@
   refs 10 minutes after the last request and lives for the login session; AX's calls report these patterns; the
   roles gain `heading` and `switch`; and the tools describe both systems. The walk, refs and queue are shared, and
   UI Automation's rules moved to `uia.rs`.
+  [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md) adds that `screen_elements` stops
+  listing at a result's 32 KiB of the guest's text, as `budget`, and cuts its structured strings as its text does.
 - Date: 2026-10-17
 - Evidence: the agent's tests on a fake tree (`cd osmates-agent && cargo test`:
   `lists_a_window_in_preorder_with_refs_and_boxes`, `a_deep_tree_is_flat_and_cut_at_its_depth`,

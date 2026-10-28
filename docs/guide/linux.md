@@ -96,7 +96,7 @@ A Linux machine with a display saves its memory only while its guest drives the 
 
 ## Read a kernel panic
 
-A guest whose kernel panics and doesn't come back leaves its machine `failed`, and `osmates vm info` shows the panic. That needs the kernel's messages in the console log. The library's images write them there from their second boot. [Some images don't](known-issues.md#some-linux-images-keep-kernel-messages-off-the-console-log).
+A guest whose kernel panics and doesn't come back leaves its machine `failed`. `osmates vm events <vm>` and `osmates vm logs <vm> --source console` show the kernel's message. That needs the kernel's messages in the console log. The library's images write them there from their second boot. [Some images don't](known-issues.md#some-linux-images-keep-kernel-messages-off-the-console-log).
 
 ## Find its files on your Mac
 

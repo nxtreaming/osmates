@@ -18,6 +18,8 @@
   `MachineSettingChange`, with when each applies. [ADR-0084](0084-port-forwards-through-the-guest-agent.md) adds
   `forward` and `unforward`, which apply live like a share, and `changeForwards`, a request of several checked whole
   first.
+  [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md) amends it: `vm_read_clipboard` shows 32
+  KiB of text and the paths that fit, marked, and no structured content with an image.
 - Date: 2026-10-10
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `clipboard_methods_refuse_unknown_fields`,
   `every_method_refuses_unknown_fields`, `a_stage_fills_ranges_in_any_order`, `a_stage_stops_at_its_limit`,

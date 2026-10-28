@@ -32,6 +32,8 @@
   there that more than 2,048 paths collapse to, reach no watcher in the guest. A deletion one folder down replays that
   folder, which the watch hears. The engine's file server takes the time, so the engine replays the share's folder as
   before.
+  [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md) amends what a result carries: the
+  workspace report first, its paths marked within 8 KiB, and what the 32 KiB budget leaves of the patch, not 256 KiB.
 - Date: 2026-10-26
 - Evidence: `ReturnPathTests`, `WorkspaceCollisionsTests`, `GitPatchTests`, `Base85Tests` (lines of git 2.54.0's `git
   diff --binary`), `LineDiffTests`, `WorkspaceStreamTests` (`refusesAStreamPastWhatTheAgentSends`), `WorkspaceTests`,
