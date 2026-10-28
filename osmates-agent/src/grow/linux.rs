@@ -137,6 +137,7 @@ pub fn grow_partition(
 
 // True once the program ended, whatever its exit: cloud-init's status exits 1 for an error and 2 for a degraded run,
 // both finished (cloudinit/cmd/status.py). A program that cannot start counts as finished.
+#[cfg_attr(all(windows, test), expect(dead_code))]
 pub fn waits_for(program: &std::path::Path, arguments: &[&str], limit: Duration) -> bool {
     let Ok(mut child) = Command::new(program)
         .args(arguments)
@@ -546,7 +547,9 @@ mod tests {
         );
     }
 
+    // It runs /bin/sh, which the agent's tests on Windows lack.
     #[test]
+    #[cfg(unix)]
     fn a_finished_cloud_init_counts_whatever_its_exit() {
         let shell = std::path::Path::new("/bin/sh");
         assert!(waits_for(shell, &["-c", "exit 2"], Duration::from_secs(10)));

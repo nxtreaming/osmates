@@ -200,7 +200,8 @@ extension IntegrationTests.Windows {
         #expect(try shownSize(of: name, in: environment) == size, "cycle \(index): the display's size")
         try environment.run(environment.cli, "snapshot", "delete", name, snapshotName)
 
-        let lines = (try? environment.workerLog(of: name, since: cycleStarted)) ?? []
+        // The snapshot's worker logged its save and hold, and the revert turned it off.
+        let lines = (try? environment.workersLog(of: name, since: cycleStarted)) ?? []
         let holds = lines.compactMap {
             $0.firstMatch(of: /The snapshot held \S+ for ([0-9.]+) s, ([0-9.]+) s of it saving its memory/)
                 .flatMap { match in Double(match.1).map { (seconds: $0, saving: Double(match.2) ?? 0) } }

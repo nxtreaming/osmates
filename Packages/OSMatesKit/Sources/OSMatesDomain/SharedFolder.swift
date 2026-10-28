@@ -214,6 +214,14 @@ public struct SharePaths: Hashable, Sendable {
         return nil
     }
 
+    // A share's own folder, the share's root in the guest, matched without regard to case as guestPath(of:) does.
+    public func isShareFolder(_ macPath: String) -> Bool {
+        guard let components = SharedFolder.components(of: macPath)?.map({ $0.lowercased() }) else { return false }
+        return shares.contains {
+            SharedFolder.components(of: $0.folder.path(percentEncoded: false))?.map { $0.lowercased() } == components
+        }
+    }
+
     // The Mac's path for a guest path inside a share, of names the guest gave: nil outside the shares, and for a
     // component that would leave its folder. The caller checks that no component of it is a symbolic link, and takes
     // the names the folder holds, since Windows may give them in another case.

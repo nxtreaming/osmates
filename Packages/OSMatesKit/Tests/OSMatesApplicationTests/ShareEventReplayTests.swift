@@ -24,10 +24,12 @@ import Testing
         let staleItems = Mutex<Int?>(nil)
     }
 
-    func replay(system: GuestOperatingSystem = .linux, ignoringSelf: Bool = false) -> ShareEventReplay {
+    func replay(system: GuestOperatingSystem = .linux, engine: VirtualMachineEngineKind = .virtualization)
+        -> ShareEventReplay
+    {
         let sent = sent
         return ShareEventReplay(
-            host: ShareEventReplay.Host(watcher: watcher, files: files), ignoringSelf: ignoringSelf, system: system,
+            host: ShareEventReplay.Host(watcher: watcher, files: files), engine: engine, system: system,
             send: { items in
                 sent.batches.withLock { $0.append(items) }
                 let fresh = sent.fresh.withLock { $0 }
@@ -75,6 +77,23 @@ import Testing
         watcher.send([FolderChange(path: "/Users/dat/work/src/gone.c")])
         try await eventually { batches.count == 1 }
         #expect(batches.first?.map(\.path) == ["/mnt/osmates/work/src"])
+    }
+
+    // Virtualization.framework refuses a time on a share's own folder (EPERM, as root and as the account, through a
+    // path or a descriptor), so a deletion there replays nothing; the engine's file server takes it.
+    @Test(arguments: [VirtualMachineEngineKind.virtualization, .hypervisor])
+    func aDeletionInAShareRootReplaysTheRootOnTheEngineOnly(engine: VirtualMachineEngineKind) async throws {
+        let replay = replay(engine: engine)
+        await replay.serve([Self.work], root: Self.root)
+        files.addFolder("/Users/dat/work")
+        files.setModified("/Users/dat/work", seconds: 1_800_000_100)
+        file("/Users/dat/work/kept.c")
+        watcher.send([FolderChange(path: "/Users/dat/work/gone.c"), FolderChange(path: "/Users/dat/work/kept.c")])
+        try await eventually { batches.count == 1 }
+        let expected =
+            engine == .virtualization
+            ? ["/mnt/osmates/work/kept.c"] : ["/mnt/osmates/work", "/mnt/osmates/work/kept.c"]
+        #expect(batches.first?.map(\.path) == expected)
     }
 
     @Test func dropsItsOwnEchoAndTakesALaterChange() async throws {
@@ -142,7 +161,7 @@ import Testing
     }
 
     @Test func theEnginesWatchesLeaveOutTheWorkersOwnWrites() async throws {
-        let replay = replay(ignoringSelf: true)
+        let replay = replay(engine: .hypervisor)
         await replay.serve([Self.work], root: Self.root)
         #expect(watcher.openWatches.first?.ignoringSelf == true)
     }

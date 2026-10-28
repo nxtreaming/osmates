@@ -113,6 +113,75 @@ import Virtualization
         #expect(!VirtualMachineConfigurationBuilder.savedMemoryNeedsUSBDriver(mac), "macOS drives its USB controller")
     }
 
+    static func linuxSpec(savedState: SavedStateSource? = nil, suspension: URL? = nil) -> VirtualMachineSpec {
+        VirtualMachineSpec(
+            name: "spec", cpuCount: 1, memorySize: 512 << 20,
+            boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/vm/Image"), commandLine: "console=hvc0")),
+            savedState: savedState, suspension: suspension)
+    }
+
+    static func identifier(of configuration: VZVirtualMachineConfiguration) -> Data? {
+        (configuration.platform as? VZGenericPlatformConfiguration)?.machineIdentifier.dataRepresentation
+    }
+
+    static func folder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(
+            path: "builder-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    // ADR-0064 point 16: Virtualization.framework restores memory only into the identifier it was saved with, which a
+    // spec without an identifier file finds beside its saved memory, whichever saved state it starts from.
+    @Test(arguments: [true, false])
+    func aResumeWithoutAnIdentifierFileTakesTheSavedOne(fromSuspension: Bool) throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let saved = VZGenericMachineIdentifier().dataRepresentation
+        try saved.write(to: SavedStateFiles(url: folder).machineIdentifier)
+        let spec =
+            fromSuspension
+            ? Self.linuxSpec(savedState: .suspension, suspension: folder)
+            : Self.linuxSpec(savedState: .snapshot(folder))
+
+        let configuration = try VirtualMachineConfigurationBuilder().assemble(for: spec, networkAttachment: nil)
+
+        #expect(Self.identifier(of: configuration) == saved)
+        #expect(VirtualMachineConfigurationBuilder.identifierToKeep(for: spec, in: configuration) == saved)
+    }
+
+    // A cold start of such a spec gets a new identifier, which its save keeps; a spec with an identifier file keeps it
+    // there, and its saved state holds none.
+    @Test func aSaveKeepsTheIdentifierOnlyWithoutAnIdentifierFile() throws {
+        let builder = VirtualMachineConfigurationBuilder()
+        let spec = Self.linuxSpec()
+        let first = try builder.assemble(for: spec, networkAttachment: nil)
+        let second = try builder.assemble(for: spec, networkAttachment: nil)
+        #expect(Self.identifier(of: first) != Self.identifier(of: second))
+        #expect(VirtualMachineConfigurationBuilder.identifierToKeep(for: spec, in: first) == Self.identifier(of: first))
+
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try VZGenericMachineIdentifier().dataRepresentation.write(to: SavedStateFiles(url: folder).machineIdentifier)
+        var library = Self.linuxSpec(savedState: .snapshot(folder))
+        let ownFile = folder.appending(path: "own-identifier.bin")
+        library.machineIdentifierFile = ownFile
+        let own = try builder.assemble(for: library, networkAttachment: nil)
+        #expect(Self.identifier(of: own) == (try Data(contentsOf: ownFile)))
+        #expect(VirtualMachineConfigurationBuilder.identifierToKeep(for: library, in: own) == nil)
+    }
+
+    @Test func refusesASavedIdentifierItCannotRead() throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data("not an identifier".utf8).write(to: SavedStateFiles(url: folder).machineIdentifier)
+
+        #expect(throws: VirtualizationError.self) {
+            try VirtualMachineConfigurationBuilder().assemble(
+                for: Self.linuxSpec(savedState: .snapshot(folder)), networkAttachment: nil)
+        }
+    }
+
     // VZMultipleDirectoryShare takes each share's name as its folder's name in the guest.
     @Test func takesShareNamesAsFolderNames() throws {
         for name in ["work", "Tài liệu", "my docs"] {

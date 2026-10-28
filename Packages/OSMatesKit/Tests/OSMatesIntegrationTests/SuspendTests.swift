@@ -148,6 +148,10 @@ extension IntegrationTests {
             #expect(suspended.contains("Suspended \(name)"), "\(suspended)")
             #expect(try state() == .suspended)
             #expect(FileManager.default.fileExists(atPath: place.appending(path: "suspension.json").path))
+            // The spec has no identifier file, and the framework restores memory only into the saved identifier.
+            #expect(
+                FileManager.default.fileExists(atPath: SavedStateFiles(url: place).machineIdentifier.path),
+                "the suspension keeps the machine's identifier")
 
             try environment.start(machine)
             #expect(
@@ -184,9 +188,14 @@ extension IntegrationTests {
                 try environment.guestOutput(name, "sh", "-c", command)
             }
             let boot = try guest("cat /proc/sys/kernel/random/boot_id")
+            // In a session of its own: vm exec's end takes its process group with it (ADR-0032).
             _ = try guest(
-                "nohup sh -c 'i=0; while true; do i=$((i+1)); echo $i > /root/count; sleep 1; done' >/dev/null 2>&1 &")
-            try await Task.sleep(for: .seconds(3))
+                "setsid -f sh -c 'i=0; while true; do i=$((i+1)); echo $i > /root/count; sleep 1; done' "
+                    + ">/dev/null 2>&1")
+            try #require(
+                try await environment.eventually(timeout: .seconds(10)) {
+                    (Int(try guest("cat /root/count")) ?? 0) >= 3
+                }, "the count runs past vm exec")
             let counted = try #require(Int(try guest("cat /root/count")))
 
             let suspended = try environment.run(environment.cli, "vm", "suspend", name)
@@ -211,7 +220,10 @@ extension IntegrationTests {
             let mark = try environment.lastEvent(of: name)
             try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
             #expect(try guest("cat /proc/sys/kernel/random/boot_id") == boot, "resumed, not booted")
-            #expect(try #require(Int(try guest("cat /root/count"))) >= counted, "the count goes on")
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    (Int(try guest("cat /root/count")) ?? 0) > counted
+                }, "the count goes on")
             #expect(try environment.event("resumed from memory saved", of: name, after: mark) != nil)
             #expect(
                 try await environment.eventually(timeout: .seconds(30)) {
@@ -341,7 +353,21 @@ extension IntegrationTests.HypervisorEngine {
         let last = try #require(before.last)
         let lastCheck = try #require(checked.last)
         #expect(checked.allSatisfy { $0.bad == "none" }, "\(checked)")
-        #expect(!lastCheck.pcrs.hasPrefix("unreadable"), "\(lastCheck.pcrs)")
+        let tpm = WritingProbe.tpmFacts(in: console())
+        if lastCheck.pcrs == "nodevice" {
+            Attachment.record(console(), named: "\(spec.name)-console.txt")
+            // The engine's TPM is FIFO (TPM2 start method 6, MSFT0101). Debian's generic kernel 6.12.113+deb13-arm64,
+            // in the catalog since d5a3f0a3 (2026-10-27), builds no tpm_tis; genericcloud's 6.12.113+deb13-cloud-arm64
+            // bound it on 2026-10-25, and Ubuntu 26.04's 7.0 binds it with a sha256 bank (probed on 2026-10-28).
+            withKnownIssue(
+                "Debian 13's generic kernel has no tpm_tis, so the engine TPM's PCRs go unchecked across the suspend"
+            ) {
+                Issue.record("no /sys/class/tpm/tpm0: \(tpm.joined(separator: "; "))")
+            }
+        } else if lastCheck.pcrs.hasPrefix("unreadable") {
+            Attachment.record(console(), named: "\(spec.name)-console.txt")
+            Issue.record("the PCRs, \(lastCheck.pcrs): \(tpm.joined(separator: "; "))")
+        }
 
         let specFile = work.appending(path: "spec.json")
         try environment.run(environment.cli, "vm", "start", specFile.path)
@@ -442,7 +468,8 @@ extension IntegrationTests.HypervisorEngine {
             let next = try #require(MemoryProbe.rounds(in: console()).first { $0.count > last.count })
             #expect(next.count == last.count + 1 && next.boot == last.boot, "cycle \(cycle): \(last), then \(next)")
             #expect(!FileManager.default.fileExists(atPath: place.path), "cycle \(cycle): the suspension went")
-            let lines = (try? environment.workerLog(of: spec.id.description, since: since)) ?? []
+            // The suspending worker logged its save and has exited since.
+            let lines = (try? environment.workersLog(of: spec.name, since: since)) ?? []
             let written = lines.lazy.compactMap { $0.firstMatch(of: /Saved \S+'s memory, (\d+) MiB written/) }.first
             #expect(written != nil, "cycle \(cycle): the worker's save line")
             timings.append("\(saved) to suspend \(written.map { "\($0.1) MiB" } ?? "?"), \(wentOn) to the next round")
@@ -522,10 +549,35 @@ extension IntegrationTests.HypervisorEngine {
             with open("/dev/ttyAMA0", "w") as console:
                 console.write(line + "\n")
 
+        def listed(folder):
+            try:
+                return " ".join(sorted(os.listdir(folder)))
+            except OSError as error:
+                return f"none-{error.errno}"
+
+        def tpm_facts():
+            say(f"TPMFACT /sys/class/tpm: {listed('/sys/class/tpm')}")
+            say(f"TPMFACT tpm0: {listed('/sys/class/tpm/tpm0')}")
+            try:
+                say("TPMFACT tpm_version_major: " + open("/sys/class/tpm/tpm0/tpm_version_major").read().strip())
+            except OSError as error:
+                say(f"TPMFACT tpm_version_major: none-{error.errno}")
+            kernel = subprocess.run(["dmesg"], capture_output=True, text=True).stdout.splitlines()
+            for line in [line for line in kernel if "tpm" in line.lower()][:20]:
+                say("TPMFACT dmesg: " + line)
+
+        # nodevice: Linux bound no driver to the TPM; unreadable: tpm0 without a sha256 bank, whose banks it lists.
+        told = False
         def pcrs():
+            global told
             try:
                 return ",".join(open(f"/sys/class/tpm/tpm0/pcr-sha256/{index}").read().strip() for index in (0, 1, 7))
             except OSError as error:
+                if not told:
+                    told = True
+                    tpm_facts()
+                if not os.path.isdir("/sys/class/tpm/tpm0"):
+                    return "nodevice"
                 return f"unreadable-{error.errno}"
 
         def address():
@@ -603,6 +655,11 @@ enum WritingProbe {
             return Line(
                 count: count, monotonic: monotonic, backwards: backwards, boot: String($0.4), address: String($0.5))
         }
+    }
+
+    // What the probe found of the TPM when its PCRs did not read.
+    static func tpmFacts(in console: String) -> [String] {
+        console.matches(of: /TPMFACT [^\r\n]*/).map { String($0.output) }
     }
 
     static func checks(in console: String) -> [Check] {

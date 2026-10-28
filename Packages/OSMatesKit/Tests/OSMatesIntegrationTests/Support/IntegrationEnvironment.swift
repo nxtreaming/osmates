@@ -244,6 +244,16 @@ extension IntegrationEnvironment {
         }
     }
 
+    // The lines that name the machine from every worker since `date`, in whole seconds, also from workers that have
+    // exited, as a suspend's or a revert's: `vm logs` reads only the running worker's own (ProcessLog).
+    func workersLog(of machine: String, since date: Date) throws -> [Substring] {
+        try run(
+            URL(filePath: "/usr/bin/log"), "show", "--start", "@\(Int(date.timeIntervalSince1970.rounded(.down)))",
+            "--style", "compact", "--predicate",
+            "subsystem == \"com.osmates.OSMates\" AND process == \"OSMatesWorker\" AND eventMessage CONTAINS \"\(machine)\""
+        ).split(separator: "\n")
+    }
+
     // The snapshot holds the machine's worker logged, in seconds (ADR-0053).
     func holds(of machine: String) throws -> [Double] {
         try run(cli, "vm", "logs", machine, "--source", "worker").split(whereSeparator: \.isNewline).compactMap {

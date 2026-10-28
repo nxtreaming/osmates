@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import OSMatesDomain
 import Testing
@@ -5,7 +6,8 @@ import Testing
 // DV-02, ADR-0082: shares on a library Linux machine, which runs on Virtualization.framework. The account has the Mac
 // user's ID; shares come and go while it runs, at /mnt/osmates; a git workload in the guest beside the Mac's edits
 // leaves both sides' repositories whole and no Mac time stepped back; the Mac's edits reach an inotify watch within a
-// second; a memory snapshot's revert keeps the shares, and files opened after it take the guest's writes.
+// second, and a deletion too, but for one in the share's root; a memory snapshot's revert keeps the shares, and files
+// opened after it take the guest's writes.
 extension IntegrationTests.CloudImages {
     // A Debian machine from the cached image, started, with git, whose account is `osmates`.
     func shareMachine(_ prefix: String, in environment: IntegrationEnvironment) throws -> String {
@@ -34,7 +36,8 @@ extension IntegrationTests.CloudImages {
         print("The share \(share) appeared in the guest \(ContinuousClock.now - added) after vm set.")
     }
 
-    // A repository of 20,000 files and 300 commits, made on the Mac without a network.
+    // A repository of 20,000 files and 300 commits, made on the Mac without a network. Apple Git's detached automatic
+    // maintenance raced the commits and dropped objects (group run 5), so the repository runs none, for both sides.
     func generatedRepository(at folder: URL, in environment: IntegrationEnvironment) throws {
         let script = """
             set -e
@@ -42,6 +45,8 @@ extension IntegrationTests.CloudImages {
             export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t \
               GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
             git init -q -b main .
+            git config gc.auto 0
+            git config maintenance.auto false
             for d in $(seq 0 199); do mkdir -p "d$d"; for f in $(seq 0 99); do echo "file $d $f" > "d$d/f$f.txt"; done; done
             git add -A && git commit -q -m c0
             for c in $(seq 1 299); do echo "commit $c" >> "d$((c % 200))/f0.txt"; git commit -q -am "c$c"; done
@@ -64,6 +69,7 @@ extension IntegrationTests.CloudImages {
         try await share("repo", folder, with: name, in: environment)
         let fixture = try WorkspaceFixture(in: environment.workDirectory, small: true)
         defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let started = Date.now
 
         let workload = """
             set -e
@@ -113,11 +119,26 @@ extension IntegrationTests.CloudImages {
             name, options: ["--user", "osmates"], "git", "-c", "safe.directory=*", "-C", "/mnt/osmates/repo", "fsck",
             "--full")
         #expect(try fixture.git(["log", "-1", "--format=%s", "main"], in: folder).contains("guest"))
-        let macStatus = try fixture.git(["status", "--porcelain"], in: folder)
+        // The guest's first: the Mac's status rewrites .git/index, which the guest would read within virtio-fs's window
+        // for a stale entry. Compared by count and digest, as vm exec cuts its output at 256 KiB.
         let guestStatus = try environment.guestOutput(
-            name, options: ["--user", "osmates"], "git", "-c", "safe.directory=*", "-C", "/mnt/osmates/repo",
-            "status", "--porcelain")
-        #expect(macStatus.trimmingCharacters(in: .whitespacesAndNewlines) == guestStatus, "both sides agree")
+            name, options: ["--user", "osmates"], "sh", "-c",
+            "git -c safe.directory='*' -C /mnt/osmates/repo status --porcelain > /tmp/status && wc -l < /tmp/status "
+                + "&& sha256sum < /tmp/status | cut -d' ' -f1"
+        ).split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        let macStatus = Data(try fixture.git(["status", "--porcelain"], in: folder).utf8)
+        let macDigest = SHA256.hash(data: macStatus).map { String(format: "%02x", $0) }.joined()
+        let macLines = macStatus.count(where: { $0 == UInt8(ascii: "\n") })
+        if guestStatus != ["\(macLines)", macDigest] {
+            let head = (try? environment.guestOutput(name, "head", "-c", "4096", "/tmp/status")) ?? ""
+            let unreplayed = (try? environment.workerLog(of: name, since: started))?.filter {
+                $0.contains("could not replay")
+            }
+            let differs =
+                "the guest's status, \(guestStatus), differs from the Mac's, \(macLines) lines \(macDigest); the "
+                + "guest's begins: \(head); the worker could not replay: \(unreplayed ?? [])"
+            Issue.record(Comment(rawValue: differs))
+        }
         for (path, time) in written {
             let now = try WorkspaceFixture.modified(URL(filePath: path))
             #expect((now.tv_sec, now.tv_nsec) >= (time.tv_sec, time.tv_nsec), "\(path)'s time stepped back")
@@ -164,6 +185,10 @@ extension IntegrationTests.CloudImages {
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appending(path: "watched.txt")
         try Data("one\n".utf8).write(to: file)
+        let below = folder.appending(path: "sub/gone.txt")
+        try FileManager.default.createDirectory(
+            at: below.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("gone\n".utf8).write(to: below)
         try await share("events", folder, with: name, in: environment)
 
         func watch(_ target: String, then change: () throws -> Void) async throws -> (mask: UInt32, latency: Double) {
@@ -200,10 +225,18 @@ extension IntegrationTests.CloudImages {
         #expect(
             try environment.guestOutput(name, "cat", "/mnt/osmates/events/watched.txt") == "three, saved by rename")
 
-        let removal = try await watch("/mnt/osmates/events") {
-            try FileManager.default.removeItem(at: file)
+        let removal = try await watch("/mnt/osmates/events/sub") {
+            try FileManager.default.removeItem(at: below)
         }
         #expect(removal.latency < 1, "a deletion reaches the guest as a change of its folder")
+
+        // Virtualization.framework refuses a time on a share's own folder, so the worker replays nothing for a deletion
+        // there (ADR-0082 point 4).
+        await withKnownIssue("A deletion in a share's root reaches no watcher on Virtualization.framework") {
+            _ = try await watch("/mnt/osmates/events") {
+                try FileManager.default.removeItem(at: file)
+            }
+        }
     }
 
     @Test(.timeLimit(.minutes(30))) func keepsSharesThroughAMemorySnapshot() async throws {

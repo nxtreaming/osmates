@@ -35,6 +35,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private var display: DisplaySpec?
     private let name: String
     private let persistentFiles: [URL]
+    private let identifierToKeep: Data?
     private let diskImages: any DiskImageCopier
     private let pausedTime = PausedClock()
     private let guestAgent: VirtualizationEngine.GuestAgentEndpoint?
@@ -73,6 +74,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         network: (binding: VirtualizationEngine.NetworkBinding, rebind: Rebind)?,
         display: DisplaySpec?,
         persistentFiles: [URL] = [],
+        identifierToKeep: Data? = nil,
         diskImages: any DiskImageCopier,
         guestAgent: VirtualizationEngine.GuestAgentEndpoint? = nil,
         provisioning: GuestProvisioning? = nil,
@@ -99,6 +101,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         self.eventContinuation = eventContinuation
         self.name = name
         self.persistentFiles = persistentFiles
+        self.identifierToKeep = identifierToKeep
         self.keyboard = keyboard
         self.pointer = pointer
         self.diskImages = diskImages
@@ -469,7 +472,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
                 }
                 throw error
             }
-            saved = try await Self.finishSave(files, files: persistentFiles)
+            saved = try await Self.finishSave(files, files: persistentFiles, identifier: identifierToKeep)
             // A forced stop during the save turned the machine off: it ends stopped, not suspended.
             guard !hasEnded else {
                 throw VirtualizationError.suspendFailed("the machine was turned off during the save")
@@ -477,6 +480,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             try commit(saved)
         } catch {
             try? FileManager.default.removeItem(at: files.virtualizationState)
+            try? FileManager.default.removeItem(at: files.machineIdentifier)
             holds.endSnapshot()
             await applyHolds()
             throw (error as? VirtualizationError) ?? VirtualizationError.suspendFailed(error.localizedDescription)
@@ -503,7 +507,9 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     }
 
     // The saved state and the machine's files on permanent storage, off the main thread.
-    private static func finishSave(_ saved: SavedStateFiles, files: [URL]) async throws -> SavedMachine {
+    private static func finishSave(_ saved: SavedStateFiles, files: [URL], identifier: Data?) async throws
+        -> SavedMachine
+    {
         try await withCheckedThrowingContinuation { continuation in
             snapshotQueue.async {
                 continuation.resume(
@@ -513,8 +519,18 @@ final class VirtualizationMachine: NSObject, RunningMachine {
                             throw VirtualizationError.suspendFailed(
                                 "cannot protect \(state.path): \(String(cString: strerror(errno)))")
                         }
-                        for file in [state] + files {
-                            try flush(file)
+                        var written = [state] + files
+                        if let identifier {
+                            do {
+                                try identifier.write(to: saved.machineIdentifier, options: .atomic)
+                            } catch {
+                                throw VirtualizationError.suspendFailed(
+                                    "cannot write \(saved.machineIdentifier.path): \(error.localizedDescription)")
+                            }
+                            written.append(saved.machineIdentifier)
+                        }
+                        for file in written {
+                            try flush(file, failing: VirtualizationError.suspendFailed)
                         }
                         let size = try state.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                         return SavedMachine(savedAt: .now, bytes: UInt64(size))
@@ -607,7 +623,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
                     with: Result {
                         var splitting = Duration.zero
                         for file in files {
-                            try Self.flush(file)
+                            try Self.flush(file, failing: VirtualizationError.snapshotFailed)
                             do {
                                 splitting += try diskImages.clone(
                                     file, to: directory.appending(path: file.lastPathComponent))
@@ -623,14 +639,14 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     }
 
     // So that a clone holds every write the guest synced.
-    private nonisolated static func flush(_ file: URL) throws {
+    private nonisolated static func flush(_ file: URL, failing: (String) -> VirtualizationError) throws {
         let descriptor = open(file.path, O_RDWR)
         guard descriptor >= 0 else {
-            throw VirtualizationError.snapshotFailed("cannot open \(file.path): \(String(cString: strerror(errno)))")
+            throw failing("cannot open \(file.path): \(String(cString: strerror(errno)))")
         }
         defer { close(descriptor) }
         guard fcntl(descriptor, F_FULLFSYNC) != -1 else {
-            throw VirtualizationError.snapshotFailed("cannot flush \(file.path): \(String(cString: strerror(errno)))")
+            throw failing("cannot flush \(file.path): \(String(cString: strerror(errno)))")
         }
     }
 

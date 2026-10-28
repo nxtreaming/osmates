@@ -58,6 +58,12 @@ A program's read of a share in Windows can fail with "Error performing inpage op
 
 Workaround: read the file again, or copy the folder again.
 
+## Deleting a file at a share's top doesn't reach Linux and macOS watchers
+
+On Linux and macOS machines, a file you delete on your Mac right in a share's top folder doesn't reach the guest's file watchers, such as inotify. Deleting one in a folder below it does. Virtualization.framework's shared folder device won't set the time of a share's own folder, which the guest agent needs to tell the watchers. Windows machines aren't affected.
+
+Workaround: keep files a watcher needs in a folder inside the share.
+
 ## A busy Windows disk can stall after a snapshot or clone
 
 A snapshot, a clone, `osmates run` or a delete of a busy machine whose disk is in many pieces can stall its disk. Windows rides out a short stall. Past about 40 seconds, Windows fails reads and can end programs. When a critical one ends, Windows stops with bugcheck 0xEF.

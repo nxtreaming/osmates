@@ -378,11 +378,19 @@ extension IntegrationTests {
             let failure = environment.failure(["vm", "start", name, "--wait", "agent"])
             #expect(failure?.contains(CloudInitSeed.manualInstallCommand) == true, "\(failure ?? "it answered")")
             #expect(try environment.info(of: name).agentNeverAnswered)
+            let wizard = try await passFirstBootWizard(of: name, in: environment)
             try #require(
-                try await passFirstBootWizard(of: name, in: environment),
-                "no login prompt: \((try? environment.screenText(of: name)) ?? "no screen text")")
+                wizard.atLogin, "no login prompt: \((try? environment.screenText(of: name)) ?? "no screen text")")
             try environment.run(environment.cli, "vm", "type", name, "root")
             try environment.run(environment.cli, "vm", "key", name, "return")
+            if wizard.rootPassword {
+                try #require(
+                    try await environment.eventually(timeout: .seconds(30), every: .seconds(2)) {
+                        try environment.screenText(of: name).contains("Password:")
+                    }, "no password prompt: \((try? environment.screenText(of: name)) ?? "no screen text")")
+                try environment.run(environment.cli, "vm", "type", name, Self.rootPassword)
+                try environment.run(environment.cli, "vm", "key", name, "return")
+            }
             try await Task.sleep(for: .seconds(3))
             try environment.run(environment.cli, "vm", "type", name, CloudInitSeed.manualInstallCommand)
             try environment.run(environment.cli, "vm", "key", name, "return")
@@ -393,30 +401,47 @@ extension IntegrationTests {
             #expect(try !environment.info(of: name).agentNeverAnswered)
         }
 
-        // systemd-firstboot asks before the login prompt; an answered question stays on screen, hence the 15 s.
-        func passFirstBootWizard(of name: String, in environment: IntegrationEnvironment) async throws -> Bool {
+        static let rootPassword = "Nocloud-Root-7429"
+
+        // Return skips a question, but an empty root password locks root, so root gets one at that question and its
+        // confirmation. An answered question stays on screen, hence the 15 s.
+        func passFirstBootWizard(of name: String, in environment: IntegrationEnvironment) async throws
+            -> (atLogin: Bool, rootPassword: Bool)
+        {
             let deadline = ContinuousClock.now + .seconds(180)
             var presses = 0
+            var rootPassword = false
             var answered: (line: ScreenText, at: ContinuousClock.Instant)?
             while ContinuousClock.now < deadline {
                 let lines = (try? environment.screenLines(of: name)) ?? []
                 let latest = lines.sorted { $0.y < $1.y }.last { line in
-                    ["login:", "Press any key", "empty to skip"].contains { line.text.contains($0) }
+                    ["login:", "Press any key", "empty to skip", "root password again"].contains {
+                        line.text.contains($0)
+                    }
                 }
                 if let latest {
-                    if latest.text.contains("login:") { return true }
-                    let isNew = answered.map { $0.line.text != latest.text || $0.line.y != latest.y } ?? true
+                    if latest.text.contains("login:") { return (true, rootPassword) }
+                    let question = { (text: String) in text.prefix { $0 != ":" } }
+                    let isNew =
+                        answered.map { question($0.line.text) != question(latest.text) || $0.line.y != latest.y }
+                        ?? true
                     let isMissed = answered.map { ContinuousClock.now - $0.at > .seconds(15) } ?? false
                     if presses < 10, isNew || isMissed {
                         presses += 1
                         answered = (latest, ContinuousClock.now)
-                        print("nocloud: Return at \"\(latest.text)\"")
+                        if latest.text.contains("root password") {
+                            rootPassword = true
+                            print("nocloud: the root password at \"\(latest.text)\"")
+                            try environment.run(environment.cli, "vm", "type", name, Self.rootPassword)
+                        } else {
+                            print("nocloud: Return at \"\(latest.text)\"")
+                        }
                         try environment.run(environment.cli, "vm", "key", name, "return")
                     }
                 }
                 try await Task.sleep(for: .seconds(2))
             }
-            return false
+            return (false, rootPassword)
         }
 
         // An agent's session makes a machine from a URL with its checksum and user-data; one without the checksum

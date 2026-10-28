@@ -23,6 +23,15 @@
   with memory record whether their run had it.
   Point 12 is amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md): the agent sandbox
   preset records agents' sessions.
+  Point 4 is amended on 2026-10-28, after group run 5, where a deletion directly in a share's root reached no watch:
+  Virtualization.framework's virtio-fs refuses a time on a share's own folder, the root of the share in the guest, so
+  the agent's replay of it failed every time. A probe on a library Debian 13 machine got `EPERM` for `utimensat` and
+  `futimens`, with the Mac's time and with `UTIME_NOW`, as root and as the account through `setfsuid`, and a watch of
+  the share's root heard nothing of the Mac's deletions there. A macOS guest was not probed; it uses the same device. On
+  Virtualization.framework the worker replays nothing for a share's own folder: a deletion directly in it, and a change
+  there that more than 2,048 paths collapse to, reach no watcher in the guest. A deletion one folder down replays that
+  folder, which the watch hears. The engine's file server takes the time, so the engine replays the share's folder as
+  before.
 - Date: 2026-10-26
 - Evidence: `ReturnPathTests`, `WorkspaceCollisionsTests`, `GitPatchTests`, `Base85Tests` (lines of git 2.54.0's `git
   diff --binary`), `LineDiffTests`, `WorkspaceStreamTests` (`refusesAStreamPastWhatTheAgentSends`), `WorkspaceTests`,
@@ -87,6 +96,15 @@
   `fs/utimes.c`, `include/linux/fsnotify.h`, `fs/read_write.c`, `fs/fuse/dir.c`, `fs/fuse/virtio_fs.c`,
   `Documentation/filesystems/virtiofs.rst`; libuv `src/unix/linux.c`; git `apply.c`; WinFsp 2.1 `src/sys/fileinfo.c`;
   virtio-win `viofs/svc/virtiofs.cpp` at `mm322`; cloud-init's users and groups schema.
+  - Point 4's amendment (2026-10-28): `ShareEventReplayTests.aDeletionInAShareRootReplaysTheRootOnTheEngineOnly`,
+    `SharePathsTests.knowsAShareFolderFromWhatItHolds`, and a probe of a share's root on a library Debian 13 machine,
+    kernel 6.12.113. Group run 5's other share failures were the tests': Apple Git 2.54's detached automatic
+    maintenance dropped objects of `sharesAFolderUnderAGitWorkload`'s repository while the Mac made it, the guest's
+    `git status` read the index the Mac's status had just replaced, and the Windows `workspace` step expected a clean
+    status of a push that carries the Mac's uncommitted, untracked and ignored files (point 6). The repository now runs
+    no automatic maintenance, the guest's status is read before the Mac's and compared by line count and SHA-256, and
+    the step compares the guest's status with the Mac's; `replaysTheMacsChangesToAWatcher` deletes in a subfolder and
+    records the root's case as a known issue.
 
 ## Context
 
@@ -346,6 +364,8 @@ makes DV-02 XL.
   A guest write between the agent's read and its set, a few microseconds, is the one case where the time steps back.
 - A deletion on the Mac reaches the guest as a change of its folder, not as `IN_DELETE`. A creation is `IN_MODIFY` of
   the new name in its folder, which libuv reports as a change.
+- On Virtualization.framework a deletion directly in a share's root reaches no watcher in the guest, since the
+  framework refuses a time on that folder; one in a folder below it does.
 - On Virtualization.framework a guest's own write to a share comes back once more as a change; on the engine it does
   not.
 - A program in the guest that writes many files into a share, as a package install, makes as many replays, each a

@@ -15,6 +15,14 @@
   Point 7 is amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 2 and
   [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) point 10 (2026-10-28): a revert
   or an update that starts a run without its network again from the disk starts it without the network too.
+  Point 8's `network/check` is amended on 2026-10-28, after the agent's own tests in a Windows guest in group run 5
+  timed out at a closed port of the loopback: Windows answers a refused SYN with a reset and still sends the SYN again
+  for about 2 seconds. Readiness never names a loopback target, since its targets are the Mac's name servers routed
+  through the internet route's interface, and it checks a guest as before. The agent's connect to a loopback target
+  now matches the tunnels of [ADR-0084](0084-port-forwards-through-the-guest-agent.md), with no SYN sent again
+  (`SIO_TCP_INITIAL_RTO`), so its test of a closed port holds in Windows; any other target keeps the SYN's
+  retransmissions, which a lossy path needs. Evidence: the agent's `network` tests,
+  `a_closed_loopback_port_is_refused_at_once` among them, in a Windows guest in the group run on main.
 - Date: 2026-10-24
 - Evidence: `VmnetCallsTests`, `VmnetErrorTests`, `VmnetNetworkProviderTests`, `NetworkSpecTests`
   (`takesAnExternalInterfaceOnASharedNetwork`), `HostNetworkProblemTests`, `GuestReadinessCheckTests`,

@@ -31,7 +31,7 @@ A share works at once while the machine runs, and `vm info` lists them. The Shar
 - Windows shows shares under a drive labelled `osmates`, which is Z: unless that letter is taken. It reads them through virtio-win's viofs and WinFsp, which its first sign-in installs.
 - Linux mounts a share at `/mnt/osmates/<name>`, and macOS at `/Volumes/osmates/<name>`. Your account in a Linux guest owns your files there.
 - `--read-only` keeps the guest from changing a share.
-- Changes on your Mac to a writable share reach the guest's file watchers, such as inotify and FileSystemWatcher. `--no-events` leaves them out.
+- Changes on your Mac to a writable share reach the guest's file watchers, such as inotify and FileSystemWatcher. `--no-events` leaves them out. On Linux and macOS, deleting a file right in a share's top folder doesn't reach them; deleting one in a folder below it does.
 - `osmates vm remount-shares` mounts the shares again, when a Linux or macOS guest still shows stale content.
 - A clone keeps its source's shares. `osmates run` and `vm_run` get none, and no agent tool adds one.
 

@@ -147,7 +147,7 @@ extension VirtualMachineRunner {
         if let shareReplay { return shareReplay }
         guard let shareEvents, let spec = assignment?.spec, let system = spec.system else { return nil }
         let replay = ShareEventReplay(
-            host: shareEvents, ignoringSelf: spec.boot.engine == .hypervisor, system: system,
+            host: shareEvents, engine: spec.boot.engine, system: system,
             send: { [weak self] items in
                 guard let self else { throw ServiceError.workerNotReady(VirtualMachineID()) }
                 return try await self.replayShareChanges(items)

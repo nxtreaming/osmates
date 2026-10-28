@@ -41,8 +41,7 @@ public actor ShareEventReplay {
     }
 
     private let host: Host
-    // The engine writes the guest's changes from this process, Virtualization.framework from one of Apple's.
-    private let ignoringSelf: Bool
+    private let engine: VirtualMachineEngineKind
     private let system: GuestOperatingSystem
     private let timing: Timing
     private let send: Send
@@ -54,11 +53,11 @@ public actor ShareEventReplay {
     private var staleInARow = 0
 
     public init(
-        host: Host, ignoringSelf: Bool, system: GuestOperatingSystem, timing: Timing = Timing(), send: @escaping Send,
-        record: @escaping Record, log: @escaping @Sendable (String) -> Void = { _ in }
+        host: Host, engine: VirtualMachineEngineKind, system: GuestOperatingSystem, timing: Timing = Timing(),
+        send: @escaping Send, record: @escaping Record, log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.host = host
-        self.ignoringSelf = ignoringSelf
+        self.engine = engine
         self.system = system
         self.timing = timing
         self.send = send
@@ -74,8 +73,10 @@ public actor ShareEventReplay {
         let watched = shares.filter { $0.events && (!$0.readOnly || system == .linux) }
         guard !watched.isEmpty else { return }
         let paths = SharePaths(shares: watched, guestRoot: root)
+        // The engine writes the guest's changes from this process, Virtualization.framework from one of Apple's.
         let stream = host.watcher.watch(
-            watched.map { $0.folder.path(percentEncoded: false) }, latency: timing.window, ignoringSelf: ignoringSelf)
+            watched.map { $0.folder.path(percentEncoded: false) }, latency: timing.window,
+            ignoringSelf: engine == .hypervisor)
         watching = Task { [weak self] in
             for await batch in stream {
                 guard let self, !Task.isCancelled else { return }
@@ -123,6 +124,11 @@ public actor ShareEventReplay {
             guard let status = host.files.status(of: item.path),
                 let (_, guestPath) = paths.guestPath(of: item.path)
             else { continue }
+            // Virtualization.framework refuses a time on a share's own folder, so what only that folder would carry, a
+            // deletion in it among them, reaches no watcher (ADR-0082 point 4).
+            if engine == .virtualization, paths.isShareFolder(item.path) {
+                continue
+            }
             let key = Array(item.path.utf8)
             if let last = memo[key], last.seconds == status.modifiedSeconds,
                 last.nanoseconds == status.modifiedNanoseconds, last.size == status.size,

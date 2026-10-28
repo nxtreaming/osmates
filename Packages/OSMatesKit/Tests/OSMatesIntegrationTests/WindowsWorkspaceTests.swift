@@ -5,9 +5,10 @@ import Testing
 
 // DV-02, ADR-0082. share-events: a Mac edit of a writable share reaches a FileSystemWatcher in Windows as Changed within
 // a second, and the Mac file keeps its modification time to the nanosecond. workspace: a repository pushed with a link,
-// which Windows gets as a file holding its target, every item the account's, and a clean `git status` as the account
-// once the clone has Git for Windows (OSMATES_WINDOWS_GIT=1 says it must); PowerShell's changes come back as a patch that
-// the Mac's git applies, giving the guest's files; a guest path named in Vietnamese that holds a file is refused.
+// which Windows gets as a file holding its target, every item the account's, and `git status` as the account the same
+// as the Mac's once the clone has Git for Windows (OSMATES_WINDOWS_GIT=1 says it must); PowerShell's changes come back
+// as a patch that the Mac's git applies, giving the guest's files; a guest path named in Vietnamese that holds a file is
+// refused.
 extension IntegrationTests.Windows {
     func replaysTheMacsChanges(_ run: WindowsRun) async throws {
         let (environment, name) = (run.environment, run.name)
@@ -78,9 +79,21 @@ extension IntegrationTests.Windows {
             "every item is the account's: \(owners)")
         let git = try environment.exec(name, ["cmd.exe", "/c", "where", "git"], options: ["--desktop"])
         if git.exitCode == 0 {
-            let status = try environment.guestOutput(
-                name, options: ["--desktop"], "git", "-C", guestPath, "status", "--porcelain")
-            #expect(status.isEmpty, "git status as the user: \(status)")
+            // The push carries the Mac's uncommitted, untracked and ignored files (ADR-0082 point 6), so the guest's
+            // status is the Mac's. Untrimmed, as a line's first column is part of it.
+            let status = try environment.exec(
+                name, ["git", "-C", guestPath, "status", "--porcelain"], options: ["--desktop"])
+            #expect(
+                status.exitCode == 0, "git status as the user: \(String(decoding: status.standardError, as: UTF8.self))"
+            )
+            let lines = { (text: String) in
+                text.split(whereSeparator: \.isNewline).map(String.init).sorted()
+            }
+            let guestStatus = lines(String(decoding: status.standardOutput, as: UTF8.self))
+            let macStatus = lines(try fixture.git(["status", "--porcelain"], in: fixture.repository))
+            #expect(
+                !macStatus.isEmpty && guestStatus == macStatus,
+                "git status as the user: \(guestStatus), the Mac's: \(macStatus)")
         } else if IntegrationEnvironment.setting("OSMATES_WINDOWS_GIT") == "1" {
             Issue.record("OSMATES_WINDOWS_GIT=1, but the clone has no git; git status was not checked.")
         } else {

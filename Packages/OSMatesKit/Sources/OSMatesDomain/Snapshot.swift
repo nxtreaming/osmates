@@ -265,6 +265,9 @@ public struct SavedStateFiles: Hashable, Sendable {
     public var memory: URL { url.appending(path: "memory.bin") }
     public var machineState: URL { url.appending(path: "machine.plist") }
     public var virtualizationState: URL { url.appending(path: "state.vzvmsave") }
+    // Virtualization.framework restores memory only into the machine identifier it was saved with, which a spec without
+    // an identifier file keeps here (ADR-0064 point 16).
+    public var machineIdentifier: URL { url.appending(path: "machine-identifier.bin") }
 
     // Of the volume's space for important use (ADR-0064 point 14).
     public static func spaceNeeded(forMemory memorySize: UInt64) -> UInt64 {

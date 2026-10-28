@@ -53,7 +53,7 @@ osmates vm create api --user-data setup.yaml
 
 ## Install the guest agent by hand
 
-An image without cloud-init still boots, and you use it through its screen. Give it one with `--display`. Its first boot may ask questions before the login prompt, as Debian 13 nocloud's does: Return skips each.
+An image without cloud-init still boots, and you use it through its screen. Give it one with `--display`. Its first boot may ask questions before the login prompt, as Debian 13 nocloud's does: Return skips each, but give root a password when it asks for one, or root is locked and you can't log in.
 
 The guest agent never answers there. Once the machine has run three minutes without it, or `osmates vm start --wait agent` gave up, `osmates vm info` gives a command. Run it as root in the guest, and it installs the guest agent from the machine's seed. The library shows the same command, with Copy.
 
