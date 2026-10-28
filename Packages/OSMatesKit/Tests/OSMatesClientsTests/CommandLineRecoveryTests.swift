@@ -1,0 +1,76 @@
+import Foundation
+import OSMatesApplication
+import OSMatesClients
+import OSMatesDomain
+import OSMatesTesting
+import Testing
+
+// ADR-0104: the command line prints the explanation, a line per action, and exits by its kind.
+@Suite struct CommandLineRecoveryTests {
+    @Test func aThirdMacOSMachineSaysWhichTwoRunAndHowToWait() {
+        let lines = CommandLineRecovery.lines(
+            for: ServiceError.macOSMachineLimit(
+                machine: "mac3", running: ["mac1", "mac2"], othersHoldSlots: false, canWait: true
+            ).explanation)
+        #expect(
+            lines == [
+                "osmates: mac3 cannot start while mac1 and mac2 run: Virtualization.framework runs at most two macOS "
+                    + "machines at once.",
+                "Shut one of them down, or wait for one to stop.",
+                "To start mac3 once one of the two stops: osmates vm start mac3 --queue",
+            ])
+    }
+
+    @Test func aNetworkThatDidNotStartOffersAStartWithoutIt() {
+        let problem = HostNetworkProblem(step: .createNetwork, cause: .noAnswer(afterMilliseconds: 8000))
+        let lines = CommandLineRecovery.lines(for: ServiceError.networkUnavailable(machine: "dev", problem).explanation)
+        #expect(lines.first?.hasPrefix("osmates: The network could not start:") == true)
+        #expect(lines.last == "To start dev once without its network: osmates vm start dev --no-network")
+        #expect(lines.filter { $0.hasPrefix("To ") }.count == 1)
+    }
+
+    @Test func aWrongWindowsFileOffersMicrosoftsPageAndAnotherFile() {
+        let lines = CommandLineRecovery.lines(
+            for: ServiceError.installationMediaRefused(creation: "win", file: "win.iso", .notUDF).explanation)
+        #expect(
+            Array(lines.suffix(2)) == [
+                "To download Windows 11 for Arm from Microsoft: https://www.microsoft.com/software-download/windows11arm64",
+                "To resume creating win with an ISO image: osmates vm create win --resume --iso <file>",
+            ])
+    }
+
+    @Test func aSuspendedMachineOffersAStartAndAStartFromTheDisk() {
+        let lines = CommandLineRecovery.lines(for: ServiceError.machineSuspended("debian").explanation)
+        #expect(
+            Array(lines.suffix(2)) == [
+                "To start debian: osmates vm start debian",
+                "To start debian from its disk, discarding its saved memory: osmates vm stop debian --discard && "
+                    + "osmates vm start debian",
+            ])
+    }
+
+    // ADR-0102: the command line is the person's, so the guest's words are escaped and cut, not marked.
+    @Test func theGuestsWordsAreEscapedInTheProblem() {
+        let lines = CommandLineRecovery.lines(
+            for: ServiceError.guestScreenLocked(machine: "win", user: "al\u{1b}]52;c;x\u{7}ice").explanation)
+        #expect(
+            lines.first
+                == "osmates: win's screen is locked with al\\u{1b}]52;c;x\\u{7}ice signed in, and the guest refuses "
+                + "the request until it is unlocked.")
+        #expect(lines.last == "To sign in to win: osmates vm sign-in win --locked")
+        #expect(!lines.joined().contains("<"))
+    }
+
+    @Test func exitsSeventyFiveToTryAgainSixtyFiveForAnotherFileAndOneOtherwise() {
+        #expect(CommandLineRecovery.exitStatus(for: .temporary) == 75)
+        #expect(CommandLineRecovery.exitStatus(for: .wrongInput) == 65)
+        #expect(CommandLineRecovery.exitStatus(for: .failed) == 1)
+    }
+
+    @Test func everyActionHasACommandAndQuotesANameAShellSplits() {
+        for action in RecoveryActionSamples.all {
+            #expect(CommandLineRecovery.command(for: action) != nil, "\(action)")
+        }
+        #expect(CommandLineRecovery.command(for: .delete(name: "a b")) == "osmates vm delete 'a b'")
+    }
+}

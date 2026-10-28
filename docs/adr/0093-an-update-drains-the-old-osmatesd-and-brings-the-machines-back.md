@@ -34,6 +34,8 @@
   `after-update.json` also says whether the run left out its network device, and the machine comes back without it, from
   its disk and when the memory the update saved does not load. It amends point 7 of
   [ADR-0078](0078-network-start-and-readiness.md).
+  Point 15 is amended by [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): exit status
+  75 means the same command can work later, an unfinished update being one case.
 - Date: 2026-10-27
 - Evidence: `AppBuildTests`, `AppSignatureTests` (`OSMatesSignatureProbe` run from `Contents/Helpers` of an ad hoc
   signed bundle, which is swapped with `renamex_np(RENAME_SWAP)` for another build and for a copy of the same build and

@@ -284,6 +284,25 @@ extension VirtualMachineSupervisorTests {
             creation, id: id, name: "mac", reason: "macOS could not be set up: Terminal did not open", in: supervisor)
     }
 
+    // ADR-0104: the framework's limit or a full volume at the set-up boot fails it with osmatesd's words for the report.
+    @Test(arguments: [StartFailure.machineLimit, .noRoom(volume: "Data", available: nil)])
+    func aSetUpBootTheFrameworkRefusesFailsWithItsCause(_ cause: StartFailure) async throws {
+        let supervisor = makeSupervisor()
+        let (creation, id) = try await installedMacOS(in: supervisor)
+        _ = try await supervisor.checkIn(id, worker: 10, control: control)
+
+        try await supervisor.report(WorkerReport(.failed, detail: "refused", startFailure: cause, worker: 10), for: id)
+        launcher.exit(10)
+
+        let expected: ServiceError =
+            cause == .machineLimit
+            ? .macOSMachineLimit(machine: "mac", running: [], othersHoldSlots: true, canWait: false)
+            : .volumeFilled(volume: "Data", purpose: .creation, creation: "mac", file: nil)
+        await #expect(throws: expected) { try await creation.value }
+        #expect(try await state(of: "mac", in: supervisor) == .interrupted(.failed(expected.explanation)))
+        #expect(await store.records[id]?.phase == .setUp, "Resume runs the set-up again")
+    }
+
     @Test func stoppingTheSetUpMachineFailsTheCreation() async throws {
         let supervisor = makeSupervisor()
         let (creation, id) = try await installedMacOS(in: supervisor)

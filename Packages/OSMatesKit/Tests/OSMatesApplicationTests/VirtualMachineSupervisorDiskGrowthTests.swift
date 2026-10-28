@@ -57,7 +57,8 @@ extension VirtualMachineSupervisorTests {
         await #expect(throws: refusal) {
             try await supervisor.growDisk(named: "dev", to: Self.grownDisk, job: JobID()) { _ in }
         }
-        #expect(refusal.description == "Shut down dev first: a disk grows only while its machine is stopped.")
+        #expect(
+            refusal.description == "dev runs, and a disk grows only while its machine is stopped. Shut it down first.")
 
         try await run(windows, in: supervisor, worker: 11)
         await #expect(throws: ServiceError.diskGrowsWhileStopped(windows.name)) {
@@ -85,8 +86,8 @@ extension VirtualMachineSupervisorTests {
         #expect(await store.growths.isEmpty)
         let kinds = try await supervisor.events(after: nil, of: nil, waiting: .zero).map(\.kind)
         #expect(!kinds.contains { if case .diskGrowthStarted = $0 { true } else { false } })
-        let refusal = ServiceError.machineSuspended("dev").description
-        #expect(refusal.contains("`osmates vm start dev`") && refusal.contains("`osmates vm stop dev --discard`"))
+        let refusal = ServiceError.machineSuspended("dev").explanation
+        #expect(refusal.actions.map(\.kind) == [.start, .startFromDisk])
     }
 
     @Test func refusesOtherWorkWhileTheDiskGrows() async throws {
@@ -112,7 +113,7 @@ extension VirtualMachineSupervisorTests {
         }
         #expect(launcher.launched.isEmpty)
         #expect(try await supervisor.info(of: "dev").diskGrowth == job)
-        #expect(refusal.description == "dev's disk is growing (job \(job)); wait for it or cancel it.")
+        #expect(refusal.description == "dev's disk is growing (job \(job)). Wait for it, or cancel it.")
         // Another machine is not held.
         _ = try await supervisor.cloneMachine(CloneRequest(source: "other", name: "copy"))
 

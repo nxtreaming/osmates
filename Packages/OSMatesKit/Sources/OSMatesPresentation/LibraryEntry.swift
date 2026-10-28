@@ -5,6 +5,8 @@ import OSMatesDomain
 public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public enum State: Hashable, Sendable {
         case starting, running, stopping, stopped
+        // A macOS machine's start that waits for one of the two that run to stop (ADR-0104).
+        case waitingToStart(MacOSWait)
         // Why the machine waits, such as a full host volume (ADR-0046).
         case paused(String?)
         case failed(String?)
@@ -53,8 +55,9 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var ssh: SSHNames? = nil
     // What a stop waits for while Windows works on its shutdown (ADR-0060).
     public var shutdownWait: ShutdownWait? = nil
-    // Why the host gave a failed machine no network, and the worker's check of a running guest's (ADR-0078).
-    public var networkProblem: HostNetworkProblem? = nil
+    // Why a failed machine's start failed, or a suspended one's memory did not load (ADR-0104), and the worker's check
+    // of a running guest's network (ADR-0078).
+    public var failure: Explanation? = nil
     public var network: GuestNetwork? = nil
     // The agent whose lease the machine has, and whether the person took the machine from it (ADR-0085).
     public var control: ControlSummary? = nil
@@ -98,10 +101,29 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     // A disk is compacted only while its machine is stopped (ADR-0053).
     public var canCompact: Bool { canStart }
 
-    // Once, after its network did not start; a library start never restores saved memory (ADR-0078).
-    public var canStartWithoutNetwork: Bool {
-        guard case .failed = state else { return false }
-        return networkProblem != nil && isInLibrary && !isCreation && compaction == nil
+    // What the library does of a failure's actions; the others are words (ADR-0104).
+    public static let libraryActions: Set<RecoveryAction.Kind> = [
+        .start, .startFromDisk, .resumeCreation, .delete, .renewHostKey, .openPage,
+    ]
+
+    // A failed machine's actions, as buttons in its detail.
+    public var failureActions: [RecoveryAction] {
+        guard isInLibrary, !isCreation, compaction == nil else { return [] }
+        return (failure?.actions ?? []).filter { Self.libraryActions.contains($0.kind) }
+    }
+
+    public var macOSWait: MacOSWait? {
+        if case .waitingToStart(let wait) = state { wait } else { nil }
+    }
+
+    // Cancel Start takes it out of the line.
+    public var canCancelStart: Bool { macOSWait != nil }
+
+    // The page an interrupted creation's failure sends the person to, beside Resume and Delete.
+    public var failurePage: OSMatesLink? {
+        failure?.actions.lazy.compactMap { action in
+            if case .openPage(let link) = action { link } else { nil }
+        }.first
     }
 
     // What the library says of a running guest's network: a warning with its reason, or No Network.
@@ -199,7 +221,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         let template = configuration?.source.flatMap { source in templates.first { $0.id == source.image } }
         let state: State =
             switch status.state {
-            case .starting: .starting
+            case .starting: status.macOSWait.map(State.waitingToStart) ?? .starting
             case .running: .running
             case .paused: .paused(status.detail)
             case .stopping: .stopping
@@ -214,7 +236,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
             worker: status.state.isFinal ? nil : status.workerProcessIdentifier, configuration: configuration,
             creation: nil, isInLibrary: configuration != nil,
             compaction: machine.compaction.map { LibraryEntry.Compaction(job: $0) }, ssh: machine.ssh,
-            shutdownWait: status.shutdownWait, networkProblem: status.state == .failed ? status.networkProblem : nil,
+            shutdownWait: status.shutdownWait,
+            failure: status.lastFailure,
             control: status.control)
     }
 
@@ -226,10 +249,14 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
             case .inProgress(let step, let job): .creating(step, job: job)
             case .interrupted(let interruption): .interrupted(interruption)
             }
+        var failure: Explanation?
+        if case .interrupted(.failed(let explanation)) = creation.state {
+            failure = explanation
+        }
         return LibraryEntry(
             id: creation.id, name: creation.name, system: template?.system, systemTitle: template?.title,
             build: creation.creation.restoreImage?.build, state: state, display: request.display ?? template?.display,
             worker: nil, configuration: nil, creation: creation.creation, installationPause: creation.pauseReason,
-            isInLibrary: true, compaction: nil)
+            isInLibrary: true, compaction: nil, failure: failure)
     }
 }

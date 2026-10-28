@@ -143,7 +143,7 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .sharesNotMounted(let reason): "the guest could not mount its shares: \(guest: reason)"
         case .shareReplayOff(let reason): "the Mac's changes no longer reach the guest's watchers: \(guest: reason)"
         case .workspaceKept(let reason):
-            "kept with its workspace's diff not taken, until `osmates workspace diff` or a delete: \(guest: reason)"
+            "kept with its workspace's diff not taken, until its diff is taken or it is deleted: \(guest: reason)"
         case .workspaceForgotten(let reason): "its workspace was forgotten: \(guest: reason)"
         case .stopCodeShown(let code): "Windows' screen showed \(code) before it restarted"
         case .guestKernelFault(let fault): fault.text

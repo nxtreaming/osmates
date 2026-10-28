@@ -120,9 +120,6 @@
         }
       }
     },
-    "%@ reports a host key other than the one OSMates pinned at its first connection, so ssh refuses it. Use the new key only if the guest made new keys, as a revert to an older snapshot can." : {
-
-    },
     "%@ was not reverted" : {
 
     },
@@ -249,9 +246,6 @@
           }
         }
       }
-    },
-    "%@’s screen in the machine is locked." : {
-
     },
     "%lld automatic snapshots of %@ are deleted now. You can’t undo this action." : {
       "localizations" : {
@@ -583,6 +577,9 @@
 
     },
     "Built into the guest agent for macOS" : {
+
+    },
+    "Cancel Start" : {
 
     },
     "Cancelling…" : {
@@ -1035,6 +1032,9 @@
     "Its disk, its snapshot and its saved password are deleted. You can’t undo this." : {
 
     },
+    "Its saved memory is discarded, with what was open in it. You can’t undo this." : {
+
+    },
     "Its session on “%@” was ended. It can use “%@” as before once you allow it." : {
       "localizations" : {
         "en" : {
@@ -1234,9 +1234,6 @@
     "No agent has used OSMates yet. The first time one uses a machine, OSMates asks you." : {
 
     },
-    "Nobody is signed in at the machine’s screen." : {
-
-    },
     "None" : {
 
     },
@@ -1280,6 +1277,9 @@
 
     },
     "On, the guest records nothing now" : {
+
+    },
+    "Open Download Page" : {
 
     },
     "OSMates" : {
@@ -1335,9 +1335,6 @@
     "OSMates could not tell which program it is, so it can be allowed for this session only." : {
 
     },
-    "OSMates has no image named “%@”." : {
-
-    },
     "OSMates keeps it in your Keychain, creates your account with it and uses it once to install its guest agent. An IPSW older than macOS 27 runs Setup Assistant instead." : {
 
     },
@@ -1345,9 +1342,6 @@
 
     },
     "OSMates keeps what agents see and do on this machine for 14 days, outside Time Machine: the screenshots they take, the screen after each of their steps and their programs’ output. OSMates takes screens of its own only while an agent holds the machine, never while you have it. Agents can’t read recordings through OSMates; programs that run as you, an agent’s shell included, can." : {
-
-    },
-    "OSMates needs %@ again. Resume, and choose the file again." : {
 
     },
     "OSMates Needs Your Approval" : {
@@ -1724,6 +1718,12 @@
     "Start" : {
 
     },
+    "Start From Disk" : {
+
+    },
+    "Start From Disk…" : {
+
+    },
     "Start Without Network" : {
 
     },
@@ -1737,6 +1737,9 @@
 
     },
     "Start with a lowercase letter, then use lowercase letters, digits, - and _." : {
+
+    },
+    "Start “%@” from its disk?" : {
 
     },
     "Start, stop, clone and delete it, and grow its disk" : {
@@ -1827,9 +1830,6 @@
 
     },
     "Temporary: deleted when it stops." : {
-
-    },
-    "The download needs a checksum; %@ beside the image lists it." : {
 
     },
     "The file can’t be read: %@" : {
@@ -2171,6 +2171,12 @@
     "Wait" : {
 
     },
+    "Wait to Start" : {
+
+    },
+    "Waiting for a macOS machine to stop" : {
+
+    },
     "Waiting for You" : {
 
     },
@@ -2178,6 +2184,9 @@
 
     },
     "Waiting for your answer to macOS" : {
+
+    },
+    "Waiting to Start" : {
 
     },
     "Website" : {
@@ -2260,9 +2269,6 @@
     "Your account, Mac and machine names, folders and public addresses are replaced; secrets always are. osmatesd does not answer, so the names of machines and guests are not known and stay." : {
 
     },
-    "Your Keychain has no password for %@." : {
-
-    },
     "Your ssh configuration has %@." : {
 
     },
@@ -2336,9 +2342,6 @@
         }
       }
     },
-    "“%@” is being created. Select it in the library to follow or stop it." : {
-
-    },
     "“%@” is not a disk size, such as 96 GB." : {
 
     },
@@ -2364,9 +2367,6 @@
           }
         }
       }
-    },
-    "“%@” stopped while it was being created. Select it in the library to resume or delete it." : {
-
     },
     "“%@” × “%@” is not a size in whole pixels." : {
       "localizations" : {

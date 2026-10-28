@@ -95,7 +95,8 @@ extension IntegrationTests.Windows {
         try environment.run(environment.cli, "snapshot", "create", name, "--name", snapshot)
         let running = environment.failure(["vm", "set", name, "--disk", "\(size >> 30)G"])
         #expect(
-            running?.contains("Shut down \(name) first: a disk grows only while its machine is stopped.") == true,
+            running?.contains("\(name) runs, and a disk grows only while its machine is stopped.") == true
+                && running?.contains("To shut down \(name): osmates vm stop \(name)") == true,
             "\(running ?? "it grew a running machine's disk")")
 
         try await run.stops()

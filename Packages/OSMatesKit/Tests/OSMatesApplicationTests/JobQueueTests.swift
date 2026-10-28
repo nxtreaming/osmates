@@ -132,7 +132,7 @@ import Testing
         let status = try await finished(job)
 
         #expect(status.state == .failed)
-        #expect(status.failure == ServiceFailure(ServiceError.guestProcessLost(reason).text))
+        #expect(status.failure?.explanation == ServiceError.guestProcessLost(reason).explanation)
         #expect(status.progress == nil, "the wait for the agent ended with the job")
     }
 
@@ -208,7 +208,7 @@ import Testing
         let status = try await finished(job)
 
         #expect(status.state == .failed)
-        #expect(status.failure == ServiceFailure(ServiceError.noSuchMachine("nope").text))
+        #expect(status.failure == ServiceFailure(explanation: ServiceError.noSuchMachine("nope").explanation))
     }
 
     @Test func cancelsAJobThatWaits() async throws {
@@ -546,7 +546,9 @@ import Testing
         #expect(status.state == .failed)
         let failure = String(describing: status.failure)
         #expect(failure.contains("base cannot run a program on the desktop"), "\(failure)")
-        #expect(failure.contains("`osmates vm password base`") && !failure.contains("-run-"), "\(failure)")
+        #expect(failure.contains("OSMates has no password for base"), "\(failure)")
+        #expect(status.failure?.explanation.actions == [.setPassword(machine: "base")], "\(failure)")
+        #expect(!failure.contains("-run-"), "\(failure)")
         #expect(control.guest.commands.isEmpty)
     }
 

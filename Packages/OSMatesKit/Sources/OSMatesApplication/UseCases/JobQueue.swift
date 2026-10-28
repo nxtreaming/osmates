@@ -125,13 +125,8 @@ public actor JobQueue {
         } catch is CancellationError {
             finish(id, .cancelled)
         } catch {
-            var problem: HostNetworkProblem?
-            if case ServiceError.networkUnavailable(let unavailable) = error {
-                problem = unavailable
-            }
             finish(
-                id, Task.isCancelled ? .cancelled : .failed,
-                failure: ServiceFailure(ServiceError.text(of: error), networkProblem: problem))
+                id, Task.isCancelled ? .cancelled : .failed, failure: ServiceFailure(explanation: Explanation(error)))
         }
     }
 
@@ -291,21 +286,18 @@ public actor JobQueue {
         }
     }
 
+    // A macOS machine that waits in line reports its wait as the progress, and its time to start counts from its launch;
+    // a cancel takes it out of the line (ADR-0104).
     private func start(
         _ name: String, readiness: MachineReadiness, options: StartOptions, progress: @escaping FileTransfers.Progress
     ) async throws -> JobResult {
         await progress(JobProgress(message: "Starting \(host: name)"))
         var status = try await service.startMachine(named: name, options: options)
-        let deadline = ContinuousClock.now + startTimeout
-        while status.state == .starting, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(250))
-            status = try await service.virtualMachines().first { $0.id == status.id } ?? status
+        status = try await Self.waitWhileStarting(status, within: startTimeout, in: service) { status in
+            await progress(JobProgress(message: status.macOSWait?.text ?? "Starting \(host: name)"))
         }
         guard status.state == .running else {
-            if let problem = status.networkProblem {
-                throw ServiceError.networkUnavailable(problem)
-            }
-            throw ServiceError.launchFailed("\(name) is \(status.state.rawValue): \(status.detail ?? "no detail")")
+            throw ServiceFailure(explanation: Self.notStarted(status))
         }
         guard readiness == .agent else { return .started(status, guest: nil, readiness: nil) }
         let waiting: HostText = "Waiting for the guest agent of \(host: name)"
@@ -320,6 +312,51 @@ public actor JobQueue {
             throw await service.agentWaitEnded(status.id, error)
         }
         return .started(status, guest: guest.info, readiness: guest.readiness)
+    }
+
+    // A start the line puts back waits again without a limit; `lookUp` defaults to the listing.
+    static func waitWhileStarting(
+        _ started: VirtualMachineStatus, within limit: Duration, in service: VirtualMachineSupervisor,
+        lookUp: ((VirtualMachineStatus) async throws -> VirtualMachineStatus)? = nil,
+        noting: (VirtualMachineStatus) async -> Void
+    ) async throws -> VirtualMachineStatus {
+        let lookUp =
+            lookUp ?? { status in try await service.virtualMachines().first { $0.id == status.id } ?? status }
+        var status = started
+        var deadline: ContinuousClock.Instant?
+        var shown = status.macOSWait
+        if shown != nil {
+            await noting(status)
+        }
+        do {
+            while status.state == .starting {
+                if status.macOSWait != nil {
+                    deadline = nil
+                } else if deadline == nil {
+                    deadline = .now + limit
+                }
+                if let deadline, ContinuousClock.now >= deadline { break }
+                try await Task.sleep(for: .milliseconds(250))
+                status = try await lookUp(status)
+                if status.macOSWait != shown {
+                    shown = status.macOSWait
+                    await noting(status)
+                }
+            }
+        } catch is CancellationError {
+            await service.cancelMacOSWait(of: started.id)
+            throw CancellationError()
+        }
+        return status
+    }
+
+    // Why a start did not reach running, as osmatesd recorded it.
+    static func notStarted(_ status: VirtualMachineStatus) -> Explanation {
+        status.failure
+            ?? Explanation(
+                problem: "\(status.name) is \(status.state.rawValue)" + (status.detail.map { ": \($0)" } ?? ".")
+                    + (status.detail?.hasSuffix(".") == false ? "." : ""),
+                kind: status.state == .starting ? .temporary : .failed)
     }
 
     private func running(_ machine: String) async throws -> VirtualMachineStatus {

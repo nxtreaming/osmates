@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 // A machine being made: what it does now, and Stop, Resume and Delete.
 struct CreationDetailView: View {
     @Environment(LibraryModel.self) private var model
+    @Environment(\.openURL) private var openURL
     let item: LibraryEntry
     @State private var choosesFile = false
 
@@ -75,6 +76,11 @@ struct CreationDetailView: View {
                         Button("Stop Creating") { Task { await Confirmation.cancel(item, in: model) } }
                             .accessibilityIdentifier("creation.stop")
                     }
+                    // A refused file's creation waits for the right one, with the page to get it (ADR-0104).
+                    if let page = item.failurePage {
+                        Button("Open Download Page") { openURL(page.url) }
+                            .accessibilityIdentifier("creation.downloadPage")
+                    }
                     if item.canResume {
                         Button(item.needsInstallationFile ? "Choose the File and Resume…" : "Resume") {
                             if item.needsInstallationFile {
@@ -95,6 +101,12 @@ struct CreationDetailView: View {
         }
         .formStyle(.grouped)
         .navigationTitle(item.name)
+        // A resume the library's alert asked for opens the panel here.
+        .onChange(of: model.fileRequest, initial: true) { _, request in
+            guard request == item.id else { return }
+            model.fileRequestTaken()
+            choosesFile = true
+        }
         .fileImporter(isPresented: $choosesFile, allowedContentTypes: [fileType]) { result in
             guard case .success(let url) = result else { return }
             do {

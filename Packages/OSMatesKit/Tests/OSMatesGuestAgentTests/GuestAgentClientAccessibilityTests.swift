@@ -193,15 +193,15 @@ import Testing
         }
     }
 
-    @Test func aPromptNamesItselfAndVmKey() async throws {
+    @Test func aPromptNamesItselfAndHowToAnswerIt() async throws {
         let message = "a User Account Control prompt shows, which no program of the user's can read"
         let client = try await Self.refusing(-32008, message, ["user": "dat", "prompt": "elevation"]).connect()
 
-        await #expect(throws: ServiceError.guestPromptShows(user: "dat")) {
+        await #expect(throws: ServiceError.guestPromptShows(machine: nil, user: "dat")) {
             try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1)
         }
-        let text = ServiceError.guestPromptShows(user: "dat").description
-        #expect(text.contains("User Account Control prompt") && text.contains("osmates vm key"))
+        let text = ServiceError.guestPromptShows(machine: nil, user: "dat").description
+        #expect(text.contains("User Account Control prompt") && text.contains("with keys"))
 
         for details: [String: Any] in [["user": "dat", "prompt": "credentials"], ["prompt": "elevation"]] {
             let other = try await Self.refusing(-32008, message, details).connect()

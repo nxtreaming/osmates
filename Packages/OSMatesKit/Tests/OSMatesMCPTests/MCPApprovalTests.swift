@@ -335,7 +335,7 @@ struct GatedHarness {
                 .description,
         ]
         #expect(texts[0].contains("Call again with the same arguments"))
-        #expect(texts[1].contains("ask the person"))
+        #expect(texts[1].localizedCaseInsensitiveContains("ask the person"))
         #expect(texts[2].contains("Call again"))
         #expect(texts[3].contains("control_acquire"))
         #expect(texts[4].contains("until they choose Resume Agent"))

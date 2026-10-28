@@ -3,6 +3,7 @@ import Darwin
 import Dispatch
 import Foundation
 import OSMatesApplication
+import OSMatesClients
 import OSMatesDomain
 import OSMatesXPC
 
@@ -23,7 +24,7 @@ struct OSMatesCommand: AsyncParsableCommand {
     )
 
     // A command that meets osmatesd of another build, or that started while OSMates was replaced, exits 75 with what
-    // to do (ADR-0093 point 15).
+    // to do (ADR-0093 point 15). osmatesd's failures print their explanation and exit by its kind (ADR-0104).
     static func main() async {
         do {
             var command = try parseAsRoot()
@@ -39,6 +40,10 @@ struct OSMatesCommand: AsyncParsableCommand {
         } catch let updated as CommandBuild.Updated {
             printError("osmates: \(updated)")
             Foundation.exit(CommandBuild.updating)
+        } catch let error as ServiceError {
+            Foundation.exit(explain(error.explanation))
+        } catch let failure as ServiceFailure {
+            Foundation.exit(explain(failure.explanation))
         } catch {
             exit(withError: error)
         }
@@ -73,6 +78,12 @@ func printError(_ message: String) {
     printNow(message, to: .standardError)
 }
 
+@discardableResult
+func explain(_ explanation: Explanation) -> Int32 {
+    CommandLineRecovery.lines(for: explanation).forEach(printError)
+    return CommandLineRecovery.exitStatus(for: explanation.kind)
+}
+
 // Follows a job to its end, printing each change of its progress to standard error, and cancels it on Control-C.
 func follow(_ job: JobStatus, in service: XPCVirtualMachineService, quiet: Bool = false) async throws -> JobStatus {
     let id = job.id
@@ -96,8 +107,8 @@ func follow(_ job: JobStatus, in service: XPCVirtualMachineService, quiet: Bool 
     return status
 }
 
-// A job that did not succeed ends the command with its reason, and `failing` as its status.
-func result(of status: JobStatus, failing: Int32 = ExitCode.failure.rawValue) throws -> JobResult {
+// A job that did not succeed ends the command with its explanation, and `failing`, or else its kind's status.
+func result(of status: JobStatus, failing: Int32? = nil) throws -> JobResult {
     switch status.state {
     case .succeeded:
         guard let result = status.result else { throw ValidationError("Job \(status.id) has no result.") }
@@ -105,8 +116,9 @@ func result(of status: JobStatus, failing: Int32 = ExitCode.failure.rawValue) th
     case .cancelled:
         throw CleanExit.message("Job \(status.id) was cancelled.")
     case .failed, .running:
-        printError("osmates: \(status.failure?.description ?? "job \(status.id) did not finish")")
-        throw ExitCode(failing)
+        let explained = explain(
+            status.failure?.explanation ?? Explanation(problem: "Job \(status.id) did not finish."))
+        throw ExitCode(failing ?? explained)
     }
 }
 
@@ -153,7 +165,7 @@ func exitingOnOwnFailure(_ body: () async throws -> Void) async throws {
     } catch let updated as CommandBuild.Updated {
         throw updated
     } catch {
-        printError("osmates: \(error)")
+        explain(Explanation(error))
         throw ExitCode(ownFailure)
     }
 }

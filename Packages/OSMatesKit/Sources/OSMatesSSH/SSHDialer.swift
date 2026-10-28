@@ -52,7 +52,7 @@ public struct SSHDialer: Sendable {
             }
             return failed + " Windows' firewall may block it: OpenSSH Server's rule \(WindowsOpenSSH.firewallRule) "
                 + "covers private networks only, and Windows counts OSMates' network as public. Let the rule cover "
-                + "it with: \(WindowsOpenSSH.firewallLine(for: name)). A VPN or a firewall on the Mac may block it too."
+                + "it: \(WindowsOpenSSH.firewallLine(for: name)). A VPN or a firewall on the Mac may block it too."
         }
     }
 

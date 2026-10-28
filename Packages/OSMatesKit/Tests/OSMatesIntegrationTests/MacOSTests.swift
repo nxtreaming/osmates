@@ -170,8 +170,14 @@ extension IntegrationTests {
             }
             try environment.run(environment.cli, "vm", "key", name, "ctrl+cmd+q")
             #expect(try await environment.eventually(timeout: .seconds(60)) { try !showsTerminal() }, "the lock screen")
+            // The agent saw the lock screen, so the failure's line says that it is locked (ADR-0104).
             let locked = environment.failure(["vm", "elements", name])
-            #expect(locked?.contains("screen in the guest is locked") == true, "\(locked ?? "it read")")
+            let lockedWords = [
+                "\(name)'s screen is locked with ",
+                " signed in, and the guest refuses the request until it is unlocked.",
+                "To sign in to \(name): osmates vm sign-in \(name) --locked",
+            ]
+            #expect(lockedWords.allSatisfy { locked?.contains($0) == true }, "\(locked ?? "it read")")
             let unasked = try environment.run(environment.cli, "vm", "sign-in", name)
             #expect(unasked.hasPrefix("Unverified: Nothing was typed"), "\(unasked)")
             let asked = try environment.run(environment.cli, "vm", "sign-in", name, "--locked")

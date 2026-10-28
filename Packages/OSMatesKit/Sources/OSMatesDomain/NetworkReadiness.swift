@@ -34,6 +34,8 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
         // An earlier call in the process has not answered for this long, so this one was not made.
         case pending(waitedMilliseconds: Int)
         case refused(status: UInt32, meaning: String)
+        // Virtualization.framework disconnected the machine's NAT attachment as the machine started, in its words.
+        case disconnected(String)
     }
 
     public enum InternetRoute: Codable, Hashable, Sendable {
@@ -47,21 +49,30 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
     public var firewall: [String]
     // Nil until the host looked it up.
     public var internet: InternetRoute?
+    // osmatesd adds it: a worker does not know when a machine last had its network (ADR-0104).
+    public var systemChange: HostSystemChange?
 
-    public init(step: Step, cause: Cause, firewall: [String] = [], internet: InternetRoute? = nil) {
+    public init(
+        step: Step, cause: Cause, firewall: [String] = [], internet: InternetRoute? = nil,
+        systemChange: HostSystemChange? = nil
+    ) {
         self.step = step
         self.cause = cause
         self.firewall = firewall
         self.internet = internet
+        self.systemChange = systemChange
     }
 
-    // vmnet's VMNET_SHARING_SERVICE_BUSY.
+    // vmnet.h's VMNET_MEM_FAILURE, VMNET_INVALID_ACCESS, VMNET_SHARING_SERVICE_BUSY and VMNET_NOT_AUTHORIZED.
+    public static let memoryFailure: UInt32 = 1002
+    public static let invalidAccess: UInt32 = 1005
     public static let sharingServiceBusy: UInt32 = 1009
+    public static let notAuthorized: UInt32 = 1010
 
     public var isUnanswered: Bool {
         switch cause {
         case .noAnswer, .pending: true
-        case .refused: false
+        case .refused, .disconnected: false
         }
     }
 
@@ -80,6 +91,11 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
     }
 
     public var description: String {
+        explanation(machine: nil).description
+    }
+
+    // A machine of the library can start once without its network device, which is the action, never the words.
+    public func explanation(machine: String?) -> Explanation {
         var sentences = [what]
         if !firewall.isEmpty {
             sentences.append("The Mac's firewall: \(firewall.joined(separator: "; ")).")
@@ -89,8 +105,12 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
         case .noRoute?: sentences.append("The Mac has no route to the internet.")
         case nil: break
         }
-        sentences.append(advice)
-        return sentences.joined(separator: " ")
+        if let change = systemChange {
+            sentences.append("macOS changed from \(change.from) to \(change.to) since a machine last had its network.")
+        }
+        return Explanation(
+            problem: sentences.joined(separator: " "), suggestion: advice,
+            actions: machine.map { [.start(machine: $0, withoutNetwork: true, queue: false)] } ?? [])
     }
 
     private var what: String {
@@ -106,6 +126,9 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
                 + "\(Self.seconds(waited)), so \(stepText) was not tried."
         case .refused(let status, let meaning):
             "The network could not start: vmnet refused \(stepText): \(meaning) (\(status))."
+        case .disconnected(let reason):
+            "The network could not start: Virtualization.framework disconnected the machine's network as it started: "
+                + "\(reason.hasSuffix(".") ? String(reason.dropLast()) : reason)."
         }
     }
 
@@ -123,23 +146,27 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
     // stealth mode off, the default; it does not recover until the Mac restarts. Stealth mode is set in the firewall's
     // Options, which only a firewall that is on offers.
     private var advice: String {
+        let restart = "Restart the Mac and start the machine again."
         if case .refused(let status, _) = cause {
-            return status == Self.sharingServiceBusy
-                ? "Another sharing service may be on in System Settings > General > Sharing; turn it off, or start "
-                    + "the machine without a network."
-                : "Start the machine again, or start it without a network."
+            return switch status {
+            case Self.sharingServiceBusy:
+                "Turn off Internet Sharing in System Settings > General > Sharing, or any other app's network sharing."
+            case Self.notAuthorized: "vmnet says OSMates is missing authorization. " + restart
+            case Self.invalidAccess: "vmnet denied OSMates permission. " + restart
+            case Self.memoryFailure: "Quit apps to free memory, then start the machine again."
+            default: "Start the machine again."
+            }
         }
         let why = "On macOS 27.0, the network sharing service stops answering unless the firewall's stealth mode is on"
-        let restart = "Restart the Mac, or start the machine without a network."
         switch (isFirewallOn, isStealthModeOn) {
         case (true?, true?):
             return restart
         case (false?, _):
             return why + ": turn the firewall on in System Settings > Network > Firewall, turn on Enable stealth mode "
-                + "in its Options, then restart the Mac. Or start the machine without a network."
+                + "in its Options, then restart the Mac."
         case (_, false?):
             return why + ": turn on Enable stealth mode in System Settings > Network > Firewall > Options, then "
-                + "restart the Mac. Or start the machine without a network."
+                + "restart the Mac."
         default:
             return "If the firewall or its stealth mode is off, turn the firewall on in System Settings > Network > "
                 + "Firewall and Enable stealth mode in its Options first: on macOS 27.0 the network sharing service "

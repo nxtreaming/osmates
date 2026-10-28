@@ -9,6 +9,9 @@
   `osmatesd` looks the newest restore image up in a process of its own. Point 5 is amended by
   [ADR-0080](0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md): for macOS 27 or later the
   creation's set-up boot makes the account, a password is required, and Remote Login is on only when asked.
+  Its consequence on two macOS machines is amended by
+  [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): a third is refused with the names
+  of the two that run, or waits in osmatesd's line.
 - Date: 2026-10-07
 - Evidence: `IntegrationTests.MacOS` (opt-in), `MachineLibraryTests`, `VirtualMachineSupervisorTests`; spike S1 and
   S4 for display, input and snapshots of macOS guests

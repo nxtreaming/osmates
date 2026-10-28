@@ -35,8 +35,10 @@ extension IntegrationTests.Windows {
         let info = try environment.info(of: name)
         #expect(info.status.state == .suspended && info.status.suspension?.flushed == true, "\(info.status)")
         let refusal = environment.failure(["vm", "stop", name])
+        // ADR-0104: the refusal's actions, as command lines.
         #expect(
-            refusal?.contains("--discard") == true && refusal?.contains("discard_memory") == true, "\(refusal ?? "")")
+            refusal?.contains("osmates vm stop \(name) --discard && osmates vm start \(name)") == true,
+            "\(refusal ?? "")")
 
         try environment.run(
             URL(filePath: "/bin/launchctl"), "kickstart", "-k", "gui/\(getuid())/\(IntegrationEnvironment.daemonLabel)")
@@ -158,7 +160,7 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(60)) {
                     let status = try environment.status(of: machine.spec)
                     return status?.state == .suspended && status?.detail?.contains("savedState") == true
-                        && status?.detail?.contains("--discard") == true
+                        && status?.detail?.contains("discards the memory") == true
                 }, "a cold start over the suspension is refused, and the machine stays suspended")
 
             machine.spec.savedState = .suspension
@@ -206,8 +208,8 @@ extension IntegrationTests {
             for command in [["vm", "exec", name, "--", "true"], ["vm", "resume", name]] {
                 let refused = environment.failure(command)
                 #expect(
-                    refused?.contains("`osmates vm start \(name)` (vm_start) resumes it") == true
-                        && refused?.contains("`osmates vm stop \(name) --discard`") == true, "\(refused ?? "")")
+                    refused?.contains("To start \(name): osmates vm start \(name)") == true
+                        && refused?.contains("osmates vm stop \(name) --discard") == true, "\(refused ?? "")")
             }
             try environment.run(
                 URL(filePath: "/bin/launchctl"), "kickstart", "-k",
@@ -372,7 +374,7 @@ extension IntegrationTests.HypervisorEngine {
             try await environment.eventually(timeout: .seconds(60)) {
                 let status = try environment.status(of: spec)
                 return status?.state == .suspended && status?.detail?.contains("savedState") == true
-                    && status?.detail?.contains("--discard") == true
+                    && status?.detail?.contains("discards the memory") == true
             }, "a start without savedState is refused, and the machine stays suspended")
         #expect(FileManager.default.fileExists(atPath: place.appending(path: "suspension.json").path))
         #expect(try await environment.eventually(timeout: .seconds(60)) { environment.workers(of: spec.id).isEmpty })

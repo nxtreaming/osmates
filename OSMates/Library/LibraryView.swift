@@ -1,3 +1,4 @@
+import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
 import OSMatesPresentation
@@ -13,6 +14,7 @@ struct LibraryView: View {
     @Environment(UpdateModel.self) private var update
     @Environment(LicenseModel.self) private var license
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openURL) private var openURL
     @Environment(\.openSettings) private var openSettings
     @Environment(\.diagnostics) private var diagnosticsFactory
     @AppStorage(SettingsPane.storageKey) private var settingsPane = SettingsPane.general
@@ -78,19 +80,24 @@ struct LibraryView: View {
                 diagnostics = diagnosticsFactory.model(machine: selected)
             }
         }
+        // OK first and the default; an action is never the default, and a destructive one asks again (ADR-0104).
         .alert(
-            model.failure.map(title(of:)) ?? "",
             isPresented: Binding(get: { model.failure != nil }, set: { if !$0 { model.failure = nil } }),
-            presenting: model.failure
-        ) { failure in
-            if failure.action == .renewHostKey {
-                Button("Use the New Key") { Task { await model.renewHostKey(failure) } }
-                Button("Cancel", role: .cancel) {}
-            } else {
-                Button("OK") {}
+            error: model.failure.map { $0.recoverable(title: title(of: $0)) }
+        ) { [failure = model.failure] recoverable in
+            Button("OK", role: .cancel) {}
+                .keyboardShortcut(.defaultAction)
+            ForEach(recoverable.actions, id: \.self) { action in
+                Button(
+                    RecoveryText.title(of: action, needsFile: needsFile(action)),
+                    role: action.isDestructive ? .destructive : nil
+                ) {
+                    perform(action, for: failure)
+                }
+                .accessibilityIdentifier(RecoveryText.identifier(of: action))
             }
-        } message: { failure in
-            Text(CreationText.failure(failure.error))
+        } message: { recoverable in
+            Text(recoverable.recoverySuggestion ?? "")
         }
         .focusedSceneValue(
             \.library,
@@ -300,6 +307,14 @@ struct LibraryView: View {
         }
     }
 
+    private func needsFile(_ action: RecoveryAction) -> Bool {
+        model.items.first { $0.name == action.machineName }?.needsInstallationFile ?? true
+    }
+
+    private func perform(_ action: RecoveryAction, for failure: LibraryModel.Failure?) {
+        LibraryActions.perform(action, for: failure, in: model, openURL: openURL)
+    }
+
     private func title(of failure: LibraryModel.Failure) -> String {
         let name = failure.machine ?? ""
         return switch failure.action {
@@ -331,6 +346,9 @@ struct ItemActions: View {
         }
         if item.canShutDown {
             Button("Shut Down") { Task { await model.shutDown(item) } }
+        }
+        if item.canCancelStart {
+            Button("Cancel Start") { Task { await model.cancelStart(item) } }
         }
         if item.state == .running || item.isPaused || item.canForceStop {
             Button("Show Window") { Task { await model.showWindow(of: item) } }
@@ -380,7 +398,7 @@ struct ServiceUnavailableView: View {
                 }
             case .enabled:
                 Text(
-                    model.connectionProblem.map(CreationText.failure)
+                    model.connectionProblem.map { Explanation($0).description }
                         ?? String(localized: "The background service does not answer yet."))
             }
         } actions: {

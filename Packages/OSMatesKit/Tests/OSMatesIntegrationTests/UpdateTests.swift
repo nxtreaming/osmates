@@ -295,7 +295,7 @@ extension IntegrationTests {
             let start = next.failure(["vm", "start", name]) ?? ""
             #expect(start.contains("runs in a worker of OSMates \(swap.earlierVersion)"), "\(start)")
             let exec = next.failure(["vm", "exec", name, "--", "true"]) ?? ""
-            #expect(exec.contains("osmates vm suspend \(name)"), "\(exec)")
+            #expect(exec.contains("Suspend it or quit its window"), "\(exec)")
 
             let finished = try swap.finish()
 

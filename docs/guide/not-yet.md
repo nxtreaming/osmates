@@ -17,7 +17,7 @@ Some things OSMates doesn't do yet, and some limits come from Apple. Read it bef
 - Move a macOS machine to another Mac, or run a second copy of it, and macOS asks you to sign in to iCloud again.
 - Virtualization.framework sets a macOS machine's serial number, and there's no way to choose it.
 - A macOS 27 machine can enroll in MDM, but by public reports it gets no profiles.
-- Virtualization.framework runs at most two macOS machines at once.
+- Virtualization.framework runs at most two macOS machines at once. A third waits when you ask it to; [macOS machines](macos.md#run-two-macos-machines-at-once) says how.
 - A Linux disk image starts only from `\EFI\BOOT\BOOTAA64.EFI`, since Virtualization.framework can't add a boot entry. OSMates refuses an image without it.
 - Apple silicon runs no Linux kernel built for 64 KiB pages. Its machine shows no console, and the guest agent never answers.
 

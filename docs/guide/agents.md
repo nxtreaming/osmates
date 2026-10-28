@@ -133,6 +133,8 @@ The tools cover machines, snapshots, programs, files, workspaces and the clipboa
 - Verified means the screen changed. Unverified means the input arrived but the screen didn't change within a second.
 - In a Windows or macOS guest, `screen_elements` lists the controls of its windows, with refs and boxes. `element_action` acts on a ref.
 - Anything that takes longer than 30 seconds comes back as a job.
+- An error result says what failed and what to do, in its text and as `error.message`. Its `error` lists `actions`: the calls that may fix it, with the arguments the agent gives itself as `needs`. One marked `destructive` discards something, such as saved memory, so agents run it only when you asked.
+- A macOS machine's `vm_start` and `vm_run` wait while two macOS machines run, and the job's progress says for which. `queue: false` refuses instead.
 - One call types for at most 30 seconds.
 - Agents sign in with the password in your Keychain, through `vm_sign_in`. It never appears in a tool result.
 - Keys and buttons a session holds go up when its `osmates mcp` ends, even when it's killed. An action that's still on its way when it's killed is dropped.

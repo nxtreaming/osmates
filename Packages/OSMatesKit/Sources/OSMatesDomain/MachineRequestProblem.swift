@@ -125,7 +125,7 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
             "A URL and a checksum go with a Linux machine from a disk image's URL."
         case .checksumRequired(let offered?):
             "A download needs a checksum: OSMates found \(ImageURL.shown(offered)) beside the image, which lists it. "
-                + "Check that it is the vendor's and pass it with --checksum (vm_create's checksum)."
+                + "Check that it is the vendor's and give it as the image's checksum."
         case .checksumRequired(nil):
             "A download needs a checksum: sha256:<hex>, sha512:<hex>, or the https URL of the vendor's checksum file."
         case .checksumInvalid:

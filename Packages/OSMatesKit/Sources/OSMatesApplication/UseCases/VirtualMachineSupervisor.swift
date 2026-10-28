@@ -54,6 +54,10 @@ public actor VirtualMachineSupervisor {
         var afterUpdate: AfterUpdate?
         // Its agent answered in this run (ADR-0093 point 13).
         var agentAnswered = false
+        // Why its start failed, as osmatesd worded the worker's report, which an installation fails with (ADR-0104).
+        var startError: ServiceError?
+        // The framework refused the installation or set-up boot the line handed a place to, which waits again.
+        var waitsForPlace = false
 
         // The pid it reported, or the one osmatesd launched.
         func isWorker(_ worker: Int32) -> Bool {
@@ -272,6 +276,22 @@ public actor VirtualMachineSupervisor {
     private var pausedForUpdate: Set<VirtualMachineID> = []
     // Memory the update saved did not load: it is discarded and the machine starts from its disk (ADR-0093 point 10).
     private var discardingUpdatesMemory: Set<VirtualMachineID> = []
+    // The macOS of the last run whose guest network connected (ADR-0104).
+    private let systems: (any HostSystemHistory)?
+    // macOS machines past the framework's two wait in line (ADR-0104).
+    private var macOSQueue = MacOSQueue()
+    // A start or an installation that took a place, until its worker's record holds it.
+    private var reservedPlaces: [VirtualMachineID: String] = [:]
+    // A revert, or a start from the disk after memory that did not load, keeps the place of the run it ends.
+    private var keptPlaces: Set<VirtualMachineID> = []
+    // A start the line handed on, until it runs.
+    private var handedOn: [VirtualMachineID: MacOSQueue.Entry] = [:]
+    // A head the framework refused waits for one of these to let go of its place.
+    private var refusedWhile: Set<VirtualMachineID>?
+    private var installationWaits: [VirtualMachineID: CheckedContinuation<Void, any Error>] = [:]
+    private var handingOn = false
+    private var handOnAgain = false
+    private var queueWatch: Task<Void, Never>?
 
     static let retainedEvents = 2000
     // Also how long an installation's worker waits for a daemon that takes it back (ADR-0063).
@@ -292,8 +312,10 @@ public actor VirtualMachineSupervisor {
         suspensions: (any SuspensionStore)? = nil,
         build: AppBuild? = nil,
         gate: UpdateGate = UpdateGate(),
-        audit: (any AuditRecorder)? = nil
+        audit: (any AuditRecorder)? = nil,
+        systems: (any HostSystemHistory)? = nil
     ) {
+        self.systems = systems
         self.build = build
         self.gate = gate
         self.audit = audit
@@ -389,6 +411,9 @@ public actor VirtualMachineSupervisor {
         } else {
             record.status.shutdownWait = nil
         }
+        if record.status.state != .starting {
+            handedOn[id] = nil
+        }
         record.status.updatedAt = .now
         if record.status.state.isFinal, !before.state.isFinal {
             record.stoppedAt = .now
@@ -404,6 +429,9 @@ public actor VirtualMachineSupervisor {
             Task {
                 await removeIfEphemeral(id)
                 await countLayoutAfterStop(of: id)
+            }
+            if record.spec.system == .macOS {
+                handOnMacOSPlace()
             }
         }
     }
@@ -433,7 +461,8 @@ public actor VirtualMachineSupervisor {
         if let refusal = foreignRefusal(id) { throw refusal }
         guard let record = records[id], !record.status.state.isFinal else { throw ServiceError.unknownMachine(id) }
         if record.status.state == .paused, !allowingPaused {
-            throw ServiceError.machinePaused(id, record.status.detail ?? "it waits for its host")
+            throw ServiceError.machinePaused(
+                id, record.status.detail ?? "it waits for its host", reason: record.status.pauseReason)
         }
         // The stop of an ephemeral machine with a workspace runs its diff in the guest first (ADR-0082).
         let takesDiff = record.status.state == .stopping && takingDiffs[id] != nil
@@ -504,6 +533,9 @@ public actor VirtualMachineSupervisor {
         for (id, record) in records {
             if let ending = record.endingWorker, !launcher.isRunning(ending) {
                 records[id]?.endingWorker = nil
+                if record.spec.system == .macOS {
+                    handOnMacOSPlace()
+                }
             }
         }
         for (id, record) in records where !record.status.state.isFinal && !record.isEnding {
@@ -599,6 +631,7 @@ public actor VirtualMachineSupervisor {
     // stop that throws the disk away (ADR-0060), then its worker, and it goes only if nothing started it meanwhile. A
     // cancelled job's delete stops waiting for the stop and leaves the machine.
     private func remove(_ machine: MachineConfiguration) async throws {
+        await endMacOSWait(of: machine.id, because: .cancelled)
         let isStopping = records[machine.id]?.status.state == .stopping
         if isActive(machine.id), !isStopping {
             throw ServiceError.machineRunning(machine.name)
@@ -663,8 +696,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         )
     }
 
+    // A machine from a spec file is refused past the framework's two macOS machines: no line takes it (ADR-0104).
     public func start(_ spec: VirtualMachineSpec) async throws -> VirtualMachineStatus {
-        try await launch(spec, installation: nil)
+        guard spec.system == .macOS else { return try await launch(spec, installation: nil) }
+        let holders = await macOSPlaceHolders(besides: spec.id)
+        if holders.count >= MacOSSlots.count, !isActive(spec.id) {
+            throw ServiceError.macOSMachineLimit(
+                machine: spec.name, running: holders, othersHoldSlots: false, canWait: false)
+        }
+        reservedPlaces[spec.id] = spec.name
+        defer { releasePlace(of: spec.id) }
+        return try await launch(spec, installation: nil)
     }
 
     // An outdated osmatesd launches no worker of the new bundle (ADR-0093 point 5).
@@ -722,10 +764,18 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if try await endForeign(id, .shutDown) {
             return nil
         }
+        // A suspended macOS machine may wait in line; a stop that discards its memory still does once the wait ends.
+        let endedWait = await endMacOSWait(of: id, because: .cancelled)
+        if endedWait, !discardingMemory {
+            return nil
+        }
         let machine = await library.machine(id: id)
         if let machine, let refusal = await suspendedRefusal(of: machine) {
             guard discardingMemory else { throw refusal }
             try await discardSuspension(of: machine)
+            return nil
+        }
+        if endedWait {
             return nil
         }
         if machine == nil, let place = suspensionPlace(ofEnded: id) {
@@ -806,6 +856,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 status.state = .stopped
                 status.detail = nil
                 status.suspension = nil
+                status.failure = nil
             }
         } else {
             append(.state(.stopped, detail: nil), for: id, name: name)
@@ -929,7 +980,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         if case .macOS(let boot) = record.spec.boot, boot.restoreImage != nil {
             throw ServiceError.controlFailed(
-                "\(record.spec.name) is installing macOS; stop it without --force to cancel the installation.")
+                "\(record.spec.name) is installing macOS; a stop that is not forced cancels the installation.")
         }
         if keepingThumbnail {
             await keepFinalThumbnail(of: id)
@@ -1037,6 +1088,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let status = foreignStatus(of: machine) {
             return status
         }
+        if let waiting = waitingStatus(of: machine) {
+            return waiting
+        }
         let recorded = records[machine.id]?.status
         guard let held = await library.suspension(of: machine) else {
             guard var status = recorded else {
@@ -1059,7 +1113,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         status.suspension = held.suspension
         if case .unreadable(let reason) = held {
-            status.detail = ServiceError.suspensionUnreadable(machine.name, reason: reason).description
+            let refusal = ServiceError.suspensionUnreadable(machine.name, reason: reason)
+            status.detail = refusal.description
+            status.failure = refusal.explanation
         }
         return status
     }
@@ -1467,6 +1523,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 bound, standingStill: { [weak self] in await self?.heldTime(of: id) ?? .zero }, operation: operation)
         } catch is DeadlineExceeded {
             throw notAnswering(id, call: call, after: bound, isInput: isInput)
+        } catch let error as ServiceError {
+            // The agent's channel names no machine; its actions need the one this is (ADR-0104).
+            guard let name = records[id]?.status.name else { throw error }
+            throw error.naming(name)
         }
     }
 
@@ -1793,7 +1853,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         case true?:
             let who = Self.who(before?.user, account: account)
             return Verification(
-                .verified, "\(who == account ? who : "Another account (vm_info names it)") is already signed in.")
+                .verified,
+                "\(who == account ? who : "Another account (the machine's info names it)") is already signed in.")
         case nil where before != nil && !assumingLocked:
             return Verification(
                 .unverified,
@@ -1854,10 +1915,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // Evidence is OSMates' words: it names the machine's account when the guest reports that one, and otherwise sends
-    // the reader to vm_info, which marks what the guest says (ADR-0102).
+    // the reader to the machine's info, which marks what the guest says (ADR-0102), naming no tool (ADR-0104).
     static func who(_ user: String?, account: String) -> String {
         guard let user, user.caseInsensitiveCompare(account) != .orderedSame else { return account }
-        return "another account (vm_info names it)"
+        return "another account (the machine's info names it)"
     }
 
     private func session(of control: any MachineControl, in id: VirtualMachineID) async throws -> GuestSessionState {
@@ -1892,7 +1953,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             break
         default:
             throw ServiceError.sshUnavailable(
-                "\(machine.name) is not running. Start it with `osmates vm start \(machine.name)`.")
+                "\(machine.name) is not running; ssh reaches it once it is started.")
         }
         let id = machine.id
         _ = try await startedMachine(id)
@@ -2025,7 +2086,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             switch creation.phase {
             case .install: interruption = .installerStopped
             case .setUp: interruption = .setUpStopped
-            case .download, .copy: interruption = .failed("osmatesd stopped while it worked on it.")
+            case .download, .copy:
+                interruption = .failed(Explanation(problem: "osmatesd stopped while it worked on it."))
             }
         }
         return CreationStatus(creation: creation, state: .interrupted(interruption))
@@ -2088,7 +2150,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // Runs a recorded creation again: a download goes on from its partial file, an installation starts over, and a
-    // copy that was cut takes the file again.
+    // copy that was cut takes the file again. A file that was refused stays refused until another comes (ADR-0104).
     public func resumeCreation(named name: String, media: HandedFile? = nil, job: JobID? = nil) async throws
         -> MachineConfiguration
     {
@@ -2104,8 +2166,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         claimedResumes[creation.id] = job
         var resumed = creation
         do {
+            if media == nil, let refusal = creation.fileRefusal {
+                throw ServiceFailure(explanation: refusal)
+            }
             if creation.needsInstallationFile, media == nil {
-                throw ServiceError.installationFileNeeded(creation.installationFile?.name ?? creation.name)
+                throw ServiceError.installationFileNeeded(
+                    file: creation.installationFile?.name ?? creation.name, creation: creation.name,
+                    kind: library.installationFileKind(of: creation))
             }
             try await library.checkSpace(for: creation)
             resumed.failure = nil
@@ -2189,7 +2256,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if pausedForUpdate.remove(id) != nil || error.isUpdatePending {
             let reason = (error as? ServiceError).map(\.description) ?? Self.pausedForUpdateReason
             activeCreations[id] = nil
-            interrupt(creation, .failed(reason))
+            interrupt(creation, .failed(Explanation(problem: reason, kind: .temporary)))
             throw ServiceError.updatePending(reason)
         }
         let isCancelled = error is CancellationError || Task.isCancelled
@@ -2205,12 +2272,23 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         throw error
     }
 
-    // The record keeps the failure, so that the creation stays interrupted after osmatesd restarts.
+    // The record keeps the failure, so that the creation stays interrupted after osmatesd restarts. A handed file that
+    // cannot install its system goes, and the creation waits for another (ADR-0104).
     private func fail(_ creation: MachineCreation, _ error: any Error) async {
+        let explanation = Explanation(error)
         var failed = (try? await library.creations().first { $0.id == creation.id }) ?? creation
-        failed.failure = String(describing: error)
-        try? await library.update(failed)
-        interrupt(creation, .failed(String(describing: error)))
+        let refusesTheFile =
+            switch error as? ServiceError {
+            case .installationMediaRefused?, .restoreImageRefused?: failed.installationFile != nil
+            default: false
+            }
+        if refusesTheFile {
+            await library.refuseInstallationFile(failed, explanation: explanation)
+        } else {
+            failed.failure = explanation
+            try? await library.update(failed)
+        }
+        interrupt(creation, .failed(explanation))
     }
 
     private func make(
@@ -2254,10 +2332,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             let (staged, machine, install) = try await library.stageMacOS(creation, progress: progress)
             setRecord(staged)
             let setUp = try await library.setUpSpec(for: staged, machine: machine)
-            progress(.installingMacOS(fraction: 0))
             try await self.install(
-                "macOS", with: install, then: setUp == nil ? .finishing : .startingMacOS,
-                progress: progress)
+                "macOS", with: install, showing: .installingMacOS(fraction: 0),
+                then: setUp == nil ? .finishing : .startingMacOS, progress: progress)
             if let setUp {
                 try await self.setUp(staged, with: setUp, progress: progress)
             }
@@ -2267,11 +2344,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             // Setup runs in the staged machine and shuts it down at the end, as the answer file has it do.
             let (staged, machine, install) = try await library.stageWindows(creation)
             setRecord(staged)
-            progress(.installingWindows)
             try await self.install(
-                "Windows", with: install, then: .finishing, progress: progress,
-                afterStart: { try await self.waitForSetup(of: install) },
-                failure: { self.setupFailure(of: install) })
+                "Windows", with: install, showing: .installingWindows, then: .finishing, progress: progress,
+                afterStart: { try await self.waitForSetup(of: install, creation: staged) },
+                failure: { self.setupFailure(of: install, creation: staged) })
             try await library.commitStaged(machine)
             return machine
         }
@@ -2279,13 +2355,19 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // Goes on once the machine stopped by itself and the worker has exited, showing `next` meanwhile.
     private func install(
-        _ system: String, with spec: VirtualMachineSpec, then next: CreationStep,
-        progress: (CreationStep) -> Void, afterStart: () async throws -> Void = {}, failure: () -> String? = { nil }
+        _ system: String, with spec: VirtualMachineSpec, showing running: CreationStep, then next: CreationStep,
+        progress: (CreationStep) -> Void, afterStart: () async throws -> Void = {},
+        failure: () -> ServiceError? = { nil }
     ) async throws {
-        _ = try await launch(
-            spec, installation: MachineAssignment.Installation(), lock: library.workerLock(of: spec.id))
-        try await afterStart()
-        try await waitUntilInstalled(spec.id, system: system, failure: failure)
+        try await takeMacOSPlace(for: spec, progress: progress)
+        defer { releasePlace(of: spec.id) }
+        try await runAgainOnceRefused(spec, progress: progress) {
+            progress(running)
+            _ = try await launch(
+                spec, installation: MachineAssignment.Installation(), lock: library.workerLock(of: spec.id))
+            try await afterStart()
+            try await waitUntilInstalled(spec.id, system: system, failure: failure)
+        }
         try await endWorker(of: spec.id, name: spec.name, showing: next, progress: progress)
     }
 
@@ -2294,13 +2376,35 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         _ creation: MachineCreation, with spec: VirtualMachineSpec, progress: (CreationStep) -> Void
     ) async throws {
         setRecord(try await library.beginSetUp(creation))
-        progress(.startingMacOS)
-        _ = try await launch(
-            spec, installation: MachineAssignment.Installation(setUpStep: .startingMacOS),
-            lock: library.workerLock(of: spec.id))
-        try await waitUntilSetUp(spec.id)
+        try await takeMacOSPlace(for: spec, progress: progress)
+        defer { releasePlace(of: spec.id) }
+        try await runAgainOnceRefused(spec, progress: progress) {
+            progress(.startingMacOS)
+            _ = try await launch(
+                spec, installation: MachineAssignment.Installation(setUpStep: .startingMacOS),
+                lock: library.workerLock(of: spec.id))
+            try await waitUntilSetUp(spec.id)
+        }
         try await endWorker(of: spec.id, name: spec.name, showing: .finishing, progress: progress)
     }
+
+    // A worker the framework refused while one of osmatesd's macOS machines held a place ends, and its run waits at
+    // the front of the line again (ADR-0104 point 10).
+    private func runAgainOnceRefused(
+        _ spec: VirtualMachineSpec, progress: (CreationStep) -> Void, _ run: () async throws -> Void
+    ) async throws {
+        defer { handedOn[spec.id] = nil }
+        while true {
+            do {
+                return try await run()
+            } catch is PlaceRefused {
+                try await endWorker(of: spec.id, name: spec.name, showing: .waitingForMacOS, progress: progress)
+                try await takeMacOSPlace(for: spec, again: true, progress: progress)
+            }
+        }
+    }
+
+    private struct PlaceRefused: Error {}
 
     // The staged bundle joins the library only once its worker has exited.
     private func endWorker(
@@ -2313,24 +2417,28 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try Task.checkCancellation()
     }
 
+    // A start failure osmatesd worded from the worker's report, as a refused restore image, fails it as is (ADR-0104).
     private func waitUntilInstalled(
-        _ id: VirtualMachineID, system: String, failure: () -> String? = { nil }
+        _ id: VirtualMachineID, system: String, failure: () -> ServiceError? = { nil }
     ) async throws {
         try await waitUntilStopped(
             id, within: timing.installTimeout, late: "\(system) was not installed in time.", failure: failure
         ) { status in
             guard status.state == .stopped else {
-                throw ServiceError.installationFailed(status.detail ?? "\(system) was not installed.")
+                throw records[id]?.startError
+                    ?? ServiceError.installationFailed(status.detail ?? "\(system) was not installed.")
             }
         }
     }
 
-    // The set-up's own stop counts once its worker reported the last step before it (ADR-0080).
+    // The set-up's own stop counts once its worker reported the last step before it (ADR-0080). A start failure
+    // osmatesd worded, as the framework's limit or a full volume, fails it as is (ADR-0104).
     private func waitUntilSetUp(_ id: VirtualMachineID) async throws {
         try await waitUntilStopped(id, within: timing.setUpTimeout, late: "macOS was not set up in time.") { status in
             guard status.state == .stopped else {
-                throw ServiceError.installationFailed(
-                    "macOS could not be set up: \(status.detail ?? "its machine failed.")")
+                throw records[id]?.startError
+                    ?? ServiceError.installationFailed(
+                        "macOS could not be set up: \(status.detail ?? "its machine failed.")")
             }
             guard records[id]?.installation?.setUpStep == .finishing else {
                 throw ServiceError.installationFailed("macOS stopped before its set-up finished.")
@@ -2340,7 +2448,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // Throws once cancelled, once its machine stopped other than by itself, and once `failure` says why.
     private func waitUntilStopped(
-        _ id: VirtualMachineID, within limit: Duration, late: String, failure: () -> String? = { nil },
+        _ id: VirtualMachineID, within limit: Duration, late: String, failure: () -> ServiceError? = { nil },
         outcome: (VirtualMachineStatus) throws -> Void
     ) async throws {
         var running = Duration.zero
@@ -2351,7 +2459,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 throw ServiceError.installationFailed(stopped)
             }
             if let failure = failure() {
-                throw ServiceError.installationFailed(failure)
+                throw failure
+            }
+            if records[id]?.waitsForPlace == true {
+                throw PlaceRefused()
             }
             let status = records[id]?.status
             if let status, status.state.isFinal {
@@ -2417,15 +2528,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // The firmware boots Windows Setup from the answer disc once, and says on its console when it starts it or why it
     // could not; nothing is sent to the machine (ADR-0051).
-    private func waitForSetup(of spec: VirtualMachineSpec) async throws {
+    private func waitForSetup(of spec: VirtualMachineSpec, creation: MachineCreation) async throws {
         let deadline = ContinuousClock.now + timing.setupBootTimeout
         while WindowsInstallation.setupStart(in: library.console(of: spec, last: Self.maximumLog)) != .started {
             reapExitedWorkers()
             if let stopped = stopOnRequest(of: spec.id) {
                 throw ServiceError.installationFailed(stopped)
             }
-            if let failure = setupFailure(of: spec) {
-                throw ServiceError.installationFailed(failure)
+            if let failure = setupFailure(of: spec, creation: creation) {
+                throw failure
             }
             // A worker that ended says why, as one that exited before it checked in does.
             if let status = records[spec.id]?.status, status.state.isFinal, let detail = status.detail {
@@ -2439,16 +2550,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // Why the firmware could not start Windows Setup, once its console says so; a loader that fails after it started
-    // returns to the firmware, which says that too.
-    private func setupFailure(of spec: VirtualMachineSpec) -> String? {
+    // returns to the firmware, which says that too. The file is the wrong one, as an ISO for x64 PCs is (ADR-0104).
+    private func setupFailure(of spec: VirtualMachineSpec, creation: MachineCreation) -> ServiceError? {
         guard
             case .failed(let status) = WindowsInstallation.setupStart(
                 in: library.console(of: spec, last: Self.maximumLog))
         else {
             return nil
         }
-        return "The firmware could not start Windows Setup\(status.isEmpty ? "" : " (\(status))"). It needs "
-            + "Microsoft's ISO image of Windows 11 for Arm."
+        return .installationMediaRefused(
+            creation: creation.name, file: creation.installationFile?.name ?? "the installation file",
+            .setupDidNotStart(status))
     }
 
     static let pausedForUpdateReason = "osmatesd stopped it for OSMates' update; the next osmatesd goes on with it."
@@ -2574,11 +2686,22 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // and the machine starts from its disk (ADR-0093 point 10). The mark goes once the launch is made.
     // A machine's first start on another version of OSMates saves it first, once the start's own refusals are made, and
     // the build is recorded after (ADR-0094).
+    // A macOS machine past the framework's two is refused once those refusals are made, before anything is saved, or
+    // waits in line; one the line hands a place to runs its whole start again (ADR-0104).
     public func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
+        try await startMachine(named: name, options: options, handedOn: false)
+    }
+
+    private func startMachine(named name: String, options: StartOptions, handedOn: Bool) async throws
+        -> VirtualMachineStatus
+    {
         let turn = Turn(machine: try await library.machine(named: name).id, kind: .settings)
         await waitForTurn(turn)
         defer { endTurn(turn) }
         var machine = try await library.machine(named: name)
+        if !handedOn, let waiting = waitingStatus(of: machine) {
+            return waiting
+        }
         try refuseWhileBusy(machine.id, name: machine.name)
         try library.checkLimits(of: machine)
         if isActive(machine.id) {
@@ -2590,6 +2713,23 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try refuseWhileBusy(machine.id, name: machine.name)
         let marked = await library.afterUpdate(of: machine)
         var plan = try await startPlan(machine, options: options, marked: marked)
+        let isMacOS = machine.operatingSystem == .macOS
+        if isMacOS, !handedOn {
+            let taken = await macOSPlacesTaken(besides: machine.id)
+            if taken.count >= MacOSSlots.count {
+                guard options.queue else {
+                    throw ServiceError.macOSMachineLimit(
+                        machine: machine.name, running: taken, othersHoldSlots: false, canWait: true)
+                }
+                return enqueueStart(machine, options: options)
+            }
+        }
+        if isMacOS {
+            reservedPlaces[machine.id] = machine.name
+        }
+        defer {
+            if isMacOS { releasePlace(of: machine.id) }
+        }
         let savedFirst = try await saveBeforeFirstStart(machine, resuming: plan)
         if savedFirst != nil {
             // A revert takes no turn, so one may have ended during the snapshot, with other disks and no suspension.
@@ -2624,8 +2764,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         case .saved(let suspension):
             if options.withoutNetwork, !suspension.withoutNetwork, machine.network != nil {
                 throw ServiceError.invalidInput(
-                    "\(machine.name) is suspended with its network; it resumes with it, or `osmates vm stop "
-                        + "\(machine.name) --discard` discards its memory first.")
+                    "\(machine.name) is suspended with its network, and resumes with it unless its saved memory is "
+                        + "discarded first.")
             }
             return .resume(suspension)
         case .unreadable(let reason) where marked?.action == .resume:
@@ -2936,6 +3076,21 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             try await gate.allowLaunch()
         }
         let wasActive = isActive(machine.id)
+        // A running macOS machine keeps its place through the revert; a stopped one that boots takes one (ADR-0104).
+        let isMacOS = machine.operatingSystem == .macOS
+        if isMacOS, wasActive {
+            keptPlaces.insert(machine.id)
+        } else if isMacOS, target.includesMemory {
+            let taken = await macOSPlacesTaken(besides: machine.id)
+            guard taken.count < MacOSSlots.count else {
+                throw ServiceError.macOSMachineLimit(
+                    machine: machine.name, running: taken, othersHoldSlots: false, canWait: false)
+            }
+            reservedPlaces[machine.id] = machine.name
+        }
+        defer {
+            if isMacOS { releasePlace(of: machine.id) }
+        }
         let result: Result<RevertResult, any Error>
         do {
             result = .success(try await revertAndRestart(machine, to: target, undoing: session))
@@ -3602,13 +3757,16 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         do {
             return try await withControl(leaseNetwork(of: record.spec))
         } catch let error as NetworkSetupError {
-            let problem = await hostNetwork.explain(error.problem)
+            var problem = await hostNetwork.explain(error.problem)
+            problem.systemChange = systemChange()
+            let failure = ServiceError.networkUnavailable(machine: await libraryName(of: id), problem)
             update(id) { status in
                 status.state = .failed
-                status.detail = problem.description
-                status.networkProblem = problem
+                status.detail = failure.description
+                status.failure = failure.explanation
             }
-            throw ServiceError.networkUnavailable(problem)
+            records[id]?.startError = failure
+            throw failure
         } catch {
             update(id) { status in
                 status.state = .failed
@@ -3711,7 +3869,9 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             return try await leaseNetwork(of: spec)
         } catch let error as NetworkSetupError {
             var assignment = try assignment(of: spec.id)
-            assignment.networkProblem = await hostNetwork.explain(error.problem)
+            var problem = await hostNetwork.explain(error.problem)
+            problem.systemChange = systemChange()
+            assignment.networkProblem = problem
             return assignment
         }
     }
@@ -3729,7 +3889,8 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         }
         if let failure = creation.failure {
             // The refusal's text ends the sentence with its own period.
-            let reason = failure.hasSuffix(".") ? String(failure.dropLast()) : failure
+            let problem = failure.problem.description
+            let reason = problem.hasSuffix(".") ? String(problem.dropLast()) : problem
             throw ServiceError.installationEnded("\(creation.name)'s creation failed: \(reason)")
         }
         if let holder, holder != worker {
@@ -3761,6 +3922,30 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         if report.endsWorker {
             records[id]?.endingWorker = report.worker
         }
+        var failure: ServiceError?
+        if report.state == .failed, let cause = report.startFailure {
+            if cause == .machineLimit, waitsAgain(id, after: record) {
+                return
+            }
+            failure = await words(cause, of: record)
+        }
+        if report.state == .suspended, let restoreFailure = report.restoreFailure,
+            record.spec.savedState == .suspension,
+            record.afterUpdate?.action != .resume
+        {
+            failure = await notRestored(record, because: restoreFailure)
+        }
+        // The start from the disk that follows keeps the run's macOS place (ADR-0104).
+        var bootsFromDisk = false
+        if report.state == .stopped, report.restoreFailure != nil, case .snapshot = record.spec.savedState {
+            bootsFromDisk = true
+        }
+        let discardsUpdatesMemory =
+            report.state == .suspended && report.restoreFailure != nil && record.spec.savedState == .suspension
+            && record.afterUpdate?.action == .resume
+        if record.spec.system == .macOS, bootsFromDisk || discardsUpdatesMemory {
+            keptPlaces.insert(id)
+        }
         var (state, detail) = (report.state, report.detail)
         let notes = [record.savedFirst, record.startNote].compactMap(\.self)
         if report.state == .running, !notes.isEmpty {
@@ -3772,23 +3957,24 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         if report.state == .running, takingDiffs[id] != nil {
             (state, detail) = (.stopping, Self.takingTheDiff)
         }
+        if let failure {
+            records[id]?.startError = failure
+        }
         update(id) { status in
             status.state = state
-            status.detail = detail
+            status.detail = failure?.description ?? detail
             status.pauseReason = report.pauseReason
             status.shutdownWait = report.shutdownWait
             status.suspension = report.state == .suspended ? report.suspension : nil
-            if let problem = report.networkProblem {
-                status.networkProblem = problem
+            if let failure {
+                status.failure = failure.explanation
             }
         }
-        if report.state == .stopped, let failure = report.restoreFailure, case .snapshot = record.spec.savedState {
+        if bootsFromDisk, let failure = report.restoreFailure {
             Task { await bootFromDisk(id, because: failure) }
         }
         // Memory the update saved that does not load is discarded, by the owner's decision (ADR-0093 point 10).
-        if report.state == .suspended, let failure = report.restoreFailure, record.spec.savedState == .suspension,
-            let marked = record.afterUpdate, marked.action == .resume
-        {
+        if discardsUpdatesMemory, let failure = report.restoreFailure, let marked = record.afterUpdate {
             discardingUpdatesMemory.insert(id)
             Task { await discardUpdatesMemory(id, saved: marked, because: failure) }
         }
@@ -3796,7 +3982,10 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
 
     private func discardUpdatesMemory(_ id: VirtualMachineID, saved marked: AfterUpdate, because failure: String) async
     {
-        defer { discardingUpdatesMemory.remove(id) }
+        defer {
+            discardingUpdatesMemory.remove(id)
+            releasePlace(of: id)
+        }
         guard let record = records[id], record.status.state == .suspended,
             let machine = try? await library.machines().first(where: { $0.id == id })
         else { return }
@@ -3821,6 +4010,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
     // the network its run left out, as the update's mark says (ADR-0093 point 10). The snapshot its start took first is
     // still to be told (ADR-0094).
     private func bootFromDisk(_ id: VirtualMachineID, because failure: String, withoutNetwork: Bool = false) async {
+        defer { releasePlace(of: id) }
         guard let record = records[id], record.status.state == .stopped else { return }
         var spec = record.spec
         spec.savedState = nil
@@ -3885,6 +4075,10 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             return
         }
         append(event, for: id, name: record.status.name)
+        // The macOS on which a guest's network last connected, which a network that no longer starts names (ADR-0104).
+        if case .networkChanged(.connected) = event, let systems {
+            systems.recordNetworked(systems.current())
+        }
         if case .agentConnected = event {
             agentWaitsEnded.remove(id)
             await recordFirstAnswer(of: id)
@@ -4542,6 +4736,335 @@ extension VirtualMachineSupervisor {
     // The choices of the machine's run, which the next osmatesd's start makes again.
     public func startOptions(of machine: MachineConfiguration) -> StartOptions? {
         records[machine.id].map { choice(of: $0, for: machine) }
+    }
+}
+
+// MARK: - macOS places (ADR-0104)
+
+extension VirtualMachineSupervisor {
+    static let queueCheck = Duration.seconds(1)
+
+    // The names of what holds the framework's places: osmatesd's own macOS machines and ending workers, starts past the
+    // count and places kept or handed on, and macOS machines in workers of another build.
+    private func macOSPlaceHolders(besides excluded: VirtualMachineID?) async -> [String] {
+        var holders: [VirtualMachineID: String] = [:]
+        let others = foreign.values.filter {
+            !$0.worker.state.isFinal && !$0.worker.engine && $0.worker.machine != excluded
+        }
+        if !others.isEmpty {
+            let machines = (try? await library.machines()) ?? []
+            for held in others where machines.first(where: { $0.id == held.worker.machine })?.operatingSystem == .macOS
+            {
+                holders[held.worker.machine] = held.worker.name
+            }
+        }
+        holders.merge(ownMacOSPlaces(besides: excluded)) { _, own in own }
+        return holders.values.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private func ownMacOSPlaces(besides excluded: VirtualMachineID?) -> [VirtualMachineID: String] {
+        var places: [VirtualMachineID: String] = [:]
+        for (id, record) in records where id != excluded {
+            let endingRuns = record.endingWorker.map(launcher.isRunning) ?? false
+            let holds = MacOSSlots.holdsOne(
+                isMacOS: record.spec.system == .macOS, state: record.status.state, endingWorkerRuns: endingRuns)
+            if holds || keptPlaces.contains(id) {
+                places[id] = record.status.name
+            }
+        }
+        for (id, name) in reservedPlaces where id != excluded {
+            places[id] = name
+        }
+        return places
+    }
+
+    // Those already in line take the places that free first (ADR-0104 point 9).
+    private func macOSPlacesTaken(besides excluded: VirtualMachineID) async -> [String] {
+        let holders = await macOSPlaceHolders(besides: excluded)
+        let ahead = macOSQueue.entries.filter { $0.id != excluded }.map(\.name)
+        return holders + ahead.prefix(max(0, MacOSSlots.count - holders.count))
+    }
+
+    private func ownHolderNames(besides excluded: VirtualMachineID?) -> [String] {
+        ownMacOSPlaces(besides: excluded).values.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    // A machine in line reads as starting, with its wait; one the line handed on reads as starting until its launch.
+    private func waitingStatus(of machine: MachineConfiguration) -> VirtualMachineStatus? {
+        if let wait = macOSQueue.wait(for: machine.id, running: ownHolderNames(besides: nil)) {
+            return VirtualMachineStatus(
+                id: machine.id, name: machine.name, state: .starting, detail: wait.description,
+                display: machine.display, macOSWait: wait)
+        }
+        if handedOn[machine.id] != nil, records[machine.id].map({ $0.status.state.isFinal }) ?? true {
+            return VirtualMachineStatus(id: machine.id, name: machine.name, state: .starting, display: machine.display)
+        }
+        return nil
+    }
+
+    private func enqueueStart(_ machine: MachineConfiguration, options: StartOptions) -> VirtualMachineStatus {
+        macOSQueue.enqueue(MacOSQueue.Entry(id: machine.id, name: machine.name, kind: .start(options)))
+        watchQueue()
+        let status =
+            waitingStatus(of: machine)
+            ?? VirtualMachineStatus(id: machine.id, name: machine.name, state: .starting, display: machine.display)
+        append(.state(.starting, detail: status.detail), for: machine.id, name: machine.name)
+        return status
+    }
+
+    // A creation's installation or set-up boot past the two waits its turn, and holds the place it is handed until its
+    // worker's record does. One the framework refused goes back to the front, and lets go of its place once there.
+    private func takeMacOSPlace(
+        for spec: VirtualMachineSpec, again: Bool = false, progress: (CreationStep) -> Void
+    ) async throws {
+        guard spec.system == .macOS else { return }
+        let id = spec.id
+        if again {
+            // An update's drain that began while its worker ended has emptied the line.
+            try await gate.allowLaunch()
+        } else {
+            guard await macOSPlacesTaken(besides: id).count >= MacOSSlots.count else {
+                reservedPlaces[id] = spec.name
+                return
+            }
+        }
+        progress(.waitingForMacOS)
+        let entry = MacOSQueue.Entry(id: id, name: spec.name, kind: .installation)
+        if again {
+            macOSQueue.putBackFirst(entry)
+        } else {
+            macOSQueue.enqueue(entry)
+        }
+        watchQueue()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (wait: CheckedContinuation<Void, any Error>) in
+                installationWaits[id] = wait
+                if again {
+                    releasePlace(of: id)
+                }
+            }
+        } onCancel: {
+            Task { await self.endMacOSWait(of: id, because: .cancelled) }
+        }
+    }
+
+    private func releasePlace(of id: VirtualMachineID) {
+        let reserved = reservedPlaces.removeValue(forKey: id) != nil
+        let kept = keptPlaces.remove(id) != nil
+        if reserved || kept {
+            handOnMacOSPlace()
+        }
+    }
+
+    private func handOnMacOSPlace() {
+        guard !macOSQueue.isEmpty else { return }
+        guard !handingOn else {
+            handOnAgain = true
+            return
+        }
+        handingOn = true
+        Task { await handOn() }
+    }
+
+    // First in, first out: a start runs its whole start again, so a refusal of its own fails it and the next is tried.
+    private func handOn() async {
+        defer { handingOn = false }
+        repeat {
+            handOnAgain = false
+            while let head = macOSQueue.head, await placeIsFree() {
+                guard macOSQueue.head == head else { continue }
+                macOSQueue.remove(head.id)
+                reservedPlaces[head.id] = head.name
+                switch head.kind {
+                case .installation:
+                    guard let wait = installationWaits.removeValue(forKey: head.id) else {
+                        reservedPlaces[head.id] = nil
+                        continue
+                    }
+                    handedOn[head.id] = head
+                    wait.resume()
+                case .start(let options):
+                    handedOn[head.id] = head
+                    do {
+                        _ = try await startMachine(named: head.id.description, options: options, handedOn: true)
+                    } catch {
+                        handedOn[head.id] = nil
+                        await noteWaitEnded(head, state: .failed, failure: Explanation(error))
+                    }
+                    reservedPlaces[head.id] = nil
+                }
+            }
+        } while handOnAgain
+    }
+
+    // Nothing is handed on once an update began, nor while a start the framework refused waits for one of osmatesd's
+    // machines to let go.
+    private func placeIsFree() async -> Bool {
+        guard !gate.isDraining, await !gate.isOutdated() else { return false }
+        let holders = await macOSPlaceHolders(besides: nil)
+        if let blockers = refusedWhile {
+            guard !Set(ownMacOSPlaces(besides: nil).keys).isSuperset(of: blockers) else { return false }
+            refusedWhile = nil
+        }
+        return holders.count < MacOSSlots.count
+    }
+
+    // A worker that ended without a report, or an ending worker that exited, frees a place nothing else notices.
+    private func watchQueue() {
+        guard queueWatch == nil else { return }
+        queueWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.queueCheck)
+                guard let self, await self.checkQueue() else { return }
+            }
+        }
+    }
+
+    private func checkQueue() -> Bool {
+        guard !macOSQueue.isEmpty else {
+            queueWatch = nil
+            return false
+        }
+        reapExitedWorkers()
+        handOnMacOSPlace()
+        return true
+    }
+
+    private enum WaitEnd {
+        // A stop, a delete, Cancel Start or a cancel of its job.
+        case cancelled
+        case update(ServiceError)
+    }
+
+    @discardableResult
+    private func endMacOSWait(of id: VirtualMachineID, because end: WaitEnd) async -> Bool {
+        guard let entry = macOSQueue.remove(id) else { return false }
+        await endWait(entry, because: end)
+        return true
+    }
+
+    private func endWait(_ entry: MacOSQueue.Entry, because end: WaitEnd) async {
+        switch (entry.kind, end) {
+        case (.installation, .cancelled):
+            installationWaits.removeValue(forKey: entry.id)?.resume(throwing: CancellationError())
+        case (.installation, .update(let refusal)):
+            installationWaits.removeValue(forKey: entry.id)?.resume(throwing: refusal)
+        case (.start, .cancelled):
+            await noteWaitEnded(entry, state: .stopped, failure: nil)
+        case (.start, .update(let refusal)):
+            await noteWaitEnded(entry, state: .stopped, failure: refusal.explanation)
+        }
+    }
+
+    private func noteWaitEnded(_ entry: MacOSQueue.Entry, state: VirtualMachineState, failure: Explanation?) async {
+        let detail = failure?.description ?? "Its start, which waited for a macOS machine to stop, was cancelled."
+        if records[entry.id] != nil {
+            return update(entry.id) { status in
+                status.state = state
+                status.detail = detail
+                status.failure = failure
+            }
+        }
+        guard let machine = try? await library.machines().first(where: { $0.id == entry.id }) else {
+            return append(.state(state, detail: detail), for: entry.id, name: entry.name)
+        }
+        let status = VirtualMachineStatus(
+            id: machine.id, name: machine.name, state: state, detail: detail, display: machine.display,
+            failure: failure)
+        records[machine.id] = Record(spec: library.spec(for: machine), status: status, stoppedAt: .now)
+        append(.state(state, detail: detail), for: machine.id, name: machine.name)
+    }
+
+    // A start the line handed on that the framework refused waits at the front again while one of osmatesd's machines
+    // holds a place: it starts once one of those lets go, not at once (ADR-0104 point 10). A creation's installation or
+    // set-up boot keeps its place until its worker has ended, and then goes back to the front.
+    private func waitsAgain(_ id: VirtualMachineID, after record: Record) -> Bool {
+        guard let entry = handedOn.removeValue(forKey: id) else { return false }
+        let own = ownMacOSPlaces(besides: id)
+        guard !own.isEmpty else { return false }
+        refusedWhile = Set(own.keys)
+        records[id]?.status.state = .stopped
+        records[id]?.status.detail = nil
+        records[id]?.stoppedAt = .now
+        if entry.kind == .installation {
+            records[id]?.waitsForPlace = true
+            return true
+        }
+        macOSQueue.putBackFirst(entry)
+        watchQueue()
+        let wait = macOSQueue.wait(for: id, running: ownHolderNames(besides: id))
+        append(.state(.starting, detail: wait?.description), for: id, name: record.status.name)
+        return true
+    }
+
+    // What a worker's start failure says, with what only osmatesd knows: the machine's name, its own macOS machines,
+    // the creation's file and a change of macOS.
+    private func words(_ cause: StartFailure, of record: Record) async -> ServiceError {
+        let (id, name) = (record.spec.id, record.status.name)
+        switch cause {
+        case .network(var problem):
+            problem.systemChange = systemChange()
+            return .networkUnavailable(machine: await libraryName(of: id), problem)
+        case .machineLimit:
+            let own = ownHolderNames(besides: id)
+            let isLibrary = await libraryName(of: id) != nil
+            return .macOSMachineLimit(
+                machine: name, running: own, othersHoldSlots: own.count < MacOSSlots.count,
+                canWait: isLibrary && own.count >= MacOSSlots.count)
+        case .noRoom(let volume, _):
+            let creation = record.installation != nil ? name : nil
+            return .volumeFilled(
+                volume: volume, purpose: creation == nil ? .start : .creation, creation: creation, file: nil)
+        case .restoreImage(let problem):
+            let creation = try? await library.creations().first { $0.id == id }
+            return .restoreImageRefused(
+                creation: name, file: creation?.installationFile?.name ?? "the restore image", problem)
+        }
+    }
+
+    // The build the memory was saved on, against this Mac's: memory saved before some macOS updates does not load.
+    private func notRestored(_ record: Record, because reason: String) async -> ServiceError {
+        var held: HeldSuspension?
+        if let machine = try? await library.machines().first(where: { $0.id == record.spec.id }) {
+            held = await library.suspension(of: machine)
+        } else if let folder = record.spec.suspension {
+            held = suspensions?.held(at: SuspensionFiles(url: folder))
+        }
+        return .suspensionNotRestored(
+            machine: record.status.name, engine: record.spec.boot.engine, savedOn: held?.suspension?.hostBuild,
+            runningOn: library.hostBuild, reason: reason)
+    }
+
+    private func systemChange() -> HostSystemChange? {
+        guard let systems else { return nil }
+        return HostSystemChange.between(systems.lastNetworked(), systems.current())
+    }
+
+    // Nil for a machine from a spec file and a creation, which no start without a network or line takes.
+    private func libraryName(of id: VirtualMachineID) async -> String? {
+        (try? await library.machines().first { $0.id == id })?.name
+    }
+
+    // Cancel Start, and a cancel of the start's job.
+    public func cancelMacOSWait(of id: VirtualMachineID) async {
+        await endMacOSWait(of: id, because: .cancelled)
+    }
+
+    // When an update's drain begins, the line hands nothing on and every entry ends with what holds the update
+    // (ADR-0093 point 7).
+    public func endMacOSQueueForUpdate() async {
+        let refusal: ServiceError
+        do {
+            try await gate.allowLaunch()
+            return
+        } catch let error as ServiceError {
+            refusal = error
+        } catch {
+            return
+        }
+        for entry in macOSQueue.drain() {
+            await endWait(entry, because: .update(refusal))
+        }
     }
 }
 

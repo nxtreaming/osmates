@@ -42,8 +42,7 @@ public struct DisposableRun: Sendable {
             guard !cancelled, request.workspace != nil, let diff = error as? WorkspaceDiffFailure else { throw error }
             throw ServiceError.workspaceRefused(
                 "The workspace's diff failed: \(diff.error). \(clone.name) stops taking it once more, and is kept "
-                    + "with its workspace if that fails too, until `osmates workspace diff \(clone.name)` or "
-                    + "`osmates vm delete \(clone.name)`.")
+                    + "with its workspace if that fails too, until its diff is taken or it is deleted.")
         }
     }
 
@@ -55,23 +54,9 @@ public struct DisposableRun: Sendable {
         _ request: RunRequest, in clone: MachineConfiguration, progress: @escaping FileTransfers.Progress,
         output: @escaping Output
     ) async throws -> RunResult {
-        await progress(JobProgress(message: "Starting \(host: clone.name)"))
-        let started = try await service.startMachine(named: clone.name)
-        let deadline = ContinuousClock.now + startTimeout
-        var status = started
-        while status.state == .starting, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(250))
-            if let listed = try await service.virtualMachines().first(where: { $0.id == clone.id }) {
-                status = listed
-            } else {
-                status = try await endedStatus(of: clone, after: status)
-            }
-        }
+        let status = try await start(clone, of: request, progress: progress)
         guard status.state == .running else {
-            if let problem = status.networkProblem {
-                throw ServiceError.networkUnavailable(problem)
-            }
-            throw ServiceError.launchFailed("\(clone.name) did not start: \(status.detail ?? status.state.rawValue)")
+            throw ServiceFailure(explanation: JobQueue.notStarted(status))
         }
         let waiting: HostText = "Waiting for the guest agent of \(host: clone.name)"
         // The command runs whatever the guest's network and clock are; the result says what they were (ADR-0078).
@@ -125,6 +110,29 @@ public struct DisposableRun: Sendable {
             clone: clone.name, exit: exit, copiedOut: copiedOut, readiness: readiness, workspace: diff)
     }
 
+    // The clone is gone once its run ends, so a refusal names its source and offers no start of it (ADR-0104).
+    private func start(
+        _ clone: MachineConfiguration, of request: RunRequest, progress: @escaping FileTransfers.Progress
+    ) async throws -> VirtualMachineStatus {
+        await progress(JobProgress(message: "Starting \(host: clone.name)"))
+        let started: VirtualMachineStatus
+        do {
+            started = try await service.startMachine(named: clone.name, options: StartOptions(queue: request.queue))
+        } catch ServiceError.macOSMachineLimit(_, let running, let othersHoldSlots, _) {
+            throw ServiceError.macOSMachineLimit(
+                machine: "A clone of \(request.source)", running: running, othersHoldSlots: othersHoldSlots,
+                canWait: false)
+        }
+        let lookUp: (VirtualMachineStatus) async throws -> VirtualMachineStatus = { status in
+            if let listed = try await service.virtualMachines().first(where: { $0.id == clone.id }) { return listed }
+            return try await endedStatus(of: clone, after: status)
+        }
+        return try await JobQueue.waitWhileStarting(started, within: startTimeout, in: service, lookUp: lookUp) {
+            status in
+            await progress(JobProgress(message: status.macOSWait?.text ?? "Starting \(host: clone.name)"))
+        }
+    }
+
     // osmatesd deletes a clone that ended at once, which its last state event still tells.
     private func endedStatus(of clone: MachineConfiguration, after status: VirtualMachineStatus) async throws
         -> VirtualMachineStatus
@@ -169,8 +177,9 @@ public struct DisposableRun: Sendable {
                 verification = try await service.signIn(clone.name, assumingLocked: false)
             } catch ServiceError.noPassword {
                 // The clone has the source's password, so it is the source's to set.
-                throw ServiceError.controlFailed(
-                    "\(source) cannot run a program on the desktop: \(ServiceError.noPassword(machine: source))")
+                var refusal = ServiceError.noPassword(machine: source).explanation
+                refusal.problem = "\(host: source) cannot run a program on the desktop: " + refusal.problem
+                throw ServiceFailure(explanation: refusal)
             } catch {
                 throw ServiceError.controlFailed("\(source) cannot run a program on the desktop: \(error)")
             }
@@ -205,9 +214,9 @@ public struct DisposableRun: Sendable {
             }
             do {
                 silence = try await service.waitForGuestAgent(of: clone.id, upTo: .zero).silence
-            } catch ServiceError.machinePaused(let id, let reason) {
+            } catch ServiceError.machinePaused(let id, let detail, let reason) {
                 // Only a hold of the host's, which may outlast the settle, refuses the wait (ADR-0073 point 2).
-                throw ServiceError.machinePaused(id, reason)
+                throw ServiceError.machinePaused(id, detail, reason: reason)
             } catch {
                 silence = nil
             }

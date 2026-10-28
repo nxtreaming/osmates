@@ -109,14 +109,14 @@ extension VirtualMachineSupervisorTests {
             Issue.record("expected the creation interrupted by its failure")
             return
         }
-        #expect(reason.contains("simulated failure"))
+        #expect(reason.description.contains("simulated failure"))
         _ = try await restarted.resumeCreation(named: "dev")
         #expect(await store.configurations.values.map(\.name) == ["dev"])
     }
 
     // Setup's worker stopped with the failure, so nothing rejoins; the reason stays what it was.
     @Test func keepsAFailedInstallationInterruptedByItsFailureAcrossARestart() async throws {
-        let reason = "The firmware did not start Windows Setup."
+        let reason = Explanation(problem: "The firmware did not start Windows Setup.")
         await store.record(MachineCreation(request: Self.windowsRequest, phase: .install, failure: reason))
         let supervisor = makeSupervisor(rejoinGrace: .milliseconds(50))
 
@@ -130,7 +130,8 @@ extension VirtualMachineSupervisorTests {
 
     // A resume claims its creation before it checks the space, so that a second one finds it taken.
     @Test func refusesASecondResumeOfOneCreation() async throws {
-        await store.record(MachineCreation(request: linuxRequest(), failure: "The network went away."))
+        await store.record(
+            MachineCreation(request: linuxRequest(), failure: Explanation(problem: "The network went away.")))
         let supervisor = makeSupervisor()
         await images.holdSizes()
         let job = JobID()
@@ -162,7 +163,8 @@ extension VirtualMachineSupervisorTests {
         await #expect(throws: ServiceError.creationExists("win", interrupted: false)) {
             try await supervisor.createMachine(windows, media: try Self.windowsMedia())
         }
-        await store.record(MachineCreation(request: linuxRequest("left"), failure: "The network went away."))
+        await store.record(
+            MachineCreation(request: linuxRequest("left"), failure: Explanation(problem: "The network went away.")))
         await #expect(throws: ServiceError.creationExists("left", interrupted: true)) {
             try await supervisor.cloneMachine(CloneRequest(source: "source", name: "left"))
         }
@@ -190,7 +192,8 @@ extension VirtualMachineSupervisorTests {
         await supervisor.resume()
 
         #expect(try await state(of: "win", in: supervisor) == .interrupted(.installationFileNeeded("Win11_Arm64.iso")))
-        await #expect(throws: ServiceError.installationFileNeeded("Win11_Arm64.iso")) {
+        await #expect(throws: ServiceError.installationFileNeeded(file: "Win11_Arm64.iso", creation: "win", kind: .iso))
+        {
             try await supervisor.resumeCreation(named: "win")
         }
     }
@@ -225,8 +228,8 @@ extension VirtualMachineSupervisorTests {
         await #expect(throws: ServiceError.creationExists("left", interrupted: true)) {
             try await supervisor.createMachine(linuxRequest("left"))
         }
-        let text = ServiceError.creationExists("left", interrupted: true).description
-        #expect(text.contains("vm create left --resume") && text.contains("vm delete left"))
+        let actions = ServiceError.creationExists("left", interrupted: true).explanation.actions
+        #expect(actions == [.resumeCreation(name: "left", file: nil), .delete(name: "left")])
 
         await images.holdRequests()
         let running = Task { try await supervisor.createMachine(linuxRequest()) }
@@ -271,7 +274,8 @@ extension VirtualMachineSupervisorTests {
     }
 
     @Test func refusesASettingChangeOnAnInterruptedCreation() async throws {
-        await store.record(MachineCreation(request: Self.windowsRequest, failure: "The network went away."))
+        await store.record(
+            MachineCreation(request: Self.windowsRequest, failure: Explanation(problem: "The network went away.")))
         let supervisor = makeSupervisor()
 
         await #expect(throws: ServiceError.creationExists("win", interrupted: true)) {

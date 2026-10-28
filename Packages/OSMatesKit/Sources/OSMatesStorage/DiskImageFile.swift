@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 import os
@@ -340,14 +341,25 @@ extension DiskImageFile {
 }
 
 // One copy's state, which fcopyfile's callback reaches through its context pointer.
-private final class HandedCopy: Sendable {
+final class HandedCopy: Sendable {
+    // fcopyfile from the first descriptor to the second: 0, or its errno.
+    typealias CopyData = @Sendable (Int32, Int32, copyfile_state_t) -> Int32
+
     let size: UInt64
     let progress: @Sendable (UInt64, UInt64) -> Void
+    private let copyData: CopyData
+    private let volumeName: @Sendable (URL) -> String?
     private let cancelled = Atomic<Bool>(false)
 
-    init(size: UInt64, progress: @escaping @Sendable (UInt64, UInt64) -> Void) {
+    init(
+        size: UInt64, progress: @escaping @Sendable (UInt64, UInt64) -> Void,
+        copyData: @escaping CopyData = { fcopyfile($0, $1, $2, copyfile_flags_t(COPYFILE_DATA)) == 0 ? 0 : errno },
+        volumeName: @escaping @Sendable (URL) -> String? = { try? FileMachineStore.volume(holding: $0).name }
+    ) {
         self.size = size
         self.progress = progress
+        self.copyData = copyData
+        self.volumeName = volumeName
     }
 
     var isCancelled: Bool { cancelled.load(ordering: .relaxed) }
@@ -381,12 +393,14 @@ private final class HandedCopy: Sendable {
         }
         copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CB), unsafeBitCast(callback, to: UnsafeRawPointer.self))
         copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CTX), context)
-        let result = withExtendedLifetime(self) {
-            fcopyfile(descriptor, output, state, copyfile_flags_t(COPYFILE_DATA))
-        }
+        let code = withExtendedLifetime(self) { copyData(descriptor, output, state) }
         if isCancelled { return }
-        guard result == 0 else {
-            throw StorageError.handedFileUnreadable(name, String(cString: strerror(errno)))
+        guard code == 0 else {
+            if code == ENOSPC || code == EDQUOT {
+                let folder = destination.deletingLastPathComponent()
+                throw VolumeFilled(volume: volumeName(folder) ?? folder.path)
+            }
+            throw StorageError.handedFileUnreadable(name, String(cString: strerror(code)))
         }
         var written = stat()
         guard fstat(output, &written) == 0, UInt64(max(written.st_size, 0)) == size else {

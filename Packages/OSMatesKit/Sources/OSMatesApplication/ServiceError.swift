@@ -1,14 +1,14 @@
 import Foundation
 import OSMatesDomain
 
-// Codable because it crosses process boundaries.
+// Codable because it crosses process boundaries. Each case is worded once, in `explanation` (ADR-0104).
 public enum ServiceError: Error, Codable, Hashable, Sendable {
     case invalidSpecification(String)
     case alreadyRunning(VirtualMachineID)
     case unknownMachine(VirtualMachineID)
     case workerNotReady(VirtualMachineID)
     // The guest is held, for the reason given, and answers nothing until it resumes.
-    case machinePaused(VirtualMachineID, String)
+    case machinePaused(VirtualMachineID, String, reason: PauseReason? = nil)
     // Resume lifts only the person's pause; the host holds the guest for the reason given (ADR-0048).
     case notPausedByPerson(VirtualMachineID, String)
     case notPaused(VirtualMachineID)
@@ -18,7 +18,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case cannotSuspend(String, reason: String)
     // Its suspension's record cannot be read, so it does not resume; a stop that discards the memory ends it.
     case suspensionUnreadable(String, reason: String)
-    case networkUnavailable(HostNetworkProblem)
+    // The machine's name once osmatesd knows it, which its action needs (ADR-0104).
+    case networkUnavailable(machine: String?, HostNetworkProblem)
     // The worker of a machine's last run said it ends, and has not yet (ADR-0078).
     case previousWorkerRunning(String, worker: Int32)
     case launchFailed(String)
@@ -49,12 +50,12 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // The guest has no graphical session, or its system lacks the feature.
     case guestFeatureUnavailable(String)
     // Nobody is signed in at the guest's screen, or `atScreen` is and not the account the request named. `reason` is
-    // what the agent said, for logs.
-    case guestNotSignedIn(atScreen: String?, reason: String? = nil)
-    // Windows keeps the user's clipboard from the agent while the screen is locked.
-    case guestScreenLocked(user: String)
+    // what the agent said. The agent's channel knows no machine, which osmatesd names (ADR-0104).
+    case guestNotSignedIn(machine: String?, atScreen: String?, reason: String? = nil)
+    // The lock screen keeps the user's windows from the agent, and on Windows the clipboard too.
+    case guestScreenLocked(machine: String?, user: String)
     // A User Account Control prompt shows on the secure desktop, which no program of the user's can read (ADR-0058).
-    case guestPromptShows(user: String)
+    case guestPromptShows(machine: String?, user: String)
     // macOS has not allowed OSMates Agent to use accessibility features, which only a person in the guest does, in the
     // pane its version shows; nil while the version is not known (ADR-0081).
     case guestAccessibilityNotAllowed(MacAccessibilityPane?)
@@ -85,7 +86,7 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // A creation holds the name: in progress, or interrupted and waiting for Resume or Delete.
     case creationExists(String, interrupted: Bool)
     // A creation whose handed file was cut off, or whose unpacked disk image left the cache, needs the file again.
-    case installationFileNeeded(String)
+    case installationFileNeeded(file: String, creation: String, kind: InstallationFileKind?)
     case mediaUnreadable(String)
     // A disk image by URL without a checksum, with the checksum file found beside it; one refused with what it is and
     // the fix; a handed file that changed while it was read (ADR-0090).
@@ -113,6 +114,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case sshUnavailable(String)
     // The guest reports host keys other than those pinned at the machine's first connection.
     case sshHostKeyChanged(String)
+    // The keys pinned for the machine cannot be read; new ones replace them (ADR-0104).
+    case sshHostKeysUnreadable(machine: String, reason: String)
     // A machine's processors or memory outside what it may have on this Mac, with the range.
     case settingOutOfRange(String)
     // Hardware and the network change only while the machine is stopped.
@@ -166,6 +169,16 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case machineInUse(String, holder: WorkerLock)
     // An agent's request that the audit trail cannot record, and why (ADR-0098 point 7).
     case auditUnavailable(String)
+    // Virtualization.framework runs at most two macOS machines; `running` are osmatesd's own (ADR-0104).
+    case macOSMachineLimit(machine: String, running: [String], othersHoldSlots: Bool, canWait: Bool)
+    // A handed file that cannot install its system, found after its copy, which the creation discards (ADR-0104).
+    case installationMediaRefused(creation: String, file: String, WindowsMediaProblem)
+    case restoreImageRefused(creation: String, file: String, RestoreImageProblem)
+    // A write filled the volume, as a copy or a download does (ADR-0104).
+    case volumeFilled(volume: String, purpose: SpacePurpose, creation: String?, file: InstallationFileKind?)
+    // Saved memory that did not load, with the builds it was saved on and runs on now (ADR-0104).
+    case suspensionNotRestored(
+        machine: String, engine: VirtualMachineEngineKind, savedOn: String?, runningOn: String?, reason: String)
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -216,50 +229,10 @@ extension ServiceError {
         + "macOS 27 needs OSMates Agent.pkg from \(MacGuestTools.mountPoint) installed once."
 }
 
-// The sentences whose reason may be the guest agent's words, or wrap an error of unknown origin, keep it as a guest
-// piece and their remedy outside it (ADR-0102). Each is written once, here.
+// What the guest said stays a guest piece of the explanation, so each surface marks it its way (ADR-0102).
 extension ServiceError: HostTextConvertible {
     public var text: HostText {
-        switch self {
-        case .controlFailed(let reason):
-            "The worker could not carry out the request: \(guest: reason)"
-        case .guestAgentUnavailable(let reason):
-            "The guest agent is unavailable: \(guest: reason)"
-        case .guestRequestFailed(let reason):
-            "The guest agent could not carry out the request: \(guest: reason)"
-        case .guestAgentBusy(let reason):
-            "The guest agent is busy: \(guest: reason)"
-        case .noSuchGuestProcess(let process):
-            "The guest has no process \(guest: process); it ended and was released, or the guest restarted."
-        case .guestFeatureUnavailable(let reason):
-            "The guest cannot do that: \(guest: reason)"
-        case .guestNotSignedIn(nil, _):
-            "Nobody is signed in at the guest's screen. Sign in with `osmates vm sign-in <vm>` or vm_sign_in."
-        case .guestNotSignedIn(let user?, _):
-            "\(guest: user) is signed in at the guest's screen, not the account the program names."
-        case .guestScreenLocked(let user):
-            "\(guest: user)'s screen in the guest is locked. Unlock it with `osmates vm sign-in <vm>` or vm_sign_in."
-        case .guestPromptShows(let user):
-            "A User Account Control prompt shows in the guest, which no program of \(guest: user)'s can read. Answer "
-                + "it at the machine's window or with `osmates vm key <vm>`."
-        case .staleElement(let ref, let reason):
-            "Element \(host: ref) is no longer in the guest's accessibility tree: \(guest: reason). Read the elements "
-                + "again."
-        case .guestProcessLost(let reason):
-            HostText(guest: reason)
-        case .guestConnectFailed(_, let reason):
-            HostText(guest: reason)
-        case .noSuchGuestTunnel(let reason):
-            "The guest agent says \(guest: reason): it or the guest restarted, or its memory was restored."
-        case .workspaceRefused(let reason):
-            HostText(guest: reason)
-        case .forwardUnavailable(let reason):
-            HostText(guest: reason)
-        case .guestAgentSilent(let silence):
-            silence.text
-        default:
-            HostText(host: description)
-        }
+        explanation.text
     }
 
     // An error OSMates made says so in its text; any other's words are of unknown origin and marked whole.
@@ -273,6 +246,36 @@ extension ServiceError: HostTextConvertible {
 }
 
 extension ServiceError: CustomStringConvertible {
+    public var description: String {
+        words.description
+    }
+
+    // The case's name as its synthesized Codable writes it, the one key of its object, which the audit trail records.
+    public var caseName: String {
+        guard let data = try? JSONEncoder().encode(self),
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let name = object.keys.first
+        else { return "error" }
+        return name
+    }
+
+    // The machine osmatesd answers for, where the agent's channel could not name it (ADR-0104).
+    public func naming(_ machine: String) -> ServiceError {
+        switch self {
+        case .guestNotSignedIn(nil, let user, let reason):
+            .guestNotSignedIn(machine: machine, atScreen: user, reason: reason)
+        case .guestScreenLocked(nil, let user): .guestScreenLocked(machine: machine, user: user)
+        case .guestPromptShows(nil, let user): .guestPromptShows(machine: machine, user: user)
+        case .networkUnavailable(nil, let problem): .networkUnavailable(machine: machine, problem)
+        default: self
+        }
+    }
+
+    public var explanation: Explanation {
+        var explanation = words
+        explanation.code = caseName
+        return explanation
+    }
+
     private static func gigabytes(_ bytes: UInt64) -> String {
         bytes.formatted(.byteCount(style: .file))
     }
@@ -286,6 +289,18 @@ extension ServiceError: CustomStringConvertible {
         case .clone: "cloning the machine needs \(gigabytes(bytes)), since both machines' writes take new room after it"
         case .snapshot: "a snapshot needs \(gigabytes(bytes)), since the machine's writes take new room after it"
         case .diskGrowth: "growing the machine's disk needs \(gigabytes(bytes))"
+        }
+    }
+
+    private static func filling(_ purpose: SpacePurpose, file: InstallationFileKind?) -> String {
+        switch purpose {
+        case .creation: file == nil ? "OSMates downloaded the image" : "OSMates copied the installation file"
+        case .compaction: "the disk was compacted"
+        case .memory: "the machine's memory was saved"
+        case .start: "the machine started"
+        case .clone: "the machine was cloned"
+        case .snapshot: "the snapshot was taken"
+        case .diskGrowth: "the machine's disk grew"
         }
     }
 
@@ -316,231 +331,406 @@ extension ServiceError: CustomStringConvertible {
         worker.map { "; its log: log show --last 10m --predicate 'processIdentifier == \($0)'" } ?? ""
     }
 
-    public var description: String {
+    static func names(_ names: [String]) -> String {
+        guard let last = names.last, names.count > 1 else { return names.first ?? "" }
+        return names.dropLast().joined(separator: ", ") + " and " + last
+    }
+
+    private static func screen(of machine: String?) -> String {
+        machine.map { "\($0)'s screen" } ?? "the guest's screen"
+    }
+
+    private static func nobodySignedIn(at machine: String?, agentSaid reason: String?) -> HostText {
+        guard let reason else { return "Nobody is signed in at \(host: screen(of: machine))." }
+        return "Nobody is signed in at \(host: screen(of: machine)) (the guest agent said \(guest: ending(reason)))."
+    }
+
+    private static func ending(_ text: String) -> String {
+        text.hasSuffix(".") ? String(text.dropLast()) : text
+    }
+
+    private static func waits(_ problem: String, _ suggestion: String? = nil) -> Explanation {
+        Explanation(problem: problem, suggestion: suggestion, kind: .temporary)
+    }
+
+    private static func waits(_ problem: HostText) -> Explanation {
+        Explanation(problem: problem, kind: .temporary)
+    }
+
+    private static func said(_ problem: String) -> Explanation {
+        Explanation(problem: problem)
+    }
+
+    private static func said(_ problem: HostText) -> Explanation {
+        Explanation(problem: problem)
+    }
+
+    // Problem and suggestion apart; neither names an OSMates command, flag, tool or argument (ADR-0104 point 2). A
+    // reason that may be the guest agent's, or wraps an error of unknown origin, is a guest piece whoever wrote it
+    // (ADR-0102).
+    private var words: Explanation {
         switch self {
         case .invalidSpecification(let reason):
-            "The virtual machine specification is invalid: \(reason)"
+            Self.said("The virtual machine specification is invalid: \(reason)")
         case .alreadyRunning(let id):
-            "Virtual machine \(id) is already running."
+            Self.said("Virtual machine \(id) is already running.")
         case .unknownMachine(let id):
-            "There is no virtual machine \(id)."
+            Self.said("There is no virtual machine \(id).")
         case .workerNotReady(let id):
-            "Virtual machine \(id) is still starting; try again in a moment."
-        case .machinePaused(let id, let reason):
-            "Virtual machine \(id) is paused: \(reason)."
+            Self.waits("Virtual machine \(id) is still starting.", "Try again in a moment.")
+        case .machinePaused(let id, let detail, let reason):
+            Self.waits("Virtual machine \(id) is paused: \(Self.ending(detail)).", Self.whilePaused(reason))
         case .notPausedByPerson(let id, let reason):
-            "Virtual machine \(id) cannot resume while \(reason)."
+            Self.said("Virtual machine \(id) cannot resume while \(reason).")
         case .notPaused(let id):
-            "Virtual machine \(id) is not paused."
-        case .networkUnavailable(let problem):
-            problem.description
+            Self.said("Virtual machine \(id) is not paused.")
+        case .networkUnavailable(let machine, let problem):
+            problem.explanation(machine: machine)
         case .previousWorkerRunning(let name, let worker):
-            "The worker of \(name)'s last run (process \(worker)) has not ended yet; try again in a moment."
+            Self.waits(
+                "The worker of \(name)'s last run (process \(worker)) has not ended yet.", "Try again in a moment.")
         case .launchFailed(let reason):
-            "The worker could not be launched: \(reason)"
+            Self.said("The worker could not be launched: \(reason)")
         case .installationFailed(let reason):
-            "The installation failed: \(reason)"
+            Self.said("The installation failed: \(reason)")
         case .displayUnavailable(let id):
-            "Virtual machine \(id) has no display."
+            Self.said("Virtual machine \(id) has no display.")
         case .invalidInput(let reason):
-            "The input is invalid: \(reason)"
-        case .controlFailed, .guestAgentUnavailable, .guestRequestFailed, .guestAgentBusy, .noSuchGuestProcess,
-            .guestFeatureUnavailable, .guestNotSignedIn, .guestScreenLocked, .guestPromptShows, .staleElement,
-            .guestProcessLost, .guestConnectFailed, .noSuchGuestTunnel, .workspaceRefused, .forwardUnavailable,
-            .guestAgentSilent:
-            text.description
+            Self.said("The input is invalid: \(reason)")
+        case .controlFailed(let reason):
+            Self.said("The worker could not carry out the request: \(guest: reason)")
         case .unknownImage(let image):
-            "There is no image named \"\(image)\": give an image of `osmates vm images`, the path of an arm64 disk "
-                + "image, or its https URL."
+            Explanation(
+                problem: "There is no image named \"\(image)\".",
+                suggestion: "Give one of OSMates' images, the path of an arm64 disk image, or its https URL.",
+                actions: [.listImages])
         case .noSuchMachine(let name):
-            "There is no machine named \"\(name)\"."
+            Self.said("There is no machine named \"\(name)\".")
         case .machineExists(let name):
-            "A machine named \"\(name)\" already exists."
+            Self.said("A machine named \"\(name)\" already exists.")
         case .machineRunning(let name):
-            "\(name) is running. Stop it first."
+            Explanation(problem: "\(name) is running.", suggestion: "Stop it first.")
         case .imageUnavailable(let reason):
-            "The image is unavailable: \(reason)"
+            Self.said("The image is unavailable: \(reason)")
         case .storageFailed(let reason):
-            "The machine's files could not be changed: \(reason)"
+            Self.said("The machine's files could not be changed: \(reason)")
         case .noSuchSnapshot(let name):
-            "There is no snapshot named \"\(name)\"."
+            Self.said("There is no snapshot named \"\(name)\".")
         case .snapshotFailed(let reason):
-            "The snapshot could not be taken: \(reason)"
+            Self.said("The snapshot could not be taken: \(reason)")
         case .memoryNotSaved(let name, let reason):
-            "\(name)'s memory cannot be saved: \(reason). A snapshot without memory can be taken."
+            Explanation(
+                problem: "\(name)'s memory cannot be saved: \(Self.ending(reason)).",
+                suggestion: "A snapshot without memory can be taken.", actions: [.snapshotWithoutMemory(machine: name)])
         case .invalidGuestRequest(let reason):
-            "The request to the guest is invalid: \(reason)"
+            Self.said("The request to the guest is invalid: \(reason)")
+        case .guestAgentUnavailable(let reason):
+            Self.said("The guest agent is unavailable: \(guest: reason)")
+        case .guestRequestFailed(let reason):
+            Self.said("The guest agent could not carry out the request: \(guest: reason)")
+        case .guestAgentBusy(let reason):
+            Self.waits("The guest agent is busy: \(guest: reason)")
+        case .noSuchGuestProcess(let process):
+            Self.said(
+                "The guest has no process \(guest: process); it ended and was released, or the guest restarted.")
         case .guestInputClosed:
-            "The program no longer reads its input."
+            Self.said("The program no longer reads its input.")
         case .guestOutputDiscarded(let available):
-            "That output was already read and discarded; it is available from offset \(available)."
+            Self.said("That output was already read and discarded; it is available from offset \(available).")
+        case .guestFeatureUnavailable(let reason):
+            Self.said("The guest cannot do that: \(guest: reason)")
+        case .guestNotSignedIn(let machine, nil, let reason):
+            Explanation(
+                problem: Self.nobodySignedIn(at: machine, agentSaid: reason), suggestion: "Sign in first.",
+                actions: machine.map { [.signIn(machine: $0, locked: false)] } ?? [])
+        case .guestNotSignedIn(let machine, let user?, _):
+            Explanation(
+                problem: "Another account than the one the program names is signed in at "
+                    + "\(host: Self.screen(of: machine)): \(guest: user).",
+                suggestion: "Name the account signed in, or sign in as the program's at the machine's window.")
+        case .guestScreenLocked(let machine, let user):
+            Explanation(
+                problem: "\(host: machine.map { "\($0)'s screen" } ?? "The guest's screen") is locked with "
+                    + "\(guest: user) signed in, and the guest refuses the request until it is unlocked.",
+                suggestion: "Sign in to unlock it.",
+                actions: machine.map { [.signIn(machine: $0, locked: true)] } ?? [])
+        case .guestPromptShows(let machine, let user):
+            Explanation(
+                problem: "A User Account Control prompt shows at \(host: Self.screen(of: machine)), which no program "
+                    + "of the signed-in account, \(guest: user), can read.",
+                suggestion: "Answer it at the machine's window, or with keys.")
         case .guestAccessibilityNotAllowed(let pane):
-            "macOS in this machine has not allowed OSMates Agent to use accessibility features. A person at the "
-                + "machine's window allows it once: in macOS's request if it shows, otherwise in "
-                + "\(MacAccessibilityPane.path(of: pane)), by turning on OSMates Agent. Clones of the machine keep it."
+            Explanation(
+                problem: "macOS in this machine has not allowed OSMates Agent to use accessibility features.",
+                suggestion: "A person at the machine's window allows it once: in macOS's request if it shows, "
+                    + "otherwise in \(MacAccessibilityPane.path(of: pane)), by turning on OSMates Agent. Clones of the "
+                    + "machine keep it.")
+        case .staleElement(let ref, let reason):
+            Explanation(
+                problem: "Element \(host: ref) is no longer in the guest's accessibility tree: "
+                    + "\(guest: Self.ending(reason)).",
+                suggestion: "Read the elements again.")
         case .noSuchJob(let job):
-            "There is no job \(job); jobs are kept for an hour after they end, and until osmatesd restarts."
+            Self.said("There is no job \(job); jobs are kept for an hour after they end, and until osmatesd restarts.")
         case .noSuchRecording(let recording):
-            "There is no recording \(recording); `osmates recordings list` lists them, and each is kept 14 days."
+            Self.said("There is no recording \(recording); each is kept 14 days.")
         case .noPassword(let machine):
-            "OSMates has no password for \(machine); set it with `osmates vm password \(machine)`."
+            Explanation(
+                problem: "OSMates has no password for \(machine).",
+                suggestion: "Give OSMates the password of the machine's account.",
+                actions: [.setPassword(machine: machine)])
         case .clipboardChanged:
-            "The guest's clipboard changed while it was read; read it again."
+            Explanation(problem: "The guest's clipboard changed while it was read.", suggestion: "Read it again.")
         case .clipboardLeftOut(let reason):
-            reason
+            Self.said(reason)
         case .clipboardWithheld(let reason):
-            "The guest's clipboard holds \(reason), which OSMates does not read to agents or the CLI."
+            Self.said("The guest's clipboard holds \(reason), which OSMates does not read to agents or the CLI.")
         case .clipboardNotOnThisGuest(let reason):
-            reason
+            Self.said(reason)
         case .shortcutsNotOnThisGuest(let reason):
-            reason
+            Self.said(reason)
         case .soundNotOnThisMachine(let reason):
-            reason
+            Self.said(reason)
         case .invalidShare(let reason):
-            reason
+            Self.said(reason)
         case .shareUnavailable(let reason):
-            "The share is unavailable: \(reason)"
+            Self.said("The share is unavailable: \(reason)")
         case .insufficientSpace(let needed, let available, let volume, let purpose):
-            "\(volume) has \(Self.gigabytes(available)) free\(purpose.isFree ? ", not counting purgeable space," : ",") "
-                + "and \(Self.use(of: needed, for: purpose)). "
-                + "Free \(Self.gigabytes(needed - min(needed, available))) and try again."
+            Explanation(
+                problem: "\(volume) has \(Self.gigabytes(available)) free"
+                    + "\(purpose.isFree ? ", not counting purgeable space," : ",") "
+                    + "and \(Self.use(of: needed, for: purpose)).",
+                suggestion: "Free \(Self.gigabytes(needed - min(needed, available))) on \(volume), then try again.")
         case .creationExists(let name, interrupted: true):
-            "\(name) was being created when it stopped. Resume it with `osmates vm create \(name) --resume`, or "
-                + "delete it with `osmates vm delete \(name)`."
+            Explanation(
+                problem: "\(name) was being created when it stopped.", suggestion: "Resume it, or delete it.",
+                actions: [.resumeCreation(name: name, file: nil), .delete(name: name)])
         case .creationExists(let name, interrupted: false):
-            "\(name) is being created. Wait for it, or delete it with `osmates vm delete \(name)`."
-        case .installationFileNeeded(let name):
-            "osmatesd needs \(name) again: it stopped while it read the file, or the image cache lost what it unpacked. "
-                + "Hand the file over again to resume, with --iso, --ipsw or --image."
+            Explanation(problem: "\(name) is being created.", suggestion: "Wait for it, or stop creating it.")
+        case .installationFileNeeded(let file, let creation, let kind):
+            Explanation(
+                problem:
+                    "osmatesd needs \(file) again: it stopped while it read the file, or the image cache lost what "
+                    + "it unpacked.",
+                suggestion: "Hand the file over again to resume.",
+                actions: [.resumeCreation(name: creation, file: kind ?? .iso)])
         case .imageChecksumRequired(let offered):
-            MachineRequestProblem(.image, .checksumRequired(offered: offered)).description
+            Explanation(
+                problem: MachineRequestProblem(.image, .checksumRequired(offered: offered)).description,
+                kind: .wrongInput)
         case .unsupportedImage(let problem):
-            "The disk image cannot make a machine. \(problem)"
+            Explanation(problem: "The disk image cannot make a machine. \(problem)", kind: .wrongInput)
         case .imageChanged(let name):
-            "\(name) changed while OSMates read it; hand it over again once nothing writes to it."
+            Explanation(
+                problem: "\(name) changed while OSMates read it.",
+                suggestion: "Hand it over again once nothing writes to it.", kind: .wrongInput)
         case .guestAgentNeverAnswered(let machine):
-            "\(machine): \(CloudInitSeed.neverAnsweredHint)"
+            Self.said("\(machine): \(CloudInitSeed.neverAnsweredHint)")
         case .mediaUnreadable(let reason):
-            "The installation file cannot be read: \(reason)"
+            Self.said("The installation file cannot be read: \(reason)")
         case .diskBeingCompacted(let name, let job):
-            "\(name)'s disk is being compacted (job \(job)); wait for it or cancel it."
+            Self.waits("\(name)'s disk is being compacted (job \(job)).", "Wait for it, or cancel it.")
         case .machineBeingReverted(let name):
-            "\(name) is being reverted to a snapshot; wait for it."
+            Self.waits("\(name) is being reverted to a snapshot.", "Wait for it.")
         case .machineBeingDeleted(let name):
-            "\(name) is being deleted."
+            Self.said("\(name) is being deleted.")
         case .compactingRunningMachine(let name):
-            "Stop \(name) first: a disk is compacted only while its machine is stopped."
+            Explanation(
+                problem: "\(name) runs, and a disk is compacted only while its machine is stopped.",
+                suggestion: "Shut it down first.", actions: [.shutDown(machine: name)])
         case .diskNotGrowable(let name, let error):
-            error.description(of: name)
+            Self.said(error.description(of: name))
         case .diskGrowsWhileStopped(let name):
-            "Shut down \(name) first: a disk grows only while its machine is stopped."
+            Explanation(
+                problem: "\(name) runs, and a disk grows only while its machine is stopped.",
+                suggestion: "Shut it down first.", actions: [.shutDown(machine: name)])
         case .diskBeingGrown(let name, let job):
-            "\(name)'s disk is growing (job \(job)); wait for it or cancel it."
+            Self.waits("\(name)'s disk is growing (job \(job)).", "Wait for it, or cancel it.")
         case .diskLayoutNotGrowable(let name, let reason):
-            "\(name)'s disk cannot grow: \(reason)."
+            Self.said("\(name)'s disk cannot grow: \(reason).")
         case .diskGrowthNeedsClones(let name, let volume):
-            "\(name)'s disk grows only on a volume that can clone files, and \(volume) cannot."
+            Self.said("\(name)'s disk grows only on a volume that can clone files, and \(volume) cannot.")
         case .installationEnded(let reason):
-            "osmatesd does not take the installation back: \(reason)."
+            Self.said("osmatesd does not take the installation back: \(reason).")
         case .sshUnavailable(let reason):
-            reason
+            Self.said(reason)
+        case .guestAgentSilent(let silence):
+            Self.waits(silence.text)
         case .guestAgentStalled(let machine, let program, let pid, let silence, let capped):
-            Self.stalled(machine: machine, program: program, pid: pid, silence: silence, capped: capped)
+            Self.said(Self.stalled(machine: machine, program: program, pid: pid, silence: silence, capped: capped))
+        // OSMates words it from what it saw of the guest, and the program's name is the caller's, but the case does not
+        // say whose words its reason holds.
+        case .guestProcessLost(let reason):
+            Self.said(HostText(guest: reason))
         case .displayNotDrawn(let reason):
-            reason
+            Self.said(reason)
         case .workerNotAnswering(let machine, let call, let after, let worker, let isInput):
-            "The worker of \(machine) did not answer \(call) within \(after.spoken)"
-                + (isInput ? ", and may still deliver it" : "") + Self.workerLog(worker) + "."
+            Self.said(
+                "The worker of \(machine) did not answer \(call) within \(after.spoken)"
+                    + (isInput ? ", and may still deliver it" : "") + Self.workerLog(worker) + ".")
         case .inputNotSent(let machine, let unanswered, let worker):
-            "The worker of \(machine) has not answered an earlier input for \(unanswered.spoken), so this input was not "
-                + "sent" + Self.workerLog(worker) + "."
-        case .notPermitted(let denial):
-            switch denial.reason {
-            case .profile(let profile):
-                "The \(profile.rawValue) profile this server runs with does not allow \(denial.operation). The person "
-                    + "chooses the profile when they register OSMates with the client."
-            case .personOnly:
-                "\(denial.operation) is for the person only; ask them to do it in OSMates or with the osmates command."
-            case .nothingToControl:
-                "Taking \(denial.operation)'s lease needs permission to change it first; ask for what you need by "
-                    + "calling the tool that does it."
-            }
-        case .approvalPending(let ticket):
-            "OSMates is asking the person on the Mac whether to \(ticket.summary) (question \(ticket.id), open until "
-                + "\(ticket.expiresAt.formatted(.iso8601))). Call again with the same arguments once they answered."
-        case .approvalRefused(let summary, let until):
-            "The person did not allow you to \(summary). OSMates does not ask again before "
-                + "\(until.formatted(.iso8601)); ask the person in your conversation instead."
-        case .approvalExpired(let summary):
-            "Nobody answered whether to \(summary) within 10 minutes. Call again to ask once more."
-        case .controlHeld(let holder, let until):
-            "\(holder) drives this machine until \(until.formatted(.iso8601)). Wait with control_acquire and "
-                + "wait_seconds, or ask the person."
-        case .controlPausedByPerson(let machine, let since, true):
-            "The person took control of “\(machine)” at \(Self.clock(since)); this action stopped part way, and the "
-                + "keys and buttons it held were let go."
-        case .controlPausedByPerson(let machine, let since, false):
-            "The person took control of “\(machine)” at \(Self.clock(since)) and paused this session. Keys and buttons "
-                + "this session held were let go. Input and changes are refused until they choose Resume Agent; reading "
-                + "the screen, files and events still works. Wait for controlResumed with vm_events, then take a "
-                + "screenshot before acting again."
-        case .controlEnded(let machine, true):
-            "This session's lease of “\(machine)” ended while this action ran: it stopped part way, and the keys and "
-                + "buttons it held were let go. vm_events says why the lease ended."
-        case .controlEnded(let machine, false):
-            "This session's lease of “\(machine)” ended as it started, before this action reached the guest. vm_events "
-                + "says why the lease ended."
-        case .notThisSessionsProcess(let process):
-            "Process \(process) was not started by this session."
-        case .notThisSessionsJob(let job):
-            "Job \(job) was not started by this session."
+            Self.said(
+                "The worker of \(machine) has not answered an earlier input for \(unanswered.spoken), so this input "
+                    + "was not sent" + Self.workerLog(worker) + ".")
         case .invalidForward(let reason):
-            reason
+            Self.said(reason)
+        case .forwardUnavailable(let reason):
+            Self.said(HostText(guest: reason))
+        case .guestConnectFailed(let failure, let reason):
+            Self.said("The guest agent could not connect (\(host: failure.rawValue)): \(guest: reason)")
+        case .noSuchGuestTunnel(let reason):
+            Self.said(
+                "The guest agent no longer holds the tunnel and says \(guest: Self.ending(reason)): it or the guest "
+                    + "restarted, or its memory was restored.")
         case .sshHostKeyChanged(let name):
-            "The host key of \(name) is not the one pinned at its first connection, so ssh refuses it. If the guest's "
-                + "keys were made again, as by a revert to a snapshot from before they were, renew the pin with "
-                + "`osmates ssh \(name) --renew-host-key`."
+            Explanation(
+                problem: "The host key of \(name) is not the one pinned at its first connection, so ssh refuses it.",
+                suggestion: "If the guest's keys were made again, as by a revert to a snapshot from before they were, "
+                    + "accept its new key.",
+                actions: [.renewHostKey(machine: name)])
+        case .sshHostKeysUnreadable(let name, let reason):
+            Explanation(
+                problem: "The host keys pinned for \(name) cannot be read, so ssh is refused: \(Self.ending(reason)).",
+                suggestion: "Accept the keys its guest reports now as its new host key.",
+                actions: [.renewHostKey(machine: name)])
         case .settingOutOfRange(let reason):
-            reason
+            Self.said(reason)
         case .settingNeedsStoppedMachine(let name):
-            "Shut down \(name) to change its processors, memory, processor name or network."
+            Explanation(
+                problem: "\(name)'s processors, memory, processor name and network change only while it is shut down.",
+                suggestion: "Shut it down first.", actions: [.shutDown(machine: name)])
         case .ambiguousSnapshot(let name, let ids):
-            "\(ids.count) snapshots are named \"\(name)\"; name one by its identifier: "
-                + ids.map(\.uuidString).joined(separator: ", ") + "."
+            Self.said(
+                "\(ids.count) snapshots are named \"\(name)\"; name one by its identifier: "
+                    + ids.map(\.uuidString).joined(separator: ", ") + ".")
         case .snapshotNameInUse(let name):
-            "A snapshot of this machine is named \"\(name)\" already."
+            Self.said("A snapshot of this machine is named \"\(name)\" already.")
+        case .workspaceRefused(let reason):
+            Self.said(HostText(guest: reason))
         case .noWorkspace(let name):
-            "\(name) has no workspace; copy one in with `osmates workspace push \(name) <folder>`."
+            Explanation(
+                problem: "\(name) has no workspace.", suggestion: "Copy one in first.",
+                actions: [.pushWorkspace(machine: name)])
         case .gitUnavailable:
-            "The folder is a git work tree, and this Mac has no git: install the Command Line Tools with "
-                + "`xcode-select --install`, or Xcode."
+            Explanation(
+                problem: "The folder is a git work tree, and this Mac has no git.",
+                suggestion: "Install the Command Line Tools with xcode-select --install, or Xcode.")
         case .machineSuspended(let name):
-            "\(name) is suspended: `osmates vm start \(name)` (vm_start) resumes it, and `osmates vm stop \(name) "
-                + "--discard` (vm_stop with discard_memory) discards its saved memory."
+            Explanation(
+                problem: "\(name) is suspended, with its memory saved.",
+                suggestion: "A start resumes it; a start from its disk discards the saved memory.",
+                actions: [.start(machine: name, withoutNetwork: false, queue: false), .startFromDisk(machine: name)])
         case .cannotSuspend(let name, let reason):
-            "\(name) cannot be suspended: \(reason)."
+            Self.said("\(name) cannot be suspended: \(reason).")
         case .suspensionUnreadable(let name, let reason):
-            "\(name) is suspended, but its saved memory cannot be resumed: \(reason). Discard it with "
-                + "`osmates vm stop \(name) --discard` (vm_stop with discard_memory)."
+            Explanation(
+                problem: "\(name) is suspended, but its saved memory cannot be resumed: \(Self.ending(reason)).",
+                suggestion: "Start it from its disk, which discards the saved memory.",
+                actions: [.startFromDisk(machine: name)])
+        case .suspensionNotRestored(let name, let engine, let savedOn?, let runningOn?, let reason)
+        where savedOn != runningOn:
+            Explanation(
+                problem:
+                    "\(name) stays suspended: its saved memory did not load (\(Self.ending(reason))). It was saved "
+                    + "on macOS \(savedOn), and this Mac now runs \(runningOn); "
+                    + (engine == .virtualization
+                        ? "Virtualization.framework does not load memory saved before some updates."
+                        : "memory saved before some macOS updates may not load."),
+                suggestion: "Start it from its disk, which discards the saved memory.",
+                actions: [.startFromDisk(machine: name)])
+        case .suspensionNotRestored(let name, _, _, _, let reason):
+            Explanation(
+                problem: "\(name) stays suspended: its saved memory did not load (\(Self.ending(reason))).",
+                suggestion: "Start it again, or start it from its disk, which discards the saved memory.",
+                actions: [.start(machine: name, withoutNetwork: false, queue: false), .startFromDisk(machine: name)])
         case .updatePending(let holders):
-            "OSMates was updated, and the earlier osmatesd still runs \(holders). Open OSMates to finish the update."
+            Self.waits(
+                "OSMates was updated, and the earlier osmatesd still runs \(holders).",
+                "Open OSMates to finish the update.")
         case .otherBuild(let identity):
-            "\(identity) is another build of OSMates than this program's."
+            Self.waits("\(identity) is another build of OSMates than this program's.")
         case .machineInUse(let name, let holder):
-            "\(name) runs in a worker of OSMates \(holder.build ?? "of another build") (process \(holder.pid)). Suspend "
-                + "it with `osmates vm suspend \(name)` or quit its window, then start it."
+            Explanation(
+                problem: "\(name) runs in a worker of OSMates \(holder.build ?? "of another build") (process "
+                    + "\(holder.pid)).",
+                suggestion: "Suspend it or quit its window, then start it.")
         case .auditUnavailable(let reason):
-            "osmatesd cannot record this in its audit trail (\(reason)), so agents' requests are refused until it can."
+            Self.said(
+                "osmatesd cannot record this in its audit trail (\(reason)), so agents' requests are refused until it "
+                    + "can.")
+        case .macOSMachineLimit(let machine, let running, let othersHoldSlots, let canWait):
+            Self.macOSLimit(machine, running: running, othersHoldSlots: othersHoldSlots, canWait: canWait)
+        case .installationMediaRefused(let creation, let file, let problem):
+            problem.explanation(file: file, creation: creation)
+        case .restoreImageRefused(let creation, let file, let problem):
+            problem.explanation(file: file, creation: creation)
+        case .volumeFilled(let volume, let purpose, let creation, let file):
+            Explanation(
+                problem: "\(volume) filled up while \(Self.filling(purpose, file: file)).",
+                suggestion: "Free space on \(volume), then try again.",
+                actions: creation.map { [.resumeCreation(name: $0, file: file)] } ?? [])
+        case .notPermitted(let denial):
+            AgentSessionWords.notPermitted(denial)
+        case .approvalPending(let ticket):
+            AgentSessionWords.approvalPending(ticket)
+        case .approvalRefused(let summary, let until):
+            AgentSessionWords.approvalRefused(summary, until: until)
+        case .approvalExpired(let summary):
+            AgentSessionWords.approvalExpired(summary)
+        case .controlHeld(let holder, let until):
+            AgentSessionWords.controlHeld(by: holder, until: until)
+        case .controlPausedByPerson(let machine, let since, let interrupted):
+            AgentSessionWords.controlPausedByPerson(machine, since: since, interruptedInput: interrupted)
+        case .controlEnded(let machine, let interrupted):
+            AgentSessionWords.controlEnded(machine, interruptedInput: interrupted)
+        case .notThisSessionsProcess(let process):
+            AgentSessionWords.notThisSessionsProcess(process)
+        case .notThisSessionsJob(let job):
+            AgentSessionWords.notThisSessionsJob(job)
         }
+    }
+
+    private static func whilePaused(_ reason: PauseReason?) -> String {
+        switch reason {
+        case .volumeFull?, .volumeLow?:
+            "It continues by itself once the volume has room; try again then."
+        case .tpmStateUnsaved?:
+            "It continues by itself once its TPM can save its state; try again then."
+        case .person?:
+            "Resume it, then try again."
+        case nil:
+            "Try again once it continues."
+        }
+    }
+
+    // OSMates waits only behind its own machines: nothing tells when another app's stop.
+    private static func macOSLimit(_ machine: String, running: [String], othersHoldSlots: Bool, canWait: Bool)
+        -> Explanation
+    {
+        let limit = "Virtualization.framework runs at most two macOS machines at once"
+        guard othersHoldSlots else {
+            let during = running.isEmpty ? "" : " while \(names(running)) run"
+            return Explanation(
+                problem: "\(machine) cannot start\(during): \(limit).",
+                suggestion: "Shut one of them down, or wait for one to stop.",
+                actions: canWait && !running.isEmpty
+                    ? [.start(machine: machine, withoutNetwork: false, queue: true)] : [],
+                kind: .temporary)
+        }
+        let besides = running.isEmpty ? "" : ", besides \(names(running))"
+        return Explanation(
+            problem: "\(machine) cannot start: \(limit), and another app, or OSMates in another user's session, runs "
+                + "macOS machines\(besides).",
+            suggestion: "Stop that app's macOS machines, then start \(machine) again.", kind: .temporary)
     }
 }
 
 extension VirtualMachineStatus {
     // Why a request that needs the machine running is refused while it is suspended, naming how it resumes or its
     // memory is discarded (ADR-0064). One whose suspension cannot be read is listed without it, with that refusal.
-    public var suspendedRefusal: String? {
+    public var suspendedRefusal: Explanation? {
         guard state == .suspended else { return nil }
-        if suspension == nil, let detail { return detail }
-        return ServiceError.machineSuspended(name).description
+        if suspension == nil, let failure { return failure }
+        return ServiceError.machineSuspended(name).explanation
     }
 }

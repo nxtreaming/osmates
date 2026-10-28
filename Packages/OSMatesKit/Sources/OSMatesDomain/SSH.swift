@@ -117,8 +117,9 @@ public enum WindowsOpenSSH {
         line(for: machine, "Restart-Service sshd")
     }
 
+    // Guest commands, which the reader runs in the guest as they like.
     private static func line(for machine: String, _ script: String) -> String {
-        "osmates vm exec \(machine) -- powershell -NoProfile -Command \"\(script)\""
+        "in an administrator PowerShell in \(machine), run: \(script)"
     }
 }
 

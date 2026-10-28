@@ -20,8 +20,10 @@ public final class MachineWindowModel {
 
     public private(set) var report: MachineReport
     public private(set) var traits: MachineTraits
-    // A Start from this window that waits for the machine to run in a new worker.
+    // A Start from this window that waits for the machine to run in a new worker, and its wait for a macOS machine to
+    // stop while it has one (ADR-0104).
     public private(set) var isStarting = false
+    public private(set) var macOSWait: MacOSWait?
     // The workers whose failed start this window reported.
     @ObservationIgnored private var failedStarts: Set<Int32> = []
 
@@ -242,22 +244,53 @@ public final class MachineWindowModel {
         report.state == .paused && report.pauseReason == .person
     }
 
+    // What the window does of a failure's actions; the others are words (ADR-0104).
+    public static let windowActions: Set<RecoveryAction.Kind> = [.start, .startFromDisk]
+
+    public func recoverable(title: String, _ error: any Error) -> RecoverableFailure {
+        RecoverableFailure(title: title, error: error, performing: Self.windowActions)
+    }
+
+    // A failure's action, run from the window: a start, once without its network or waiting in line, or a start from
+    // the disk, which the window confirmed, as the window's own Start does.
+    public func perform(_ action: RecoveryAction, forThePerson: Bool) async throws -> Int32? {
+        switch action {
+        case .start(_, let withoutNetwork, let queue):
+            try await start(forThePerson: forThePerson, withoutNetwork: withoutNetwork, queue: queue)
+        case .startFromDisk:
+            try await start(forThePerson: forThePerson, fromDisk: true)
+        default:
+            nil
+        }
+    }
+
     // Starts the stopped machine in a new worker and returns that worker once the machine runs in it; without its
-    // network for that run only (ADR-0078). For a window the person came to, osmatesd shows the new worker's window for
-    // them; one it does not reach waits for a click (ADR-0074).
-    public func start(forThePerson: Bool, withoutNetwork: Bool = false) async throws -> Int32 {
+    // network for that run only (ADR-0078), after a wait in line (ADR-0104), or from its disk once its saved memory is
+    // discarded. For a window the person came to, osmatesd shows the new worker's window for them; one it does not
+    // reach waits for a click (ADR-0074). A wait that ends without a start, as Cancel Start, throws CancellationError.
+    public func start(
+        forThePerson: Bool, withoutNetwork: Bool = false, queue: Bool = false, fromDisk: Bool = false
+    ) async throws -> Int32 {
         isStarting = true
-        defer { isStarting = false }
+        defer {
+            isStarting = false
+            macOSWait = nil
+        }
         let since = try await latestEvent()
+        if fromDisk {
+            _ = try await service.stop(spec.id, force: false, workspace: .take, discardingMemory: true)
+        }
         switch try await learnTraits() {
         case .library(isEphemeral: false):
-            _ = try await service.startMachine(
-                named: spec.id.description, options: StartOptions(withoutNetwork: withoutNetwork))
+            let status = try await service.startMachine(
+                named: spec.id.description, options: StartOptions(withoutNetwork: withoutNetwork, queue: queue))
+            macOSWait = status.macOSWait
         case .library(isEphemeral: true):
             throw ServiceError.noSuchMachine(spec.name)
         case .specFile:
             var spec = spec
-            spec.savedState = report.state == .suspended && spec.suspension != nil ? .suspension : nil
+            let resumes = report.state == .suspended && spec.suspension != nil && !fromDisk
+            spec.savedState = resumes ? .suspension : nil
             if withoutNetwork {
                 spec.network = nil
             }
@@ -270,6 +303,12 @@ public final class MachineWindowModel {
             try? await service.showWindow(of: spec.id)
         }
         return worker
+    }
+
+    // Cancel Start: a stop takes the waiting start out of the line, and the start ends without a worker.
+    public func cancelStart() async throws {
+        guard macOSWait != nil else { return }
+        try await service.stop(spec.id)
     }
 
     // Returns once the machine is no longer this window's: another worker took it, as after a start from the CLI, and
@@ -294,31 +333,46 @@ public final class MachineWindowModel {
         try await service.events(after: nil, of: spec.id.description, waiting: .zero).last?.sequence
     }
 
+    // A wait in line counts for nothing; one that ends unlaunched leaves the last run's record, maybe of this worker.
     private func runsElsewhere(after sequence: UInt64?, within limit: Duration?) async throws -> Int32 {
-        let deadline = limit.map { ContinuousClock.now + $0 }
+        var deadline = limit.map { ContinuousClock.now + $0 }
         var sequence = sequence
+        var waited = macOSWait != nil
         while true {
             let status = try await service.virtualMachines().first { $0.id == spec.id }
+            macOSWait = status?.macOSWait
+            if status?.macOSWait != nil {
+                waited = true
+                deadline = limit.map { ContinuousClock.now + $0 }
+            } else if waited, let status, status.state.isFinal,
+                status.workerProcessIdentifier == nil || status.workerProcessIdentifier == worker
+            {
+                if let failure = status.failure { throw ServiceFailure(explanation: failure) }
+                throw CancellationError()
+            }
             if let status, let pid = status.workerProcessIdentifier, pid != worker {
                 switch status.state {
                 case .running, .paused: return pid
                 case .failed:
                     failedStarts.insert(pid)
-                    if let problem = status.networkProblem {
-                        throw ServiceError.networkUnavailable(problem)
-                    }
-                    throw ServiceError.launchFailed(status.detail ?? "The machine failed to start.")
+                    throw ServiceFailure(
+                        explanation: status.failure
+                            ?? Explanation(problem: status.detail ?? "The machine failed to start."))
                 // A resume whose memory did not load leaves the machine suspended, with why.
                 case .suspended:
                     failedStarts.insert(pid)
-                    throw ServiceError.launchFailed(status.detail ?? "The machine stayed suspended.")
+                    throw ServiceFailure(
+                        explanation: status.failure
+                            ?? Explanation(problem: status.detail ?? "The machine stayed suspended."))
                 case .starting, .stopping, .stopped: break
                 }
             }
             if let deadline, ContinuousClock.now >= deadline {
                 throw ServiceError.launchFailed("The machine did not start within \(limit ?? .zero).")
             }
-            let wait = deadline.map { min(timing.eventWait, max(.zero, $0 - .now)) } ?? timing.eventWait
+            // Its place in line changes without an event.
+            let eventWait = macOSWait == nil ? timing.eventWait : min(timing.eventWait, .seconds(2))
+            let wait = deadline.map { min(eventWait, max(.zero, $0 - .now)) } ?? eventWait
             let events = try await service.events(after: sequence, of: spec.id.description, waiting: wait)
             sequence = events.last?.sequence ?? sequence
             try Task.checkCancellation()

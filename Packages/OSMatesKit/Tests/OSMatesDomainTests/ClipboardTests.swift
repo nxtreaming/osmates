@@ -70,7 +70,7 @@ import Testing
         .fitting(for: .windows)
         #expect(content.text == nil && content.image != nil)
         #expect(leftOut.map(\.part) == [.text])
-        #expect(leftOut.first?.reason.contains("osmates vm copy") == true)
+        #expect(leftOut.first?.reason.contains("copy it as a file instead") == true)
         let lines = String(repeating: "a", count: ClipboardLimits.maximumText - 2) + "\n\n"
         #expect(ClipboardContent(text: lines).fitting(for: .windows).leftOut.map(\.part) == [.text], "with CR-LF")
         #expect(ClipboardContent(text: lines).fitting(for: .macOS).leftOut.isEmpty)

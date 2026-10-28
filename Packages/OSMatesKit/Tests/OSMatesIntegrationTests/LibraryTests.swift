@@ -86,7 +86,7 @@ extension IntegrationTests {
                 Issue.record("expected the creation interrupted by the file's check")
                 return
             }
-            #expect(reason.contains(ipsw.lastPathComponent))
+            #expect(reason.description.contains(ipsw.lastPathComponent))
             try environment.run(environment.cli, "vm", "delete", mac)
 
             // Windows media in Downloads, and on another volume.
@@ -116,7 +116,8 @@ extension IntegrationTests {
                     guard let status = try creation(name, in: environment) else { return false }
                     if case .inProgress(.copyingInstallationFile, _) = status.state { return false }
                     if case .inProgress(.preparing, _) = status.state { return false }
-                    return status.creation.mediaStaged
+                    // A file that is no Windows media is refused once copied, and its copy goes (ADR-0104).
+                    return status.creation.mediaStaged || status.creation.failure?.code == "installationMediaRefused"
                 }
                 #expect(
                     copied, "the copy of a file in \(folder.path) did not finish in 30 seconds\(refusal(of: creating))")

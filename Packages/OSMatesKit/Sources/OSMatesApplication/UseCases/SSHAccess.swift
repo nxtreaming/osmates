@@ -122,12 +122,12 @@ public struct SSHAccess: Sendable {
 
     static func windowsServerMissing(_ machine: String) -> String {
         "\(machine) has no OpenSSH Server, which OSMates does not install. Add it, and let its firewall rule cover "
-            + "OSMates' network, with Microsoft's commands: \(WindowsOpenSSH.installLine(for: machine))"
+            + "OSMates' network, with Microsoft's commands: \(WindowsOpenSSH.installLine(for: machine))."
     }
 
     static func windowsServerStopped(_ machine: String) -> String {
-        "OpenSSH Server does not run in \(machine). Start it, and let its firewall rule cover OSMates' network, "
-            + "with: \(WindowsOpenSSH.startLine(for: machine))"
+        "OpenSSH Server does not run in \(machine). Start it, and let its firewall rule cover OSMates' network: "
+            + "\(WindowsOpenSSH.startLine(for: machine))."
     }
 
     // What the account's shell gave as its home, if it is an absolute path of printable characters, else where the
@@ -181,8 +181,8 @@ public struct SSHAccess: Sendable {
         case .macOS:
             "\(machine) has no SSH host keys, and `ssh-keygen -A` made none."
         case .windows:
-            "OpenSSH Server in \(machine) has made no host keys yet; restart it with: "
-                + WindowsOpenSSH.restartLine(for: machine)
+            "OpenSSH Server in \(machine) has made no host keys yet; restart it: "
+                + WindowsOpenSSH.restartLine(for: machine) + "."
         }
     }
 

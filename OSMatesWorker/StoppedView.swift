@@ -1,15 +1,25 @@
 import AppKit
+import OSMatesDomain
 
-// The window's content once its machine has stopped and the window stays: why, and Start (ADR-0048).
+// The window's content once its machine has stopped and the window stays: why, and Start (ADR-0048); while a start
+// waits for a macOS machine to stop, why, and Cancel Start (ADR-0104).
 final class StoppedView: NSView {
     private let start: () -> Void
+    private let cancelStart: () -> Void
     private let startButton: NSButton
+    private let cancelButton: NSButton
     private let progress = NSProgressIndicator()
     private let message: NSTextField
+    private let waiting = NSTextField(wrappingLabelWithString: "")
 
-    init(icon: NSImage, title: String, detail: String?, startTitle: String, start: @escaping () -> Void) {
+    init(
+        icon: NSImage, title: String, detail: String?, startTitle: String, start: @escaping () -> Void,
+        cancelStart: @escaping () -> Void
+    ) {
         self.start = start
+        self.cancelStart = cancelStart
         startButton = NSButton(title: startTitle, target: nil, action: nil)
+        cancelButton = NSButton(title: String(localized: "Cancel Start"), target: nil, action: nil)
         message = NSTextField(wrappingLabelWithString: detail ?? "")
         super.init(frame: .zero)
         startButton.target = self
@@ -18,6 +28,15 @@ final class StoppedView: NSView {
         startButton.controlSize = .large
         startButton.keyEquivalent = "\r"
         startButton.setAccessibilityIdentifier("stopped.start")
+        cancelButton.target = self
+        cancelButton.action = #selector(cancelClicked)
+        cancelButton.bezelStyle = .push
+        cancelButton.isHidden = true
+        cancelButton.setAccessibilityIdentifier("stopped.cancelStart")
+        waiting.alignment = .center
+        waiting.textColor = .secondaryLabelColor
+        waiting.preferredMaxLayoutWidth = 420
+        waiting.isHidden = true
 
         let image = NSImageView(image: icon)
         image.imageScaling = .scaleProportionallyUpOrDown
@@ -35,7 +54,7 @@ final class StoppedView: NSView {
         progress.controlSize = .small
         progress.isDisplayedWhenStopped = false
 
-        let stack = NSStackView(views: [image, heading, message, startButton, progress])
+        let stack = NSStackView(views: [image, heading, message, startButton, waiting, cancelButton, progress])
         stack.orientation = .vertical
         stack.spacing = 12
         stack.setCustomSpacing(20, after: message)
@@ -65,7 +84,19 @@ final class StoppedView: NSView {
         }
     }
 
+    var wait: MacOSWait? {
+        didSet {
+            waiting.stringValue = wait.map { "\($0)." } ?? ""
+            waiting.isHidden = wait == nil
+            cancelButton.isHidden = wait == nil
+        }
+    }
+
     @objc private func startClicked() {
         start()
+    }
+
+    @objc private func cancelClicked() {
+        cancelStart()
     }
 }

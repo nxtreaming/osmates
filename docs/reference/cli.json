@@ -654,10 +654,29 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "no-network"
+              },
+              {
+                "abstract": "A macOS machine waits for one of the two macOS machines that run to stop instead of being refused.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "queue"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "queue"
+                },
+                "shouldDisplay": true,
+                "valueName": "queue"
               }
             ],
             "commandName": "start",
-            "discussion": "--wait agent also waits for the guest agent, and prints the guest's addresses, whether it reaches the internet and resolves names, and whether its clock was set; it waits longer for a guest that writes to its disks while it boots, up to 10 minutes. --no-window starts a machine with its window closed, which the Dock icon opens; its screen and input still work. A machine whose network does not start stops with why; --no-network starts it once without its network device.",
+            "discussion": "--wait agent also waits for the guest agent, and prints the guest's addresses, whether it reaches the internet and resolves names, and whether its clock was set; it waits longer for a guest that writes to its disks while it boots, up to 10 minutes. --no-window starts a machine with its window closed, which the Dock icon opens; its screen and input still work. A machine whose network does not start stops with why; --no-network starts it once without its network device. A macOS machine is refused while two macOS machines run, and exits 75; --queue has it wait for one of them to stop.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -3777,6 +3796,25 @@
             "valueName": "file"
           },
           {
+            "abstract": "A macOS clone waits for one of the two macOS machines that run to stop instead of being refused.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "flag",
+            "names": [
+              {
+                "kind": "long",
+                "name": "queue"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "queue"
+            },
+            "shouldDisplay": true,
+            "valueName": "queue"
+          },
+          {
             "abstract": "The guest account to run as; root by default. With --desktop, the account expected at the screen. In Windows only with --desktop; without it, programs run as LocalSystem.",
             "isOptional": true,
             "isRepeating": false,
@@ -3913,7 +3951,7 @@
           }
         ],
         "commandName": "run",
-        "discussion": "Clones the machine, or the snapshot that --snapshot names, starts the clone, copies --copy-in files in, runs the program, copies --copy-out files out whether it succeeded or not, and deletes the clone whatever happens; a clone the person took control of stays until they give it back, close its window or stop it. --workspace copies a folder in as `osmates workspace push` does, before --copy-in, and takes its diff after --copy-out, to --diff or OSMates' folder of diffs; a diff that fails keeps the clone, named here. With --desktop, a clone at its login screen is signed in first with the source's password. The source machine does not change. The program's output streams here as it comes. A clone that boots slowly is waited for while it writes to its disks, up to 10 minutes, and a program whose guest agent does not answer is followed as `vm exec` follows one. This command exits with the program's exit status, 128 plus the signal that ended it, 124 when it ran out of time, and 125 when the run failed, with the reason. Control-C stops it and deletes the clone; one the person took control of stays, without its workspace.",
+        "discussion": "Clones the machine, or the snapshot that --snapshot names, starts the clone, copies --copy-in files in, runs the program, copies --copy-out files out whether it succeeded or not, and deletes the clone whatever happens; a clone the person took control of stays until they give it back, close its window or stop it. --workspace copies a folder in as `osmates workspace push` does, before --copy-in, and takes its diff after --copy-out, to --diff or OSMates' folder of diffs; a diff that fails keeps the clone, named here. With --desktop, a clone at its login screen is signed in first with the source's password. The source machine does not change. The program's output streams here as it comes. A clone that boots slowly is waited for while it writes to its disks, up to 10 minutes, and a program whose guest agent does not answer is followed as `vm exec` follows one. This command exits with the program's exit status, 128 plus the signal that ended it, 124 when it ran out of time, and 125 when the run failed, with the reason. Control-C stops it and deletes the clone; one the person took control of stays, without its workspace. A macOS clone is refused while two macOS machines run, unless --queue has it wait for one of them to stop.",
         "shouldDisplay": true,
         "superCommands": [
           "osmates"

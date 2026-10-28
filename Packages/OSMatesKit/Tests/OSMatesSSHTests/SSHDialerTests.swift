@@ -175,8 +175,8 @@ import Testing
         #expect(windows.contains("OpenSSH-Server-In-TCP covers private networks only"))
         #expect(
             windows.contains(
-                "osmates vm exec wssh -- powershell -NoProfile -Command \"Set-NetFirewallRule -Name "
-                    + "OpenSSH-Server-In-TCP -Profile Any\""))
+                "in an administrator PowerShell in wssh, run: Set-NetFirewallRule -Name OpenSSH-Server-In-TCP "
+                    + "-Profile Any"))
 
         let linux = failure.reason(reaching: endpoint(.linux), port: 22)
         #expect(!linux.contains("OpenSSH-Server-In-TCP"))

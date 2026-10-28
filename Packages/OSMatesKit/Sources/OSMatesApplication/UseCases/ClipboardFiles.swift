@@ -215,8 +215,8 @@ public struct ClipboardFiles: Sendable {
         }
         guard arguments.reduce(0, { $0 + $1.utf16.count + 3 }) < 32000 else {
             throw ServiceError.clipboardLeftOut(
-                "The files' names are too long together for a command line in the guest; copy them with "
-                    + "`osmates vm copy`.")
+                "The files' names are too long together for a command line in the guest; copy them as files "
+                    + "instead.")
         }
         return arguments
     }

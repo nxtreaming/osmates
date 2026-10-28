@@ -34,6 +34,9 @@
   forms of a result carry the guest's text inside `<guest-data>` marks and `guest_data` members, bounded at 32 KiB; a
   clipboard read with an image keeps no structured content; the info and events resources are marked; the tool count
   stays 39.
+  Decision 2 is amended by [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): an error
+  result's structured content carries `error` with its message, code, kind and actions, and `vm_start` and `vm_run`
+  take `queue`.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests` (with `everyToolWithAnImageTakesItsSizeAndFormat`), `MCPServerTests`,
   `MCPApprovalTests` (`refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`),

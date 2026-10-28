@@ -148,38 +148,54 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         guard case .macOS(let boot) = spec.boot, let restoreImage = boot.restoreImage else {
             throw VirtualizationError.installationFailed("the spec has no restore image")
         }
-        let installer: VZMacOSInstaller
+        let configuration: VZVirtualMachineConfiguration
         do {
             let image = try await VZMacOSRestoreImage.image(from: restoreImage)
             guard let requirements = image.mostFeaturefulSupportedConfiguration, requirements.hardwareModel.isSupported
             else {
-                throw VirtualizationError.installationFailed("this Mac cannot run macOS \(image.buildVersion)")
+                throw StartFailure.restoreImage(.unsupported(build: image.buildVersion))
             }
             try requirements.hardwareModel.dataRepresentation.write(to: boot.hardwareModel, options: .atomic)
             _ = try VZMacAuxiliaryStorage(
                 creatingStorageAt: boot.auxiliaryStorage, hardwareModel: requirements.hardwareModel)
             // The installer's machine has no console.
-            let configuration = try VirtualMachineConfigurationBuilder(macGuestTools: macGuestTools).makeConfiguration(
+            configuration = try VirtualMachineConfigurationBuilder(macGuestTools: macGuestTools).makeConfiguration(
                 for: spec, networkAttachment: nil, console: nil)
-            installer = VZMacOSInstaller(
-                virtualMachine: VZVirtualMachine(configuration: configuration), restoringFromImageAt: restoreImage)
         } catch let error as VirtualizationError {
             throw error
+        } catch let error as StartFailure {
+            throw error
+        } catch let error as NSError where error.domain == VZErrorDomain {
+            throw RestoreImageProblem(frameworkCode: error.code).map(StartFailure.restoreImage)
+                ?? VirtualizationError.installationFailed(error.localizedDescription)
         } catch {
             throw VirtualizationError.installationFailed(error.localizedDescription)
         }
-        let observation = installer.progress.observe(\.fractionCompleted) { installation, _ in
-            progress(installation.fractionCompleted)
-        }
-        defer { observation.invalidate() }
+        let disk = spec.disks.first(where: { !$0.readOnly })?.image
         do {
-            try await installer.install()
+            // A refusal past the framework's macOS machines tries again with a new machine and installer (ADR-0104).
+            try await FrameworkRefusal.retrying {
+                let installer = VZMacOSInstaller(
+                    virtualMachine: VZVirtualMachine(configuration: configuration), restoringFromImageAt: restoreImage)
+                let observation = installer.progress.observe(\.fractionCompleted) { installation, _ in
+                    progress(installation.fractionCompleted)
+                }
+                defer { observation.invalidate() }
+                try await installer.install()
+            }
+        } catch let error as StartFailure {
+            throw error
         } catch {
             // The installer has no pause, so its machine is not watched for room; a volume under the reserve is why.
-            if let disk = spec.disks.first(where: { !$0.readOnly })?.image,
-                let reading = VolumeMonitor.freeSpace(disk), reading.available < reserve(spec.id)
-            {
-                throw VirtualizationError.installationFailed("the volume holding \(disk.path) is full")
+            if let disk, let reading = VolumeMonitor.freeSpace(disk), reading.available < reserve(spec.id) {
+                throw StartFailure.noRoom(volume: FrameworkRefusal.volume(holding: disk), available: reading.available)
+            }
+            let error = error as NSError
+            if error.domain == VZErrorDomain, let problem = RestoreImageProblem(frameworkCode: error.code) {
+                throw StartFailure.restoreImage(problem)
+            }
+            if FrameworkRefusal.isOutOfDiskSpace(error), let disk {
+                throw StartFailure.noRoom(volume: FrameworkRefusal.volume(holding: disk), available: nil)
             }
             throw VirtualizationError.installationFailed(error.localizedDescription)
         }

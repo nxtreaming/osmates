@@ -234,16 +234,16 @@ enum SSHKeyLines {
         let firewall = "Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Any"
         #expect(
             WindowsOpenSSH.installLine(for: "win")
-                == "osmates vm exec win -- powershell -NoProfile -Command \"Add-WindowsCapability -Online -Name "
+                == "in an administrator PowerShell in win, run: Add-WindowsCapability -Online -Name "
                 + "OpenSSH.Server~~~~0.0.1.0; Set-Service sshd -StartupType Automatic; Start-Service sshd; "
-                + "\(firewall)\"")
+                + "\(firewall)")
         #expect(
             WindowsOpenSSH.startLine(for: "win")
-                == "osmates vm exec win -- powershell -NoProfile -Command \"Set-Service sshd -StartupType Automatic; "
-                + "Start-Service sshd; \(firewall)\"")
+                == "in an administrator PowerShell in win, run: Set-Service sshd -StartupType Automatic; "
+                + "Start-Service sshd; \(firewall)")
         #expect(
             WindowsOpenSSH.firewallLine(for: "win")
-                == "osmates vm exec win -- powershell -NoProfile -Command \"\(firewall)\"")
+                == "in an administrator PowerShell in win, run: \(firewall)")
     }
 }
 

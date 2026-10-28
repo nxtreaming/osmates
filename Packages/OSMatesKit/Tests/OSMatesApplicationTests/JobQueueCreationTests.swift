@@ -152,7 +152,11 @@ import Testing
         let refused = try await jobs.startJob(.resumeCreation("win"))
         #expect(
             try await jobs.job(refused.id, waiting: .seconds(10)).failure
-                == ServiceFailure(ServiceError.installationFileNeeded("Win11_Arm64.iso").text))
+                == ServiceFailure(
+                    explanation: ServiceError.installationFileNeeded(
+                        file: "Win11_Arm64.iso", creation: "win", kind: .iso
+                    )
+                    .explanation))
 
         let job = try await jobs.startJob(.resumeCreation("win"), media: try media())
         _ = try await launchedWorker()

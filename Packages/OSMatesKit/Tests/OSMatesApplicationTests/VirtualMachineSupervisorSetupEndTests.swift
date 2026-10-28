@@ -14,7 +14,8 @@ extension VirtualMachineSupervisorTests {
         #expect(await store.configurations[id] == nil, "the machine did not join the library")
         #expect(try await supervisor.virtualMachines().isEmpty)
         #expect(
-            try await state(of: name, in: supervisor) == .interrupted(.failed("The installation failed: \(reason)")))
+            try await state(of: name, in: supervisor)
+                == .interrupted(.failed(ServiceError.installationFailed(reason).explanation)))
         #expect(await store.records[id] != nil, "the creation stays for Resume and Delete")
     }
 
@@ -104,7 +105,9 @@ extension VirtualMachineSupervisorTests {
 
         try await until {
             try await state(of: "win", in: restarted)
-                == .interrupted(.failed("The installation failed: Windows was stopped before Setup finished."))
+                == .interrupted(
+                    .failed(
+                        ServiceError.installationFailed("Windows was stopped before Setup finished.").explanation))
         }
         #expect(await store.configurations[id] == nil)
     }

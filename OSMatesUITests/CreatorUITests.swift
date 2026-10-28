@@ -166,6 +166,48 @@ final class CreatorUITests: XCTestCase {
         XCTAssertTrue(app.row(machine).waitForExistence(timeout: 10))
     }
 
+    // ADR-0104: a file macOS mounts no volume from is refused after its copy; the creation waits for the right one
+    // with Microsoft's page, and no worker runs.
+    @MainActor
+    func testAWrongWindowsISOSaysWhatToDo() throws {
+        let machine = UITestSupport.uniqueName()
+        made.append(machine)
+        let folder = FileManager.default.temporaryDirectory.appending(path: machine, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let iso = folder.appending(path: "win.iso")
+        try Data(count: 4 << 20).write(to: iso)
+        openCreator()
+        choose("windows")
+        name(machine)
+        for field in ["creator.password", "creator.confirmation"] {
+            app.secureTextFields[field].click()
+            app.secureTextFields[field].typeText("Wrong-media-1")
+        }
+        app.buttons["creator.chooseFile"].click()
+        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        app.typeText(iso.path + "\n")
+        app.typeKey(.return, modifierFlags: [])
+
+        create(machine)
+        app.row(machine).click()
+
+        let interruption = app.descendants(matching: .any)["creation.interruption"]
+        XCTAssertTrue(interruption.waitForExistence(timeout: 120))
+        XCTAssertTrue(interruption.label.contains("win.iso is not Microsoft's ISO image"), interruption.label)
+        XCTAssertTrue(app.buttons["creation.downloadPage"].exists)
+        XCTAssertEqual(app.buttons["creation.resume"].label, "Choose the File and Resume…")
+        XCTAssertEqual(UITestSupport.status(of: machine)?.workerProcessIdentifier, nil)
+        try app.performAccessibilityAudit()
+
+        app.buttons["creation.delete"].click()
+        let alert = app.sheets.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Delete"].click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !self.app.row(machine).exists })
+    }
+
     @MainActor
     func testPassesTheAccessibilityAudit() throws {
         openCreator()

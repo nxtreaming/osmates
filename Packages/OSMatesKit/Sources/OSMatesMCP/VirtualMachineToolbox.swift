@@ -138,6 +138,10 @@ public struct VirtualMachineToolbox: MCPToolbox {
             return await ask(ticket, name, arguments, context)
         } catch ServiceError.otherBuild(let identity) {
             return await otherBuild(identity)
+        } catch let error as ServiceError {
+            return .result(MCPRecovery.result(error.explanation))
+        } catch let failure as ServiceFailure {
+            return .result(MCPRecovery.result(failure.explanation))
         } catch {
             return .result(.failure(GuestData.text(of: error)))
         }
@@ -333,7 +337,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
             return machine
         }
         if let refusal = listed.lazy.filter(names).compactMap(\.suspendedRefusal).first {
-            throw ToolError(refusal)
+            throw ServiceFailure(explanation: refusal)
         }
         let running = machines.map(\.name).joined(separator: ", ")
         throw ToolError(

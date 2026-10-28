@@ -19,7 +19,8 @@ struct RunCommand: AsyncParsableCommand {
             waited for while it writes to its disks, up to 10 minutes, and a program whose guest agent does not answer \
             is followed as `vm exec` follows one. This command exits with the program's exit status, 128 plus the \
             signal that ended it, 124 when it ran out of time, and 125 when the run failed, with the reason. Control-C \
-            stops it and deletes the clone; one the person took control of stays, without its workspace.
+            stops it and deletes the clone; one the person took control of stays, without its workspace. A macOS \
+            clone is refused while two macOS machines run, unless --queue has it wait for one of them to stop.
             """
     )
 
@@ -45,6 +46,9 @@ struct RunCommand: AsyncParsableCommand {
     @Option(help: ArgumentHelp("Where the workspace's patch goes.", valueName: "file"))
     var diff: String?
 
+    @Flag(help: "A macOS clone waits for one of the two macOS machines that run to stop instead of being refused.")
+    var queue = false
+
     @OptionGroup var program: ProgramOptions
 
     @Argument(help: "The program and its arguments, after --.")
@@ -57,7 +61,8 @@ struct RunCommand: AsyncParsableCommand {
             source: machine, snapshot: snapshot, process: try program.request(arguments),
             copiesIn: try copiesIn.map { try Self.copy($0, guestFirst: false) },
             copiesOut: try copiesOut.map { try Self.copy($0, guestFirst: true) },
-            workspace: try workspace.map(Self.workspace), diffOutput: diff.map(VirtualMachineCommand.Copy.absolute))
+            workspace: try workspace.map(Self.workspace), diffOutput: diff.map(VirtualMachineCommand.Copy.absolute),
+            queue: queue)
         try await exitingOnOwnFailure {
             let service = makeService()
             let job = try await service.startJob(.run(request))

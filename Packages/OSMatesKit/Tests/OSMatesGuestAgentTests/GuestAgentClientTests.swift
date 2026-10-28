@@ -267,18 +267,21 @@ import Testing
         }
         let client = try await agent.connect()
 
-        await #expect(throws: ServiceError.guestNotSignedIn(atScreen: nil, reason: "signed out")) {
+        await #expect(throws: ServiceError.guestNotSignedIn(machine: nil, atScreen: nil, reason: "signed out")) {
             try await client.startProcess(
                 GuestProcessRequest(["whoami.exe"], runsOnDesktop: true), id: "00000000000000aa", again: false)
         }
-        await #expect(throws: ServiceError.guestNotSignedIn(atScreen: "bob", reason: "signed out")) {
+        await #expect(throws: ServiceError.guestNotSignedIn(machine: nil, atScreen: "bob", reason: "signed out")) {
             try await client.startProcess(
                 GuestProcessRequest(["whoami.exe"], user: "dat", runsOnDesktop: true), id: "00000000000000aa",
                 again: false)
         }
-        #expect(String(describing: ServiceError.guestNotSignedIn(atScreen: nil)).contains("vm_sign_in"))
-        let other = String(describing: ServiceError.guestNotSignedIn(atScreen: "bob"))
-        #expect(other.contains("bob") && !other.contains("vm_sign_in"))
+        // osmatesd names the machine, which the sign-in needs (ADR-0104).
+        let named = ServiceError.guestNotSignedIn(machine: nil, atScreen: nil).naming("win").explanation
+        #expect(named.actions == [.signIn(machine: "win", locked: false)])
+        let other = ServiceError.guestNotSignedIn(machine: "win", atScreen: "bob").explanation
+        #expect(other.problem.pieces.filter { if case .guest = $0 { true } else { false } } == [.guest("bob")])
+        #expect(other.actions.isEmpty)
         #expect(client.isConnected)
     }
 
@@ -345,7 +348,9 @@ import Testing
         await #expect(throws: ServiceError.guestFeatureUnavailable("Windows guests only")) {
             try await client.setDisplay(DisplaySpec(width: 1600, height: 1000))
         }
-        await #expect(throws: ServiceError.guestNotSignedIn(atScreen: nil, reason: "a secure desktop shows")) {
+        await #expect(
+            throws: ServiceError.guestNotSignedIn(machine: nil, atScreen: nil, reason: "a secure desktop shows")
+        ) {
             try await client.setDisplay(DisplaySpec(width: 2880, height: 1800, scale: 2))
         }
         #expect(client.isConnected)

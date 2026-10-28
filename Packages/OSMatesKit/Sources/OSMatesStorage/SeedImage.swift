@@ -23,6 +23,14 @@ enum SeedImage {
 
 struct DiscImageError: Error {
     var reason: String
+    // What a tool that ran and failed printed; nil when it did not run.
+    var said: String?
+
+    // diskutil(8)'s word that it cannot mount or recognize the file; nothing else says the file is wrong (ADR-0104).
+    var refusesImage: Bool {
+        guard let said = said?.lowercased() else { return false }
+        return said.contains("mount") || said.contains("recogni")
+    }
 }
 
 // An ISO 9660 image with Joliet names, which `hdiutil` writes from a folder. A disc that boots has `bootImage`, a file
@@ -39,6 +47,8 @@ enum DiscImage {
             try populate(folder)
         } catch let error as DiscImageError {
             throw error
+        } catch let problem as WindowsMediaProblem {
+            throw problem
         } catch {
             throw DiscImageError(reason: error.localizedDescription)
         }
@@ -61,22 +71,28 @@ enum DiscImage {
     }
 }
 
-// Files of a disc image, read from the volume macOS mounts read-only and keeps out of the Finder.
+// Files of a disc image, read from the volume macOS mounts read-only and keeps out of the Finder. An image macOS
+// mounts no volume from, or that lacks an item, is the wrong file (ADR-0104).
 enum MountedImage {
     // Copies `items`, files or folders, from the image into `folder` under the same paths.
     static func copy(_ items: [String], from image: URL, to folder: URL) throws {
         let mountPoint = FileManager.default.temporaryDirectory.appending(
             path: "osmates-media-\(UUID().uuidString)", directoryHint: .isDirectory)
-        let output = try Tool.run(
-            "/usr/sbin/diskutil",
-            ["image", "attach", "--plist", "--readOnly", "--nobrowse", "--mountPoint", mountPoint.path, image.path])
+        let output: Data
+        do {
+            output = try Tool.run(
+                "/usr/sbin/diskutil",
+                ["image", "attach", "--plist", "--readOnly", "--nobrowse", "--mountPoint", mountPoint.path, image.path])
+        } catch let error as DiscImageError where error.refusesImage {
+            throw WindowsMediaProblem.notUDF
+        }
         let entities =
             (try? PropertyListSerialization.propertyList(from: output, format: nil) as? [String: Any])?[
                 "system-entities"] as? [[String: Any]] ?? []
         let disk = entities.compactMap { $0["dev-entry"] as? String }.min { $0.count < $1.count } ?? mountPoint.path
         defer { _ = try? Tool.run("/usr/sbin/diskutil", ["eject", disk]) }
         guard let volume = entities.lazy.compactMap({ $0["mount-point"] as? String }).first else {
-            throw DiscImageError(reason: "\(image.lastPathComponent) has no volume macOS can read")
+            throw WindowsMediaProblem.notUDF
         }
         for item in items {
             try copyTree(
@@ -101,7 +117,7 @@ enum MountedImage {
                 at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: source, to: destination)
         default:
-            throw DiscImageError(reason: "the installation media has no \(name)")
+            throw WindowsMediaProblem.missingSetupFile(name)
         }
     }
 }
@@ -132,10 +148,12 @@ enum Tool {
         let printed = output.fileHandleForReading.readDataToEndOfFile()
         read.wait()
         process.waitUntilExit()
-        let message = String(decoding: said.data, as: UTF8.self)
         guard process.terminationStatus == 0 else {
+            let errors = String(decoding: said.data, as: UTF8.self)
+            // A tool that says nothing on standard error may say why on standard output.
+            let message = errors.isEmpty ? String(decoding: printed, as: UTF8.self) : errors
             let tool = URL(filePath: path).lastPathComponent
-            throw DiscImageError(reason: "\(tool) exited with \(process.terminationStatus): \(message)")
+            throw DiscImageError(reason: "\(tool) exited with \(process.terminationStatus): \(message)", said: message)
         }
         return printed
     }

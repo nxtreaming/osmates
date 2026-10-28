@@ -70,8 +70,8 @@ extension VirtualizationError: CustomStringConvertible {
             "macOS could not be installed: \(reason)"
         case .saveRefusedWithShares(let shares, let reason):
             "The machine's memory was not saved while it serves its shares \(shares.joined(separator: ", ")): "
-                + "\(reason.hasSuffix(".") ? String(reason.dropLast()) : reason). Take the shares away with "
-                + "`osmates vm set --unshare`, or take a snapshot without memory."
+                + "\(reason.hasSuffix(".") ? String(reason.dropLast()) : reason). Take the shares away in the "
+                + "machine's settings, or take a snapshot without memory."
         case .sharesUnavailable:
             "The machine's configuration has no share device tagged \(SharedFolder.tag), which the builder gives "
                 + "every machine."

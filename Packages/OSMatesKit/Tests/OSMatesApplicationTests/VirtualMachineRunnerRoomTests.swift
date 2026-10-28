@@ -135,7 +135,7 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, _) = try await machinePausedForRoom()
         machine.refuseShutdownLifts()
 
-        await #expect(throws: ServiceError.machinePaused(spec.id, Self.volumeLow.description)) {
+        await #expect(throws: ServiceError.machinePaused(spec.id, Self.volumeLow.description, reason: Self.volumeLow)) {
             try await runner.requestShutDown()
         }
         #expect(machine.stopRequests == 0)
@@ -157,7 +157,7 @@ extension VirtualMachineRunnerTests {
     // Also a wait that began before the hold (ADR-0073 point 2).
     @Test(.timeLimit(.minutes(1))) func refusesAWaitForTheAgentWhilePausedForRoom() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine { $0.isReachable = false }
-        let paused = ServiceError.machinePaused(spec.id, Self.volumeLow.description)
+        let paused = ServiceError.machinePaused(spec.id, Self.volumeLow.description, reason: Self.volumeLow)
         #expect(paused.description.contains("is nearly full; the machine continues once it has"))
         let waiting = Task { try await runner.waitForAgent(upTo: .seconds(20)) }
         try await Task.sleep(for: .milliseconds(100))
@@ -189,7 +189,7 @@ extension VirtualMachineRunnerTests {
         }
         machine.emit(.paused(Self.volumeLow))
         try await eventually { coordinator.reports.last == Self.pausedForRoom }
-        let paused = ServiceError.machinePaused(spec.id, Self.volumeLow.description)
+        let paused = ServiceError.machinePaused(spec.id, Self.volumeLow.description, reason: Self.volumeLow)
 
         await #expect(throws: paused) {
             try await runner.guest(.startProcess(request, id: GuestProcessID.makeProcess(), again: false))
@@ -262,7 +262,7 @@ extension VirtualMachineRunnerTests {
     @Test(.timeLimit(.minutes(1))) func refusesSnapshotsWhilePausedForRoom() async throws {
         let (runner, machine, run, _) = try await machinePausedForRoom()
 
-        await #expect(throws: ServiceError.machinePaused(spec.id, Self.volumeLow.description)) {
+        await #expect(throws: ServiceError.machinePaused(spec.id, Self.volumeLow.description, reason: Self.volumeLow)) {
             try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false)
         }
         #expect(machine.snapshots.isEmpty)

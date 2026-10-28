@@ -135,8 +135,8 @@ import Testing
         }
         #expect(
             error.description
-                == "The guest agent says there is no tunnel \"0123456789abcdef\": it or the guest restarted, or its "
-                + "memory was restored.")
+                == "The guest agent no longer holds the tunnel and says there is no tunnel \"0123456789abcdef\": it or "
+                + "the guest restarted, or its memory was restored.")
     }
 
     @Test func refusesARequestOutsideTheLimits() async throws {

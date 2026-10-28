@@ -62,9 +62,17 @@ extension MachineWindowModelTests {
         let start = Task { try await model.start(forThePerson: true) }
         try await until { launcher.launched.count == 2 }
         _ = try await supervisor.checkIn(model.spec.id, worker: 42, control: control)
-        try await supervisor.report(.failed, detail: hung.description, networkProblem: hung, for: model.spec.id)
+        try await supervisor.report(.failed, detail: hung.description, startFailure: .network(hung), for: model.spec.id)
 
-        await #expect(throws: ServiceError.networkUnavailable(hung)) { try await start.value }
+        do {
+            _ = try await start.value
+            Issue.record("the machine started")
+        } catch {
+            // The window offers Start Without Network, OK first (ADR-0104).
+            let failure = model.recoverable(title: "net did not start", error)
+            #expect(failure.explanation.code == "networkUnavailable")
+            #expect(failure.actions == [.start(machine: model.spec.name, withoutNetwork: true, queue: false)])
+        }
     }
 
     @Test func startsOnceWithoutTheNetwork() async throws {

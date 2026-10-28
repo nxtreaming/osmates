@@ -85,14 +85,17 @@ let package = Package(
             resources: [.copy("Fixtures")]),
         .testTarget(
             name: "OSMatesMCPTests", dependencies: ["OSMatesMCP", "OSMatesApplication", "OSMatesTesting"]),
-        .testTarget(name: "OSMatesClientsTests", dependencies: ["OSMatesClients", "OSMatesDomain"]),
+        .testTarget(
+            name: "OSMatesClientsTests",
+            dependencies: ["OSMatesClients", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesStorageTests",
             dependencies: ["OSMatesStorage", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesPlatformTests",
             dependencies: [
-                "OSMatesPlatform", "OSMatesApplication", "OSMatesDomain", "OSMatesSignatureProbe", "OSMatesTesting",
+                "OSMatesPlatform", "OSMatesApplication", "OSMatesClients", "OSMatesDomain", "OSMatesMCP",
+                "OSMatesSignatureProbe", "OSMatesTesting",
             ],
             resources: [.copy("Fixtures")]),
         .testTarget(
@@ -112,7 +115,8 @@ let package = Package(
         .testTarget(
             name: "OSMatesPresentationTests",
             dependencies: [
-                "OSMatesPresentation", "OSMatesApplication", "OSMatesDomain", "OSMatesSBOM", "OSMatesTesting",
+                "OSMatesPresentation", "OSMatesApplication", "OSMatesClients", "OSMatesDomain", "OSMatesMCP",
+                "OSMatesSBOM", "OSMatesTesting",
             ]),
         .testTarget(
             name: "OSMatesGuestAgentTests", dependencies: ["OSMatesGuestAgent", "OSMatesApplication", "OSMatesDomain"]),
@@ -132,8 +136,8 @@ let package = Package(
         .testTarget(
             name: "OSMatesIntegrationTests",
             dependencies: [
-                "OSMatesAudio", "OSMatesClients", "OSMatesDomain", "OSMatesImages", "OSMatesPlatform", "OSMatesSBOM",
-                "OSMatesStorage", "OSMatesTesting", "OSMatesThirdParty",
+                "OSMatesApplication", "OSMatesAudio", "OSMatesClients", "OSMatesDomain", "OSMatesImages",
+                "OSMatesPlatform", "OSMatesSBOM", "OSMatesStorage", "OSMatesTesting", "OSMatesThirdParty",
             ]),
     ]
 )

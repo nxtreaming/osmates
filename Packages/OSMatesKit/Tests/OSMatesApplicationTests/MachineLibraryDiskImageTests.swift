@@ -95,7 +95,8 @@ import Testing
         let file = try FakeHandedFiles.make(Data("disk".utf8), named: "rocky.raw")
         let creation = try await library.beginCreation(request(url: nil), file: file)
         #expect(creation.needsInstallationFile)
-        await #expect(throws: ServiceError.installationFileNeeded("rocky.raw")) {
+        await #expect(throws: ServiceError.installationFileNeeded(file: "rocky.raw", creation: "web", kind: .diskImage))
+        {
             _ = try await library.finishLinuxCreation(creation) { _ in }
         }
         // Once the cache has the entry, the digest finds it without the file.
@@ -115,7 +116,8 @@ import Testing
         creation.phase = .download
         creation.imageDigest = FakeImageProvider.handedDigest
         try await library.update(creation)
-        await #expect(throws: ServiceError.installationFileNeeded("rocky.raw")) {
+        await #expect(throws: ServiceError.installationFileNeeded(file: "rocky.raw", creation: "web", kind: .diskImage))
+        {
             _ = try await library.finishLinuxCreation(creation) { _ in }
         }
         let recorded = try #require(try await library.creations().first)

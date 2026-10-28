@@ -150,7 +150,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guestAgents: guestAgents, workerLog: { try ProcessLog.entries() },
             log: { logger.notice("\($0, privacy: .public)") }, clipboardHost: clipboard,
             screenReader: VisionTextRecognizer(), capacity: FileMachineStore.volume(holding:),
-            suspensions: FileSuspensionStore(), hostBuild: ProcessInfo.processInfo.operatingSystemVersionString,
+            suspensions: FileSuspensionStore(), hostBuild: SystemHostFacts.system.description,
             build: build, listening: LoopbackListeners(), socketPairs: SocketPairs.make,
             showWindow: { [weak self] in await self?.personAskedForTheWindow() },
             shareEvents: ShareEventReplay.Host(watcher: FSEventsFolderWatcher(), files: files))
@@ -301,7 +301,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } catch {
                 self?.windowController?.showDrop(nil)
                 self?.windowController?.alert(
-                    String(localized: "The files could not be dropped in the guest."), String(describing: error))
+                    String(localized: "The files could not be dropped in the guest."), Explanation(error).description)
             }
         }
     }
@@ -316,7 +316,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return try await runner.dragOut(at: point)
         } catch {
             windowController?.alert(
-                String(localized: "The files could not be dragged out of the guest."), String(describing: error))
+                String(localized: "The files could not be dragged out of the guest."), Explanation(error).description)
             return []
         }
     }
@@ -341,7 +341,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         } catch {
             windowController?.alert(
-                String(localized: "\(file.path) could not be copied from the guest."), String(describing: error))
+                String(localized: "\(file.path) could not be copied from the guest."), Explanation(error).description)
             throw error
         }
     }
@@ -614,7 +614,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let window = windowController?.prepareForQuestion(activating: activating)
         attract(activating: activating, hasWindow: window != nil)
         let alert = QuitQuestionAlert(
-            failure: MachineText.suspendFailed(machine: model.spec.name), MachineWindowController.words(error))
+            failure: MachineText.suspendFailed(machine: model.spec.name), Explanation(error).description)
         failure = alert
         alert.begin(on: window) { [weak self] _, _ in self?.failure = nil }
     }

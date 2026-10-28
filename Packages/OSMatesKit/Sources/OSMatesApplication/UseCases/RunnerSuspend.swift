@@ -226,8 +226,7 @@ extension VirtualMachineRunner {
     // osmatesd resumes a library machine itself, so this is mostly a spec file's.
     static func suspendedRefusal(_ name: String) -> String {
         "\(name) is suspended, so it does not boot over its saved memory. A start resumes it, a spec file's with "
-            + "`savedState` `suspension` in the spec; `osmates vm stop \(name) --discard` (vm_stop with "
-            + "discard_memory) discards the memory."
+            + "savedState suspension in the spec; a stop that discards the memory turns it off."
     }
 
     // The suspension's folder goes once its memory is read, before the guest runs, so that a crash after is a power
@@ -239,7 +238,7 @@ extension VirtualMachineRunner {
 
     // A snapshot's memory that does not load lets osmatesd boot the reverted disk; a suspension's stays, for a later
     // start or a discard, unless the update saved it, which osmatesd decides from the failure the report carries
-    // (ADR-0093 point 10).
+    // (ADR-0093 point 10). osmatesd words what the person can do, with the builds it knows (ADR-0104).
     func reportUnrestored(_ failure: MachineRestoreFailure, of spec: VirtualMachineSpec) async {
         guard spec.savedState == .suspension, let folder = spec.suspension else {
             log("\(failure) osmatesd starts the machine from its disk instead.")
@@ -248,8 +247,6 @@ extension VirtualMachineRunner {
         let kept = try? suspensions?.suspension(at: SuspensionFiles(url: folder))
         log("\(failure) The machine stays suspended.")
         await report(
-            .suspended,
-            detail: "\(failure) It stays suspended; `osmates vm stop \(spec.name) --discard` discards its memory.",
-            restoreFailure: "\(failure)", suspension: kept)
+            .suspended, detail: "\(failure) It stays suspended.", restoreFailure: "\(failure)", suspension: kept)
     }
 }

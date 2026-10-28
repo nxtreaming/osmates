@@ -239,7 +239,7 @@ import Testing
         }
         let message = InputError.typingTooLong(.milliseconds(30_010)).description
         #expect(message.hasPrefix("Typing this takes 30.01 s at the keyboard's pace, more than the 30 s"), "\(message)")
-        #expect(message.contains("Paste it") && message.contains("vm type --method keys"), "\(message)")
+        #expect(message.contains("Paste it") && message.contains("type it in parts with keys"), "\(message)")
     }
 
     @Test func theKeyboardBudgetIsFiveQuartersAndTwoSeconds() {

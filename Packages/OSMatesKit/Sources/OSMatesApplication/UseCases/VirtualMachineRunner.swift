@@ -69,6 +69,8 @@ public actor VirtualMachineRunner {
         // (ADR-0064).
         public var suspendFlush: Duration
         public var snapshotFlush: Duration
+        // A NAT attachment Virtualization.framework disconnects this soon after the start failed to start (ADR-0104).
+        public var startNetworkWindow: Duration
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
@@ -94,7 +96,7 @@ public actor VirtualMachineRunner {
             agentPointerLimit: Duration = InputAction.approachLimit,
             approachBudget: Duration = InputAction.approachBudget,
             approachWindow: Duration = InputAction.maximumTypingDuration, suspendFlush: Duration = .seconds(5),
-            snapshotFlush: Duration = .seconds(2)
+            snapshotFlush: Duration = .seconds(2), startNetworkWindow: Duration = .seconds(15)
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -134,6 +136,7 @@ public actor VirtualMachineRunner {
             self.approachWindow = approachWindow
             self.suspendFlush = suspendFlush
             self.snapshotFlush = snapshotFlush
+            self.startNetworkWindow = startNetworkWindow
         }
     }
 
@@ -490,6 +493,7 @@ public actor VirtualMachineRunner {
                 try await machine.start()
             }
             await startForwards(assignment.spec.forwards ?? [])
+            let started = ContinuousClock.now
             restarts.machineStarted(at: .now)
             quiet.started(at: .now)
             if isPoweredOff, !isForcingStop {
@@ -532,6 +536,7 @@ public actor VirtualMachineRunner {
                 case .failed(let reason):
                     await report(.failed, detail: reason)
                 case .networkLost(let reason):
+                    let reason = await lostNetworkReason(reason, since: started)
                     let lost = "Network connection lost: \(reason)"
                     if let pauseReason {
                         await report(.paused, detail: "\(pauseReason.description). \(lost)")
@@ -588,11 +593,11 @@ public actor VirtualMachineRunner {
     }
 
     // A network the host could not give names the Mac's firewall and route. A Virtualization.framework machine still
-    // starting cannot be stopped, so its worker ends with it (ADR-0078).
+    // starting cannot be stopped, so its worker ends with it (ADR-0078). osmatesd words the failure (ADR-0104).
     private func reportFailedRun(_ error: any Error) async {
-        var problem: HostNetworkProblem?
+        var failure = error as? StartFailure
         if let setup = error as? NetworkSetupError {
-            problem = await hostNetwork.explain(setup.problem)
+            failure = .network(await hostNetwork.explain(setup.problem))
         }
         let isStillRunning = await machine?.isRunning ?? false
         if isStillRunning {
@@ -600,8 +605,18 @@ public actor VirtualMachineRunner {
             log("The machine is still starting, which cannot be stopped; the worker ends with it.")
         }
         await report(
-            .failed, detail: problem?.description ?? String(describing: error), networkProblem: problem,
+            .failed, detail: failure?.description ?? String(describing: error), startFailure: failure,
             endsWorker: isStillRunning)
+    }
+
+    // Virtualization.framework's NAT does not fail a start: a network that does not start is an attachment it
+    // disconnects as the machine starts, which the host explains (ADR-0104).
+    private func lostNetworkReason(_ reason: String, since started: ContinuousClock.Instant) async -> String {
+        guard ContinuousClock.now - started < timing.startNetworkWindow, let spec = assignment?.spec,
+            spec.boot.engine == .virtualization, case .nat? = spec.network
+        else { return reason }
+        let problem = await hostNetwork.explain(HostNetworkProblem(step: .startMachine, cause: .disconnected(reason)))
+        return problem.description
     }
 
     // A stopped machine's memory and objects go, once its window shows none of them, so that a window kept after the
@@ -1054,7 +1069,8 @@ public actor VirtualMachineRunner {
         await reporting.value
         switch outcome {
         case .finished(.success): await report(.stopped, detail: "macOS is installed.")
-        case .finished(.failure(let error)): await report(.failed, detail: String(describing: error))
+        case .finished(.failure(let error)):
+            await report(.failed, detail: String(describing: error), startFailure: error as? StartFailure)
         case .ended(let reason): await report(.failed, detail: reason)
         }
     }
@@ -1072,7 +1088,7 @@ public actor VirtualMachineRunner {
     }
 
     func report(
-        _ state: VirtualMachineState, detail: String? = nil, networkProblem: HostNetworkProblem? = nil,
+        _ state: VirtualMachineState, detail: String? = nil, startFailure: StartFailure? = nil,
         endsWorker: Bool = false, restoreFailure: String? = nil, suspension: Suspension? = nil
     ) async {
         // A lost network's, a rejoin's or a pause's report would show a machine that is stopping as running or paused
@@ -1090,13 +1106,13 @@ public actor VirtualMachineRunner {
             report.isShutDownRequested = isShutDownRequested
             report.shutdownWait = shownWait
             report.isShutDownUnanswered = state == .running && unansweredNotice != nil
-            report.networkProblem = networkProblem
+            report.startFailure = startFailure
         }
         guard !isDetached else { return }
         // The machine keeps running when the supervisor is unreachable; rejoin() reports the state later.
         try? await coordinator.report(
             WorkerReport(
-                state, detail: detail, pauseReason: pauseReason, shutdownWait: wait, networkProblem: networkProblem,
+                state, detail: detail, pauseReason: pauseReason, shutdownWait: wait, startFailure: startFailure,
                 worker: worker, endsWorker: endsWorker, restoreFailure: restoreFailure, suspension: suspension),
             for: id)
     }
@@ -1154,7 +1170,7 @@ public actor VirtualMachineRunner {
     public func requestShutDown() async throws {
         guard let machine, await machine.isRunning, !isShuttingDown else { throw ServiceError.workerNotReady(id) }
         if let pauseReason, !pauseReason.letsTheGuestShutDown {
-            throw ServiceError.machinePaused(id, pauseReason.description)
+            throw ServiceError.machinePaused(id, pauseReason.description, reason: pauseReason)
         }
         if pauseReason == .person {
             try await resume()
@@ -1163,7 +1179,7 @@ public actor VirtualMachineRunner {
             do {
                 try await withLifecycleTurn { try await machine.resumeForShutdown(within: shown) }
             } catch {
-                throw ServiceError.machinePaused(id, pauseReason.description)
+                throw ServiceError.machinePaused(id, pauseReason.description, reason: pauseReason)
             }
             await leavePause()
         }
@@ -1419,7 +1435,7 @@ public actor VirtualMachineRunner {
 
     // What waits for the guest to answer, or for its screen, fails at once while it is held.
     func refuseWhilePaused() throws {
-        if let pauseReason { throw ServiceError.machinePaused(id, pauseReason.description) }
+        if let pauseReason { throw ServiceError.machinePaused(id, pauseReason.description, reason: pauseReason) }
     }
 
     private func delay(afterFailedAttempts attempts: Int) -> Duration {
@@ -2393,7 +2409,7 @@ extension VirtualMachineRunner: MachineControl {
             // The guest's grace has started, and a hold would take from it.
             guard !isShuttingDown else { throw ServiceError.workerNotReady(id) }
             if let pauseReason, pauseReason != .person {
-                throw ServiceError.machinePaused(id, pauseReason.description)
+                throw ServiceError.machinePaused(id, pauseReason.description, reason: pauseReason)
             }
             if includingMemory {
                 try checkRoomForMemory(in: directory)
@@ -2795,7 +2811,7 @@ extension VirtualMachineRunner: MachineControl {
                 throw stopped("\(assignment?.spec.name ?? id.description) has stopped.")
             }
             if refusingHostHolds, let pauseReason, pauseReason.refusesWaitsForTheGuest {
-                throw ServiceError.machinePaused(id, pauseReason.description)
+                throw ServiceError.machinePaused(id, pauseReason.description, reason: pauseReason)
             }
             hearAgent()
             switch agent {

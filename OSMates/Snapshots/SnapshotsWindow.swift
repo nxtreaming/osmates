@@ -1,4 +1,5 @@
 import AppKit
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
 import QuickLook
@@ -89,7 +90,7 @@ struct SnapshotBrowser: View {
         ) { _ in
             Button("OK") {}
         } message: { failure in
-            Text(CreationText.failure(failure.error))
+            Text(Explanation(failure.error).description)
         }
         .onChange(of: model.isLoaded, initial: true) { takeRequests() }
         .onChange(of: requests.snapshotSheets) { takeRequests() }

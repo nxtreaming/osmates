@@ -5,13 +5,13 @@ extension VirtualMachineSupervisor {
     // As the machine's worker reports: the one that checked in, else the first one FakeWorkerLauncher launches.
     public func report(
         _ state: VirtualMachineState, detail: String?, pauseReason: PauseReason? = nil,
-        shutdownWait: ShutdownWait? = nil, networkProblem: HostNetworkProblem? = nil, endsWorker: Bool = false,
+        shutdownWait: ShutdownWait? = nil, startFailure: StartFailure? = nil, endsWorker: Bool = false,
         restoreFailure: String? = nil, for id: VirtualMachineID
     ) async throws {
         try await report(
             WorkerReport(
                 state, detail: detail, pauseReason: pauseReason, shutdownWait: shutdownWait,
-                networkProblem: networkProblem, worker: try await worker(of: id), endsWorker: endsWorker,
+                startFailure: startFailure, worker: try await worker(of: id), endsWorker: endsWorker,
                 restoreFailure: restoreFailure),
             for: id)
     }

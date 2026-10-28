@@ -176,7 +176,7 @@ import Testing
         record["virtualSize"] = nil
         try JSONSerialization.data(withJSONObject: record).write(to: recordURL)
         #expect(await !cache.isCached(base.digest))
-        await #expect(throws: ServiceError.installationFileNeeded("a.qcow2")) {
+        await #expect(throws: DiskImageFileNeeded(file: "a.qcow2")) {
             _ = try await cache.diskImage(.file(name: "a.qcow2"), file: nil, digest: base.digest, limit: .max) { _ in }
         }
         let again = try await cache.diskImage(

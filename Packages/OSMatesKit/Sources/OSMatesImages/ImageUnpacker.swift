@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 
@@ -43,6 +44,8 @@ public struct ImageUnpacker: Sendable {
         case unpacked(DiskImageInfo)
         case refused(DiskImageProblem)
         case roomExceeded(needed: UInt64, available: UInt64)
+        // A write the volume had no room for, which the creation resumes once it has (ADR-0104).
+        case volumeFilled(volume: String)
         case failed(String)
 
         init(_ error: any Error) {
@@ -53,6 +56,7 @@ public struct ImageUnpacker: Sendable {
             case ImageError.memberMissing: self = .refused(.noDisk)
             case ImageError.roomExceeded(let needed, let available):
                 self = .roomExceeded(needed: needed, available: available)
+            case let filled as VolumeFilled: self = .volumeFilled(volume: filled.volume)
             case let problem as DiskImageProblem: self = .refused(problem)
             default: self = .failed(String(describing: error))
             }
@@ -64,6 +68,7 @@ public struct ImageUnpacker: Sendable {
             case .refused(let problem): throw ImageError.unsupportedImage(problem)
             case .roomExceeded(let needed, let available):
                 throw ImageError.roomExceeded(needed: needed, available: available)
+            case .volumeFilled(let volume): throw VolumeFilled(volume: volume)
             case .failed(let reason): throw ImageError.unpackerFailed(reason)
             }
         }
@@ -237,7 +242,9 @@ public struct ImageUnpacker: Sendable {
                 throw ImageError.unpackerFailed("unknown argument \(argument)")
             }
         }
-        guard let folder, let limit else { throw ImageError.unpackerFailed("--output and --limit are required") }
+        guard let folder, let limit else {
+            throw ImageError.unpackerFailed("the output folder and the limit are required")
+        }
         return (folder, Options(format: format, limit: limit, check: check))
     }
 

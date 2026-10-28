@@ -36,7 +36,8 @@ extension IntegrationTests.CloudImages {
         try environment.run(environment.cli, "snapshot", "create", name, "--name", "before")
         let running = environment.failure(["vm", "set", name, "--disk", "40G"])
         #expect(
-            running?.contains("Shut down \(name) first: a disk grows only while its machine is stopped.") == true,
+            running?.contains("\(name) runs, and a disk grows only while its machine is stopped.") == true
+                && running?.contains("To shut down \(name): osmates vm stop \(name)") == true,
             "\(running ?? "it grew a running machine's disk")")
         try await environment.stopsAndWaits(name)
 

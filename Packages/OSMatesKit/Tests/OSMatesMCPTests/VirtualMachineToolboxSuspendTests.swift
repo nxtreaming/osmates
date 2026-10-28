@@ -122,11 +122,12 @@ import Testing
             let refused = try await harness.callTool(tool, arguments)
 
             #expect(refused["isError"] == true, "\(tool)")
-            #expect(text(refused) == ServiceError.machineSuspended("dev").description, "\(tool): \(text(refused))")
+            #expect(
+                text(refused).hasPrefix(ServiceError.machineSuspended("dev").description), "\(tool): \(text(refused))")
+            // ADR-0104: the calls that resume it and that discard its memory, as the result's actions.
+            #expect(text(refused).contains(#"To start dev, call vm_start with {"name":"dev"}."#), "\(text(refused))")
+            #expect(text(refused).contains(#"call vm_stop with {"discard_memory":true,"vm":"dev"}"#))
         }
-        let refusal = ServiceError.machineSuspended("dev").description
-        #expect(refusal.contains("`osmates vm start dev` (vm_start) resumes it"), "\(refusal)")
-        #expect(refusal.contains("`osmates vm stop dev --discard` (vm_stop with discard_memory)"), "\(refusal)")
     }
 
     @Test func toolsNameTheDiscardOfASuspensionThatCannotBeRead() async throws {
@@ -138,7 +139,7 @@ import Testing
 
         #expect(refused["isError"] == true)
         #expect(text(refused).contains("cannot be resumed"), "\(text(refused))")
-        #expect(text(refused).contains("`osmates vm stop dev --discard` (vm_stop with discard_memory)"))
+        #expect(text(refused).contains(#"call vm_stop with {"discard_memory":true,"vm":"dev"}"#), "\(text(refused))")
     }
 
     @Test func vmSuspendIsAStopOfTheOperatorProfile() throws {

@@ -371,7 +371,7 @@ import Testing
         let report = try #require(coordinator.reports.last)
         #expect(report.state == .suspended && coordinator.reports.count == 1)
         #expect(report.detail?.contains("has no key withoutNetwork") == true, "\(report.detail ?? "")")
-        #expect(report.detail?.contains("osmates vm stop win --discard") == true, "\(report.detail ?? "")")
+        #expect(report.detail?.contains("Start it from its disk") == true, "\(report.detail ?? "")")
     }
 
     // ADR-0064 point 15: the staged folder goes, and the machine ends as the forced stop left it.

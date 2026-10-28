@@ -166,6 +166,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             _ = model.report
             _ = model.traits
             _ = model.isStarting
+            _ = model.macOSWait
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.observeModel()
@@ -196,6 +197,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         toolbarDelegate.update(commands: model.commands)
         stoppedView?.isStarting = model.isStarting
+        stoppedView?.wait = model.macOSWait
         followPause(report)
         followControl(container == nil ? nil : report.control)
         machineWindow.toolbar?.validateVisibleItems()
@@ -661,7 +663,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         sheet.begin(on: machineWindow) { [weak self] error in
             self?.snapshotSheet = nil
             if let error {
-                self?.alert(String(localized: "The snapshot of \(model.spec.name) was not taken"), Self.words(error))
+                self?.present(
+                    model.recoverable(
+                        title: String(localized: "The snapshot of \(model.spec.name) was not taken"), error))
             }
         }
     }
@@ -752,7 +756,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             do {
                 try await body(model)
             } catch {
-                alert(message, Self.words(error))
+                present(model.recoverable(title: message, error))
             }
         }
     }
@@ -887,8 +891,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         let stopped = StoppedView(
             icon: DockPresence.icon(for: model.spec), title: title,
             detail: report.state == .failed || report.state == .suspended ? report.detail : nil,
-            startTitle: report.state == .suspended ? String(localized: "Resume") : String(localized: "Start")
-        ) { [weak self] in self?.start() }
+            startTitle: report.state == .suspended ? String(localized: "Resume") : String(localized: "Start"),
+            start: { [weak self] in self?.start() },
+            cancelStart: { [weak self] in self?.cancelStart() })
         stoppedView = stopped
         container = nil
         machineWindow.contentView = stopped
@@ -898,37 +903,50 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         modelChanged()
     }
 
-    private func start(withoutNetwork: Bool = false) {
+    // Start, or a failure's action: a start once without its network (ADR-0078), one that waits in line, or one from
+    // the disk (ADR-0104). A wait that Cancel Start ended says nothing.
+    private func start(_ action: RecoveryAction? = nil) {
         guard stoppedView != nil, !model.isStarting else { return }
         machineWindow.saveFrame(usingName: "OSMates machine \(model.spec.id)")
         let model = model
         let forThePerson = stoppedKeys?.state.isAttended == true
         Task {
             do {
-                handOver(try await model.start(forThePerson: forThePerson, withoutNetwork: withoutNetwork))
-            } catch ServiceError.networkUnavailable(let problem) where !withoutNetwork {
-                offerStartWithoutNetwork(problem)
+                let worker =
+                    if let action {
+                        try await model.perform(action, forThePerson: forThePerson)
+                    } else {
+                        try await model.start(forThePerson: forThePerson)
+                    }
+                if let worker { handOver(worker) }
+            } catch is CancellationError {
             } catch {
-                alert(String(localized: "\(model.spec.name) did not start"), Self.words(error))
+                present(model.recoverable(title: String(localized: "\(model.spec.name) did not start"), error))
             }
         }
     }
 
-    // OK stays the default; the other button starts the machine once without its network device (ADR-0078).
-    private func offerStartWithoutNetwork(_ problem: HostNetworkProblem) {
-        let alert = NSAlert()
-        alert.messageText = String(localized: "\(model.spec.name) did not start")
-        alert.informativeText = problem.description
-        alert.addButton(withTitle: String(localized: "OK"))
-        alert.addButton(withTitle: String(localized: "Start Without Network"))
-        let respond = { [weak self] (response: NSApplication.ModalResponse) in
-            guard response == .alertSecondButtonReturn else { return }
-            self?.start(withoutNetwork: true)
+    private func cancelStart() {
+        run(failure: String(localized: "The start of \(model.spec.name) was not cancelled")) {
+            try await $0.cancelStart()
         }
-        if machineWindow.isVisible, machineWindow.attachedSheet == nil {
-            alert.beginSheetModal(for: machineWindow, completionHandler: respond)
-        } else {
-            respond(alert.runModal())
+    }
+
+    // A start from the disk asks first, with no default button: it discards the saved memory.
+    private func confirm(_ action: RecoveryAction) {
+        guard action.isDestructive else { return start(action) }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "Start “\(model.spec.name)” from its disk?")
+        alert.informativeText = String(
+            localized: "Its saved memory is discarded, with what was open in it. You can’t undo this.")
+        let button = alert.addButton(withTitle: String(localized: "Start From Disk"))
+        button.hasDestructiveAction = true
+        button.keyEquivalent = ""
+        alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"
+        show(alert) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            self?.start(action)
         }
     }
 
@@ -944,16 +962,35 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         let alert = NSAlert()
         alert.messageText = message
         alert.informativeText = information
-        if machineWindow.isVisible, machineWindow.attachedSheet == nil {
-            alert.beginSheetModal(for: machineWindow)
-        } else {
-            alert.runModal()
+        show(alert)
+    }
+
+    // OK first and the default, then the window's actions, never the default; not NSAlert(error:), whose first option
+    // is the default and has no destructive style (ADR-0104).
+    func present(_ failure: RecoverableFailure) {
+        let alert = NSAlert()
+        alert.messageText = failure.title
+        alert.informativeText = failure.recoverySuggestion ?? ""
+        alert.addButton(withTitle: String(localized: "OK"))
+        for action in failure.actions {
+            let button = alert.addButton(withTitle: RecoveryText.title(of: action))
+            button.keyEquivalent = ""
+            button.hasDestructiveAction = action.isDestructive
+        }
+        show(alert) { [weak self] response in
+            let index = response.rawValue - NSApplication.ModalResponse.alertSecondButtonReturn.rawValue
+            guard failure.actions.indices.contains(index) else { return }
+            self?.confirm(failure.actions[index])
         }
     }
 
-    // osmatesd's own words, as the CLI shows them.
-    static func words(_ error: any Error) -> String {
-        String(describing: error)
+    // A sheet when the window shows and has none, else on its own.
+    private func show(_ alert: NSAlert, then respond: @escaping (NSApplication.ModalResponse) -> Void = { _ in }) {
+        if machineWindow.isVisible, machineWindow.attachedSheet == nil {
+            alert.beginSheetModal(for: machineWindow, completionHandler: respond)
+        } else {
+            respond(alert.runModal())
+        }
     }
 
     private static func seconds(_ duration: Duration) -> TimeInterval {

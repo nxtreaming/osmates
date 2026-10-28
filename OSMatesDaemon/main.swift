@@ -88,6 +88,15 @@ let networks = VmnetNetworkProvider()
 // configuration and this Mac use (ADR-0056).
 let sshConfiguration = SSHConfigEditor.defaultIncludedFile
 let hostNetwork = SystemHostNetwork()
+// The group run checks a shortfall without filling a disk, through a Debug osmatesd's defaults (ADR-0104).
+#if DEBUG
+    let roomToRun: @Sendable () -> UInt64 = {
+        let bytes = UserDefaults.standard.integer(forKey: "TestRoomToRun")
+        return bytes > 0 ? UInt64(bytes) : HostRoom.toRun
+    }
+#else
+    let roomToRun: @Sendable () -> UInt64 = { HostRoom.toRun }
+#endif
 let store = FileMachineStore(
     sshConfiguration: sshConfiguration, guestAgent: guestAgents[.linux], windowsGuestAgent: guestAgents[.windows],
     windowsDrivers: windowsDrivers)
@@ -104,14 +113,15 @@ let library = MachineLibrary(
     personSSH: SSHUserConfiguration(
         home: FileManager.default.homeDirectoryForCurrentUser, excluding: sshConfiguration),
     macName: LocalHostName.current(),
-    hostBuild: ProcessInfo.processInfo.operatingSystemVersionString,
+    hostBuild: SystemHostFacts.system.description,
     appBuild: installed.own.build,
     hostUserID: getuid(),
     gate: gate,
     protecting: [
         URL.applicationSupportDirectory.appending(path: "OSMates", directoryHint: .isDirectory),
         URL.cachesDirectory.appending(path: "OSMates", directoryHint: .isDirectory),
-    ]
+    ],
+    roomToRun: roomToRun
 )
 let processes = SystemProcessMonitor()
 let hostFiles = HostFiles()
@@ -137,7 +147,8 @@ let supervisor = VirtualMachineSupervisor(
     suspensions: FileSuspensionStore(),
     build: installed.own.build,
     gate: gate,
-    audit: trail
+    audit: trail,
+    systems: DefaultsHostSystemHistory()
 )
 let recorder = SessionRecorder(store: recordingStore, source: supervisor, audit: trail)
 // osmatesd exits only once its recordings and then the trail are closed: at SIGTERM, a restart for another build and

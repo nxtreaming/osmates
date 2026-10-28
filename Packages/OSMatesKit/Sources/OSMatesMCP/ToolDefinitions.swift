@@ -51,6 +51,7 @@ extension VirtualMachineToolbox {
     }
 
     private static let vm = string("The machine's name or identifier, as vm_list shows it.")
+    private static let queue = boolean("A macOS machine waits while two run; false refuses instead. Default true.")
     private static let waitSeconds = integer(
         "How long to wait for the operation before answering with a job to follow; default 20.", 0...30)
     private static let coordinateSpace = string(
@@ -230,7 +231,8 @@ extension VirtualMachineToolbox {
                 with its clock set. wait_for agent also waits for the guest agent, which vm_exec uses, and returns \
                 the guest's addresses and whether it reaches the internet, resolves names and has its clock set. A \
                 machine whose network did not start fails with why. open_window false starts it with its window \
-                closed; its screen and input still work.
+                closed; its screen and input still work. A macOS machine waits while two run, and the job's progress \
+                says for which.
                 """,
             inputSchema: object(
                 [
@@ -240,6 +242,7 @@ extension VirtualMachineToolbox {
                     "network": boolean(
                         "false starts the machine once without its network device, as after a network failure; "
                             + "default true."),
+                    "queue": queue,
                     "wait_seconds": waitSeconds,
                 ], required: ["name"]),
             annotations: annotations(readOnly: false), supportsTasks: true),
@@ -535,12 +538,13 @@ extension VirtualMachineToolbox {
                 person took control of stays until they give it back, close its window or stop it. Returns the \
                 exit status and output like vm_exec. With desktop, a clone at its login screen is signed in first with the \
                 source's password. The source machine is not changed. The result starts with a warning when the \
-                clone had no internet, no name service or a clock that was not set, then the workspace's report.
+                clone had no internet, no name service or a clock that was not set, then the workspace's report. A \
+                macOS clone waits while two macOS machines run.
                 """,
             inputSchema: object(
                 commandProperties.merging([
                     "source": string("The machine to clone."), "snapshot": string("A snapshot of it to clone instead."),
-                    "copy_in": copies, "copy_out": copies, "wait_seconds": waitSeconds,
+                    "copy_in": copies, "copy_out": copies, "queue": queue, "wait_seconds": waitSeconds,
                     "workspace": object(
                         [
                             "host_path": string("A folder on this Mac, a git work tree's top or any other."),

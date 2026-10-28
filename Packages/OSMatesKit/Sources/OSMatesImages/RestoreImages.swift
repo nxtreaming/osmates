@@ -49,9 +49,16 @@ public struct RestoreImages: RestoreImageCatalog {
         }
     }
 
-    // Loading a restore image needs the com.apple.security.virtualization entitlement, which osmatesd has.
+    // Loading a restore image needs the com.apple.security.virtualization entitlement, which osmatesd has. One the
+    // framework cannot read, or that this Mac cannot run, is the wrong file (ADR-0104).
     public func image(at file: URL) async throws -> RestoreImage {
-        try Self.describe(await VZMacOSRestoreImage.image(from: file))
+        let image: VZMacOSRestoreImage
+        do {
+            image = try await VZMacOSRestoreImage.image(from: file)
+        } catch let error as NSError where error.domain == VZErrorDomain {
+            throw RestoreImageProblem(frameworkCode: error.code) ?? error
+        }
+        return try Self.describe(image)
     }
 
     public static func answerLatest() async -> Int32 {
@@ -67,7 +74,7 @@ public struct RestoreImages: RestoreImageCatalog {
 
     private static func describe(_ image: VZMacOSRestoreImage) throws -> RestoreImage {
         guard let requirements = image.mostFeaturefulSupportedConfiguration, requirements.hardwareModel.isSupported
-        else { throw ImageError.unsupportedRestoreImage(image.buildVersion) }
+        else { throw RestoreImageProblem.unsupported(build: image.buildVersion) }
         let version = image.operatingSystemVersion
         return RestoreImage(
             url: image.url,

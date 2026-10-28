@@ -355,14 +355,23 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         }
         let clock = ContinuousClock()
         let started = clock.now
+        let name = name
+        let noteRefusal: (Int) -> Void = { count in
+            Self.logger.notice(
+                "Virtualization.framework refused \(name, privacy: .public) past its limit of machines (\(count))")
+        }
         do {
-            try await FrameworkDeadline.run(within: Self.startLimit, on: .main) { answer in
-                let completion = { @Sendable (error: (any Error)?) in answer(error.map { .failure($0) } ?? .success(()))
-                }
-                if let options {
-                    virtualMachine.start(options: options, completionHandler: completion)
-                } else {
-                    virtualMachine.start { result in answer(result.mapError { $0 }) }
+            // A start the framework refuses past its macOS machines is tried again on the same machine (ADR-0104).
+            try await FrameworkRefusal.retrying(refused: noteRefusal) {
+                try await FrameworkDeadline.run(within: Self.startLimit, on: .main) { answer in
+                    let completion = { @Sendable (error: (any Error)?) in
+                        answer(error.map { .failure($0) } ?? .success(()))
+                    }
+                    if let options {
+                        virtualMachine.start(options: options, completionHandler: completion)
+                    } else {
+                        virtualMachine.start { result in answer(result.mapError { $0 }) }
+                    }
                 }
             }
         } catch let passed as FrameworkDeadline.Passed {
@@ -371,8 +380,9 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             end(with: .failed(String(describing: failure)))
             throw failure
         } catch {
-            end(with: .failed(error.localizedDescription))
-            throw VirtualizationError.startFailed(error.localizedDescription)
+            let failure = FrameworkRefusal.startError(error, disk: diskChanges.firstFile)
+            end(with: .failed(String(describing: failure)))
+            throw failure
         }
         Self.logger.notice(
             "The framework started \(self.name, privacy: .public) in \((clock.now - started) / .milliseconds(1), format: .fixed(precision: 0), privacy: .public) ms"
@@ -400,16 +410,28 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         let url = savedState.virtualizationState
         let clock = ContinuousClock()
         let started = clock.now
+        let name = name
+        let noteRefusal: (Int) -> Void = { count in
+            Self.logger.notice(
+                "Virtualization.framework refused \(name, privacy: .public)'s restore past its limit of machines (\(count))"
+            )
+        }
+        // Apple: a software update can change the host so that a saved state no longer loads (ADR-0104).
+        let noteFailure: (NSError) -> Void = { error in
+            Self.logger.error(
+                "\(name, privacy: .public)'s saved state did not load: \(error.domain, privacy: .public) \(error.code, privacy: .public)"
+            )
+        }
         do {
-            try await FrameworkDeadline.run(within: limit, on: .main) { answer in
-                virtualMachine.restoreMachineStateFrom(url: url) { error in
-                    answer(error.map { .failure($0) } ?? .success(()))
+            try await FrameworkRefusal.restoring(refused: noteRefusal, failed: noteFailure) {
+                try await FrameworkDeadline.run(within: limit, on: .main) { answer in
+                    virtualMachine.restoreMachineStateFrom(url: url) { error in
+                        answer(error.map { .failure($0) } ?? .success(()))
+                    }
                 }
             }
         } catch let passed as FrameworkDeadline.Passed {
             throw await notStarted(within: passed.after)
-        } catch {
-            throw MachineRestoreFailure.notRestored(error.localizedDescription)
         }
         if let servedShares, let sharesDevice {
             sharesDevice.share = servedShares
@@ -897,7 +919,8 @@ extension VirtualizationMachine: @MainActor VZVirtualMachineDelegate {
         networkDevice: VZNetworkDevice,
         attachmentWasDisconnectedWithError error: any Error
     ) {
-        eventContinuation.yield(.networkLost(error.localizedDescription))
+        let error = error as NSError
+        eventContinuation.yield(.networkLost("\(error.localizedDescription) (\(error.domain) \(error.code))"))
     }
 }
 
@@ -906,6 +929,8 @@ struct DiskImageChanges {
     static let interval = Duration.seconds(1)
 
     private let files: [URL]
+
+    var firstFile: URL? { files.first }
     private var stamps: [URL: [Int64]] = [:]
     private var readAt: ContinuousClock.Instant?
     private(set) var count: UInt64 = 0

@@ -279,7 +279,8 @@ extension VirtualMachineToolbox {
         return RunRequest(
             source: try Self.string(arguments, "source"), snapshot: arguments["snapshot"]?.stringValue,
             process: try process(arguments, background: false), copiesIn: try copies("copy_in"),
-            copiesOut: try copies("copy_out"), workspace: workspace, diffOutput: diffOutput)
+            copiesOut: try copies("copy_out"), workspace: workspace, diffOutput: diffOutput,
+            queue: arguments["queue"]?.boolValue ?? true)
     }
 
     // MARK: - Workspaces (ADR-0082)

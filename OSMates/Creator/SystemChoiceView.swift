@@ -1,3 +1,4 @@
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
@@ -61,7 +62,7 @@ struct SystemChoiceView: View {
                 return String(localized: "The newest macOS this Mac runs: \(image.version) (\(image.build))")
             }
             return creator.latestRestoreImageProblem.map {
-                String(localized: "Apple did not answer: \(CreationText.failure($0))")
+                String(localized: "Apple did not answer: \(Explanation($0).description)")
             }
                 ?? String(localized: "Asking Apple for the newest macOS…")
         case (.restoreImage, true):

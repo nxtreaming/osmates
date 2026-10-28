@@ -11,7 +11,6 @@ public enum ImageError: Error, Equatable, Sendable {
     case memberMissing(String)
     case writeFailed(String, String)
     case insecureSource(URL)
-    case unsupportedRestoreImage(String)
     case restoreImageLookupFailed(String)
     // Disk images by file or URL (ADR-0090).
     case unsupportedImage(DiskImageProblem)
@@ -47,8 +46,6 @@ extension ImageError: CustomStringConvertible {
             "\(path) could not be written: \(reason)"
         case .insecureSource(let url):
             "\(ImageURL.shown(url)) does not come over HTTPS."
-        case .unsupportedRestoreImage(let build):
-            "This Mac cannot run macOS \(build)."
         case .restoreImageLookupFailed(let reason):
             reason
         case .unsupportedImage(let problem):

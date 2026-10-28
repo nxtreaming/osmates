@@ -14,18 +14,10 @@ extension VirtualMachineToolbox {
                 content: [.text("Job \(status.id) (\(status.summary)) was cancelled.")],
                 structuredContent: ["job": .string(status.id.description), "state": "cancelled"], isError: true)
         case .failed:
-            var reason = status.failure?.text ?? HostText()
-            if status.kind == .startMachine, status.failure?.networkProblem != nil {
-                reason += " Start it once without a network with vm_start network: false."
-            }
-            let text: HostText = "Job \(status.id) (\(host: status.summary)) failed: " + reason
-            return MCPToolResult(
-                content: [.text(GuestData.bounded(text, limit: GuestMarkup.errorLimit))],
-                structuredContent: [
-                    "job": .string(status.id.description), "state": "failed",
-                    "error": .string(GuestData.bounded(reason, limit: GuestMarkup.errorLimit)),
-                ],
-                isError: true)
+            return MCPRecovery.result(
+                status.failure?.explanation ?? Explanation(problem: "It ended without a reason."),
+                merging: ["job": .string(status.id.description), "state": "failed"],
+                lead: "Job \(status.id) (\(host: status.summary)) failed:")
         case .succeeded:
             guard let result = status.result else { return pending(status) }
             var budget = GuestMarkup.Budget()

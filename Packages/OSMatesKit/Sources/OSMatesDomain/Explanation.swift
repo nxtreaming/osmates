@@ -1,0 +1,170 @@
+import Foundation
+
+// What every failure a client shows says: what failed, what to do, and up to two steps OSMates can take for the reader,
+// which each surface runs its own way (ADR-0104).
+public struct Explanation: Codable, Hashable, Sendable, CustomStringConvertible, HostTextConvertible {
+    // The service error's case, as the audit trail records it; nil for an error of no case.
+    public var code: String?
+    // No OSMates command, flag, tool or argument in the words: running one is an action. The Mac's and the guest's
+    // commands are content. What the guest said stays a guest piece, which each surface marks its way (ADR-0102).
+    public var problem: HostText
+    public var suggestion: String?
+    public var actions: [RecoveryAction]
+    public var kind: ProblemKind
+
+    public static let maximumActions = 2
+
+    public init(
+        code: String? = nil, problem: HostText, suggestion: String? = nil, actions: [RecoveryAction] = [],
+        kind: ProblemKind = .failed
+    ) {
+        self.code = code
+        self.problem = problem
+        self.suggestion = suggestion
+        self.actions = Array(actions.prefix(Self.maximumActions))
+        self.kind = kind
+    }
+
+    public init(
+        code: String? = nil, problem: String, suggestion: String? = nil, actions: [RecoveryAction] = [],
+        kind: ProblemKind = .failed
+    ) {
+        self.init(code: code, problem: HostText(host: problem), suggestion: suggestion, actions: actions, kind: kind)
+    }
+
+    public var text: HostText {
+        guard let suggestion, !suggestion.isEmpty else { return problem }
+        return problem.isEmpty ? HostText(host: suggestion) : problem + " \(host: suggestion)"
+    }
+
+    public var description: String {
+        text.description
+    }
+}
+
+public enum ProblemKind: String, Codable, Hashable, Sendable {
+    case failed
+    // The same request can work later with nothing changed.
+    case temporary
+    // A file or an image handed over is the wrong one.
+    case wrongInput
+}
+
+// A step OSMates can take for the reader of a failure (ADR-0104).
+public enum RecoveryAction: Codable, Hashable, Sendable {
+    case start(machine: String, withoutNetwork: Bool, queue: Bool)
+    // Discards the saved memory, then starts the machine from its disk.
+    case startFromDisk(machine: String)
+    case shutDown(machine: String)
+    // With the kind of file to hand over, when the creation needs one.
+    case resumeCreation(name: String, file: InstallationFileKind?)
+    case delete(name: String)
+    // `locked` when the guest said its screen is locked, which a macOS guest cannot tell by itself (ADR-0034).
+    case signIn(machine: String, locked: Bool)
+    case setPassword(machine: String)
+    case renewHostKey(machine: String)
+    case snapshotWithoutMemory(machine: String)
+    case pushWorkspace(machine: String)
+    case listImages
+    case openPage(OSMatesLink)
+
+    public enum Kind: String, CaseIterable, Codable, Hashable, Sendable {
+        case start, startFromDisk, shutDown, resumeCreation, delete, signIn, setPassword, renewHostKey
+        case snapshotWithoutMemory, pushWorkspace, listImages, openPage
+    }
+
+    public var kind: Kind {
+        switch self {
+        case .start: .start
+        case .startFromDisk: .startFromDisk
+        case .shutDown: .shutDown
+        case .resumeCreation: .resumeCreation
+        case .delete: .delete
+        case .signIn: .signIn
+        case .setPassword: .setPassword
+        case .renewHostKey: .renewHostKey
+        case .snapshotWithoutMemory: .snapshotWithoutMemory
+        case .pushWorkspace: .pushWorkspace
+        case .listImages: .listImages
+        case .openPage: .openPage
+        }
+    }
+
+    public var machineName: String? {
+        switch self {
+        case .start(let name, _, _), .startFromDisk(let name), .shutDown(let name), .signIn(let name, _),
+            .setPassword(let name), .renewHostKey(let name), .snapshotWithoutMemory(let name),
+            .pushWorkspace(let name), .resumeCreation(let name, _), .delete(let name):
+            name
+        case .listImages, .openPage:
+            nil
+        }
+    }
+
+    // It throws away what cannot come back: saved memory, or a creation or machine.
+    public var isDestructive: Bool {
+        switch self {
+        case .startFromDisk, .delete: true
+        default: false
+        }
+    }
+
+    // What the action is for, as "To <purpose>" on the command line and in MCP's sentences.
+    public var purpose: String {
+        switch self {
+        case .start(let machine, true, _): "start \(machine) once without its network"
+        case .start(let machine, _, true): "start \(machine) once one of the two stops"
+        case .start(let machine, _, _): "start \(machine)"
+        case .startFromDisk(let machine): "start \(machine) from its disk, discarding its saved memory"
+        case .shutDown(let machine): "shut down \(machine)"
+        case .resumeCreation(let name, nil): "resume creating \(name)"
+        case .resumeCreation(let name, let file?): "resume creating \(name) with \(file.article)"
+        case .delete(let name): "delete \(name)"
+        case .signIn(let machine, _): "sign in to \(machine)"
+        case .setPassword(let machine): "give OSMates the password of \(machine)'s account"
+        case .renewHostKey(let machine): "accept the new host key of \(machine)"
+        case .snapshotWithoutMemory(let machine): "take a snapshot of \(machine) without its memory"
+        case .pushWorkspace(let machine): "copy a workspace into \(machine)"
+        case .listImages: "see the images OSMates has"
+        case .openPage(let link): link.purpose
+        }
+    }
+
+    public var discards: String? {
+        switch self {
+        case .startFromDisk(let machine): "\(machine)'s saved memory"
+        case .delete(let name): "\(name) and everything it has"
+        default: nil
+        }
+    }
+}
+
+public enum InstallationFileKind: String, Codable, Hashable, Sendable {
+    case iso, ipsw, diskImage
+
+    var article: String {
+        switch self {
+        case .iso: "an ISO image"
+        case .ipsw: "an IPSW file"
+        case .diskImage: "a disk image"
+        }
+    }
+}
+
+// A page OSMates sends the reader to.
+public enum OSMatesLink: String, Codable, Hashable, Sendable {
+    case windowsArm64Download
+
+    public var url: URL {
+        switch self {
+        case .windowsArm64Download:
+            URL(string: "https://www.microsoft.com/software-download/windows11arm64") ?? URL(filePath: "/")
+        }
+    }
+
+    public var purpose: String {
+        switch self {
+        case .windowsArm64Download: "download Windows 11 for Arm from Microsoft"
+        }
+    }
+}

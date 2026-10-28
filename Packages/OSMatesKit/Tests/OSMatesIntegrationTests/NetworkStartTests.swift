@@ -16,6 +16,9 @@ extension IntegrationTests {
         static let tunnel = IntegrationEnvironment.setting("OSMATES_NETWORK_TUNNEL")
         static let marker = IntegrationEnvironment.setting("OSMATES_NETWORK_MARKER").map { URL(filePath: $0) }
         static let timesStarts = IntegrationEnvironment.setting("OSMATES_NETWORK_TIMING") != nil
+        // The group run seeds osmatesd's LastNetworkedSystem with another macOS first, which the failure names
+        // (ADR-0104).
+        static let seededSystem = IntegrationEnvironment.setting("OSMATES_NETWORK_SEEDED_SYSTEM") != nil
         static let startBound = Duration.seconds(30)
         // From the service's resume: up to 60 s until a call tries again after one that did not answer, and a start.
         static let resumeBound = Duration.seconds(75)
@@ -147,10 +150,18 @@ extension IntegrationTests {
                 "On an external interface the Mac lacks, \(machine.spec.name) was \(status?.state.rawValue ?? "unknown") after \(took): \(status?.detail ?? "")"
             )
             #expect(status?.state != .starting, "\(took)")
-            if status?.state == .failed {
-                let problem = try #require(status?.networkProblem, "\(String(describing: status))")
-                #expect(problem.step == .createNetwork, "\(problem)")
-                #expect(status?.detail?.hasPrefix("The network could not start") == true)
+            // A vmnet that takes nw0 proves nothing of the failure's words (ADR-0104).
+            guard status?.state == .failed else {
+                Issue.record("vmnet accepted nw0, so no failure was worded: \(String(describing: status))")
+                return
+            }
+            let failure = try #require(status?.failure, "\(String(describing: status))")
+            #expect(failure.code == "networkUnavailable", "\(failure)")
+            #expect(failure.problem.description.contains("making the machine's network"), "\(failure)")
+            #expect(failure.suggestion?.isEmpty == false && failure.actions.isEmpty, "a spec file's machine")
+            #expect(status?.detail?.hasPrefix("The network could not start") == true)
+            if Self.seededSystem {
+                #expect(failure.problem.description.contains("macOS changed from 27.0 (26A428) to"), "\(failure)")
             }
         }
 
@@ -263,7 +274,9 @@ extension IntegrationTests {
             let problem = try await failsWithinTheBound(shared.spec, in: environment) {
                 try environment.start(shared)
             }
-            #expect(problem?.step == .sharedNetwork, "\(String(describing: problem))")
+            #expect(
+                problem?.problem.description.contains("osmatesd made the shared network") == true,
+                "\(String(describing: problem))")
 
             let requested = ContinuousClock.now
             try environment.run(environment.cli, "vm", "start", library)
@@ -271,7 +284,7 @@ extension IntegrationTests {
                 try environment.virtualMachines().first { $0.name == library }
             }
             print("Under a hung sharing service, \(library) ended \(status?.state.rawValue ?? "unknown") after \(took)")
-            #expect(status?.state == .failed && status?.networkProblem != nil, "\(String(describing: status))")
+            #expect(status?.state == .failed && status?.failure != nil, "\(String(describing: status))")
             #expect(took <= Self.startBound, "\(took)")
             try await startsWithoutNetworkFromTheLibrary(library, marker: marker, in: environment)
 
@@ -307,7 +320,9 @@ extension IntegrationTests {
             print(
                 "With InternetSharing killed at the start, \(name) was \(status?.state.rawValue ?? "unknown") after \(took): \(status?.detail ?? "")"
             )
-            #expect(status?.state == .running || status?.networkProblem != nil, "\(String(describing: status))")
+            #expect(
+                status?.state == .running || status?.failure?.code == "networkUnavailable",
+                "\(String(describing: status))")
             #expect(took <= Self.startBound, "\(took)")
             _ = try? environment.run(environment.cli, "vm", "stop", name, "--force")
             try checkStart(of: name, in: environment)
@@ -358,7 +373,9 @@ extension IntegrationTests {
                 try environment.status(of: engine)
             }
             print("After the restart, \(engine.name) was \(status?.state.rawValue ?? "unknown") after \(took)")
-            #expect(status?.state == .running || status?.networkProblem != nil, "\(String(describing: status))")
+            #expect(
+                status?.state == .running || status?.failure?.code == "networkUnavailable",
+                "\(String(describing: status))")
             #expect(took <= Self.startBound, "\(took)")
         }
 
@@ -535,7 +552,7 @@ extension IntegrationTests {
         @discardableResult
         private func failsWithinTheBound(
             _ spec: VirtualMachineSpec, in environment: IntegrationEnvironment, start: () throws -> Void
-        ) async throws -> HostNetworkProblem? {
+        ) async throws -> Explanation? {
             let requested = ContinuousClock.now
             try start()
             let (status, took, workers) = try await Self.waitWhileStarting(
@@ -544,14 +561,19 @@ extension IntegrationTests {
             print(
                 "Under a hung sharing service, \(spec.name) ended \(status?.state.rawValue ?? "unknown") after \(took): \(status?.detail ?? "")"
             )
-            #expect(status?.state == .failed && status?.networkProblem != nil, "\(String(describing: status))")
+            #expect(
+                status?.state == .failed && status?.failure?.code == "networkUnavailable",
+                "\(String(describing: status))")
             #expect(took <= Self.startBound, "\(took)")
             #expect(workers.allSatisfy { $0 <= 1 }, "\(workers)")
             #expect(status?.detail?.hasPrefix("The network could not start") == true, "\(status?.detail ?? "")")
-            if let problem = status?.networkProblem {
-                #expect(problem.isUnanswered, "\(problem)")
-            }
-            return status?.networkProblem
+            // A sharing service that does not answer, not a refusal or a disconnect.
+            let unanswered = [
+                "did not answer within", "did not finish starting within", "has not answered an earlier request",
+            ]
+            let problem = status?.failure?.problem.description ?? ""
+            #expect(unanswered.contains { problem.contains($0) }, "\(problem)")
+            return status?.failure
         }
 
         // A library machine or a clone, by name: running within the bound and then connected, or failed within it
@@ -574,7 +596,7 @@ extension IntegrationTests {
                 #expect(checked && readiness?.network == .connected, "\(String(describing: readiness))")
                 try forceStop(name, in: environment)
             case .failed?:
-                #expect(status?.networkProblem != nil, "\(String(describing: status))")
+                #expect(status?.failure?.code == "networkUnavailable", "\(String(describing: status))")
             default:
                 Issue.record("\(String(describing: status))")
             }

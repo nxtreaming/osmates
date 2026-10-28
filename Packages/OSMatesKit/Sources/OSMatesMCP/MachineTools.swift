@@ -19,6 +19,7 @@ extension VirtualMachineToolbox {
             let reason =
                 switch machine.state {
                 case .paused: machine.detail.map { " (\($0))" } ?? ""
+                case .starting: machine.macOSWait.map { " (\($0.summary))" } ?? ""
                 case .suspended: machine.suspension.map { " (memory \($0.summary))" } ?? ""
                 default: ""
                 }
@@ -27,33 +28,30 @@ extension VirtualMachineToolbox {
             return
                 "\(machine.name) (\(machine.id)): \(machine.state.rawValue)\(reason)\(display)\(compaction)\(allowed)"
         }
-        lines += listing.creations.map(Self.describe)
+        lines += listing.creations.map { GuestData.text(Self.describe($0)) }
+        // A failure's guest words are marks in both forms (ADR-0102).
         return MCPToolResult(
             content: [.text(lines.isEmpty ? "No virtual machines." : lines.joined(separator: "\n"))],
             structuredContent: [
-                "machines": try JSONValue(encoding: machines), "creations": try JSONValue(encoding: listing.creations),
+                "machines": try GuestData.json(machines, marking: []),
+                "creations": try GuestData.json(listing.creations, marking: []),
             ])
     }
 
-    public static func describe(_ creation: CreationStatus) -> String {
+    public static func describe(_ creation: CreationStatus) -> HostText {
         switch creation.state {
         case .inProgress(let step, let job):
-            "\(creation.name) (\(creation.id)): creating, \(step.description.lowercased())"
-                + (creation.pauseReason.map { ", paused: \($0)" } ?? "") + (job.map { ", job \($0)" } ?? "")
+            HostText(
+                host: "\(creation.name) (\(creation.id)): creating, \(step.description.lowercased())"
+                    + (creation.pauseReason.map { ", paused: \($0)" } ?? "") + (job.map { ", job \($0)" } ?? ""))
         case .interrupted(let interruption):
-            "\(creation.name) (\(creation.id)): interrupted: \(interruption) Resume it with vm_create and resume, or "
-                + "delete it with vm_delete."
+            "\(host: creation.name) (\(host: creation.id.description)): interrupted: \(interruption) Resume it with "
+                + "vm_create and resume, or delete it with vm_delete."
         }
     }
 
-    // The guest's values are inline marks in the text and wrapped in the JSON, each form within the budget (ADR-0102).
     func machineInfo(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
-        let info = try await agentInfo(of: try Self.string(arguments, "vm"))
-        var quotes = GuestMarkup.Budget()
-        var json = GuestMarkup.Budget()
-        return MCPToolResult(
-            content: [.text(GuestData.text(Self.describe(info, namesMacDevices: false), budget: &quotes))],
-            structuredContent: GuestData.bounded(try GuestData.json(info), budget: &json))
+        try Self.infoResult(try await agentInfo(of: try Self.string(arguments, "vm")))
     }
 
     // An agent learns no name of the Mac's sound devices, from vm_info or the info resource (ADR-0099 point 13).
@@ -61,6 +59,28 @@ extension VirtualMachineToolbox {
         var info = try await service.info(of: name)
         info.sound = info.sound?.withoutMacDevices
         return info
+    }
+
+    // A failed or suspended machine names the calls that recover it, as an error result does (ADR-0104). The guest's
+    // values are inline marks in the text and wrapped in the JSON, each form within the budget (ADR-0102).
+    public static func infoResult(_ info: MachineInfo) throws -> MCPToolResult {
+        var text = describe(info, namesMacDevices: false)
+        var content = try GuestData.json(info)
+        if let failure = info.status.lastFailure {
+            let steps = failure.actions.compactMap(MCPRecovery.sentence(for:))
+            if !steps.isEmpty {
+                text += "\n\(host: steps.joined(separator: " "))"
+            }
+            if case .object(var fields) = content {
+                fields["failure"] = MCPRecovery.error(failure)
+                content = .object(fields)
+            }
+        }
+        var quotes = GuestMarkup.Budget()
+        var json = GuestMarkup.Budget()
+        return MCPToolResult(
+            content: [.text(GuestData.text(text, budget: &quotes))],
+            structuredContent: GuestData.bounded(content, budget: &json))
     }
 
     public static func describe(_ processor: ProcessorModel) -> String {
@@ -76,6 +96,12 @@ extension VirtualMachineToolbox {
         ]
         if let suspension = info.status.suspension, info.status.state == .suspended {
             lines.append(HostText(host: describe(suspension, of: info.status.name)))
+        }
+        if let wait = info.status.macOSWait {
+            lines.append("\(wait).")
+        }
+        if let failure = info.status.lastFailure {
+            lines.append("Its last start failed: " + failure.text)
         }
         if let machine = info.configuration {
             lines.append(
@@ -635,9 +661,10 @@ extension VirtualMachineToolbox {
             case "agent": .agent
             default: throw ToolError("wait_for must be running or agent.")
             }
+        // An agent's macOS machine waits for one of the two that run to stop, unless it asks to be refused (ADR-0104).
         let options = StartOptions(
             opensWindow: arguments["open_window"]?.boolValue ?? true,
-            withoutNetwork: arguments["network"]?.boolValue == false)
+            withoutNetwork: arguments["network"]?.boolValue == false, queue: arguments["queue"]?.boolValue ?? true)
         return .startMachine(name: try Self.string(arguments, "name"), readiness: readiness, options: options)
     }
 

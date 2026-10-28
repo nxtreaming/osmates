@@ -260,21 +260,18 @@ public struct JobStatus: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-// A failed job's error, as text whose guest's words stay pieces apart (ADR-0102): the error itself belongs to the
-// application layer.
+// A failed job's error as its explanation, whose guest's words stay pieces apart (ADR-0102): the error itself belongs
+// to the application layer (ADR-0104).
 public struct ServiceFailure: Error, Codable, Hashable, Sendable, CustomStringConvertible, HostTextConvertible {
-    public var text: HostText
-    // Set when the host could not give the machine its network, which a start without one avoids (ADR-0078).
-    public var networkProblem: HostNetworkProblem?
+    public var explanation: Explanation
 
-    public init(_ text: HostText, networkProblem: HostNetworkProblem? = nil) {
-        self.text = text
-        self.networkProblem = networkProblem
+    public init(explanation: Explanation) {
+        self.explanation = explanation
     }
 
-    public var description: String {
-        text.description
-    }
+    public var text: HostText { explanation.text }
+
+    public var description: String { explanation.description }
 }
 
 // Clones a machine for one command: copies files in, runs it, copies files out, and deletes the clone whatever
@@ -289,10 +286,12 @@ public struct RunRequest: Codable, Hashable, Sendable {
     public var workspace: WorkspaceRequest?
     // Where the workspace's patch goes; nil puts it in OSMates' folder of diffs.
     public var diffOutput: String?
+    // A macOS clone waits for one of the two macOS machines that run to stop (ADR-0104).
+    public var queue: Bool
 
     public init(
         source: String, snapshot: String? = nil, process: GuestProcessRequest, copiesIn: [FileCopy] = [],
-        copiesOut: [FileCopy] = [], workspace: WorkspaceRequest? = nil, diffOutput: String? = nil
+        copiesOut: [FileCopy] = [], workspace: WorkspaceRequest? = nil, diffOutput: String? = nil, queue: Bool = false
     ) {
         self.source = source
         self.snapshot = snapshot
@@ -301,6 +300,7 @@ public struct RunRequest: Codable, Hashable, Sendable {
         self.copiesOut = copiesOut
         self.workspace = workspace
         self.diffOutput = diffOutput
+        self.queue = queue
     }
 }
 

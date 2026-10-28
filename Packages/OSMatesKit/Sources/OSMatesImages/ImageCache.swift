@@ -455,7 +455,7 @@ public actor ImageCache: ImageProvider {
                 return try existing(entry)
             case .file(let name):
                 if let digest, let cached = cachedImage(at: entry(digest)) { return cached }
-                guard let file else { throw ServiceError.installationFileNeeded(name) }
+                guard let file else { throw DiskImageFileNeeded(file: name) }
                 return try await handed(file, limit: limit, progress: progress)
             }
         } catch let error as ImageError {
@@ -685,6 +685,9 @@ public actor ImageCache: ImageProvider {
                     url, to: file, algorithm: algorithm, limit: limit, configuration: configuration, progress: report)
             } catch is CancellationError {
                 throw CancellationError()
+            } catch let filled as VolumeFilled {
+                // Another attempt fills it again; the creation resumes once there is room (ADR-0104).
+                throw filled
             } catch let error as ImageError {
                 // No other attempt passes a limit, a redirect or a server's size.
                 switch error {

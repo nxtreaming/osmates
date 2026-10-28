@@ -64,7 +64,11 @@ final class SparseFileWriter {
         var written = 0
         while written < block.count {
             let result = pwrite(descriptor, base + written, block.count - written, off_t(position) + off_t(written))
-            guard result > 0 else { throw ImageError.writeFailed(url.path, String(cString: strerror(errno))) }
+            guard result > 0 else {
+                let code = errno
+                if OutOfSpace.matches(code: code) { throw OutOfSpace.filled(writing: url) }
+                throw ImageError.writeFailed(url.path, String(cString: strerror(code)))
+            }
             written += result
         }
         self.written += UInt64(block.count)

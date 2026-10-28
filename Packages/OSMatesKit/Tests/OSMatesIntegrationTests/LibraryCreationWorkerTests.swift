@@ -133,7 +133,11 @@ extension IntegrationTests.Library {
             #expect(installation.creating.terminationStatus != 0)
             #expect(refusal(of: installation.creating).contains(failure), "\(refusal(of: installation.creating))")
         }
-        #expect(try creation(installation.name, in: environment)?.state == .interrupted(.failed(failure)))
+        if case .interrupted(.failed(let explanation))? = try creation(installation.name, in: environment)?.state {
+            #expect(explanation.description == failure)
+        } else {
+            Issue.record("expected the creation interrupted by its failure")
+        }
         #expect(environment.workers(of: installation.id).isEmpty)
         #expect(try !listing(environment).machines.contains { $0.status.name == installation.name })
         print("vm stop ended the creation in \(Self.seconds(since: asked)) s, its worker gone.")

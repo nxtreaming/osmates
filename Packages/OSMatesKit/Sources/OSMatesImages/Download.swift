@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 
 // Downloads a file to disk while hashing it. A partial file from an earlier attempt is resumed with an HTTP range
@@ -202,7 +203,10 @@ final class Download: NSObject, URLSessionDataDelegate, @unchecked Sendable {
             received += UInt64(data.count)
             report()
         } catch {
-            failure = ImageError.writeFailed(destination.path, error.localizedDescription)
+            failure =
+                OutOfSpace.matches(error)
+                ? OutOfSpace.filled(writing: destination)
+                : ImageError.writeFailed(destination.path, error.localizedDescription)
             dataTask.cancel()
         }
     }

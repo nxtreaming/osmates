@@ -32,6 +32,14 @@ public struct SystemHostFacts: HostFacts {
             localHostName: SCDynamicStoreCopyLocalHostName(nil) as String?)
     }
 
+    // "27.0.1 (26A434)", as suspensions and snapshots with memory record it (ADR-0104).
+    public static var system: HostSystem {
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        let patch = version.patchVersion > 0 ? ".\(version.patchVersion)" : ""
+        return HostSystem(
+            version: "\(version.majorVersion).\(version.minorVersion)\(patch)", build: string("kern.osversion") ?? "")
+    }
+
     // The admin group, which reads the unified log and the system's reports. getgroups(2) returns 16 groups at most,
     // and an account can be in more.
     public static var isAdministrator: Bool {

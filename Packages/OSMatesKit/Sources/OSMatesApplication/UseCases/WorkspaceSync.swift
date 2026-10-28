@@ -51,7 +51,7 @@ public struct WorkspaceSync: Sendable {
         if let current = machine.workspace, !replace {
             throw ServiceError.workspaceRefused(
                 "\(machine.name) has a workspace from \(current.folder) at \(current.guestPath); take its diff, or "
-                    + "push with --replace to forget it.")
+                    + "push it again replacing what is there.")
         }
         let folder = URL(filePath: request.folder).standardizedFileURL.path(percentEncoded: false)
         guard host.status(of: folder)?.kind == .folder else {
@@ -266,10 +266,10 @@ public struct WorkspaceSync: Sendable {
         case 0: return
         case 1:
             throw ServiceError.workspaceRefused(
-                "\(path) is not empty in \(machine.name); push to another path with --to.")
+                "\(path) is not empty in \(machine.name); push it to another path.")
         case 2:
             throw ServiceError.workspaceRefused(
-                "\(path) is in \(machine.name) and not a folder; push to another path with --to.")
+                "\(path) is in \(machine.name) and not a folder; push it to another path.")
         default:
             throw ServiceError.guestRequestFailed(
                 "Could not look at \(path) in \(machine.name): "

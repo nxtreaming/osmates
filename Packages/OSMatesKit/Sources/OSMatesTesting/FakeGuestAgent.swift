@@ -528,10 +528,10 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         if request.runsOnDesktop {
             let session = session
             guard let user = session.user, !session.showsLoginScreen else {
-                throw ServiceError.guestNotSignedIn(atScreen: nil)
+                throw ServiceError.guestNotSignedIn(machine: nil, atScreen: nil)
             }
             if let expected = request.user, expected != user {
-                throw ServiceError.guestNotSignedIn(atScreen: user)
+                throw ServiceError.guestNotSignedIn(machine: nil, atScreen: user)
             }
         }
         let pid = try state.withLock { state in
@@ -1213,8 +1213,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     // Windows keeps the clipboard from the agent while nobody is signed in or the screen is locked.
     private static func clipboardUser(of session: GuestSessionState) throws -> String {
-        guard let user = session.user else { throw ServiceError.guestNotSignedIn(atScreen: nil) }
-        if session.isLocked == true { throw ServiceError.guestScreenLocked(user: user) }
+        guard let user = session.user else { throw ServiceError.guestNotSignedIn(machine: nil, atScreen: nil) }
+        if session.isLocked == true { throw ServiceError.guestScreenLocked(machine: nil, user: user) }
         return user
     }
 
@@ -1303,14 +1303,15 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         return try state.withLock { state in
             guard state.hasDisplaySet else { throw ServiceError.guestFeatureUnavailable("no display/set in Linux") }
             guard state.session.user != nil, !state.session.showsLoginScreen else {
-                throw ServiceError.guestNotSignedIn(atScreen: nil, reason: "no one is signed in at the screen")
+                throw ServiceError.guestNotSignedIn(
+                    machine: nil, atScreen: nil, reason: "no one is signed in at the screen")
             }
             guard !state.session.dialogs.contains(.elevation) else {
-                throw ServiceError.guestNotSignedIn(atScreen: nil, reason: Self.secureDesktop)
+                throw ServiceError.guestNotSignedIn(machine: nil, atScreen: nil, reason: Self.secureDesktop)
             }
             guard state.desktopRefusals == 0 else {
                 state.desktopRefusals -= 1
-                throw ServiceError.guestNotSignedIn(atScreen: nil, reason: Self.secureDesktop)
+                throw ServiceError.guestNotSignedIn(machine: nil, atScreen: nil, reason: Self.secureDesktop)
             }
             state.displays.append(display)
             if !state.displayKeepsItsSize {

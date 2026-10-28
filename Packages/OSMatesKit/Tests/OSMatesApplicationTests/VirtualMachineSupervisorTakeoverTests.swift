@@ -279,6 +279,6 @@ extension VirtualMachineSupervisorLeaseTests {
 
         let refusal = await #expect(throws: ServiceError.self) { try await supervisor.control(.pause, of: "dev") }
         #expect(refusal.map { if case .suspensionUnreadable("dev", _) = $0 { true } else { false } } == true)
-        #expect(refusal?.description.contains("`osmates vm stop dev --discard`") == true)
+        #expect(refusal?.explanation.actions == [.startFromDisk(machine: "dev")])
     }
 }

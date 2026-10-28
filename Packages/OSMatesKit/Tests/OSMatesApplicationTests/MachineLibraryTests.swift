@@ -161,7 +161,8 @@ import Testing
         try secrets.store("secret", for: creation.id.description)
 
         #expect(creation.needsInstallationFile)
-        await #expect(throws: ServiceError.installationFileNeeded("Win11_Arm64.iso")) {
+        await #expect(throws: ServiceError.installationFileNeeded(file: "Win11_Arm64.iso", creation: "win", kind: .iso))
+        {
             try await library.stageWindows(creation)
         }
         let copied = try await library.receiveInstallationFile(try Self.media(), for: creation) { _ in }
