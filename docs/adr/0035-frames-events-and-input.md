@@ -31,6 +31,9 @@
   Point 7 and the last consequence are amended by
   [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): lifecycle, lease, workspace and guest
   network events also go to the audit trail, which a restart of `osmatesd` keeps.
+  Point 8 is amended by [ADR-0100](0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md):
+  `osmatesd`'s own entries are read with `daemonLog`, by the app and the command line only, the worker source prints
+  ADR-0100 point 4's line format, and the end of a console is read from the end of `serial.log`.
 - Date: 2026-10-08
 - Evidence: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`,
   `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`,

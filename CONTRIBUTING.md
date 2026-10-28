@@ -285,6 +285,11 @@ within 30 seconds of the person's input starts paused. `LibraryAgentControlUITes
 `OSMATES_UITEST_AGENT_MACHINE` naming a running Windows machine, signed in with Notepad in front, which it leaves
 running ([ADR-0085](docs/adr/0085-the-agents-pointer-and-taking-control.md)). The plan ends a UI test after 20 minutes
 and an install after 2 hours. CI compiles the UI tests with `make build-tests` and does not run them.
+`DiagnosticsUITests` save Help > Collect Diagnostics…'s archive through the save panel and run `osmates diagnostics`
+beside it: in Debug builds both read their report folders from `OSMATES_TEST_DIAGNOSTIC_REPORTS`, which the tests point
+at a copy of the anonymized reports in `Packages/OSMatesKit/Tests/OSMatesDomainTests/Fixtures/Diagnostics`, as
+`UpdateSheetUITests` serve an earlier `osmatesd` from a plan file
+([ADR-0100](docs/adr/0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md)).
 
 The agent's Windows tests need a Windows guest with a user signed in, and LocalSystem outside the agent's job: a
 process in that job cannot start one in the user's session. Build them with
@@ -309,6 +314,11 @@ changes the trail, and it restarts `osmatesd` twice to close two files
 the recordings stay in `~/Library/Application Support/OSMates/Recordings` until they are pruned (14 days or the
 10 GiB cap)
 ([ADR-0101](docs/adr/0101-an-agents-session-is-recorded-beside-the-audit-trail.md)).
+`IntegrationTests.Diagnostics` runs `osmates diagnostics` on Debian machines of its own, one at a time, and the
+Windows suite's `diagnostics` step on the clone after a stop through its agent. Each reads the Mac's unified log, so
+run them from an administrator account. `ArchiveScan` unpacks every archive they make with `unzip`, checks each entry
+with `file --mime-type` and looks for images with markers of its own, apart from the writer's
+([ADR-0100](docs/adr/0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md)).
 
 `make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor` by default), each through its
 own command-line tool, which must be installed and signed in. The first `screen_text` or `vm text` of a new build

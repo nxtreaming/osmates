@@ -22,6 +22,8 @@ A machine that's shutting down keeps Show Window and gets Force Stop…, which w
 
 Help > Known Issues opens the [known issues](known-issues.md). Before 1.0, and on the beta channel, About OSMates says beta after the version, and the sidebar ends with the version and a Known Issues link.
 
+Help > Collect Diagnostics… saves a zip of OSMates' logs, reports and versions to attach to an issue. [Report a problem](diagnostics.md) has what it holds and what it never does.
+
 ## Create a machine
 
 New Machine… (⌘N) asks which system you want:
