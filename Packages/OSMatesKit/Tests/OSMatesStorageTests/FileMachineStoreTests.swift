@@ -181,6 +181,25 @@ extension FileMachineStore {
         #expect(Set(machines.map { store.bundle(for: $0.id) }) == [web, api])
     }
 
+    // ADR-0074 point 14: an agent's request reads the one bundle it names, and skips what the listing skips.
+    @Test func readsOneMachineByItsIdentifier() async throws {
+        let web = configuration(name: "web")
+        _ = try await store.create(web, rootDiskFrom: baseImage, seed: seed)
+        let broken = VirtualMachineID()
+        let brokenBundle = library.appending(path: "\(broken).osmate", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: brokenBundle, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: brokenBundle.appending(path: "config.json"))
+        let copied = VirtualMachineID()
+        try FileManager.default.copyItem(at: store.bundle(for: web.id).url, to: store.bundle(for: copied).url)
+
+        let listed = try await store.machines().first { $0.id == web.id }
+        #expect(try await store.machine(web.id) == listed)
+        #expect(listed != nil)
+        #expect(try await store.machine(VirtualMachineID()) == nil)
+        #expect(try await store.machine(broken) == nil)
+        #expect(try await store.machine(copied) == nil, "a bundle copied under another machine's identifier")
+    }
+
     @Test func refusesToCreateAMachineTwice() async throws {
         let configuration = configuration()
         _ = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)

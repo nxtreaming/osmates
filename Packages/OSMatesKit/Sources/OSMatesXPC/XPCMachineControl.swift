@@ -3,6 +3,7 @@ import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
 import XPC
+import os
 
 // Uses the session the worker opened to the daemon, so the worker needs no listener of its own.
 struct XPCMachineControl: MachineControl {
@@ -161,6 +162,9 @@ struct XPCMachineControl: MachineControl {
     }
 
     private func send<Value>(_ request: WorkerRequest, _ extract: (WorkerReply) -> Value?) async throws -> Value {
+        let interval = inputPathSignposter.beginInterval(
+            "worker", id: inputPathSignposter.makeSignpostID(), "\(request.caseName, privacy: .public)")
+        defer { inputPathSignposter.endInterval("worker", interval) }
         let reply: WorkerReply
         do {
             reply = try await session.request(request, replyType: WorkerReply.self, build: build).reply
@@ -178,5 +182,12 @@ struct XPCMachineControl: MachineControl {
             }
             return value
         }
+    }
+}
+
+extension WorkerRequest {
+    // The request's own name, which a signpost may carry, as DaemonRequest.caseName.
+    var caseName: String {
+        Mirror(reflecting: self).children.first?.label ?? String(describing: self)
     }
 }

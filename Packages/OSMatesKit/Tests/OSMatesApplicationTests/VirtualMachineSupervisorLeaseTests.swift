@@ -343,4 +343,218 @@ import Testing
             return kinds[ended...].contains(.snapshotsChanged)
         }
     }
+
+    func controlKinds() async throws -> [VirtualMachineEvent.Kind] {
+        try await supervisor.events(after: nil, of: "dev", waiting: .zero).map(\.kind).filter {
+            switch $0 {
+            case .controlStarted, .controlPaused, .controlResumed, .controlEnded: true
+            default: false
+            }
+        }
+    }
+
+    // ADR-0074 point 15: the session's end while the window is told of its lease fails the input.
+    @Test func aLeaseWhoseSessionEndsWhileTheWindowIsToldIsNotUsed() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        try await world.grant([.input], on: .machine("dev"))
+        let gate = world.gate(try await world.session())
+        world.control.hang("beginControl")
+        let input = Task { try await gate.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent) }
+        try await eventually { world.control.held("beginControl") == 1 }
+
+        world.processes.exit(500)
+        try await eventually { try await supervisor.info(of: "dev").control == nil }
+        world.control.answer("beginControl")
+
+        await #expect(throws: ServiceError.controlEnded(machine: "dev", interruptedInput: false)) {
+            try await input.value
+        }
+        #expect(world.control.performers.isEmpty)
+        try await eventually { world.control.controlMessages.last == .show(nil) }
+        let messages = world.control.controlMessages
+        guard case .begin? = messages.first, messages.count == 2 else {
+            Issue.record("\(messages)")
+            return
+        }
+        let kinds = try await controlKinds()
+        guard kinds.count == 2, case .controlStarted = kinds[0], case .controlEnded(_, .sessionEnded) = kinds[1] else {
+            Issue.record("\(kinds)")
+            return
+        }
+    }
+
+    // The snapshot the start took ends with the session that took it.
+    @Test func aSessionThatEndsDuringItsSnapshotTakesNoLease() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        world.control.hang("snapshot")
+        let start = Task { try await supervisor.takeControl(of: machine.id, for: holder()) }
+        try await eventually { world.control.held("snapshot") == 1 }
+
+        world.processes.exit(500)
+        try await eventually { try await supervisor.info(of: "dev").control == nil }
+        world.control.answer("snapshot")
+
+        await #expect(throws: ServiceError.controlEnded(machine: "dev", interruptedInput: false)) {
+            try await start.value
+        }
+        #expect(world.control.begunControls.isEmpty)
+        #expect(try await controlKinds().allSatisfy { if case .controlStarted = $0 { false } else { true } })
+        let snapshots = try await sessionSnapshots(machine)
+        #expect(snapshots.count == 1 && snapshots.first?.session?.endedAt != nil, "\(snapshots)")
+    }
+
+    @Test func anEndSessionDuringTheSnapshotEndsTheSnapshotItTook() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        world.control.hang("snapshot")
+        let start = Task { try await supervisor.takeControl(of: machine.id, for: holder()) }
+        try await eventually { world.control.held("snapshot") == 1 }
+
+        _ = try await supervisor.control(.end, of: "dev")
+        world.control.answer("snapshot")
+
+        await #expect(throws: ServiceError.controlEnded(machine: "dev", interruptedInput: false)) {
+            try await start.value
+        }
+        let snapshots = try await sessionSnapshots(machine)
+        #expect(snapshots.count == 1 && snapshots.first?.session?.isLive == false, "\(snapshots)")
+    }
+
+    // The session goes on after its own release, so Undo still goes back to before it.
+    @Test func aReleaseDuringTheSnapshotKeepsItLive() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        let holder = holder()
+        world.control.hang("snapshot")
+        let start = Task { try await supervisor.takeControl(of: machine.id, for: holder) }
+        try await eventually { world.control.held("snapshot") == 1 }
+
+        try await supervisor.releaseControl(of: machine.id, by: holder.session)
+        world.control.answer("snapshot")
+
+        await #expect(throws: ServiceError.controlEnded(machine: "dev", interruptedInput: false)) {
+            try await start.value
+        }
+        #expect(try await sessionSnapshots(machine).map { $0.session?.isLive } == [true])
+        _ = try await supervisor.takeControl(of: machine.id, for: holder)
+        #expect(try await sessionSnapshots(machine).count == 1, "the session's next lease takes none")
+        #expect(world.control.snapshots.count == 1)
+    }
+
+    // ADR-0074 point 15: a waiting session's lease reaches the window after the release before it.
+    @Test func controlMessagesReachTheWorkerInOrder() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        let first = holder(500)
+        let second = holder(501, client: "codex")
+        _ = try await supervisor.takeControl(of: machine.id, for: first)
+        world.control.hang("showControl")
+        let release = Task { try await supervisor.releaseControl(of: machine.id, by: first.session) }
+        try await eventually { world.control.held("showControl") == 1 }
+
+        let input = Task {
+            _ = try await supervisor.takeControl(of: machine.id, for: second)
+            try await supervisor.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent, origin: .agent)
+        }
+        try await eventually { try await controlKinds().contains(.controlStarted(holder: "“codex”")) }
+        world.control.answer("showControl")
+
+        try await release.value
+        try await input.value
+        let messages = world.control.controlMessages.dropFirst()
+        guard messages.count == 2, messages.first == .show(nil), case .begin(let state)? = messages.last else {
+            Issue.record("\(messages)")
+            return
+        }
+        #expect(state.lease.holder == second)
+        #expect(world.control.performers == [.agent])
+    }
+
+    // ADR-0074 point 15: the lease's expiry reaches the window before the next session's lease, which it would hide.
+    @Test func anExpiryReachesTheWorkerBeforeTheNextLease() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        let first = holder(500)
+        let second = holder(501, client: "codex")
+        let spec = try await world.library.startSpec(for: machine)
+        let old = Date.now.addingTimeInterval(-Double(MachineLease.defaultMinutes + 1) * 60)
+        world.control.hang("showControl")
+        _ = try await supervisor.rejoin(
+            MachineAssignment(spec: spec, control: MachineLease(machine: machine.id, holder: first, acquiredAt: old)),
+            state: .running, worker: 7, control: world.control)
+        try await eventually { world.control.held("showControl") == 1 }
+
+        let input = Task {
+            _ = try await supervisor.takeControl(of: machine.id, for: second)
+            try await supervisor.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent, origin: .agent)
+        }
+        try await eventually { try await controlKinds().contains(.controlStarted(holder: "“codex”")) }
+        world.control.answer("showControl")
+
+        try await input.value
+        let messages = world.control.controlMessages
+        guard messages.count == 2, messages.first == .show(nil), case .begin(let state)? = messages.last else {
+            Issue.record("\(messages)")
+            return
+        }
+        #expect(state.lease.holder == second)
+        #expect(world.control.performers == [.agent])
+    }
+
+    // ADR-0074 point 15: a pause during the snapshot reaches the window, and the input does not act.
+    @Test func aPauseDuringTheSnapshotStopsTheInputThatTookTheLease() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        try await world.grant([.input], on: .machine("dev"))
+        let gate = world.gate(try await world.session())
+        world.control.hang("snapshot")
+        let input = Task { try await gate.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent) }
+        try await eventually { world.control.held("snapshot") == 1 }
+
+        _ = try await supervisor.control(.pause, of: "dev")
+        world.control.answer("snapshot")
+
+        do {
+            try await input.value
+            Issue.record("The input acted on a paused lease.")
+        } catch ServiceError.controlPausedByPerson(_, _, let interruptedInput) {
+            #expect(!interruptedInput)
+        }
+        #expect(world.control.performers.isEmpty)
+        let messages = world.control.controlMessages
+        #expect(messages.contains { if case .begin = $0 { true } else { false } }, "\(messages)")
+        for message in messages {
+            switch message {
+            case .begin(let state): #expect(state.isPaused, "\(messages)")
+            case .show(let state): #expect(state?.isPaused == true, "\(messages)")
+            }
+        }
+        #expect(try await supervisor.info(of: "dev").control?.isPaused == true)
+        let kinds = try await controlKinds()
+        let started = kinds.firstIndex { if case .controlStarted = $0 { true } else { false } }
+        let paused = kinds.lastIndex { if case .controlPaused = $0 { true } else { false } }
+        #expect((started ?? .max) < (paused ?? .min), "\(kinds)")
+    }
+
+    // A killed session's late first request takes no snapshot, which Undo would go back to.
+    @Test func aSessionThatEndedBeforeItsLeaseTakesNoSnapshot() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        let holder = holder()
+        world.processes.exit(500)
+        await world.store.holdListings()
+        let start = Task { try await supervisor.takeControl(of: machine.id, for: holder) }
+        try await eventually { world.control.controlMessages == [.show(nil)] }
+
+        await world.store.releaseListings()
+
+        await #expect(throws: ServiceError.controlEnded(machine: "dev", interruptedInput: false)) {
+            try await start.value
+        }
+        #expect(world.control.snapshots.isEmpty)
+        #expect(try await sessionSnapshots(machine).isEmpty)
+        #expect(try await supervisor.info(of: "dev").control == nil)
+    }
 }

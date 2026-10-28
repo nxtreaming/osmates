@@ -325,7 +325,9 @@ extension VirtualMachineRunnerTests {
 
         try await watched.runner.showControl(nil)
 
-        await #expect(throws: ServiceError.controlEnded(machine: spec.name)) { try await call.value }
+        await #expect(throws: ServiceError.controlEnded(machine: spec.name, interruptedInput: true)) {
+            try await call.value
+        }
         #expect(watched.machine.releases == 1)
         #expect(!watched.coordinator.events.contains(.personTookControl))
         await watched.end()

@@ -4,6 +4,9 @@ import OSMatesDomain
 import Virtualization
 import os
 
+// The worker's phases of an agent's input (ADR-0074 point 16).
+let inputPathSignposter = OSSignposter(subsystem: "com.osmates.OSMates", category: "input-path")
+
 // Turns input actions into the AppKit events that `VZVirtualMachineView` turns into the reports of the guest's
 // keyboard and pointing device (spike S1, ADR-0011).
 //
@@ -31,6 +34,9 @@ struct InputSynthesizer {
 
     // Every key and button is checked first, so that one the machine lacks leaves none of the others down.
     func perform(_ actions: [InputAction]) async throws {
+        let interval = inputPathSignposter.beginInterval(
+            "synthesize", id: inputPathSignposter.makeSignpostID(), "\(actions.caseNames, privacy: .public)")
+        defer { inputPathSignposter.endInterval("synthesize", interval) }
         for action in actions {
             for key in action.keys {
                 _ = try keyCode(key)
@@ -198,6 +204,8 @@ struct InputSynthesizer {
             state.device = device
             return
         }
+        let interval = inputPathSignposter.beginInterval("handover", id: inputPathSignposter.makeSignpostID())
+        defer { inputPathSignposter.endInterval("handover", interval) }
         try await Task.sleep(for: Self.handoverInterval)
         state.device = device
     }

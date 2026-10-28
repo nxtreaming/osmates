@@ -15,6 +15,11 @@
   a window, and an agent's input reaches the worker as its session's caller once its gate passed it.
   Points 4 and 5 are amended by [ADR-0085](0085-the-agents-pointer-and-taking-control.md): a lease that stops driving
   lets go through the machine's own release of what it holds, after its input in flight was cancelled.
+  Point 5 is restated in place on 2026-10-28 as ADR-0085 amended it, and points 13 to 16 are added after group run 5
+  (roadmap FX-43): the handover is where a stop takes effect, what an input call costs, a lease's start and the
+  window's copy, and the input path's signposts. Point 15 amends point 9 of
+  [ADR-0077](0077-agent-permissions-approvals-and-leases.md); point 13 amends step 2 of point 5 of
+  [ADR-0085](0085-the-agents-pointer-and-taking-control.md).
 - Date: 2026-10-24
 - Evidence: `CallersHeldInputTests`, `VirtualMachineRunnerTests` (`letsGoOfACallersKeysAndButtonsWhenItsSessionEnds`,
   `keepsWhatAnotherCallerOrThePersonHolds`, `letsGoOnceTheCallersInputInFlightIsDone`,
@@ -31,21 +36,36 @@
   `startShowsTheWindowOnlyWhileActive`), `MachineWindowModelTests` (`startsAStoppedMachineAndReturnsItsNewWorker`,
   `aStartFromAWindowThePersonNeverCameToShowsNoWindow`, `aStartHandsOverWhenTheWindowIsNotShown`),
   `USBHIDDeviceTests.getReportLeavesTheReportsQueued`, `RecordedInputTests`;
-  `IntegrationTests.DisplayControl` (`aCallersKeysAndButtonsGoUpWhenItsSessionEnds`, whose sessions killed before
-  their `key_down`'s reply check the caller's end, and whose other cases either end passes,
-  `aCLIStartLeavesTheAppInUseFrontmost`), `IntegrationTests.HypervisorEngine.reportsISOAndJISKeysToUbuntu` (its
-  killed `hold_key`, which either end lets go), the `keyboard-wake` step of `IntegrationTests.Windows`, which a test
-  patch that queued each tablet report twice failed in all three phases; `BackgroundWindowUITests`,
+  `IntegrationTests.DisplayControl` (`aCallersKeysAndButtonsGoUpWhenItsSessionEnds`, whose killed sessions check the
+  lease's end, and whose other cases either end passes, `aCLIStartLeavesTheAppInUseFrontmost`); `SessionInputTests` and
+  `VirtualMachineSupervisorTests.aCallersEndGoesAsInput` check the caller's end;
+  `IntegrationTests.HypervisorEngine.reportsISOAndJISKeysToUbuntu` (its killed `hold_key`, which either end lets go),
+  the `keyboard-wake` step of `IntegrationTests.Windows`, which a test patch that queued each tablet report twice failed
+  in all three phases; `BackgroundWindowUITests`,
   `LibraryUITests.testShowWindowBringsTheWorkersWindowForward`,
   `EngineWindowUITests.testForceStopsAndStartsAgainInTheSameFrame`; the probe on a clone of `winbase-dd8add0`.
-  Group runs 2 to 4 on main (`eba5701`, `2a65f79`, `b309626`), 2026-10-26 and 27:
-  `aCallersKeysAndButtonsGoUpWhenItsSessionEnds` passed in 33 s with the killed `key_down` down at 5, 10, 20 and 50 ms before its answer and up again,
-  `aCLIStartLeavesTheAppInUseFrontmost` in 18 s with no "became active without the person" line,
+  Group run 2 on main `eba5701`, 2026-10-26, the only one of runs 2 to 4 that ran `IntegrationTests.DisplayControl`:
+  `aCallersKeysAndButtonsGoUpWhenItsSessionEnds` passed in 33 s with the killed `key_down` down at 5, 10, 20 and 50 ms
+  before its answer and up again, `aCLIStartLeavesTheAppInUseFrontmost` in 18 s with no "became active without the
+  person" line. Group runs 2 to 4 on main (`eba5701`, `2a65f79`, `b309626`), 2026-10-26 and 27:
   `reportsISOAndJISKeysToUbuntu` in 159 s; `fx38-input-after-fx35-guestcheck.py` on a new clone of `winbase-dd8add0`
   passed 12/12 (a `--no-window` start with no window, the killed `hold_key`'s release seen 0.17 s after the kill, the
   lease ended within 10 s); `keyboard-wake` passed in 22 min 35 s at load 15, the hooks seeing one move per phase
   (8 keys in the defaults, 4 in each selective suspend round); every macOS set-up that finished in group run 4 typed
   its install command through `osmatesd` and its first start answered `vm exec`.
+  2026-10-28: `VirtualMachineToolboxRequestCountTests`, `AgentGateReadCountTests`, `VirtualMachineSupervisorLeaseTests`
+  (`aLeaseWhoseSessionEndsWhileTheWindowIsToldIsNotUsed`, `aSessionThatEndsDuringItsSnapshotTakesNoLease`,
+  `aSessionThatEndedBeforeItsLeaseTakesNoSnapshot`, `anEndSessionDuringTheSnapshotEndsTheSnapshotItTook`,
+  `aReleaseDuringTheSnapshotKeepsItLive`, `aPauseDuringTheSnapshotStopsTheInputThatTookTheLease`,
+  `controlMessagesReachTheWorkerInOrder`, `anExpiryReachesTheWorkerBeforeTheNextLease`),
+  `LeaseBookTests.remembersWhyALeaseEnded`, `VirtualMachineSupervisorRecordingTests`
+  (`findsARecordedMachineByItsIdentifier`, `aLeaseWhoseSessionEndsWhileItIsRecordedIsNotUsed`),
+  `VirtualMachineRunnerTests.anEndedLeaseStopsInputInFlight`,
+  `InputSynthesizerTests.aKeyStoppedInTheHandoverIsNeverSent`, `FileMachineStoreTests.readsOneMachineByItsIdentifier`;
+  the unchanged `aCallersKeysAndButtonsGoUpWhenItsSessionEnds` and its killed sessions' audit records on main `58ad414`
+  (Measurements). Not run yet: `IntegrationTests.DisplayControl.aCallersKeysAndButtonsGoUpWhenItsSessionEnds` 10 runs
+  in a row and `IntegrationTests.InputPath`, in the group run on main after the merge; their results go in
+  Measurements.
 
 ## Context
 
@@ -104,8 +124,13 @@ menus, where ⌘W hides the window, ⌘R starts a stopped machine and ⇧⌘R as
 4. **Everyone's end.** A pause, an agent's lease that stops driving the machine
    ([ADR-0077](0077-agent-permissions-approvals-and-leases.md) point 9) and osmatesd's end let go of every caller's keys
    and buttons as before, but those only the window holds: they are the person's, which capture's end lets go.
-5. **Input in flight.** A caller's input that runs when its session ends runs to its end, within ADR-0066's budget,
-   and its keys go up after. Stopping it is roadmap UI-13's takeover, which releases what the guest holds.
+5. **Input in flight.** A session's end ends its agent's lease
+   ([ADR-0077](0077-agent-permissions-approvals-and-leases.md) point 9), and every end of a lease stops the agent's
+   input in flight ([ADR-0085](0085-the-agents-pointer-and-taking-control.md) point 5): what had not reached the guest
+   never does, and what it got goes up with the machine's release. Input of a caller without a lease, such as the
+   command line, and an agent's input that reaches the worker after its lease ended, run to their end within
+   ADR-0066's budget and go up at the caller's end (point 3). A session that closes its standard input gets its calls'
+   answers first, so only a killed `osmates mcp` loses input.
 6. **A window opened in the background.** A machine's window that opens without the person asking for it opens released:
    the display area has the focus, not the display. Whatever makes it key, a click, Command-Tab, Mission Control, the
    Window menu or macOS choosing the next app, captures nothing. Until the person comes to it, the window drops the keys
@@ -159,8 +184,6 @@ Not chosen:
 - Letting go of every caller's input when any session ends: it would lift keys other callers hold.
 - Letting go when the session's cancellation handler runs: a `key_down` of the same session still on its way would
   stay down.
-- Cancelling the ended caller's input in flight: a cancelled typing run leaves its modifiers down for UI-13's release,
-  which this book does not see.
 - A window that cannot become key until the person comes: the click on a window that just appeared would still make it
   key and capture, and the Window menu, the Dock's window list and Full Keyboard Access could not make it key.
 - One click that captures, as before: a stray click on a window that just appeared hands the next keys to the guest.
@@ -190,7 +213,8 @@ Not chosen:
   ([ADR-0077](0077-agent-permissions-approvals-and-leases.md) point 9), so two agents never hold keys on one machine
   together: an agent's process that ends lets go of its keys through both ends, and its caller's end also takes a
   `key_down` still on its way. `IntegrationTests.DisplayControl` runs its sessions one after another.
-- A caller that types for long when its session ends lifts its keys only after its typing, up to 39.5 seconds.
+- A caller without a lease, as the command line, that types for long when its session ends lifts its keys only after
+  its typing, up to 39.5 seconds.
 - A session that ends while an earlier input to its worker is past its bound and unanswered keeps its keys until
   another caller lets them go, the machine pauses, an agent's lease ends or osmatesd restarts: the release is not
   sent ([ADR-0071](0071-guest-programs-outlive-a-silent-agent.md) point 14).
@@ -210,3 +234,164 @@ Not chosen:
   window records the move twice, and its notes then say whether the hooks saw the input once or twice; roadmap FX-38
   stays open until a probe shows such a repeat. It fails when the hooks see the move twice, as for a report the guest
   takes twice, or not at all, as for a hook Windows removes after its timeout.
+
+## Amendment after group run 5 (2026-10-28)
+
+### Context
+
+Group run 2 on `eba5701` passed `aCallersKeysAndButtonsGoUpWhenItsSessionEnds`, the killed `key_down` down at 5, 10, 20
+and 50 ms. Group run 5 on `e11e29d` failed it three times, at load 6 to 21: no killed `key_down` went down, and
+nothing stayed down. Group runs 3 and 4 did not run it. `input_actions` asked osmatesd for the same things at both
+trees: the machines, the display's state twice, `perform`, then the wait that verifies.
+
+Between the trees, UI-13 (`a9eb700e`, [ADR-0085](0085-the-agents-pointer-and-taking-control.md)) made every end of an
+agent's lease cancel its input in flight, the end osmatesd takes when the session's process exits among them. It also
+made the worker's 50 ms pause when input moves between the keyboard and the pointer on Virtualization.framework
+([ADR-0035](0035-frames-events-and-input.md) point 4, [ADR-0066](0066-keys-at-a-measured-pace.md) point 5) throw when
+cancelled. The test's `left_mouse_down` leaves the input on
+the pointer. Read from the code, a kill then gives:
+
+- before the `perform` leaves `osmates mcp`: nothing reaches osmatesd;
+- while osmatesd starts the lease: the lease ends, yet the start goes on to show it and send the key, which goes down
+  after the handover and up at the caller's end (point 3);
+- after the start: the stop reaches the worker while the key waits in the handover, and the key is never sent.
+
+The middle window lasts the start less the exit's latency, a few milliseconds, so only the kill nearest the `perform`'s
+send can land in it. That fits group run 5. So does a path before the `perform` grown past 20 ms, which nothing in the
+25 merges between the trees explains. This amendment takes the first reading as inferred. The killed sessions' records
+in the audit trail ([ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md)) tell the two
+apart, and the test now prints them. Run once on main `58ad414` before the change, they fit the first reading
+(Measurements); the group run on the change names the cause.
+
+On the same path:
+
+- A lease's start awaited the session's snapshot, two library reads and the window's answer, then returned the lease
+  whether or not it had ended meanwhile. It took the snapshot also for a lease that had already ended, and told the
+  window of the lease as it was before the snapshot, so a person's pause meanwhile let the agent's input through.
+- End Session or Undo during that snapshot marked the session's snapshots ended before the new one was written, so it
+  stayed live and the session's next lease took none.
+- osmatesd sent a lease's expiry to the worker from a task of its own, and the worker answers each request in a task of
+  its own. A waiting session's lease could reach the window before the expiry's `nil`, which then hid it, and the
+  person's touch paused nothing.
+
+What one `input_actions` of one key costs on main `58ad414`, with the lease held:
+
+| | Before | After |
+|---|---|---|
+| Requests to osmatesd | 5, 3 before the key | 4, 2 before the key |
+| Requests to the worker | 4 | 3 |
+| Listings of the library | 7 on a spec file's machine, 5 on a library machine | 1 |
+| Configuration files read alone | 0 | 5 on a spec file's machine, 3 on a library machine |
+| Listings of a machine's snapshots | 4 on a library machine | 0 |
+
+A session's first input added 3 listings (4 on a spec file's machine) and, on a library machine, 2 snapshot listings.
+Now it adds 1 configuration file (2 on a spec file's machine) and, on a library machine, 1 snapshot listing. The audit
+trail's 2 writes stay.
+
+### Decision
+
+13. **The handover.** On Virtualization.framework, a key after pointer input and pointer input after a key wait 50 ms.
+    A stop during that wait sends nothing, and the input stays on the device it was on. It is one more place where
+    ADR-0085 point 5's cancelled input ends at once.
+14. **What an input call costs.** `input_actions` asks osmatesd for the machines, then once for the display's state,
+    which gives both the coordinates' size and the frame the result compares, then once per input step and once for
+    the wait that verifies; `screenshot_after` adds one. osmatesd answers an agent's request that names a machine by
+    its identifier from that machine's configuration file alone, the gate's, the grants' and the recorder's lookups
+    among them. It lists the library only for a name, and counts a machine's snapshots only for a delete's question. A
+    lease's start reads the machine and its snapshots once. `VirtualMachineToolboxRequestCountTests` and
+    `AgentGateReadCountTests` hold these counts.
+15. **A lease's start and the window's copy.** A lease's start checks that its session still holds the lease before it
+    takes the session's snapshot, after the snapshot, and again after the window's and the recorder's answers. A lease
+    that ended meanwhile is not used. One that ended before the snapshot takes none; one that ended by the check after
+    it records no start; one that ends later records its start and then its end. Its request fails with "This
+    session's lease of “dev” ended as it started, before this action reached the guest." A snapshot the start took
+    ends with the session, unless the session's own release or the lease's expiry ended the lease. A lease the person
+    paused while it started reaches the window paused, and its request fails as a paused lease's does. osmatesd sends a
+    machine's worker one control message at a time, in the order it decided them, each with the machine's lease as
+    osmatesd holds it when the message is queued, so the window ends with osmatesd's lease.
+16. **Signposts.** `osmates mcp`, osmatesd and the worker mark the input path with OSSignposter intervals, subsystem
+    `com.osmates.OSMates`, category `input-path`. `osmates mcp` has `call`, `lookup`, `display`, `step` and
+    `verify`; osmatesd has `request`, `audit`, `library` and `worker`; the worker has `request`, `synthesize` and
+    `handover`. Each interval carries OSMates' own name for its request, action or tool, never a client's or a guest's
+    text. Instruments and `log stream --signpost` read them; `IntegrationTests.InputPath` gives each phase's median and
+    p95.
+
+Not chosen (2026-10-28):
+
+- One request for a whole `input_actions`: each step goes to the runner on its own so that a touch stops the rest
+  (ADR-0085), and the requests before the first input took about 5 ms in group run 2.
+- A copy of the library in osmatesd: every write path and a restart would have to keep it right; one file per request
+  is bounded, and its signpost shows its cost.
+- Refusing an agent's input in a worker that shows no lease: a `beginControl` that failed would lock the lease's holder
+  out.
+- A sequence number on each control message, checked by the worker: a restarted osmatesd starts again from zero, and
+  the worker's contract changes. One queue in osmatesd keeps the order.
+- Making End Session, Undo and a session's end wait for a lease's start before they mark its snapshots: they would wait
+  up to the 30 seconds a start waits for its machine.
+- A wider kill window in the test: the window stays 0 to 50 ms. The test also starts from the keyboard, and bounds the
+  path before the `perform` at 20 ms.
+
+### Consequences
+
+- A killed agent's key, click or typing that had not reached the guest never does.
+- `aCallersKeysAndButtonsGoUpWhenItsSessionEnds` kills a `key_down` 0 to 50 ms after it was sent, twice: from the
+  keyboard, where at least one goes down and every one goes up, and after a pointer action, where every one that goes
+  down goes up. Each kill prints when osmatesd had the call and the `perform`, and the `perform`'s outcome; the 20 ms
+  kill's `perform` must have reached osmatesd.
+- The session's end, End Session or Undo while a lease starts fails that lease's request. A release or an expiry then
+  leaves the session's snapshot live. A killed session's late first request takes no snapshot for Undo to go back to.
+- The person's pause while a lease starts fails that lease's request, and the window shows the lease paused.
+- A worker that does not answer a control message holds the machine's next ones, as each one alone waited before.
+- Each lookup of a machine started from a spec file costs one failed open.
+- man log does not document the `log stream` keys of a signpost. `IntegrationTests.InputPath` fails naming the object
+  it could not decode, and Instruments' os_signpost instrument reads the same intervals by hand.
+
+### Measurements
+
+Killed sessions of the unchanged test on main `58ad414`, 2026-10-28, load 26 to 53, on the test guest, from osmatesd's
+audit records (times in ms from the session's first record; the 0 to 50 ms loop after `left_mouse_down`). The test
+failed as in group run 5, with no killed `key_down` in the guest:
+
+| Kill (ms) | osmatesd had the call | Had the `perform` | Session's end | `perform`'s outcome |
+|---|---|---|---|---|
+| 0 | none | none | 6 | |
+| 5 | 6 | 9 | 14 | failed, `controlEnded`, 35 after the `perform` |
+| 10 | 6 | 10 | 20 | failed, `controlEnded`, 30 after the `perform` |
+| 20 | 5 | 8 | 35 | failed, `controlEnded`, 30 after the `perform` |
+| 50 | 24 | 30 | 82 | failed, `controlEnded`, 55 after the `perform` |
+
+osmatesd had every `perform` from the 5 ms kill on, 3 to 6 ms after the call's first request, and each ended with the
+session's end before its key went down: the stop in the handover, not a path before the `perform` past 20 ms. The 5 and
+10 ms kills' ends reached osmatesd while the lease was still starting (5 and 10 ms after the `perform`), yet gave no
+key either: the start's lease reached the window before the end's nil. A key down during the start, the Context's
+middle case, is a reading from the code that this run did not show.
+
+Killed sessions, `aCallersKeysAndButtonsGoUpWhenItsSessionEnds`, main `<sha>`, load `<n>` (times from the line's send):
+
+| From | Kill (ms) | osmatesd had the call (ms) | Had the `perform` (ms) | `perform`'s outcome | Key down | Key up |
+|---|---|---|---|---|---|---|
+| keyboard | 0, 5, 10, 20, 50 | | | | | |
+| pointer | 0, 5, 10, 20, 50 | | | | | |
+
+Cause measured: `<the handover after the lease's end, or the path before the perform>`.
+
+`IntegrationTests.InputPath.timesTwoHundredKeyPresses`, main `<sha>`, `<machine>` (Debian 13 on
+Virtualization.framework, 2 vCPUs, 2 GiB), load `<n>`: 200 calls of `input_actions` pressing Shift on a held lease.
+`timesTheFirstKeyOfTwentySessions`, the test guest from a spec file: the first press of 20 new sessions, 10 from the
+keyboard and 10 after a pointer action.
+
+| Process | Phase | Held lease n | Median (ms) | p95 (ms) | First press, keyboard median / p95 | First press, pointer median / p95 |
+|---|---|---|---|---|---|---|
+| osmates mcp | call | | | | | |
+| osmates mcp | lookup | | | | | |
+| osmates mcp | display | | | | | |
+| osmates mcp | step | | | | | |
+| osmates mcp | verify | | | | | |
+| osmatesd | request: listVirtualMachines, displayState, perform, waitForDisplay | | | | | |
+| osmatesd | audit | | | | | |
+| osmatesd | library: list, machine, snapshots | | | | | |
+| osmatesd | worker: displayState, beginControl, perform, waitForDisplay | | | | | |
+| worker | request: displayState, beginControl, perform, waitForDisplay | | | | | |
+| worker | synthesize | | | | | |
+| worker | handover | | | | | |
+| all | line to keys: a call's begin to its synthesize's end | | | | | |

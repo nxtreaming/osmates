@@ -114,6 +114,33 @@ import Virtualization
         #expect(state.combinedFlags.contains(.shift), "Shift stays down for the canceller to let up")
     }
 
+    // ADR-0074 point 13: a stop during the wait for the keyboard sends nothing.
+    @Test func aKeyStoppedInTheHandoverIsNeverSent() async throws {
+        let agent = synthesizer()
+        try await agent.perform([.click(at: DisplayPoint(x: 5, y: 5), button: .left, count: 1, modifiers: [])])
+        let clicked = record.entries.count
+        #expect(state.device == .pointer)
+
+        let stopped = Task { try await agent.perform([.keyDown(.control)]) }
+        try await Task.sleep(for: .milliseconds(10))
+        stopped.cancel()
+        let result = await stopped.result
+
+        guard case .failure(let error) = result, error is CancellationError else {
+            Issue.record("the key ended with \(result)")
+            return
+        }
+        #expect(record.entries.count == clicked, "\(record.names)")
+        #expect(state.device == .pointer)
+
+        let started = ContinuousClock.now
+        try await agent.perform([.keyDown(.control)])
+        let sent = try #require(record.entries.last)
+        #expect(sent.0.hasPrefix("flags \(MacKeyCodes.code(of: .control)!)"), "\(record.names)")
+        #expect(sent.1 - started >= InputSynthesizer.handoverInterval)
+        #expect(state.device == .keyboard)
+    }
+
     // Seen on this Mac: Help, the context menu key and the JIS keys reach no Linux guest through the USB keyboard.
     @Test(arguments: [Key.intlYen, .intlRo, .keypadComma, .lang1, .lang2, .insert, .menu])
     func theUSBKeyboardRefusesTheKeysItDrops(key: Key) async {

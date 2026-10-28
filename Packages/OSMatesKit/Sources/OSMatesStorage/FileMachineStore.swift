@@ -5,6 +5,9 @@ import OSMatesDomain
 import Synchronization
 import os
 
+// The library's reads on the input path (ADR-0074 point 16).
+let inputPathSignposter = OSSignposter(subsystem: "com.osmates.OSMates", category: "input-path")
+
 public struct FileMachineStore: MachineStore {
     public static var defaultLibrary: URL {
         URL.applicationSupportDirectory.appending(path: "OSMates/Machines", directoryHint: .isDirectory)
@@ -64,19 +67,41 @@ public struct FileMachineStore: MachineStore {
     }
 
     public func machines() async throws -> [MachineConfiguration] {
+        let interval = inputPathSignposter.beginInterval("library", id: inputPathSignposter.makeSignpostID(), "list")
+        defer { inputPathSignposter.endInterval("library", interval) }
         let entries = (try? FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil)) ?? []
         return entries.filter { $0.pathExtension == MachineBundle.pathExtension }
             .compactMap { url -> MachineConfiguration? in
                 do {
                     return try MachineConfiguration.decode(Data(contentsOf: MachineBundle(url: url).configuration))
                 } catch {
-                    // One unreadable bundle must not hide the others.
-                    Self.logger.error(
-                        "Skipping \(url.path, privacy: .public): \(String(describing: error), privacy: .public)")
+                    Self.skipping(url, error)
                     return nil
                 }
             }
             .sorted { $0.name < $1.name }
+    }
+
+    // A machine started from a spec file has no bundle; one copied under another machine's identifier is not this one.
+    public func machine(_ id: VirtualMachineID) async throws -> MachineConfiguration? {
+        let interval = inputPathSignposter.beginInterval("library", id: inputPathSignposter.makeSignpostID(), "machine")
+        defer { inputPathSignposter.endInterval("library", interval) }
+        let bundle = bundle(for: id)
+        let configuration: MachineConfiguration
+        do {
+            configuration = try MachineConfiguration.decode(Data(contentsOf: bundle.configuration))
+        } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
+            return nil
+        } catch {
+            Self.skipping(bundle.url, error)
+            return nil
+        }
+        return configuration.id == id ? configuration : nil
+    }
+
+    // One unreadable bundle must not hide the others.
+    private static func skipping(_ bundle: URL, _ error: any Error) {
+        logger.error("Skipping \(bundle.path, privacy: .public): \(String(describing: error), privacy: .public)")
     }
 
     public func writeSeed(_ seed: CloudInitSeed, for id: VirtualMachineID) async throws {
@@ -602,6 +627,9 @@ public struct FileMachineStore: MachineStore {
     // MARK: - Snapshots
 
     public func snapshots(of id: VirtualMachineID) async throws -> [SnapshotRecord] {
+        let interval = inputPathSignposter.beginInterval(
+            "library", id: inputPathSignposter.makeSignpostID(), "snapshots")
+        defer { inputPathSignposter.endInterval("library", interval) }
         let folder = bundle(for: id).snapshots
         let entries =
             (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey]))

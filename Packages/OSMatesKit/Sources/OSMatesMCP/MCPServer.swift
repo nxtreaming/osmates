@@ -283,6 +283,9 @@ public struct MCPResourceNotFound: Error, Sendable {
     }
 }
 
+// The phases of an agent's input, which Instruments and `log stream --signpost` read (ADR-0074 point 16).
+let inputPathSignposter = OSSignposter(subsystem: "com.osmates.OSMates", category: "input-path")
+
 // The tools and resources an MCP server serves, and what they do.
 public protocol MCPToolbox: Sendable {
     var tools: [MCPTool] { get }
@@ -383,7 +386,15 @@ public actor MCPServer {
             notify(method, params: message.params)
             return
         }
+        let call = method == "tools/call" ? listedTool(message.params?["name"]?.stringValue) : nil
         running[id] = Task {
+            let interval = call.map { tool in
+                inputPathSignposter.beginInterval(
+                    "call", id: inputPathSignposter.makeSignpostID(), "\(tool, privacy: .public)")
+            }
+            defer {
+                if let interval { inputPathSignposter.endInterval("call", interval) }
+            }
             let response: JSONValue?
             do {
                 response = try await self.respond(to: method, params: message.params, id: id).map {
@@ -404,6 +415,12 @@ public actor MCPServer {
             }
             self.finished(id)
         }
+    }
+
+    // A signpost carries a tool's name only when the toolbox lists it: the client's text is not OSMates'.
+    private func listedTool(_ name: String?) -> String {
+        guard let name, toolbox.tools.contains(where: { $0.name == name }) else { return "unknown" }
+        return name
     }
 
     private func finished(_ id: JSONValue) {

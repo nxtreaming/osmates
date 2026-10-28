@@ -143,8 +143,8 @@ public final class FakeMachineControl: MachineControl {
     private let hanging = Mutex<(calls: Set<String>, waiting: [String: [CheckedContinuation<Void, Never>]])>(([], [:]))
 
     // Calls by name ("screenshot", "displayState", "perform", "callerEnded", "showWindow", "guest", "snapshot",
-    // "waitForAgent", "workerLog", "activity") that wait until `answer(_:)`, cancelled or not, as a worker that does
-    // not answer leaves them.
+    // "waitForAgent", "workerLog", "activity", "beginControl", "showControl") that wait until `answer(_:)`, cancelled
+    // or not, as a worker that does not answer leaves them.
     public func hang(_ call: String) {
         hanging.withLock { _ = $0.calls.insert(call) }
     }
@@ -314,8 +314,11 @@ public final class FakeMachineControl: MachineControl {
     }
 
     private let control = Mutex<
-        (origins: [InputOrigin], begun: [ControlState], shown: [ControlState?], recentInput: Bool)
-    >(([], [], [], false))
+        (
+            origins: [InputOrigin], begun: [ControlState], shown: [ControlState?], messages: [ControlMessage],
+            recentInput: Bool
+        )
+    >(([], [], [], [], false))
     private let inputRefusal = Mutex<(error: ServiceError?, after: Int)>((nil, 0))
 
     // The worker's answer to the inputs after the next `after`, as one whose runner the person's touch stopped
@@ -337,20 +340,36 @@ public final class FakeMachineControl: MachineControl {
         control.withLock { $0.shown }
     }
 
+    public enum ControlMessage: Equatable, Sendable {
+        case begin(ControlState)
+        case show(ControlState?)
+    }
+
+    // The leases osmatesd showed, in the order they reached the worker.
+    public var controlMessages: [ControlMessage] {
+        control.withLock { $0.messages }
+    }
+
     // The window saw the person's input in the last 30 seconds: the next lease starts paused.
     public func personUsedWindowRecently(_ recent: Bool = true) {
         control.withLock { $0.recentInput = recent }
     }
 
     public func beginControl(_ state: ControlState) async throws -> Bool {
-        control.withLock { control in
+        await pass("beginControl")
+        return control.withLock { control in
             control.begun.append(state)
+            control.messages.append(.begin(state))
             return control.recentInput
         }
     }
 
     public func showControl(_ state: ControlState?) async throws {
-        control.withLock { $0.shown.append(state) }
+        await pass("showControl")
+        control.withLock { control in
+            control.shown.append(state)
+            control.messages.append(.show(state))
+        }
     }
 
     public var displayResizes: [DisplaySpec] {

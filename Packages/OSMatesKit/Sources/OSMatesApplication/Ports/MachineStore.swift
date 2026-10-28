@@ -4,6 +4,8 @@ import OSMatesDomain
 public protocol MachineStore: Sendable {
     var library: URL { get }
     func machines() async throws -> [MachineConfiguration]
+    // One bundle's configuration; nil when the library has no readable bundle of that machine.
+    func machine(_ id: VirtualMachineID) async throws -> MachineConfiguration?
     // Replaces the seed of a stopped machine, so that it carries the current guest agent.
     func writeSeed(_ seed: CloudInitSeed, for id: VirtualMachineID) async throws
     func delete(_ id: VirtualMachineID) async throws

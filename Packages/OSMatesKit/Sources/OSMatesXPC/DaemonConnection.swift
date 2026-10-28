@@ -232,6 +232,10 @@ public actor DaemonConnection {
     }
 
     private func respond(to request: Result<WorkerRequest, any Error>, replyingTo pending: PendingReply) async {
+        let name = (try? request.get().caseName) ?? "undecodable"
+        let interval = inputPathSignposter.beginInterval(
+            "request", id: inputPathSignposter.makeSignpostID(), "\(name, privacy: .public)")
+        defer { inputPathSignposter.endInterval("request", interval) }
         let reply: WorkerReply
         var attachment: XPCObject?
         switch (request, requestHandler) {
