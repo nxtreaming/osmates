@@ -274,7 +274,8 @@ extension AgentGate: VirtualMachineService {
             template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image)
     }
 
-    // An agent's clone is its own, with no shares and the clipboard off (ADR-0077 point 4).
+    // An agent's clone is its own, with no shares, the clipboard off (ADR-0077 point 4) and its source's recording
+    // unless a preset sets it (ADR-0101 point 2).
     public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
         let source = try await lookUp(request.source)
         try await authorize([.cloneSource(source), .makeMachine(.clone)], [request.source: source])
@@ -286,6 +287,7 @@ extension AgentGate: VirtualMachineService {
         request.creator = session.client.key
         request.shares = []
         request.clipboard = .off
+        request.recording = nil
         return request
     }
 

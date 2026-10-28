@@ -10,10 +10,12 @@ public final class FakeAuditRecorder: AuditRecorder, Sendable {
         case result(AuditTicket?, AuditOutcome, detail: [String: AuditValue])
         case session(AuditActor, opened: Bool, detail: [String: AuditValue])
         case jobEnded(JobStatus, ticket: AuditTicket?)
+        case recording(RecordingNote)
         case note(AuditNote)
     }
 
-    private let state = Mutex<(entries: [Entry], tickets: UInt64, refusing: String?)>(([], 0, nil))
+    private let state = Mutex<(entries: [Entry], tickets: UInt64, refusing: String?, recordingDelay: Duration)>(
+        ([], 0, nil, .zero))
 
     public init() {}
 
@@ -33,6 +35,15 @@ public final class FakeAuditRecorder: AuditRecorder, Sendable {
         entries.compactMap { if case .note(let note) = $0 { note } else { nil } }
     }
 
+    public var recordings: [RecordingNote] {
+        entries.compactMap { if case .recording(let note) = $0 { note } else { nil } }
+    }
+
+    // Each recording's record waits this long first, as a trail that syncs its file.
+    public func delayRecordings(_ delay: Duration) {
+        state.withLock { $0.recordingDelay = delay }
+    }
+
     // Agents' calls are refused with this reason, as when the trail cannot write; nil records them again.
     public func refuseAgents(_ reason: String?) {
         state.withLock { $0.refusing = reason }
@@ -44,7 +55,8 @@ public final class FakeAuditRecorder: AuditRecorder, Sendable {
                 throw ServiceError.auditUnavailable(reason)
             }
             state.tickets += 1
-            let ticket = AuditTicket(state.tickets)
+            // A ticket's seq, as the trail numbers each call it writes.
+            let ticket = AuditTicket(state.tickets, seq: 100 + state.tickets)
             state.entries.append(.call(call, by: actor, tool: tool, ticket: ticket))
             return ticket
         }
@@ -60,6 +72,14 @@ public final class FakeAuditRecorder: AuditRecorder, Sendable {
 
     public func jobEnded(_ status: JobStatus, ticket: AuditTicket?) async {
         state.withLock { $0.entries.append(.jobEnded(status, ticket: ticket)) }
+    }
+
+    public func recording(_ note: RecordingNote) async {
+        let delay = state.withLock { $0.recordingDelay }
+        if delay > .zero {
+            try? await Task.sleep(for: delay)
+        }
+        state.withLock { $0.entries.append(.recording(note)) }
     }
 
     public func note(_ note: AuditNote) {

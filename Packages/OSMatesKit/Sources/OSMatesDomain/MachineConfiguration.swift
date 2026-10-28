@@ -50,6 +50,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var agentAnsweredInLastRun: Bool?
     // The build of OSMates that made, last started or last reverted it (ADR-0094).
     public var lastBuild: AppBuild?
+    // Whether agents' sessions on it are recorded; absent is off (ADR-0101).
+    public var recording: RecordingSetting?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -80,7 +82,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         partitionGrowth: PartitionGrowth? = nil,
         firstAgentAnswer: Date? = nil,
         agentAnsweredInLastRun: Bool? = nil,
-        lastBuild: AppBuild? = nil
+        lastBuild: AppBuild? = nil,
+        recording: RecordingSetting? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -114,6 +117,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         }
         self.agentAnsweredInLastRun = agentAnsweredInLastRun
         self.lastBuild = lastBuild
+        self.recording = recording
         self.processor = processor ?? ProcessorModel.standard(for: engine)
     }
 

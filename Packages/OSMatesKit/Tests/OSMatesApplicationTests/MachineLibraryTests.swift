@@ -594,6 +594,25 @@ import Testing
         #expect(try await library.machine(named: "kept").clipboard == .toMac)
     }
 
+    // Only a preset sets a clone's recording; an agent's clone of a recorded machine is recorded (ADR-0101 point 2).
+    @Test func aCloneKeepsItsSourcesRecording() async throws {
+        let (source, _) = try await stageWindows(windowsRequest())
+        try await library.commitStaged(source)
+        try await library.record(.recording(.on), for: source)
+        let recorded = try await library.machine(named: source.name)
+
+        let kept = try await library.clone(
+            recorded, files: nil, snapshot: nil, as: "kept", isEphemeral: false, owner: nil)
+        let off = try await library.clone(
+            recorded, files: nil, snapshot: nil, as: "off", isEphemeral: false, owner: nil, recording: .off)
+        #expect(kept.recording == .on && off.recording == nil)
+        try await library.record(.recording(.off), for: source)
+        let plain = try await library.machine(named: source.name)
+        let sandbox = try await library.clone(
+            plain, files: nil, snapshot: nil, as: "sbx", isEphemeral: true, owner: nil, recording: .on)
+        #expect(plain.recording == nil && sandbox.recording == .on)
+    }
+
     @Test func refusesAWindowsMachineThatCannotInstall() async throws {
         var withoutFile = windowsRequest()
         withoutFile.installationFileName = nil

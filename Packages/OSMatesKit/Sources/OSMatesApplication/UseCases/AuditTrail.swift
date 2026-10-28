@@ -85,7 +85,8 @@ public actor AuditTrail: AuditRecorder {
     private var waiting: [Pending] = []
     private var gap: Gap?
     private var nextTicket: UInt64 = 0
-    private var tickets: [AuditTicket: TicketState] = [:]
+    // By a ticket's number, which a ticket with its seq still names.
+    private var tickets: [UInt64: TicketState] = [:]
     private var sinceHead = 0
     private var lastHead: Date
     private var readingNotes = false
@@ -292,26 +293,26 @@ public actor AuditTrail: AuditRecorder {
     public func begin(_ call: AuditCall, by actor: AuditActor, tool: AuditToolCall?) async throws -> AuditTicket? {
         nextTicket += 1
         let ticket = AuditTicket(nextTicket)
-        tickets[ticket] = TicketState(startsJob: call.startsJob)
+        tickets[ticket.rawValue] = TicketState(startsJob: call.startsJob)
         let pending = Pending(
             record: record(
                 .call, by: actor, machine: call.machine, tool: tool, op: call.op, detail: call.detail),
             ticket: ticket)
         guard actor.kind == .agent else {
             submit(pending)
-            return ticket
+            return AuditTicket(ticket.rawValue, seq: tickets[ticket.rawValue]?.seq)
         }
         do {
             try await waitUntilOpen()
             try write(pending)
         } catch {
-            tickets[ticket] = nil
+            tickets[ticket.rawValue] = nil
             if case .failed(let reason) = phase {
                 throw ServiceError.auditUnavailable(reason)
             }
             throw ServiceError.auditUnavailable(String(describing: error))
         }
-        return ticket
+        return AuditTicket(ticket.rawValue, seq: tickets[ticket.rawValue]?.seq)
     }
 
     private func waitUntilOpen() async throws {
@@ -333,7 +334,7 @@ public actor AuditTrail: AuditRecorder {
         var pending = Pending(record: record(.result, detail: detail), refers: ticket)
         pending.record.outcome = outcome
         if let ticket, outcome.result != .ok {
-            tickets[ticket]?.callFailed = true
+            tickets[ticket.rawValue]?.callFailed = true
         }
         submit(pending)
     }
@@ -355,6 +356,13 @@ public actor AuditTrail: AuditRecorder {
             status.state == .succeeded ? .ok : status.state == .cancelled ? .cancelled : .failed)
         pending.refers = ticket
         submit(pending)
+    }
+
+    public func recording(_ note: RecordingNote) async {
+        submit(
+            Pending(
+                record: record(
+                    .event, by: .osmatesd, machine: note.machine, op: note.op, detail: AuditDetail.recording(note))))
     }
 
     public nonisolated func note(_ note: AuditNote) {
@@ -457,7 +465,7 @@ public actor AuditTrail: AuditRecorder {
 
     // A ticket goes once its call's result, and its job's end when the call started one, are written or counted.
     private func settle(_ pending: Pending) {
-        guard let ticket = pending.refers, var state = tickets[ticket] else { return }
+        guard let ticket = pending.refers?.rawValue, var state = tickets[ticket] else { return }
         switch pending.record.type {
         case .result: state.resultDone = true
         case .job: state.jobDone = true
@@ -468,7 +476,7 @@ public actor AuditTrail: AuditRecorder {
 
     private func count(_ pending: Pending, reason: String) {
         if let ticket = pending.ticket {
-            tickets[ticket] = nil
+            tickets[ticket.rawValue] = nil
         }
         let time = pending.record.time
         if var gap {
@@ -494,11 +502,11 @@ public actor AuditTrail: AuditRecorder {
         }
         var record = pending.record
         if let refers = pending.refers {
-            record.ref = tickets[refers]?.seq
+            record.ref = tickets[refers.rawValue]?.seq
         }
         try write(record)
         if let ticket = pending.ticket {
-            tickets[ticket]?.seq = seq
+            tickets[ticket.rawValue]?.seq = seq
         }
     }
 

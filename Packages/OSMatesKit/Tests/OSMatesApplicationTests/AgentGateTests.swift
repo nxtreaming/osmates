@@ -641,6 +641,19 @@ import Testing
         #expect(clone.shares.isEmpty)
     }
 
+    @Test func anAgentsCloneOfARecordedMachineIsRecorded() async throws {
+        var machine = try await world.machine()
+        machine.recording = .on
+        try await world.store.update(machine)
+        try await world.grant([.lifecycle], on: .machine("dev"))
+        try await world.grant([.lifecycle], on: .newMachines)
+
+        let clone = try await world.gate(try await world.session()).cloneMachine(
+            CloneRequest(source: "dev", name: "copy", recording: .off))
+
+        #expect(clone.recording == .on)
+    }
+
     @Test func aPendingQuestionCarriesItsTicket() async throws {
         let machine = try await world.machine()
         let gate = world.gate(try await world.session())

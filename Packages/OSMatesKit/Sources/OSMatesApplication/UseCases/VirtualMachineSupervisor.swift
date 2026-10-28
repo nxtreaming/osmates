@@ -208,6 +208,8 @@ public actor VirtualMachineSupervisor {
     private let gate: UpdateGate
     // Lifecycle, leases, workspaces, the guest's network and osmatesd's own snapshots go to the trail (ADR-0098).
     private let audit: (any AuditRecorder)?
+    // Set after both exist: the recorder reads machines through the supervisor (ADR-0101).
+    private var recording: (any SessionRecording)?
     private let timing: Timing
     private var records: [VirtualMachineID: Record] = [:]
     private var events: [VirtualMachineEvent] = []
@@ -303,6 +305,10 @@ public actor VirtualMachineSupervisor {
         self.access = access
         self.timing = timing
         identity = (processIdentifier, version, startedAt)
+    }
+
+    public func record(with recording: any SessionRecording) {
+        self.recording = recording
     }
 
     // Picks up what a previous daemon left: owners to watch, ephemeral machines whose worker did not rejoin, and
@@ -409,6 +415,9 @@ public actor VirtualMachineSupervisor {
         events.append(event)
         if kind.audited != nil {
             audit?.note(.event(event, configuration))
+        }
+        if kind.concernsRecordings {
+            recording?.note(event)
         }
         if events.count > Self.retainedEvents {
             events.removeFirst(events.count - Self.retainedEvents)
@@ -1376,8 +1385,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
             let recorded = try await library.record(change, for: configuration)
             append(.settingsChanged, for: configuration.id, name: configuration.name)
-            if case .snapshotPolicy = change {
+            switch change {
+            case .snapshotPolicy:
                 await prune(recorded, kinds: SnapshotOrigin.Kind.allCases)
+            // The window's agent line says whether the session is recorded.
+            case .recording:
+                if let lease = leases.lease(of: configuration.id) {
+                    await showControl(lease, on: configuration.id)
+                }
+            default:
+                break
             }
             return
         }
@@ -2487,7 +2504,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     source, files: library.snapshotFiles(snapshot, of: source), snapshot: snapshot,
                     as: request.name, isEphemeral: request.isEphemeral, owner: owner, clipboard: request.clipboard,
                     shares: request.shares, creator: request.creator,
-                    preset: request.preset)
+                    preset: request.preset, recording: request.recording)
             }
         } else if isActive(source.id) {
             // A running machine's disks are cloned as for a snapshot: once its agent, if it answers, has written the
@@ -2500,7 +2517,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     try await library.clone(
                         source, files: files, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
                         owner: owner, clipboard: request.clipboard, shares: request.shares, creator: request.creator,
-                        preset: request.preset,
+                        preset: request.preset, recording: request.recording,
                         staging: { _ = try await control.snapshot(into: files.url, includingMemory: false) })
                 }
             } catch {
@@ -2513,7 +2530,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 try await library.clone(
                     source, files: nil, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
                     owner: owner, clipboard: request.clipboard, shares: request.shares, creator: request.creator,
-                    preset: request.preset)
+                    preset: request.preset, recording: request.recording)
             }
         }
         if let owner {
@@ -3939,15 +3956,22 @@ extension VirtualMachineSupervisor {
         }
         append(.controlStarted(holder: lease.holder.displayName), for: id, name: name(of: id))
         startLeaseWatch()
-        guard let control = records[id]?.control, records[id]?.status.state.showsScreen == true else { return lease }
-        let recent = (try? await control.beginControl(ControlState(lease, canUndo: await canUndo(id)))) ?? false
+        // A recorded machine's lease starts with a screen, before the request that took it acts (ADR-0101 point 5).
+        guard let control = records[id]?.control, records[id]?.status.state.showsScreen == true else {
+            await recording?.leaseStarted(lease, screen: false)
+            return lease
+        }
+        let state = ControlState(lease, canUndo: await canUndo(id), recorded: await isRecorded(id))
+        let recent = (try? await control.beginControl(state)) ?? false
         if recent, let paused = leases.pause(id, at: .now) {
             append(.controlPaused(holder: paused.holder.displayName), for: id, name: name(of: id))
             await showControl(paused, on: id)
             throw ServiceError.controlPausedByPerson(
                 machine: name(of: id), since: paused.pausedSince ?? .now, interruptedInput: false)
         }
-        return leases.lease(of: id) ?? lease
+        let started = leases.lease(of: id) ?? lease
+        await recording?.leaseStarted(started, screen: true)
+        return started
     }
 
     // A machine that is starting is waited for within the call's 30 seconds; after that the call says so (ADR-0031).
@@ -4009,9 +4033,29 @@ extension VirtualMachineSupervisor {
         var state: ControlState?
         if let lease {
             state = ControlState(
-                lease, canUndo: await canUndo(id), discardsOnReturn: keptForThePerson.contains(id))
+                lease, canUndo: await canUndo(id), discardsOnReturn: keptForThePerson.contains(id),
+                recorded: await isRecorded(id))
         }
         try? await control.showControl(state)
+    }
+
+    private func isRecorded(_ id: VirtualMachineID) async -> Bool {
+        let machine = try? await library.machines().first { $0.id == id }
+        return (machine?.recording ?? .off) != .off
+    }
+
+    func currentLease(of id: VirtualMachineID) -> MachineLease? {
+        expireLeases()
+        return leases.lease(of: id)
+    }
+
+    func libraryMachine(_ machine: AuditMachine) async -> MachineConfiguration? {
+        let machines = (try? await library.machines()) ?? []
+        if let id = machine.id, let found = machines.first(where: { $0.id == id }) {
+            return found
+        }
+        guard let name = machine.name else { return nil }
+        return machines.first { Self.names($0.id, $0.name, name) }
     }
 
     private func canUndo(_ id: VirtualMachineID) async -> Bool {

@@ -1284,6 +1284,9 @@
     "OSMates keeps the password in your Keychain, and types it to sign in." : {
 
     },
+    "OSMates keeps what agents see and do on this machine for 14 days, outside Time Machine: the screenshots they take, the screen after each of their steps and their programs’ output. OSMates takes screens of its own only while an agent holds the machine, never while you have it. Agents can’t read recordings through OSMates; programs that run as you, an agent’s shell included, can." : {
+
+    },
     "OSMates needs %@ again. Resume, and choose the file again." : {
 
     },
@@ -1410,6 +1413,12 @@
     "Read and write its files" : {
 
     },
+    "Record Agent Sessions" : {
+
+    },
+    "Recording" : {
+
+    },
     "Register" : {
 
     },
@@ -1495,10 +1504,16 @@
     "Running" : {
 
     },
+    "Screens and Output" : {
+
+    },
     "Set by your organization." : {
 
     },
     "sha256:… or the URL of the vendor's checksum file" : {
+
+    },
+    "Show Recordings in Finder" : {
 
     },
     "Shut down" : {

@@ -323,6 +323,54 @@ import Testing
         #expect(records[2].detail["stdoutBytes"] == 3 && records[2].outcome?.result == .ok)
     }
 
+    // A recording's index lines name the seq of the call they belong to (ADR-0101 point 3).
+    @Test func returnsTheCallsSeqInItsTicket() async throws {
+        let trail = trail()
+        await trail.open()
+        _ = try await trail.begin(call(), by: Self.person, tool: nil)
+        let ticket = try #require(try await trail.begin(call("exec", startsJob: true), by: Self.agent, tool: nil))
+        let seq = try #require(ticket.seq)
+        #expect(store.records.last?.seq == seq && store.records.last?.type == .call)
+        // The trail keys its tickets by their number, which a ticket with its seq and one without share.
+        await trail.end(AuditTicket(ticket.rawValue), .ok, detail: [:])
+        let status = JobStatus(
+            id: JobID(), kind: .execute, summary: "", machine: "dev", state: .succeeded,
+            result: .process(GuestProcessState(isRunning: false, exitCode: 0)))
+        await trail.jobEnded(status, ticket: ticket)
+        #expect(store.records.suffix(2).map(\.ref) == [seq, seq])
+        #expect(store.records.suffix(2).map(\.type) == [.result, .job])
+    }
+
+    @Test func writesRecordingRecordsInOrder() async throws {
+        let trail = trail()
+        await trail.open()
+        let id = RecordingID()
+        let machine = AuditMachine(id: VirtualMachineID(), name: "dev")
+        await trail.recording(.opened(id, machine: machine, session: "500@1", setting: .on))
+        await trail.recording(
+            .closed(id, machine: machine, reason: .sessionEnded, calls: 2, files: 3, bytes: 400, sha256: "ab"))
+        await trail.recording(.removed(id, machine: machine, reason: "age"))
+        let records = store.records.suffix(3)
+        #expect(records.map(\.op) == ["recordingOpened", "recordingClosed", "recordingRemoved"])
+        #expect(records.allSatisfy { $0.type == .event && $0.by == .osmatesd && $0.machine == machine })
+        #expect(records.allSatisfy { $0.detail["recording"] == AuditValue(id.description) })
+        #expect(Array(records)[1].detail["sha256"] == "ab")
+        #expect(verify().problems.isEmpty)
+    }
+
+    // Awaited before the trail closes, a recording's close lands in its file.
+    @Test func anchorsRecordingsClosedAtExit() async throws {
+        let trail = trail()
+        await trail.open()
+        let id = RecordingID()
+        await trail.recording(
+            .closed(
+                id, machine: AuditMachine(name: "dev"), reason: .osmatesdExit, calls: 1, files: 1, bytes: 10,
+                sha256: "cd"))
+        await trail.close()
+        #expect(store.records.contains { $0.op == "recordingClosed" && $0.detail["reason"] == "osmatesdExit" })
+    }
+
     @Test func addsOriginEphemeralAndCreatorFromTheNote() async throws {
         let trail = trail()
         await trail.open()

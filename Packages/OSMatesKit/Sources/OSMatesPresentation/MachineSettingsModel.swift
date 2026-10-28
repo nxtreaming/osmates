@@ -10,7 +10,7 @@ import Observation
 public final class MachineSettingsModel {
     // Where an error shows: under its control, or for a share under its row.
     public enum Field: Hashable, Sendable {
-        case processors, memory, processorName, display, network, clipboard, policy
+        case processors, memory, processorName, display, network, clipboard, policy, recording
         case share(String)
         case newShare
     }
@@ -65,6 +65,8 @@ public final class MachineSettingsModel {
         return networks.sorted()
     }
     public private(set) var snapshots: [SnapshotDetails] = []
+    // The machine's folder of recordings once it has one, which Show Recordings in Finder opens (ADR-0101).
+    public private(set) var recordingsFolder: URL?
     public private(set) var errors: [Field: any Error] = [:]
     public private(set) var applying: Set<Field> = []
     // A share being added, by its name, until the worker opened its folder.
@@ -82,6 +84,7 @@ public final class MachineSettingsModel {
     }
 
     private let service: any VirtualMachineService
+    private let recordings: (any RecordingService)?
     private let memory: MachineSettingsMemory
     private let timing: Timing
     private var lastSequence: UInt64?
@@ -91,11 +94,13 @@ public final class MachineSettingsModel {
     // A pane a link asks for wins over the one the person left the window on.
     public init(
         machine: VirtualMachineID, service: any VirtualMachineService, jobs: any JobService,
-        memory: MachineSettingsMemory, requestedPane: MachineSettingsPane? = nil, timing: Timing = Timing()
+        memory: MachineSettingsMemory, requestedPane: MachineSettingsPane? = nil, timing: Timing = Timing(),
+        recordings: (any RecordingService)? = nil
     ) {
         self.machine = machine
         storage = DiskGrowthModel(machine: machine, jobs: jobs)
         self.service = service
+        self.recordings = recordings
         self.memory = memory
         self.timing = timing
         pane = requestedPane ?? memory.lastPane(of: machine) ?? .hardware
@@ -149,6 +154,7 @@ public final class MachineSettingsModel {
         guard info.configuration != nil else { return }
         limits = try await service.resourceLimits(of: machine.description)
         snapshots = try await service.snapshots(of: machine.description, includingReclaimableBytes: true)
+        await refreshRecordings()
         // A network a spec file's machine made with its own settings would refuse this machine at its start.
         runningSharedNetworks = try await service.status().sharedNetworks.filter { $0 == NetworkSpec(name: $0.name) }
             .map(\.name)
@@ -404,6 +410,22 @@ public final class MachineSettingsModel {
         guard let confirmation = keepConfirmation else { return }
         keepConfirmation = nil
         await change(.snapshotPolicy(confirmation.policy), field: .policy)
+    }
+
+    // MARK: - Recording (ADR-0101)
+
+    public var recording: RecordingSetting {
+        configuration?.recording ?? .off
+    }
+
+    public func setRecording(_ setting: RecordingSetting) async {
+        await change(.recording(setting), field: .recording)
+    }
+
+    // A recording opens with an agent's session, which no machine event tells, so the pane asks when it shows.
+    public func refreshRecordings() async {
+        recordingsFolder = try? await recordings?.recordings(machine: machine.description).last?.folder
+            .deletingLastPathComponent()
     }
 
     // MARK: - Changes

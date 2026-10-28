@@ -10,6 +10,8 @@ public protocol AuditRecorder: Sendable {
     func end(_ ticket: AuditTicket?, _ outcome: AuditOutcome, detail: [String: AuditValue]) async
     func session(_ actor: AuditActor, opened: Bool, detail: [String: AuditValue]) async
     func jobEnded(_ status: JobStatus, ticket: AuditTicket?) async
+    // Awaited, as a session's record is, so that a recording's close lands before the trail closes (ADR-0101).
+    func recording(_ note: RecordingNote) async
     nonisolated func note(_ note: AuditNote)
 }
 
@@ -34,12 +36,15 @@ public struct AuditCall: Hashable, Sendable {
     }
 }
 
-// Names a call to the line its result and its job's end refer to.
+// Names a call to the line its result and its job's end refer to, and carries that line's seq once it is written,
+// which an agent's always is before `begin` returns (ADR-0101 point 3).
 public struct AuditTicket: Hashable, Sendable {
     public let rawValue: UInt64
+    public let seq: UInt64?
 
-    public init(_ rawValue: UInt64) {
+    public init(_ rawValue: UInt64, seq: UInt64? = nil) {
         self.rawValue = rawValue
+        self.seq = seq
     }
 }
 

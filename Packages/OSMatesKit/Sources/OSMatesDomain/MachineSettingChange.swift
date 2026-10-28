@@ -1,8 +1,9 @@
 import Foundation
 
 // osmatesd checks it, the running machine's worker applies it, and then osmatesd records it (ADR-0045). Hardware and
-// the network change only while the machine is stopped, the snapshot policy at any time (ADR-0079), forwards while it
-// runs too (ADR-0084), and an engine machine's processor name while it is stopped (ADR-0096).
+// the network change only while the machine is stopped, the snapshot policy and recording at any time (ADR-0079,
+// ADR-0101), forwards while it runs too (ADR-0084), and an engine machine's processor name while it is stopped
+// (ADR-0096).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
     case clipboard(ClipboardSharing)
     // Adds a share, or replaces the one of its name, as its Read Only flag does (ADR-0043).
@@ -18,6 +19,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     // Adds a forward, or replaces the one of its key in its place.
     case forward(PortForward)
     case unforward(PortForward.Key)
+    case recording(RecordingSetting)
 
     public enum Timing: String, Codable, Hashable, Sendable {
         // The running machine's worker applies it first.
@@ -32,7 +34,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         switch self {
         case .clipboard, .share, .unshare, .shortcuts, .forward, .unforward: .live
         case .cpuCount, .memorySize, .network, .processorName: .whileStopped
-        case .snapshotPolicy: .anyTime
+        case .snapshotPolicy, .recording: .anyTime
         }
     }
 
@@ -68,6 +70,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             guard (spec.forwards ?? []).contains(where: { $0.key == key }) else {
                 throw PortForwardError.noSuchForward(key, machine: spec.name)
             }
+        case .recording:
+            break
         }
     }
 
@@ -82,6 +86,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .processorName(let name): configuration.processor?.name = name
         case .snapshotPolicy(let policy): configuration.snapshotPolicy = policy
         case .forward, .unforward: configuration.forwards = Self.recorded(applied(to: configuration.forwards ?? []))
+        case .recording(let setting): configuration.recording = setting == .off ? nil : setting
         }
     }
 
@@ -92,7 +97,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .share, .unshare: spec.shares = applied(to: spec.shares ?? [])
         case .shortcuts(let profile): spec.shortcuts = profile
         case .forward, .unforward: spec.forwards = Self.recorded(applied(to: spec.forwards ?? []))
-        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy: break
+        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording: break
         }
     }
 
@@ -146,6 +151,7 @@ extension MachineSettingChange: CustomStringConvertible {
         case .forward(let forward):
             "forward \(forward.transport.rawValue) \(forward.hostPort) to \(forward.guest.endpoint(forward.guestPort))"
         case .unforward(let key): "unforward \(key.transport.rawValue) \(key.hostPort)"
+        case .recording(let setting): "recording \(setting.rawValue)"
         }
     }
 }

@@ -17,6 +17,18 @@ struct SharingArgument: ExpressibleByArgument {
     static var allValueStrings: [String] { ClipboardSharing.allCases.map(\.rawValue) }
 }
 
+// Whether agents' sessions on a machine are recorded, as --record takes it (ADR-0101).
+struct RecordingArgument: ExpressibleByArgument {
+    var setting: RecordingSetting
+
+    init?(argument: String) {
+        guard let setting = RecordingSetting(rawValue: argument) else { return nil }
+        self.setting = setting
+    }
+
+    static var allValueStrings: [String] { RecordingSetting.allCases.map(\.rawValue) }
+}
+
 struct PresetArgument: ExpressibleByArgument {
     var preset: MachinePreset
 
@@ -134,6 +146,12 @@ extension VirtualMachineCommand {
                 share; the machine keeps its MAC address. Machines on a shared network lose their connection for a \
                 few seconds, and get new addresses, when osmatesd restarts.
 
+                --record on keeps each agent's session on the machine: the screenshots it got, a screen after each of \
+                its steps while it held the machine, the accessibility trees it read and its programs' output, for 14 \
+                days, outside Time Machine; `osmates recordings` lists, shows and exports them. It applies at once, \
+                and an agent's session already going is recorded from its next call. Clones keep it; the agent-sandbox \
+                preset turns it on. Agents can't change it or read recordings through OSMates.
+
                 --processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows \
                 reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when \
                 the machine was made.
@@ -196,13 +214,16 @@ extension VirtualMachineCommand {
         @Option(help: "The disk's new size, such as 96G.")
         var disk: ByteCount?
 
+        @Option(help: ArgumentHelp("Record agents' sessions: off or on.", valueName: "off|on"))
+        var record: RecordingArgument?
+
         @OptionGroup var output: OutputOptions
 
         func validate() throws {
             guard
                 clipboard != nil || shortcuts != nil || !share.isEmpty || !unshare.isEmpty || cpus != nil
                     || memory != nil || network != nil || processorName != nil || !forward.isEmpty
-                    || !unforward.isEmpty || disk != nil
+                    || !unforward.isEmpty || disk != nil || record != nil
             else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --forward.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
             guard !noEvents || !share.isEmpty else { throw ValidationError("--no-events goes with --share.") }
@@ -221,6 +242,7 @@ extension VirtualMachineCommand {
                     memory.map { MachineSettingChange.memorySize($0.bytes) },
                     network.map { MachineSettingChange.network($0.choice) },
                     processorName.map { MachineSettingChange.processorName($0) },
+                    record.map { MachineSettingChange.recording($0.setting) },
                 ].compactMap(\.self)
             let service = makeService()
             var info: MachineInfo?
@@ -281,6 +303,9 @@ extension VirtualMachineCommand {
             }
             if processorName != nil, let processor = info.configuration?.processor {
                 lines.append(VirtualMachineToolbox.describe(processor))
+            }
+            if record != nil, let machine = info.configuration {
+                lines.append(VirtualMachineToolbox.describe(machine.recording ?? .off))
             }
             print(lines.isEmpty ? "Changed \(machine)." : lines.joined(separator: "\n"))
         }

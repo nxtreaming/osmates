@@ -27,16 +27,19 @@ public actor JobQueue {
     // A drain of an update takes no new job (ADR-0093 point 7).
     private let gate: UpdateGate
     private let audit: (any AuditRecorder)?
+    // An agent's program's output also goes to its session's recording (ADR-0101 point 7).
+    private let recording: (any SessionRecording)?
     private var entries: [JobID: Entry] = [:]
 
     public init(
         service: VirtualMachineSupervisor, output: any JobOutputStore, host: any HostFileSystem,
         retention: Duration = .seconds(60 * 60), startTimeout: Duration = .seconds(180),
         progressInterval: Duration = .seconds(1), gate: UpdateGate = UpdateGate(),
-        audit: (any AuditRecorder)? = nil
+        audit: (any AuditRecorder)? = nil, recording: (any SessionRecording)? = nil
     ) {
         self.gate = gate
         self.audit = audit
+        self.recording = recording
         self.service = service
         self.output = output
         self.host = host
@@ -77,6 +80,9 @@ public actor JobQueue {
         try await output.append(data, to: stream, of: id)
         entries[id]?.status.output[stream, default: 0] += UInt64(data.count)
         entries[id]?.status.updatedAt = .now
+        if let recording, let ticket = entries[id]?.ticket {
+            await recording.output(ticket, job: id, stream, data)
+        }
     }
 
     private func finish(_ id: JobID, _ state: JobState, result: JobResult? = nil, failure: ServiceFailure? = nil) {
@@ -90,8 +96,13 @@ public actor JobQueue {
         entries[id]?.status.updatedAt = .now
         entries[id]?.task = nil
         entries[id]?.finishedAt = .now
-        if let audit, let entry = entries[id] {
-            Task { await audit.jobEnded(entry.status, ticket: entry.ticket) }
+        guard let entry = entries[id], audit != nil || recording != nil else { return }
+        let (audit, recording) = (audit, recording)
+        Task {
+            await audit?.jobEnded(entry.status, ticket: entry.ticket)
+            if let ticket = entry.ticket {
+                await recording?.jobEnded(ticket, entry.status)
+            }
         }
     }
 

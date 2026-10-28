@@ -48,6 +48,8 @@ public final class DaemonListener: Sendable {
         host: any UpdateHost,
         audit: any AuditRecorder,
         auditing: any AuditService,
+        recording: (any SessionRecording)? = nil,
+        recordings: (any RecordingService)? = nil,
         commandLineClient: @escaping CommandLineClient,
         exit: @escaping @Sendable () -> Void
     ) throws {
@@ -56,7 +58,7 @@ public final class DaemonListener: Sendable {
         let router = Router(
             person: person, coordinator: coordinator, openAgentSession: openAgentSession, networkObject: networkObject,
             build: build, host: host, restart: restart, audit: audit, auditing: auditing,
-            commandLineClient: commandLineClient)
+            commandLineClient: commandLineClient, recording: recording, recordings: recordings)
         do {
             let listeners = try PeerRole.allCases.map { role in
                 try XPCListener(
@@ -197,6 +199,9 @@ struct Router: Sendable {
     var audit: (any AuditRecorder)? = nil
     var auditing: (any AuditService)? = nil
     var commandLineClient: DaemonListener.CommandLineClient? = nil
+    // Agents' sessions on recorded machines, and the recordings' pages (ADR-0101).
+    var recording: (any SessionRecording)? = nil
+    var recordings: (any RecordingService)? = nil
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
 
@@ -293,17 +298,39 @@ struct Router: Sendable {
         } catch {
             return (.failure(.auditUnavailable(String(describing: error))), nil)
         }
+        let recorded = recordedCall(body, call, ticket: ticket, from: peer, tool: tool)
+        if let recorded {
+            await recording?.willServe(recorded)
+        }
         let reply = await AuditContext.$ticket.withValue(ticket) {
             await serve(request, from: peer, isFirst: isFirst)
+        }
+        if let recorded {
+            await recording?.served(recorded.seq, reply.0.recorded)
         }
         let (outcome, detail) = reply.0.auditOutcome(keepingText: call.keepsErrorText)
         await audit.end(ticket, outcome, detail: detail)
         return reply
     }
 
-    // An agent's session ends with its connection.
+    // An agent's request that names a machine, whose call the trail wrote (ADR-0101 point 3).
+    private func recordedCall(
+        _ request: DaemonRequest, _ call: AuditCall, ticket: AuditTicket?, from peer: Peer, tool: AuditToolCall?
+    ) -> RecordedCall? {
+        guard recording != nil, let machine = call.machine, let seq = ticket?.seq,
+            let session = peer.agent.withLock({ $0 })?.session
+        else { return nil }
+        let pointer = request.recordedPointer
+        return RecordedCall(
+            session: session.process, actor: AuditActor(agent: session), machine: machine, seq: seq, tool: tool,
+            op: call.op, changesScreen: request.changesScreen, startsJob: call.startsJob,
+            program: request.recordedProgram, pointer: pointer.actions, morePointer: pointer.more)
+    }
+
+    // An agent's session ends with its connection, and its recordings with it.
     func ended(_ peer: Peer) async {
         guard let session = peer.agent.withLock({ $0 })?.session else { return }
+        await recording?.sessionEnded(session.process)
         await audit?.session(AuditActor(agent: session), opened: false, detail: [:])
     }
 
@@ -542,6 +569,10 @@ struct Router: Sendable {
                 return (.auditMachines(try await reading().auditMachines()), nil)
             case .verifyAudit:
                 return (.auditVerification(try await reading().verifyAudit()), nil)
+            case .recordings(let machine):
+                return (.recordings(try await recorded().recordings(machine: machine)), nil)
+            case .recordingIndex(let query):
+                return (.recordingIndex(try await recorded().recordingIndex(query)), nil)
             }
         } catch let error as ServiceError {
             return (.failure(error), nil)
@@ -565,6 +596,11 @@ extension Router {
     private func reading() throws -> any AuditService {
         guard let auditing else { throw ServiceError.auditUnavailable("this osmatesd keeps no audit trail") }
         return auditing
+    }
+
+    private func recorded() throws -> any RecordingService {
+        guard let recordings else { throw ServiceError.invalidInput("This osmatesd keeps no recordings.") }
+        return recordings
     }
 
     private func control(of peer: Peer) throws -> any MachineControl {

@@ -967,7 +967,8 @@ public actor MachineLibrary {
         _ source: MachineConfiguration, files: SnapshotFiles?, snapshot: SnapshotRecord?, as name: String,
         isEphemeral: Bool,
         owner: MachineOwner?, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil, creator: String? = nil,
-        preset: MachinePreset? = nil, staging: (@Sendable () async throws -> Void)? = nil
+        preset: MachinePreset? = nil, recording: RecordingSetting? = nil,
+        staging: (@Sendable () async throws -> Void)? = nil
     ) async throws -> MachineConfiguration {
         // A Linux clone's seed carries the bundle's guest agent.
         if source.operatingSystem == .linux {
@@ -978,6 +979,8 @@ public actor MachineLibrary {
         clone.clipboard = clipboard ?? source.clipboard
         clone.shares = shares ?? source.shares
         clone.preset = preset
+        // An agent's clone of a recorded machine is recorded too (ADR-0101 point 2).
+        clone.recording = recording.map { $0 == .off ? nil : $0 } ?? source.recording
         // A workspace belongs to the machine it was pushed to (ADR-0082).
         clone.workspace = nil
         clone.id = VirtualMachineID()

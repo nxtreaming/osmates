@@ -5,6 +5,7 @@ import SwiftUI
 struct DaemonServices {
     let service: any VirtualMachineService
     let jobs: any JobService
+    let recordings: any RecordingService
 }
 
 extension EnvironmentValues {

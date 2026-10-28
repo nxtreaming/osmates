@@ -36,7 +36,7 @@ extension DaemonRequest {
             .listTemplates, .latestRestoreImage, .library, .inspectInstallationFile, .inspectDiskImage,
             .offeredChecksum, .storageEstimate, .events, .job, .jobOutput, .listJobs, .checkIn, .rejoin, .report,
             .reportProgress, .reportStep, .record, .openAgentSession, .machineAccess, .approvals, .waitForApproval,
-            .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit:
+            .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex:
             .none
         }
     }
@@ -102,7 +102,7 @@ extension DaemonRequest {
         case .status, .listVirtualMachines, .listTemplates, .latestRestoreImage, .library, .inspectInstallationFile,
             .inspectDiskImage, .offeredChecksum, .storageEstimate, .job, .jobOutput, .cancelJob, .listJobs,
             .openAgentSession, .machineAccess, .approvals, .answerApproval, .waitForApproval, .permissions,
-            .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit:
+            .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex:
             nil
         }
     }
@@ -166,7 +166,7 @@ extension DaemonRequest {
             .storageEstimate, .deleteMachine, .listSnapshots, .resourceLimits, .events, .job, .jobOutput, .listJobs,
             .checkIn, .rejoin, .report, .reportProgress, .reportStep, .record, .openAgentSession, .machineAccess,
             .releaseControl, .undoAgentSession, .approvals, .waitForApproval, .permissions, .bringBackStatus,
-            .auditRecords, .auditMachines, .verifyAudit, .status:
+            .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .status:
             [:]
         }
     }

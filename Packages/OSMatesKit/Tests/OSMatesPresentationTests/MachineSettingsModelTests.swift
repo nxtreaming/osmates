@@ -294,6 +294,31 @@ import Testing
         #expect(model.automaticSnapshotsSize == 4 << 30, "the change lists the snapshots again")
     }
 
+    // Off at first, applied at once, and Show Recordings in Finder only once the machine has one (ADR-0101).
+    @Test func changesTheRecordingSetting() async throws {
+        let machine = try await machine()
+        let store = FakeRecordingStore()
+        let model = MachineSettingsModel(
+            machine: machine.id, service: service, jobs: jobs, memory: memory, requestedPane: .recording,
+            timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)),
+            recordings: RecordingReader(store: store))
+        #expect(await model.load())
+        #expect(model.recording == .off && model.recordingsFolder == nil && model.pane == .recording)
+        await model.setRecording(.on)
+        #expect(model.recording == .on && model.error(of: .recording) == nil)
+        #expect(try await library.machine(named: machine.name).recording == .on)
+
+        let id = RecordingID()
+        let open = try RecordingIndexLine.open(
+            at: .now, seq: 1, by: AuditActor(kind: .agent, session: "500@1"), machine: RecordedMachine(machine)
+        ).line
+        store.seed(id, machine: machine.id, files: [RecordingFiles.index: open])
+        await model.refreshRecordings()
+        #expect(model.recordingsFolder == store.folder(of: id, machine: machine.id).deletingLastPathComponent())
+        await model.setRecording(.off)
+        #expect(try await library.machine(named: machine.name).recording == nil)
+    }
+
     @Test func restoresTheLastPanePerMachine() async throws {
         let machine = try await machine()
         let first = try await model(machine)
