@@ -33,13 +33,23 @@ INTEGRATION_FILTER ?= OSMatesIntegrationTests
 VERSION       ?=
 CHANNEL       ?=
 
+# What `make fuzz` runs: seconds a target, a comma list of targets (every one when empty), and children at once
+# (ADR-0103).
+FUZZ_SECONDS  ?= 60
+FUZZ_TARGETS  ?=
+FUZZ_JOBS     ?= 4
+LIBFUZZER_DIR := .build/fuzz/libfuzzer
+# A Swift trap is a SIGTRAP; children of an exit test need the runtime that DYLD_INSERT_LIBRARIES names; an allocation
+# over 512 MiB is a finding.
+FUZZ_ASAN_OPTIONS := handle_sigtrap=1:strip_env=0:max_allocation_size_mb=512:allocator_may_return_null=0
+
 # The disk image `make sbom` writes a release's SPDX document for, and the folder it goes in (ADR-0087).
 DMG           ?=
 SBOM_OUTPUT   ?= $(dir $(DMG))
 
-.PHONY: all build build-tests agent agent-variant update-variant libtpms test integration windows-base uitest contract \
-	format lint check clean integration-locked windows-base-locked uitest-locked contract-locked release publish sbom \
-	docs-reference
+.PHONY: all build build-tests agent agent-variant update-variant libtpms test fuzz integration windows-base uitest \
+	contract format lint check clean integration-locked windows-base-locked uitest-locked contract-locked release publish \
+	sbom docs-reference
 
 all: build
 
@@ -95,10 +105,30 @@ libtpms: $(LIBTPMS)
 $(LIBTPMS): scripts/build-libtpms.sh ThirdParty/openssl/component.json ThirdParty/libtpms/component.json
 	scripts/build-libtpms.sh $@
 
+## The unit tests, then on the same build the fuzz targets' corpus and fixed mutations, whose children then have the
+## processors to themselves; a child that traps prints where (ADR-0103).
 test: $(LIBTPMS)
-	swift test --package-path $(PACKAGE) --skip OSMatesIntegrationTests
+	swift test --package-path $(PACKAGE) --skip OSMatesIntegrationTests --skip FuzzTests
+	SWIFT_BACKTRACE=enable=yes swift test --package-path $(PACKAGE) --filter FuzzTests
 	cd $(AGENT) && cargo test --locked
 	scripts/test-appcast.sh
+
+## Every fuzz target for FUZZ_SECONDS, driven by libFuzzer with coverage under AddressSanitizer, findings in
+## .build/fuzz/findings; with OSMATES_FUZZ_REPLAY, that input alone (ADR-0103). A name in FUZZ_TARGETS needs its corpus
+## folder; UnpackerFuzzTests, which takes no names until SF-10 part 3 makes it targets, runs only without them.
+fuzz: $(LIBTPMS) $(LIBFUZZER_DIR)/libFuzzer.a
+	@for target in $$(echo "$(FUZZ_TARGETS)" | tr ',' ' '); do \
+		[ -d "$(PACKAGE)/Fuzz/$$target" ] || { echo "make fuzz: no fuzz target named $$target" >&2; exit 1; }; \
+	done
+	OSMATES_FUZZ_ENGINE=libfuzzer OSMATES_FUZZ_SECONDS=$(FUZZ_SECONDS) OSMATES_FUZZ_TARGETS="$(FUZZ_TARGETS)" \
+		OSMATES_FUZZ_JOBS=$(FUZZ_JOBS) OSMATES_FUZZ_OUTPUT="$(abspath .build/fuzz)" ASAN_OPTIONS=$(FUZZ_ASAN_OPTIONS) \
+		swift test --package-path $(PACKAGE) --scratch-path .build/fuzz/swift --sanitize address \
+		-Xswiftc -sanitize-coverage=edge,inline-8bit-counters,pc-table,trace-cmp \
+		-Xlinker -force_load -Xlinker "$(abspath $(LIBFUZZER_DIR)/libFuzzer.a)" -Xlinker -lc++ \
+		--filter $(if $(OSMATES_FUZZ_REPLAY),FuzzTests/replays,FuzzTests) $(if $(FUZZ_TARGETS),--skip UnpackerFuzzTests)
+
+$(LIBFUZZER_DIR)/libFuzzer.a: scripts/fetch-libfuzzer.sh
+	scripts/fetch-libfuzzer.sh $(LIBFUZZER_DIR)
 
 ## The Windows architecture probes the integration tests copy into the guest (ADR-0041).
 $(ARCH_PROBES)/arch-probe-arm64x.exe: scripts/make-arch-probes.sh scripts/arch-probe/arch-probe.c \
