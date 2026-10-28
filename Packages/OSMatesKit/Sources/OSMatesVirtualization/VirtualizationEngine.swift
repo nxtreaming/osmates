@@ -126,7 +126,9 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         let (reserve, id) = (reserve, spec.id)
         let machine = try VirtualizationMachine(
             name: spec.name, configuration: configuration, network: networkBinding, display: spec.display,
-            persistentFiles: persistentFiles, diskImages: diskImages, guestAgent: guestAgent,
+            persistentFiles: persistentFiles,
+            identifierToKeep: VirtualMachineConfigurationBuilder.identifierToKeep(for: spec, in: configuration),
+            diskImages: diskImages, guestAgent: guestAgent,
             provisioning: spec.provisioning, keyboard: FrameworkKeyboard(configuration.keyboards),
             pointer: FrameworkPointer(configuration.pointingDevices), checkShareFolder: checkShareFolder,
             console: console.map { ($0.pipe.fileHandleForReading, $0.log, consoleLogs) },

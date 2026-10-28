@@ -38,18 +38,18 @@ struct VirtualMachineConfigurationBuilder {
 
         switch spec.boot {
         case .linuxKernel(let boot):
-            configuration.platform = try makePlatform(identifiedBy: spec.machineIdentifierFile)
+            configuration.platform = try makePlatform(for: spec)
             let bootLoader = VZLinuxBootLoader(kernelURL: boot.kernel)
             bootLoader.initialRamdiskURL = boot.initialRamdisk
             bootLoader.commandLine = boot.commandLine
             configuration.bootLoader = bootLoader
         case .uefi(let boot):
-            configuration.platform = try makePlatform(identifiedBy: spec.machineIdentifierFile)
+            configuration.platform = try makePlatform(for: spec)
             let bootLoader = VZEFIBootLoader()
             bootLoader.variableStore = try makeVariableStore(at: boot.variableStore)
             configuration.bootLoader = bootLoader
         case .macOS(let boot):
-            configuration.platform = try makeMacPlatform(boot, identifiedBy: spec.machineIdentifierFile)
+            configuration.platform = try makeMacPlatform(boot, for: spec)
             configuration.bootLoader = VZMacOSBootLoader()
         case .firmware:
             throw VirtualizationError.configurationRejected("firmware machines run on the Hypervisor engine")
@@ -127,7 +127,32 @@ struct VirtualMachineConfigurationBuilder {
         return devices
     }
 
-    private func makeMacPlatform(_ boot: MacOSBoot, identifiedBy file: URL?) throws -> VZMacPlatformConfiguration {
+    // What a suspend keeps of the platform's identifier, which only a spec without an identifier file needs (ADR-0064
+    // point 16).
+    static func identifierToKeep(for spec: VirtualMachineSpec, in configuration: VZVirtualMachineConfiguration)
+        -> Data?
+    {
+        guard spec.machineIdentifierFile == nil else { return nil }
+        switch configuration.platform {
+        case let platform as VZGenericPlatformConfiguration: return platform.machineIdentifier.dataRepresentation
+        case let platform as VZMacPlatformConfiguration: return platform.machineIdentifier.dataRepresentation
+        default: return nil
+        }
+    }
+
+    // The identifier a resume of a spec without an identifier file takes from its saved state, read and never written.
+    private static func savedIdentifier(of spec: VirtualMachineSpec) throws -> (file: URL, data: Data)? {
+        guard spec.machineIdentifierFile == nil, let file = spec.savedStateFiles?.machineIdentifier,
+            FileManager.default.fileExists(atPath: file.path)
+        else { return nil }
+        do {
+            return (file, try Data(contentsOf: file))
+        } catch {
+            throw VirtualizationError.machineIdentifierUnavailable(file.path, error.localizedDescription)
+        }
+    }
+
+    private func makeMacPlatform(_ boot: MacOSBoot, for spec: VirtualMachineSpec) throws -> VZMacPlatformConfiguration {
         let platform = VZMacPlatformConfiguration()
         do {
             guard let model = VZMacHardwareModel(dataRepresentation: try Data(contentsOf: boot.hardwareModel)) else {
@@ -138,7 +163,13 @@ struct VirtualMachineConfigurationBuilder {
             }
             platform.hardwareModel = model
             platform.auxiliaryStorage = VZMacAuxiliaryStorage(url: boot.auxiliaryStorage)
-            if let file {
+            if let saved = try Self.savedIdentifier(of: spec) {
+                guard let identifier = VZMacMachineIdentifier(dataRepresentation: saved.data) else {
+                    throw VirtualizationError.machineIdentifierUnavailable(
+                        saved.file.path, "the file is not an identifier")
+                }
+                platform.machineIdentifier = identifier
+            } else if let file = spec.machineIdentifierFile {
                 if FileManager.default.fileExists(atPath: file.path) {
                     guard let identifier = VZMacMachineIdentifier(dataRepresentation: try Data(contentsOf: file)) else {
                         throw VirtualizationError.machineIdentifierUnavailable(
@@ -157,9 +188,16 @@ struct VirtualMachineConfigurationBuilder {
         return platform
     }
 
-    private func makePlatform(identifiedBy file: URL?) throws -> VZGenericPlatformConfiguration {
+    private func makePlatform(for spec: VirtualMachineSpec) throws -> VZGenericPlatformConfiguration {
         let platform = VZGenericPlatformConfiguration()
-        guard let file else { return platform }
+        if let saved = try Self.savedIdentifier(of: spec) {
+            guard let identifier = VZGenericMachineIdentifier(dataRepresentation: saved.data) else {
+                throw VirtualizationError.machineIdentifierUnavailable(saved.file.path, "the file is not an identifier")
+            }
+            platform.machineIdentifier = identifier
+            return platform
+        }
+        guard let file = spec.machineIdentifierFile else { return platform }
         do {
             if FileManager.default.fileExists(atPath: file.path) {
                 guard let identifier = VZGenericMachineIdentifier(dataRepresentation: try Data(contentsOf: file)) else {
