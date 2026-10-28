@@ -28,6 +28,8 @@
   has none, and an ephemeral machine and a throwaway run are never saved before a start on another version of OSMates.
   Point 3 is amended by [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md): a clone and a
   throwaway run keep their source's processor, which the UUID and serial number tell apart.
+  Points 5 and 7 are amended by [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): what an
+  ephemeral machine and a throwaway run did stays in the audit trail after they are deleted.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

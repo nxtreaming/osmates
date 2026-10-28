@@ -21,6 +21,9 @@
   a share with the same name. Points 5, 7 and 9 are amended by
   [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): a time equal to the file's at 100 ns is left as it is,
   machines on Virtualization.framework take shares, and `sharesRoot` is the mount point in Linux and macOS.
+  Point 6 is amended by [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): OSMates' own
+  folders, `~/Library/Application Support/OSMates` and `~/Library/Caches/OSMates`, are protected besides the library,
+  the image cache and the ssh configuration's folder.
 - Date: 2026-10-11
 - Evidence: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`,
   `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`,
