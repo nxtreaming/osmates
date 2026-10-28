@@ -52,6 +52,8 @@
   - `LoopbackListenersTests` repeats the probes that bear on the product: `rebindsOverTimeWait`,
     `aLaterWildcardServiceLosesLoopbackClients`, `refusesAPortAListenerHoldsOnEveryAddress`,
     `refusesAPortBoundButNotListening`, `mapsEACCESToDenied` and `udpCarries65507Bytes`.
+  - `followups-1-rebind.sh` on a library Debian 13 machine, main `e11e29d`, 2026-10-28: 20/20 one-command re-adds of
+    18002 after a server-first close bound at once.
   - DV-01's final check found that a listener's stop closed its sockets later, on its Dispatch queue: an addition of
     the same port in the same request could bind first, have its probe accepted by the old socket and fail as in use.
     The stop now returns once both sockets are closed (point 3).

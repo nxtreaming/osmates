@@ -178,4 +178,5 @@ on 4 threads at nice 20, no machine running, a load average of 7.5 to 10.
 `top` reads about 3.5% below `getrusage` and `ps`, which give the kernel's CPU time. At 4 busy cores that is 12 to 16
 points. Group run 3 compared `vm info`'s Mac CPU, from `getrusage` (point 6), with `top` within 10 points while a
 Windows guest spun on 4 vCPUs, and found `top` 3.7% and 3.6% lower in its two runs. A check of the Mac CPU compares
-with the worker's `ps -o time=` over the same 5 seconds, and logs `top`'s figure.
+with the worker's `ps -o time=` over the same 5 seconds, and logs `top`'s figure. Group run 4: `vm info` 399.6%, `ps`
+399.7%, `top` 385.7% with Windows spinning on 4 vCPUs.

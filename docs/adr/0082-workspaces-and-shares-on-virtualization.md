@@ -70,7 +70,8 @@
   workspace checks of `IntegrationTests.MacOS.installsProvisionsAndRunsMacOS`, and the Windows suite's `share-events`
   and `workspace` steps on a clone of the base install; `takesASandboxWorkspaceOutAsADiff`,
   `keepsASandboxThatStoppedByItself`, `runsWithAWorkspace` and `keepsSharesThroughAMemorySnapshot` passed on library
-  Debian 13 machines on 2026-10-26, and the rest run in the group run on main. The day 0 probe of
+  Debian 13 machines on 2026-10-26, `takesThePausedSandboxsDiffAtItsStop` passed on a library Debian 13 machine on
+  2026-10-28, and the rest run in the group run on main. The day 0 probe of
   Virtualization.framework's shares, [`docs/spikes/probes/dv02`](../spikes/probes/dv02), on a library Debian 13 machine
   (2026-10-26): a share set at runtime shows after 0.17 s; a mount made before a change lists the new share without a
   remount; the Mac's rewrites, of the same size, longer and cut, read new at once and after 30 s; the Mac's time reads
