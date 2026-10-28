@@ -8,7 +8,7 @@ import Testing
 enum HypervisorFuzzTargets {
     static let all: [FuzzTarget] = [
         VirtqueueFuzz.target, XHCIFuzz.target, USBDeviceFuzz.hid, USBDeviceFuzz.serial, USBDeviceFuzz.storage,
-        NVMeFuzz.prp, NVMeFuzz.commands,
+        USBAudioFuzz.target, NVMeFuzz.prp, NVMeFuzz.commands,
     ]
     static let names = all.map(\.name)
 

@@ -30,6 +30,7 @@ indirect enum DeviceState: Codable, Equatable, Sendable {
     case hid(USBHIDDevice.SavedState)
     case serialPort(USBSerialPort.SavedState)
     case massStorage(USBMassStorage.SavedState)
+    case audio(USBAudioDevice.SavedState)
 
     var kind: String {
         switch self {
@@ -52,6 +53,7 @@ indirect enum DeviceState: Codable, Equatable, Sendable {
         case .hid: "a USB HID device"
         case .serialPort: "the USB serial port"
         case .massStorage: "a USB DVD-ROM drive"
+        case .audio: "the USB audio device"
         }
     }
 

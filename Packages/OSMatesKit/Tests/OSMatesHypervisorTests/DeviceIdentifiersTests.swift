@@ -35,6 +35,11 @@ import Testing
                 [0x09, 0x12, 0x03, 0x00]
             ),
             (USBSerialPort(serial: "0123456789AB"), [0x09, 0x12, 0x05, 0x00]),
+            // The ID the table had left unused since ADR-0042 (ADR-0099).
+            (
+                USBAudioDevice(sound: MachineSound(settings: .quiet, host: nil, report: { _ in }, perform: { $0() })),
+                [0x09, 0x12, 0x04, 0x00]
+            ),
         ]
         for (device, ids) in devices {
             let descriptor = try #require(Self.deviceDescriptor(of: device))
@@ -43,9 +48,10 @@ import Testing
         }
         let ids = [
             DeviceIdentifiers.keyboard, DeviceIdentifiers.tablet, DeviceIdentifiers.opticalDrive,
-            DeviceIdentifiers.serialPort,
+            DeviceIdentifiers.serialPort, DeviceIdentifiers.audio,
         ]
-        #expect(Set(ids).count == 4)
+        #expect(Set(ids).count == 5)
+        #expect(DeviceIdentifiers.audioProduct == "OSMates Audio")
     }
 
     // What the guest agent finds its port by (ADR-0040): the port's product string, which the bootstrap holds. The

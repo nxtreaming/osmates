@@ -5,9 +5,10 @@ import Synchronization
 @testable import OSMatesHypervisor
 
 // The xHCI controller with the machine's USB devices, driven as a guest's driver could: registers, the command ring,
-// the device context base array, input and output contexts, transfer rings, event ring segments, doorbells, the
-// devices' input and the guest's counter. Work the controller schedules runs on a scripted clock, and the DVD drive's
-// reads end before the next operation, so an input runs the same each time.
+// the device context base array, input and output contexts, transfer rings with Isoch TRBs among them, event ring
+// segments, doorbells, the devices' input and the guest's counter. Work the controller schedules, the isochronous
+// scheduler's wakes among it, runs on a scripted clock, and the DVD drive's reads end before the next operation, so an
+// input runs the same each time. OSMates Audio is on port 9, as in a machine, without a Mac (ADR-0099).
 enum XHCIFuzz {
     static let ramSize = 0x4_0000
     // Offsets in RAM where a driver keeps its structures.
@@ -85,15 +86,25 @@ enum XHCIFuzz {
             guard let drive = try? OpticalDrive(image: FuzzDisc.image, serial: "0123456789AB") else {
                 fatalError("xhci: no disc image")
             }
-            let devices: [any USBDevice] = [
-                keyboard, tablet, USBSerialPort(serial: "0123456789AB"),
-                USBMassStorage(drive: drive, serial: "0123456789AB", reader: reader),
-            ]
             let clock = clock
+            let sound = MachineSound(
+                settings: .standard, host: nil, report: { _ in }, now: { clock.now }, perform: { $0() })
+            let devices: [(any USBDevice)?] = [
+                keyboard, tablet, USBSerialPort(serial: "0123456789AB"),
+                USBMassStorage(drive: drive, serial: "0123456789AB", reader: reader), nil, nil, nil, nil,
+                USBAudioDevice(sound: sound),
+            ]
             controller = XHCIController(
                 memory: ram.memory, devices: devices, interruptLine: { _ in }, sendMessage: { _, _ in },
-                guestClock: { clock.now }, after: { clock.after($0, $1) }, notice: { _ in })
+                guestClock: { clock.now }, after: { clock.after($0, $1) }, notice: { _ in }, isochronousThread: false)
             controller.writeConfiguration(0b110, at: 0x04, width: 2)
+        }
+
+        // The isochronous scheduler's wakes that are due by the scripted clock, as its thread makes them.
+        func serviceIsochronous() {
+            for _ in 0..<64 {
+                guard let next = controller.serviceIsochronous(), next <= clock.now else { return }
+            }
         }
 
         func stop() {
@@ -189,6 +200,7 @@ enum XHCIFuzz {
                 takeEvents()
             case .clock:
                 clock.advance(by: .microseconds(Int(input.integer(UInt16.self)) * 16))
+                serviceIsochronous()
             case .input:
                 let report = Data(input.bytes(upTo: 8))
                 (input.flag() ? keyboard : tablet).send(report)
@@ -414,9 +426,86 @@ enum XHCIFuzz {
             operation(.events)
         }
 
+        // Microseconds of the guest's counter since the program began.
+        var elapsed = 0
+
         mutating func clock(microseconds: Int) {
             operation(.clock)
             program.integer(UInt16(microseconds / 16))
+            elapsed += microseconds / 16 * 16
+        }
+
+        mutating func write(register offset: UInt16, _ value: UInt64) {
+            operation(.register)
+            program.flag(false)
+            program.integer(offset)
+            program.choice(2, of: 4)
+            program.flag(true)
+            program.integer(value)
+        }
+
+        mutating func poke(_ offset: UInt64, _ bytes: [UInt8]) {
+            operation(.poke)
+            program.poke(offset, bytes)
+        }
+
+        mutating func doorbell(slot: Int, _ target: UInt32) {
+            operation(.doorbell)
+            program.choice(slot, of: 17)
+            program.integer(target)
+        }
+
+        // OSMates Audio on port 9, which the address operation's eight ports do not reach: its reset, the slot's output
+        // context and an input context of the guest's own, then Address Device.
+        mutating func addressSound(slot: Int) {
+            write(register: 0x4C0, 1 << 4 | 1 << 9)
+            events()
+            let output = FuzzRAM.base + outputs + UInt64(slot % 16) * 0x400
+            poke(contexts + UInt64(slot) * 8, Self.le(output))
+            let control = FuzzRAM.base + Machine.ring(slot: slot, endpoint: 1)
+            var context = [UInt8](repeating: 0, count: 0x40)
+            context.replaceSubrange(4..<8, with: Self.le(UInt32(0b11)))
+            context.replaceSubrange(0x20..<0x24, with: Self.le(UInt32(1 << 27 | 3 << 20)))
+            context.replaceSubrange(0x24..<0x28, with: Self.le(UInt32(9 << 16)))
+            poke(inputContext, context)
+            poke(
+                inputContext + 0x40, [0, 0, 0, 0] + Self.le(UInt32(3 << 1 | 4 << 3 | 64 << 16)) + Self.le(control | 1))
+            command(11, slot: slot, parameter: FuzzRAM.base + inputContext)
+            events()
+        }
+
+        // Its descriptors, its configuration, the speaker's and then, when asked, the microphone's alternate 1, a
+        // clock's frequency, and the three isochronous endpoints each 2^3 microframes.
+        mutating func configureSound(slot: Int, microphone: Bool) {
+            control(slot: slot, USBSetup(requestType: 0x80, request: 0x06, value: 0x0100, length: 18))
+            control(slot: slot, USBSetup(requestType: 0x80, request: 0x06, value: 0x0200, length: 226))
+            control(slot: slot, USBSetup(requestType: 0x00, request: 0x09, value: 1))
+            control(slot: slot, USBSetup(requestType: 0x01, request: 0x0B, value: 1, index: 1))
+            if microphone {
+                control(slot: slot, USBSetup(requestType: 0x01, request: 0x0B, value: 1, index: 2))
+            }
+            control(slot: slot, USBSetup(requestType: 0xA1, request: 0x01, value: 0x0100, index: 0x0100, length: 4))
+            configure(slot: slot, [(2, 1, 196, 3), (3, 5, 4, 3), (5, 5, 98, 3)])
+            events()
+        }
+
+        // `count` Isoch TRBs from the TRB at `index` of an endpoint's ring: SIA, or the frame given, with IOC.
+        mutating func isochronous(
+            slot: Int, endpoint: Int, at index: Int = 0, count: UInt16 = 1, length: UInt32, buffer: UInt64,
+            frame: Int? = nil, chain: Bool = false
+        ) {
+            let start = frame.map { UInt32($0 & 0x7FF) << 20 } ?? 1 << 31
+            fill(
+                at: Machine.ring(slot: slot, endpoint: endpoint) + UInt64(index * 16), count: count,
+                parameter: FuzzRAM.base + buffer, status: length,
+                control: 5 << 10 | 1 << 5 | (chain ? 1 << 4 : 0) | start | 1)
+        }
+
+        // The frame of the guest's counter now, as MFINDEX shows it.
+        var frame: Int { elapsed / 1000 }
+
+        static func le<T: FixedWidthInteger>(_ value: T) -> [UInt8] {
+            withUnsafeBytes(of: value.littleEndian) { Array($0) }
         }
 
         mutating func input(keyboard: Bool, _ report: [UInt8]) {
@@ -562,10 +651,73 @@ enum XHCIFuzz {
         loop.program.integer(UInt32(4))
         loop.events()
 
+        // OSMates Audio on port 9 as Windows streams it: SIA TDs on the speaker, its feedback and the microphone, a
+        // Frame ID TD in the window, one outside it that gets Missed Service, and the scheduler's wakes in between.
+        var streams = Program()
+        streams.start()
+        streams.events()
+        streams.command(9)
+        streams.addressSound(slot: 1)
+        streams.configureSound(slot: 1, microphone: true)
+        streams.isochronous(slot: 1, endpoint: 2, count: 16, length: 196, buffer: buffers)
+        streams.isochronous(slot: 1, endpoint: 3, count: 16, length: 4, buffer: buffers + 0x1000)
+        streams.isochronous(slot: 1, endpoint: 5, count: 16, length: 98, buffer: buffers + 0x2000)
+        for endpoint: UInt32 in [2, 3, 5] {
+            streams.doorbell(slot: 1, endpoint)
+        }
+        for _ in 0..<4 {
+            streams.clock(microseconds: 1008)
+            streams.events()
+        }
+        streams.isochronous(slot: 1, endpoint: 2, at: 16, length: 196, buffer: buffers, frame: streams.frame + 20)
+        streams.isochronous(slot: 1, endpoint: 2, at: 17, length: 196, buffer: buffers, frame: streams.frame + 1000)
+        streams.doorbell(slot: 1, 2)
+        for _ in 0..<3 {
+            streams.clock(microseconds: 8000)
+            streams.events()
+        }
+
+        // The bounds: nine TRBs in a TD and a TD past its packet end with TRB Error, the microphone's endpoint at
+        // alternate 0 takes no TD, Stop Endpoint before a TD's time, another alternate after the doorbell, and a second
+        // Address Device that moves the port to a newer slot.
+        var bounds = Program()
+        bounds.start()
+        bounds.events()
+        bounds.command(9)
+        bounds.addressSound(slot: 1)
+        bounds.configureSound(slot: 1, microphone: false)
+        bounds.isochronous(slot: 1, endpoint: 2, count: 9, length: 16, buffer: buffers, chain: true)
+        bounds.doorbell(slot: 1, 2)
+        bounds.events()
+        let ring = FuzzRAM.base + Machine.ring(slot: 1, endpoint: 2)
+        bounds.command(16, slot: 1, endpoint: 2, parameter: ring + 9 * 16 | 1)
+        bounds.isochronous(slot: 1, endpoint: 2, at: 9, length: 1000, buffer: buffers)
+        bounds.doorbell(slot: 1, 2)
+        bounds.isochronous(slot: 1, endpoint: 5, count: 2, length: 98, buffer: buffers + 0x2000)
+        bounds.doorbell(slot: 1, 5)
+        bounds.events()
+        bounds.command(16, slot: 1, endpoint: 2, parameter: ring + 10 * 16 | 1)
+        bounds.isochronous(slot: 1, endpoint: 2, at: 10, count: 4, length: 196, buffer: buffers)
+        bounds.doorbell(slot: 1, 2)
+        bounds.command(15, slot: 1, endpoint: 2)
+        bounds.clock(microseconds: 5008)
+        bounds.events()
+        bounds.isochronous(slot: 1, endpoint: 3, count: 4, length: 4, buffer: buffers + 0x1000)
+        bounds.doorbell(slot: 1, 3)
+        bounds.control(slot: 1, USBSetup(requestType: 0x01, request: 0x0B, value: 0, index: 1))
+        bounds.clock(microseconds: 10_000)
+        bounds.events()
+        bounds.command(9)
+        bounds.addressSound(slot: 2)
+        bounds.doorbell(slot: 1, 2)
+        bounds.clock(microseconds: 5008)
+        bounds.events()
+
         return [
             FuzzSeed("keyboard", keyboard.program.bytes), FuzzSeed("tablet-commands", tablet.program.bytes),
             FuzzSeed("dvd-drive", drive.program.bytes), FuzzSeed("serial-port", serial.program.bytes),
-            FuzzSeed("looping-td", loop.program.bytes),
+            FuzzSeed("looping-td", loop.program.bytes), FuzzSeed("audio-streams", streams.program.bytes),
+            FuzzSeed("audio-bounds", bounds.program.bytes),
         ]
     }
 }

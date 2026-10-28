@@ -63,7 +63,8 @@ enum USBDeviceFuzz {
         }
     }
 
-    private static func run(
+    // The audio device's target runs it too, with its own host operations.
+    static func run(
         _ device: any USBDevice, _ input: inout FuzzInput, after: () -> Void = {},
         host: (inout FuzzInput) -> Void
     ) {
