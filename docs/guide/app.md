@@ -90,6 +90,12 @@ Keys sends what your Mac keeps for itself, and keys a Mac keyboard lacks, such a
 
 Start, or Resume in the library, brings a suspended machine back where it was, even after your Mac restarts.
 
+## When the Mac sleeps
+
+Running machines pause when your Mac goes to sleep and continue when it wakes, with their clock set again and their network as it was. While the Mac sleeps, programs in the guest and requests already sent to it wait; a new request is refused until the Mac wakes. Resume or Shut Down in the machine's window ends the pause at once.
+
+To keep your Mac from going to sleep on its own while a machine runs, as for a server or a CI runner, turn on Prevent automatic sleeping while this machine runs in the machine's Power pane, or run `osmates vm set dev --keep-awake`. Closing the lid, choosing Sleep from the Apple menu or a low battery still puts the Mac to sleep, and the display still turns off. Clones of the machine and `osmates run` keep the setting.
+
 ## Quit a machine
 
 Quitting a machine turns it off, so OSMates asks first: Suspend, Shut Down or Cancel. Quit with ⌘Q in the machine's window once you've released the keyboard, or from its Dock icon. Shut Down can close the guest's apps without saving. Closing the window doesn't quit, and the machine keeps running.
@@ -110,6 +116,7 @@ Machine Settings… has these panes:
 - Storage: the disk's size, while the machine is shut down;
 - Display, any time;
 - Sound: a Windows machine's mute and microphone, and where it plays, any time;
+- Power: whether the machine keeps the Mac awake while it runs, any time ([When the Mac sleeps](#when-the-mac-sleeps));
 - Network, while the machine is shut down;
 - Sharing: shared folders, and a Windows machine's clipboard, any time;
 - Snapshots: how many to keep, and hourly or daily ones;

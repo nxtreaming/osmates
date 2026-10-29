@@ -49,6 +49,9 @@
   waits for a machine that was already shutting down. Point 7 is amended by
   [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md): the loop's detail names the stop
   code's number only, or says a stop code showed; its `stopCodeShown` event keeps the name read off the screen.
+  Point 2 is amended by [ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md): a hold for
+  the Mac's sleep reads no screen and does not turn the machine off, the guest is asked once the Mac is awake, and the
+  grace's end moves out by the hold.
 - Date: 2026-10-18
 - Evidence: `WindowsScreenTests`, `GuestRestartsTests`, `ShutdownWaitTests`, `DeadlineTests`,
   `TextRecognitionDeadlineTests`, `TerminationSignalTests`, `NVMeTests.countsTheBytesOfWritesThatWentThrough`,

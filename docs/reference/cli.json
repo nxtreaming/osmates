@@ -1122,6 +1122,44 @@
                 "valueName": "no-microphone"
               },
               {
+                "abstract": "Keep the Mac from sleeping on its own while the machine runs; its lid still sleeps the Mac.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "keep-awake"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "keep-awake"
+                },
+                "shouldDisplay": true,
+                "valueName": "keep-awake"
+              },
+              {
+                "abstract": "Keep the Mac from sleeping on its own while the machine runs; its lid still sleeps the Mac.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "no-keep-awake"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "no-keep-awake"
+                },
+                "shouldDisplay": true,
+                "valueName": "no-keep-awake"
+              },
+              {
                 "abstract": "Print machine-readable JSON.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -1142,7 +1180,7 @@
               }
             ],
             "commandName": "set",
-            "discussion": "--clipboard says how a Windows machine's clipboard meets the Mac's pasteboard: off, to-guest (the Mac's content on Edit > Paste in the machine's window), to-mac (what changes in the guest while its window is in front) or both.\n\n--shortcuts says how Command reaches a Windows or Linux guest from the machine's window: mac, the default, makes ⌘C Ctrl+C, ⌘Tab Alt+Tab and ⌘Space the Windows or Super key; pc makes Command the Windows or Super key. Agents' keys go as named either way. macOS machines get the Mac's keys as they are.\n\n--share gives a machine a folder of the Mac, which Windows shows under its share drive, such as Z:\\name, and Linux and macOS under /mnt/osmates/name and /Volumes/osmates/name once the guest agent has mounted them. A share of the same name is replaced, which is how --read-only goes on or off for one. --read-only keeps the guest from changing the shares the command gives. The Mac's changes to a writable share reach the guest's file watchers as changes; --no-events leaves them out for the shares the command gives. --unshare takes one away.\n\n--forward listens on the Mac's 127.0.0.1 and ::1 and carries each connection through the guest agent to the guest: to its localhost unless an address it has is given, such as 8080:80, 15353:53/udp or 9000:[::1]:9000. A forward of a port already forwarded replaces its target; --unforward 8080 or 15353/udp removes one. Mac ports below 1024 are refused: only root binds them there. A Mac program that starts later on the same port loses its localhost clients to the forward until --unforward removes it. Clones and `osmates run` get none.\n\n--cpus, --memory, --processor-name and --network change only while the machine is shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its engine's limits and its system's minimums. --network is nat, or shared:<name>, a network machines share; the machine keeps its MAC address. Machines on a shared network lose their connection for a few seconds, and get new addresses, when osmatesd restarts.\n\n--record on keeps each agent's session on the machine: the screenshots it got, a screen after each of its steps while it held the machine, the accessibility trees it read and its programs' output, for 14 days, outside Time Machine; `osmates recordings` lists, shows and exports them. --record video also keeps an HEVC video of the display while the agent holds the machine, on the Mac's hardware encoder, without sound. It applies at once, and an agent's session already going is recorded from its next call. Clones keep it; the agent-sandbox preset turns it on. Agents can't change it or read recordings through OSMates.\n\n--mute and --no-mute say whether the Mac plays a Windows machine's sound; muted, the guest still plays. --microphone and --no-microphone say whether the guest hears the Mac's microphone. It's off on every new machine and clone. Turned on while the machine runs, macOS asks once whether OSMates may use the microphone; the guest hears it only while it records and no agent drives the machine, and silence otherwise. Both apply at once while the machine runs, and only to machines on OSMates' engine. Machines that agents make or clone, and throwaway runs, start muted.\n\n--processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when the machine was made.\n\n--disk grows the disk of a machine that is shut down, such as to 96G, as a job that Control-C cancels; a disk never shrinks, and the same size asks the guest again. The guest grows its system volume to fill the disk at its next start, which `osmates vm info` shows. A macOS machine's recovery container moves to the disk's new end first. A snapshot keeps the size it was taken with, which a revert to it or a clone of it gives back. The other options apply once the disk has grown.\n\nA machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares, forwards, mute and microphone.",
+            "discussion": "--clipboard says how a Windows machine's clipboard meets the Mac's pasteboard: off, to-guest (the Mac's content on Edit > Paste in the machine's window), to-mac (what changes in the guest while its window is in front) or both.\n\n--shortcuts says how Command reaches a Windows or Linux guest from the machine's window: mac, the default, makes ⌘C Ctrl+C, ⌘Tab Alt+Tab and ⌘Space the Windows or Super key; pc makes Command the Windows or Super key. Agents' keys go as named either way. macOS machines get the Mac's keys as they are.\n\n--share gives a machine a folder of the Mac, which Windows shows under its share drive, such as Z:\\name, and Linux and macOS under /mnt/osmates/name and /Volumes/osmates/name once the guest agent has mounted them. A share of the same name is replaced, which is how --read-only goes on or off for one. --read-only keeps the guest from changing the shares the command gives. The Mac's changes to a writable share reach the guest's file watchers as changes; --no-events leaves them out for the shares the command gives. --unshare takes one away.\n\n--forward listens on the Mac's 127.0.0.1 and ::1 and carries each connection through the guest agent to the guest: to its localhost unless an address it has is given, such as 8080:80, 15353:53/udp or 9000:[::1]:9000. A forward of a port already forwarded replaces its target; --unforward 8080 or 15353/udp removes one. Mac ports below 1024 are refused: only root binds them there. A Mac program that starts later on the same port loses its localhost clients to the forward until --unforward removes it. Clones and `osmates run` get none.\n\n--cpus, --memory, --processor-name and --network change only while the machine is shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its engine's limits and its system's minimums. --network is nat, or shared:<name>, a network machines share; the machine keeps its MAC address. Machines on a shared network lose their connection for a few seconds, and get new addresses, when osmatesd restarts.\n\n--record on keeps each agent's session on the machine: the screenshots it got, a screen after each of its steps while it held the machine, the accessibility trees it read and its programs' output, for 14 days, outside Time Machine; `osmates recordings` lists, shows and exports them. --record video also keeps an HEVC video of the display while the agent holds the machine, on the Mac's hardware encoder, without sound. It applies at once, and an agent's session already going is recorded from its next call. Clones keep it; the agent-sandbox preset turns it on. Agents can't change it or read recordings through OSMates.\n\n--mute and --no-mute say whether the Mac plays a Windows machine's sound; muted, the guest still plays. --microphone and --no-microphone say whether the guest hears the Mac's microphone. It's off on every new machine and clone. Turned on while the machine runs, macOS asks once whether OSMates may use the microphone; the guest hears it only while it records and no agent drives the machine, and silence otherwise. Both apply at once while the machine runs, and only to machines on OSMates' engine. Machines that agents make or clone, and throwaway runs, start muted.\n\n--keep-awake keeps the Mac from sleeping on its own while the machine starts, runs or stops, on either engine; --no-keep-awake, the default, lets it sleep. Closing a laptop's lid, the Apple menu's Sleep and a low battery still sleep the Mac; the machine pauses then and continues when the Mac wakes. The display still turns off. Clones and osmates run keep it; machines agents make or clone don't.\n\n--processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when the machine was made.\n\n--disk grows the disk of a machine that is shut down, such as to 96G, as a job that Control-C cancels; a disk never shrinks, and the same size asks the guest again. The guest grows its system volume to fill the disk at its next start, which `osmates vm info` shows. A macOS machine's recovery container moves to the disk's new end first. A snapshot keeps the size it was taken with, which a revert to it or a clone of it gives back. The other options apply once the disk has grown.\n\nA machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares, forwards, mute, microphone and --keep-awake.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -1262,7 +1300,7 @@
               }
             ],
             "commandName": "stop",
-            "discussion": "Returns at once. The guest agent shuts Windows and macOS down; Linux, and a guest whose agent does not answer, get a press of the power button. A guest still running 30 seconds later is turned off, and `vm events` says so; during a snapshot the 30 seconds start once it ends, up to 2 minutes later. A Windows whose agent took the shutdown, or that shows that it is installing updates, is not turned off then: it gets as long as it writes to its disk or its update progresses, up to 2 hours, and `vm info` shows how far it is. A machine paused with `vm pause` or its window resumes first; one the host holds (a full volume, or a TPM state it cannot save) is turned off at once, unless Windows is at such work. One paused because its volume is nearly full resumes for its shutdown on the room it kept, and is turned off only if that room runs out. --force turns the machine off at once. An ephemeral machine with a workspace takes its diff while it stops, and this says where the patch goes; one whose agent does not answer, whose diff fails, that the host holds paused or that is forced off is kept, until `osmates workspace diff` takes the diff or `osmates vm delete` drops it. A suspended machine is refused unless --discard throws its saved memory away.",
+            "discussion": "Returns at once. The guest agent shuts Windows and macOS down; Linux, and a guest whose agent does not answer, get a press of the power button. A guest still running 30 seconds later is turned off, and `vm events` says so; during a snapshot the 30 seconds start once it ends, up to 2 minutes later. A Windows whose agent took the shutdown, or that shows that it is installing updates, is not turned off then: it gets as long as it writes to its disk or its update progresses, up to 2 hours, and `vm info` shows how far it is. A machine paused with `vm pause` or its window resumes first; one the host holds (a full volume, or a TPM state it cannot save) is turned off at once, unless Windows is at such work. One paused because its volume is nearly full resumes for its shutdown on the room it kept, and is turned off only if that room runs out. One paused while the Mac sleeps waits for the Mac to wake, then shuts down; the 30 seconds leave the sleep out. --force turns the machine off at once. An ephemeral machine with a workspace takes its diff while it stops, and this says where the patch goes; one whose agent does not answer, whose diff fails, that the host holds paused or that is forced off is kept, until `osmates workspace diff` takes the diff or `osmates vm delete` drops it. A suspended machine is refused unless --discard throws its saved memory away.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -1304,7 +1342,7 @@
               }
             ],
             "commandName": "resume",
-            "discussion": "A machine its host holds, as for a full volume, resumes by itself once the host can go on.",
+            "discussion": "It also ends a pause while the Mac sleeps, which otherwise ends by itself when the Mac wakes. A machine its host holds, as for a full volume, resumes by itself once the host can go on.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

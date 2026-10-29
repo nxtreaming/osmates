@@ -16,6 +16,8 @@
   [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): a daemon adopts only a worker of
   its own build, a worker of another build announces itself and serves `end`, and the envelope carries the sender's
   build instead of a contract version.
+  Point 3's move and a join after the Mac woke share one task
+  ([ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md)).
 - Date: 2026-10-07
 - Evidence: [spike S3b](../spikes/2026-10-07-s3b-daemon-restart.md), `IntegrationTests.DaemonRestart`
 

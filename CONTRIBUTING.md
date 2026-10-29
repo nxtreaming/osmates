@@ -85,6 +85,16 @@ the step deletes it after. The step then plays an inaudible tone through the Mac
 the Mac's microphone only when macOS already allows the worker, never asking.
 `IntegrationTests.CoreAudioSound` plays silence on the Mac's default output, and records from its default input only when
 macOS already allows the test process ([ADR-0099](docs/adr/0099-engine-machines-play-and-record-through-a-usb-audio-device.md)).
+`IntegrationTests.HostSleep` and the Windows suite's `host-sleep` step feign the Mac's sleep for their machine alone
+through a Debug worker's `TestHostSleep` default, keyed by machine, `asleep` or `awake`, which only a Debug build reads
+and only its changes count; they delete it after. Each deletes its guest's default route once, before a sleep, and
+reads the worker's keep-awake assertion from `pmset -g assertions`. Real sleeps need a night: `sudo
+scripts/schedule-wakes.sh HH:MM`, the only root step, schedules 135 wakes from that time, and
+`swift scripts/sleep-cycles.swift --cycles 50 --keep-awake-from 26 <machine>...`, started in the background, sleeps the
+Mac with `pmset sleepnow` between them, 50 short sleeps and a long one a machine, one machine at a time, and stops at the
+first key or click; with `--injected` it holds the machines through `TestHostSleep` instead, at any time, and with
+`--dry-run` it prints the plan for the `pmset -g sched` lines on its input, which `schedule-wakes.sh --dry-run HH:MM`
+prints without root ([ADR-0109](docs/adr/0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md)).
 `make integration` also builds the state probe, `OSMatesStateProbe`, into `.build/state-probe` and signs it ad hoc with
 the hypervisor entitlement: `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC` saves a small machine's
 vCPUs and GIC with it in one process and restores them in another

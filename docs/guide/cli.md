@@ -120,9 +120,10 @@ osmates vm set win --processor-name "Lab CPU"
 osmates vm set dev --disk 64G
 osmates vm set dev --record on
 osmates vm set win --no-mute --microphone
+osmates vm set runner --keep-awake
 ```
 
-CPUs, memory, the network, the disk and the processor's name change while the machine is shut down, CPUs and memory within the limits of your Mac. The rest change at once. `--record` is `off`, `on` or `video`, which also keeps a video of the display ([AI agents](agents.md#record-what-agents-do)). `--mute` and `--microphone`, and their `--no-` forms, are for Windows machines: the microphone is off until you turn it on, and macOS asks once then. [The app](app.md#change-a-machines-settings) has the same settings.
+CPUs, memory, the network, the disk and the processor's name change while the machine is shut down, CPUs and memory within the limits of your Mac. The rest change at once. `--record` is `off`, `on` or `video`, which also keeps a video of the display ([AI agents](agents.md#record-what-agents-do)). `--mute` and `--microphone`, and their `--no-` forms, are for Windows machines: the microphone is off until you turn it on, and macOS asks once then. `--keep-awake` keeps the Mac from going to sleep on its own while the machine runs; closing the lid, the Apple menu's Sleep and a low battery still sleep the Mac, and the machine pauses until it wakes ([When the Mac sleeps](app.md#when-the-mac-sleeps)). [The app](app.md#change-a-machines-settings) has the same settings.
 
 ## Read the audit trail
 

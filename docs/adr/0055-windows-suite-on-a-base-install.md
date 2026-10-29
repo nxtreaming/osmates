@@ -71,6 +71,8 @@
   only its own bases), point 9 (the choice of a base, retention and file stamps move to `IntegrationBase`, which the
   macOS base shares) and point 10 (`MacOS` runs on a base's clone unless its change touches the install). It also drops
   the manifest's `usedAt`, which no point named and nothing read.
+  Point 1 is amended by [ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md): the
+  `host-sleep` step comes after `activity`, 67 steps.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `comparesDevicesWithoutSerials`,
