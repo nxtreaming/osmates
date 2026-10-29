@@ -363,57 +363,14 @@ struct WindowsSuitePlanTests {
         #expect(unreadable?.description.contains("is unreadable") == true)
     }
 
+    // IntegrationBaseTests covers the choice; this is the Windows inputs' name going into it.
     @Test func choosesABase() {
-        let base = Self.manifest()
-        let fresh = Manifest.Candidate(name: base.name, inputs: base.inputs, reasons: [])
-        #expect(Manifest.choice(for: Self.inputs, among: [fresh]) == .reuse(base.name))
-
-        let started = Manifest.Candidate(name: base.name, inputs: base.inputs, reasons: ["started"])
-        #expect(Manifest.choice(for: Self.inputs, among: [started]) == .make(base.name, replacing: true))
-        let marked = Manifest.Candidate(name: base.name, inputs: base.inputs, reasons: ["other devices"])
-        #expect(Manifest.choice(for: Self.inputs, among: [marked]) == .make(base.name, replacing: true))
-
-        var runningClone = started
-        runningClone.runningClones = ["qa-qa08"]
-        #expect(Manifest.choice(for: Self.inputs, among: [runningClone]) == .refuse(base.name, running: "qa-qa08"))
-        var runningBase = started
-        runningBase.isRunning = true
-        #expect(Manifest.choice(for: Self.inputs, among: [runningBase]) == .refuse(base.name, running: base.name))
-        var justStarted = fresh
-        justStarted.isRunning = true
-        #expect(Manifest.choice(for: Self.inputs, among: [justStarted]) == .refuse(base.name, running: base.name))
-        #expect(Manifest.choice(for: Self.inputs, among: []) == .make(base.name, replacing: false))
-
-        var other = Self.inputs
-        other.answerDisc = "other"
-        let older = Manifest.Candidate(name: Manifest.name(for: other), inputs: other, reasons: ["the answer disc"])
-        #expect(Manifest.choice(for: Self.inputs, among: [older]) == .make(base.name, replacing: false))
-    }
-
-    @Test func keepsOneBase() {
-        typealias Machine = Manifest.LibraryMachine
-        let machines = [
-            Machine(id: "1", name: "winbase-3f2a9c1"),
-            Machine(id: "2", name: "winbase-0000001"),
-            Machine(id: "3", name: "winbase-0000002"),
-            Machine(id: "4", name: "it-win-ab12cd", origin: "3", isRunning: true),
-            Machine(id: "5", name: "winbase-0000003", hasManifest: false),
-            Machine(id: "6", name: "winbase-0000004", isRunning: true),
-            Machine(id: "7", name: "qa-qa08", origin: "2"),
-            Machine(id: "8", name: "winbase-office"),
-            Machine(id: "9", name: "winbase-3F2A9C1"),
-            Machine(id: "10", name: "winbase-0000005", origin: "1"),
-            Machine(id: "11", name: "winbase-0000006", user: "ngoquocdat"),
-            Machine(id: "12", name: "winbase-0000007", system: .linux),
-            Machine(id: "13", name: "windev", user: "ngoquocdat", hasManifest: false),
-        ]
-
-        let retention = Manifest.retention(of: machines, current: "winbase-3f2a9c1")
-
-        #expect(retention.kept == ["winbase-3f2a9c1", "winbase-0000002", "winbase-0000004"])
-        #expect(retention.deleted == ["winbase-0000001", "winbase-0000003"])
-        #expect(!machines[12].isBase && !machines[12].isUnfinishedBase)
-        #expect(machines[4].isUnfinishedBase && !machines[4].isBase)
+        let name = Manifest.name(for: Self.inputs)
+        #expect(Manifest.choice(for: Self.inputs, among: []) == .make(name, replacing: false))
+        let fresh = Manifest.Candidate(name: name, inputs: Self.inputs, reasons: [])
+        #expect(Manifest.choice(for: Self.inputs, among: [fresh]) == .reuse(name))
+        let marked = Manifest.Candidate(name: name, inputs: Self.inputs, reasons: ["other devices"])
+        #expect(Manifest.choice(for: Self.inputs, among: [marked]) == .make(name, replacing: true))
     }
 
     @Test func comparesDevicesWithoutSerials() {
@@ -452,7 +409,6 @@ struct WindowsSuitePlanTests {
         #expect(!Manifest.isBaseName("windev") && !Manifest.isBaseName("winbase-3f2a9c12"))
 
         var manifest = Self.manifest()
-        manifest.usedAt = Self.madeAt.addingTimeInterval(3600)
         manifest.hardwareChanged = Manifest.HardwareChange(seenAt: Self.madeAt, tree: "5ffc4b9", lines: ["+a"])
         #expect(try Manifest.decode(manifest.encoded()) == manifest)
     }

@@ -271,7 +271,6 @@ final class WindowsRun {
         try made(decoder.decode(MachineConfiguration.self, from: Data(output.utf8)))
         self.base = base
         origin = manifest
-        try WindowsLibrary.markUsed(base)
     }
 
     // A kept clone of a listed base, cloned first when a base is named too. A running one restarts when its worker
@@ -577,7 +576,7 @@ final class WindowsRun {
         let extents = try await IntegrationEnvironment.extents(of: disk)
         print(
             "FX-21: \(name)'s disk is in \(extents) extents after "
-                + "\(Plan.duration((ContinuousClock.now - started).seconds)) of fragmenting.")
+                + "\(IntegrationBase.duration((ContinuousClock.now - started).seconds)) of fragmenting.")
         try await answers()
         return extents
     }
