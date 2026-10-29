@@ -11,6 +11,12 @@
         }
       }
     },
+    "%@ (deleted)" : {
+
+    },
+    "%@ already uses these tools." : {
+
+    },
     "%@ asks for permission" : {
 
     },
@@ -78,6 +84,9 @@
     "%@ has no display; reach it with ssh or `osmates vm exec`." : {
 
     },
+    "%@ has no entry for OSMates." : {
+
+    },
     "%@ has used this machine since %@." : {
       "localizations" : {
         "en" : {
@@ -116,6 +125,19 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "%@ was not exported" : {
+
+    },
+    "%@ was not found in the folders its installers use. Connect %@ from Terminal, where your PATH finds it:" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ was not found in the folders its installers use. Connect %2$@ from Terminal, where your PATH finds it:"
           }
         }
       }
@@ -199,10 +221,16 @@
         }
       }
     },
+    "%@, always" : {
+
+    },
     "%@, copied first." : {
 
     },
     "%@, copied first. OSMates checks that this Mac can run it before it installs." : {
+
+    },
+    "%@, for its session" : {
 
     },
     "%@, from gzip" : {
@@ -210,6 +238,16 @@
     },
     "%@, paused" : {
 
+    },
+    "%@, until %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, until %2$@"
+          }
+        }
+      }
     },
     "%@, used by “%@”" : {
       "localizations" : {
@@ -240,6 +278,9 @@
           }
         }
       }
+    },
+    "%@; asks again first" : {
+
     },
     "%@; OSMates checks that it starts once it is unpacked." : {
 
@@ -319,6 +360,9 @@
         }
       }
     },
+    "%lld lines of the recording could not be read." : {
+
+    },
     "%lld more waiting" : {
 
     },
@@ -335,10 +379,33 @@
         }
       }
     },
-    ", asks again first" : {
+    "%lld records could not be written from %@ to %@: %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld records could not be written from %2$@ to %3$@: %4$@."
+          }
+        }
+      }
+    },
+    "%lld steps and %lld files are in %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld steps and %2$lld files are in %3$@."
+          }
+        }
+      }
+    },
+    "24 Hours counts from now. A session that runs keeps only what is ticked." : {
 
     },
     "<name>" : {
+
+    },
+    "A file changed meanwhile, so nothing was written to it. This is the change now." : {
 
     },
     "a Jinja template" : {
@@ -393,10 +460,19 @@
     "Acknowledgments" : {
 
     },
+    "Action" : {
+
+    },
+    "Actions" : {
+
+    },
     "Activity" : {
 
     },
     "Add" : {
+
+    },
+    "Add Folder…" : {
 
     },
     "Add Key…" : {
@@ -406,6 +482,9 @@
 
     },
     "Add Shared Folder" : {
+
+    },
+    "Added: %@" : {
 
     },
     "Adding…" : {
@@ -423,7 +502,22 @@
     "Agent activity" : {
 
     },
+    "Agent Permissions…" : {
+
+    },
     "Agents" : {
+
+    },
+    "Agents That May Use It" : {
+
+    },
+    "All" : {
+
+    },
+    "All Machines" : {
+
+    },
+    "All Sessions" : {
 
     },
     "Allow" : {
@@ -488,6 +582,18 @@
         }
       }
     },
+    "Allow an Agent" : {
+
+    },
+    "Allow an agent’s program to use a machine before it asks" : {
+
+    },
+    "Allow an Agent…" : {
+
+    },
+    "Allow on Another Machine…" : {
+
+    },
     "Allow OSMates in System Settings > General > Login Items & Extensions. Your machines come back once it runs." : {
 
     },
@@ -497,7 +603,13 @@
     "Always" : {
 
     },
+    "An agent" : {
+
+    },
     "An agent made it." : {
+
+    },
+    "An app may run OSMates through a helper that OSMates knows by its own signature. Such an agent is best allowed by picking it here once it has asked." : {
 
     },
     "An arm64 cloud image, qcow2, RAW or ASIF, from a file or a URL" : {
@@ -509,16 +621,28 @@
     "Another snapshot of %@ has this name." : {
 
     },
+    "Answer…" : {
+
+    },
     "Apple did not answer: %@" : {
 
     },
     "Applying…" : {
 
     },
+    "Apps" : {
+
+    },
     "Ask" : {
 
     },
     "Ask the guest to shut down; it is stopped after 30 seconds, unless Windows is still working on its shutdown" : {
+
+    },
+    "Asked" : {
+
+    },
+    "Asked For" : {
 
     },
     "Asking Apple for the newest macOS…" : {
@@ -537,6 +661,9 @@
 
     },
     "Available for Windows machines." : {
+
+    },
+    "Back" : {
 
     },
     "Background Service" : {
@@ -589,16 +716,51 @@
     "Cancel Start" : {
 
     },
+    "Cancelled" : {
+
+    },
     "Cancelling…" : {
 
     },
+    "Change %@’s Tools" : {
+
+    },
+    "Changed" : {
+
+    },
+    "Changed %@. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Changed %1$@. %2$@"
+          }
+        }
+      }
+    },
     "Change…" : {
+
+    },
+    "Checked %lld files, %@. %lld of %lld heads matched." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Checked %1$lld files, %2$@. %3$lld of %4$lld heads matched."
+          }
+        }
+      }
+    },
+    "Checking every record of the trail…" : {
 
     },
     "Checking the image…" : {
 
     },
     "Checking the room the machine needs…" : {
+
+    },
+    "Checking the video’s SHA-256…" : {
 
     },
     "Checksum" : {
@@ -609,6 +771,35 @@
     },
     "Choose Another System…" : {
 
+    },
+    "Choose Program…" : {
+
+    },
+    "Choose the program that runs OSMates’ MCP server." : {
+
+    },
+    "Click %lld times at %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Click %1$lld times at %2$@"
+          }
+        }
+      }
+    },
+    "Click at %@" : {
+
+    },
+    "Cloned it from %@: may %@, what it may do there" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Cloned it from %1$@: may %2$@, what it may do there"
+          }
+        }
+      }
     },
     "cloud-init applies it at the first boot with OSMates' account and agent; where both set a value, yours wins." : {
 
@@ -622,10 +813,41 @@
     "Collect Diagnostics…" : {
 
     },
+    "Connect" : {
+
+    },
+    "Connect %@ to OSMates" : {
+
+    },
     "Connect an Agent" : {
 
     },
+    "Connected %@. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Connected %1$@. %2$@"
+          }
+        }
+      }
+    },
+    "Connected to Another Copy of OSMates" : {
+
+    },
+    "Connected with %@ tools" : {
+
+    },
+    "Connect…" : {
+
+    },
+    "Copy Records" : {
+
+    },
     "Copy the command, to type it in the guest" : {
+
+    },
+    "copy with this Mac" : {
 
     },
     "CPU time this machine takes on the Mac, as Activity Monitor counts it: a whole core is 100 percent." : {
@@ -777,7 +999,42 @@
     "Delete “%@”?" : {
 
     },
+    "Deleted" : {
+
+    },
+    "Deletes %@, %@’s copy of OSMates’ tools." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Deletes %1$@, %2$@’s copy of OSMates’ tools."
+          }
+        }
+      }
+    },
     "Delete…" : {
+
+    },
+    "Details" : {
+
+    },
+    "Disconnect" : {
+
+    },
+    "Disconnect %@ from OSMates" : {
+
+    },
+    "Disconnected %@. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Disconnected %1$@. %2$@"
+          }
+        }
+      }
+    },
+    "Disconnect…" : {
 
     },
     "Disk" : {
@@ -810,7 +1067,23 @@
     "Downloading, %@" : {
 
     },
+    "Drag from %@ to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Drag from %1$@ to %2$@"
+          }
+        }
+      }
+    },
     "Duration" : {
+
+    },
+    "Edit What the Agent May Do" : {
+
+    },
+    "Edit…" : {
 
     },
     "End Agent Session" : {
@@ -819,10 +1092,25 @@
     "Ended" : {
 
     },
+    "Error" : {
+
+    },
     "Every day" : {
 
     },
     "Every hour" : {
+
+    },
+    "Everyone" : {
+
+    },
+    "Exported %@" : {
+
+    },
+    "Exported %@ with problems" : {
+
+    },
+    "Export…" : {
 
     },
     "Failed" : {
@@ -849,6 +1137,12 @@
     "Finishing the Update" : {
 
     },
+    "First Seen" : {
+
+    },
+    "Folders Whose Copies Don’t Ask" : {
+
+    },
     "For 24 Hours" : {
 
     },
@@ -862,6 +1156,9 @@
 
     },
     "Force Stop…" : {
+
+    },
+    "forward ports" : {
 
     },
     "Forward this Mac's ports to it, and change its network" : {
@@ -885,10 +1182,19 @@
     "Frees about %@" : {
 
     },
+    "From" : {
+
+    },
     "From this Mac" : {
 
     },
     "From “%@”" : {
+
+    },
+    "Full" : {
+
+    },
+    "Gave the machine back" : {
 
     },
     "GB" : {
@@ -952,6 +1258,9 @@
     "Hardware" : {
 
     },
+    "Has" : {
+
+    },
     "Headless" : {
 
     },
@@ -973,11 +1282,24 @@
     "Hourly snapshot" : {
 
     },
+    "Identifier" : {
+
+    },
     "If it’s running, it’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost." : {
 
     },
     "If macOS denied the folder, allow OSMatesWorker in System Settings > Privacy & Security > Files and Folders." : {
 
+    },
+    "If you set %@ for %@, it reads its settings from another file. Connect it from Terminal instead:" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "If you set %1$@ for %2$@, it reads its settings from another file. Connect it from Terminal instead:"
+          }
+        }
+      }
     },
     "Image" : {
 
@@ -1024,10 +1346,22 @@
     "It asks to install a machine from %@. The machine gets what the file holds." : {
 
     },
+    "It is still recording." : {
+
+    },
     "It is this Mac's name, or localhost." : {
 
     },
+    "It may" : {
+
+    },
+    "It may do nothing on any machine until you allow it again. A session that runs asks first." : {
+
+    },
     "It needs %@ free while it works and takes several minutes." : {
+
+    },
+    "It reached a day or 10,000 calls, and the next recording went on." : {
 
     },
     "It takes several minutes." : {
@@ -1080,6 +1414,12 @@
     "Its snapshots and clones keep the old blocks, so the Mac may use up to %@ more until they are deleted." : {
 
     },
+    "Job" : {
+
+    },
+    "JSON-RPC ID" : {
+
+    },
     "Keep" : {
 
     },
@@ -1092,7 +1432,19 @@
     "Known Issues" : {
 
     },
+    "Last 30 Days" : {
+
+    },
+    "Last 7 Days" : {
+
+    },
     "Last checked" : {
+
+    },
+    "Last Hour" : {
+
+    },
+    "Last Seen" : {
 
     },
     "Later" : {
@@ -1116,6 +1468,19 @@
     "Licensed to" : {
 
     },
+    "Line" : {
+
+    },
+    "Line %lld of %@ is no record" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Line %1$lld of %2$@ is no record"
+          }
+        }
+      }
+    },
     "Linux" : {
 
     },
@@ -1135,6 +1500,9 @@
 
     },
     "Logs from" : {
+
+    },
+    "Looks at machines and reads their files, without changing anything." : {
 
     },
     "Lowercase letters, digits and hyphens" : {
@@ -1176,6 +1544,9 @@
     "macOS denied it: allow OSMates in System Settings > Privacy & Security > Microphone" : {
 
     },
+    "Made this machine: may %@ while it may create machines" : {
+
+    },
     "Measuring the space it needs…" : {
 
     },
@@ -1194,6 +1565,9 @@
     "Microphone" : {
 
     },
+    "Move to %@" : {
+
+    },
     "Mute" : {
 
     },
@@ -1201,6 +1575,9 @@
 
     },
     "Name" : {
+
+    },
+    "Names" : {
 
     },
     "Needs the background service." : {
@@ -1218,6 +1595,9 @@
     "New Machine" : {
 
     },
+    "New Machines" : {
+
+    },
     "New Machine…" : {
 
     },
@@ -1227,13 +1607,22 @@
     "New Size" : {
 
     },
-    "New machines" : {
-
-    },
     "New snapshot" : {
 
     },
+    "no" : {
+
+    },
     "No Acknowledgments" : {
+
+    },
+    "No Agent Has Used OSMates" : {
+
+    },
+    "No agent may use this machine yet. The first time one asks, OSMates asks you." : {
+
+    },
+    "No Agent Selected" : {
 
     },
     "No Component Selected" : {
@@ -1254,10 +1643,34 @@
     "No Notice" : {
 
     },
+    "No Output" : {
+
+    },
+    "No Problem Found" : {
+
+    },
+    "No Record Selected" : {
+
+    },
+    "No Recordings" : {
+
+    },
+    "no records" : {
+
+    },
+    "No Screen" : {
+
+    },
     "No Snapshots" : {
 
     },
-    "No agent has used OSMates yet. The first time one uses a machine, OSMates asks you." : {
+    "No Step Selected" : {
+
+    },
+    "No Tree" : {
+
+    },
+    "No Video" : {
 
     },
     "None" : {
@@ -1272,7 +1685,16 @@
     "Not Allowed" : {
 
     },
+    "Not Connected" : {
+
+    },
     "Not connected" : {
+
+    },
+    "Not Found" : {
+
+    },
+    "Not identified" : {
 
     },
     "Not in Library" : {
@@ -1285,6 +1707,12 @@
 
     },
     "Not registered" : {
+
+    },
+    "Not signed" : {
+
+    },
+    "nothing" : {
 
     },
     "Nothing allowed" : {
@@ -1305,10 +1733,28 @@
     "OK" : {
 
     },
+    "On new machines it may only create, clone and run throwaway machines." : {
+
+    },
     "On, the guest records nothing now" : {
 
     },
+    "Only the output’s start is shown." : {
+
+    },
+    "Open" : {
+
+    },
     "Open Download Page" : {
+
+    },
+    "Operation" : {
+
+    },
+    "Operator" : {
+
+    },
+    "Organization" : {
 
     },
     "OSMates" : {
@@ -1385,6 +1831,9 @@
     "OSMates runs from a disk image or a read-only volume, so it does not finish the update. Move OSMates to the Applications folder and open it from there." : {
 
     },
+    "OSMates runs from a disk image. Move it to the Applications folder to connect apps: an app’s settings would name a copy that goes when the image is ejected." : {
+
+    },
     "OSMates saves the disk first." : {
 
     },
@@ -1394,7 +1843,13 @@
     "OSMates saves the machine as it is first." : {
 
     },
+    "OSMates stopped before it closed the recording." : {
+
+    },
     "OSMates stopped while it read %@. Resume, and choose the file again." : {
+
+    },
+    "OSMates stopped." : {
 
     },
     "OSMates Was Updated" : {
@@ -1442,6 +1897,12 @@
     "OSMates’ logs" : {
 
     },
+    "Other Machine…" : {
+
+    },
+    "Outcome" : {
+
+    },
     "Output" : {
 
     },
@@ -1460,7 +1921,13 @@
     "People" : {
 
     },
+    "Permissions" : {
+
+    },
     "Plays On" : {
+
+    },
+    "Pointer, in Display Pixels" : {
 
     },
     "Power" : {
@@ -1470,6 +1937,9 @@
 
     },
     "Preparing" : {
+
+    },
+    "Press the button at %@" : {
 
     },
     "Previous" : {
@@ -1484,6 +1954,9 @@
     "Private (NAT)" : {
 
     },
+    "Problems Only" : {
+
+    },
     "Process" : {
 
     },
@@ -1491,6 +1964,9 @@
 
     },
     "Processors" : {
+
+    },
+    "Program" : {
 
     },
     "Programs on this Mac that trust localhost, such as browsers and sign-in redirects, reach what the guest serves there. Only this Mac reaches these ports." : {
@@ -1502,10 +1978,16 @@
     "Quitting OSMates from its library stops no machine. Quitting a machine, with ⌘Q in its window or from its Dock icon, does what you choose here. Logging out or restarting the Mac never asks: it suspends machines that can be suspended, unless you choose Shut Down." : {
 
     },
+    "Range" : {
+
+    },
     "Reached with .osmates" : {
 
     },
     "Read %@ on this Mac" : {
+
+    },
+    "read and write files" : {
 
     },
     "Read Only" : {
@@ -1514,13 +1996,59 @@
     "Read and write its files" : {
 
     },
+    "Reading the recording’s span of the audit trail…" : {
+
+    },
+    "Reading the trail: %lld records" : {
+
+    },
+    "Reason" : {
+
+    },
+    "Record" : {
+
+    },
     "Record Agent Sessions" : {
 
     },
     "Recording" : {
 
     },
+    "Recording ended" : {
+
+    },
     "Recording from %@" : {
+
+    },
+    "Recording removed" : {
+
+    },
+    "Recording started" : {
+
+    },
+    "Recording was turned off." : {
+
+    },
+    "Recordings" : {
+
+    },
+    "Records" : {
+
+    },
+    "records %llu to %llu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "records %1$llu to %2$llu"
+          }
+        }
+      }
+    },
+    "Records could not be written" : {
+
+    },
+    "Refused" : {
 
     },
     "Register" : {
@@ -1538,6 +2066,12 @@
     "Relaunch" : {
 
     },
+    "Release the button at %@" : {
+
+    },
+    "Reload" : {
+
+    },
     "Remote Login (SSH)" : {
 
     },
@@ -1553,13 +2087,32 @@
     "Remove the license file from this Mac?" : {
 
     },
+    "Removed: %@" : {
+
+    },
     "Rename" : {
+
+    },
+    "Reports Itself As" : {
 
     },
     "Reports itself as %@." : {
 
     },
+    "Request #%llu: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Request #%1$llu: %2$@"
+          }
+        }
+      }
+    },
     "Resources" : {
+
+    },
+    "Result" : {
 
     },
     "Resume" : {
@@ -1576,6 +2129,19 @@
     },
     "Resume the machine to reach it with ssh." : {
 
+    },
+    "Retention removed a file" : {
+
+    },
+    "Retention removed records %llu to %llu (%@) at %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Retention removed records %1$llu to %2$llu (%3$@) at %4$@."
+          }
+        }
+      }
     },
     "Retina" : {
 
@@ -1602,10 +2168,25 @@
     "Revoke" : {
 
     },
+    "Revoke Everything" : {
+
+    },
+    "Revoke everything %@ may do?" : {
+
+    },
+    "Revoke Everything…" : {
+
+    },
     "Run Linux, macOS and Windows machines on this Mac, for you and your AI agents." : {
 
     },
+    "run programs" : {
+
+    },
     "Run programs as an account that is not an administrator" : {
+
+    },
+    "run programs as an administrator" : {
 
     },
     "Run programs as an administrator or the system" : {
@@ -1615,6 +2196,9 @@
 
     },
     "Running" : {
+
+    },
+    "Save" : {
 
     },
     "Saved %@, %@" : {
@@ -1630,19 +2214,108 @@
     "Save…" : {
 
     },
+    "Screen" : {
+
+    },
+    "Screen of step %lld, %lld by %lld pixels" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Screen of step %1$lld, %2$lld by %3$lld pixels"
+          }
+        }
+      }
+    },
+    "Screen of step %lld, %lld by %lld pixels, unchanged since the step before" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Screen of step %1$lld, %2$lld by %3$lld pixels, unchanged since the step before"
+          }
+        }
+      }
+    },
+    "Screen, unchanged" : {
+
+    },
     "Screens and Output" : {
 
     },
     "Screens, Output and Video" : {
 
     },
+    "Scroll at %@" : {
+
+    },
+    "Search Activity" : {
+
+    },
+    "Search Recordings" : {
+
+    },
+    "see" : {
+
+    },
+    "Session" : {
+
+    },
+    "Session ended" : {
+
+    },
+    "Session started" : {
+
+    },
     "Set by your organization." : {
+
+    },
+    "Settings Can’t Be Read" : {
 
     },
     "sha256:… or the URL of the vendor's checksum file" : {
 
     },
-    "Show Recordings in Finder" : {
+    "Show" : {
+
+    },
+    "Show %@" : {
+
+    },
+    "Show Activity" : {
+
+    },
+    "Show Agent Activity" : {
+
+    },
+    "Show Another Machine’s Records" : {
+
+    },
+    "Show every recording" : {
+
+    },
+    "Show in Recording" : {
+
+    },
+    "Show Inspector" : {
+
+    },
+    "Show New Machines" : {
+
+    },
+    "Show one machine’s records" : {
+
+    },
+    "Show Recordings" : {
+
+    },
+    "Show refusals, questions, failures, changed lines and the trail’s gaps" : {
+
+    },
+    "Show the records of who did something" : {
+
+    },
+    "Show This Session" : {
 
     },
     "Shut down" : {
@@ -1651,7 +2324,28 @@
     "Shutting down…" : {
 
     },
+    "Signature" : {
+
+    },
+    "Signed By" : {
+
+    },
+    "Signed by Apple" : {
+
+    },
+    "Signed by its developer" : {
+
+    },
+    "Signed without a developer’s certificate" : {
+
+    },
+    "snapshots" : {
+
+    },
     "Sound" : {
+
+    },
+    "Span" : {
 
     },
     "SSH" : {
@@ -1789,7 +2483,13 @@
     "Start “%@” from its disk?" : {
 
     },
+    "start, stop, clone and delete" : {
+
+    },
     "Start, stop, clone and delete it, and grow its disk" : {
+
+    },
+    "Started" : {
 
     },
     "Started %@ ago" : {
@@ -1813,7 +2513,16 @@
     "State" : {
 
     },
+    "State changed" : {
+
+    },
     "Status" : {
+
+    },
+    "Step" : {
+
+    },
+    "Steps" : {
 
     },
     "Stop Creating" : {
@@ -1888,13 +2597,25 @@
     "Terms of Service" : {
 
     },
+    "Text" : {
+
+    },
+    "The agent’s session ended." : {
+
+    },
     "The file can’t be read: %@" : {
+
+    },
+    "The file is copied to %@ first." : {
 
     },
     "The file is over 16 KiB, so it isn’t a license file." : {
 
     },
     "The file isn’t a license file." : {
+
+    },
+    "The first time an agent uses a machine, OSMates asks you. Allow one ahead with Allow an Agent…." : {
 
     },
     "The guest agent has never answered: the image may lack cloud-init, or systemd and OpenRC. Run this as root in the guest:" : {
@@ -1993,6 +2714,9 @@
     "The machine stops at once, as a computer that loses power does. Unsaved work in it is lost." : {
 
     },
+    "The machine was deleted." : {
+
+    },
     "The Mac’s microphone did not start" : {
 
     },
@@ -2011,6 +2735,22 @@
     },
     "The passwords differ." : {
 
+    },
+    "The permission was not revoked" : {
+
+    },
+    "The Recording Can’t Be Read" : {
+
+    },
+    "The screen is not a PNG of %lld by %lld pixels, so it is not shown." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The screen is not a PNG of %1$lld by %2$lld pixels, so it is not shown."
+          }
+        }
+      }
     },
     "The set-up stopped, as when the Mac restarts. Resume starts it again." : {
 
@@ -2039,7 +2779,25 @@
     "The system volume did not grow: %@." : {
 
     },
+    "The trail began %@" : {
+
+    },
+    "The trajectory, its images, trees, casts and videos go into a new folder." : {
+
+    },
     "The Update Is Not Finished" : {
+
+    },
+    "Then OSMates runs:" : {
+
+    },
+    "Then reload %@ and start osmates in its list of MCP servers." : {
+
+    },
+    "Then restart %@." : {
+
+    },
+    "Then start a new %@ session." : {
 
     },
     "This build never checks for updates." : {
@@ -2049,6 +2807,9 @@
 
     },
     "This Copy Only" : {
+
+    },
+    "This line’s hash does not match it: it was changed." : {
 
     },
     "This Mac already has a newer file for this license." : {
@@ -2088,6 +2849,12 @@
     "This machine has no display; reach it with `osmates vm exec`" : {
 
     },
+    "This range holds more than 100,000 records. Choose a shorter range to see the oldest." : {
+
+    },
+    "This step has no screen." : {
+
+    },
     "This system cannot show that display." : {
 
     },
@@ -2103,10 +2870,34 @@
     "This system needs at least %lld CPUs." : {
 
     },
+    "Time" : {
+
+    },
+    "To check a copy of the trail kept elsewhere, such as in Time Machine, run `osmates audit verify --against <folder>` in Terminal." : {
+
+    },
     "To this Mac" : {
 
     },
     "To “%@”" : {
+
+    },
+    "Today" : {
+
+    },
+    "Took the machine" : {
+
+    },
+    "Tool" : {
+
+    },
+    "Tool or Event" : {
+
+    },
+    "Tools" : {
+
+    },
+    "Tree" : {
 
     },
     "Try Again" : {
@@ -2118,10 +2909,16 @@
     "Turn off ssh by Name in Settings to remove exactly those lines." : {
 
     },
+    "Turn on Record Agent Sessions in a machine’s Settings > Agents." : {
+
+    },
     "Turns on SSH for `osmates ssh %@`." : {
 
     },
     "Type and click" : {
+
+    },
+    "type and click" : {
 
     },
     "Type and click as “%@”, an administrator" : {
@@ -2150,6 +2947,9 @@
 
     },
     "Unpacking the image" : {
+
+    },
+    "Unreadable" : {
 
     },
     "Unregister" : {
@@ -2215,10 +3015,22 @@
     "User-data is for Linux machines." : {
 
     },
+    "Uses machines, and creates, clones, deletes and runs throwaway ones." : {
+
+    },
+    "Uses the machines there are, without creating or deleting any." : {
+
+    },
     "Using an AI agent? It connects through the osmates command and asks you on this Mac the first time it uses a machine." : {
 
     },
     "Valid until" : {
+
+    },
+    "Verify the Audit Trail" : {
+
+    },
+    "Verify Trail…" : {
 
     },
     "Verifying the image" : {
@@ -2228,6 +3040,9 @@
 
     },
     "Version %@ beta" : {
+
+    },
+    "Video" : {
 
     },
     "Wait" : {
@@ -2276,13 +3091,22 @@
     "What it made so far is deleted. You can’t undo this." : {
 
     },
+    "What it may do here lasts for its session; Save keeps it for the time chosen." : {
+
+    },
     "What OSMates Sends" : {
+
+    },
+    "What the agent may do did not change" : {
 
     },
     "When you quit a machine" : {
 
     },
     "While running" : {
+
+    },
+    "Who" : {
 
     },
     "Width" : {
@@ -2312,6 +3136,12 @@
     "Windows takes a new scale the next time someone signs in." : {
 
     },
+    "yes" : {
+
+    },
+    "You" : {
+
+    },
     "You added the Include to ~/.ssh/config yourself, so remove it there to turn this off." : {
 
     },
@@ -2319,6 +3149,12 @@
 
     },
     "You can’t undo this action." : {
+
+    },
+    "You gave the machine back" : {
+
+    },
+    "You took control" : {
 
     },
     "You took control at %@. “%@” is paused." : {
@@ -2330,6 +3166,18 @@
           }
         }
       }
+    },
+    "You used the machine’s window" : {
+
+    },
+    "You, in OSMates" : {
+
+    },
+    "You, in the machine’s window" : {
+
+    },
+    "You, on the command line" : {
+
     },
     "Your account, Mac and machine names, folders and public addresses are replaced; secrets always are." : {
 
@@ -2350,9 +3198,6 @@
 
     },
     "Your ssh configuration or this Mac already uses these machines' names." : {
-
-    },
-    "always" : {
 
     },
     "an unidentified program" : {
@@ -2389,12 +3234,6 @@
 
     },
     "the agent" : {
-
-    },
-    "this session" : {
-
-    },
-    "until %@" : {
 
     },
     "“%@”" : {
@@ -2461,6 +3300,9 @@
           }
         }
       }
+    },
+    "“%@”, on the command line" : {
+
     }
   },
   "version" : "1.0"

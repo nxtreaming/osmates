@@ -2,5 +2,5 @@
 enum SettingsPane: String {
     static let storageKey = "SettingsPane"
 
-    case general, agents, updates, license
+    case general, updates, license
 }

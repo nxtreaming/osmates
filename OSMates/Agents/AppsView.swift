@@ -1,0 +1,88 @@
+import AppKit
+import OSMatesPresentation
+import SwiftUI
+
+// The clients `osmates mcp install` knows, those on this Mac first, each with Connect… or Change… (ADR-0107 point 2).
+struct AppsView: View {
+    @Environment(AgentAppsModel.self) private var model
+
+    var body: some View {
+        List {
+            if !model.canRegister {
+                Label(
+                    "OSMates runs from a disk image. Move it to the Applications folder to connect apps: an app’s settings would name a copy that goes when the image is ejected.",
+                    systemImage: "exclamationmark.triangle"
+                )
+                .foregroundStyle(.secondary)
+            }
+            Section("On This Mac") {
+                ForEach(model.onMac) { app in
+                    AppRow(app: app)
+                }
+            }
+            Section("Not Found") {
+                ForEach(model.notFound) { app in
+                    AppRow(app: app)
+                }
+            }
+        }
+        .accessibilityIdentifier("agents.apps")
+        .task { await model.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await model.refresh() }
+        }
+        .sheet(item: Binding(get: { model.sheet }, set: { if $0 == nil { model.cancel() } })) { _ in
+            ConnectSheet()
+        }
+        .onChange(of: model.result?.app.id) { _, id in
+            if id != nil, let result = model.result {
+                AccessibilityNotification.Announcement(AgentText.done(result.action, app: result.app)).post()
+            }
+        }
+    }
+}
+
+private struct AppRow: View {
+    @Environment(AgentAppsModel.self) private var model
+    let app: AgentApp
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.name)
+                Text(AgentText.state(app.state))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if case .unreadable(let reason) = app.state {
+                    Text(reason)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer()
+            Button(app.isConnected ? "Change…" : "Connect…") {
+                Task { await app.isConnected ? model.change(app) : model.connect(app) }
+            }
+            .disabled(!model.canConnect)
+            .accessibilityIdentifier("agents.apps.\(app.id).connect")
+        }
+        .accessibilityElement(children: .combine)
+        .contextMenu {
+            Button("Disconnect…") { Task { await model.disconnect(app) } }
+                .disabled(!app.isConnected || !model.canConnect)
+            Button("Show in Finder") { showInFinder() }
+                .disabled(existingFile == nil)
+        }
+    }
+
+    private var existingFile: URL? {
+        app.files.first { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
+    }
+
+    private func showInFinder() {
+        if let file = existingFile {
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+        }
+    }
+}

@@ -8,9 +8,6 @@ struct SettingsView: View {
             Tab("General", systemImage: "gearshape", value: .general) {
                 GeneralSettingsView()
             }
-            Tab("Agents", systemImage: "person.badge.key", value: .agents) {
-                AgentsSettingsView()
-            }
             Tab("Updates", systemImage: "arrow.down.circle", value: .updates) {
                 UpdatesSettingsView()
             }

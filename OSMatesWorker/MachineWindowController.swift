@@ -679,6 +679,15 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         openLink(AppLink(machine: model.spec.id, destination: .settings(pane: nil)))
     }
 
+    // The app's Agents window for the machine (ADR-0107 point 1).
+    @objc func showAgentActivity(_ sender: Any?) {
+        openLink(AppLink(machine: model.spec.id, destination: .activity))
+    }
+
+    @objc func showRecordings(_ sender: Any?) {
+        openLink(AppLink(machine: model.spec.id, destination: .recordings))
+    }
+
     // Takes the machine from an agent that drives it first, as the person's keys do (ADR-0085).
     @objc func sendKeys(_ sender: NSMenuItem) {
         guard let keys = sender.representedObject as? SendKeys else { return }
@@ -788,7 +797,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             return commands.canForceStop
         case #selector(takeSnapshot(_:)):
             return commands.canTakeSnapshot && machineWindow.attachedSheet == nil
-        case #selector(showSnapshots(_:)), #selector(showMachineSettings(_:)):
+        case #selector(showSnapshots(_:)), #selector(showMachineSettings(_:)), #selector(showAgentActivity(_:)),
+            #selector(showRecordings(_:)):
             return model.hasLibraryWindows
         case #selector(sendKeys(_:)):
             return commands.canSendKeys

@@ -7,6 +7,8 @@ import SwiftUI
 // suspended (ADR-0064).
 struct AgentSection: View {
     @Environment(LibraryModel.self) private var model
+    @Environment(WindowRequests.self) private var requests
+    @Environment(\.openWindow) private var openWindow
     let item: LibraryEntry
     let info: MachineInfo?
 
@@ -28,13 +30,26 @@ struct AgentSection: View {
                     Button("End Agent Session") { Task { await model.endAgentSession(of: item) } }
                         .accessibilityIdentifier("library.control.end")
                     undoButton
+                    activityButton
                 }
             }
         } else if info?.sessionSnapshot != nil {
             Section("Agent") {
-                undoButton
+                HStack {
+                    undoButton
+                    activityButton
+                }
             }
         }
+    }
+
+    // What agents did with the machine, in the Agents window (ADR-0107 point 1).
+    private var activityButton: some View {
+        Button("Show Activity") {
+            requests.requestAgents(.activity, machine: item.id)
+            openWindow(id: AgentsWindow.id)
+        }
+        .accessibilityIdentifier("library.control.activity")
     }
 
     private func line(_ lease: MachineLease) -> String {

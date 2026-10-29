@@ -6,17 +6,19 @@ struct LibraryFocus {
     var model: LibraryModel
     var requests: WindowRequests
     var newMachine: () -> Void
-    var find: () -> Void
 }
 
 extension FocusedValues {
     @Entry var library: LibraryFocus?
+    // Focuses the search field of the window in front: the library's sidebar, Activity or Recordings.
+    @Entry var find: (() -> Void)?
 }
 
-// File > New Machine… replaces New Window, Edit > Find goes to the sidebar's search field, and the Machine menu acts
-// on the selection.
+// File > New Machine… replaces New Window, Edit > Find goes to the front window's search field, and the Machine menu
+// acts on the selection.
 struct LibraryCommands: Commands {
     @FocusedValue(\.library) private var library
+    @FocusedValue(\.find) private var find
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
@@ -26,9 +28,9 @@ struct LibraryCommands: Commands {
                 .disabled(library == nil || library?.model.status == nil)
         }
         CommandGroup(after: .textEditing) {
-            Button("Find") { library?.find() }
+            Button("Find") { find?() }
                 .keyboardShortcut("f")
-                .disabled(library == nil)
+                .disabled(find == nil)
         }
         CommandMenu("Machine") {
             Button(selected?.isSuspended == true ? "Resume" : "Start") { act { await $0.start($1) } }
@@ -85,6 +87,19 @@ struct LibraryCommands: Commands {
             .keyboardShortcut(",", modifiers: [.command, .option])
             .disabled(selected?.hasLibraryWindows != true)
             Divider()
+            // The machine's agents in the Agents window, and who may use it in its Settings (ADR-0107 point 1).
+            Button("Show Agent Activity") { showAgents(.activity) }
+                .disabled(selected?.isCreation != false)
+            Button("Show Recordings") { showAgents(.recordings) }
+                .disabled(selected?.isCreation != false)
+            Button("Agent Permissions…") {
+                if let library, let selected {
+                    library.requests.requestPane(.agents, of: selected.id)
+                    openWindow(id: MachineSettingsWindow.id, value: selected.id)
+                }
+            }
+            .disabled(selected?.hasLibraryWindows != true)
+            Divider()
             Button("Delete…") {
                 if let library, let selected {
                     Task { await Confirmation.delete(selected, in: library.model) }
@@ -97,6 +112,12 @@ struct LibraryCommands: Commands {
 
     private var selected: LibraryEntry? {
         library?.model.selectedItem
+    }
+
+    private func showAgents(_ section: AgentsSection) {
+        guard let library, let selected else { return }
+        library.requests.requestAgents(section, machine: selected.id)
+        openWindow(id: AgentsWindow.id)
     }
 
     private func act(_ action: @escaping (LibraryModel, LibraryEntry) async -> Void) {
