@@ -1,8 +1,11 @@
+import AVFoundation
 import Foundation
 import OSMatesDomain
 import Testing
 
-// SF-08: an agent's session on the clone with recording on, Notepad driven through MCP, and its export (ADR-0101).
+// SF-08: an agent's session on the clone with recording on, Notepad driven through MCP, and its export; then with
+// `--record video`, typing into Notepad as a video of the display, with the worker's CPU time and footprint without and
+// with it (ADR-0101 point 13).
 extension IntegrationTests.Windows {
     // Each blink of a caret is a frame of the engine's framebuffer, so with it a step that changes nothing gets a
     // screen. The script prints the blink time before and after.
@@ -182,5 +185,76 @@ extension IntegrationTests.Windows {
             "SF-08 Windows recording: \(images.count) screens, \(imageBytes / max(images.count, 1)) bytes a screen, "
                 + "\(recording.bytes / UInt64(max(agentSteps.count, 1))) bytes a step, recording \(recording.bytes) bytes, "
                 + "\(trajectory.steps.count) steps; export \(export)")
+        try await recordsTheSessionsVideo(run)
+    }
+
+    // With Notepad still in front, a session types for OSMATES_VIDEO_MEASURE_SECONDS (60 by default) with screens only
+    // and another with video. The engine's video is HEVC at the display's size, a sample a frame, as long as the lease.
+    func recordsTheSessionsVideo(_ run: WindowsRun) async throws {
+        let (environment, name) = (run.environment, run.name)
+        let seconds = ProcessInfo.processInfo.environment["OSMATES_VIDEO_MEASURE_SECONDS"].flatMap(Int.init) ?? 60
+        let worker = try #require(try environment.info(of: name).status.workerProcessIdentifier)
+        func focus(_ session: MCPSession) throws {
+            let listing = try session.call("screen_elements", ["vm": name])
+            let elements =
+                ((listing["structuredContent"] as? [String: Any])?["elements"] as? [String: Any])?["guest_data"]
+                as? [[String: Any]] ?? []
+            let ref = try #require(
+                elements.first { $0["role"] as? String == "document" }?["ref"] as? String, "Notepad's document")
+            let focused = try session.call("element_action", ["vm": name, "ref": ref, "action": "focus"])
+            #expect(focused["isError"] as? Bool != true, "\(MCPSession.text(of: focused))")
+        }
+        let earlier = try environment.recordings(of: name).last?.id
+        let screens = try await environment.typesMeasuringTheWorker(
+            name, worker: worker, record: "on", word: "v", for: seconds, prepare: focus)
+        let first = try #require(
+            try await environment.recording(of: name) { $0.closed != nil && $0.id != earlier }, "screens only")
+        let video = try await environment.typesMeasuringTheWorker(
+            name, worker: worker, record: "video", word: "v", for: seconds, prepare: focus)
+        let recording = try #require(
+            try await environment.recording(of: name) { $0.closed != nil && $0.id != first.id }, "with video")
+
+        let index = try IntegrationEnvironment.index(of: recording)
+        let end = try #require(index.first { $0.type == .videoEnd }, "the video's end: \(index)")
+        #expect(end.file == "video-1.mp4" && end.end == "closed" && (end.frames ?? 0) > 0, "\(end)")
+        let screen = try #require(index.first { $0.type == .screen }, "the recording's first screen")
+        let folder = try environment.export(recording.id)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(try IntegrationEnvironment.trajectory(in: folder).extra?.osmates.videos == ["video/video-1.mp4"])
+        let file = try await IntegrationEnvironment.video(folder.appending(path: "video/video-1.mp4"))
+        #expect(file.codec == kCMVideoCodecType_HEVC, "hvc1, which only the hardware encoder writes here")
+        #expect(
+            file.size == CGSize(width: screen.width ?? 0, height: screen.height ?? 0),
+            "\(file), the first screen \(String(describing: screen.width)) x \(String(describing: screen.height))")
+        #expect(file.frames == end.frames, "\(file), \(end)")
+
+        // The video session's lease from the trail: the first start after the session's first call, and its end. The
+        // recording opens on that call, before the lease, when `focus` reads the tree first.
+        let records = try environment.auditRecords(of: name)
+        let opened = try #require(
+            records.first { $0.op == "recordingOpened" && $0.detail["recording"]?.string == recording.id.description })
+        let session = try #require(opened.detail["session"]?.string, "the recording's session")
+        let call = try #require(
+            records.first { $0.type == .call && $0.by?.session == session }, "the first call of \(session)")
+        let started = try #require(
+            records.first { $0.type == .event && $0.op == "controlStarted" && $0.seq > call.seq },
+            "the lease of \(session)")
+        var ended: AuditRecord?
+        #expect(
+            try await environment.eventually(timeout: .seconds(30)) {
+                ended = try environment.auditRecords(of: name).first {
+                    $0.type == .event && $0.op == "controlEnded" && $0.seq > started.seq
+                }
+                return ended != nil
+            }, "the lease's end")
+        let lease = try #require(ended?.date).timeIntervalSince(try #require(started.date))
+        #expect(abs(file.duration - lease) < 2, "the video lasts \(file.duration) s, the lease \(lease) s")
+
+        let minutes = max((end.duration ?? 0) / 60, 1 / 60)
+        print(
+            "SF-08 part 2 measure (Windows, \(seconds) s each): worker CPU screens \(screens.cpu), video \(video.cpu); "
+                + "largest footprint screens \(screens.footprint), video \(video.footprint) bytes; video "
+                + "\(end.bytes ?? 0) bytes, \(end.frames ?? 0) frames, \(end.duration ?? 0) s, "
+                + "\(Int(Double(end.bytes ?? 0) / minutes)) bytes a minute; lease \(lease) s")
     }
 }

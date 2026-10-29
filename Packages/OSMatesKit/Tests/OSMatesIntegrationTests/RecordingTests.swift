@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
@@ -6,18 +7,21 @@ import Testing
 // Recordings of agents' sessions on a library Debian machine, one guest at a time: a session's screens, steps and
 // program output export as an ATIF trajectory the trail anchors; OSMates takes no screen of its own while the person
 // has the machine; a throwaway clone's recording outlives it; a machine that is off keeps none; agents can't reach
-// recordings (ADR-0101). The suite turns recording on only for machines it makes and exports into a temporary folder.
+// recordings; with `video`, a machine whose window is never shown records an HEVC video of its display (ADR-0101). The
+// suite turns recording on only for machines it makes and exports into a temporary folder.
 extension IntegrationTests {
     @Suite(.serialized) struct Recording {
         let environment = IntegrationEnvironment.current
 
-        func machine(_ prefix: String, recording: Bool = true, in environment: IntegrationEnvironment) throws -> String
-        {
+        func machine(
+            _ prefix: String, recording: Bool = true, window: Bool = true, in environment: IntegrationEnvironment
+        ) throws -> String {
             let name = "\(prefix)-\(UUID().uuidString.prefix(6).lowercased())"
             try environment.run(
                 environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--user", "osmates",
                 "--display", "1280x800")
-            try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            try IntegrationEnvironment.run(
+                environment.cli, ["vm", "start", name] + (window ? [] : ["--no-window"]) + ["--wait", "agent"])
             // A console cursor blinks every 200 ms, so its display is never still (ADR-0071 point 5).
             _ = try environment.guestOutput(name, "/bin/sh", "-c", "echo 0 > /sys/class/graphics/fbcon/cursor_blink")
             if recording {
@@ -248,6 +252,68 @@ extension IntegrationTests {
             return sorted[min(sorted.count - 1, (sorted.count * percent) / 100)]
         }
 
+        // Part 2: macOS never shows the machine's window, so the video's frames come from a capture a second, each on a
+        // change the agent's typing made, on the hardware encoder; the export names the file (ADR-0101 point 13).
+        @Test(.timeLimit(.minutes(15))) func recordsVideoWithoutAWindow() async throws {
+            let environment = try #require(environment)
+            let name = try machine("rec-video", recording: false, window: false, in: environment)
+            defer { environment.remove(name) }
+            try environment.run(environment.cli, "vm", "set", name, "--record", "video")
+            #expect(
+                try environment.run(environment.cli, "vm", "info", name).contains(
+                    "Recording: screens, output and video,"))
+            let session = try MCPSession(environment: environment, machine: name)
+            for index in 0..<6 {
+                let typed = try session.call("type_text", ["vm": name, "text": "video-\(index) "])
+                #expect(typed["isError"] as? Bool != true, "\(text(typed))")
+                try await Task.sleep(for: .seconds(2))
+            }
+            session.close()
+
+            let recording = try #require(try await environment.recording(of: name) { $0.closed != nil })
+            let index = try IntegrationEnvironment.index(of: recording)
+            let end = try #require(index.first { $0.type == .videoEnd }, "the video's end: \(index)")
+            #expect(end.end == "closed" && (end.frames ?? 0) >= 3, "frames that follow the typing: \(end)")
+            #expect(end.width == 1280 && end.height == 800 && end.sha256 != nil)
+            let written = try FileManager.default.attributesOfItem(
+                atPath: recording.folder.appending(path: "video-1.mp4").path(percentEncoded: false))
+            #expect(
+                (written[.posixPermissions] as? NSNumber)?.intValue == 0o600, "the worker's file is the owner's only")
+            let folder = try environment.export(recording.id)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            #expect(try IntegrationEnvironment.trajectory(in: folder).extra?.osmates.videos == ["video/video-1.mp4"])
+            let video = try await IntegrationEnvironment.video(folder.appending(path: "video/video-1.mp4"))
+            #expect(video.codec == kCMVideoCodecType_HEVC, "hvc1, which only the hardware encoder writes here")
+            #expect(video.size == CGSize(width: 1280, height: 800) && video.frames == end.frames, "\(video)")
+            #expect(abs(video.duration - (end.duration ?? 0)) < 0.5, "\(video), \(end)")
+        }
+
+        // What the ADR's Evidence takes for part 2: the worker's CPU time and largest footprint while an agent types
+        // for OSMATES_VIDEO_MEASURE_SECONDS (600 by default) with screens only and then with video, the window never
+        // shown, and the video's bytes a minute.
+        @Test(.timeLimit(.minutes(30))) func measuresTheWorkerWithVideoWithoutAWindow() async throws {
+            let environment = try #require(environment)
+            let seconds = ProcessInfo.processInfo.environment["OSMATES_VIDEO_MEASURE_SECONDS"].flatMap(Int.init) ?? 600
+            let name = try machine("rec-video-measure", recording: false, window: false, in: environment)
+            defer { environment.remove(name) }
+            let worker = try #require(try environment.info(of: name).status.workerProcessIdentifier)
+            let screens = try await environment.typesMeasuringTheWorker(
+                name, worker: worker, record: "on", word: "m", for: seconds)
+            let first = try #require(try await environment.recording(of: name) { $0.closed != nil })
+            let video = try await environment.typesMeasuringTheWorker(
+                name, worker: worker, record: "video", word: "m", for: seconds)
+            let recording = try #require(
+                try await environment.recording(of: name) { $0.closed != nil && $0.id != first.id })
+            let end = try #require(try IntegrationEnvironment.index(of: recording).first { $0.type == .videoEnd })
+            let minutes = max((end.duration ?? 0) / 60, 1 / 60)
+            print(
+                "SF-08 part 2 measure (Debian, no window, \(seconds) s each): worker CPU screens \(screens.cpu), video "
+                    + "\(video.cpu); largest footprint screens \(screens.footprint), video \(video.footprint) bytes; "
+                    + "video \(end.bytes ?? 0) bytes, \(end.frames ?? 0) frames, \(end.duration ?? 0) s, "
+                    + "\(Int(Double(end.bytes ?? 0) / minutes)) bytes a minute")
+            #expect(end.frames ?? 0 > 0 && end.end == "closed", "\(end)")
+        }
+
         @Test(.timeLimit(.minutes(10))) func keepsRecordingsAwayFromAgents() async throws {
             let environment = try #require(environment)
             let name = try machine("rec-reach", in: environment)
@@ -304,6 +370,68 @@ extension IntegrationEnvironment {
         let ended = try Self.finished(cli, ["recordings", "export", id.description, "--to", folder.path])
         #expect(ended.status == 0, "\(ended.output)")
         return folder
+    }
+
+    static func index(of recording: RecordingSummary) throws -> [RecordingIndexLine] {
+        try String(contentsOf: recording.folder.appending(path: RecordingFiles.index), encoding: .utf8)
+            .split(separator: "\n").compactMap { try? RecordingIndexLine.parse(Data($0.utf8)) }
+    }
+
+    // A video's codec, size, frames and duration as AVFoundation reads them.
+    static func video(_ file: URL) async throws -> (codec: FourCharCode?, size: CGSize, frames: Int, duration: Double) {
+        let asset = AVURLAsset(url: file)
+        let track = try #require(try await asset.loadTracks(withMediaType: .video).first, "\(file.lastPathComponent)")
+        let (descriptions, size) = try await track.load(.formatDescriptions, .naturalSize)
+        let reader = try AVAssetReader(asset: asset)
+        let provider = reader.outputProvider(for: AVAssetReaderTrackOutput(track: track, outputSettings: nil))
+        try reader.start()
+        var frames = 0
+        while let sample = try await provider.next() {
+            frames += sample.sampleCount
+        }
+        return (
+            descriptions.first.map(CMFormatDescriptionGetMediaSubType), size, frames,
+            try await asset.load(.duration).seconds
+        )
+    }
+
+    // A session that types `word` and a number every 2 seconds for `seconds` with recording set to `setting`, after
+    // `prepare`; the worker's processor time over it, and its largest footprint.
+    func typesMeasuringTheWorker(
+        _ machine: String, worker: Int32, record setting: String, word: String, for seconds: Int,
+        prepare: (MCPSession) throws -> Void = { _ in }
+    ) async throws -> (cpu: Duration, footprint: UInt64) {
+        try run(cli, "vm", "set", machine, "--record", setting)
+        let session = try MCPSession(environment: self, machine: machine)
+        defer { session.close() }
+        try prepare(session)
+        let before = try Self.usage(of: worker)
+        var footprint = before.footprint
+        let started = ContinuousClock.now
+        var index = 0
+        while ContinuousClock.now - started < .seconds(seconds) {
+            let typed = try session.call("type_text", ["vm": machine, "text": "\(word)\(index) "])
+            #expect(typed["isError"] as? Bool != true, "\(MCPSession.text(of: typed))")
+            index += 1
+            footprint = max(footprint, try Self.usage(of: worker).footprint)
+            try await Task.sleep(for: .seconds(2))
+        }
+        let after = try Self.usage(of: worker)
+        return (after.cpu - before.cpu, footprint)
+    }
+
+    // A process's processor time and its footprint, the ledger Activity Monitor shows.
+    static func usage(of pid: Int32) throws -> (cpu: Duration, footprint: UInt64) {
+        var information = rusage_info_v6()
+        let result = withUnsafeMutablePointer(to: &information) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V6, $0) }
+        }
+        guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EPERM) }
+        var timebase = mach_timebase_info_data_t()
+        mach_timebase_info(&timebase)
+        let ticks = information.ri_user_time + information.ri_system_time
+        let nanoseconds = ticks * UInt64(timebase.numer) / UInt64(max(timebase.denom, 1))
+        return (.nanoseconds(Int64(nanoseconds)), information.ri_phys_footprint)
     }
 
     static func trajectory(in folder: URL) throws -> TrajectoryDocument {

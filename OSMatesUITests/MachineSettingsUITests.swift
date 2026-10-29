@@ -168,6 +168,12 @@ final class MachineSettingsUITests: XCTestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.recording == .on })
         XCTAssertTrue(try UITestSupport.osmates("vm", "info", name).contains("Recording: screens and output,"))
         XCTAssertFalse(window.buttons["settings.showRecordings"].isEnabled, "no agent's session was recorded yet")
+
+        picker.click()
+        app.menuItems["Screens, Output and Video"].click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.recording == .video })
+        XCTAssertTrue(try UITestSupport.osmates("vm", "info", name).contains("Recording: screens, output and video,"))
     }
 
     @MainActor
