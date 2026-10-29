@@ -141,7 +141,7 @@ extension IntegrationTests.Windows {
         print("FX-21: \(summary).")
         run.note(
             "\(compaction.extentsBefore) to \(compaction.extentsAfter) extents in "
-                + WindowsSuitePlan.duration(compaction.seconds))
+                + IntegrationBase.duration(compaction.seconds))
         #expect(
             try await environment.eventually(timeout: .seconds(120)) {
                 info = try environment.run(environment.cli, "vm", "info", name)

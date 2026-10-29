@@ -20,17 +20,32 @@ make check          # lint and unit tests; run before every push
 make integration    # end-to-end tests with real VMs
 make update-variant # the next build of this tree, which IntegrationTests.Update swaps in
 make windows-base   # the Windows suite's base install, made once per change of what it installs from
+make macos-base     # the macOS suite's base install, made once per image, set-up, install code or host update
 make uitest         # the app's UI tests; needs Automation Mode
 make contract       # real MCP clients against a machine; they call models
 make fuzz           # every fuzz target for FUZZ_SECONDS, with libFuzzer, under AddressSanitizer
 ```
 
-The macOS suite installs from `OSMATES_MACOS_IPSW` and runs only when it is set; `latest` installs the newest image
-this Mac supports, which `osmatesd` downloads into its image cache once, about 27 GB, and the install takes about
-27 GiB more. An IPSW file is copied for the install, so it needs its size again. A creation from macOS 27 or later then
-boots once more and types into its own Terminal to install the guest agent, for a few minutes that need no answer from
-you; typing into its window meanwhile can disturb it
-([ADR-0080](docs/adr/0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md)). Its `elements` step
+The macOS suite runs only when `OSMATES_MACOS_IPSW` is set, to `latest`, the newest image this Mac supports, or to an
+IPSW file. Alone, it installs: `osmatesd` downloads the image into its image cache once, 25.6 GB (23.8 GiB) for macOS
+27.2, and the install takes about 26 GB more. An IPSW file is copied for the install, so it needs its size again. A
+creation from macOS 27 or later then boots once more and types into its own Terminal to install the guest agent, for a
+few minutes that need no answer from you; typing into its window meanwhile can disturb it
+([ADR-0080](docs/adr/0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md)).
+`OSMATES_MACOS_IPSW=latest make macos-base` installs a base that way, runs the creation's checks on it and keeps it
+stopped as `macbase-<fingerprint>`, or names the one that already matches the tree and this Mac. With the image
+setting, `OSMATES_MACOS_BASE=auto`, or a base's name, clones that base and runs every check after the creation's on the
+clone, which saves the 4.5 to 21 minutes of `vm create`. A file's build is read from its `Restore.plist` before any
+machine starts. A base is refused when the image's build, the account and its set-up, a file of
+`MacOSBaseManifest.installCodePaths`, this Mac's macOS build or the machine defaults differ, and when it was started,
+written or snapshotted; never start it. A change to how macOS installs, the creation's code in the supervisor, the
+engine or the restore image's handling, runs the suite without `OSMATES_MACOS_BASE`. A change to a file of that list
+makes the base stale on its own, and the next `make macos-base` makes it again, which runs the creation's checks. Once
+a base is made, the image's entry in the cache can go: an install or a new base downloads it again
+([ADR-0112](docs/adr/0112-the-macos-suite-runs-on-a-clone-of-a-base-install.md)). `OSMATES_UPDATE_MACOS_SOURCE`,
+`OSMATES_MACOS_QUEUE_MACHINE`, whose `IntegrationTests.MacOSQueue` needs `OSMATES_TWO_GUESTS=1`, and
+`OSMATES_UITEST_MACOS_MACHINE` can name the base, which each clones. The suite also checks the forwards
+`IntegrationTests.MacOSForwards` checks, once its sshd runs. Its `elements` step
 allows OSMates Agent to use accessibility features as a person would, through the guest's own pointer and keyboard: it
 clicks macOS's request, the switch in System Settings and types the account's password; leave the machine's window alone
 meanwhile. The agent's AX code has no Rust tests that run in a guest, so this step covers it. An ad hoc build, as in CI,
@@ -77,11 +92,11 @@ vCPUs and GIC with it in one process and restores them in another
 pages it never wrote untouched ([ADR-0097](docs/adr/0097-the-engines-guest-memory-counts-once.md));
 `clearsTheActivePrioritiesAResetKeeps` resets one with an interrupt active on vCPU 0
 ([ADR-0018](docs/adr/0018-hypervisor-engine.md)). The probe imports the engine for testing, so it builds in Debug only.
-`make integration`, `make windows-base`, `make contract` and `make uitest` share your `osmatesd`, its LaunchAgent and
-your library, so one runs at a time per user, its build included: a second says which checkout and process hold the
-lock and waits ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md)). A test process you start without make,
-such as `swift test --filter IntegrationTests/DisplayControl` with the variables `make integration` sets, takes the same
-lock. A test ends its machines with `vm stop --force` and fails when one does not end stopped.
+`make integration`, `make windows-base`, `make macos-base`, `make contract` and `make uitest` share your `osmatesd`, its
+LaunchAgent and your library, so one runs at a time per user, its build included: a second says which checkout and
+process hold the lock and waits ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md)). A test process you
+start without make, such as `swift test --filter IntegrationTests/DisplayControl` with the variables `make integration`
+sets, takes the same lock. A test ends its machines with `vm stop --force` and fails when one does not end stopped.
 Tests run one guest at a time ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md) point 11): a test stops a
 machine before it starts another, such as its clone or a throwaway run of it; the Windows suite's own rule is below. A
 test whose check needs two guests running at once has the trait `.requiresTwoGuests` with its reason and runs only with
@@ -259,8 +274,9 @@ built with `cargo test --no-run --release --target aarch64-apple-darwin` in `osm
 machine ([ADR-0082](docs/adr/0082-workspaces-and-shares-on-virtualization.md)).
 
 `OSMATES_UNATTENDED=1 make integration` adds `IntegrationTests.Unattended`, which starts a library Linux machine, the
-macOS machine `OSMATES_MACOS_MACHINE` names and the Windows machine the Windows suite's settings give, a base's clone
-with `OSMATES_WINDOWS_BASE` and `OSMATES_WINDOWS_ISO`, one at a time and without their windows, then again after it
+macOS machine `OSMATES_MACOS_MACHINE` names, or a clone of the macOS base with `OSMATES_MACOS_BASE` and
+`OSMATES_MACOS_IPSW`, and the Windows machine the Windows suite's settings give, a base's clone with
+`OSMATES_WINDOWS_BASE` and `OSMATES_WINDOWS_ISO`, one at a time and without their windows, then again after it
 sleeps the Mac's displays with `pmset displaysleepnow`, which it does only once the Mac has had no input for 10 minutes;
 with `OSMATES_UNATTENDED_LOCKED=1` it holds the displays on with `caffeinate -u` and runs a third time, for a screen
 that locked, which needs a Mac that asks for its password once the display sleeps (`sysadminctl -screenLock status`
@@ -299,7 +315,9 @@ front and click the display as a person does, and read the worker's debug lines 
 with `log stream --level debug`. They never touch the display before the agent's first call, since a lease that starts
 within 30 seconds of the person's input starts paused. `LibraryAgentControlUITests` runs only with
 `OSMATES_UITEST_AGENT_MACHINE` naming a running Windows machine, signed in with Notepad in front, which it leaves
-running ([ADR-0085](docs/adr/0085-the-agents-pointer-and-taking-control.md)). The plan ends a UI test after 20 minutes
+running ([ADR-0085](docs/adr/0085-the-agents-pointer-and-taking-control.md)).
+`LibraryUITests.testAThirdMacOSMachineWaitsForOneToStop` runs only with `OSMATES_UITEST_MACOS_MACHINE` naming a stopped
+macOS machine, such as the macOS base, which it clones three times. The plan ends a UI test after 20 minutes
 and an install after 2 hours. CI compiles the UI tests with `make build-tests` and does not run them.
 UI tests launch the app through `UITestSupport.application()`, which passes `-WelcomeShown YES` so that no test meets
 the welcome sheet and none writes your defaults. `OnboardingUITests` launches without it: it deletes your
@@ -576,10 +594,10 @@ of this tree, its version's patch 99 and its guest agents of another build, into
 `make integration` passes it as `OSMATES_UPDATE_VARIANT` once it is there. The suite installs the build under test in
 its work folder, swaps the variant over it with `RENAME_SWAP` and deletes the earlier copy, as Sparkle does, on library
 Debian 13 machines it makes; `OSMATES_WINDOWS_BASE` adds a throwaway clone of that base, and
-`OSMATES_UPDATE_MACOS_SOURCE`, a stopped macOS library machine, a clone of it. Each machine is checked for the
-`Before OSMates <version>` snapshot its first start on the next build takes and for a revert to it, and a Debian
-machine stopped before the update is started on the next build and taken back to the earlier one, which the suite
-swaps back over it ([ADR-0094](docs/adr/0094-a-machines-first-start-on-another-version-saves-it-first.md)). The
+`OSMATES_UPDATE_MACOS_SOURCE`, a stopped macOS library machine such as the macOS base, a clone of it. Each machine is
+checked for the `Before OSMates <version>` snapshot its first start on the next build takes and for a revert to it,
+and a Debian machine stopped before the update is started on the next build and taken back to the earlier one, which
+the suite swaps back over it ([ADR-0094](docs/adr/0094-a-machines-first-start-on-another-version-saves-it-first.md)). The
 Windows clone's processor is compared before the update and after the next build's cold start. To check that a
 build's standard processor reaches no machine made before it
 ([ADR-0096](docs/adr/0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md)), build the variant from a

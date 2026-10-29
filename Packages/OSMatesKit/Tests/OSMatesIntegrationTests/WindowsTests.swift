@@ -1362,7 +1362,7 @@ extension IntegrationTests {
             switch WindowsBaseManifest.choice(for: inputs, among: candidates) {
             case .reuse(let base):
                 library.retain(base, in: environment)
-                let took = WindowsSuitePlan.duration((ContinuousClock.now - started).seconds)
+                let took = IntegrationBase.duration((ContinuousClock.now - started).seconds)
                 print("Windows base: \(base) matches this tree and \(inputs.iso.name) (checked in \(took)).")
                 return
             case .refuse(let base, let running) where running == base:
@@ -1400,9 +1400,9 @@ extension IntegrationTests {
             try WindowsLibrary.read(environment).retain(name, in: environment)
             let files = try FileManager.default.contentsOfDirectory(
                 at: bundle.url, includingPropertiesForKeys: [.totalFileAllocatedSizeKey])
-            let size = WindowsSuitePlan.gigabytes(WindowsLibrary.allocatedBytes(of: files))
+            let size = IntegrationBase.gigabytes(WindowsLibrary.allocatedBytes(of: files))
             Attachment.record(try manifest.encoded(), named: "windows-base.json")
-            let took = WindowsSuitePlan.duration((ContinuousClock.now - started).seconds)
+            let took = IntegrationBase.duration((ContinuousClock.now - started).seconds)
             // Nothing starts a base, so its install worker has to have ended by itself (ADR-0063).
             let workers = environment.workers(of: try #require(run.machine).id)
             #expect(workers.isEmpty, "the base's install worker \(workers) still runs")
@@ -2163,7 +2163,7 @@ extension IntegrationTests {
             try await checksBitLocker(run.name, in: run.environment)
             let disk = try run.bundle.rootDisk
             run.note(
-                WindowsSuitePlan.diskUse(
+                IntegrationBase.diskUse(
                     allocated: WindowsLibrary.allocatedBytes(of: [disk]),
                     unshared: run.isFresh ? nil : WindowsLibrary.unsharedBytes(of: disk)))
         }
@@ -3257,7 +3257,7 @@ extension IntegrationTests {
                 "\(name)'s worker \(worker) still runs")
             print(
                 "FX-29: vm stop --force stopped \(name) in "
-                    + "\(WindowsSuitePlan.duration((ContinuousClock.now - forced).seconds)).")
+                    + "\(IntegrationBase.duration((ContinuousClock.now - forced).seconds)).")
         }
 
         func loopsUntilTheWorkerStopsIt(_ clone: String, of run: WindowsRun) async throws {
@@ -3420,7 +3420,7 @@ extension IntegrationTests {
                 }, "the next stop took longer than 28 s")
             print(
                 "FX-29: the stop after the update took "
-                    + "\(WindowsSuitePlan.duration((ContinuousClock.now - next).seconds)).")
+                    + "\(IntegrationBase.duration((ContinuousClock.now - next).seconds)).")
             try await run.stops()
             let created = try environment.lastEvent(of: forced)
             try await run.startsAlone(forced, "--wait", "agent")

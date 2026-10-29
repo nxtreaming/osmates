@@ -80,7 +80,7 @@
   `IntegrationTests.CloudImages` (`sharesAFolderUnderAGitWorkload`, `replaysTheMacsChangesToAWatcher`,
   `keepsSharesThroughAMemorySnapshot`), `IntegrationTests.AgentCore` (`takesASandboxWorkspaceOutAsADiff`,
   `keepsASandboxThatStoppedByItself`, `takesThePausedSandboxsDiffAtItsStop`, `runsWithAWorkspace`), the share and
-  workspace checks of `IntegrationTests.MacOS.installsProvisionsAndRunsMacOS`, and the Windows suite's `share-events`
+  workspace checks of `IntegrationTests.MacOS.checksMacOS`, and the Windows suite's `share-events`
   and `workspace` steps on a clone of the base install; `takesASandboxWorkspaceOutAsADiff`,
   `keepsASandboxThatStoppedByItself`, `runsWithAWorkspace` and `keepsSharesThroughAMemorySnapshot` passed on library
   Debian 13 machines on 2026-10-26, `takesThePausedSandboxsDiffAtItsStop` passed on a library Debian 13 machine on

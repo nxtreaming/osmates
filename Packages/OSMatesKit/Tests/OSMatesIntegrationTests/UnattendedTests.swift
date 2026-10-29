@@ -9,9 +9,10 @@ import Testing
 // the Mac's displays asleep, then with its screen locked and the displays on. Each call works, or answers within 30 s
 // with a reason (ADR-0071). It sleeps the displays after 10 minutes without input and may wake them to the lock
 // screen, so it runs only with OSMATES_UNATTENDED=1, and its locked phase only with OSMATES_UNATTENDED_LOCKED=1 on a
-// Mac that asks for its password once the display sleeps (sysadminctl -screenLock). The macOS machine is OSMATES_MACOS_MACHINE's;
-// the Windows machine is OSMATES_WINDOWS_MACHINE or a clone of the base OSMATES_WINDOWS_BASE names, as the Windows
-// suite takes them. A system left out is a known issue of the run, which then does not cover it. Each phase ends with
+// Mac that asks for its password once the display sleeps (sysadminctl -screenLock). The macOS machine is
+// OSMATES_MACOS_MACHINE, or a clone of the base OSMATES_MACOS_BASE names, as the macOS suite takes it (ADR-0112); the
+// Windows machine is OSMATES_WINDOWS_MACHINE or a clone of the base OSMATES_WINDOWS_BASE names, as the Windows suite
+// takes them. A system left out is a known issue of the run, which then does not cover it. Each phase ends with
 // a suspend and a resume without a window, in the same boot (WE-03 part 4, ADR-0064).
 extension IntegrationTests {
     @Suite(.serialized) struct Unattended {
@@ -78,27 +79,50 @@ extension IntegrationTests {
 
         func machines(_ environment: IntegrationEnvironment) async throws -> [Machine] {
             let linux = "dv11-linux-\(UUID().uuidString.prefix(6).lowercased())"
-            // Ubuntu: Debian's cloud kernel leaves the EFI stub's screen and has no USB keyboard or pointer.
-            try environment.run(
-                environment.cli, "vm", "create", linux, "--image", "ubuntu-26.04", "--memory", "2G", "--display",
-                "1280x800",
-                "--user", "osmates")
             var machines = [Machine(name: linux, system: .linux, made: true)]
-            if let mac = IntegrationEnvironment.setting("OSMATES_MACOS_MACHINE") {
-                machines.append(Machine(name: mac, system: .macOS, made: false))
-            } else {
-                Self.leavesOut("macOS", because: "OSMATES_MACOS_MACHINE is not set")
-            }
-            let windows = WindowsRun.Settings.current
-            if windows.base != nil || windows.machine != nil {
-                do {
-                    let run = try await WindowsRun.prepare(in: environment)
-                    machines.append(Machine(name: run.name, system: .windows, made: run.mode != .machine))
-                } catch let need as UnmetNeed {
-                    Self.leavesOut("Windows", because: need.description)
+            do {
+                // Ubuntu: Debian's cloud kernel leaves the EFI stub's screen and has no USB keyboard or pointer.
+                try environment.run(
+                    environment.cli, "vm", "create", linux, "--image", "ubuntu-26.04", "--memory", "2G", "--display",
+                    "1280x800", "--user", "osmates")
+                let macOS = MacOSBase.Settings.current
+                if let mac = IntegrationEnvironment.setting("OSMATES_MACOS_MACHINE") {
+                    machines.append(Machine(name: mac, system: .macOS, made: false))
+                } else if let requested = macOS.base {
+                    do {
+                        guard let ipsw = macOS.ipsw else {
+                            throw BaseRefused(description: "OSMATES_MACOS_BASE needs OSMATES_MACOS_IPSW")
+                        }
+                        let run = try await MacOSBase.run(ipsw, in: environment)
+                        let (base, _) = try MacOSBase.resolve(requested, for: run, in: environment)
+                        let name = "dv11-mac-\(UUID().uuidString.prefix(6).lowercased())"
+                        // Before the clone, so that one whose answer was lost goes too.
+                        machines.append(Machine(name: name, system: .macOS, made: true))
+                        _ = try MacOSBase.clone(base.name, as: name, in: environment)
+                    } catch let refused as BaseRefused {
+                        Self.leavesOut("macOS", because: refused.description)
+                    }
+                } else {
+                    Self.leavesOut("macOS", because: "neither OSMATES_MACOS_MACHINE nor OSMATES_MACOS_BASE is set")
                 }
-            } else {
-                Self.leavesOut("Windows", because: "neither OSMATES_WINDOWS_BASE nor OSMATES_WINDOWS_MACHINE is set")
+                let windows = WindowsRun.Settings.current
+                if windows.base != nil || windows.machine != nil {
+                    do {
+                        let run = try await WindowsRun.prepare(in: environment)
+                        machines.append(Machine(name: run.name, system: .windows, made: run.mode != .machine))
+                    } catch let need as UnmetNeed {
+                        Self.leavesOut("Windows", because: need.description)
+                    }
+                } else {
+                    Self.leavesOut(
+                        "Windows", because: "neither OSMATES_WINDOWS_BASE nor OSMATES_WINDOWS_MACHINE is set")
+                }
+            } catch {
+                // The caller removes them only once this returns.
+                for machine in machines where machine.made {
+                    environment.remove(machine.name)
+                }
+                throw error
             }
             return machines
         }

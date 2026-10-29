@@ -267,7 +267,8 @@ public enum WindowsSuitePlan {
 
     static func notFresh(_ base: WindowsBaseManifest?) -> String {
         guard let base else { return "the machine is not a fresh install" }
-        return "\(base.name) is not a fresh install; its install checks passed on \(day(base.madeAt)) at \(base.tree)"
+        let day = IntegrationBase.day(base.madeAt)
+        return "\(base.name) is not a fresh install; its install checks passed on \(day) at \(base.tree)"
     }
 
     public struct Outcome: Hashable, Sendable {
@@ -396,17 +397,18 @@ public enum WindowsSuitePlan {
                 return "Windows: installing from \(media) as \(machine); \(steps)."
             }
             let origin = base.inputs.iso
-            let cloned = cloneSeconds.map { ", cloned in \(duration($0))" } ?? ""
+            let made = IntegrationBase.minute(base.madeAt)
+            let cloned = cloneSeconds.map { ", cloned in \(IntegrationBase.duration($0))" } ?? ""
             let unchecked = isoChecked ? "" : " The base's ISO was not checked."
             return "Windows: on \(machine), a \(mode == .machine ? "kept " : "")clone of \(base.name) made "
-                + "\(minute(base.madeAt)) from \(origin.name) (sha256 \(origin.sha256.prefix(8))) at \(base.tree)"
+                + "\(made) from \(origin.name) (sha256 \(origin.sha256.prefix(8))) at \(base.tree)"
                 + "\(cloned); \(steps). Not a fresh install: the last run of a change installs from the ISO."
                 + unchecked
         }
 
         public static func line(for step: StepResult, at index: Int, of total: Int) -> String {
             let head = "Windows step \(index)/\(total) \(step.id): "
-            let took = step.seconds.map { " in \(duration($0))" } ?? ""
+            let took = step.seconds.map { " in \(IntegrationBase.duration($0))" } ?? ""
             let note = step.reason.map { "; \($0)" } ?? ""
             let text =
                 switch step.result {
@@ -433,48 +435,13 @@ public enum WindowsSuitePlan {
                 let count = steps.count(where: { $0.result == result })
                 return count == 0 ? nil : "\(count) \(word)"
             }
-            let size = allocatedBytes.map { "; " + diskUse(allocated: $0, unshared: unsharedBytes) } ?? ""
+            let size =
+                allocatedBytes.map { "; " + IntegrationBase.diskUse(allocated: $0, unshared: unsharedBytes) } ?? ""
             return "Windows: \(parts.isEmpty ? "no steps" : parts.joined(separator: ", "))\(size)."
         }
 
         public var passed: Bool {
             steps.allSatisfy { $0.result != .failed && $0.result != .notRun }
         }
-    }
-
-    public static func duration(_ seconds: Double) -> String {
-        let whole = Int(seconds.rounded())
-        switch whole {
-        case ..<60: return "\(whole) s"
-        case ..<3600: return "\(whole / 60) min \(whole % 60) s"
-        default: return "\(whole / 3600) h \(whole % 3600 / 60) min"
-        }
-    }
-
-    public static func gigabytes(_ bytes: UInt64) -> String {
-        String(format: "%.1f GB", Double(bytes) / 1e9)
-    }
-
-    // A clone's disk.img counts the blocks it shares with its base. `unshared` is what the clone wrote until a snapshot
-    // shares those blocks too, and after one only what it wrote since.
-    public static func diskUse(allocated: UInt64, unshared: UInt64?) -> String {
-        "disk.img holds \(gigabytes(allocated))"
-            + (unshared.map { ", \(gigabytes($0)) of it shared with no other file" } ?? "")
-    }
-
-    static func day(_ date: Date) -> String {
-        formatted(date, "yyyy-MM-dd")
-    }
-
-    static func minute(_ date: Date) -> String {
-        formatted(date, "yyyy-MM-dd HH:mm 'UTC'")
-    }
-
-    private static func formatted(_ date: Date, _ format: String) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        formatter.dateFormat = format
-        return formatter.string(from: date)
     }
 }
