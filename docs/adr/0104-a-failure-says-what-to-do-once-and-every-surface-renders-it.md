@@ -35,6 +35,8 @@
   Amended by [ADR-0108](0108-input-names-the-frame-its-points-come-from.md): `RecoveryAction` gains `captureScreen`,
   `wrongInput` covers a frame the display has left, and an `input_actions` step that fails mid-call renders its
   explanation with the actions not executed after it.
+  Point 4 is amended by [ADR-0110](0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md): a
+  notification renders an explanation with the nondestructive actions the library performs only.
 - Date: 2026-10-28
 - Evidence: `ExplanationTextTests`, `ServiceWordsScanTests`, `ExplanationTests`, `ServiceErrorTextTests`,
   `MacOSSlotsTests`, `HostNetworkProblemTests`, `WindowsMediaTests`, `RestoreImageProblemTests`, `MacOSQueueTests`,

@@ -230,6 +230,13 @@ strings escaped; a screen shows only once its SHA-256 matches the index and Imag
 and a video plays only once its SHA-256 matches its end's
 ([ADR-0107](adr/0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md) point 12).
 
+Notifications tell the person what a guest did without showing what it said: osmatesd words them from typed subjects,
+a stopped creation's explanation renders its guest pieces escaped and cut as the library's alerts do, and the names
+they show are machines' names, DNS labels. A guest that hangs and answers in a loop notifies at most once in 30
+minutes, machines an agent made notify no hang, and osmatesd opens the app for them at most once in 10 minutes.
+Notices reach the app's service alone, never the command line or an agent's session
+([ADR-0110](adr/0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md)).
+
 ## Parsers
 
 | Parser | Code | Bytes from | Runs in | A crash costs | Target |

@@ -135,6 +135,22 @@ Window > Agents has four sections ([AI agents](agents.md)):
 
 The library's Machine menu has Show Agent Activity, Show Recordings and Agent Permissions… for the selected machine, and a machine's window has the first two in its own Machine menu.
 
+## Notifications
+
+OSMates tells you about what happens while you're not looking:
+
+- A machine you created is ready, when its creation took 2 minutes or more. Windows and macOS installations always do, a Linux machine when its download was slow. Start starts it.
+- A creation you started stopped after 2 minutes or more, with Resume or Open Download Page when they help.
+- A machine is not responding: its guest agent hasn't answered for about 2 minutes and its screen hasn't changed. Click to see its window. Machines an agent created don't notify; the agent reads their events.
+- The volume that holds your machines has less than 14 GiB free, with a sound, and machines that paused for room.
+- An agent asks for permission, a workspace's diff was taken as a machine stopped, or an update needs you.
+
+Each one shows at most once every 30 minutes. A creation's notification doesn't show while you're using OSMates, nor a machine's that isn't responding while its window is in front: you can see them already. Room and diffs always show.
+
+When OSMates isn't open, the background service may open it hidden to post a notification, at most once every 10 minutes. Its icon shows in the Dock, without a window.
+
+OSMates has no notification settings of its own. Turn them off, or change their style, sounds and previews, in System Settings > Notifications > OSMates. A Focus holds them back unless you allow OSMates in it.
+
 ## Grow a disk
 
 Grow a stopped machine's disk in the Storage pane, or with `osmates vm set`:
@@ -155,7 +171,7 @@ Until then, `osmates vm info` shows the growth and why it waits. `osmates vm eve
 
 When the volume that holds a Windows machine's disk fills, the machine pauses. `osmates vm list` and `vm info` show it `paused`, and why. Requests to the guest are refused until there's room again. Then it carries on by itself, with the programs it was running. `vm resume` can't lift that pause, and `vm stop` turns the machine off at once.
 
-Linux and macOS machines pause earlier, with about 4 GiB still free. They show why in the same places and refuse requests to the guest too. They carry on once the volume has had about 6 GiB free for a few seconds. Finder counts purgeable space too, so it can show more. `vm stop` and Shut Down let such a guest shut down cleanly on the room it kept.
+OSMates notifies you once the volume has less than about 14 GiB free while a machine runs, so you can make room before anything pauses ([Notifications](#notifications)). Linux and macOS machines pause earlier, with about 4 GiB still free. They show why in the same places and refuse requests to the guest too. They carry on once the volume has had about 6 GiB free for a few seconds. Finder counts purgeable space too, so it can show more. `vm stop` and Shut Down let such a guest shut down cleanly on the room it kept.
 
 `vm start`, `vm clone`, `snapshot create` and `osmates run` refuse while the library's volume has less than 6 GiB free. They say how much to free, and on which volume. A copy or a download that fills the volume says so, and Resume goes on once there's room.
 

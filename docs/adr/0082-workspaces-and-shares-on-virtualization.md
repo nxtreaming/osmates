@@ -34,6 +34,8 @@
   before.
   [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md) amends what a result carries: the
   workspace report first, its paths marked within 8 KiB, and what the 32 KiB budget leaves of the patch, not 256 KiB.
+  Point 11 is amended by [ADR-0110](0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md):
+  osmatesd decides a diff's notification, which the app posts also when it was not running when the diff was taken.
 - Date: 2026-10-26
 - Evidence: `ReturnPathTests`, `WorkspaceCollisionsTests`, `GitPatchTests`, `Base85Tests` (lines of git 2.54.0's `git
   diff --binary`), `LineDiffTests`, `WorkspaceStreamTests` (`refusesAStreamPastWhatTheAgentSends`), `WorkspaceTests`,

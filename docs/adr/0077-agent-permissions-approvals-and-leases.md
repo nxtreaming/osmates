@@ -70,6 +70,9 @@
   of every grant the client has there, its session's too (`osmates agents allow --replace`); `permissions` returns
   `creatorAccess`, what each machine's creator may do by having made it, which the app and `osmates agents list` show
   read-only.
+  Point 7 is amended by [ADR-0110](0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md): a
+  question shares the app's one request for permission, goes to its machine's thread at the active level, and is
+  followed from the app's start.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,
@@ -351,5 +354,6 @@ user cannot already do.
 - The approval link is not HTTPS, against a SHOULD in MCP. OSMates has no server to point to.
 - The app's Info.plist file holds the URL scheme, which no `INFOPLIST_KEY_` setting carries; the rest stays in build
   settings.
-- UI-04, UI-05, UI-06, UI-09 and UI-13 move the app's Agents settings, the machine detail's agent section and the
-  notifications into screens of their own.
+- UI-04, UI-05, UI-06 and UI-13 move the app's Agents settings and the machine detail's agent section into screens of
+  their own. Notifications get no screen or setting in OSMates
+  ([ADR-0110](0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md)).
