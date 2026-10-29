@@ -6,7 +6,7 @@ public struct RecordingTrajectory: Sendable {
     public enum Paths: Sendable {
         // The recording's own files, for `recordings show`.
         case absolute
-        // `images/`, `trees/` and `casts/` beside `trajectory.json`, for an export.
+        // `images/`, `trees/`, `casts/` and `video/` beside `trajectory.json`, for an export.
         case relative
     }
 
@@ -99,19 +99,23 @@ public struct RecordingTrajectory: Sendable {
         return records
     }
 
-    // Each screen once, each tree and cast, with the SHA-256 the index gives it.
+    // Each screen once, each tree, cast and video, with the SHA-256 the index gives it.
     private static func files(of index: [RecordingIndexLine]) -> [RecordingFile] {
         var files: [RecordingFile] = []
         var named = Set<String>()
         let ends = Dictionary(
             index.filter { $0.type == .castEnd }.compactMap { line in line.job.map { ($0, line) } }
         ) { first, _ in first }
+        let videos = RecordingFiles.videos(in: index)
         for line in index {
-            guard let file = line.file, named.insert(file).inserted else { continue }
+            guard let file = line.file, line.type != .videoEnd, named.insert(file).inserted else { continue }
             let sha256: String?
             switch line.type {
             case .screen, .tree: sha256 = line.sha256
             case .cast: sha256 = line.job.flatMap { ends[$0] }?.sha256
+            case .video:
+                guard let video = videos.first(where: { $0.file == file }) else { continue }
+                sha256 = video.sha256
             default: continue
             }
             files.append(RecordingFile(file: file, name: RecordingFiles.exported(file), sha256: sha256))
@@ -153,7 +157,7 @@ public struct RecordingFile: Hashable, Sendable {
     public var file: String
     // Its path in an export.
     public var name: String
-    // Nil for a cast whose program still runs.
+    // Nil for a cast whose program still runs, or a video still written.
     public var sha256: String?
 
     public init(file: String, name: String, sha256: String?) {

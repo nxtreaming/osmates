@@ -20,7 +20,7 @@ public enum ServiceErrorSamples {
         case guestAgentNeverAnswered, diskBeingCompacted, machineBeingReverted, machineBeingDeleted
         case compactingRunningMachine, diskNotGrowable, diskGrowsWhileStopped, diskBeingGrown, diskLayoutNotGrowable
         case diskGrowthNeedsClones, installationEnded, sshUnavailable, sshHostKeyChanged, sshHostKeysUnreadable
-        case settingOutOfRange, soundNotOnThisMachine
+        case settingOutOfRange, soundNotOnThisMachine, videoRefused
         case settingNeedsStoppedMachine, ambiguousSnapshot, snapshotNameInUse, guestAgentSilent, guestAgentStalled
         case guestProcessLost, displayNotDrawn, workerNotAnswering, inputNotSent, notPermitted, approvalPending
         case approvalRefused, approvalExpired, controlHeld, controlPausedByPerson, controlEnded, controlEndedAsItStarted
@@ -108,6 +108,7 @@ public enum ServiceErrorSamples {
         case .clipboardNotOnThisGuest: .clipboardNotOnThisGuest
         case .shortcutsNotOnThisGuest: .shortcutsNotOnThisGuest
         case .soundNotOnThisMachine: .soundNotOnThisMachine
+        case .videoRefused: .videoRefused
         case .invalidShare: .invalidShare
         case .shareUnavailable: .shareUnavailable
         case .insufficientSpace: .insufficientSpace
@@ -230,6 +231,7 @@ public enum ServiceErrorSamples {
         case .clipboardNotOnThisGuest: .clipboardNotOnThisGuest("macOS guests share no clipboard with the Mac yet.")
         case .shortcutsNotOnThisGuest: .shortcutsNotOnThisGuest("macOS machines have no keyboard shortcut style.")
         case .soundNotOnThisMachine: .soundNotOnThisMachine(SoundError.notOnThisEngine.description)
+        case .videoRefused: .videoRefused("This Mac has no hardware HEVC encoder, which a recording's video needs.")
         case .invalidShare: .invalidShare("The folder is OSMates' own.")
         case .shareUnavailable: .shareUnavailable("the folder is gone")
         case .insufficientSpace:

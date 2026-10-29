@@ -1,7 +1,7 @@
 # ADR-0101: An agent's session is recorded beside the audit trail on the machines the person chose, and exports as a trajectory
 
-- Status: accepted. Roadmap SF-08, in three parts: part 1 (points 1 to 12 and 14 to 16) is built; part 2 (point 13,
-  the video) comes after it, and part 3 (point 17, the egress log) once SF-05's ADR-0086 is accepted and merged. Part 1
+- Status: accepted. Roadmap SF-08, in three parts: part 1 (points 1 to 12 and 14 to 16) and part 2 (point 13, the
+  video) are built; part 3 (point 17, the egress log) comes once SF-05's ADR-0086 is accepted and merged. Part 1
   amends:
   - points 2 and 6 of [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): `begin`
     returns the call's `seq` in its ticket; the trail records a recording's opening, its close with its index's
@@ -51,6 +51,38 @@
   no file holding the typed text and a Shift press that changes nothing showing the newest screen; with each step's
   added latency, a 100 ms hold's length, the lease screen's time, the bytes a screen and a step take, each recording's
   size and the export's time.
+  Part 2: `HEVCVideoWriterRulesTests` (`refusesWithoutTheHardwareEncoder`, `findsTheHardwareHEVCEncoder`,
+  `scalesTheBitRateByPixelsFrom1080p`, `fitsAnotherShapeInTheMiddle`), `HEVCVideoWriterTests` (`writesAPlayableHEVCFile`, `makesAFileOnlyItsOwnerReads`, `takesNoFrameOutOfOrder`,
+  `evensOddSizes`,
+  `keysEachFragmentWithoutReorderingInSRGB`, `scalesALaterSizeIntoTheFirst`,
+  `keepsWhatWasWrittenBeforeAFragmentWhenNotFinished`, `lastsUntilTheEndOfTheLastTimeItTookFrames`,
+  `endsByItselfAtItsBudget`, `stopsWithinItsBudgetWhileItWrites`, `leavesNoFileWithoutAFrame`) and `DisplayVideoTests`
+  (`looksAtMostFiveTimesASecond`, `takesTheScreenAtEachResume`, `looksOnlyWhileNotHeld`,
+  `takesAFrameOnlyOnANewFrameNumber`, `endsByItselfAtItsBudget`, `finishesOnce`), which skip a Mac without the hardware encoder, as CI's
+  virtual Mac is; `DisplayStreamTests` (`aVideoCapturesAWindowNotOnScreenAtItsOwnPace`,
+  `aVideoTakesNoCaptureWhileTheStreamDraws`, `aVideoKeepsTheStream`), `MachineDisplayTests.sizesAVideoByWhatShows`,
+  `VirtualMachineRunnerTests` (`appendsOnlyWhileTheSessionsLeaseIsActive`, `holdsFromThePersonsTouch`,
+  `holdsBetweenLeases`, `finishesAtTheMachinesStopBeforeOsmatesdHearsOfIt`, `finishesWhenOsmatesdsSessionEnds`,
+  `stopsAtItsBudget`, `endsOnAVolumeWithoutRoom`, `keepsOneVideoASession`, `passesOnTheWritersRefusal`,
+  `aStopWaitsForTheStartUnderWay`, `endsAVideoThatStartedAsTheMachineStopped`,
+  `reportsTheStopWithoutWaitingForAWriterThatNeverEnds`, `stopsTheVideoOsmatesdAsksFor`), `SessionRecorderTests`
+  (`startsAndStopsTheVideoWithTheRecording`, `writesMissedWhenTheWorkerHasNoEncoder`, `triesAgainAfterAStartThatFailed`,
+  `namesAVideoTheWorkerStartedAfterTheDeadline`, `startsTheVideoWhenTheMachineStartsRunning`,
+  `endsTheVideoWithTheMachineAndStartsTheNextWhenItRunsAgain`, `keepsTheFilesDigestWhenTheWorkerEndedWithItsMachine`,
+  `startsWithWhatIsLeftOfTheBudget`, `writesTheEncodersProblemForAFailedVideo`, `saysOnceThatVideosEndedForRoom`,
+  `closesAfterTheStopUnderWay`, `closesEverythingBeforeTheTrailDoes`, `startsAndStopsTheVideoWhenTheSettingChanges`,
+  `endsEveryVideoBeforeTheTrailCloses`, `closesAnOrphansVideoAtStart`, `takesNoVideoOnAMachineRecordedWithout`),
+  `VirtualMachineSupervisorRecordingTests.forwardsARecordingsVideoToTheWorker`,
+  `RecordingIndexTests.namesEachVideoThatLeftAFile`, `RecordingTrajectoryTests.exportsTheVideosThatHaveAFile`,
+  `TrajectoryBuilderTests` (`namesTheVideosThatHaveAFile`, `mentionsAVideoOnlyWhenThereIsOne`),
+  `MessageEnvelopeTests.roundTripsARecordingsVideo`, `FileRecordingStoreTests.measuresAVideoTheWorkerWrote`,
+  `VirtualMachineToolboxRecordingTests.vmInfoSaysWhatTheMachineRecords`. To come in the group run:
+  `IntegrationTests.Recording.recordsVideoWithoutAWindow` on the Debian machine with its window never shown and the
+  Windows `recording` step's video phase, `recordsTheSessionsVideo`, on the engine: an `hvc1` track of the size of the
+  recording's first screen, a sample a frame, as long as the lease within 2 seconds;
+  `IntegrationTests.Recording.measuresTheWorkerWithVideoWithoutAWindow` and the Windows video phase: the worker's CPU
+  time and largest footprint over 10 minutes of typing with screens only and with video, and the video's bytes a
+  minute.
 - Builds on [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md) for the records, their
   redaction and the session's name, [ADR-0077](0077-agent-permissions-approvals-and-leases.md) for who an agent is
   and its lease, and [ADR-0085](0085-the-agents-pointer-and-taking-control.md) for when the person has the machine.
@@ -111,13 +143,13 @@
    `osmatesd` exits; an `osmatesd` that starts closes what one before it left open. Once the session ended, nothing
    opens another for it: the output of a job that outlives it, or a reply that comes after its end, is not kept.
 
-2. **The setting.** `RecordingSetting` is `off` or `on` (screens, trees and program output, and the egress log in
-   part 3); part 2 adds `video`. `config.json` keeps it as `recording`; absent is off. A machine is off until the
-   person turns it on. The `agent-sandbox` preset turns it on; a clone keeps its source's and only a preset sets
-   `CloneRequest.recording`, which `AgentGate` clears in an agent's request, so an agent's clone of a recorded machine
-   is recorded. Only the person changes it: the machine's Settings window, `osmates vm set --record`; an agent
-   changes no setting (ADR-0077 point 11). `vm_info` and `vm info` say it. The recorder reads each machine's setting
-   once, until a `created`, `settingsChanged` or `deleted` event.
+2. **The setting.** `RecordingSetting` is `off` or `on` (screens, trees and program output, and the egress log in part
+   3), or `video`, which adds a video of the display (point 13). `config.json` keeps it as `recording`; absent is off. A
+   machine is off until the person turns it on. The `agent-sandbox` preset turns it on; a clone keeps its source's and
+   only a preset sets `CloneRequest.recording`, which `AgentGate` clears in an agent's request, so an agent's clone of a
+   recorded machine is recorded. Only the person changes it: the machine's Settings window, `osmates vm set --record`;
+   an agent changes no setting (ADR-0077 point 11). `vm_info` and `vm info` say it. The recorder reads each machine's
+   setting once, until a `created`, `settingsChanged` or `deleted` event.
 
 3. **Steps come from the trail.** A recording holds media and an index; it keeps no second log of calls. A step is
    one MCP tool call: the session's requests with the same JSON-RPC id. Its requests, their redacted detail and its
@@ -193,27 +225,28 @@
    only the person reads them.
 
 9. **Where.** `~/Library/Application Support/OSMates/Recordings/<machine id>/<recording id>/`, with `index.jsonl`,
-   `screens/`, `trees/`, `exec/`, and later `video-<n>.mp4` and `egress.jsonl`. A recording id is `rec-` and 12 hex
-   digits, as jobs' are. Outside every bundle, so it outlives `vm delete` and a throwaway clone; inside OSMates' own
-   folders, which no share, workspace or agent path reaches (ADR-0098); `Recordings` has
-   `NSURLIsExcludedFromBackupKey`, set at every start, so 14 days means 14 days. Folders are 0700, files 0600. The
-   index and casts are appended with `O_APPEND`, one `write(2)` a line or event; screens and trees are written under
-   a temporary name and renamed into place unless their name is there. `osmatesd` writes them; in part 2 a worker
-   writes the one video file `osmatesd` names. Files carry no flags: a recording is evidence beside the trail, and the
-   trail holds its anchor.
+   `screens/`, `trees/`, `exec/`, `video-<n>.mp4` with `video`, and later `egress.jsonl`. A recording id is `rec-` and
+   12 hex digits, as jobs' are. Outside every bundle, so it outlives `vm delete` and a throwaway clone; inside OSMates'
+   own folders, which no share, workspace or agent path reaches (ADR-0098); `Recordings` has
+   `NSURLIsExcludedFromBackupKey`, set at every start, so 14 days means 14 days. Folders are 0700, files 0600. The index
+   and casts are appended with `O_APPEND`, one `write(2)` a line or event; screens and trees are written under a
+   temporary name and renamed into place unless their name is there. `osmatesd` writes them; a worker writes the video
+   files `osmatesd` names, 0600 once made. Files carry no flags: a recording is evidence beside the trail, and the trail
+   holds its anchor.
 
 10. **The index and its anchor.** `index.jsonl` is JSON Lines, each line with `type`, `time` and the `seq` it belongs
-    to: `open` (the session's actor as the trail names it, and the machine's identifier, name, system, engine,
-    display and setting), `screen` (cause `agent`, `lease`, `resumed` or `after`; for an agent's screenshot that stood
-    for an after screen, that step's `seq` as `after`; frame, size, bytes, SHA-256, file), `tree`, `input` (the
-    pointer's points), `cast` and `castEnd` (job, bytes seen and kept, control strings left out, SHA-256, how it
-    ended), `missed` (what and why), `capped` (which budget), `video` (part 2), `egress` (part 3) and `close` (reason
-    and totals). The person's control and the lease are not repeated: the trail's events have them. At its close the
-    index, through the `close` line, is hashed with SHA-256 into the trail's `recordingClosed` record. Reading
-    compares the index with that record and each file with its line, and names what differs. A recording cut by a
-    crash gets its open casts' last markers, its `close` line (`leftOpen`, without a count of calls) and its record
-    from the next `osmatesd`. An append after a torn last line, as a power loss or a short write leaves, ends that line
-    first, so the close stays a line of its own and the recording is closed once.
+    to: `open` (the session's actor as the trail names it, and the machine's identifier, name, system, engine, display
+    and setting), `screen` (cause `agent`, `lease`, `resumed` or `after`; for an agent's screenshot that stood for an
+    after screen, that step's `seq` as `after`; frame, size, bytes, SHA-256, file), `tree`, `input` (the pointer's
+    points), `cast` and `castEnd` (job, bytes seen and kept, control strings left out, SHA-256, how it ended), `video`
+    and `videoEnd` (the file as the worker starts it; how it ended, frames, size, duration, bytes and SHA-256), `missed`
+    (what and why), `capped` (which budget), `egress` (part 3) and `close` (reason and totals). The person's control and
+    the lease are not repeated: the trail's events have them. At its close the index, through the `close` line, is
+    hashed with SHA-256 into the trail's `recordingClosed` record. Reading compares the index with that record and each
+    file with its line, and names what differs. A recording cut by a crash gets its open casts' last markers, its
+    `close` line (`leftOpen`, without a count of calls) and its record from the next `osmatesd`. An append after a torn
+    last line, as a power loss or a short write leaves, ends that line first, so the close stays a line of its own and
+    the recording is closed once.
 
 11. **How long and how much.** A recording is removed 14 days after it opened, so the trail, which keeps at least 14
     days after a file's last record, still holds its steps. One recording keeps at most 1 GiB of screens and trees,
@@ -230,19 +263,50 @@
     the agent goes on. The trail is where `osmatesd` refuses an agent it cannot record (ADR-0098 point 7); a
     recording adds the content beside it.
 
-13. **Video (part 2).** With `video`, the worker of a running machine with a display records it while the recording
-    is open, appending frames only while the recording's session holds the lease and the person has not paused it,
-    which the worker reads from `ControlState`; between, the file stays on its last frame. HEVC (`hvc1`) in MP4
-    through AVAssetWriter in a new module, `OSMatesVideo`; the hardware encoder is required through
-    `AVVideoEncoderSpecificationKey`, and without it there is no video and the index says why. `movieFragmentInterval`
-    is 10 seconds, so a worker that dies leaves a file that plays up to its last fragment; real time, no frame
-    reordering, a key frame at least every 10 seconds, an average of 1 Mbit/s at 1920 x 1080 scaled by pixels; a frame
-    only when the display's frame number changed, at most 5 a second, timed as it came. The engine gives frames from
-    its framebuffer; Virtualization.framework from the display stream, and while the stream gives none, one capture a
-    second, kept when its pixels differ. The file keeps its first size and scales later frames to fit. It ends at the
-    recording's close, the machine's stop, `osmatesd`'s loss or its 1 GiB. No sound. ScreenCaptureKit's
-    `SCRecordingOutput` follows the stream, which stops while the window is not on screen, and the engine has no
-    stream.
+13. **Video (part 2).** With `video`, the worker of a running machine with a display records it while the recording is
+    open, appending frames only while the recording's session holds the lease and the person has not paused it, which
+    the worker reads from `ControlState`; between, the file stays on its last frame, and each time frames go in again
+    the first look takes what the display shows. HEVC (`hvc1`) in MP4 through AVAssetWriter in a new module,
+    `OSMatesVideo`; the hardware encoder is required through `AVVideoEncoderSpecificationKey`, and without it there is
+    no video and the index says why. `movieFragmentInterval` is 10 seconds, so a worker that dies leaves a file that
+    plays up to its last fragment; real time, no frame reordering, a key frame at least every 10 seconds, an average of
+    1 Mbit/s at 1920 x 1080 scaled by pixels; a frame only when the display's frame number changed, at most 5 a second,
+    timed as it came. Frames are the guest's sRGB pixels, as the screens' PNGs are, and the file says so: BT.709
+    primaries and matrix, the sRGB transfer function. The engine gives frames from its framebuffer;
+    Virtualization.framework from the display stream, and while the stream gives none, one capture a second, kept when
+    its pixels differ. The file keeps its first size and scales later frames to fit: on the engine, the guest's mode
+    while its GPU shows, at most 4088 x 4095, and the machine's display while the firmware's ramfb shows, as Windows
+    Boot Manager's does, so a video started before the desktop has the desktop's size; on Virtualization.framework, the
+    machine's display. It ends at the recording's close, the machine's stop, `osmatesd`'s loss or its 1 GiB. No sound.
+    ScreenCaptureKit's `SCRecordingOutput` follows the stream, which stops while the window is not on screen, and the
+    engine has no stream.
+    - `osmatesd` starts a video when the recording opens and again each time the machine starts running, into
+      `video-<n>.mp4` of the recording's folder, with the session and what is left of the 1 GiB; off the request's way,
+      so no agent waits for it. The setting turned to `video` starts one, turned back to `on` ends it.
+    - The index's `video` line names the file as the worker starts it; its `videoEnd` line, before the recording's close
+      or when the machine stops, gives how it ended, its frames, the frames the encoder was not ready for, its size and
+      duration, and the file's bytes and SHA-256, which the export checks. A worker that ended with its machine, or an
+      `osmatesd` that left the recording open, leaves the file's bytes and SHA-256 alone. A video that got no frame
+      leaves no file and the export names none. The SHA-256 of up to 1 GiB is taken off the recorder's actor, which
+      every recorded request waits for. A close, and `osmatesd`'s exit, wait for a stop under way, so the `videoEnd`
+      line comes before the `close` line and the trail closes last.
+    - The worker keeps one video a session, since two agents' sessions on one machine each have a recording; only the
+      one whose session holds the lease takes frames. It ends them before it reports the machine's stop and before it
+      rejoins an `osmatesd` that restarted, so their files are whole when `osmatesd` reads them, waiting at most 2
+      seconds, so a writer that never finishes holds back neither; a video whose start meets the stop ends at once.
+      Every 10 seconds it ends any whose volume has less free room than `HostRoom.toRun`. A stop waits for the session's
+      start under way. `osmatesd`'s exit asks every worker at once and waits at most 2 seconds a video, after a start
+      under way, which its 10-second answer bounds.
+    - A refusal, which the worker sends as `ServiceError.videoRefused` (no display, no hardware encoder, a size the
+      writer does not take), is one `missed` line, and that recording does not ask again. Any other failed start, such
+      as a worker that did not answer within 10 seconds, is a `missed` line too: `osmatesd` stops what the worker may
+      have started, names its file if there is one, and asks again at the machine's next run, a setting change or the
+      next recording. The 1 GiB spent is one `capped` line; low room is one `missed` line until a video starts again.
+    - The worker hands both engines the writer, as it hands the engine the Mac's sound (ADR-0099): an engine imports no
+      other adapter (ADR-0004 rule 2). A Virtualization.framework video keeps the display stream running while it takes
+      frames, as a request does, without the 200 ms captures a waiting request gets.
+    - The writer uses AVAssetWriter's input receivers (macOS 26 and later), which the SDK names in place of the pixel
+      buffer adaptor.
 
 14. **Who reads.** `osmatesd` serves `recordings(machine:)` and `recordingIndex(_:)`, in pages of at most 1,000 lines
     or 4 MiB, to the app and the command line only; an agent's session is refused before anything is read, and the
@@ -265,11 +329,12 @@
       output bytes) and images: its own screens, the agent's screenshot that stood for its after screen, or else the
       newest screen kept, marked unchanged; `extra.osmates` with each request's `op`, `seq`, the trail's detail and
       outcome, the pointer's points, the frames, the trees and the casts;
-    - root `extra.osmates`: the recording, the machine, the trail's range, the casts, the trees and any problem found.
+    - root `extra.osmates`: the recording, the machine, the trail's range, the casts, the trees, the videos and any
+      problem found.
 
-    Images go in `images/`, casts in `casts/`, trees in `trees/`, beside `trajectory.json`. No model message:
-    `osmatesd` never sees one. The JSON-RPC log of MCP needs the client's request as sent, and OpenTelemetry's GenAI
-    spans carry no images, so neither is the export.
+    Images go in `images/`, casts in `casts/`, trees in `trees/`, videos in `video/`, beside `trajectory.json`. No model
+    message: `osmatesd` never sees one. The JSON-RPC log of MCP needs the client's request as sent, and OpenTelemetry's
+    GenAI spans carry no images, so neither is the export.
 
 16. **Surfaces.**
     - `osmates recordings list [<machine>] [--json]`; `osmates recordings show <id> [--json]`, a step a line with
@@ -280,9 +345,9 @@
       when `osmatesd` exited, is a note. The copy is `RecordingExportWriter` over `HostFileSystem`, which follows no
       link inside the recording's folder. None prints a cast's or a tree's content. `recordings`,
       since a session is `<pid>@<start>` elsewhere (`audit show --session`).
-    - `osmates vm set <machine> --record off|on` (part 2 adds `video`); `vm info` and `vm_info` say the setting.
-    - The machine's Settings window gets a Recording pane: Record Agent Sessions (Off, Screens and Output; part 2 adds
-      Screens, Output and Video), a note on what is kept, when and for how long, and Show Recordings in Finder, off
+    - `osmates vm set <machine> --record off|on|video`; `vm info` and `vm_info` say the setting.
+    - The machine's Settings window gets a Recording pane: Record Agent Sessions (Off, Screens and Output, Screens,
+      Output and Video), a note on what is kept, when and for how long, and Show Recordings in Finder, off
       until the machine has a recording. The agent accessory of the machine's window says "Recorded" while a recorded
       session holds the machine, again as soon as the setting changes. No window lists recordings; UI-06 brings them
       to the app.
@@ -319,3 +384,8 @@
   checks for a terminal prints as it does into a pipe. A job that prints nothing has no cast.
 - A restart of `osmatesd` closes every recording; the session's next call opens another.
 - A Mac clock set ahead removes recordings early; their trail records say when.
+- With `video`, each session on the machine adds an HEVC file of at most 1 GiB, written by the worker on the hardware
+  encoder while the agent holds the machine; a Virtualization.framework machine's display stream runs for as long. Its
+  cost in the worker's processor time and memory is measured in the group run.
+- OSMatesVideo's tests that write a file need the hardware encoder, which a virtual Mac lacks: CI runs the writer's
+  rules only, and the rest run on a Mac.

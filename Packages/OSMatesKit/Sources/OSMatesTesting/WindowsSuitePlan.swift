@@ -97,7 +97,7 @@ public enum WindowsSuitePlan {
         // The trail of the clone's copy, throwaway run and paste, and of a password and an agent's clipboard text
         // (ADR-0098).
         Step("audit", needs: [.desktop]),
-        // Notepad driven by an agent with recording on, then the export (ADR-0101).
+        // Notepad driven by an agent with recording on, then the export, then a session recorded with video (ADR-0101).
         Step("recording", needs: [.desktop]),
         Step("clipboard", needs: [.desktop]),
         Step("elements", needs: [.desktop]),

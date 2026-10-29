@@ -215,6 +215,15 @@ final class MachineDisplay: Sendable {
         shownFramebuffer.map { ($0.width, $0.height) }
     }
 
+    // The size a recording's video keeps: the guest's mode while its GPU's scanout shows, within the engine's sizes;
+    // while the firmware's ramfb or nothing shows, the machine's display, which the desktop comes back to (ADR-0101
+    // point 13).
+    func videoSize(of spec: DisplaySpec) -> (width: Int, height: Int) {
+        guard let shown = shownFramebuffer, shown.isGPU else { return (spec.width, spec.height) }
+        let limits = DisplaySpec.limits(engine: .hypervisor, system: nil)
+        return (min(shown.width, limits.widths.upperBound), min(shown.height, limits.heights.upperBound))
+    }
+
     // The size of what it shows, and whether that is the GPU's scanout.
     var shownFramebuffer: (width: Int, height: Int, isGPU: Bool)? {
         let (gpu, showsGPU) = shown()

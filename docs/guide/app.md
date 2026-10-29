@@ -103,7 +103,7 @@ Machine Settings… has these panes:
 - Network, while the machine is shut down;
 - Sharing: shared folders, and a Windows machine's clipboard, any time;
 - Snapshots: how many to keep, and hourly or daily ones;
-- Recording: whether agents' sessions on the machine are recorded, any time ([AI agents](agents.md#record-what-agents-do)).
+- Recording: whether agents' sessions on the machine are recorded, with a video of the display or without, any time ([AI agents](agents.md#record-what-agents-do)).
 
 The app's own Settings has the background service, what quitting a machine does, ssh by name, the agents you allowed, updates and the license file ([License](license.md)).
 

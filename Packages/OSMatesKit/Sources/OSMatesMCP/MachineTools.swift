@@ -392,6 +392,8 @@ extension VirtualMachineToolbox {
             "Recording: off."
         case .on:
             "Recording: screens and output, kept 14 days; agents can't read recordings through OSMates."
+        case .video:
+            "Recording: screens, output and video, kept 14 days; agents can't read recordings through OSMates."
         }
     }
 

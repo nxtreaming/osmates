@@ -241,6 +241,10 @@ public final class FakeMachine: RunningMachine {
         var soundSettings: [SoundSettings] = []
         var agentDrives: [Bool] = []
         var soundStatus: SoundStatus?
+        var videos: [FakeVideoRecording] = []
+        var videoRefusal: (any Error)?
+        var holdsVideoStarts = false
+        var heldVideoStarts = 0
         var restored = RestoredMemory(
             savedAt: Date(timeIntervalSince1970: 1_790_000_000), interruptController: .frameworkState)
         var consumed = 0
@@ -950,6 +954,43 @@ extension FakeMachine {
         guard spec.boot.engine == .hypervisor else { return nil }
         return state.withLock { state in
             state.soundStatus ?? SoundStatus(settings: state.soundSettings.last ?? spec.sound ?? .quiet)
+        }
+    }
+
+    // Each video the machine was asked for, in order (ADR-0101 point 13).
+    public var videos: [FakeVideoRecording] {
+        state.withLock { $0.videos }
+    }
+
+    // What its videos' starts throw, as a Mac without the hardware encoder; nil lets them start.
+    public func refuseVideos(_ error: (any Error)?) {
+        state.withLock { $0.videoRefusal = error }
+    }
+
+    // Starts wait until let go, as a writer that is slow to start.
+    public func holdVideoStarts(_ holds: Bool) {
+        state.withLock { $0.holdsVideoStarts = holds }
+    }
+
+    // The starts waiting now.
+    public var heldVideoStarts: Int {
+        state.withLock { $0.heldVideoStarts }
+    }
+
+    public func recordVideo(into file: URL, limits: VideoLimits) async throws -> any VideoRecording {
+        guard spec.display != nil else { throw FakeMachineError.noDisplay }
+        if state.withLock({ $0.holdsVideoStarts }) {
+            state.withLock { $0.heldVideoStarts += 1 }
+            while state.withLock({ $0.holdsVideoStarts }) {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            state.withLock { $0.heldVideoStarts -= 1 }
+        }
+        return try state.withLock { state in
+            if let refusal = state.videoRefusal { throw refusal }
+            let video = FakeVideoRecording(file: file, limits: limits)
+            state.videos.append(video)
+            return video
         }
     }
 }

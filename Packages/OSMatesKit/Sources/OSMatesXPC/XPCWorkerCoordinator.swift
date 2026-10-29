@@ -153,6 +153,11 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
             return .clipboardStatus(try await control.clipboardStatus())
         case .soundStatus:
             return .soundStatus(try await control.soundStatus())
+        case .startVideo(let file, let session, let limits):
+            try await control.startVideo(into: file, session: session, limits: limits)
+            return .done
+        case .stopVideo(let session):
+            return .video(try await control.stopVideo(session: session))
         case .shares:
             return .shares(try await control.shares())
         case .activity:

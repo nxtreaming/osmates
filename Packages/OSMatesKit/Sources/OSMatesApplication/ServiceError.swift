@@ -76,6 +76,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case shortcutsNotOnThisGuest(String)
     // Machines on Virtualization.framework have no sound yet (ADR-0099).
     case soundNotOnThisMachine(String)
+    // The worker cannot record the display: no display, or no hardware HEVC encoder (ADR-0101 point 13).
+    case videoRefused(String)
     // A share the machine cannot have, and why (ADR-0043).
     case invalidShare(String)
     // The worker could not open a share's folder.
@@ -491,6 +493,8 @@ extension ServiceError: CustomStringConvertible {
             Self.said(reason)
         case .soundNotOnThisMachine(let reason):
             Self.said(reason)
+        case .videoRefused(let reason):
+            Self.said("The machine's display cannot be recorded as a video: \(reason)")
         case .invalidShare(let reason):
             Self.said(reason)
         case .shareUnavailable(let reason):

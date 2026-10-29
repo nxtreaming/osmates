@@ -92,6 +92,11 @@ public final class FakeRecordingStore: RecordingStore, Sendable {
         return AuditDigest.sha256Hex(data)
     }
 
+    public func size(of file: String, of id: RecordingID, machine: VirtualMachineID) throws -> UInt64 {
+        guard let data = self.data(file, of: id) else { throw Failure(description: "no file \(file)") }
+        return UInt64(data.count)
+    }
+
     public func list() throws -> [StoredRecording] {
         state.withLock { state in
             state.folders.sorted().compactMap { folder -> StoredRecording? in

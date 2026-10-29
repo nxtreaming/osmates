@@ -71,6 +71,10 @@ public actor VirtualMachineRunner {
         public var snapshotFlush: Duration
         // A NAT attachment Virtualization.framework disconnects this soon after the start failed to start (ADR-0104).
         public var startNetworkWindow: Duration
+        // How often a recording's video looks at the room on its volume, and how long the stop's report and a rejoin
+        // wait for the videos to end (ADR-0101 point 13).
+        public var videoRoomCheck: Duration
+        public var videoEndLimit: Duration
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
@@ -96,7 +100,8 @@ public actor VirtualMachineRunner {
             agentPointerLimit: Duration = InputAction.approachLimit,
             approachBudget: Duration = InputAction.approachBudget,
             approachWindow: Duration = InputAction.maximumTypingDuration, suspendFlush: Duration = .seconds(5),
-            snapshotFlush: Duration = .seconds(2), startNetworkWindow: Duration = .seconds(15)
+            snapshotFlush: Duration = .seconds(2), startNetworkWindow: Duration = .seconds(15),
+            videoRoomCheck: Duration = .seconds(10), videoEndLimit: Duration = .seconds(2)
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -137,6 +142,8 @@ public actor VirtualMachineRunner {
             self.suspendFlush = suspendFlush
             self.snapshotFlush = snapshotFlush
             self.startNetworkWindow = startNetworkWindow
+            self.videoRoomCheck = videoRoomCheck
+            self.videoEndLimit = videoEndLimit
         }
     }
 
@@ -161,7 +168,7 @@ public actor VirtualMachineRunner {
     let clipboardHost: ClipboardHost?
     let screenReader: (any TextRecognizer)?
     // The space for important use of the volume that holds a folder, which a save of memory checks first (ADR-0064).
-    private let capacity: (@Sendable (URL) throws -> LibraryVolume)?
+    let capacity: (@Sendable (URL) throws -> LibraryVolume)?
     // The spec's suspension place; without it the machine does not suspend (ADR-0064).
     let suspensions: (any SuspensionStore)?
     // The Mac's build, which a suspension records as a snapshot's does.
@@ -179,6 +186,11 @@ public actor VirtualMachineRunner {
     var clipboard = RunnerClipboard()
     // The microphone's state the events last recorded (ADR-0099).
     var lastMicrophone: MicrophoneState?
+    // Recordings' videos by their session, and what each that ended before osmatesd asked left (ADR-0101 point 13).
+    var videos: [MachineOwner: RunnerVideo] = [:]
+    var endedVideos: [MachineOwner: Task<VideoSummary, Never>] = [:]
+    var videoStarts: [MachineOwner: Task<Void, any Error>] = [:]
+    var videoRoomWatch: Task<Void, Never>?
     // What the guest sees of the machine's shares (ADR-0043).
     var shareStatuses: [ShareStatus] = []
     // Where the agent mounted the shares, and which; the Mac's changes replayed there (ADR-0082).
@@ -665,6 +677,8 @@ public actor VirtualMachineRunner {
     // The suspending clock keeps a Mac's sleep out of an installation's `installRejoinLimit` (ADR-0063).
     public func rejoin() async {
         letGoOfCallersInputAfterTheTurn()
+        // The next osmatesd closes their recordings, so their files are whole before it reads them.
+        await endVideos(.osmatesdLost)
         rejoinRequested = true
         guard !isRejoining else { return }
         isRejoining = true
@@ -1107,6 +1121,10 @@ public actor VirtualMachineRunner {
             report.shutdownWait = shownWait
             report.isShutDownUnanswered = state == .running && unansweredNotice != nil
             report.startFailure = startFailure
+        }
+        // osmatesd hears of the stop with the videos' files whole.
+        if state.isFinal {
+            await endVideos(.machineStopped)
         }
         guard !isDetached else { return }
         // The machine keeps running when the supervisor is unreachable; rejoin() reports the state later.

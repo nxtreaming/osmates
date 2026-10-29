@@ -4343,6 +4343,21 @@ extension VirtualMachineSupervisor {
         return leases.lease(of: id)
     }
 
+    // A recording's video: the worker of a machine that runs, or, to end one, a worker whatever its machine's state, as
+    // one whose machine just stopped (ADR-0101 point 13).
+    func videoWorker(of id: VirtualMachineID, running: Bool) -> (any MachineControl)? {
+        reapExitedWorkers()
+        guard foreignRefusal(id) == nil, let record = records[id], let control = record.control else { return nil }
+        guard !running || record.status.state == .running || record.status.state == .paused else { return nil }
+        return control
+    }
+
+    func answeredVideo<Result: Sendable>(
+        by id: VirtualMachineID, call: String, _ operation: @escaping @Sendable () async throws -> Result
+    ) async throws -> Result {
+        try await answered(by: id, call: call, within: timing.quickAnswer, operation)
+    }
+
     func libraryMachine(_ machine: AuditMachine) async -> MachineConfiguration? {
         if let id = machine.id, let found = await library.machine(id: id) {
             return found

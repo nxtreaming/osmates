@@ -8,6 +8,7 @@ import OSMatesHypervisor
 import OSMatesPlatform
 import OSMatesPresentation
 import OSMatesStorage
+import OSMatesVideo
 import OSMatesVirtualization
 import OSMatesVision
 import OSMatesXPC
@@ -81,6 +82,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let reserve: @Sendable (VirtualMachineID) -> UInt64 = { _ in HostRoom.reserve }
             let diskCaching: @Sendable (VirtualMachineID) -> VZDiskImageCachingMode? = { _ in nil }
         #endif
+        let makeVideo: VirtualizationEngine.VideoMaker = { file, width, height, limits, frames in
+            try DisplayVideo(file: file, width: width, height: height, limits: limits, frames: frames)
+        }
         let virtualization = VirtualizationEngine(
             bindNetwork: { attachment, lease, system in
                 try await networks.bind(attachment, lease: lease, system: system)
@@ -96,7 +100,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             checkShareFolder: { share, protected, others in
                 try FUSEServer.checkFolder(share, outside: protected, others: others).get()
             },
-            consoleLogs: consoleLogs, reserve: reserve, diskCaching: diskCaching
+            consoleLogs: consoleLogs, reserve: reserve, diskCaching: diskCaching, makeVideo: makeVideo
         )
         raiseOpenFileLimit()
         let power = HostPowerSource()
@@ -128,7 +132,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     copy: { [weak self] file, url in try await self?.copyDragged(file, to: url) }),
                 powerSource: HypervisorEngine.PowerSource(battery: power.battery, onChange: power.onChange),
                 diskImages: diskImages, consoleLogs: consoleLogs, serialPortID: testSerialPortID,
-                sound: SoundHosts.make(machine: id, logger: logger), engineRevision: build.engine),
+                sound: SoundHosts.make(machine: id, logger: logger), makeVideo: makeVideo,
+                engineRevision: build.engine),
         ])
         let guestAgents = Result { try GuestAgentPackages.load(from: resources) }.mapError { error in
             ServiceError.guestAgentUnavailable("The app's guest agents cannot be read: \(error)")

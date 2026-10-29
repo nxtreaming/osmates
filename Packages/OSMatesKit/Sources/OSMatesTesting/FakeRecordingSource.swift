@@ -28,6 +28,16 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
         var screenshots = 0
         var stableWaits = 0
         var failure: String?
+        var stopped: Set<VirtualMachineID> = []
+        var videoStarts: [(machine: VirtualMachineID, file: URL, session: MachineOwner, limits: VideoLimits)] = []
+        var videoStops: [(machine: VirtualMachineID, session: MachineOwner)] = []
+        var videoFailure: ServiceError?
+        // A failed start the worker went on with all the same.
+        var startsAnyway = false
+        var videoStopDelay = Duration.zero
+        var videoSummary: VideoSummary? = VideoSummary(
+            bytes: 4, frames: 5, duration: 1, width: 1280, height: 800, end: .closed)
+        var workerGone = false
     }
 
     public struct Failure: Error, CustomStringConvertible {
@@ -75,6 +85,88 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
 
     public func releaseStableWaits() {
         state.withLock { $0.releasedStableWaits += 1 }
+    }
+
+    // MARK: - Videos (ADR-0101 point 13)
+
+    public var videoStarts: [(machine: VirtualMachineID, file: URL, session: MachineOwner, limits: VideoLimits)] {
+        state.withLock { $0.videoStarts }
+    }
+
+    public var videoStops: [(machine: VirtualMachineID, session: MachineOwner)] {
+        state.withLock { $0.videoStops }
+    }
+
+    // A machine that does not run has no worker to start a video.
+    public func setRunning(_ runs: Bool, _ machine: VirtualMachineID) {
+        state.withLock { state in
+            if runs {
+                state.stopped.remove(machine)
+            } else {
+                state.stopped.insert(machine)
+            }
+        }
+    }
+
+    // The worker refuses starts with this reason, as on a Mac without the hardware encoder; nil lets them go.
+    public func refuseVideos(_ reason: String?) {
+        state.withLock { state in
+            state.videoFailure = reason.map(ServiceError.videoRefused)
+            state.startsAnyway = false
+        }
+    }
+
+    // Starts fail with this, as a worker that did not answer in time, which may have started the video all the same;
+    // nil lets them go.
+    public func failVideoStarts(_ error: ServiceError?, startedAnyway: Bool = false) {
+        state.withLock { state in
+            state.videoFailure = error
+            state.startsAnyway = startedAnyway
+        }
+    }
+
+    // Each stop takes this long.
+    public func delayVideoStops(_ delay: Duration) {
+        state.withLock { $0.videoStopDelay = delay }
+    }
+
+    // What stopVideo answers; with `workerGone`, nothing, as when the worker ended with its machine.
+    public func endVideos(with summary: VideoSummary?, workerGone: Bool = false) {
+        state.withLock { state in
+            state.videoSummary = summary
+            state.workerGone = workerGone
+        }
+    }
+
+    public func startVideo(of id: VirtualMachineID, into file: URL, session: MachineOwner, limits: VideoLimits)
+        async throws -> Bool
+    {
+        try state.withLock { state in
+            guard !state.stopped.contains(id) else { return false }
+            if let failure = state.videoFailure {
+                if state.startsAnyway {
+                    state.videoStarts.append((id, file, session, limits))
+                }
+                throw failure
+            }
+            state.videoStarts.append((id, file, session, limits))
+            return true
+        }
+    }
+
+    public func stopVideo(of id: VirtualMachineID, session: MachineOwner) async -> VideoSummary? {
+        let delay = state.withLock { state in
+            state.videoStops.append((id, session))
+            return state.videoStopDelay
+        }
+        if delay > .zero {
+            try? await Task.sleep(for: delay)
+        }
+        return state.withLock { state in
+            guard !state.workerGone, state.videoStarts.contains(where: { $0.machine == id && $0.session == session })
+            else { return nil }
+            return state.videoSummary
+        }
     }
 
     public func recorded(_ machine: AuditMachine) async -> RecordedMachine? {

@@ -18,12 +18,13 @@ struct RecordingPane: View {
                 ) {
                     Text("Off").tag(RecordingSetting.off)
                     Text("Screens and Output").tag(RecordingSetting.on)
+                    Text("Screens, Output and Video").tag(RecordingSetting.video)
                 }
                 .accessibilityIdentifier("settings.recording")
                 ErrorText(error: model.error(of: .recording))
             } footer: {
                 Text(
-                    "OSMates keeps what agents see and do on this machine for 14 days, outside Time Machine: the screenshots they take, the screen after each of their steps and their programs’ output. OSMates takes screens of its own only while an agent holds the machine, never while you have it. Agents can’t read recordings through OSMates; programs that run as you, an agent’s shell included, can."
+                    "OSMates keeps what agents see and do on this machine for 14 days, outside Time Machine: the screenshots they take, the screen after each of their steps, their programs’ output and, with video, the display without sound. OSMates takes screens and video of its own only while an agent holds the machine, never while you have it. Agents can’t read recordings through OSMates; programs that run as you, an agent’s shell included, can."
                 )
                 .foregroundStyle(.secondary)
             }

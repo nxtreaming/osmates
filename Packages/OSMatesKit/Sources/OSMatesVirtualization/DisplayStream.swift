@@ -8,9 +8,10 @@ import Synchronization
 // Counts the frames of a machine's display, which Virtualization.framework does not report (ADR-0011, ADR-0035), from
 // a ScreenCaptureKit stream of the worker's own window, and from captures of the window while the stream gives none:
 // macOS suspends the stream of a window that is not on screen, never shown, closed or minimised, and still captures it
-// (ADR-0071). Both run only while someone asks about the display, stopping after a minute without a request. A start
-// and a capture each have a deadline, and DrawWatch says whether macOS draws the window. It follows the view's place
-// in the window and the size the display shows (ADR-0048).
+// (ADR-0071). Both run only while someone asks about the display, stopping after a minute without a request; a
+// recording's video keeps the stream and takes a capture a second of its own (ADR-0101 point 13). A start and a
+// capture each have a deadline, and DrawWatch says whether macOS draws the window. It follows the view's place in the
+// window and the size the display shows (ADR-0048).
 @MainActor
 final class DisplayStream {
     // What frames come from, which tests replace. A thumbnail's capture is its own, since a frame of another size
@@ -28,14 +29,18 @@ final class DisplayStream {
     }
 
     // How long a start and a capture may take, how often a window the stream does not draw is captured while someone
-    // asks, and how long a screenshot waits for a frame of one macOS does not draw.
+    // asks, and for a recording's video, how long a screenshot waits for a frame of one macOS does not draw, and how
+    // long the stream and captures go on without a request or a video's look.
     struct Timing {
         var startDeadline = Duration.seconds(5)
         var captureDeadline = Duration.seconds(10)
         var captureInterval = Duration.milliseconds(200)
+        var videoCaptureInterval = Duration.seconds(1)
         var screenshotWait = Duration.seconds(3)
         var drawnWithin = DrawWatch.drawnWithin
         var retryEvery = DrawWatch.retryEvery
+        var idleTimeout = Duration.seconds(60)
+        var idleCheck = Duration.seconds(5)
     }
 
     private let view: NSView
@@ -51,9 +56,11 @@ final class DisplayStream {
     private var starting: Task<Void, Never>?
     private var capturing: Task<Void, Never>?
     private var lastRequest = ContinuousClock.now
+    // A recording's video keeps the stream, and takes captures of its own (ADR-0101 point 13).
+    private var lastVideoLook: ContinuousClock.Instant?
+    private var lastVideoCapture: ContinuousClock.Instant?
     private var idleCheck: Task<Void, Never>?
 
-    static let idleTimeout = Duration.seconds(60)
     static let pollInterval = Duration.milliseconds(10)
 
     init(
@@ -233,18 +240,44 @@ final class DisplayStream {
         }
     }
 
+    // The stream's newest frame once its count is not `last`; while the stream draws nothing and nobody else asks, a
+    // capture at most every `videoCaptureInterval`, which counts only when its pixels changed (ADR-0101 point 13).
+    func videoFrame(after last: UInt64?) async -> (image: CGImage, frame: UInt64)? {
+        let now = ContinuousClock.now
+        lastVideoLook = now
+        startStream()
+        let streamDraws = frames.streamDrawnAt.map { now - $0 < timing.captureInterval * 5 } ?? false
+        let due = lastVideoCapture.map { now - $0 >= timing.videoCaptureInterval } ?? true
+        if !streamDraws, capturing == nil, due, isDrawn(at: now) || watch.mayTry(at: now), let window = windowID,
+            let configuration = configuration()
+        {
+            lastVideoCapture = now
+            do {
+                try await capture(window: window, configuration: configuration)
+            } catch {
+                watch.failed(at: .now)
+            }
+        }
+        guard isDrawn(at: .now), let latest = frames.latest, latest.frame != last else { return nil }
+        return latest
+    }
+
     // MARK: - Sources
 
     // Starts the stream while the window is on screen, and captures while the stream draws nothing.
     private func request() {
         lastRequest = .now
+        startStream()
+        if capturing == nil {
+            capturing = Task { [weak self] in await self?.captureWhileAsked() }
+        }
+    }
+
+    private func startStream() {
         if stream == nil, starting == nil, let window = view.window, let id = windowID, sources.isOnScreen(window),
             watch.mayTry(at: .now)
         {
             start(id)
-        }
-        if capturing == nil {
-            capturing = Task { [weak self] in await self?.captureWhileAsked() }
         }
         if idleCheck == nil {
             idleCheck = Task { [weak self] in await self?.stopWhenIdle() }
@@ -282,7 +315,7 @@ final class DisplayStream {
     // One capture at a time, each within its deadline, while the stream draws nothing and someone asks.
     private func captureWhileAsked() async {
         defer { capturing = nil }
-        while !Task.isCancelled, ContinuousClock.now - lastRequest < Self.idleTimeout {
+        while !Task.isCancelled, ContinuousClock.now - lastRequest < timing.idleTimeout {
             let now = ContinuousClock.now
             let streamDraws = frames.streamDrawnAt.map { now - $0 < timing.captureInterval * 5 } ?? false
             if !streamDraws, watch.mayTry(at: now), let window = windowID, let configuration = configuration() {
@@ -304,8 +337,9 @@ final class DisplayStream {
     private func stopWhenIdle() async {
         defer { idleCheck = nil }
         while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(5))
-            if ContinuousClock.now - lastRequest >= Self.idleTimeout {
+            try? await Task.sleep(for: timing.idleCheck)
+            let lastUse = max(lastRequest, lastVideoLook ?? lastRequest)
+            if ContinuousClock.now - lastUse >= timing.idleTimeout {
                 capturing?.cancel()
                 stream?.stop()
                 stream = nil

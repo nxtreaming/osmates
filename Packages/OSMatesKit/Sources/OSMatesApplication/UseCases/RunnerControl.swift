@@ -49,6 +49,7 @@ extension VirtualMachineRunner {
         if wasDriving != drives {
             await noteSoundControl()
         }
+        await noteVideoControl()
         if unseen {
             try? await coordinator.record(.keptCloneUnseen, for: id)
         }

@@ -109,6 +109,14 @@ public struct HypervisorEngine: VirtualMachineEngine {
         }
     }
 
+    // A recording's video, which another adapter writes from the display's frames: the file, the size it keeps and
+    // its limits (ADR-0101 point 13).
+    public typealias VideoMaker =
+        @Sendable (_ file: URL, _ width: Int, _ height: Int, _ limits: VideoLimits, _ frames: @escaping VideoFrames)
+        throws -> any VideoRecording
+    // The display's newest picture when its frame number is not `after`.
+    public typealias VideoFrames = @Sendable (_ after: UInt64?) async -> (image: CGImage, frame: UInt64)?
+
     // The Mac's sound devices, which another adapter drives (ADR-0099). Samples are 16-bit at 48 kHz: stereo out,
     // mono in. A stream starts on a queue of the machine's sound, never on a vCPU or with the USB controller's lock.
     public struct SoundHost: Sendable {
@@ -203,22 +211,24 @@ public struct HypervisorEngine: VirtualMachineEngine {
     private let diskImages: any DiskImageCopier
     private let serialPortID: @Sendable (VirtualMachineID) -> USBDeviceID?
     private let sound: SoundHost?
+    private let makeVideo: VideoMaker?
     private let consoleLogs: any ConsoleLogs
     // The app's OSMatesEngineRevision, which saved states record (ADR-0093 point 12).
     private let engineRevision: String?
 
     // `serialPortID` gives one machine's serial port other IDs, for a test of the guest agent; nil keeps the
-    // engine's own. Without `sound`, machines play and record silence.
+    // engine's own. Without `sound`, machines play and record silence; without `makeVideo`, they record no video.
     public init(
         presentDisplay: @escaping DisplayPresenter, bindNetwork: @escaping NetworkBinder,
         connectGuestAgent: @escaping GuestAgentConnector, makeFileServer: @escaping @Sendable () -> FileServer,
         dropFiles: @escaping DropHandler, dragOut: DragOut, powerSource: PowerSource, diskImages: any DiskImageCopier,
         consoleLogs: any ConsoleLogs,
         serialPortID: @escaping @Sendable (VirtualMachineID) -> USBDeviceID? = { _ in nil }, sound: SoundHost? = nil,
-        engineRevision: String?
+        makeVideo: VideoMaker? = nil, engineRevision: String?
     ) {
         self.engineRevision = engineRevision
         self.sound = sound
+        self.makeVideo = makeVideo
         self.consoleLogs = consoleLogs
         self.presentDisplay = presentDisplay
         self.bindNetwork = bindNetwork
@@ -248,8 +258,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
         let machine = try HypervisorMachine(
             spec: spec, boot: boot, powerSource: powerSource, diskImages: diskImages, network: network,
             fileServer: makeFileServer(), connectGuestAgent: connectGuestAgent,
-            serialPortID: serialPortID(spec.id) ?? DeviceIdentifiers.serialPort, sound: sound, consoleLogs: consoleLogs,
-            engineRevision: engineRevision)
+            serialPortID: serialPortID(spec.id) ?? DeviceIdentifiers.serialPort, sound: sound, makeVideo: makeVideo,
+            consoleLogs: consoleLogs, engineRevision: engineRevision)
         if let display = machine.display, spec.display != nil {
             let isWindows = spec.guestSystem == .windows
             let (dropFiles, dragOut) = (isWindows ? dropFiles : nil, isWindows ? dragOut : nil)

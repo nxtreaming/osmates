@@ -44,6 +44,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     // The person's way to the guest's keyboard from the window, beside agents' input.
     let personInput: PersonInput?
     private let displayStream: DisplayStream?
+    private let makeVideo: VirtualizationEngine.VideoMaker?
     private let input = InputState()
     private let keyboard: FrameworkKeyboard
     private let pointer: FrameworkPointer
@@ -82,9 +83,11 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         pointer: FrameworkPointer,
         checkShareFolder: @escaping VirtualizationEngine.ShareFolderCheck,
         console: (pipe: FileHandle, log: URL, logs: any ConsoleLogs)? = nil,
-        room: (files: [URL], base: @Sendable () -> UInt64)? = nil
+        room: (files: [URL], base: @Sendable () -> UInt64)? = nil,
+        makeVideo: VirtualizationEngine.VideoMaker? = nil
     ) throws {
         self.checkShareFolder = checkShareFolder
+        self.makeVideo = makeVideo
         let (events, eventContinuation) = AsyncStream.makeStream(of: MachineEvent.self)
         if let console {
             let faults = ConsoleFaults { eventContinuation.yield(.guestKernelFault($0)) }
@@ -838,6 +841,15 @@ final class VirtualizationMachine: NSObject, RunningMachine {
 
     func soundStatus() async -> SoundStatus? {
         nil
+    }
+
+    // From the display stream of the worker's window, and while it gives none, a capture a second (ADR-0101 point 13).
+    func recordVideo(into file: URL, limits: VideoLimits) async throws -> any VideoRecording {
+        guard let display, let displayStream else { throw VirtualizationError.displayUnavailable }
+        guard let makeVideo else { throw VirtualizationError.captureFailed("this process writes no video") }
+        return try makeVideo(file, display.width, display.height, limits) { @MainActor [weak displayStream] last in
+            await displayStream?.videoFrame(after: last)
+        }
     }
 
     func connectGuestAgent() async throws -> GuestAgentConnection {

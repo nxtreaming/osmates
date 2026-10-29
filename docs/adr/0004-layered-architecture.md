@@ -4,7 +4,9 @@
   covers one technology area.
   The table is amended by [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): the domain
   imports Apple's pure frameworks Compression ([ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md)) and
-  CryptoKit besides Foundation.
+  CryptoKit besides Foundation; and by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md):
+  `OSMatesVideo` is the adapter for AVFoundation's HEVC writer and the frameworks it takes (CoreMedia, CoreVideo,
+  VideoToolbox), one technology area, which the worker hands both engines.
 - Date: 2026-10-06
 - Evidence: a survey of the architecture of open-source macOS apps (2026-10-06)
 
@@ -32,7 +34,7 @@ The shared code is one local Swift package, `Packages/OSMatesKit`, with these mo
 | Domain | `OSMatesDomain` | Foundation |
 | Application | `OSMatesApplication`: use cases and the ports they own | Domain |
 | Published language | `OSMatesContracts`: messages between processes | Application, Domain |
-| Adapters | `OSMatesXPC`, `OSMatesVmnet`, `OSMatesVirtualization`, `OSMatesPlatform` | Application, Domain, Contracts (XPC only), one Apple technology each |
+| Adapters | `OSMatesXPC`, `OSMatesVmnet`, `OSMatesVirtualization`, `OSMatesPlatform`, `OSMatesVideo` | Application, Domain, Contracts (XPC only), one Apple technology each |
 | Test support | `OSMatesTesting`: a fake for every port | Application, Domain |
 
 The four Xcode targets are composition roots. They wire adapters into use cases and own the process's

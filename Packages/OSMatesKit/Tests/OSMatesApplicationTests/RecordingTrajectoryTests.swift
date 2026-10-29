@@ -147,6 +147,32 @@ import Testing
         #expect(export.problems.contains("The trail has no record of the recording's close."), "\(export.problems)")
     }
 
+    // A video's file is copied with the SHA-256 of its end, one still written without one, and one that got no frame
+    // is no file (ADR-0101 point 13).
+    @Test func exportsTheVideosThatHaveAFile() async throws {
+        await trail.open()
+        let id = RecordingID()
+        let date = Date.now
+        let none = VideoSummary(bytes: 0, frames: 0, duration: 0, width: 1280, height: 800, end: .closed)
+        var index = try RecordingIndexLine.open(at: date, seq: 1, by: Self.actor, machine: Self.machine).line
+        for line in [
+            RecordingIndexLine.video(at: date, file: "video-1.mp4"),
+            .videoEnd(at: date, file: "video-1.mp4", end: .closed, summary: nil, bytes: 9, sha256: "01"),
+            .video(at: date, file: "video-2.mp4"),
+            .videoEnd(at: date, file: "video-2.mp4", end: .closed, summary: none, bytes: nil, sha256: nil),
+            .video(at: date, file: "video-3.mp4"),
+        ] {
+            index += try line.line
+        }
+        store.seed(id, machine: Self.machine.id, files: [RecordingFiles.index: index])
+        let export = try await trajectory.build(id, paths: .relative)
+        #expect(
+            export.files == [
+                RecordingFile(file: "video-1.mp4", name: "video/video-1.mp4", sha256: "01"),
+                RecordingFile(file: "video-3.mp4", name: "video/video-3.mp4", sha256: nil),
+            ])
+    }
+
     @Test func buildsAnOpenRecordingWithThatProblem() async throws {
         await trail.open()
         try await request("vm_info", "1", "info")

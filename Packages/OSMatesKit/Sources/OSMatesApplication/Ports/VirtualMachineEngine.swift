@@ -81,6 +81,16 @@ public protocol RunningMachine: Sendable {
     func setAgentDrives(_ drives: Bool) async
     // Nil on an engine without sound.
     func soundStatus() async -> SoundStatus?
+    // A video of the display into a new file, held until told otherwise (ADR-0101 point 13). Throws without a display,
+    // or without the Mac's hardware HEVC encoder.
+    func recordVideo(into file: URL, limits: VideoLimits) async throws -> any VideoRecording
+}
+
+// A recording's video, which takes frames only while it is not held; between, the file stays on its last frame.
+public protocol VideoRecording: Sendable {
+    func hold(_ held: Bool) async
+    // A video that ended by itself, at its budget or a failure, keeps its own end.
+    func finish(_ end: VideoEnd) async -> VideoSummary
 }
 
 public enum MemorySaving: Sendable, Equatable {

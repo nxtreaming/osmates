@@ -210,6 +210,8 @@ public struct TrajectoryRecordingExtra: Codable, Hashable, Sendable {
     public var lastSeq: UInt64?
     public var casts: [String]
     public var trees: [String]
+    // The display's videos that left a file (ADR-0101 point 13).
+    public var videos: [String]?
     public var problems: [String]
 }
 
@@ -275,7 +277,8 @@ public enum TrajectoryBuilder {
         let screens = index.filter { $0.type == .screen }
         let attached = attach(screens.filter { $0.cause == .lease || $0.cause == .resumed }, to: events)
 
-        var steps = [opening(open, id: id, session: session)]
+        let videos = RecordingFiles.videos(in: index).map { path($0.file) }
+        var steps = [opening(open, id: id, session: session, hasVideo: !videos.isEmpty)]
         let items = (calls.map(Item.call) + events.map(Item.event)).sorted { $0.seq < $1.seq }
         for item in items {
             let id = steps.count + 1
@@ -311,7 +314,8 @@ public enum TrajectoryBuilder {
             extra: TrajectoryExtra(
                 TrajectoryRecordingExtra(
                     recording: id, machine: open?.machine, firstSeq: records.first?.seq,
-                    lastSeq: records.last?.seq, casts: casts, trees: trees, problems: problems)))
+                    lastSeq: records.last?.seq, casts: casts, trees: trees, videos: videos.isEmpty ? nil : videos,
+                    problems: problems)))
         return (document, problems)
     }
 
@@ -331,7 +335,10 @@ public enum TrajectoryBuilder {
         return attached
     }
 
-    private static func opening(_ open: RecordingIndexLine?, id: RecordingID, session: String) -> TrajectoryStep {
+    // The setting may have changed since the open line, so the index's videos tell whether there is one.
+    private static func opening(_ open: RecordingIndexLine?, id: RecordingID, session: String, hasVideo: Bool)
+        -> TrajectoryStep
+    {
         var extra = TrajectoryStepExtra()
         extra.machine = open?.machine
         extra.recording = id
@@ -341,10 +348,11 @@ public enum TrajectoryBuilder {
                 extra: TrajectoryExtra(extra))
         }
         let display = machine.width.flatMap { width in machine.height.map { " with a \(width) x \($0) display" } } ?? ""
+        let video = hasVideo ? ", and a video of the display while it held the machine" : ""
         let message =
             "OSMates recorded \(open.by?.client ?? "an agent")'s session \(session) on \(machine.name) "
             + "(\(machine.system.rawValue) on \(machine.engine.rawValue)\(display)): the screens it got and OSMates "
-            + "took while it held the machine, the trees it read and its programs' output."
+            + "took while it held the machine, the trees it read and its programs' output\(video)."
         return TrajectoryStep(
             stepID: 1, timestamp: open.time, source: .system, message: message, extra: TrajectoryExtra(extra))
     }

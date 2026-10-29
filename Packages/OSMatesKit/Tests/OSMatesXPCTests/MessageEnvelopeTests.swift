@@ -193,6 +193,39 @@ import XPC
         #expect(worker == display)
     }
 
+    // A recording's video goes to the worker with its file, session and limits, and its summary back (ADR-0101).
+    @Test func roundTripsARecordingsVideo() throws {
+        let file = URL(
+            filePath: "/Users/dat/Library/Application Support/OSMates/Recordings/m/rec-0123456789ab/video-1.mp4")
+        let session = MachineOwner(processIdentifier: 500, startedAt: Date(timeIntervalSince1970: 100))
+        let limits = VideoLimits(maxBytes: 1 << 30)
+        let start = try MessageEnvelope.decode(
+            WorkerRequest.self,
+            from: MessageEnvelope.encode(WorkerRequest.startVideo(into: file, session: session, limits: limits)))
+        guard case .startVideo(let decodedFile, let decodedSession, let decodedLimits) = start.body else {
+            Issue.record("Decoded \(start.body)")
+            return
+        }
+        #expect(decodedFile == file && decodedSession == session && decodedLimits == limits)
+        let stop = try MessageEnvelope.decode(
+            WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.stopVideo(session: session)))
+        guard case .stopVideo(session) = stop.body else {
+            Issue.record("Decoded \(stop.body)")
+            return
+        }
+        let summary = VideoSummary(
+            bytes: 9, frames: 3, dropped: 1, duration: 2.5, width: 1280, height: 800, end: .failed, problem: "x")
+        for sent in [summary, nil] {
+            let reply = try MessageEnvelope.decode(
+                WorkerReply.self, from: MessageEnvelope.encode(WorkerReply.video(sent)))
+            guard case .video(let decoded) = reply.body else {
+                Issue.record("Decoded \(reply.body)")
+                return
+            }
+            #expect(decoded == sent)
+        }
+    }
+
     // Shares go as settings, and their statuses back from the worker (ADR-0043).
     @Test func roundTripsShareChangesAndStatuses() throws {
         let share = SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"), readOnly: true)

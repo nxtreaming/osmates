@@ -117,12 +117,14 @@ A recording covers one agent session on one machine, and keeps:
 - the accessibility trees it read;
 - what its `vm_exec` and `vm_run` programs printed, as asciicast files.
 
-It keeps what the machine showed, typed text on screen included, but not what the agent sent: keys, pasted text, clipboard, file contents and command arguments are in the audit trail only as counts and sizes. OSMates takes screens of its own only while the agent holds the machine, never while you have it.
+With `--record video`, or Screens, Output and Video in the pane, it also keeps a video of the display without sound, an HEVC file made on your Mac's hardware encoder, at most 5 frames a second and only when the screen changes.
+
+It keeps what the machine showed, typed text on screen included, but not what the agent sent: keys, pasted text, clipboard, file contents and command arguments are in the audit trail only as counts and sizes. OSMates takes screens and video of its own only while the agent holds the machine, never while you have it.
 
 - Recordings live in `~/Library/Application Support/OSMates/Recordings`, outside Time Machine, readable only by your account. Agents can't read them through OSMates; programs that run as you, an agent's shell included, can.
-- A recording is kept 14 days. Each keeps at most 1 GiB of screens and trees and 512 MiB of program output, and all of them at most 10 GiB, the oldest going first. While your disk has less than 6 GiB free, OSMates writes no screens, trees or output.
+- A recording is kept 14 days. Each keeps at most 1 GiB of screens and trees, 512 MiB of program output and 1 GiB of video, and all of them at most 10 GiB, the oldest going first. While your disk has less than 6 GiB free, OSMates writes no screens, trees, output or video.
 - Recording never stops an agent. If something can't be written, the recording says so and the agent goes on.
-- `osmates recordings export` writes an [ATIF](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) v1.6 trajectory, with the screens, trees and casts beside it, and checks each file against the recording and the recording against the audit trail. Other agent tools read that format.
+- `osmates recordings export` writes an [ATIF](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) v1.6 trajectory, with the screens, trees, casts and videos beside it, and checks each file against the recording and the recording against the audit trail. Other agent tools read that format.
 - A cast holds what the guest printed, which may hide terminal tricks. Play it in asciinema's web player rather than in your terminal.
 
 ## Know what the tools do

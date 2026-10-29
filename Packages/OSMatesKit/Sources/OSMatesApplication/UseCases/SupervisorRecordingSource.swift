@@ -10,4 +10,21 @@ extension VirtualMachineSupervisor: RecordingSource {
     public func lease(of machine: VirtualMachineID) async -> MachineLease? {
         currentLease(of: machine)
     }
+
+    public func startVideo(of id: VirtualMachineID, into file: URL, session: MachineOwner, limits: VideoLimits)
+        async throws -> Bool
+    {
+        guard let control = videoWorker(of: id, running: true) else { return false }
+        try await answeredVideo(by: id, call: "the recording's video") {
+            try await control.startVideo(into: file, session: session, limits: limits)
+        }
+        return true
+    }
+
+    public func stopVideo(of id: VirtualMachineID, session: MachineOwner) async -> VideoSummary? {
+        guard let control = videoWorker(of: id, running: false) else { return nil }
+        return try? await answeredVideo(by: id, call: "the end of the recording's video") {
+            try await control.stopVideo(session: session)
+        }
+    }
 }
