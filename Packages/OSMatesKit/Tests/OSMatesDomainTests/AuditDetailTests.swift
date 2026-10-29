@@ -77,8 +77,10 @@ import Testing
 
     @Test func hashesFileCopiesAndScreenshotsOnly() {
         let png = Data("png-bytes".utf8)
-        let screenshot = AuditDetail.screenshot(Screenshot(png: png, width: 640, height: 480, frame: 9))
+        let frame = FrameID(epoch: DisplayEpoch(rawValue: 0x5e0c_9b21), number: 9)
+        let screenshot = AuditDetail.screenshot(Screenshot(png: png, width: 640, height: 480, frame: frame))
         #expect(screenshot["sha256"] == AuditValue(AuditDigest.sha256Hex(png)))
+        #expect(screenshot["frame"] == "5e0c9b21-9")
         #expect(screenshot["bytes"] == 9 && screenshot["width"] == 640)
         let copy = TransferResult(
             destination: "/tmp/x", bytes: 3, files: 1, verification: Verification(.verified, "same"), sha256: "abc")

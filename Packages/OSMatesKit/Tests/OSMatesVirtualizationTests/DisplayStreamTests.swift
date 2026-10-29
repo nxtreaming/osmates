@@ -15,9 +15,13 @@ final class ScriptedFrames: Sendable {
         case fails
         // Hands a frame of these bytes to the counter.
         case draws(UInt8)
+        // A start that takes this long, then draws.
+        case drawsAfter(Duration, UInt8)
     }
 
     private let state = Mutex<(start: Outcome, capture: Outcome, starts: Int, captures: Int)>((.hangs, .hangs, 0, 0))
+    // The streams made, newest last.
+    private let made = Mutex<[Stream]>([])
 
     var start: Outcome {
         get { state.withLock { $0.start } }
@@ -37,10 +41,15 @@ final class ScriptedFrames: Sendable {
         state.withLock { $0.captures }
     }
 
-    static func draw(_ byte: UInt8, into frames: FrameCounter, captured: Bool) {
-        let pixels = [UInt8](repeating: byte, count: 2 * 2 * 4)
-        pixels.withUnsafeBytes { frames.take($0, geometry: (width: 2, height: 2, bytesPerRow: 8)) }
-        frames.noteDrawn(captured: captured)
+    var streams: [Stream] {
+        made.withLock { $0 }
+    }
+
+    static func draw(_ byte: UInt8, into frames: FrameCounter, from origin: FrameCounter.Origin, width: Int = 2) {
+        let pixels = [UInt8](repeating: byte, count: width * 2 * 4)
+        pixels.withUnsafeBytes {
+            frames.take($0, geometry: (width: width, height: 2, bytesPerRow: width * 4), from: origin)
+        }
     }
 
     func sources(onScreen: @escaping @MainActor () -> Bool) -> DisplayStream.Sources {
@@ -57,11 +66,21 @@ final class ScriptedFrames: Sendable {
                 case .fails:
                     throw VirtualizationError.captureFailed("no stream")
                 case .draws(let byte):
-                    Self.draw(byte, into: frames, captured: false)
-                    return Stream()
+                    Self.draw(byte, into: frames, from: .stream)
+                    return self.made.withLock { made in
+                        made.append(Stream())
+                        return made[made.count - 1]
+                    }
+                case .drawsAfter(let delay, let byte):
+                    try await Task.sleep(for: delay)
+                    Self.draw(byte, into: frames, from: .stream)
+                    return self.made.withLock { made in
+                        made.append(Stream())
+                        return made[made.count - 1]
+                    }
                 }
             },
-            capture: { _, _, frames in
+            capture: { _, _, epoch, frames in
                 let outcome = self.state.withLock { state in
                     state.captures += 1
                     return state.capture
@@ -71,8 +90,8 @@ final class ScriptedFrames: Sendable {
                     try await Task.sleep(for: .seconds(3600))
                 case .fails:
                     throw VirtualizationError.captureFailed("no capture")
-                case .draws(let byte):
-                    Self.draw(byte, into: frames, captured: true)
+                case .draws(let byte), .drawsAfter(_, let byte):
+                    Self.draw(byte, into: frames, from: .capture(epoch))
                 }
             },
             thumbnail: { _, _ in
@@ -82,7 +101,7 @@ final class ScriptedFrames: Sendable {
                     throw CancellationError()
                 case .fails:
                     throw VirtualizationError.captureFailed("no capture")
-                case .draws:
+                case .draws, .drawsAfter:
                     return Screenshot(png: Data(), width: 2, height: 2)
                 }
             },
@@ -114,9 +133,38 @@ final class ScriptedFrames: Sendable {
         return made
     }
 
-    final class Stream: FrameSource {
-        func update(_ configuration: SCStreamConfiguration) {}
-        func stop() {}
+    // Its updates complete when the test says.
+    final class Stream: FrameSource, Sendable {
+        private let state = Mutex<(pending: [@Sendable (Bool) -> Void], updates: Int, stops: Int)>(([], 0, 0))
+
+        var updates: Int {
+            state.withLock { $0.updates }
+        }
+
+        var stops: Int {
+            state.withLock { $0.stops }
+        }
+
+        func update(_ configuration: SCStreamConfiguration, completion: @escaping @Sendable (Bool) -> Void) {
+            state.withLock { state in
+                state.updates += 1
+                state.pending.append(completion)
+            }
+        }
+
+        func completeUpdates(inPlace: Bool = true) {
+            let pending = state.withLock { state in
+                defer { state.pending = [] }
+                return state.pending
+            }
+            for completion in pending {
+                completion(inPlace)
+            }
+        }
+
+        func stop() {
+            state.withLock { $0.stops += 1 }
+        }
     }
 }
 
@@ -147,10 +195,12 @@ final class ScriptedFrames: Sendable {
         window.contentView?.addSubview(view)
     }
 
+    static let epoch = DisplayEpoch(rawValue: 0x10)
+
     func stream(onScreen: Bool = true, timing: DisplayStream.Timing = Self.timing) -> DisplayStream {
         DisplayStream(
             view: view, width: 2, height: 2, machine: "dev", sources: scripted.sources { onScreen }, timing: timing,
-            readings: { HostDisplays.Readings(displaysAsleep: true, isOnConsole: true, load: 1) })
+            readings: { HostDisplays.Readings(displaysAsleep: true, isOnConsole: true, load: 1) }, epoch: Self.epoch)
     }
 
     @Test func aStartThatNeverReturnsLeavesTheDisplayUndrawnAtOnce() async throws {
@@ -207,7 +257,7 @@ final class ScriptedFrames: Sendable {
 
         for _ in 0..<5 {
             try await Task.sleep(for: .milliseconds(100))
-            stream.frames.noteDrawn(captured: false)
+            stream.frames.noteDrawn(from: .stream)
         }
 
         #expect(await stream.state().undrawn == nil)
@@ -275,11 +325,11 @@ final class ScriptedFrames: Sendable {
         let first = await stream.state()
         #expect(first.undrawn == nil)
         scripted.capture = .draws(2)
-        let changed = await stream.wait(for: .changed(since: first.frame), timeout: .seconds(10))
+        let changed = await stream.wait(for: .changed(since: first.shown.frame), timeout: .seconds(10))
 
         #expect(changed.isSatisfied)
         #expect(scripted.starts == 0)
-        #expect(try await stream.latest().frame == changed.frame)
+        #expect(try await stream.latest().frame == changed.shown.frame)
     }
 
     // A recording's video of a window not on screen takes a capture an interval of its own, which counts only when its
@@ -309,7 +359,7 @@ final class ScriptedFrames: Sendable {
         try await eventually { scripted.starts == 1 && stream.frames.streamDrawnAt != nil }
         let captures = scripted.captures
         for _ in 0..<25 {
-            stream.frames.noteDrawn(captured: false)
+            stream.frames.noteDrawn(from: .stream)
             _ = await stream.videoFrame(after: nil)
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -365,7 +415,8 @@ final class ScriptedFrames: Sendable {
     // Complete, started and idle samples say macOS draws the window, a blank one says it does not, and a suspended
     // one says nothing.
     @Test func samplesSayWhetherMacOSDrawsTheWindow() async throws {
-        let frames = FrameCounter()
+        let frames = FrameCounter(width: 2, height: 2, epoch: Self.epoch)
+        frames.configured(stream: Self.epoch)
         let watch = DrawWatch(
             machine: "dev", readings: { HostDisplays.Readings(displaysAsleep: false, isOnConsole: true) },
             drawnWithin: .seconds(2))
@@ -377,12 +428,12 @@ final class ScriptedFrames: Sendable {
         #expect(frames.streamDrawnAt == drawn)
         #expect(watch.isDrawn(drawnAt: frames.drawnAt, blankAt: frames.blankAt, at: .now))
         frames.receive(try ScriptedFrames.sample(.complete, byte: 2))
-        #expect(frames.count == 1)
+        #expect(frames.shown().frame.number == 1)
 
         try await Task.sleep(for: .milliseconds(5))
         frames.receive(try ScriptedFrames.sample(.idle))
         #expect(try #require(frames.drawnAt) > drawn)
-        #expect(frames.count == 1)
+        #expect(frames.shown().frame.number == 1)
 
         try await Task.sleep(for: .milliseconds(5))
         frames.receive(try ScriptedFrames.sample(.blank))
@@ -391,7 +442,241 @@ final class ScriptedFrames: Sendable {
         try await Task.sleep(for: .milliseconds(5))
         frames.receive(try ScriptedFrames.sample(.started, byte: 3))
         #expect(watch.isDrawn(drawnAt: frames.drawnAt, blankAt: frames.blankAt, at: .now))
-        #expect(frames.count == 2)
+        #expect(frames.shown().frame.number == 2)
+    }
+}
+
+// The display's epoch is one size; a sample counts only under the configuration made for it (ADR-0108).
+extension DisplayStreamTests {
+    // Captures and their freshness wait long enough that only the stream's samples count while a test looks.
+    static let streamOnly = DisplayStream.Timing(
+        startDeadline: .seconds(10), captureDeadline: .seconds(10), captureInterval: .seconds(10),
+        screenshotWait: .seconds(10), drawnWithin: .seconds(30), retryEvery: .milliseconds(400))
+
+    func epochStream() -> DisplayStream {
+        stream(timing: Self.streamOnly)
+    }
+
+    func eventually(within tries: Int, _ condition: () async -> Bool) async throws {
+        for _ in 0..<tries where !(await condition()) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await condition())
+    }
+
+    // A stream that started and drew its first frame.
+    func started(_ stream: DisplayStream) async throws -> ScriptedFrames.Stream {
+        scripted.start = .draws(1)
+        _ = await stream.state()
+        try await eventually(within: 500) { !scripted.streams.isEmpty }
+        return try #require(scripted.streams.last)
+    }
+
+    // Samples are handed over on the counter's queue; a completed update's handler goes there too.
+    func settle(_ frames: FrameCounter) {
+        frames.queue.sync {}
+    }
+
+    @Test func aResizeStartsAnEpoch() {
+        let frames = FrameCounter(width: 2, height: 2, epoch: Self.epoch)
+
+        #expect(frames.endResize(width: 3, height: 2))
+        #expect(frames.shown().frame == FrameID(epoch: Self.epoch.next(), number: 1))
+        #expect(!frames.endResize(width: 3, height: 2))
+        #expect(frames.shown().frame == FrameID(epoch: Self.epoch.next(), number: 1))
+        #expect(frames.shown().width == 3)
+    }
+
+    // A Mac display's new density at the same pixels ends the reconfiguration and keeps the frames.
+    @Test func aDensityOnlyChangeKeepsTheEpoch() {
+        let frames = FrameCounter(width: 2, height: 2, epoch: Self.epoch)
+        frames.configured(stream: Self.epoch)
+        ScriptedFrames.draw(1, into: frames, from: .stream)
+        frames.beginResize()
+
+        #expect(!frames.endResize(width: 2, height: 2))
+        #expect(frames.shown().frame == FrameID(epoch: Self.epoch, number: 0) && !frames.shown().isResizing)
+        #expect(frames.latest != nil)
+    }
+
+    @Test func aSampleBeforeTheNewConfigurationIsDropped() throws {
+        let frames = FrameCounter(width: 2, height: 2, epoch: Self.epoch)
+        frames.configured(stream: Self.epoch)
+        ScriptedFrames.draw(1, into: frames, from: .stream)
+        let drawn = try #require(frames.drawnAt)
+        frames.endResize(width: 3, height: 2)
+
+        ScriptedFrames.draw(2, into: frames, from: .stream)
+        ScriptedFrames.draw(3, into: frames, from: .stream, width: 3)
+
+        #expect(frames.latest == nil && frames.shown().frame.number == 1 && frames.drawnAt == drawn)
+        frames.configured(stream: Self.epoch.next())
+        ScriptedFrames.draw(4, into: frames, from: .stream, width: 3)
+        let latest = try #require(frames.latest)
+        #expect(latest.image.width == 3 && latest.frame == FrameID(epoch: Self.epoch.next(), number: 1))
+        #expect(try #require(frames.drawnAt) > drawn)
+    }
+
+    // ScreenCaptureKit does not say that no sample of the configuration before comes after an update's handler.
+    @Test func aStreamSampleOfTheSizeBeforeIsDroppedAfterTheUpdate() throws {
+        let frames = FrameCounter(width: 2, height: 2, epoch: Self.epoch)
+        ScriptedFrames.draw(1, into: frames, from: .stream)
+        let drawn = try #require(frames.drawnAt)
+        frames.endResize(width: 3, height: 2)
+        frames.configured(stream: Self.epoch.next())
+
+        ScriptedFrames.draw(2, into: frames, from: .stream)
+        #expect(frames.latest == nil && frames.drawnAt == drawn)
+        ScriptedFrames.draw(3, into: frames, from: .stream, width: 3)
+        let latest = try #require(frames.latest)
+        #expect(latest.image.width == 3 && latest.frame == FrameID(epoch: Self.epoch.next(), number: 1))
+    }
+
+    // A stream stopped after a failed update may still hand over samples of a size older than the last one.
+    @Test func aStreamCountsOnceItStarted() async throws {
+        let stream = epochStream()
+        let source = try await started(stream)
+        stream.reconfigurationEnded(width: 3, height: 2)
+        stream.reconfigurationEnded(width: 4, height: 2)
+        source.completeUpdates(inPlace: false)
+        try await eventually(within: 500) { source.stops == 1 }
+
+        scripted.start = .drawsAfter(.milliseconds(100), 2)
+        _ = await stream.state()
+        ScriptedFrames.draw(3, into: stream.frames, from: .stream)
+        #expect(stream.frames.latest == nil, "a sample of the stopped stream")
+
+        try await eventually(within: 500) {
+            settle(stream.frames)
+            ScriptedFrames.draw(4, into: stream.frames, from: .stream, width: 4)
+            return stream.frames.latest?.image.width == 4
+        }
+        #expect(scripted.streams.count == 2)
+    }
+
+    @Test func aCaptureOfAnEndedEpochIsDropped() throws {
+        let frames = FrameCounter(width: 2, height: 2, epoch: Self.epoch)
+        frames.endResize(width: 3, height: 2)
+
+        ScriptedFrames.draw(1, into: frames, from: .capture(Self.epoch))
+        #expect(frames.latest == nil && frames.drawnAt == nil)
+
+        ScriptedFrames.draw(2, into: frames, from: .capture(Self.epoch.next()), width: 3)
+        #expect(try #require(frames.latest).frame.epoch == Self.epoch.next())
+    }
+
+    // A screenshot right after a resize, while the stream runs, waits for the first sample of the new size instead of
+    // failing or showing the old one.
+    @Test func aScreenshotRightAfterAResizeWaitsForTheNewSize() async throws {
+        let stream = epochStream()
+        let source = try await started(stream)
+        stream.reconfigurationEnded(width: 3, height: 2)
+        #expect(source.updates == 1)
+
+        let screenshot = Task { try await stream.latest() }
+        try await Task.sleep(for: .milliseconds(50))
+        ScriptedFrames.draw(5, into: stream.frames, from: .stream)
+        #expect(stream.frames.latest == nil, "a sample of the configuration before")
+        source.completeUpdates()
+        settle(stream.frames)
+        ScriptedFrames.draw(6, into: stream.frames, from: .stream, width: 3)
+
+        let shot = try await screenshot.value
+        #expect(shot.image.width == 3 && shot.frame == FrameID(epoch: Self.epoch.next(), number: 1))
+        #expect(scripted.captures == 0)
+    }
+
+    // The stream's samples only, and a screenshot's wait of 200 ms.
+    static let shortWait = DisplayStream.Timing(
+        startDeadline: .seconds(10), captureDeadline: .seconds(10), captureInterval: .seconds(10),
+        screenshotWait: .milliseconds(200), drawnWithin: .seconds(30), retryEvery: .milliseconds(400))
+
+    @Test func aChangeWithNoEndWithinTheWaitGivesTheEpochItHasNotLeft() async throws {
+        let stream = stream(timing: Self.shortWait)
+        _ = try await started(stream)
+        stream.reconfigurationBegan()
+
+        let asked = ContinuousClock.now
+        let shot = try await stream.latest()
+
+        #expect(ContinuousClock.now - asked >= Self.shortWait.screenshotWait)
+        #expect(shot.frame.epoch == Self.epoch && shot.image.width == 2)
+    }
+
+    @Test func noFrameOfTheNewSizeWithinTheWaitFails() async throws {
+        let stream = stream(timing: Self.shortWait)
+        _ = try await started(stream)
+        stream.reconfigurationEnded(width: 3, height: 2)
+
+        await #expect {
+            _ = try await stream.latest()
+        } throws: { error in
+            guard case .displayNotDrawn(let reason) = error as? ServiceError else { return false }
+            return reason.hasPrefix("No frame of dev's display at its size came within")
+        }
+    }
+
+    // Once the stream has not drawn for a capture's interval, a capture made for the new size serves.
+    @Test func aCaptureServesWhileTheUpdateHasNotCompleted() async throws {
+        let stream = stream(timing: Self.patient)
+        _ = try await started(stream)
+        stream.reconfigurationEnded(width: 3, height: 2)
+        scripted.capture = .draws(7)
+
+        let shot = try await stream.latest()
+
+        #expect(shot.frame == FrameID(epoch: Self.epoch.next(), number: 1))
+        #expect(scripted.captures >= 1)
+    }
+
+    @Test func aStreamStartedAcrossAResizeIsReconfigured() async throws {
+        let stream = epochStream()
+        scripted.start = .drawsAfter(.milliseconds(200), 1)
+        let look = Task { await stream.state() }
+        defer { look.cancel() }
+        try await Task.sleep(for: .milliseconds(50))
+        stream.reconfigurationEnded(width: 3, height: 2)
+
+        try await eventually(within: 500) { scripted.streams.first?.updates == 1 }
+        #expect(stream.frames.latest == nil, "its first sample was of the size before")
+    }
+
+    @Test func aFailedUpdateStopsTheStream() async throws {
+        let stream = epochStream()
+        let source = try await started(stream)
+        stream.reconfigurationEnded(width: 3, height: 2)
+
+        source.completeUpdates(inPlace: false)
+
+        try await eventually(within: 500) { source.stops == 1 }
+        _ = await stream.state()
+        try await eventually(within: 500) { scripted.streams.count == 2 }
+    }
+
+    @Test func aReconfigurationRefusesFramesUntilItEnds() async throws {
+        let stream = epochStream()
+        _ = try await started(stream)
+
+        stream.reconfigurationBegan()
+        #expect(await stream.state().shown.isResizing)
+        stream.reconfigurationEnded(width: 2, height: 2)
+        var shown = await stream.state().shown
+        #expect(!shown.isResizing && shown.frame.epoch == Self.epoch)
+
+        stream.reconfigurationBegan()
+        stream.reconfigurationEnded(width: 3, height: 2)
+        shown = await stream.state().shown
+        #expect(!shown.isResizing && shown.frame.epoch == Self.epoch.next() && shown.width == 3)
+    }
+
+    @Test func aReconfigurationWithNoEndEndsAfterFiveSeconds() {
+        let frames = FrameCounter(width: 2, height: 2, epoch: Self.epoch)
+        let began = ContinuousClock.now
+        frames.beginResize(at: began)
+
+        #expect(frames.shown(at: began + .milliseconds(4999)).isResizing)
+        #expect(!frames.shown(at: began + .seconds(5)).isResizing)
+        #expect(frames.shown(at: began + .seconds(5)).frame.epoch == Self.epoch)
     }
 }
 

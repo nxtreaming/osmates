@@ -110,7 +110,7 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         }
     }
 
-    private static func reply(to request: WorkerRequest, from control: any MachineControl) async throws
+    static func reply(to request: WorkerRequest, from control: any MachineControl) async throws
         -> WorkerReply
     {
         switch request {
@@ -120,8 +120,8 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
             return .displayState(try await control.displayState())
         case .waitForDisplay(let condition, let timeout):
             return .displayWait(try await control.waitForDisplay(condition, timeout: timeout))
-        case .perform(let actions, let caller, let origin):
-            try await control.perform(actions, by: caller, origin: origin)
+        case .perform(let actions, let caller, let origin, let frame):
+            try await control.perform(actions, by: caller, origin: origin, frame: frame)
             return .done
         case .callerEnded(let caller):
             try await control.callerEnded(caller)

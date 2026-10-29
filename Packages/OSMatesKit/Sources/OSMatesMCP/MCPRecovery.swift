@@ -15,8 +15,10 @@ public enum MCPRecovery {
         }
     }
 
+    // `trail` follows the action sentences, as what a call did not do after the failure.
     public static func result(
-        _ explanation: Explanation, merging fields: [String: JSONValue] = [:], lead: HostText? = nil
+        _ explanation: Explanation, merging fields: [String: JSONValue] = [:], lead: HostText? = nil,
+        trail: HostText? = nil
     )
         -> MCPToolResult
     {
@@ -24,6 +26,9 @@ public enum MCPRecovery {
         text += explanation.text
         for sentence in explanation.actions.compactMap(sentence(for:)) {
             text += " \(host: sentence)"
+        }
+        if let trail {
+            text += " " + trail
         }
         var content = fields
         content["error"] = error(explanation)
@@ -75,6 +80,8 @@ public enum MCPRecovery {
             return ([Call(tool: "vm_snapshot", arguments: ["vm": .string(machine), "include_memory": false])], [])
         case .pushWorkspace(let machine):
             return ([Call(tool: "vm_workspace_push", arguments: ["vm": .string(machine)])], ["host_path"])
+        case .captureScreen(let machine):
+            return ([Call(tool: "screen_capture", arguments: ["vm": .string(machine)])], [])
         case .setPassword, .renewHostKey, .listImages, .openPage, .openLoginItems:
             return ([], [])
         }

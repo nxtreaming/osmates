@@ -157,7 +157,10 @@ extension VirtualMachineToolbox {
         }
         if let display = info.display {
             let scale = (info.status.display ?? info.configuration?.display).map { " at scale \($0.scale)" } ?? ""
-            lines.append("Display \(display.width) x \(display.height)\(host: scale), frame \(display.frame).")
+            lines.append(
+                "Display \(display.width) x \(display.height)\(host: scale), "
+                    + "frame_id \(host: display.frame.description)."
+            )
         }
         if let guest = info.agent?.display {
             lines.append(HostText(host: guest.description))

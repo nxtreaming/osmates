@@ -104,7 +104,12 @@ import Testing
     func shot(_ frame: UInt8, bytes: Int? = nil) -> Screenshot {
         Screenshot(
             png: bytes.map { Data(repeating: frame, count: $0) } ?? Self.png(frame), width: 1280, height: 800,
-            frame: UInt64(frame))
+            frame: Self.frame(UInt64(frame)))
+    }
+
+    // A frame of the fake source's one epoch.
+    static func frame(_ number: UInt64) -> FrameID {
+        FrameID(epoch: FakeRecordingSource.Shown.epoch, number: number)
     }
 
     var removed: [(id: RecordingID, reason: String)] {
@@ -184,7 +189,8 @@ import Testing
         await recorder.willServe(call(20, "perform", changes: true))
         await recorder.leaseStarted(lease, screen: true)
         let screen = try #require(screens(.lease).first)
-        #expect(screen.seq == 20 && screen.frame == 1 && lines.first?.type == .open && lines.first?.seq == 20)
+        #expect(
+            screen.seq == 20 && screen.frame == Self.frame(1) && lines.first?.type == .open && lines.first?.seq == 20)
     }
 
     @Test func startsHeldWhenTheLeaseIsAlreadyPaused() async {
@@ -205,7 +211,7 @@ import Testing
 
     @Test func takesNoScreenOfItsOwnWithoutTheLease() async throws {
         let recorder = recorder()
-        let shot = Screenshot(png: Self.png(7), width: 1280, height: 800, frame: 7)
+        let shot = Screenshot(png: Self.png(7), width: 1280, height: 800, frame: Self.frame(7))
         await serve(recorder, call(5, "screenshot", tool: "screen_capture"), .screenshot(shot))
         await serve(recorder, call(6, "startProcess", tool: "vm_exec", changes: true))
         try await Task.sleep(for: .milliseconds(150))
@@ -215,7 +221,7 @@ import Testing
     @Test func takesNoAfterScreenWhileThePersonHoldsControl() async throws {
         let recorder = recorder()
         hold(paused: true)
-        let shot = Screenshot(png: Self.png(7), width: 1280, height: 800, frame: 7)
+        let shot = Screenshot(png: Self.png(7), width: 1280, height: 800, frame: Self.frame(7))
         await serve(recorder, call(5, "screenshot", tool: "screen_capture"), .screenshot(shot))
         show(8)
         await serve(recorder, call(6, "perform", changes: true))
@@ -232,16 +238,16 @@ import Testing
         show(5)
         recorder.note(event(.controlResumed(holder: "claude-code")))
         try await eventually { !screens(.resumed).isEmpty }
-        #expect(screens(.resumed).first?.seq == nil && screens(.resumed).first?.frame == 5)
+        #expect(screens(.resumed).first?.seq == nil && screens(.resumed).first?.frame == Self.frame(5))
     }
 
     @Test func keepsTheScreenTheAgentGotWithItsSeq() async throws {
         let recorder = recorder()
-        let shot = Screenshot(png: Self.png(9), width: 1280, height: 800, frame: 9)
+        let shot = Screenshot(png: Self.png(9), width: 1280, height: 800, frame: Self.frame(9))
         await serve(recorder, call(5, "screenshot", tool: "screen_capture"), .screenshot(shot))
         let screen = try #require(screens().first)
         let sha256 = AuditDigest.sha256Hex(shot.png)
-        #expect(screen.cause == .agent && screen.seq == 5 && screen.sha256 == sha256 && screen.frame == 9)
+        #expect(screen.cause == .agent && screen.seq == 5 && screen.sha256 == sha256 && screen.frame == Self.frame(9))
         #expect(screen.file == "screens/\(sha256).png")
         #expect(try file("screens/\(sha256).png") == shot.png)
     }
@@ -259,7 +265,23 @@ import Testing
         #expect(screens(.after).isEmpty, "the display is not still yet")
         source.releaseStableWaits()
         try await eventually { !screens(.after).isEmpty }
-        #expect(screens(.after).first?.seq == 21 && screens(.after).first?.frame == 2)
+        #expect(screens(.after).first?.seq == 21 && screens(.after).first?.frame == Self.frame(2))
+    }
+
+    // A start of the worker or a guest restart can bring a number back in another epoch, which is another picture
+    // (ADR-0108).
+    @Test func takesAScreenOfAnotherEpochAtTheSameNumber() async throws {
+        let recorder = recorder()
+        let lease = hold()
+        await recorder.willServe(call(20, "perform", changes: true))
+        await recorder.leaseStarted(lease, screen: true)
+        await recorder.served(20, .ok)
+        try await eventually { screens(.lease).count == 1 }
+        let other = FrameID(epoch: FakeRecordingSource.Shown.epoch.next(), number: 1)
+        source.show(FakeRecordingSource.Shown(frame: other, png: Self.png(2)), on: Self.machine.id)
+        await serve(recorder, call(21, "perform", changes: true))
+        try await eventually { screens(.after).count == 1 }
+        #expect(screens(.lease).first?.frame == Self.frame(1) && screens(.after).first?.frame == other)
     }
 
     @Test func takesThePendingScreenBeforeAChangeOfAnotherCall() async throws {
@@ -307,7 +329,7 @@ import Testing
         hold()
         source.holdStableWaits(true)
         await serve(recorder, call(40, "perform", changes: true))
-        let shot = Screenshot(png: Self.png(6), width: 1280, height: 800, frame: 6)
+        let shot = Screenshot(png: Self.png(6), width: 1280, height: 800, frame: Self.frame(6))
         await serve(recorder, call(41, "screenshot", tool: "screen_capture"), .screenshot(shot))
         source.releaseStableWaits()
         try await Task.sleep(for: .milliseconds(100))
@@ -346,7 +368,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(50))
         await serve(recorder, call(21, "perform", changes: true))
         try await eventually { screens(.after).count == 1 }
-        #expect(screens(.after).first?.frame == 1, "frame 1 names another picture after the restart")
+        #expect(screens(.after).first?.frame == Self.frame(1), "frame 1 names another picture after the restart")
     }
 
     @Test func writesMissedWithoutWaitingWhenTheWindowIsUndrawn() async throws {
@@ -372,7 +394,7 @@ import Testing
 
     @Test func storesAnUnchangedScreenOnce() async throws {
         let recorder = recorder()
-        let shot = Screenshot(png: Self.png(9), width: 1280, height: 800, frame: 9)
+        let shot = Screenshot(png: Self.png(9), width: 1280, height: 800, frame: Self.frame(9))
         await serve(recorder, call(5, "screenshot", tool: "screen_capture"), .screenshot(shot))
         await serve(recorder, call(6, "screenshot", tool: "screen_capture"), .screenshot(shot))
         #expect(screens().count == 2)
@@ -525,7 +547,7 @@ import Testing
                 AuditTicket(2, seq: 61), job: second, .standardOutput, Data(String(repeating: "b", count: 40).utf8))
         }
         #expect(lines.filter { $0.type == .capped }.map(\.budget) == [.output], "one line for the spent budget")
-        let shot = Screenshot(png: Self.png(9), width: 1280, height: 800, frame: 9)
+        let shot = Screenshot(png: Self.png(9), width: 1280, height: 800, frame: Self.frame(9))
         await serve(recorder, call(62, "screenshot", tool: "screen_capture"), .screenshot(shot))
         #expect(screens(.agent).count == 1, "output past its budget still takes screens")
         await recorder.jobEnded(AuditTicket(2, seq: 61), status(second))
@@ -757,7 +779,7 @@ import Testing
         hold()
         await serve(recorder, call(10, "info"))
         store.fail("No space left on device", files: "screens/")
-        let shot = Screenshot(png: Self.png(9), width: 1280, height: 800, frame: 9)
+        let shot = Screenshot(png: Self.png(9), width: 1280, height: 800, frame: Self.frame(9))
         await serve(recorder, call(11, "screenshot", tool: "screen_capture"), .screenshot(shot))
         let missed = try #require(lines.first { $0.type == .missed })
         #expect(missed.seq == 11 && missed.reason == "No space left on device")

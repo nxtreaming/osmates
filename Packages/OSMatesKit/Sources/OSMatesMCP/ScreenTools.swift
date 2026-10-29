@@ -42,8 +42,9 @@ extension VirtualMachineToolbox {
         let scale = Double(region?.width ?? shot.width) / Double(encoded.width)
         let scaleText = String(format: "%.4g", scale)
         var text =
-            "Screenshot of \(machine.name), frame_id \(shot.frame): \(encoded.width) x \(encoded.height) pixels; display "
-            + "\(shot.width) x \(shot.height); display pixels per screenshot pixel: \(scaleText)."
+            "Screenshot of \(machine.name)\(shot.frame.map { ", frame_id \($0)" } ?? ""): \(encoded.width) x "
+            + "\(encoded.height) pixels; display \(shot.width) x \(shot.height); display pixels per screenshot pixel: "
+            + "\(scaleText)."
         if let region {
             text +=
                 " It zooms into display pixels (\(region.x), \(region.y)) to (\(region.x + region.width), "
@@ -61,17 +62,16 @@ extension VirtualMachineToolbox {
             throw ToolError("timeout_seconds must be between 0 and \(Self.maximumWait).")
         }
         let options = try ScreenshotOptions(arguments)
+        let sinceFrame = try Self.frameID(arguments, "since_frame", "a frame_id from an earlier result")
         let machine = try await machine(named: arguments)
         let condition: DisplayCondition
         switch arguments["until"]?.stringValue ?? "changed" {
         case "changed":
-            let since: UInt64
-            if let frame = arguments["since_frame"]?.intValue {
-                since = UInt64(max(0, frame))
+            if let sinceFrame {
+                condition = .changed(since: sinceFrame)
             } else {
-                since = try await service.displayState(of: machine.id).frame
+                condition = .changed(since: try await service.displayState(of: machine.id).frame)
             }
-            condition = .changed(since: since)
         case "stable":
             let quiet = arguments["quiet_ms"]?.intValue ?? 500
             guard (50...10_000).contains(quiet) else { throw ToolError("quiet_ms must be between 50 and 10000.") }
@@ -94,7 +94,7 @@ extension VirtualMachineToolbox {
             return MCPToolResult(
                 content: [.text(outcome)],
                 structuredContent: [
-                    "frame_id": .number(Double(wait.state.frame)), "satisfied": .bool(wait.isSatisfied),
+                    "frame_id": .string(wait.state.frame.description), "satisfied": .bool(wait.isSatisfied),
                 ])
         }
         let shot = try await screenshotResult(
@@ -139,30 +139,48 @@ extension VirtualMachineToolbox {
         return MCPToolResult(
             content: [
                 .text(
-                    "Text on \(machine.name)'s screen at frame_id \(shot.frame), with boxes [x0, y0, x1, y1] in "
-                        + "\(space.name) coordinates:\n" + (listing.isEmpty ? "(none found)" : block.block)
+                    "Text on \(machine.name)'s screen\(shot.frame.map { " at frame_id \($0)" } ?? ""), with boxes "
+                        + "[x0, y0, x1, y1] in \(space.name) coordinates:\n"
+                        + (listing.isEmpty ? "(none found)" : block.block)
                         + (isCut
                             ? "\nStopped at \(GuestMarkup.resultBudget >> 10) KiB of text after \(block.shown) of "
                                 + "\(listing.count) lines; pass a region to read the rest." : ""))
             ],
             structuredContent: [
-                "frame_id": .number(Double(shot.frame)), "coordinate_space": .string(space.name),
+                "frame_id": shot.frame.map { .string($0.description) } ?? .null,
+                "coordinate_space": .string(space.name),
                 "lines": GuestData.listing(Array(items.prefix(block.shown))),
                 "truncated": isCut ? "budget" : .null,
             ])
     }
 
     // Runs the actions in order and stops at the first that fails, as the computer-use tools do. Every action is read
-    // and the call's typing counted first, so that one malformed or over the bound performs none (ADR-0066).
+    // and the call's typing counted first, so that one malformed or over the bound performs none (ADR-0066). Each
+    // input names the frame its coordinates come from: the caller's, or the call's own display read, which a resize
+    // during the call leaves (ADR-0108).
     func performActions(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         guard let actions = arguments["actions"]?.arrayValue, !actions.isEmpty else {
             throw ToolError("actions must be a non-empty array.")
         }
+        let frame = try Self.frameID(arguments, "frame_id", "a frame_id from a screenshot")
         let kind = try CoordinateSpace.Kind(arguments)
         let options = try ScreenshotOptions(arguments)
         let machine = try await signposted("lookup") { try await self.machine(named: arguments) }
         _ = try display(of: machine)
         let shown = try await signposted("display") { try await service.displayState(of: machine.id) }
+        let pinned = frame ?? shown.frame
+        let names = actions.map { $0["action"]?.stringValue ?? "" }
+        if let index = names.firstIndex(where: InputVocabulary.displayActions.contains) {
+            do {
+                try shown.check(pointerFrom: pinned)
+            } catch InputError.frameOutdated(let frame, let width, let height, let isResizing) {
+                let refusal = ServiceError.frameOutdated(
+                    machine: machine.name, frame: frame, width: width, height: height, isResizing: isResizing)
+                return MCPRecovery.result(
+                    refusal.explanation, lead: "Action \(index + 1) of \(actions.count) failed:",
+                    trail: "Nothing was performed.")
+            }
+        }
         let space = Self.coordinateSpace(kind, shown: shown)
         let isMac =
             actions.contains { $0["action"]?.stringValue == "type_text_at" }
@@ -186,16 +204,23 @@ extension VirtualMachineToolbox {
             do {
                 for step in actionSteps {
                     if step.isInput { inputs += 1 }
-                    content += try await run(step, on: machine, space: space, options: options)
+                    content += try await run(step, on: machine, space: space, options: options, frame: pinned)
                 }
             } catch {
-                let reason = GuestData.text(of: error)
-                var text = "Action \(index + 1) of \(actions.count) failed: \(reason)"
-                if index + 1 < actions.count {
-                    text +=
-                        " Actions \(index + 2) to \(actions.count): Not executed: an earlier computer action in "
-                        + "this turn failed."
+                let lead = "Action \(index + 1) of \(actions.count) failed:"
+                let rest =
+                    index + 1 < actions.count
+                    ? "Actions \(index + 2) to \(actions.count): Not executed: an earlier computer action in this turn "
+                        + "failed." : nil
+                let explanation =
+                    (error as? ServiceError)?.explanation ?? (error as? ServiceFailure)?.explanation
+                if let explanation {
+                    var result = MCPRecovery.result(
+                        explanation, lead: HostText(host: lead), trail: rest.map { HostText(host: $0) })
+                    result.content += content
+                    return result
                 }
+                let text = "\(lead) \(GuestData.text(of: error))" + (rest.map { " \($0)" } ?? "")
                 return MCPToolResult(content: [.text(text)] + content, isError: true)
             }
         }
@@ -233,7 +258,8 @@ extension VirtualMachineToolbox {
     }
 
     private func run(
-        _ step: InputStep, on machine: VirtualMachineStatus, space: CoordinateSpace, options: ScreenshotOptions
+        _ step: InputStep, on machine: VirtualMachineStatus, space: CoordinateSpace, options: ScreenshotOptions,
+        frame: FrameID
     ) async throws -> [MCPToolResult.Content] {
         var interval: OSSignpostIntervalState?
         if step.isInput {
@@ -245,9 +271,9 @@ extension VirtualMachineToolbox {
         }
         switch step {
         case .perform(let actions):
-            try await service.perform(actions, on: machine.id)
+            try await service.perform(actions, on: machine.id, frame: frame)
         case .hold(let keys, let duration):
-            try await service.perform(keys.map(InputAction.keyDown), on: machine.id)
+            try await service.perform(keys.map(InputAction.keyDown), on: machine.id, frame: frame)
             var interruption: (any Error)?
             do {
                 try await Task.sleep(for: duration)
@@ -256,7 +282,9 @@ extension VirtualMachineToolbox {
             }
             // A cancelled call, as when its client goes away, still lets the keys go: the guest would hold them.
             let (service, id) = (service, machine.id)
-            try await Task { try await service.perform(keys.reversed().map(InputAction.keyUp), on: id) }.value
+            try await Task {
+                try await service.perform(keys.reversed().map(InputAction.keyUp), on: id, frame: frame)
+            }.value
             if let interruption { throw interruption }
         case .wait(let duration):
             try await Task.sleep(for: duration)
@@ -264,7 +292,7 @@ extension VirtualMachineToolbox {
             guard let pointer = try await service.displayState(of: machine.id).pointer else {
                 throw ToolError("The pointer has not been placed yet; give the action a coordinate.")
             }
-            try await service.perform([action.action(at: pointer)], on: machine.id)
+            try await service.perform([action.action(at: pointer)], on: machine.id, frame: frame)
         case .cursorPosition:
             guard let pointer = try await service.displayState(of: machine.id).pointer else {
                 return [.text("The pointer has not been placed yet.")]
@@ -272,15 +300,19 @@ extension VirtualMachineToolbox {
             let position = space.coordinates(of: pointer)
             return [.text("X=\(position.x), Y=\(position.y)")]
         case .screenshot(let region):
-            return try screenshotResult(
-                try await service.screenshot(of: machine.id), of: machine, options: options, region: region
-            ).content
+            let shot = try await service.screenshot(of: machine.id)
+            // A zoom's region was read against the call's display.
+            if region != nil, shot.frame?.epoch != frame.epoch {
+                throw ServiceError.frameOutdated(
+                    machine: machine.name, frame: frame, width: shot.width, height: shot.height, isResizing: false)
+            }
+            return try screenshotResult(shot, of: machine, options: options, region: region).content
         }
         return []
     }
 
     // A display macOS draws nothing of cannot show a change, which says so (ADR-0071).
-    func verifyChange(of machine: VirtualMachineStatus, since frame: UInt64) async -> Verification {
+    func verifyChange(of machine: VirtualMachineStatus, since frame: FrameID) async -> Verification {
         let wait = await signposted("verify") {
             try? await service.waitForDisplay(of: machine.id, until: .changed(since: frame), timeout: Self.inputSettle)
         }

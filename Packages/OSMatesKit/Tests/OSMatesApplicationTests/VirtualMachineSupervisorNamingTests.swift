@@ -44,6 +44,32 @@ extension VirtualMachineSupervisorTests {
         #expect(actions == [.signIn(machine: "dev", locked: false)])
     }
 
+    // The worker refuses a frame its display has left without the machine's name; an agent's session gets it, and
+    // the screenshot to take (ADR-0108).
+    @Test(.timeLimit(.minutes(1))) func namesTheMachineOfAnOutdatedFrame() async throws {
+        let supervisor = makeSupervisor()
+        var spec = Fixtures.spec(name: "dev")
+        spec.display = DisplaySpec(width: 1024, height: 768)
+        _ = try await supervisor.start(spec)
+        _ = try await supervisor.checkIn(spec.id, worker: 7, control: control)
+        try await supervisor.report(.running, detail: nil, for: spec.id)
+        let frame = try await control.displayState().frame
+        control.showSize(width: 1280, height: 800)
+        let click = InputAction.click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [])
+
+        await #expect(
+            throws: ServiceError.frameOutdated(
+                machine: "dev", frame: frame, width: 1280, height: 800, isResizing: false)
+        ) {
+            try await supervisor.perform([click], on: spec.id, by: .client(UUID()), origin: .agent, frame: frame)
+        }
+        let refusal = ServiceError.frameOutdated(
+            machine: "dev", frame: frame, width: 1280, height: 800, isResizing: false)
+        #expect(refusal.explanation.actions == [.captureScreen(machine: "dev")])
+        #expect(refusal.explanation.kind == .wrongInput && refusal.explanation.code == "frameOutdated")
+        #expect(control.performed.isEmpty)
+    }
+
     @Test func namingFillsOnlyAMachineNobodyNamed() {
         #expect(
             ServiceError.guestPromptShows(machine: nil, user: "alice").naming("win")

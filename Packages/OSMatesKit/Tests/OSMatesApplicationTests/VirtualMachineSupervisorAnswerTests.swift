@@ -133,7 +133,7 @@ extension VirtualMachineSupervisorTests {
         let supervisor = answeringSupervisor(answerScale: 0.05)
         let machine = try await displayMachine(supervisor)
         let agent = InputCaller.client(UUID())
-        try await supervisor.perform([.keyDown(.shift)], on: machine.id, by: agent)
+        try await supervisor.perform([.keyDown(.shift)], on: machine.id, by: agent, frame: nil)
         control.hang("perform")
         control.hang("callerEnded")
         let text = String(repeating: "abcdefghij", count: 100)
@@ -154,7 +154,9 @@ extension VirtualMachineSupervisorTests {
 
         control.hang("perform")
         defer { control.answer("perform") }
-        await #expect { try await supervisor.perform([.keyDown(.shift)], on: machine.id, by: agent) } throws: {
+        await #expect {
+            try await supervisor.perform([.keyDown(.shift)], on: machine.id, by: agent, frame: nil)
+        } throws: {
             isNotAnswering($0, call: "the input", isInput: true)
         }
         await supervisor.sessionEnded(agent)

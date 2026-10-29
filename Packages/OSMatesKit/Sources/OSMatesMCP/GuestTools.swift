@@ -179,7 +179,7 @@ extension VirtualMachineToolbox {
             case .image:
                 guard let image = try await clipboard.read(.image, of: state).image else { continue }
                 let encoded = try ScreenshotEncoding.encode(
-                    Screenshot(png: image.png, width: image.width, height: image.height, frame: 0),
+                    Screenshot(png: image.png, width: image.width, height: image.height),
                     maxLongEdge: options.maxLongEdge, format: options.format)
                 images.append(.image(encoded.data, mimeType: options.format.mimeType))
                 lines.append(

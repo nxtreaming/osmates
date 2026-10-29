@@ -149,6 +149,20 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
+    // osmatesd's restart leaves the worker and its display, so a frame from before it holds (ADR-0010, ADR-0108).
+    @Test(.timeLimit(.minutes(1))) func aFrameHoldsAcrossARejoin() async throws {
+        let (runner, machine, run, _) = try await drivenMachine()
+        let frame = try await runner.displayState().frame
+        let click = InputAction.click(at: DisplayPoint(x: 10, y: 10), button: .left, count: 1, modifiers: [])
+
+        await runner.rejoin()
+        try await runner.perform([click], by: .agent, origin: .agent, frame: frame)
+
+        #expect(machine.performed == [click])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
     // Its window shows the lease, and the clipboard carries nothing to the Mac meanwhile.
     @Test(.timeLimit(.minutes(1))) func theWindowShowsTheLease() async throws {
         let (runner, machine, run, _) = try await drivenMachine()

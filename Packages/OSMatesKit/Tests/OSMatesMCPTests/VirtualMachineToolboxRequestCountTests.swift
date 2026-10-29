@@ -69,6 +69,67 @@ import Testing
         #expect(control.performed == [.press(Keystroke(.shift))])
     }
 
+    // A frame rides on the perform; a call refused for its frame ends after the display read (ADR-0108).
+    @Test func aFrameAddsNoRequest() async throws {
+        try await startMachine()
+        let frame = control.frame
+
+        let result = try await act(
+            [["action": "left_click", "coordinate": [10, 10]]], ["frame_id": .string(frame.description)])
+
+        #expect(!result.isError, "\(text(result))")
+        #expect(service.calls == ["virtualMachines", "displayState", "perform", "waitForDisplay"])
+        #expect(control.displayStateReads - control.displayWaits.count == 1)
+        #expect(service.performedFrames == [frame] && control.performedFrames == [frame])
+    }
+
+    @Test func aKeyWithAFrameIsFourRequests() async throws {
+        try await startMachine()
+        let frame = control.frame
+
+        let result = try await act([["action": "key", "text": "shift"]], ["frame_id": .string(frame.description)])
+
+        #expect(!result.isError, "\(text(result))")
+        #expect(service.calls == ["virtualMachines", "displayState", "perform", "waitForDisplay"])
+        #expect(control.displayStateReads - control.displayWaits.count == 1)
+        #expect(control.performed == [.press(Keystroke(.shift))])
+    }
+
+    @Test func anOutdatedFrameEndsAfterTheDisplayRead() async throws {
+        try await startMachine()
+        let frame = control.frame
+        control.showSize(width: 1280, height: 800)
+
+        let result = try await act(
+            [["action": "left_click", "coordinate": [10, 10]]], ["frame_id": .string(frame.description)])
+
+        #expect(result.isError, "\(text(result))")
+        #expect(service.calls == ["virtualMachines", "displayState"])
+        #expect(control.performed.isEmpty)
+    }
+
+    @Test func aMalformedFrameIdAsksNothing() async throws {
+        try await startMachine()
+
+        let input = try await act([["action": "left_click", "coordinate": [10, 10]]], ["frame_id": "abc"])
+        let wait = try await call("screen_wait", ["vm": "alpine", "since_frame": 3, "screenshot": false])
+
+        #expect(input.isError && wait.isError, "\(text(input)) \(text(wait))")
+        #expect(service.calls.isEmpty)
+    }
+
+    // The display before the tree, so that its frame is never newer than the boxes (ADR-0108).
+    @Test func screenElementsReadsTheDisplayBeforeTheTree() async throws {
+        try await startMachine()
+        control.guest.accessibilityTree = AccessibilityTree(
+            displayWidth: 1024, displayHeight: 768, scope: .focused, elements: [], walked: 0)
+
+        let result = try await call("screen_elements", ["vm": "alpine"])
+
+        #expect(!result.isError, "\(text(result))")
+        #expect(service.calls == ["virtualMachines", "displayState", "guest"])
+    }
+
     @Test func eachInputStepIsOneRequest() async throws {
         try await startMachine()
 

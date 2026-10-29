@@ -8,8 +8,9 @@ public protocol MachineControl: Sendable {
     func displayState() async throws -> DisplayState
     func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait
     // Points are guest pixels of what the display shows when the actions run. What the actions leave down is the
-    // caller's until it lets go or ends (ADR-0074). An agent's input stops at the person's (ADR-0077 point 9).
-    func perform(_ actions: [InputAction], by caller: InputCaller, origin: InputOrigin) async throws
+    // caller's until it lets go or ends (ADR-0074). An agent's input stops at the person's (ADR-0077 point 9). A frame
+    // keeps pointer actions to its epoch (ADR-0108).
+    func perform(_ actions: [InputAction], by caller: InputCaller, origin: InputOrigin, frame: FrameID?) async throws
     // The caller's session with osmatesd ended: what only it holds goes up, after the input already queued.
     func callerEnded(_ caller: InputCaller) async throws
     // The person asked for the machine's window; returns once the window has their attention (ADR-0074).
@@ -75,5 +76,9 @@ public enum InputOrigin: String, Codable, Hashable, Sendable {
 extension MachineControl {
     public func perform(_ actions: [InputAction], by caller: InputCaller) async throws {
         try await perform(actions, by: caller, origin: .person)
+    }
+
+    public func perform(_ actions: [InputAction], by caller: InputCaller, origin: InputOrigin) async throws {
+        try await perform(actions, by: caller, origin: origin, frame: nil)
     }
 }

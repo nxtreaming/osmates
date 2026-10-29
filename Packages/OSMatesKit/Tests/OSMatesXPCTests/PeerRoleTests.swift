@@ -168,15 +168,15 @@ import Testing
             MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
         let peer = await agentPeer(profile: .readOnly)
 
-        let reply = await send(.perform([.keyDown(.shift)], machine: machine.id), from: peer)
+        let reply = await send(.perform([.keyDown(.shift)], machine: machine.id, frame: nil), from: peer)
 
         #expect(
             Self.refusal(reply)
                 == .notPermitted(PermissionDenial(operation: "typing into dev", reason: .profile(.readOnly))))
     }
 
-    // Each session's input reaches the worker as its own caller, and its end lets go of what that caller left down,
-    // also while an agent's process runs and its lease holds (ADR-0074).
+    // Each session's input reaches the worker as its own caller with the frame it names, and its end lets go of what
+    // that caller left down, also while an agent's process runs and its lease holds (ADR-0074, ADR-0108).
     @Test func aSessionsInputAndEndReachTheWorkerAsItsCaller() async throws {
         let control = FakeMachineControl()
         let machine = try await supervisor.createMachine(
@@ -191,13 +191,15 @@ import Testing
             GrantRequest(client: Self.claude.executable, target: .machine("dev"), scopes: [.input], duration: .day))
         let agent = await agentPeer(profile: .operator)
         let person = peer(.commandLine)
+        let frame = control.frame
 
         for peer in [agent, person] {
-            let reply = await send(.perform([.keyDown(.shift)], machine: machine.id), from: peer)
+            let reply = await send(.perform([.keyDown(.shift)], machine: machine.id, frame: frame), from: peer)
             #expect(Self.refusal(reply) == nil, "\(reply)")
         }
         #expect(control.performers == [agent.input.caller, person.input.caller])
         #expect(control.inputOrigins == [.agent, .person])
+        #expect(control.performedFrames == [frame, frame])
         #expect(try await supervisor.info(of: "dev").control?.holder.session == processes.owner(500))
 
         await agent.input.ended()

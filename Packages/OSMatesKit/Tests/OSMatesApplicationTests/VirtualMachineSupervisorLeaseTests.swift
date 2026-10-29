@@ -360,7 +360,7 @@ import Testing
         try await world.grant([.input], on: .machine("dev"))
         let gate = world.gate(try await world.session())
         world.control.hang("beginControl")
-        let input = Task { try await gate.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent) }
+        let input = Task { try await gate.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent, frame: nil) }
         try await eventually { world.control.held("beginControl") == 1 }
 
         world.processes.exit(500)
@@ -456,7 +456,8 @@ import Testing
 
         let input = Task {
             _ = try await supervisor.takeControl(of: machine.id, for: second)
-            try await supervisor.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent, origin: .agent)
+            try await supervisor.perform(
+                [.press(Keystroke(.shift))], on: machine.id, by: .agent, origin: .agent, frame: nil)
         }
         try await eventually { try await controlKinds().contains(.controlStarted(holder: "“codex”")) }
         world.control.answer("showControl")
@@ -488,7 +489,8 @@ import Testing
 
         let input = Task {
             _ = try await supervisor.takeControl(of: machine.id, for: second)
-            try await supervisor.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent, origin: .agent)
+            try await supervisor.perform(
+                [.press(Keystroke(.shift))], on: machine.id, by: .agent, origin: .agent, frame: nil)
         }
         try await eventually { try await controlKinds().contains(.controlStarted(holder: "“codex”")) }
         world.control.answer("showControl")
@@ -510,7 +512,7 @@ import Testing
         try await world.grant([.input], on: .machine("dev"))
         let gate = world.gate(try await world.session())
         world.control.hang("snapshot")
-        let input = Task { try await gate.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent) }
+        let input = Task { try await gate.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent, frame: nil) }
         try await eventually { world.control.held("snapshot") == 1 }
 
         _ = try await supervisor.control(.pause, of: "dev")

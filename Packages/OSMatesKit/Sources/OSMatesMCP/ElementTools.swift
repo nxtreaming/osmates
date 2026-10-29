@@ -32,8 +32,14 @@ extension VirtualMachineToolbox {
             throw ToolError(error.description)
         }
         let kind = try CoordinateSpace.Kind(arguments)
+        // The display before the tree: a resize between them can only leave the boxes a frame older than they are,
+        // which pointer input refuses (ADR-0108).
+        let shown = try await service.displayState(of: machine.id)
         let tree = try await service.accessibilityTree(request, of: machine.id)
-        let frame = try await service.displayState(of: machine.id).frame
+        guard tree.displayWidth == shown.width, tree.displayHeight == shown.height else {
+            throw ServiceError.displayChangedSize
+        }
+        let frame = shown.frame
         let space = CoordinateSpace(kind, width: tree.displayWidth, height: tree.displayHeight)
         let outline = AccessibilityOutline(box: { space.corners(of: $0) }, actionName: { $0.toolName })
         // Each element is charged its line and its object, OSMates' fields included, until the budget (ADR-0102).
@@ -53,7 +59,7 @@ extension VirtualMachineToolbox {
         return MCPToolResult(
             content: [.text(header + ":\n" + (tree.elements.isEmpty ? "(no elements)" : listing.block))],
             structuredContent: [
-                "frame_id": .number(Double(frame)), "coordinate_space": .string(space.name),
+                "frame_id": .string(frame.description), "coordinate_space": .string(space.name),
                 "scope": .string(tree.scope.rawValue), "walked": .number(Double(tree.walked)),
                 "listed": .number(Double(tree.listed)),
                 "truncated": isCut ? "budget" : tree.truncation.map { .string($0.rawValue) } ?? .null,

@@ -1897,7 +1897,7 @@ public actor VirtualMachineRunner {
         var session: GuestSessionState?
         var silentSince: ContinuousClock.Instant?
         var stillSince: ContinuousClock.Instant?
-        var frameWhenSilent: UInt64?
+        var frameWhenSilent: FrameID?
         var reportedLost = false
         var reportedUnresponsive = false
     }
@@ -2154,13 +2154,17 @@ extension VirtualMachineRunner: MachineControl {
     // Pasting goes through the guest agent; everything else to the machine's keyboard and pointer. An agent's actions
     // go one at a time, each after the window showed its pointer at the target, and the person's touch stops the one in
     // flight and the rest (ADR-0077 point 9, ADR-0085).
-    public func perform(_ actions: [InputAction], by caller: InputCaller, origin: InputOrigin) async throws {
+    public func perform(
+        _ actions: [InputAction], by caller: InputCaller, origin: InputOrigin, frame: FrameID?
+    ) async throws {
         guard origin == .agent else {
-            try await withInputTurnWhileRunning { try await perform(inTurn: actions, by: caller, origin: origin) }
+            try await withInputTurnWhileRunning {
+                try await perform(inTurn: actions, by: caller, origin: origin, frame: frame)
+            }
             return
         }
         try refuseAgentInput()
-        try await runAgentInput { try await self.performAgent(actions, by: caller) }
+        try await runAgentInput { try await self.performAgent(actions, by: caller, frame: frame) }
     }
 
     // In the next input turn, so that the input the caller queued before its end has gone (ADR-0074).
@@ -2172,10 +2176,12 @@ extension VirtualMachineRunner: MachineControl {
         await showWindowForThePerson()
     }
 
-    // The display's size the points are checked against, nil for actions without points.
-    private func checkPoints(of actions: [InputAction]) async throws -> DisplayState? {
+    // The display's size the points are checked against, nil for actions without points. A frame the display left
+    // is refused first, so that a smaller display says so rather than that a point is outside it (ADR-0108).
+    private func checkPoints(of actions: [InputAction], frame: FrameID?) async throws -> DisplayState? {
         guard actions.contains(where: { !$0.points.isEmpty }) else { return nil }
         let shown = try await withRunningMachine { try await $0.displayState() }
+        try await Self.refusingOutdated { try InputAction.check(actions, against: frame, shown: shown) }
         do {
             for action in actions {
                 try action.validate(width: shown.width, height: shown.height)
@@ -2186,14 +2192,21 @@ extension VirtualMachineRunner: MachineControl {
         return shown
     }
 
-    // In the agent's input task. Each action is noted as it goes, so that what a stop cut short is not taken as
-    // pressed; a paste stopped between its text and its shortcut presses none.
-    private func performAgent(_ actions: [InputAction], by caller: InputCaller) async throws {
-        let shown = try await checkPoints(of: actions)
+    // Presses and releases are noted as each goes, so a stop or a refused frame leaves no key held (ADR-0108).
+    private func performAgent(_ actions: [InputAction], by caller: InputCaller, frame: FrameID?) async throws {
+        let shown = try await checkPoints(of: actions, frame: frame)
+        var pressed = HeldInput()
         for action in actions {
             try Task.checkCancellation()
             try refuseAgentInput()
-            heldByCallers.note(action, by: caller)
+            let isRelease =
+                switch action {
+                case .keyUp, .buttonUp: true
+                default: false
+                }
+            if !isRelease {
+                heldByCallers.note(action, by: caller)
+            }
             let cue = shown.flatMap { AgentPointerCue(action: action, width: $0.width, height: $0.height) }
             await approach(cue)
             try Task.checkCancellation()
@@ -2203,13 +2216,29 @@ extension VirtualMachineRunner: MachineControl {
                 try Task.checkCancellation()
                 try await pressPasteShortcut()
             } else {
-                try await send([action])
+                do {
+                    try await send([action], frame: frame)
+                } catch let error as ServiceError {
+                    if case .frameOutdated = error {
+                        for release in pressed.releases(at: pointer ?? DisplayPoint(x: 0, y: 0)) {
+                            heldByCallers.note(release, by: caller)
+                        }
+                        await letGo(of: pressed)
+                    }
+                    throw error
+                }
             }
+            if isRelease {
+                heldByCallers.note(action, by: caller)
+            }
+            pressed.note(action)
         }
     }
 
-    private func perform(inTurn actions: [InputAction], by caller: InputCaller, origin: InputOrigin) async throws {
-        _ = try await checkPoints(of: actions)
+    private func perform(
+        inTurn actions: [InputAction], by caller: InputCaller, origin: InputOrigin, frame: FrameID?
+    ) async throws {
+        _ = try await checkPoints(of: actions, frame: frame)
         // Before they go: of a list that fails part way, any may have.
         for action in actions {
             heldByCallers.note(action, by: caller)
@@ -2221,14 +2250,14 @@ extension VirtualMachineRunner: MachineControl {
                 continue
             }
             if !pending.isEmpty {
-                try await send(pending)
+                try await send(pending, frame: frame)
                 pending = []
             }
             try await pasteText(text)
             try await pressPasteShortcut()
         }
         if !pending.isEmpty {
-            try await send(pending)
+            try await send(pending, frame: frame)
         }
     }
 
@@ -2238,12 +2267,24 @@ extension VirtualMachineRunner: MachineControl {
         try await send([.press(Keystroke(.v, modifiers: [modifier]))])
     }
 
-    // In the caller's input turn.
-    func send(_ actions: [InputAction]) async throws {
+    // In the caller's input turn. The machine compares the frame once more, with the size it scales the points by.
+    func send(_ actions: [InputAction], frame: FrameID? = nil) async throws {
         await placePendingPointer()
-        try await withRunningMachine { try await $0.perform(actions) }
+        try await withRunningMachine { machine in
+            try await Self.refusingOutdated { try await machine.perform(actions, shown: frame) }
+        }
         if let point = actions.last(where: { !$0.points.isEmpty })?.points.last {
             pointer = point
+        }
+    }
+
+    // osmatesd names the machine (ADR-0104).
+    private static func refusingOutdated<Result>(_ body: () async throws -> Result) async throws -> Result {
+        do {
+            return try await body()
+        } catch InputError.frameOutdated(let frame, let width, let height, let isResizing) {
+            throw ServiceError.frameOutdated(
+                machine: nil, frame: frame, width: width, height: height, isResizing: isResizing)
         }
     }
 
@@ -2879,8 +2920,6 @@ extension VirtualMachineRunner: MachineControl {
         }
     }
 
-    static let displayChangedSize = "The display changed size while its elements were read; read them again."
-
     // The boxes are pixels of the display the guest shows, which a resize can change while the tree is read: it is
     // read once more in the time left.
     private func readElements(_ request: AccessibilityTreeRequest, with agent: any GuestAgent) async throws
@@ -2908,7 +2947,7 @@ extension VirtualMachineRunner: MachineControl {
             guard attempt == 1, left >= AccessibilityLimits.timeouts.lowerBound else { break }
             request.timeout = left
         }
-        throw ServiceError.controlFailed(Self.displayChangedSize)
+        throw ServiceError.displayChangedSize
     }
 
     private func act(_ action: ElementAction, with agent: any GuestAgent) async throws -> ElementActionResult {

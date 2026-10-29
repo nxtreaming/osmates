@@ -13,7 +13,9 @@ public final class FakeClientSessions: ClientSessions {
         ended.withLock { $0 }
     }
 
-    public func perform(_ actions: [InputAction], on id: VirtualMachineID, by caller: InputCaller) async throws {}
+    public func perform(
+        _ actions: [InputAction], on id: VirtualMachineID, by caller: InputCaller, frame: FrameID?
+    ) async throws {}
 
     public func sessionEnded(_ caller: InputCaller) async {
         ended.withLock { $0.append(caller) }

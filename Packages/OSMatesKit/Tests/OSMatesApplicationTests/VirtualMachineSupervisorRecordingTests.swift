@@ -151,7 +151,7 @@ import Testing
         try await world.grant([.input], on: .machine("dev"))
         let gate = world.gate(try await world.session())
         recording.holdLeaseStarts()
-        let input = Task { try await gate.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent) }
+        let input = Task { try await gate.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent, frame: nil) }
         let deadline = ContinuousClock.now + .seconds(10)
         while recording.heldLeaseStarts == 0, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))

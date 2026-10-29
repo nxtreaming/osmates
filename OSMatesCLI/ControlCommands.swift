@@ -57,12 +57,35 @@ struct ButtonArgument: ExpressibleByArgument {
     var defaultValueDescription: String { button.rawValue }
 }
 
+// A frame id as vm screenshot prints it, such as 5e0c9b21-1287 (ADR-0108).
+struct FrameArgument: ExpressibleByArgument {
+    var frame: FrameID
+
+    init?(argument: String) {
+        guard let frame = FrameID(argument) else { return nil }
+        self.frame = frame
+    }
+}
+
+struct FrameOption: ParsableArguments {
+    @Option(
+        help: """
+            The frame the coordinates come from, as vm screenshot prints it. The input is refused when the display has \
+            shown another size, or the machine started again, since.
+            """)
+    var frame: FrameArgument?
+
+    var id: FrameID? {
+        frame?.frame
+    }
+}
+
 // Performs `actions` on the machine named by `machine`, and says when the screen cannot be seen to check them
-// (ADR-0071).
-func perform(_ actions: [InputAction], on machine: MachineArgument) async throws {
+// (ADR-0071). With a frame, pointer actions keep to its epoch (ADR-0108).
+func perform(_ actions: [InputAction], on machine: MachineArgument, frame: FrameID? = nil) async throws {
     let service = makeService()
     let id = try await runningMachine(machine.machine, in: service).id
-    try await service.perform(actions, on: id)
+    try await service.perform(actions, on: id, frame: frame)
     if let undrawn = try? await service.displayState(of: id).undrawn {
         printError("The input was sent; OSMates cannot see the screen to check it: \(undrawn)")
     }
@@ -122,8 +145,8 @@ extension VirtualMachineCommand {
             let url = URL(filePath: output ?? "\(machine.name).png")
             try screenshot.png.write(to: url)
             print(
-                "Saved \(screenshot.width) x \(screenshot.height) screenshot of \(machine.name), frame "
-                    + "\(screenshot.frame), to \(url.path).")
+                "Saved \(screenshot.width) x \(screenshot.height) screenshot of \(machine.name)"
+                    + (screenshot.frame.map { ", frame \($0)," } ?? "") + " to \(url.path).")
         }
     }
 
@@ -163,8 +186,9 @@ extension VirtualMachineCommand {
         @Option(help: "changed or stable.")
         var until = Until.changed
 
-        @Option(help: "For changed: a frame number; by default the frame when the command starts.")
-        var since: UInt64?
+        @Option(
+            help: "For changed: a frame id, as vm screenshot prints it; by default the frame when the command starts.")
+        var since: FrameArgument?
 
         @Option(help: "For stable: milliseconds without a new frame.")
         var quiet = 500
@@ -179,7 +203,7 @@ extension VirtualMachineCommand {
             switch until {
             case .changed:
                 if let since {
-                    condition = .changed(since: since)
+                    condition = .changed(since: since.frame)
                 } else {
                     condition = .changed(since: try await service.displayState(of: machine.id).frame)
                 }
@@ -270,9 +294,10 @@ extension VirtualMachineCommand {
 
         @OptionGroup var target: MachineArgument
         @OptionGroup var position: PointArguments
+        @OptionGroup var frame: FrameOption
 
         func run() async throws {
-            try await perform([.move(to: position.point)], on: target)
+            try await perform([.move(to: position.point)], on: target, frame: frame.id)
         }
     }
 
@@ -282,6 +307,7 @@ extension VirtualMachineCommand {
         @OptionGroup var target: MachineArgument
         @OptionGroup var position: PointArguments
         @OptionGroup var modifiers: ModifierOptions
+        @OptionGroup var frame: FrameOption
 
         @Option(help: "left, right, middle, back or forward.")
         var button = ButtonArgument(.left)
@@ -292,7 +318,7 @@ extension VirtualMachineCommand {
         func run() async throws {
             try await perform(
                 [.click(at: position.point, button: button.button, count: count, modifiers: try modifiers.modifiers())],
-                on: target)
+                on: target, frame: frame.id)
         }
     }
 
@@ -301,6 +327,7 @@ extension VirtualMachineCommand {
 
         @OptionGroup var target: MachineArgument
         @OptionGroup var modifiers: ModifierOptions
+        @OptionGroup var frame: FrameOption
 
         @Argument(help: "Points to drag through: x1 y1 x2 y2 and so on, in guest pixels.")
         var coordinates: [Int]
@@ -319,7 +346,8 @@ extension VirtualMachineCommand {
                 DisplayPoint(x: coordinates[$0], y: coordinates[$0 + 1])
             }
             try await perform(
-                [.drag(path: path, button: button.button, modifiers: try modifiers.modifiers())], on: target)
+                [.drag(path: path, button: button.button, modifiers: try modifiers.modifiers())], on: target,
+                frame: frame.id)
         }
     }
 
@@ -329,6 +357,7 @@ extension VirtualMachineCommand {
         @OptionGroup var target: MachineArgument
         @OptionGroup var position: PointArguments
         @OptionGroup var modifiers: ModifierOptions
+        @OptionGroup var frame: FrameOption
 
         @Option(name: .customLong("dy"), parsing: .unconditional, help: "Notches to scroll down; negative scrolls up.")
         var deltaY = 0.0
@@ -340,7 +369,7 @@ extension VirtualMachineCommand {
         func run() async throws {
             try await perform(
                 [.scroll(at: position.point, deltaX: deltaX, deltaY: deltaY, modifiers: try modifiers.modifiers())],
-                on: target)
+                on: target, frame: frame.id)
         }
     }
 }

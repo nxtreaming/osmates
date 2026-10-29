@@ -24,7 +24,8 @@ import Testing
         setting: .on)
 
     @Test func roundTripsEveryLineType() throws {
-        let screenshot = Screenshot(png: Data([1, 2, 3]), width: 1280, height: 800, frame: 42)
+        let frame = FrameID(epoch: DisplayEpoch(rawValue: 0x5e0c_9b21), number: 42)
+        let screenshot = Screenshot(png: Data([1, 2, 3]), width: 1280, height: 800, frame: frame)
         var lines: [RecordingIndexLine] = [
             .open(
                 at: Self.date, seq: 7, by: AuditActor(kind: .agent, session: "500@1", client: "claude-code"),
@@ -58,6 +59,7 @@ import Testing
         #expect(lines[0].time == "2026-09-21T14:13:20.500Z")
         #expect(lines.last?.closeReason == .sessionEnded && lines[6].closeReason == nil)
         #expect(lines[7].end == "capped" && lines[7].frames == 3 && lines[7].dropped == 1 && lines[7].duration == 2.5)
+        #expect(String(decoding: try lines[1].line, as: UTF8.self).contains(#""frame":"5e0c9b21-42""#))
         lines[1].frame = nil
         let text = String(decoding: try lines[1].line, as: UTF8.self)
         #expect(!text.contains("frame") && text.contains(#""file":"screens/ab.png""#), "slashes as they are")

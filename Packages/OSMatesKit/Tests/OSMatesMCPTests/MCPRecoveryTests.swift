@@ -48,6 +48,31 @@ import Testing
         #expect(MCPRecovery.calls(for: .resumeCreation(name: "win", file: nil)).needs.isEmpty)
     }
 
+    // A frame the display left: the screenshot to take, and what the call did not do after the failure (ADR-0108).
+    @Test func anOutdatedFrameCallsForAScreenshotAndKeepsTheTrail() throws {
+        let frame = FrameID(epoch: DisplayEpoch(rawValue: 0x5e0c_9b21), number: 1287)
+        let error = ServiceError.frameOutdated(
+            machine: "dev", frame: frame, width: 1920, height: 1200, isResizing: false)
+        #expect(
+            MCPRecovery.calls(for: .captureScreen(machine: "dev")).calls == [
+                .init(tool: "screen_capture", arguments: ["vm": "dev"])
+            ])
+
+        let result = MCPRecovery.result(
+            error.explanation, lead: "Action 1 of 2 failed:", trail: "Actions 2 to 2: Not executed.")
+
+        guard case .text(let text)? = result.content.first else { throw Unexpected() }
+        #expect(
+            text
+                == "Action 1 of 2 failed: dev's display is not as it was at frame 5e0c9b21-1287: it has shown another "
+                + "size since, or the machine started again. It shows 1920 x 1200 now. Take a new screenshot and read "
+                + "the coordinates from it. To see what dev's display shows now, call screen_capture with "
+                + #"{"vm":"dev"}. Actions 2 to 2: Not executed."#)
+        let structured = try #require(result.structuredContent?["error"])
+        #expect(structured["code"] == "frameOutdated" && structured["kind"] == "wrongInput")
+        #expect(structured["actions"]?.arrayValue?.first?["destructive"] == false)
+    }
+
     @Test func theResultCarriesTheWordsAndTheErrorsActions() throws {
         let error = ServiceError.machineSuspended("debian")
         let result = MCPRecovery.result(error.explanation)

@@ -54,8 +54,10 @@ public protocol RunningMachine: Sendable {
     func displayState() async throws -> DisplayState
     func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait
     // Actions arrive already validated against the display; pasting is the runner's. A cancelled task stops at the next
-    // key change or pointer step and leaves what is down for `releaseHeldInput` (ADR-0066, ADR-0085).
-    func perform(_ actions: [InputAction]) async throws
+    // key change or pointer step and leaves what is down for `releaseHeldInput` (ADR-0066, ADR-0085). With a frame,
+    // pointer actions run only in its epoch while the display is not resizing, as the read whose size scales the points
+    // shows (ADR-0108).
+    func perform(_ actions: [InputAction], shown frame: FrameID?) async throws
     // Every key, modifier and button the machine's keyboard and pointer hold goes up in the guest, without waiting
     // behind input that has yet to reach it.
     func releaseHeldInput() async
@@ -84,6 +86,12 @@ public protocol RunningMachine: Sendable {
     // A video of the display into a new file, held until told otherwise (ADR-0101 point 13). Throws without a display,
     // or without the Mac's hardware HEVC encoder.
     func recordVideo(into file: URL, limits: VideoLimits) async throws -> any VideoRecording
+}
+
+extension RunningMachine {
+    public func perform(_ actions: [InputAction]) async throws {
+        try await perform(actions, shown: nil)
+    }
 }
 
 // A recording's video, which takes frames only while it is not held; between, the file stays on its last frame.

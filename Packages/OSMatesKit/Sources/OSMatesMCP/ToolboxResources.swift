@@ -197,13 +197,16 @@ extension VirtualMachineToolbox {
         opens; PowerShell's `Start-Process` does not keep it.
 
         ## Seeing and using the screen
-        - `screen_capture` returns an image and its `frame_id`. Pass `region` to zoom into part of the display at full \
-        resolution.
+        - `screen_capture` returns an image and its `frame_id`, which you pass to `input_actions` with the coordinates \
+        you read from the image. Pass `region` to zoom into part of the display at full resolution.
         - After input, `screen_wait` with `until` `changed` (or `stable`) waits for the screen instead of sleeping.
         - `screen_text` reads the text on the screen with boxes, which is cheaper and exacter than reading pixels.
         - `input_actions` takes Anthropic, OpenAI and Gemini computer-use actions. Coordinates are pixels of what the \
         display shows now, or pass `coordinate_space` `screenshot` with `screenshot_width`, or `normalized_1000`. \
-        Results say whether the screen changed.
+        Results say whether the screen changed. With `frame_id`, a pointer action is refused with `frameOutdated` once \
+        the display has shown another size or the machine started again since that screenshot: take a new one and \
+        read the coordinates from it. Without `frame_id` the call holds to the display it finds first, so a resize \
+        during the call fails its next pointer action.
         - `vm_resize` changes the display size of any machine with a display, and a Windows machine's scale. At the \
         login screen or a User Account Control prompt Windows waits for the user's desktop, and a new scale shows from \
         the sign-in after the one where Windows takes it; a Linux console can keep its mode inside the new size, with \

@@ -168,6 +168,44 @@ import Testing
     }
 }
 
+// Pointer actions keep to the epoch of the frame their points come from; keys and text go at any size (ADR-0108).
+@Suite struct InputFrameTests {
+    static let epoch = DisplayEpoch(rawValue: 0x5e0c_9b21)
+    static let shown = DisplayState(frame: FrameID(epoch: epoch, number: 40), width: 1280, height: 800)
+    static let point = DisplayPoint(x: 10, y: 20)
+    static let pointer: [InputAction] = [
+        .move(to: point), .click(at: point, button: .left, count: 1, modifiers: []),
+        .drag(path: [point, DisplayPoint(x: 30, y: 40)], button: .left, modifiers: []),
+        .scroll(at: point, deltaX: 0, deltaY: 1, modifiers: []), .buttonDown(.left, at: point),
+        .buttonUp(.left, at: point),
+    ]
+    static let keys: [InputAction] = [.press(Keystroke(.a)), .keyDown(.shift), .keyUp(.shift), .type("x"), .paste("y")]
+
+    @Test func aPointerActionKeepsToItsFramesEpoch() throws {
+        let old = FrameID(epoch: Self.epoch.next(), number: 99)
+        for action in Self.pointer {
+            try InputAction.check([action], against: nil, shown: Self.shown)
+            try InputAction.check([action], against: FrameID(epoch: Self.epoch, number: 1), shown: Self.shown)
+            try InputAction.check([action], against: FrameID(epoch: Self.epoch, number: 900), shown: Self.shown)
+            #expect(throws: InputError.frameOutdated(old, width: 1280, height: 800, isResizing: false)) {
+                try InputAction.check(Self.keys + [action], against: old, shown: Self.shown)
+            }
+        }
+        try InputAction.check(Self.keys, against: old, shown: Self.shown)
+    }
+
+    @Test func noFramePassesWhileTheDisplayResizes() throws {
+        var resizing = Self.shown
+        resizing.isResizing = true
+        let frame = FrameID(epoch: Self.epoch, number: 40)
+        #expect(throws: InputError.frameOutdated(frame, width: 1280, height: 800, isResizing: true)) {
+            try InputAction.check([.move(to: Self.point)], against: frame, shown: resizing)
+        }
+        try InputAction.check(Self.keys, against: frame, shown: resizing)
+        try InputAction.check([.move(to: Self.point)], against: nil, shown: resizing)
+    }
+}
+
 @Suite struct HeldInputTests {
     static let point = DisplayPoint(x: 10, y: 20)
 

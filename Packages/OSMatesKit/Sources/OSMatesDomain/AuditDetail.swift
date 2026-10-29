@@ -36,8 +36,9 @@ public enum AuditDetail {
         return detail
     }
 
-    // How many actions of each kind, and how many characters were typed or pasted.
-    public static func input(_ actions: [InputAction]) -> Detail {
+    // How many actions of each kind, how many characters were typed or pasted, and the frame its points come from
+    // (ADR-0108).
+    public static func input(_ actions: [InputAction], frame: FrameID? = nil) -> Detail {
         var counts: [String: Int] = [:]
         var typed = 0
         var pasted = 0
@@ -55,6 +56,9 @@ public enum AuditDetail {
         }
         if pasted > 0 {
             detail["pastedCharacters"] = AuditValue(pasted)
+        }
+        if let frame {
+            detail["frame"] = AuditValue(frame.description)
         }
         return detail
     }
@@ -250,11 +254,14 @@ public enum AuditDetail {
 
     // Its size and SHA-256: a screenshot is data leaving the guest for the model.
     public static func screenshot(_ screenshot: Screenshot) -> Detail {
-        [
+        var detail: Detail = [
             "width": AuditValue(screenshot.width), "height": AuditValue(screenshot.height),
-            "frame": AuditValue(screenshot.frame), "bytes": AuditValue(screenshot.png.count),
-            "sha256": AuditValue(AuditDigest.sha256Hex(screenshot.png)),
+            "bytes": AuditValue(screenshot.png.count), "sha256": AuditValue(AuditDigest.sha256Hex(screenshot.png)),
         ]
+        if let frame = screenshot.frame {
+            detail["frame"] = AuditValue(frame.description)
+        }
+        return detail
     }
 
     public static func drain(_ choices: [String: UpdateChoice]) -> Detail {

@@ -233,6 +233,9 @@ import Testing
         for (tool, arguments) in Self.calls {
             problems += try await self.problems(tool, arguments)
         }
+        // vm_resize among the calls left the display at 1280 x 800, which a tree is of.
+        control.guest.accessibilityTree = HostileGuest.tree(
+            elements: 2000, atTheLimits: true, width: 1280, height: 800)
         let elements = try await harness.callTool("screen_elements", ["vm": "alpine", "max_elements": 2000])
         #expect(elements["structuredContent"]?["truncated"] == "budget")
         let listed = elements["structuredContent"]?["elements"]?["guest_data"]?.arrayValue ?? []

@@ -619,7 +619,9 @@ extension VirtualMachineToolbox {
             inputSchema: object(
                 [
                     "vm": vm, "until": string("Default changed.", ["changed", "stable"]),
-                    "since_frame": integer("A frame_id from an earlier result.", 0...Int(Int32.max)),
+                    "since_frame": string(
+                        "A frame_id from an earlier result. A frame from before the display last changed size, or "
+                            + "before the machine started again, counts as changed."),
                     "quiet_ms": integer("For stable: how long without a new frame; default 500.", 50...10_000),
                     "timeout_seconds": integer("Default 10.", 0...30), "screenshot": boolean("Default true."),
                     "max_long_edge": maxLongEdge, "format": format,
@@ -642,7 +644,9 @@ extension VirtualMachineToolbox {
             name: "input_actions", title: "Use a virtual machine's keyboard and pointer",
             description: """
                 Performs keyboard and pointer actions in order, stops at the first that fails, and says whether the \
-                screen changed. It takes the actions of Anthropic's computer toolset (key with repeat, type, \
+                screen changed. Pass the frame_id of the screenshot you took coordinates from; without it the call \
+                holds to the display it finds first. It takes the actions of Anthropic's computer toolset (key with \
+                repeat, type, \
                 mouse_move, left_click and the other clicks with modifier text, left_click_drag, left_mouse_down and \
                 up, scroll, hold_key, wait, cursor_position, screenshot, zoom), OpenAI's computer tool (click with \
                 button, double_click, drag with path, move, scroll with scroll_x and scroll_y, keypress with keys, \
@@ -662,6 +666,10 @@ extension VirtualMachineToolbox {
                 [
                     "vm": vm,
                     "actions": ["type": "array", "minItems": 1, "items": actionSchema],
+                    "frame_id": string(
+                        "The frame_id of the screenshot the coordinates come from, such as 5e0c9b21-1287. A pointer "
+                            + "action is refused once the display has shown another size, or the machine started "
+                            + "again, since that frame."),
                     "coordinate_space": coordinateSpace, "screenshot_width": screenshotWidth,
                     "screenshot_after": boolean("Return a screenshot taken after the actions."),
                     "max_long_edge": maxLongEdge, "format": format,

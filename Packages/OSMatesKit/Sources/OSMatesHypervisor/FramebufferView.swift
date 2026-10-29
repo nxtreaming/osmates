@@ -13,7 +13,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     private var link: CADisplayLink?
     private var sampler: Timer?
     private var schedule = RedrawSchedule()
-    private var shownFrame: UInt64?
+    private var shownFrame: FrameID?
     private var shownFramebuffer: (width: Int, height: Int, isGPU: Bool)?
     private var occlusion: (any NSObjectProtocol)?
     // The person's buttons down in the guest, the wheel's part of a notch, and the drag off the view.
@@ -100,7 +100,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         apply()
     }
 
-    // Draws the newest frame once its count moved, and takes the wake it answers.
+    // Draws the newest frame once it is another, and takes the wake it answers.
     private func refresh() {
         schedule.isWoken = display.takeWake()
         followFramebuffer()

@@ -315,8 +315,8 @@ import Testing
         let two = try await runningMachine(supervisor, control: second, worker: 4243)
         let agent = InputCaller.client(UUID())
 
-        try await supervisor.perform([.press(Keystroke(.a))], on: one.id, by: agent)
-        try await supervisor.perform([.keyDown(.shift)], on: two.id, by: agent)
+        try await supervisor.perform([.press(Keystroke(.a))], on: one.id, by: agent, frame: nil)
+        try await supervisor.perform([.keyDown(.shift)], on: two.id, by: agent, frame: nil)
         await supervisor.sessionEnded(agent)
 
         #expect(first.performers == [agent] && second.performers == [agent])
@@ -330,9 +330,11 @@ import Testing
         let supervisor = makeSupervisor()
         let spec = try await runningMachineWithDisplay(supervisor)
         let agent = InputCaller.client(UUID())
-        try await supervisor.perform([.keyDown(.a), .keyUp(.a)], on: spec.id, by: InputCaller.client(UUID()))
+        try await supervisor.perform(
+            [.keyDown(.a), .keyUp(.a)], on: spec.id, by: InputCaller.client(UUID()), frame: nil)
 
-        try await supervisor.perform([.type("ab"), .move(to: DisplayPoint(x: 1, y: 2))], on: spec.id, by: agent)
+        try await supervisor.perform(
+            [.type("ab"), .move(to: DisplayPoint(x: 1, y: 2))], on: spec.id, by: agent, frame: nil)
         await supervisor.sessionEnded(agent)
         await supervisor.sessionEnded(InputCaller.client(UUID()))
 
@@ -347,7 +349,7 @@ import Testing
         await #expect(throws: ServiceError.self) {
             try await supervisor.perform(
                 [.keyDown(.a), .click(at: DisplayPoint(x: 1, y: 1), button: .left, count: 4, modifiers: [])],
-                on: spec.id, by: agent)
+                on: spec.id, by: agent, frame: nil)
         }
 
         await supervisor.sessionEnded(agent)

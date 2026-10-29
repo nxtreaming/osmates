@@ -23,7 +23,7 @@ extension DaemonRequest {
 
     // A perform's first 64 pointer actions and how many more; never a key or text.
     public var recordedPointer: (actions: [RecordedPointer], more: Int) {
-        guard case .perform(let actions, _) = self else { return ([], 0) }
+        guard case .perform(let actions, _, _) = self else { return ([], 0) }
         let taken = RecordedPointer.taken(from: actions)
         return (taken.pointer, taken.more)
     }

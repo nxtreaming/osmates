@@ -77,7 +77,9 @@ import Testing
 
     @Test func findsResultsAndJobEndsByRef() async throws {
         await trail.open()
-        let shot = Screenshot(png: Data([1, 2, 3]), width: 1280, height: 800, frame: 4)
+        let shot = Screenshot(
+            png: Data([1, 2, 3]), width: 1280, height: 800,
+            frame: FrameID(epoch: DisplayEpoch(rawValue: 0x5e0c_9b21), number: 4))
         try await request("screen_capture", "1", "screenshot", reply: .screenshot(shot))
         let ticket = try await request("vm_exec", "2", "exec", startsJob: true)
         let job = JobID()

@@ -74,8 +74,10 @@ public enum HostileGuest {
             failedUpdate: GuestAgentFailedUpdate(build: FakeGuestAgent.build(0xBB), reason: printable))
     }
 
-    // At the limits, each string is as long as the agent may send.
-    public static func tree(elements count: Int = 3, atTheLimits: Bool = false) -> AccessibilityTree {
+    // At the limits, each string is as long as the agent may send. Its size is the display's, as the worker takes it.
+    public static func tree(
+        elements count: Int = 3, atTheLimits: Bool = false, width: Int = 1024, height: Int = 768
+    ) -> AccessibilityTree {
         func text(_ limit: Int) -> String {
             guard atTheLimits else { return hostile }
             return String((hostile + String(repeating: "x", count: limit)).prefix(limit))
@@ -89,7 +91,7 @@ public enum HostileGuest {
                 actions: [.invoke], app: text(AccessibilityLimits.maximumApp))
         }
         return AccessibilityTree(
-            displayWidth: 1920, displayHeight: 1200, scope: .focused, elements: elements, walked: count)
+            displayWidth: width, displayHeight: height, scope: .focused, elements: elements, walked: count)
     }
 
     // A worker's report of a hostile guest: every field GuestFields names and every guest piece holds the canary.

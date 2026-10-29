@@ -122,8 +122,8 @@ final class ForwardingService: VirtualMachineService {
     {
         try await current("waitForDisplay").waitForDisplay(of: id, until: condition, timeout: timeout)
     }
-    func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
-        try await current("perform").perform(actions, on: id)
+    func perform(_ actions: [InputAction], on id: VirtualMachineID, frame: FrameID?) async throws {
+        try await current("perform").perform(actions, on: id, frame: frame)
     }
     func showWindow(of id: VirtualMachineID) async throws {
         let service = try current("showWindow")

@@ -64,6 +64,12 @@ enum InputVocabulary {
         "left_click_drag", "drag", "drag_and_drop", "scroll", "scroll_at", "scroll_document", "wait", "wait_5_seconds",
         "cursor_position", "screenshot", "take_screenshot", "zoom",
     ]
+    // The actions whose coordinates are read against the display: a pointer action or a zoom (ADR-0108).
+    static let displayActions: Set<String> = [
+        "type_text_at", "mouse_move", "move", "hover_at", "left_click", "right_click", "middle_click", "double_click",
+        "triple_click", "click", "click_at", "left_mouse_down", "left_mouse_up", "mouse_down", "mouse_up",
+        "left_click_drag", "drag", "drag_and_drop", "scroll", "scroll_at", "scroll_document", "zoom",
+    ]
     static let maximumWait = Duration.seconds(300)
     static let maximumRepeat = 100
     static let defaultNotches = 3.0

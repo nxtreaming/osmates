@@ -162,8 +162,8 @@ extension AgentGate: VirtualMachineService {
         try await authorize(.observe(facts), facts)
     }
 
-    public func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
-        try await perform(actions, on: id, by: .osmatesd)
+    public func perform(_ actions: [InputAction], on id: VirtualMachineID, frame: FrameID?) async throws {
+        try await perform(actions, on: id, by: .osmatesd, frame: frame)
     }
 
     // A window shown for the person takes their keys (ADR-0074 point 8).
@@ -596,10 +596,12 @@ extension AgentGate: AgentAccessService {
 
 // The agent's input passes its grants and lease before it reaches the machine as its session's (ADR-0074, ADR-0077).
 extension AgentGate: ClientSessions {
-    public func perform(_ actions: [InputAction], on id: VirtualMachineID, by caller: InputCaller) async throws {
+    public func perform(
+        _ actions: [InputAction], on id: VirtualMachineID, by caller: InputCaller, frame: FrameID?
+    ) async throws {
         let facts = try await lookUp(id)
         try await authorize(.input(facts), facts)
-        try await supervisor.perform(actions, on: id, by: caller, origin: .agent)
+        try await supervisor.perform(actions, on: id, by: caller, origin: .agent, frame: frame)
     }
 
     public func sessionEnded(_ caller: InputCaller) async {
