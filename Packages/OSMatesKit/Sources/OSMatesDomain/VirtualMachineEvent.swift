@@ -95,6 +95,8 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         // The machine's microphone settled in another state; the Mac's sound could not start (ADR-0099).
         case microphone(MicrophoneState)
         case soundUnavailable(reason: String)
+        // The worker's answer to whether it can save the machine now changed, or it rejoined (ADR-0111).
+        case suspendable(Bool)
     }
 
     public var sequence: UInt64
@@ -206,6 +208,7 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
                 + "change\(changes == 1 ? "" : "s"), \(returnPaths) return path\(returnPaths == 1 ? "" : "s")"
         case .microphone(let state): "the microphone is \(state.spoken)"
         case .soundUnavailable(let reason): "the Mac's sound is unavailable: \(reason)"
+        case .suspendable(let can): can ? "the machine can be suspended now" : "the machine cannot be suspended now"
         }
     }
 }
@@ -335,6 +338,7 @@ extension VirtualMachineEvent.Kind {
         case .stopCodeShown(let code): ("stopCodeShown", ["code": AuditValue(code.description)])
         case .guestKernelFault(let fault): ("guestKernelFault", ["fault": AuditValue(fault.description)])
         case .microphone(let state): ("microphone", ["state": AuditValue(state.rawValue)])
+        case .suspendable(let can): ("suspendable", ["can": AuditValue(can)])
         case .controlStarted(let holder): ("controlStarted", ["holder": AuditValue(holder)])
         case .controlPaused(let holder): ("controlPaused", ["holder": AuditValue(holder)])
         case .controlResumed(let holder): ("controlResumed", ["holder": AuditValue(holder)])

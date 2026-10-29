@@ -28,6 +28,6 @@ extension VirtualMachineRunner {
         } catch {
             log("The guest agent did not name its USB controllers: \(error)")
         }
-        publishCanSuspend()
+        await publishCanSuspend()
     }
 }

@@ -1,0 +1,208 @@
+import Foundation
+import OSMatesDomain
+import OSMatesPresentation
+import Testing
+
+// ADR-0111: the menu bar extra lists what a worker runs or is on its way to run, with the window's and the library's
+// rules for each action, and the library's machines that can start.
+@Suite struct MenuBarContentTests {
+    static let display = DisplaySpec(width: 1280, height: 800)
+    static let room = PauseReason.volumeLow(path: "/m/disk.img", resumesAt: 6 << 30)
+    static let full = PauseReason.volumeFull(path: "/m/disk.img")
+    static let tpm = PauseReason.tpmStateUnsaved(path: "/m/tpm", reason: "Permission denied")
+
+    struct Machine {
+        var name: String
+        var state: VirtualMachineState
+        var inLibrary = true
+        var hasDisplay = true
+        var worker: Int32? = 7
+        var pause: PauseReason?
+        var canSuspend = false
+        var temporary = false
+        var wait: MacOSWait?
+        var control: ControlSummary?
+        var compaction: JobID?
+
+        func listed() -> ListedMachine {
+            let id = VirtualMachineID()
+            let display = hasDisplay ? MenuBarContentTests.display : nil
+            let status = VirtualMachineStatus(
+                id: id, name: name, state: state, workerProcessIdentifier: state.isFinal ? nil : worker,
+                detail: pause?.description, pauseReason: pause, display: display, control: control, macOSWait: wait,
+                canSuspend: canSuspend)
+            let configuration =
+                inLibrary
+                ? MachineConfiguration(
+                    id: id, name: name, cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
+                    display: display, account: GuestAccount(user: "ana"), isEphemeral: temporary)
+                : nil
+            return ListedMachine(status: status, configuration: configuration, compaction: compaction)
+        }
+    }
+
+    func items(_ machines: [Machine], creations: [String] = []) -> [LibraryEntry] {
+        let creations = creations.map { name in
+            CreationStatus(
+                creation: MachineCreation(
+                    request: MachineRequest(
+                        name: name, image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30)),
+                state: .inProgress(step: .preparing, job: JobID()))
+        }
+        return LibraryEntry.items(
+            from: LibraryListing(machines: machines.map { $0.listed() }, creations: creations), templates: [])
+    }
+
+    func content(_ machines: [Machine], creations: [String] = []) -> MenuBarContent {
+        MenuBarContent(
+            items: items(machines, creations: creations), isLoaded: true, isUnreachable: false, isUpdating: false)
+    }
+
+    func row(_ machine: Machine) throws -> MenuBarContent.Row {
+        try #require(content([machine]).running.first)
+    }
+
+    @Test func listsMachinesThatRunOrAreOnTheirWay() {
+        let content = content(
+            [
+                Machine(name: "running", state: .running), Machine(name: "paused", state: .paused, pause: .person),
+                Machine(name: "starting", state: .starting),
+                Machine(name: "waiting", state: .starting, wait: MacOSWait(running: ["a", "b"], place: 1)),
+                Machine(name: "stopping", state: .stopping), Machine(name: "temp", state: .running, temporary: true),
+                Machine(name: "spec", state: .running, inLibrary: false), Machine(name: "stopped", state: .stopped),
+                Machine(name: "failed", state: .failed), Machine(name: "suspended", state: .suspended),
+            ], creations: ["creating"])
+
+        #expect(
+            content.running.map(\.item.name) == [
+                "paused", "running", "spec", "starting", "stopping", "temp", "waiting",
+            ])
+        #expect(content.service == .ready)
+    }
+
+    @Test func startListsLibraryMachinesThatCanStart() {
+        let content = content(
+            [
+                Machine(name: "stopped", state: .stopped), Machine(name: "failed", state: .failed),
+                Machine(name: "suspended", state: .suspended), Machine(name: "temp", state: .stopped, temporary: true),
+                Machine(name: "spec", state: .stopped, inLibrary: false),
+                Machine(name: "compacting", state: .stopped, compaction: JobID()),
+                Machine(name: "running", state: .running),
+            ], creations: ["creating"])
+
+        #expect(content.startable.map(\.name) == ["failed", "stopped", "suspended"])
+    }
+
+    @Test func offersTheWindowOrATerminal() throws {
+        #expect(try row(Machine(name: "desk", state: .running)).actions.first == .showWindow)
+        #expect(try row(Machine(name: "dev", state: .running, hasDisplay: false)).actions.first == .openTerminal)
+        let spec = try row(Machine(name: "spec", state: .running, inLibrary: false, hasDisplay: false))
+        #expect(!spec.actions.contains(.showWindow) && !spec.actions.contains(.openTerminal))
+    }
+
+    @Test func pausesAndResumesOnlyWhatThePersonCanLift() throws {
+        let running = try row(Machine(name: "desk", state: .running))
+        #expect(running.actions.contains(.pause) && !running.actions.contains(.resume) && running.hostHold == nil)
+        let paused = try row(Machine(name: "desk", state: .paused, pause: .person))
+        #expect(paused.actions.contains(.resume) && !paused.actions.contains(.pause) && paused.hostHold == nil)
+        for hold in [Self.full, Self.room, Self.tpm] {
+            let held = try row(Machine(name: "desk", state: .paused, pause: hold))
+            #expect(!held.actions.contains(.pause) && !held.actions.contains(.resume), "\(hold)")
+            #expect(held.hostHold == hold.description)
+            #expect(held.indicator == .paused)
+        }
+        let stopping = try row(Machine(name: "desk", state: .stopping))
+        #expect(!stopping.actions.contains(.pause) && !stopping.actions.contains(.resume))
+        #expect(stopping.indicator == .stopping)
+    }
+
+    // Only a full wake shows the menu; snapshots and suspends stay the person's (ADR-0109).
+    @Test func resumesAndShutsDownAMachineHeldWhileTheMacSleeps() throws {
+        let held = try row(Machine(name: "desk", state: .paused, pause: .hostAsleep, canSuspend: true))
+        #expect(held.actions == [.showWindow, .resume, .shutDown])
+        #expect(held.hostHold == nil && held.indicator == .paused)
+    }
+
+    // The worker's answer, with the window's rule on the state (ADR-0064).
+    @Test func suspendsOnlyWhereTheWorkerCan() throws {
+        #expect(try row(Machine(name: "desk", state: .running, canSuspend: true)).actions.contains(.suspend))
+        #expect(try !row(Machine(name: "desk", state: .running)).actions.contains(.suspend))
+        let paused = Machine(name: "desk", state: .paused, pause: .person, canSuspend: true)
+        #expect(try row(paused).actions.contains(.suspend))
+        let unable = [
+            Machine(name: "desk", state: .paused, pause: Self.room, canSuspend: true),
+            Machine(name: "desk", state: .running, canSuspend: true, temporary: true),
+            Machine(name: "desk", state: .running, inLibrary: false, canSuspend: true),
+            Machine(name: "desk", state: .running, worker: nil, canSuspend: true),
+        ]
+        for machine in unable {
+            #expect(try !row(machine).actions.contains(.suspend), "\(machine)")
+        }
+    }
+
+    // A guest the host holds at a failed write cannot answer: its window asks before it forces the stop (ADR-0073).
+    @Test func shutsDownOnlyWhereTheGuestIsAsked() throws {
+        for machine in [
+            Machine(name: "desk", state: .running), Machine(name: "desk", state: .paused, pause: .person),
+            Machine(name: "desk", state: .paused, pause: Self.room),
+        ] {
+            #expect(try row(machine).actions.contains(.shutDown), "\(machine)")
+        }
+        for hold in [Self.full, Self.tpm] {
+            let held = try row(Machine(name: "desk", state: .paused, pause: hold))
+            #expect(held.actions == [.showWindow], "\(hold)")
+        }
+    }
+
+    @Test func cancelsAWaitingStart() throws {
+        let waiting = try row(
+            Machine(name: "mac", state: .starting, wait: MacOSWait(running: ["mac1", "mac2"], place: 1)))
+        #expect(waiting.actions == [.cancelStart])
+        #expect(waiting.indicator == .starting)
+        #expect(try row(Machine(name: "mac", state: .starting)).actions.isEmpty)
+    }
+
+    @Test func agentActionsFollowTheLease() throws {
+        let driving = ControlSummary(holder: "“claude-code”", name: "claude-code", isPaused: false)
+        let paused = ControlSummary(holder: "“claude-code”", name: "claude-code", isPaused: true)
+        let driven = try row(Machine(name: "desk", state: .running, control: driving))
+        #expect(driven.actions.contains(.takeControl) && !driven.actions.contains(.resumeAgent))
+        let taken = try row(Machine(name: "desk", state: .running, control: paused))
+        #expect(taken.actions.contains(.resumeAgent) && !taken.actions.contains(.takeControl))
+        let none = try row(Machine(name: "desk", state: .running))
+        #expect(!none.actions.contains(.takeControl) && !none.actions.contains(.resumeAgent))
+    }
+
+    @Test func ordersTheActions() throws {
+        let driving = ControlSummary(holder: "“claude-code”", name: "claude-code", isPaused: false)
+        let row = try row(Machine(name: "desk", state: .running, canSuspend: true, control: driving))
+        #expect(row.actions == [.showWindow, .takeControl, .pause, .suspend, .shutDown])
+    }
+
+    // Control Center names OSMates for every worker; the extra names the machine (ADR-0099 point 10).
+    @Test func showsTheMicrophoneOnlyWhileLive() throws {
+        var items = items([Machine(name: "win", state: .running)])
+        items[0].microphone = .live
+        let live = try #require(
+            MenuBarContent(items: items, isLoaded: true, isUnreachable: false, isUpdating: false).running.first)
+        #expect(live.indicator == .microphone && live.usesMicrophone)
+        for state in [MicrophoneState.off, .idle, .asking, .denied, .heldForAgent, .unavailable, nil] {
+            items[0].microphone = state
+            let row = try #require(
+                MenuBarContent(items: items, isLoaded: true, isUnreachable: false, isUpdating: false).running.first)
+            #expect(row.indicator == .running && !row.usesMicrophone, "\(String(describing: state))")
+        }
+    }
+
+    @Test func saysWhyItListsNothing() {
+        let items = items([Machine(name: "desk", state: .running), Machine(name: "dev", state: .stopped)])
+        let loading = MenuBarContent(items: [], isLoaded: false, isUnreachable: false, isUpdating: false)
+        #expect(loading.service == .loading && loading.running.isEmpty && loading.startable.isEmpty)
+        let unreachable = MenuBarContent(items: items, isLoaded: true, isUnreachable: true, isUpdating: false)
+        #expect(unreachable.service == .unavailable && unreachable.running.isEmpty && unreachable.startable.isEmpty)
+        let updating = MenuBarContent(items: items, isLoaded: true, isUnreachable: false, isUpdating: true)
+        #expect(updating.service == .updating && updating.running.isEmpty && updating.startable.isEmpty)
+        let ready = MenuBarContent(items: items, isLoaded: true, isUnreachable: false, isUpdating: false)
+        #expect(ready.service == .ready && ready.running.count == 1 && ready.startable.count == 1)
+    }
+}

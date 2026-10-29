@@ -335,6 +335,12 @@ the welcome sheet and none writes your defaults. `OnboardingUITests` launches wi
 it, copies the app onto a read-only disk image of its own and ejects it, and downloads Debian 13 again (about 300 MB)
 for a machine of 4 CPUs, 4 GiB and 32 GiB that it starts and deletes, so run it with no other machine running
 ([ADR-0106](docs/adr/0106-the-first-run-registers-osmatesd-and-makes-a-first-machine-in-one-click.md)).
+`MenuBarUITests` show the menu bar extra through the argument `-ShowsMenuBarExtra YES`, which writes nothing either;
+the test that turns it on in Settings deletes your `ShowsMenuBarExtra` and puts it back, and the one whose start is
+refused sets a Debug `osmatesd`'s `TestRoomToRun` and removes it. `OSMATES_UITEST_WINDOWS_MACHINE` naming a stopped
+Windows machine, such as the Windows base, adds `testSuspendsAndResumesAWindowsClone`, which clones it, suspends and
+resumes the clone from the menu and deletes it
+([ADR-0111](docs/adr/0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md)).
 `DiagnosticsUITests` save Help > Collect Diagnostics…'s archive through the save panel and run `osmates diagnostics`
 beside it: in Debug builds both read their report folders from `OSMATES_TEST_DIAGNOSTIC_REPORTS`, which the tests point
 at a copy of the anonymized reports in `Packages/OSMatesKit/Tests/OSMatesDomainTests/Fixtures/Diagnostics`, as

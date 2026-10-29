@@ -1,11 +1,14 @@
 import AppKit
 import OSMatesDomain
+import OSMatesPlatform
 import OSMatesPresentation
 import UserNotifications
 
-// While OSMates is not in front, a question bounces its Dock icon once and posts a notification whose only action is
-// Don't Allow; a click on it brings the question's sheet forward. Only the sheet allows (ADR-0077 point 7). It goes
-// to its machine's thread, or the agents' (ADR-0110 point 10).
+// In front means OSMates is active with the library shown, not minimized. A question that comes while OSMates is active
+// without the library in front opens the library with its sheet; while OSMates is not active it bounces its Dock icon
+// once and posts a notification whose only action is Don't Allow, and a click on it opens the question's link in this
+// copy. Only the sheet allows (ADR-0077 point 7, ADR-0111). It goes to its machine's thread, or the agents' (ADR-0110
+// point 10).
 @MainActor
 final class ApprovalNotifier {
     nonisolated static let identifier = "approval"
@@ -16,6 +19,7 @@ final class ApprovalNotifier {
     static let deny = "deny"
 
     weak var approvals: ApprovalModel?
+    var isInFront: @MainActor () -> Bool = { false }
     private let authorization: NotificationAuthorization
 
     init(authorization: NotificationAuthorization) {
@@ -27,7 +31,13 @@ final class ApprovalNotifier {
     }
 
     func announce(_ question: ApprovalRequest) {
-        guard !NSApp.isActive else { return }
+        if isInFront() {
+            return
+        }
+        if NSApp.isActive {
+            AppLinkOpener.open(question.id.url, in: Bundle.main.bundleURL)
+            return
+        }
         NSApp.requestUserAttention(.informationalRequest)
         let content = UNMutableNotificationContent()
         content.title = String(localized: "\(AgentText.name(question.client)) asks for permission")
@@ -57,9 +67,8 @@ final class ApprovalNotifier {
         if action == Self.deny {
             Task { try? await approvals.answer(id, with: .deny) }
         } else {
-            approvals.show(id)
             NSApp.unhide(nil)
-            NSApp.activate()
+            AppLinkOpener.open(id.url, in: Bundle.main.bundleURL)
         }
     }
 }

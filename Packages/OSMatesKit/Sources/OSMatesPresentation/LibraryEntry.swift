@@ -61,6 +61,10 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var network: GuestNetwork? = nil
     // The agent whose lease the machine has, and whether the person took the machine from it (ADR-0085).
     public var control: ControlSummary? = nil
+    // The worker's answer to whether it can save the machine now (ADR-0111).
+    public var workerCanSuspend = false
+    // The microphone's state the machine's events or its info last gave, while it runs (ADR-0099, ADR-0111).
+    public var microphone: MicrophoneState? = nil
 
     public var isCreation: Bool { creation != nil }
     public var isTemporary: Bool { configuration?.isEphemeral == true }
@@ -130,6 +134,29 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var shownNetwork: GuestNetwork? {
         guard state == .running || isPaused, let network, network.warns || network == .off else { return nil }
         return network
+    }
+
+    // A worker runs it or is on its way: the menu bar extra lists it (ADR-0111).
+    public var isUnderway: Bool {
+        guard !isCreation else { return false }
+        switch state {
+        case .starting, .waitingToStart, .running, .paused, .stopping: return true
+        default: return false
+        }
+    }
+
+    public var canPause: Bool { state == .running && worker != nil }
+    public var canResumeMachine: Bool { isPaused && pauseReason?.personCanLift == true && worker != nil }
+    // The window's rule, from the worker's answer: a machine the host holds does not suspend (ADR-0064).
+    public var canSuspend: Bool {
+        guard isInLibrary, !isCreation, !isTemporary, workerCanSuspend, worker != nil else { return false }
+        return state == .running || (isPaused && pauseReason == .person)
+    }
+
+    // Why the host holds a paused machine, which Resume does not lift.
+    public var hostHold: String? {
+        guard case .paused(let detail) = state, let reason = pauseReason, !reason.personCanLift else { return nil }
+        return detail ?? reason.description
     }
 
     public var canShutDown: Bool { hasRunningWorker }
@@ -238,7 +265,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
             compaction: machine.compaction.map { LibraryEntry.Compaction(job: $0) }, ssh: machine.ssh,
             shutdownWait: status.shutdownWait,
             failure: status.lastFailure,
-            control: status.control)
+            control: status.control, workerCanSuspend: status.canSuspend)
     }
 
     static func item(for creation: CreationStatus, templates: [MachineTemplate]) -> LibraryEntry {

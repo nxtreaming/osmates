@@ -100,7 +100,7 @@ public struct MachineCommands: Hashable, Sendable {
             canDoPrimary = traits.canStartAgain
         case .paused:
             primary = .resume
-            canDoPrimary = personPaused || report.pauseReason == .hostAsleep
+            canDoPrimary = report.pauseReason?.personCanLift == true
         case .starting, .running, .stopping:
             primary = .pause
             canDoPrimary = report.state == .running

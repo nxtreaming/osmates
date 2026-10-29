@@ -1,3 +1,4 @@
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
@@ -86,8 +87,18 @@ struct UpdateRowView: View {
     }
 }
 
-// The update's words, which the sheet and the library's view share.
+// The update's words, which the sheet, the library's view and the menu bar extra share.
 enum UpdateText {
+    static func title(of situation: UpdateSituation) -> String {
+        switch situation {
+        case .replaced: String(localized: "OSMates Was Updated")
+        case .finishing, .bringingBack: String(localized: "Finishing the Update")
+        case .needsApproval: String(localized: "OSMates Needs Your Approval")
+        case .failed: String(localized: "The Update Is Not Finished")
+        default: String(localized: "Finish Updating OSMates")
+        }
+    }
+
     static func summary(installed: String?, running: String?) -> String {
         guard let installed, let running else {
             return String(localized: "OSMates was updated. Choose what happens to what still runs.")

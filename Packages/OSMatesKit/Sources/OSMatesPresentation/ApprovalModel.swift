@@ -41,6 +41,7 @@ public final class ApprovalModel {
     @ObservationIgnored private let access: any AgentAccessService
     @ObservationIgnored private let alerts: Alerts
     @ObservationIgnored private let timing: Timing
+    @ObservationIgnored private var following: Task<Void, Never>?
 
     public init(access: any AgentAccessService, alerts: Alerts = Alerts(), timing: Timing = Timing()) {
         self.access = access
@@ -56,6 +57,15 @@ public final class ApprovalModel {
     // The others that wait, which the sheet counts.
     public var waiting: Int {
         max(0, questions.count - 1)
+    }
+
+    // Once for the app's life, in a task the model owns, also while no window shows (ADR-0111).
+    @discardableResult
+    public func follow() -> Task<Void, Never> {
+        if let following { return following }
+        let following = Task { await run() }
+        self.following = following
+        return following
     }
 
     // Follows osmatesd's questions for as long as the app runs; osmatesd opens the app when nobody follows them.

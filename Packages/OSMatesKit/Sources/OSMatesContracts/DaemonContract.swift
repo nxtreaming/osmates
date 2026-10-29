@@ -178,7 +178,8 @@ public enum DaemonRequest: Codable, Sendable {
             [.person]
         case .start, .pause, .resume, .changeSetting, .remountShares, .setPassword, .personControl, .undoAgentSession:
             [.app, .person, .worker]
-        // Only the library and the machine's window ask for it for the person (ADR-0074 point 8).
+        // Only the library, its menu bar extra and the machine's window ask for it for the person (ADR-0074 point 8,
+        // ADR-0111).
         case .showWindow:
             [.app, .worker]
         case .machineAccess, .acquireControl, .releaseControl, .waitForApproval:

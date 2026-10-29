@@ -21,6 +21,8 @@
   - point 7 of [ADR-0103](0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md): `AsciicastText` has the fuzz
     target `cast-text`;
   - the threat model: the app reads recordings' casts, trees, screens and videos.
+  Point 3 is amended by [ADR-0111](0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md): Answer… opens
+  the question's link in this copy of the app through `AppLinkOpener`.
 - Date: 2026-10-29
 - Evidence: `AuditReaderTests` (`pagesTheNewestRecordsFirstAcrossFiles`, `seeksInsteadOfRereading`,
   `endsWithTheTrailsEndEvenWhenEmpty`, `waitsForTheNextRecord`, `skipsFilesBelowTheSeqsLowerBound`,

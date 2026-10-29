@@ -38,6 +38,9 @@
   the library still offers Register.
   [ADR-0107](0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md) adds a third kind of window, Agents, which the Window menu lists, and to
   the Machine menu Show Agent Activity, Show Recordings and Agent Permissions….
+  Points 3 and 5 are amended by [ADR-0111](0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md):
+  closing the library quits the app only while the menu bar extra is off, and the library's model follows osmatesd for
+  the app's life, not the window's.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,

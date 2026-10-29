@@ -19,7 +19,8 @@ struct OSMatesApp: App {
     static let installed = AppSignature(launchPath: Bundle.main.bundleURL)
     // `--finish-update` opens no window (ADR-0093 point 16).
     static let isHeadless = ProcessInfo.processInfo.arguments.contains(FinishUpdateCommand.argument)
-    // The launches AppDelegate ends before any window, which follow neither notices nor questions.
+    // The launches AppDelegate ends before any window, which follow neither notices nor questions and show neither the
+    // updater nor the menu bar extra (ADR-0111).
     static let runsCommand = ["--register-daemon", "--unregister-daemon", FinishUpdateCommand.argument].contains(
         where: ProcessInfo.processInfo.arguments.contains)
     // The app delegate starts it once a launch with windows finishes (ADR-0083).
@@ -36,12 +37,8 @@ struct OSMatesApp: App {
     @State private var welcome: WelcomeModel
     @State private var requests = WindowRequests()
     @State private var update: UpdateModel
-    // The app's own defaults hold the file; only the app and the CLI read it (ADR-0095).
-    @State private var license = LicenseModel(
-        licensing: Licensing(
-            store: PreferencesLicenseStore(suite: nil, domain: PreferencesLicenseStore.appDomain),
-            verifier: SignedLicenseVerifier()),
-        read: LicenseFileReader.read)
+    @AppStorage(MenuBarPreference.key) private var showsMenuBarExtra = false
+    @State private var license: LicenseModel
     private let daemon: DaemonServices
     private let diagnostics: DiagnosticsFactory
     private let notifications: AppNotifications
@@ -58,9 +55,11 @@ struct OSMatesApp: App {
         let notifications = AppNotifications()
         self.notifications = notifications
         let library = LibraryModel(
-            service: service, jobs: service, reconnections: connection.interruptions, ssh: Self.ssh())
+            service: service, jobs: service, reconnections: connection.interruptions, ssh: Self.ssh(),
+            activation: LibraryModel.AppActivation(
+                isActive: { NSApp.isActive }, bringForward: { WorkerActivation.show(worker: $0.worker) },
+                askForAttention: { _ = NSApp.requestUserAttention(.informationalRequest) }))
         _library = State(initialValue: library)
-        Self.followActivation(of: library)
         notifications.notices.library = library
         let registration = ServiceRegistration(
             control: Self.launchAgent, isOnReadOnlyVolume: Self.launchAgent.isOnReadOnlyVolume,
@@ -77,13 +76,13 @@ struct OSMatesApp: App {
             alerts: ApprovalModel.Alerts(
                 announce: notifications.approvals.announce, withdraw: notifications.approvals.withdraw))
         notifications.approvals.approvals = approvals
+        notifications.approvals.isInFront = { library.isInFront }
         _approvals = State(initialValue: approvals)
         let notices = Self.notices(service: service, notifications: notifications, library: library)
         self.notices = notices
         // From the start, not from a window, which a hidden launch may never show (ADR-0110 point 13).
         if !Self.runsCommand {
             Task { await notices.run() }
-            Task { await approvals.run() }
         }
         _agentApps = State(
             initialValue: AgentAppsModel(
@@ -105,20 +104,27 @@ struct OSMatesApp: App {
             transition: Self.transition(build: build, service: service),
             installedVersion: Self.installed.own.build?.version, relaunch: { Relaunch.now() },
             announce: { notifications.update.announce($0) })
-        notifications.update.update = update
         _update = State(initialValue: update)
+        // The app's own defaults hold the file; only the app and the CLI read it (ADR-0095).
+        let license = LicenseModel(
+            licensing: Licensing(
+                store: PreferencesLicenseStore(suite: nil, domain: PreferencesLicenseStore.appDomain),
+                verifier: SignedLicenseVerifier()),
+            read: LicenseFileReader.read)
+        _license = State(initialValue: license)
+        AppLifetime.current = AppLifetime(
+            library: library, approvals: approvals, update: update, license: license, registration: registration,
+            askToFinishUpdate: { notifications.update.askToFinish() })
     }
 
-    // From the launch, not from the library's view: a hidden launch may show none, and a notification's click reads it
-    // (ADR-0074, ADR-0110 point 11).
-    private static func followActivation(of library: LibraryModel) {
-        for (name, isActive) in [
-            (NSApplication.didBecomeActiveNotification, true), (NSApplication.didResignActiveNotification, false),
-        ] {
-            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { library.isAppActive = isActive }
-            }
-        }
+    private var menuBarExtraShown: Binding<Bool> {
+        Binding(
+            get: { showsMenuBarExtra && !Self.runsCommand },
+            set: { shown in
+                if !Self.runsCommand {
+                    showsMenuBarExtra = shown
+                }
+            })
     }
 
     // A notice is not posted while the person looks at what it says: OSMates in front for a creation, the machine the
@@ -219,9 +225,9 @@ struct OSMatesApp: App {
             })
     }
 
-    // The library is the primary scene: closing it quits the app, which stops no machine and no creation. It takes
-    // every link of the app's scheme and license files; the machines' windows match none and keep no File > New Window,
-    // so none opens without a machine (ADR-0079, ADR-0095).
+    // The library is the primary scene: closing it quits the app, which stops no machine and no creation, unless the
+    // menu bar extra is on (ADR-0111). It takes every link of the app's scheme and license files; the machines' windows
+    // match none and keep no File > New Window, so none opens without a machine (ADR-0079, ADR-0095).
     var body: some Scene {
         Window("OSMates", id: Self.libraryWindow) {
             // A finish without a window asks osmatesd nothing beside its own (ADR-0093 point 16).
@@ -237,22 +243,14 @@ struct OSMatesApp: App {
                     .environment(approvals)
                     .environment(update)
                     .environment(license)
-                    .onChange(of: update.situation) { _, situation in
-                        if case .pending = situation, !NSApp.isActive {
-                            notifications.update.askToFinish()
-                        }
-                        if situation.isFinished {
-                            library.updateFinished()
-                        }
-                    }
                     .sheet(item: Binding(get: { approvals.current }, set: { _ in })) { question in
                         ApprovalSheet(question: question)
                             .environment(approvals)
                             .id(question.id)
                     }
-                    // osmates://approval/<id> brings that question forward in this window,
-                    // osmates://machine/<id>/… opens that machine's window, and a license file opened from Finder is
-                    // installed; LibraryView takes them all.
+                    // osmates://approval/<id> brings that question forward in this window, osmates://update the
+                    // update's sheet, osmates://machine/<id>/… opens that machine's window, and a license file opened
+                    // from Finder is installed; LibraryView takes them all.
                     .handlesExternalEvents(
                         preferring: [AppLink.scheme, LicenseFile.pathExtension],
                         allowing: [AppLink.scheme, LicenseFile.pathExtension])
@@ -283,6 +281,15 @@ struct OSMatesApp: App {
         .windowResizability(.contentMinSize)
         .restorationBehavior(.disabled)
         .handlesExternalEvents(matching: [])
+
+        // Off until the person turns it on; a Command-drag out of the menu bar turns the setting off (ADR-0111).
+        MenuBarExtra("OSMates", image: "osmates.menubar", isInserted: menuBarExtraShown) {
+            MenuBarMenu()
+                .environment(library)
+                .environment(approvals)
+                .environment(update)
+        }
+        .menuBarExtraStyle(.menu)
 
         WindowGroup("Snapshots", id: SnapshotsWindow.id, for: VirtualMachineID.self) { $machine in
             if let machine {

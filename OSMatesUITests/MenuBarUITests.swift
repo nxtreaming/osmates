@@ -1,0 +1,462 @@
+import AppKit
+import OSMatesDomain
+import OSMatesPresentation
+import XCTest
+
+// ADR-0111: the menu bar extra against the build's daemon. Each test runs at most one machine, which it makes with the
+// CLI and deletes; the Windows test clones the stopped machine OSMATES_UITEST_WINDOWS_MACHINE names. The menu shows
+// what the library had when it opened, so a test opens it again after each change.
+final class MenuBarUITests: XCTestCase {
+    private var app: XCUIApplication!
+    private var made: [String] = []
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+    }
+
+    override func tearDown() async throws {
+        for name in made {
+            UITestSupport.remove(name)
+        }
+        await app?.terminate()
+    }
+
+    @MainActor
+    private func launch(menuBarExtra: Bool = true) {
+        app = UITestSupport.launch(menuBarExtra: menuBarExtra)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.app.buttons["toolbar.newMachine"].isEnabled })
+    }
+
+    @MainActor
+    private func machine(display: Bool = true) throws -> String {
+        let name = UITestSupport.uniqueName("ui-menu")
+        made.append(name)
+        try UITestSupport.createMachine(name, display: display)
+        return name
+    }
+
+    private func state(of name: String) -> VirtualMachineState? {
+        UITestSupport.status(of: name)?.state
+    }
+
+    // By its identifier, else by its title, which is unique within its submenu.
+    @MainActor
+    private func item(_ identifier: String, title: String) -> XCUIElement {
+        let found = app.menuItems[identifier].firstMatch
+        return found.exists ? found : app.menuItems[title].firstMatch
+    }
+
+    @MainActor
+    private func closeLibrary() {
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(app.descendants(matching: .any)["library.sidebar"].waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func closeMenu() {
+        app.typeKey(.escape, modifierFlags: [])
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
+    @MainActor
+    private func openMachine(_ name: String) -> Bool {
+        UITestSupport.openMenuBarExtra(app)
+        let machine = item("menuBar.machine.\(name)", title: name)
+        guard machine.waitForExistence(timeout: 2) else { return false }
+        machine.hover()
+        return true
+    }
+
+    // Whether the machine's submenu offers the action, in a menu opened now.
+    @MainActor
+    private func offers(_ kind: String, _ title: String, on name: String) -> Bool {
+        defer { closeMenu() }
+        guard openMachine(name) else { return false }
+        return item("menuBar.\(kind).\(name)", title: title).waitForExistence(timeout: 2)
+    }
+
+    @MainActor
+    private func choose(_ kind: String, _ title: String, on name: String) {
+        XCTAssertTrue(openMachine(name), "\(name) is listed")
+        let action = item("menuBar.\(kind).\(name)", title: title)
+        XCTAssertTrue(action.waitForExistence(timeout: 5), "\(title) on \(name)")
+        action.click()
+    }
+
+    @MainActor
+    private func startItem(_ name: String) -> XCUIElement {
+        UITestSupport.openMenuBarExtra(app)
+        item("menuBar.startMenu", title: "Start").hover()
+        return item("menuBar.start.\(name)", title: name)
+    }
+
+    @MainActor
+    private func status(of name: String) -> String? {
+        defer { closeMenu() }
+        guard openMachine(name) else { return nil }
+        let line = app.menuItems["menuBar.status.\(name)"].firstMatch
+        guard line.waitForExistence(timeout: 2) else { return nil }
+        return line.title.isEmpty ? line.label : line.title
+    }
+
+    // Finder in front, as the person works in another app.
+    @MainActor
+    private func bringFinderForward() {
+        let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
+        finder.activate()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { finder.state == .runningForeground })
+    }
+
+    @MainActor
+    private var questionItem: XCUIElement {
+        app.menuItems.matching(
+            NSPredicate(
+                format: "identifier == %@ OR title ENDSWITH %@", "menuBar.question", "for permission…"
+            )
+        ).firstMatch
+    }
+
+    @MainActor
+    func testIsOffUntilTurnedOnInSettings() throws {
+        let earlier = UITestSupport.readMenuBarExtra()
+        defer { UITestSupport.restoreMenuBarExtra(earlier) }
+        UITestSupport.restoreMenuBarExtra(nil)
+        app = UITestSupport.launch()
+        XCTAssertFalse(app.statusItems["OSMates"].waitForExistence(timeout: 3), "off until the person turns it on")
+
+        app.typeKey(",", modifierFlags: .command)
+        XCTAssertTrue(app.toolbars.buttons["General"].waitForExistence(timeout: 10))
+        app.toolbars.buttons["General"].click()
+        let toggle = app.descendants(matching: .any)["settings.menuBarExtra"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.click()
+        XCTAssertTrue(app.statusItems["OSMates"].waitForExistence(timeout: 2))
+        toggle.click()
+        XCTAssertTrue(app.statusItems["OSMates"].waitForNonExistence(timeout: 2))
+    }
+
+    @MainActor
+    func testListsAMachineTheCLIStarted() throws {
+        launch()
+        let name = try machine()
+        try UITestSupport.osmates("vm", "start", name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.state(of: name) == .running })
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.status(of: name) == "Running" })
+    }
+
+    // Suspend shows once the worker can save the machine: on Virtualization.framework with a display, after the
+    // guest's agent named its USB controllers (ADR-0079 point 13).
+    @MainActor
+    func testPausesResumesSuspendsAndShutsDown() throws {
+        launch()
+        let name = try machine()
+        let start = try UITestSupport.start(["vm", "start", name, "--wait", "agent"])
+        defer { start.terminate() }
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.state(of: name) == .running })
+        XCTAssertFalse(offers("suspend", "Suspend", on: name), "not before the agent answers")
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 120) { !start.isRunning })
+        XCTAssertEqual(start.terminationStatus, 0)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.offers("suspend", "Suspend", on: name) })
+
+        choose("pause", "Pause", on: name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 2) { self.state(of: name) == .paused })
+        XCTAssertTrue(offers("resume", "Resume", on: name))
+        choose("resume", "Resume", on: name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 2) { self.state(of: name) == .running })
+
+        choose("suspend", "Suspend", on: name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.state(of: name) == .suspended })
+        let resume = startItem(name)
+        XCTAssertTrue(resume.waitForExistence(timeout: 5), "a suspended machine is under Start")
+        resume.click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.state(of: name) == .running })
+        XCTAssertNoThrow(try UITestSupport.osmates("vm", "exec", name, "--", "true"), "the agent answers")
+
+        choose("shutDown", "Shut Down", on: name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.state(of: name) == .stopped })
+        UITestSupport.openMenuBarExtra(app)
+        XCTAssertFalse(item("menuBar.machine.\(name)", title: name).waitForExistence(timeout: 2))
+        closeMenu()
+    }
+
+    // ADR-0074: with Finder in front, the extra makes OSMates active, then the worker's window comes forward and takes
+    // the keys; Take Control pauses the agent first (ADR-0085).
+    @MainActor
+    func testShowWindowAndTakeControlBringTheWorkerForward() throws {
+        launch()
+        let name = try machine()
+        try UITestSupport.osmates("vm", "start", name, "--wait", "agent")
+        let worker = try XCTUnwrap(UITestSupport.status(of: name)?.workerProcessIdentifier)
+        bringFinderForward()
+
+        choose("showWindow", "Show Window", on: name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { UITestSupport.frontmostProcess() == worker })
+        let display = XCUIApplication(url: MachineWindowUITestCase.workerApp).windows[name]
+            .descendants(matching: .any)["machine-display"]
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (display.value as? String)?.hasPrefix("Keyboard captured") == true },
+            "\(String(describing: display.value))")
+
+        let agent = try UITestSupport.mcpSession(on: name)
+        defer { agent.end() }
+        let click: [String: Any] = ["vm": name, "actions": [["action": "left_click", "coordinate": [600, 500]]]]
+        XCTAssertFalse(try agent.answer("input_actions", click).isError)
+        bringFinderForward()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.status(of: name)?.contains("used by") == true })
+
+        choose("takeControl", "Take Control", on: name)
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) {
+                (try? agent.answer("input_actions", click))?.text.contains("The person took control") == true
+            })
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { UITestSupport.frontmostProcess() == worker })
+        XCTAssertEqual(UITestSupport.activationsWithoutThePerson(of: name), [])
+    }
+
+    // The canary of SwiftUI taking the delegate's answer over its primary window's quit (ADR-0111).
+    @MainActor
+    func testClosingTheLibraryKeepsOSMatesWhileTheExtraIsOn() throws {
+        launch()
+        closeLibrary()
+        Thread.sleep(forTimeInterval: 5)
+        XCTAssertTrue([.runningForeground, .runningBackground].contains(app.state))
+        XCTAssertTrue(app.statusItems["OSMates"].exists)
+
+        let name = try machine()
+        try UITestSupport.osmates("vm", "start", name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.state(of: name) == .running })
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.status(of: name) != nil })
+
+        bringFinderForward()
+        // A program with no user runs as root, which needs exec_admin.
+        let session = try UITestSupport.mcpSession(on: name, scopes: AgentScope.allCases.filter { $0 != .execAdmin })
+        defer { session.end() }
+        _ = try session.start("vm_exec", ["vm": name, "argv": ["true"]])
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) {
+                UITestSupport.openMenuBarExtra(self.app)
+                defer { self.closeMenu() }
+                return self.questionItem.waitForExistence(timeout: 1)
+            })
+        UITestSupport.openMenuBarExtra(app)
+        questionItem.click()
+        XCTAssertTrue(app.descendants(matching: .any)["approval.sheet"].waitForExistence(timeout: 10))
+        app.buttons["approval.deny"].click()
+
+        closeLibrary()
+        UITestSupport.openMenuBarExtra(app)
+        item("menuBar.showLibrary", title: "Show Library").click()
+        XCTAssertTrue(app.descendants(matching: .any)["library.sidebar"].waitForExistence(timeout: 5))
+    }
+
+    // In front means active with the library shown: active without it, a question opens the library (ADR-0077).
+    @MainActor
+    func testAQuestionWithTheLibraryClosedShowsItsSheet() throws {
+        launch()
+        let name = try machine()
+        let other = try machine()
+        let session = try UITestSupport.mcpSession(on: name)
+        defer { session.end() }
+        closeLibrary()
+        XCTAssertEqual(app.state, .runningForeground)
+
+        _ = try session.start("vm_info", ["vm": other])
+
+        XCTAssertTrue(app.descendants(matching: .any)["approval.sheet"].waitForExistence(timeout: 5))
+        app.buttons["approval.deny"].click()
+    }
+
+    // ADR-0093 point 17, through the Debug build's TestUpdatePlan, as UpdateSheetUITests serve it.
+    @MainActor
+    func testFinishUpdatingWithTheLibraryClosed() throws {
+        let sheet = try launchWithAnUpdateLater()
+        closeLibrary()
+
+        UITestSupport.openMenuBarExtra(app)
+        let finish = item("menuBar.update", title: "Finish Updating OSMates…")
+        XCTAssertTrue(finish.waitForExistence(timeout: 5) && finish.isEnabled)
+        finish.click()
+
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
+    // The call to finish's click opens the update's link in this copy, which brings the library with the sheet.
+    @MainActor
+    func testTheUpdatesLinkOpensTheLibraryWithItsSheet() throws {
+        let sheet = try launchWithAnUpdateLater()
+        closeLibrary()
+
+        app.open(UpdateModel.link)
+
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
+    // An update that can be finished, whose sheet the person put off; the plan's file goes with the test.
+    @MainActor
+    private func launchWithAnUpdateLater() throws -> XCUIElement {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "menu-update-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let plan = folder.appending(path: "plan.json")
+        try Data(UpdateSheetUITests.plan.utf8).write(to: plan)
+        app = UITestSupport.application()
+        app.launchArguments += ["-TestUpdatePlan", plan.path, "-\(MenuBarPreference.key)", "YES"]
+        app.launch()
+        let sheet = app.descendants(matching: .any)["update.sheet"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 20))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 10))
+        return sheet
+    }
+
+    // ADR-0104 point 11: a Debug osmatesd asks for more room than the Mac has, and the library opens with the alert.
+    @MainActor
+    func testARefusedStartOpensTheLibraryWithItsAlert() throws {
+        launch()
+        let name = try machine()
+        try UITestSupport.setDaemonDefault("TestRoomToRun", 1_000_000_000_000_000)
+        defer { UITestSupport.removeDaemonDefault("TestRoomToRun") }
+        closeLibrary()
+
+        let start = startItem(name)
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.click()
+
+        let alert = app.sheets.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.staticTexts["\(name) could not start"].exists)
+        XCTAssertTrue(alert.buttons["OK"].exists)
+        XCTAssertTrue(app.row(name).isSelected)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5), "OK is the default")
+        XCTAssertEqual(state(of: name), .stopped)
+    }
+
+    @MainActor
+    func testClosingTheLibraryQuitsWhileTheExtraIsOff() throws {
+        launch(menuBarExtra: false)
+        let name = try machine(display: false)
+        try UITestSupport.osmates("vm", "start", name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.state(of: name) == .running })
+
+        app.typeKey("w", modifierFlags: .command)
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.app.state == .notRunning })
+        XCTAssertEqual(state(of: name), .running, "quitting OSMates stops no machine")
+    }
+
+    // A spec file's firmware machine on the engine: the person's pause and resume, no Suspend, no window, never under
+    // Start.
+    @MainActor
+    func testActsOnAnEngineMachine() async throws {
+        launch()
+        let work = FileManager.default.temporaryDirectory.appending(
+            path: "osmates-ui-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: work) }
+        let spec = try await UITestSupport.startFirmwareMachine(UITestSupport.uniqueName("ui-menu-fw"), in: work)
+        defer {
+            _ = try? UITestSupport.osmates("vm", "stop", "--force", spec.id.description)
+            _ = UITestSupport.waitUntil(timeout: 60) { UITestSupport.status(of: spec.name)?.state.isFinal ?? true }
+        }
+        let name = spec.name
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.state(of: name) == .running })
+
+        XCTAssertTrue(offers("pause", "Pause", on: name))
+        XCTAssertFalse(offers("suspend", "Suspend", on: name))
+        XCTAssertFalse(offers("showWindow", "Show Window", on: name))
+        choose("pause", "Pause", on: name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 2) { self.state(of: name) == .paused })
+        choose("resume", "Resume", on: name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 2) { self.state(of: name) == .running })
+        XCTAssertFalse(startItem(name).waitForExistence(timeout: 2))
+        closeMenu()
+    }
+
+    // The status menu takes the keyboard as any menu does (ADR-0111 point 17).
+    @MainActor
+    func testWorksFromTheKeyboard() throws {
+        launch()
+        let name = try machine()
+        try UITestSupport.osmates("vm", "start", name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.state(of: name) == .running })
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.status(of: name) != nil })
+
+        UITestSupport.openMenuBarExtra(app)
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.rightArrow, modifierFlags: [])
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.return, modifierFlags: [])
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 2) { self.state(of: name) == .paused })
+        UITestSupport.openMenuBarExtra(app)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertFalse(item("menuBar.showLibrary", title: "Show Library").waitForExistence(timeout: 1))
+    }
+
+    @MainActor
+    func testPassesTheAccessibilityAudit() throws {
+        launch()
+        let name = try machine()
+        try UITestSupport.osmates("vm", "start", name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.state(of: name) == .running })
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.status(of: name) != nil })
+
+        XCTAssertTrue(openMachine(name))
+        try app.performAccessibilityAudit()
+        closeMenu()
+    }
+
+    // The engine saves a Windows machine as soon as it runs. Uptime, not LastBootUpTime, which moves when the clock is
+    // set after the resume, and the count of Windows' starts say it resumed (ADR-0064).
+    @MainActor
+    func testSuspendsAndResumesAWindowsClone() throws {
+        let source = ProcessInfo.processInfo.environment["OSMATES_UITEST_WINDOWS_MACHINE"] ?? ""
+        try XCTSkipIf(source.isEmpty, "OSMATES_UITEST_WINDOWS_MACHINE names a stopped Windows machine to clone")
+        launch()
+        let name = UITestSupport.uniqueName("ui-menu-win")
+        made.append(name)
+        try UITestSupport.osmates("vm", "clone", source, name)
+        try UITestSupport.osmates("vm", "start", name, "--wait", "agent")
+        let before = try windowsUptime(of: name)
+        let starts = try windowsStarts(of: name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 120) { self.offers("suspend", "Suspend", on: name) })
+
+        let suspending = Date.now
+        choose("suspend", "Suspend", on: name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 120) { self.state(of: name) == .suspended })
+        let resume = startItem(name)
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        resume.click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 120) { (try? self.windowsUptime(of: name)) != nil })
+
+        let after = try windowsUptime(of: name)
+        let since = Int64(Date.now.timeIntervalSince(suspending) * 1000)
+        XCTAssertTrue(after >= before && after - before < since + 30_000, "uptime \(before) ms, then \(after) ms")
+        XCTAssertEqual(try windowsStarts(of: name), starts, "Windows did not start again")
+
+        choose("shutDown", "Shut Down", on: name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 180) { self.state(of: name) == .stopped })
+    }
+
+    private func powerShell(_ name: String, _ command: String) throws -> String {
+        try UITestSupport.osmates("vm", "exec", name, "--", "powershell.exe", "-NoProfile", "-Command", command)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func windowsUptime(of name: String) throws -> Int64 {
+        let text = try powerShell(name, "[Environment]::TickCount64")
+        return try XCTUnwrap(Int64(text), text)
+    }
+
+    // Kernel-General 12, one for each start of Windows.
+    private func windowsStarts(of name: String) throws -> String {
+        try powerShell(
+            name,
+            "@(Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-General';Id=12} "
+                + "-ErrorAction SilentlyContinue).Count")
+    }
+}

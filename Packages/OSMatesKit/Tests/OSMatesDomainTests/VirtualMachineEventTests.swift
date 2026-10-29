@@ -32,4 +32,16 @@ import Testing
         let network = VirtualMachineEvent.Kind.networkChanged(.isolated(reason: "no route")).audited
         #expect(network?.op == "networkChanged" && network?.detail["network"] == "no internet: no route")
     }
+
+    // ADR-0111: the worker's answer to whether it can suspend the machine now reaches osmatesd's listing.
+    @Test func saysWhetherTheMachineCanBeSuspended() throws {
+        let event = VirtualMachineEvent(
+            sequence: 3, machine: VirtualMachineID(), name: "dev", date: Date(timeIntervalSince1970: 1_790_000_000),
+            kind: .suspendable(true))
+        #expect(try JSONDecoder().decode(VirtualMachineEvent.self, from: JSONEncoder().encode(event)) == event)
+        #expect(VirtualMachineEvent.Kind.suspendable(true).description == "the machine can be suspended now")
+        #expect(VirtualMachineEvent.Kind.suspendable(false).description == "the machine cannot be suspended now")
+        let audited = VirtualMachineEvent.Kind.suspendable(false).audited
+        #expect(audited?.op == "suspendable" && audited?.detail["can"] == AuditValue(false))
+    }
 }

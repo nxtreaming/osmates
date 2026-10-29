@@ -36,6 +36,9 @@
   [ADR-0078](0078-network-start-and-readiness.md).
   Point 15 is amended by [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): exit status
   75 means the same command can work later, an unfinished update being one case.
+  Points 8 and 17 are amended by [ADR-0111](0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md): the
+  update's checks follow the app, not the library window; the call to finish is posted unless the library is in front,
+  and its click opens the library with the update's sheet through `osmates://update`.
 - Date: 2026-10-27
 - Evidence: `AppBuildTests`, `AppSignatureTests` (`OSMatesSignatureProbe` run from `Contents/Helpers` of an ad hoc
   signed bundle, which is swapped with `renamex_np(RENAME_SWAP)` for another build and for a copy of the same build and

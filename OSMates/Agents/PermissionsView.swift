@@ -1,12 +1,12 @@
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesPlatform
 import OSMatesPresentation
 import SwiftUI
 
 // Clients by signature, their grants by target and the machines they made (ADR-0107 points 3 to 5).
 struct PermissionsView: View {
     @Environment(PermissionsModel.self) private var model
-    @Environment(\.openURL) private var openURL
     @State private var selection: String?
     @State private var editing: EditorItem?
     @State private var showsInspector = true
@@ -72,7 +72,7 @@ struct PermissionsView: View {
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Button("Answer…") { openURL(question.id.url) }
+                            Button("Answer…") { AppLinkOpener.open(question.id.url, in: Bundle.main.bundleURL) }
                                 .accessibilityIdentifier("agents.permissions.answer")
                         }
                         .tag("question:\(question.id)")

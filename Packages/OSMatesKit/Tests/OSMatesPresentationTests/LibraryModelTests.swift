@@ -20,6 +20,7 @@ import Testing
     let ssh = SSHRecorder()
     let person = FakePersonSSHConfiguration()
     let processes = FakeProcessMonitor()
+    let activation = ActivationRecorder()
 
     // A cancelled or deleted creation's fake worker, which runs until told, is force-quit soon (ADR-0063).
     static let timing = VirtualMachineSupervisor.Timing(
@@ -38,13 +39,18 @@ import Testing
         (reconnections, reconnect) = AsyncStream.makeStream(of: Void.self)
     }
 
-    func makeModel() -> LibraryModel {
-        LibraryModel(
-            service: service, jobs: jobs, reconnections: reconnections, ssh: ssh.setup(),
-            timing: LibraryModel.Timing(
-                eventWait: .milliseconds(200), creationPoll: .milliseconds(20), thumbnailPoll: .milliseconds(20),
-                retry: .milliseconds(20)))
+    // With its window shown, which asks for the selection's details (ADR-0111).
+    func makeModel(timing: LibraryModel.Timing = Self.modelTiming) -> LibraryModel {
+        let model = LibraryModel(
+            service: service, jobs: jobs, reconnections: reconnections, ssh: ssh.setup(), timing: timing,
+            activation: activation.activation)
+        model.isShown = true
+        return model
     }
+
+    static let modelTiming = LibraryModel.Timing(
+        eventWait: .milliseconds(200), creationPoll: .milliseconds(20), thumbnailPoll: .milliseconds(20),
+        retry: .milliseconds(20))
 
     // Runs the model until the test ends.
     func run(_ model: LibraryModel) async throws -> Task<Void, Never> {
@@ -286,20 +292,19 @@ import Testing
         let model = makeModel()
         let running = try await run(model)
 
-        model.isAppActive = true
+        activation.isActive = true
         await model.performPrimaryAction(on: try #require(item(model, "desk")))
         #expect(launcher.launched == [desk.id])
         _ = try await supervisor.checkIn(desk.id, worker: 7, control: control)
         try await supervisor.report(.running, detail: nil, for: desk.id)
 
         // The window of a machine started here comes forward once it runs, shown for the person (ADR-0074).
-        try await until { model.windowRequest == LibraryModel.WindowRequest(machine: desk.id, worker: 7) }
+        let request = LibraryModel.WindowRequest(machine: desk.id, worker: 7)
+        try await until { activation.broughtForward == [request] }
         #expect(control.windowShows == 1)
-        model.windowShown()
-        #expect(model.windowRequest == nil)
 
         await model.performPrimaryAction(on: try #require(item(model, "desk")))
-        #expect(model.windowRequest == LibraryModel.WindowRequest(machine: desk.id, worker: 7))
+        #expect(activation.broughtForward == [request, request])
         #expect(control.windowShows == 2)
         running.cancel()
     }
@@ -311,7 +316,7 @@ import Testing
         await store.suspend(desk.id, suspension)
         let model = makeModel()
         let running = try await run(model)
-        model.isAppActive = true
+        activation.isActive = true
 
         await model.start(try #require(item(model, "desk")))
         _ = try await supervisor.checkIn(desk.id, worker: 7, control: control)
@@ -329,7 +334,8 @@ import Testing
         try await until { item(model, "desk")?.state == .running }
         try await Task.sleep(for: .milliseconds(100))
 
-        #expect(model.windowRequest == nil && control.windowShows == 0, "a start from elsewhere shows no window")
+        #expect(
+            activation.broughtForward.isEmpty && control.windowShows == 0, "a start from elsewhere shows no window")
         running.cancel()
     }
 
@@ -339,17 +345,17 @@ import Testing
         try await runMachine(desk)
         let model = makeModel()
         let running = try await run(model)
-        model.isAppActive = true
+        activation.isActive = true
         service.holdWindowShows()
 
         let show = Task { await model.showWindow(of: try #require(item(model, "desk"))) }
         try await until { service.heldWindowShows == 1 }
-        #expect(model.windowRequest == nil)
+        #expect(activation.broughtForward.isEmpty)
         service.releaseWindowShows()
         try await show.value
 
         #expect(control.windowShows == 1)
-        #expect(model.windowRequest == LibraryModel.WindowRequest(machine: desk.id, worker: 7))
+        #expect(activation.broughtForward == [LibraryModel.WindowRequest(machine: desk.id, worker: 7)])
         running.cancel()
     }
 
@@ -359,13 +365,13 @@ import Testing
         try await runMachine(desk)
         let model = makeModel()
         let running = try await run(model)
-        model.isAppActive = true
+        activation.isActive = true
         service.refusesWindowShows = true
 
         await model.showWindow(of: try #require(item(model, "desk")))
 
         #expect(service.calls("showWindow") == 1 && control.windowShows == 0)
-        #expect(model.windowRequest == LibraryModel.WindowRequest(machine: desk.id, worker: 7))
+        #expect(activation.broughtForward == [LibraryModel.WindowRequest(machine: desk.id, worker: 7)])
         running.cancel()
     }
 
@@ -383,10 +389,10 @@ import Testing
         try await until { item(model, "desk")?.state == .running }
         try await Task.sleep(for: .milliseconds(100))
 
-        #expect(model.windowRequest == nil)
+        #expect(activation.broughtForward.isEmpty)
         #expect(control.windowShows == 0 && service.calls("showWindow") == 0)
         await model.showWindow(of: try #require(item(model, "desk")))
-        #expect(model.windowRequest == nil, "Show Window too, while another app is in use")
+        #expect(activation.broughtForward.isEmpty, "Show Window too, while another app is in use")
         running.cancel()
     }
 
@@ -398,9 +404,9 @@ import Testing
         let item = try #require(item(model, "dev"))
 
         #expect(item.state == .running && !item.canShowWindow && item.primaryAction == .openTerminal)
-        model.isAppActive = true
+        activation.isActive = true
         await model.showWindow(of: item)
-        #expect(model.windowRequest == nil)
+        #expect(activation.broughtForward.isEmpty)
         running.cancel()
     }
 
@@ -777,16 +783,16 @@ import Testing
         await store.record(cut)
         let model = makeModel()
         let running = try await run(model)
-        model.isAppActive = true
+        activation.isActive = true
 
         #expect(item(model, "cut")?.isCreation == true && item(model, "cut")?.canResume == true)
         await model.reveal(cut.id)
-        #expect(model.selection == cut.id && model.windowRequest == nil)
+        #expect(model.selection == cut.id && activation.broughtForward.isEmpty)
         await model.reveal(stopped.id)
-        #expect(model.selection == stopped.id && model.windowRequest == nil)
+        #expect(model.selection == stopped.id && activation.broughtForward.isEmpty)
         await model.reveal(desk.id)
         #expect(model.selection == desk.id)
-        #expect(model.windowRequest == LibraryModel.WindowRequest(machine: desk.id, worker: 7))
+        #expect(activation.broughtForward == [LibraryModel.WindowRequest(machine: desk.id, worker: 7)])
         running.cancel()
     }
 
@@ -837,7 +843,7 @@ extension LibraryModelTests {
         _ = try await lease(on: desk)
         let model = makeModel()
         let running = try await run(model)
-        model.isAppActive = true
+        activation.isActive = true
         try await until { item(model, "desk")?.canTakeControl == true }
 
         await model.takeControl(of: try #require(item(model, "desk")))
@@ -845,7 +851,7 @@ extension LibraryModelTests {
         #expect(service.calls("control") == 1)
         #expect(try await supervisor.info(of: "desk").control?.isPaused == true)
         #expect(control.windowShows == 1)
-        #expect(model.windowRequest?.machine == desk.id)
+        #expect(activation.broughtForward.map(\.machine) == [desk.id])
         running.cancel()
     }
 

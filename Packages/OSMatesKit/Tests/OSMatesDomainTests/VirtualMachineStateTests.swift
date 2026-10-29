@@ -46,6 +46,21 @@ import Testing
         #expect(PauseReason.tpmStateUnsaved(path: "/v/tpm", reason: "Permission denied").refusesWaitsForTheGuest)
     }
 
+    @Test func personCanLiftThePersonsPauseAndTheMacsSleep() {
+        #expect(PauseReason.person.personCanLift)
+        #expect(PauseReason.hostAsleep.personCanLift)
+        #expect(!PauseReason.volumeFull(path: "/v/disk.img").personCanLift)
+        #expect(!PauseReason.volumeLow(path: "/v/disk.img", resumesAt: 6 << 30).personCanLift)
+        #expect(!PauseReason.tpmStateUnsaved(path: "/v/tpm", reason: "Permission denied").personCanLift)
+    }
+
+    @Test func whetherTheWorkerCanSuspendCrossesProcesses() throws {
+        let status = VirtualMachineStatus(id: VirtualMachineID(), name: "dev", state: .running, canSuspend: true)
+        let decoded = try JSONDecoder().decode(VirtualMachineStatus.self, from: JSONEncoder().encode(status))
+        #expect(decoded.canSuspend)
+        #expect(!VirtualMachineStatus(id: VirtualMachineID(), name: "dev", state: .running).canSuspend)
+    }
+
     @Test func aPauseForRoomCrossesProcesses() throws {
         let status = VirtualMachineStatus(
             id: VirtualMachineID(), name: "dev", state: .paused,

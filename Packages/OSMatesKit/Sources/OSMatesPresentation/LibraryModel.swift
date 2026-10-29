@@ -3,33 +3,57 @@ import OSMatesApplication
 import OSMatesDomain
 import Observation
 
-// The library window's model: osmatesd's machines and creations, kept current by its events, with their thumbnails
-// and the actions the window offers (ADR-0047). One per app.
+// The library's model: osmatesd's machines and creations, kept current by its events for the app's life, with their
+// thumbnails and the actions the window and the menu bar extra offer (ADR-0047, ADR-0111). One per app.
 @MainActor
 @Observable
 public final class LibraryModel {
     public struct Timing: Sendable {
         // How long one request for events waits (ADR-0035), how often creations are asked for, how often thumbnails
-        // and the selected machine's guest are while the window is active, and how long a session that could not
-        // load waits before it tries again.
+        // and the selected machine's guest are while the window is active, how long a session that could not load
+        // waits before it tries again, and how long a window the person asked for while macOS kept OSMates back waits
+        // for their click (ADR-0111).
         public var eventWait: Duration
         public var creationPoll: Duration
         public var thumbnailPoll: Duration
         public var retry: Duration
+        public var personWindowWait: Duration
 
         public init(
             eventWait: Duration = .seconds(30), creationPoll: Duration = .seconds(1),
-            thumbnailPoll: Duration = .seconds(5), retry: Duration = .seconds(2)
+            thumbnailPoll: Duration = .seconds(5), retry: Duration = .seconds(2),
+            personWindowWait: Duration = .seconds(30)
         ) {
             self.eventWait = eventWait
             self.creationPoll = creationPoll
             self.thumbnailPoll = thumbnailPoll
             self.retry = retry
+            self.personWindowWait = personWindowWait
+        }
+    }
+
+    // What the app says of itself: whether it is the active app, how it brings a worker's window forward, and its
+    // Dock icon's bounce. A window comes forward only while OSMates is active (ADR-0074 point 8, ADR-0111).
+    public struct AppActivation {
+        public var isActive: @MainActor () -> Bool
+        public var bringForward: @MainActor (WindowRequest) -> Void
+        public var askForAttention: @MainActor () -> Void
+
+        public init(
+            isActive: @escaping @MainActor () -> Bool = { false },
+            bringForward: @escaping @MainActor (WindowRequest) -> Void = { _ in },
+            askForAttention: @escaping @MainActor () -> Void = {}
+        ) {
+            self.isActive = isActive
+            self.bringForward = bringForward
+            self.askForAttention = askForAttention
         }
     }
 
     public enum Action: Hashable, Sendable {
         case start, shutDown, forceStop, delete, cancel, resume, create, compact
+        // The person's pause and its resume, and a suspend (ADR-0111).
+        case pause, resumeMachine, suspend
         // Pausing, resuming or ending an agent's session, and undoing it (ADR-0077).
         case controlAgent, undoAgentSession
         // Reaching a machine with ssh, adding the include to ~/.ssh/config, and a host key that changed, which the
@@ -107,7 +131,6 @@ public final class LibraryModel {
     // until `updateFinished()` (ADR-0093 point 8).
     public private(set) var otherBuild: ServiceIdentity?
     private var updateWait: CheckedContinuation<Void, Never>?
-    public private(set) var windowRequest: WindowRequest?
     public var failure: Failure?
     public var searchText = ""
     public var selection: VirtualMachineID? {
@@ -119,15 +142,24 @@ public final class LibraryModel {
         }
     }
     // What osmatesd and the guest agent know of the selected machine: its addresses, agent and snapshots. Asked for
-    // again when its state changes or an event names it, and while it runs with the thumbnails, since no event says
-    // that the guest got an address.
+    // while the window shows, again when its state changes or an event names it, and while it runs with the
+    // thumbnails, since no event says that the guest got an address.
     public private(set) var selectedInfo: MachineInfo?
     // While the library's scene is active, thumbnails of running machines are asked for. The scene stays active while
     // another app is in use.
     public var isActive = false
-    // OSMates is the app in use, as NSApplication says: only then do Show Window and a Start show a machine's window
-    // (ADR-0074).
-    public var isAppActive = false
+    // The library window shows; the model follows osmatesd without it (ADR-0111).
+    public var isShown = false {
+        didSet {
+            if isShown, !oldValue {
+                refreshSelectedInfo()
+            }
+        }
+    }
+
+    // OSMates is the active app and the library shows, not minimized: a question and the update's call to finish
+    // show as the library's sheets (ADR-0111 point 5).
+    public var isInFront: Bool { activation.isActive() && isShown && isActive }
     public private(set) var sshIncludeStatus = SSHSetup.IncludeStatus.notInstalled
     public private(set) var hasVSCode = false
     // Why the include could not be added or removed, for Settings.
@@ -143,10 +175,17 @@ public final class LibraryModel {
     private let reconnections: AsyncStream<Void>
     private let ssh: SSHSetup
     private let timing: Timing
+    private let activation: AppActivation
+    private var following: Task<Void, Never>?
     private var session: Task<Void, Never>?
     private var lastSequence: UInt64?
     // The latest check of each running guest's network, from the machines' events (ADR-0078).
     private var guestNetworks: [VirtualMachineID: GuestNetwork] = [:]
+    // Each running machine's microphone, from its events or one `info` at a load (ADR-0099, ADR-0111).
+    private var microphones: [VirtualMachineID: MicrophoneState] = [:]
+    private var microphonesAsked: Set<VirtualMachineID> = []
+    // A window the person asked for while macOS kept OSMates back, until their click or the wait's end (ADR-0111).
+    private var personWindow: (machine: VirtualMachineID, until: ContinuousClock.Instant)?
     // Machines started from here, whose window shows once they run.
     private var windowsToShow: Set<VirtualMachineID> = []
     // A creation started from here, selected once it is listed.
@@ -168,13 +207,14 @@ public final class LibraryModel {
     // `reconnections` yields when the connection to osmatesd ended, as `DaemonConnection.interruptions` does.
     public init(
         service: any VirtualMachineService, jobs: any JobService, reconnections: AsyncStream<Void>, ssh: SSHSetup,
-        timing: Timing = Timing()
+        timing: Timing = Timing(), activation: AppActivation = AppActivation()
     ) {
         self.service = service
         self.jobs = jobs
         self.reconnections = reconnections
         self.ssh = ssh
         self.timing = timing
+        self.activation = activation
     }
 
     // `statusText` words a machine's state or a creation's step as its row shows it, which a search matches.
@@ -198,6 +238,15 @@ public final class LibraryModel {
     }
 
     // MARK: - Following osmatesd
+
+    // Once for the app's life, in a task the model owns: the caller's end does not end it (ADR-0111).
+    @discardableResult
+    public func follow() -> Task<Void, Never> {
+        if let following { return following }
+        let following = Task { await run() }
+        self.following = following
+        return following
+    }
 
     // Runs until cancelled: loads the library, follows its events, and loads it again when the connection ends or
     // osmatesd restarts.
@@ -284,12 +333,16 @@ public final class LibraryModel {
             self.status = status
             lastSequence = events.last?.sequence ?? 0
             guestNetworks = [:]
+            microphones = [:]
+            microphonesAsked = []
             noteNetworks(in: events)
+            noteMicrophones(in: events)
             try await reloadListing()
             connectionProblem = nil
             otherBuild = nil
             isLoaded = true
             refreshSSHSetup()
+            askMicrophones()
             return true
         } catch ServiceError.otherBuild(let identity) {
             otherBuild = identity
@@ -313,6 +366,7 @@ public final class LibraryModel {
             }
             item.compaction = compactions[item.id]
             item.network = guestNetworks[item.id]
+            item.microphone = microphones[item.id]
             return item
         }
         for item in items {
@@ -354,6 +408,7 @@ public final class LibraryModel {
                 // A daemon that restarted numbers its events from 1 again.
                 guard try await service.status().startedAt == status?.startedAt else { return }
                 noteNetworks(in: events)
+                noteMicrophones(in: events)
                 if !events.isEmpty {
                     try await reloadListing()
                 }
@@ -381,6 +436,39 @@ public final class LibraryModel {
         }
     }
 
+    // A run's microphone holds until the machine starts again or stops.
+    private func noteMicrophones(in events: [VirtualMachineEvent]) {
+        for event in events {
+            switch event.kind {
+            case .microphone(let state):
+                microphones[event.machine] = state
+            case .state(let state, _) where state == .starting || state.isFinal:
+                microphones[event.machine] = nil
+                microphonesAsked.remove(event.machine)
+            default:
+                break
+            }
+        }
+    }
+
+    // osmatesd keeps the last 2,000 events of all machines, so a load may not see a microphone's: each running
+    // machine whose microphone is on is asked once, in a task of its own. Its events say the rest.
+    private func askMicrophones() {
+        for item in items where item.isUnderway && item.configuration?.sound?.microphone == true {
+            guard microphones[item.id] == nil, !microphonesAsked.contains(item.id) else { continue }
+            microphonesAsked.insert(item.id)
+            Task {
+                guard let state = await info(of: item)?.sound?.microphone, microphones[item.id] == nil,
+                    microphonesAsked.contains(item.id)
+                else { return }
+                microphones[item.id] = state
+                if let index = items.firstIndex(where: { $0.id == item.id }) {
+                    items[index].microphone = state
+                }
+            }
+        }
+    }
+
     // While a creation runs, its progress is asked for every `creationPoll`.
     private func pollCreations() async {
         while !Task.isCancelled {
@@ -393,7 +481,7 @@ public final class LibraryModel {
 
     private func pollWhileActive() async {
         while !Task.isCancelled {
-            if isActive {
+            if isShown, isActive {
                 await refreshThumbnails()
                 if selectedItem?.state == .running {
                     refreshSelectedInfo()
@@ -407,7 +495,7 @@ public final class LibraryModel {
     // come keeps what shows.
     private func refreshSelectedInfo() {
         infoRequest?.cancel()
-        guard let item = selectedItem, !item.isCreation else { return }
+        guard isShown, let item = selectedItem, !item.isCreation else { return }
         infoRequest = Task {
             guard let info = await info(of: item), !Task.isCancelled else { return }
             selectedInfo = info
@@ -536,16 +624,33 @@ public final class LibraryModel {
     }
 
     // Only while OSMates is the app in use: a window never takes the focus from another app. osmatesd tells the worker
-    // first, so that its window takes the keys when it becomes active; one it does not reach waits for a click
-    // (ADR-0074).
+    // first, so that its window takes the keys when it becomes active; one it does not reach waits for a click. Its
+    // answer can take seconds, in which the person may go to another app (ADR-0074, ADR-0111).
     public func showWindow(of item: LibraryEntry) async {
-        guard isAppActive, item.canShowWindow, let worker = item.worker else { return }
+        guard activation.isActive(), item.canShowWindow, let worker = item.worker else { return }
         try? await service.showWindow(of: item.id)
-        windowRequest = WindowRequest(machine: item.id, worker: worker)
+        guard activation.isActive() else { return }
+        activation.bringForward(WindowRequest(machine: item.id, worker: worker))
     }
 
-    public func windowShown() {
-        windowRequest = nil
+    // The menu bar extra's Show Window and Take Control, once they asked macOS to make OSMates active: one macOS kept
+    // back bounces the Dock icon and waits for the person's click, the newest request only (ADR-0111).
+    public func showWindowForThePerson(of item: LibraryEntry) async {
+        guard item.canShowWindow, item.worker != nil else { return }
+        guard activation.isActive() else {
+            personWindow = (item.id, .now + timing.personWindowWait)
+            activation.askForAttention()
+            return
+        }
+        personWindow = nil
+        await showWindow(of: item)
+    }
+
+    public func appBecameActive() async {
+        guard let kept = personWindow else { return }
+        personWindow = nil
+        guard ContinuousClock.now < kept.until, let item = item(kept.machine), item.canShowWindow else { return }
+        await showWindow(of: item)
     }
 
     // A notification's subject: the machine or creation selected, and the window of one that runs (ADR-0110 point
@@ -614,10 +719,42 @@ public final class LibraryModel {
     }
 
     // The agent that drives the machine, as `osmates vm control` does. Take Control then shows the machine's window,
-    // as Show Window does (ADR-0085).
+    // as Show Window does (ADR-0085), also once the person clicks the Dock icon (ADR-0111).
     public func takeControl(of item: LibraryEntry) async {
         guard item.canTakeControl, await controlAgent(.pause, of: item) else { return }
-        await showWindow(of: item)
+        await showWindowForThePerson(of: item)
+    }
+
+    // The person's pause, its resume and a suspend, as the machine's window and `vm pause`, `vm resume` and
+    // `vm suspend` do (ADR-0111).
+    public func pause(_ item: LibraryEntry) async {
+        guard item.canPause else { return }
+        do {
+            try await service.pause(item.id)
+            try await reloadListing()
+        } catch {
+            fail(.pause, item, error)
+        }
+    }
+
+    public func resumeMachine(_ item: LibraryEntry) async {
+        guard item.canResumeMachine else { return }
+        do {
+            try await service.resume(item.id)
+            try await reloadListing()
+        } catch {
+            fail(.resumeMachine, item, error)
+        }
+    }
+
+    public func suspend(_ item: LibraryEntry) async {
+        guard item.canSuspend else { return }
+        do {
+            _ = try await service.suspendMachine(named: item.name)
+            try await reloadListing()
+        } catch {
+            fail(.suspend, item, error)
+        }
     }
 
     public func resumeAgent(of item: LibraryEntry) async {

@@ -29,10 +29,12 @@ final class MCPSession {
     private let replies = Replies()
     private var nextID = 1
 
-    init(cli: URL, allowedOn machine: String) throws {
+    // Every scope unless the test leaves some out, as one without `exec_admin` meets a question at its first program
+    // run as root (ADR-0111).
+    init(cli: URL, allowedOn machine: String, scopes: [AgentScope] = AgentScope.allCases) throws {
         try UITestSupport.osmates(
             "agents", "allow", Bundle.main.executablePath ?? CommandLine.arguments[0], "--vm", machine, "--scope",
-            AgentScope.allCases.map(\.rawValue).joined(separator: ","), "--for", "24h")
+            scopes.map(\.rawValue).joined(separator: ","), "--for", "24h")
         process.executableURL = cli
         process.arguments = ["mcp"]
         process.standardInput = input
@@ -122,7 +124,7 @@ final class MCPSession {
 }
 
 extension UITestSupport {
-    static func mcpSession(on machine: String) throws -> MCPSession {
-        try MCPSession(cli: cli, allowedOn: machine)
+    static func mcpSession(on machine: String, scopes: [AgentScope] = AgentScope.allCases) throws -> MCPSession {
+        try MCPSession(cli: cli, allowedOn: machine, scopes: scopes)
     }
 }
