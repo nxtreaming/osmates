@@ -530,6 +530,47 @@ import Testing
         await run.value
     }
 
+    static func suspendable(_ coordinator: FakeWorkerCoordinator) -> [Bool] {
+        coordinator.events.compactMap { event in
+            if case .suspendable(let can) = event { can } else { nil }
+        }
+    }
+
+    // ADR-0111: osmatesd lists the window's answer from the worker's event, and again after a rejoin; a machine starts
+    // unable to suspend, which is no news.
+    @Test func recordsWhenItCanSuspend() async throws {
+        engine.memorySaving = .whileGuestDrivesUSB
+        let controllers = [GuestUSBController(address: "0000:00:0b.0", driver: "xhci_hcd")]
+        let (runner, machine, run, coordinator) = try await running(before: {
+            $0.usbControllersAnswer = controllers
+            $0.isReachable = false
+        })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(Self.suspendable(coordinator).isEmpty, "not before its agent tells")
+
+        machine.guest.isReachable = true
+        try await eventually { Self.suspendable(coordinator) == [true] }
+        _ = await runner.suspendRefusal()
+        #expect(Self.suspendable(coordinator) == [true], "once while the answer stays")
+
+        await runner.rejoin()
+        #expect(Self.suspendable(coordinator) == [true, true])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func recordsAMachineThatSavesItsMemoryFromItsStart() async throws {
+        let (_, machine, run, coordinator) = try await running()
+        #expect(Self.suspendable(coordinator) == [true])
+        machine.finish(with: .stopped)
+        await run.value
+
+        let (_, other, otherRun, withoutPlace) = try await running(Fixtures.spec(name: "spec"))
+        #expect(Self.suspendable(withoutPlace).isEmpty)
+        other.finish(with: .stopped)
+        await otherRun.value
+    }
+
     // ADR-0091: a suspend the person chose, in the quit's question or through the setting, that fails keeps the machine
     // and the worker.
     @Test func aChosenSuspendThatFailsRunsOn() async throws {

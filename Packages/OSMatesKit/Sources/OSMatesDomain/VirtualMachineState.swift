@@ -26,7 +26,7 @@ public enum VirtualMachineState: String, Codable, Sendable {
 // What the host waits for outranks the person's pause, which resuming cannot lift (ADR-0048): the volume's and the
 // TPM's, then the person's (ADR-0073), then the Mac's sleep, which a wake ends by itself (ADR-0109).
 public enum PauseReason: Codable, Hashable, Sendable, CustomStringConvertible {
-    // From the machine's window, its Dock menu or `osmates vm pause`.
+    // From the machine's window, its Dock menu, the menu bar extra or `osmates vm pause`.
     case person
     // The engine's write failed for room, and the machine waits at it (ADR-0046).
     case volumeFull(path: String)
@@ -71,6 +71,14 @@ public enum PauseReason: Codable, Hashable, Sendable, CustomStringConvertible {
         }
     }
 
+    // What Resume lifts: the person's pause and the Mac's sleep (ADR-0109, ADR-0111). The host lifts its other holds.
+    public var personCanLift: Bool {
+        switch self {
+        case .person, .hostAsleep: true
+        case .volumeFull, .volumeLow, .tpmStateUnsaved: false
+        }
+    }
+
     // The host's holds may last, so waits for the guest end with the reason; the person ends theirs (ADR-0073).
     public var refusesWaitsForTheGuest: Bool {
         switch self {
@@ -105,6 +113,8 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
     public var suspension: Suspension?
     // The version of a worker of another build that runs it (ADR-0093 point 14).
     public var workerBuild: String?
+    // The worker's answer to whether it can save the machine now, until the machine ends (ADR-0111).
+    public var canSuspend: Bool
     public var updatedAt: Date
 
     public init(
@@ -121,6 +131,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         macOSWait: MacOSWait? = nil,
         suspension: Suspension? = nil,
         workerBuild: String? = nil,
+        canSuspend: Bool = false,
         updatedAt: Date = .now
     ) {
         self.id = id
@@ -136,6 +147,7 @@ public struct VirtualMachineStatus: Codable, Hashable, Sendable, Identifiable {
         self.macOSWait = macOSWait
         self.suspension = suspension
         self.workerBuild = workerBuild
+        self.canSuspend = canSuspend
         self.updatedAt = updatedAt
     }
 }

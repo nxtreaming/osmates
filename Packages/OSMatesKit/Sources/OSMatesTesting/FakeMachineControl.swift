@@ -29,6 +29,7 @@ public final class FakeMachineControl: MachineControl {
     >(([], nil, nil, nil, .zero, []))
     private let unmounted = Mutex<String?>(nil)
     private let macSoundDevices = Mutex<(output: String, input: String)?>(nil)
+    private let reportedSound = Mutex<SoundStatus?>(nil)
     // The MCP tool call each screenshot was asked in, which `osmates mcp` sends with its requests (ADR-0098).
     private let tools = Mutex<[AuditToolCall?]>([])
     public let guest: FakeGuestAgent
@@ -724,9 +725,16 @@ public final class FakeMachineControl: MachineControl {
         return ClipboardStatus(sharing: sharing, channel: sharing == .off ? .off : .ready(user: "dat"))
     }
 
+    // What `soundStatus()` answers, as a worker whose microphone settled; without it, what the changes leave.
+    public var reportedSoundStatus: SoundStatus? {
+        get { reportedSound.withLock { $0 } }
+        set { reportedSound.withLock { $0 = newValue } }
+    }
+
     // The sound the changes applied so far leave an engine machine that started quiet, on the Mac's devices the test
     // names (ADR-0099).
     public func soundStatus() async throws -> SoundStatus? {
+        if let reported = reportedSoundStatus { return reported }
         let settings = appliedChanges.reduce(SoundSettings?.none) { $1.applied(to: $0) }
         var status = SoundStatus(settings: settings ?? .quiet)
         if let devices = soundDevices {

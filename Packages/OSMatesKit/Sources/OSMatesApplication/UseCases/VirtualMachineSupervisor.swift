@@ -421,6 +421,9 @@ public actor VirtualMachineSupervisor {
             handedOn[id] = nil
         }
         record.status.updatedAt = .now
+        if record.status.state.isFinal {
+            record.status.canSuspend = false
+        }
         if record.status.state.isFinal, !before.state.isFinal {
             record.stoppedAt = .now
             keptForThePerson.remove(id)
@@ -3762,7 +3765,11 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
     {
         try Self.checkProcess(worker)
         guard let record = records[id], !record.isEnding else { throw ServiceError.unknownMachine(id) }
-        update(id) { $0.workerProcessIdentifier = worker }
+        // A new worker tells whether it can suspend once it knows (ADR-0111).
+        update(id) { status in
+            status.workerProcessIdentifier = worker
+            status.canSuspend = false
+        }
         records[id]?.control = control
         if record.isOrphaned {
             Task { await ownerExited(id) }
@@ -4106,6 +4113,9 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         }
         if case .displayChanged(let display) = event {
             await displayShows(display, on: id)
+        }
+        if case .suspendable(let can) = event, records[id]?.status.state.isFinal == false {
+            records[id]?.status.canSuspend = can
         }
     }
 }

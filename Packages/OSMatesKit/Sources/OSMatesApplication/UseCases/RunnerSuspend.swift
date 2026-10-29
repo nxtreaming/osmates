@@ -37,19 +37,34 @@ extension VirtualMachineRunner {
 
     func learnMemorySaving(of machine: any RunningMachine) async {
         memorySaving = await machine.memorySaving
-        publishCanSuspend()
+        await publishCanSuspend()
     }
 
     // A machine whose memory needs the guest's USB driver can suspend once its agent named every controller driven.
-    func publishCanSuspend() {
+    private var savesMemory: Bool {
         let saves =
             switch memorySaving {
             case .supported: true
             case .whileGuestDrivesUSB: usbControllers.map { SavedMemoryRefusal(controllers: $0) == nil } ?? false
             case .unsupported: false
             }
-        let canSuspend = assignment?.spec.suspension != nil && suspensions != nil && saves
+        return assignment?.spec.suspension != nil && suspensions != nil && saves
+    }
+
+    // The window offers Suspend from the report, and osmatesd lists it from the event (ADR-0111).
+    func publishCanSuspend() async {
+        let canSuspend = savesMemory
         publish { $0.canSuspend = canSuspend }
+        // A machine starts unable to suspend, which is no news.
+        guard canSuspend != recordedCanSuspend else { return }
+        await recordCanSuspend()
+    }
+
+    // Again after a rejoin, since a restarted osmatesd starts at false.
+    func recordCanSuspend() async {
+        let canSuspend = savesMemory
+        recordedCanSuspend = canSuspend
+        await record(.suspendable(canSuspend))
     }
 
     public func suspend() async throws -> Suspension {

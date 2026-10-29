@@ -256,6 +256,17 @@ import Testing
         #expect(paused.primary == .resume && paused.canDoPrimary)
     }
 
+    // ADR-0111: one rule for the window's Resume and the menu bar extra's.
+    @Test func resumeFollowsWhatThePersonCanLift() {
+        let reasons: [PauseReason] = [
+            .person, .volumeFull(path: "/v/disk.img"), .volumeLow(path: "/v/disk.img", resumesAt: 6 << 30),
+            .tpmStateUnsaved(path: "/v/tpm", reason: "Permission denied"), .hostAsleep,
+        ]
+        for reason in reasons {
+            #expect(commands(.paused, reason).canDoPrimary == reason.personCanLift, "\(reason)")
+        }
+    }
+
     @Test func noResumeOrShutDownWhileTheHostDiskIsFull() {
         let held = commands(.paused, .volumeFull(path: "/v/disk.img"))
         #expect(held.primary == .resume && !held.canDoPrimary)

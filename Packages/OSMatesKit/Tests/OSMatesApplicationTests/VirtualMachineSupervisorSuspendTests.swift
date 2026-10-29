@@ -34,6 +34,29 @@ extension VirtualMachineSupervisorTests {
         #expect(control.stopCount == 0 && launcher.terminated.isEmpty)
     }
 
+    // ADR-0111: the listing carries the worker's answer until the machine ends or a new worker checks in.
+    @Test func recordsWhetherTheWorkerCanSuspend() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+        _ = try await runMachine(machine, in: supervisor)
+        #expect(try await supervisor.info(of: "dev").status.canSuspend == false)
+
+        try await supervisor.record(.suspendable(true), for: machine.id)
+
+        #expect(try await supervisor.info(of: "dev").status.canSuspend)
+        #expect(try await supervisor.library().machines.first?.status.canSuspend == true)
+        let events = try await supervisor.events(after: nil, of: "dev", waiting: .zero)
+        #expect(events.last?.kind == .suspendable(true))
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        #expect(try await supervisor.library().machines.first?.status.canSuspend == false)
+
+        _ = try await supervisor.startMachine(named: "dev")
+        try await supervisor.record(.suspendable(true), for: machine.id)
+        #expect(try await supervisor.library().machines.first?.status.canSuspend == true)
+        _ = try await supervisor.checkIn(machine.id, worker: 8, control: control)
+        #expect(try await supervisor.library().machines.first?.status.canSuspend == false, "a new worker tells anew")
+    }
+
     @Test func refusesToSuspendWithoutRoomForTheMemory() async throws {
         let supervisor = makeSupervisor()
         let machine = try await createMachine(in: supervisor)

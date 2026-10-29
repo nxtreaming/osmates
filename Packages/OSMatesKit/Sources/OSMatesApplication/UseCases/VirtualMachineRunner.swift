@@ -203,6 +203,8 @@ public actor VirtualMachineRunner {
     var isSuspending = false
     // Read once the machine is made.
     var memorySaving = MemorySaving.unsupported("the machine has not started")
+    // The answer osmatesd last heard, which a check-in starts at false (ADR-0111).
+    var recordedCanSuspend = false
     var clipboard = RunnerClipboard()
     // The microphone's state the events last recorded (ADR-0099).
     var lastMicrophone: MicrophoneState?
@@ -754,6 +756,9 @@ public actor VirtualMachineRunner {
                     }
                 }
                 assignment = renewed
+                if installation == nil {
+                    await recordCanSuspend()
+                }
                 if let pauseReason {
                     await report(.paused, detail: pauseReason.description)
                 }
