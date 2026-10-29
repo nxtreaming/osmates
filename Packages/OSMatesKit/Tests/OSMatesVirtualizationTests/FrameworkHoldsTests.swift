@@ -94,4 +94,56 @@ import Testing
         let expired = holds.expireLift(at: start + .seconds(120))
         #expect(!expired && !holds.wantsPaused)
     }
+
+    // MARK: - The Mac's sleep (ADR-0109)
+
+    @Test func pausesForTheMacsSleepDuringALift() {
+        var holds = FrameworkHolds()
+        holds.setRoom(room)
+        holds.liftForShutdown(until: start + .seconds(10))
+        #expect(!holds.wantsPaused && holds.reason == nil)
+        holds.holdForSleep(at: start + .seconds(1))
+        #expect(holds.wantsPaused && holds.reason == .hostAsleep)
+        holds.releaseSleep(at: start + .seconds(2))
+        #expect(!holds.wantsPaused && holds.reason == nil, "the lift's again")
+    }
+
+    @Test func aLiftForRoomOutlastsTheMacsSleep() {
+        var holds = FrameworkHolds()
+        holds.setRoom(room)
+        holds.liftForShutdown(until: start + .seconds(10))
+        holds.holdForSleep(at: start + .seconds(2))
+        let duringTheSleep = holds.expireLift(at: start + .seconds(20))
+        #expect(!duringTheSleep, "a dark wake does not run the lift down")
+        #expect(holds.releaseSleep(at: start + .seconds(30)) == start + .seconds(38), "the end to time again")
+        #expect(holds.liftedUntil == start + .seconds(38))
+        let early = holds.expireLift(at: start + .seconds(37))
+        let atItsEnd = holds.expireLift(at: start + .seconds(38))
+        #expect(!early && atItsEnd)
+    }
+
+    // A hold that the framework could not take is let go the same way: a lift goes on, on a new timer.
+    @Test func aReleaseGivesTheLiftsEndOnlyWhileALiftGoesOn() {
+        var holds = FrameworkHolds()
+        holds.holdForSleep(at: start)
+        #expect(holds.releaseSleep(at: start + .seconds(1)) == nil)
+        #expect(holds.releaseSleep(at: start + .seconds(2)) == nil, "nothing held")
+        holds.setRoom(room)
+        holds.liftForShutdown(until: start + .seconds(10))
+        holds.holdForSleep(at: start + .seconds(3))
+        #expect(
+            holds.releaseSleep(at: start + .seconds(3) + .milliseconds(50)) == start + .seconds(10) + .milliseconds(50))
+    }
+
+    @Test func theMacsSleepComesAfterThePerson() {
+        var holds = FrameworkHolds()
+        holds.holdForSleep(at: start)
+        #expect(holds.report() == .paused(.hostAsleep))
+        holds.holdForPerson()
+        #expect(holds.report() == .paused(.person))
+        holds.releasePerson()
+        #expect(holds.report() == .paused(.hostAsleep))
+        holds.releaseSleep(at: start + .seconds(1))
+        #expect(holds.report() == .resumed)
+    }
 }

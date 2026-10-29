@@ -21,6 +21,16 @@ import Testing
             ])
     }
 
+    // It ends by itself, so nothing is offered and a script tries again (ADR-0109).
+    @Test func aPauseForTheMacsSleepIsTemporaryWithNoAction() {
+        let explanation = ServiceError.machinePaused(
+            VirtualMachineID(), PauseReason.hostAsleep.description, reason: .hostAsleep
+        ).explanation
+        #expect(explanation.kind == .temporary && explanation.actions.isEmpty)
+        #expect(explanation.suggestion == "It continues by itself once the Mac is awake; try again then.")
+        #expect(CommandLineRecovery.exitStatus(for: explanation.kind) == 75)
+    }
+
     @Test func aNetworkThatDidNotStartOffersAStartWithoutIt() {
         let problem = HostNetworkProblem(step: .createNetwork, cause: .noAnswer(afterMilliseconds: 8000))
         let lines = CommandLineRecovery.lines(for: ServiceError.networkUnavailable(machine: "dev", problem).explanation)

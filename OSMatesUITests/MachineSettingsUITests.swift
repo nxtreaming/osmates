@@ -107,7 +107,7 @@ final class MachineSettingsUITests: XCTestCase {
     func testPanesAreReachableByKeyboard() throws {
         let (_, window) = try settingsWindow()
         window.outlines.firstMatch.click()
-        for _ in 0..<5 {
+        for _ in 0..<6 {
             window.typeKey(.downArrow, modifierFlags: [])
         }
         XCTAssertTrue(window.steppers["settings.keep"].waitForExistence(timeout: 5))
@@ -156,7 +156,7 @@ final class MachineSettingsUITests: XCTestCase {
     func testAgentsPane() throws {
         let (name, window) = try settingsWindow()
         window.outlines.firstMatch.click()
-        for _ in 0..<6 {
+        for _ in 0..<7 {
             window.typeKey(.downArrow, modifierFlags: [])
         }
         XCTAssertTrue(window.buttons["settings.agents.allow"].waitForExistence(timeout: 5))
@@ -187,6 +187,28 @@ final class MachineSettingsUITests: XCTestCase {
         window.typeKey(.downArrow, modifierFlags: [])
         XCTAssertTrue(window.descendants(matching: .any)["settings.agents.row"].waitForExistence(timeout: 10))
         try app.performAccessibilityAudit()
+    }
+
+    // WE-08: the Power pane's toggle reaches the machine, says while it holds, and its footer says what still sleeps
+    // the Mac (ADR-0109).
+    @MainActor
+    func testPowerPaneSaysTheLidStillSleepsTheMac() throws {
+        let (name, window) = try settingsWindow()
+        window.outlines.cells["Power"].click()
+        let toggle = window.descendants(matching: .any)["settings.keepAwake"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        let footer = window.staticTexts["settings.keepAwakeFooter"]
+        XCTAssertTrue(
+            (footer.value as? String ?? footer.label).contains(
+                "Closing the lid, choosing Sleep from the Apple menu or a low battery still puts the Mac to sleep"))
+
+        toggle.click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.keepsMacAwake == true })
+        XCTAssertTrue(try UITestSupport.osmates("vm", "info", name).contains("Keeps the Mac awake while it runs;"))
+        XCTAssertFalse(window.staticTexts["settings.keepingAwake"].exists, "a stopped machine keeps nothing awake")
+        try UITestSupport.osmates("vm", "start", name, "--no-window")
+        XCTAssertTrue(window.staticTexts["settings.keepingAwake"].waitForExistence(timeout: 30))
     }
 
     @MainActor

@@ -211,4 +211,38 @@ import Testing
             TPM.SaveFailure(path: path, code: EACCES).pauseReason
                 == .tpmStateUnsaved(path: path, reason: "Permission denied"))
     }
+
+    // MARK: - The Mac's sleep (ADR-0109)
+
+    @Test func freezesTheCounterWhileTheMacSleeps() {
+        var holds = MachineHolds()
+        #expect(holds.holdForSleep() == .paused(.hostAsleep))
+        holds.guestStopped(at: 100)
+        #expect(!holds.allowsGuest)
+        #expect(holds.frozenTicks(at: 400) == 300)
+        #expect(holds.releaseSleep(at: 400) == .resumed)
+        #expect(holds.frozenTicks == 300 && holds.allowsGuest)
+    }
+
+    @Test func reportsWhatOutlastsTheMacsSleep() {
+        var holds = MachineHolds()
+        _ = holds.holdForPerson()
+        #expect(holds.holdForSleep() == nil && holds.reason == .person, "the person's pause comes first")
+        #expect(holds.releaseSleep(at: 10) == nil && holds.reason == .person)
+        _ = holds.releasePerson(at: 20)
+
+        let full = PauseReason.volumeFull(path: Self.first)
+        _ = holds.holdForSleep()
+        #expect(holds.stall(Self.first, reason: full) == .paused(full))
+        #expect(holds.free(Self.first, at: 30) == .paused(.hostAsleep))
+        #expect(holds.releaseSleep(at: 40) == .resumed)
+    }
+
+    @Test func takesTheMacsSleepOnce() {
+        var holds = MachineHolds()
+        #expect(holds.holdForSleep() == .paused(.hostAsleep))
+        #expect(holds.holdForSleep() == nil)
+        #expect(holds.releaseSleep(at: 10) == .resumed)
+        #expect(holds.allowsGuest)
+    }
 }

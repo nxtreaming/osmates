@@ -90,6 +90,7 @@ import Testing
         #expect(coordinator.reports == [.init(state: .failed, detail: "simulated failure")])
     }
 
+    // After the start window the machine joins its network again (ADR-0109).
     @Test func reportsALostNetworkWithoutStopping() async throws {
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let runner = makeRunner(coordinator)
@@ -97,11 +98,13 @@ import Testing
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
         try await eventually { coordinator.reportedStates == [.running] }
         engine.machines.first?.emit(.networkLost("bridge removed"))
-        try await eventually { coordinator.reports.count == 2 }
+        try await eventually { coordinator.reports.count == 3 }
         engine.machines.first?.finish(with: .stopped)
         await run.value
 
         #expect(coordinator.reports[1] == .init(state: .running, detail: "Network connection lost: bridge removed"))
+        #expect(coordinator.reports[2] == .init(state: .running, detail: "Joined the network again."))
+        #expect(engine.machines.first?.reconnections == [nil])
     }
 
     // Without an agent the power button asks the guest (ADR-0049).
