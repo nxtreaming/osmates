@@ -121,7 +121,7 @@ osmates vm set dev --record on
 osmates vm set win --no-mute --microphone
 ```
 
-CPUs, memory, the network, the disk and the processor's name change while the machine is shut down, CPUs and memory within the limits of your Mac. The rest change at once. `--mute` and `--microphone`, and their `--no-` forms, are for Windows machines: the microphone is off until you turn it on, and macOS asks once then. [The app](app.md#change-a-machines-settings) has the same settings.
+CPUs, memory, the network, the disk and the processor's name change while the machine is shut down, CPUs and memory within the limits of your Mac. The rest change at once. `--record` is `off`, `on` or `video`, which also keeps a video of the display ([AI agents](agents.md#record-what-agents-do)). `--mute` and `--microphone`, and their `--no-` forms, are for Windows machines: the microphone is off until you turn it on, and macOS asks once then. [The app](app.md#change-a-machines-settings) has the same settings.
 
 ## Read the audit trail
 
@@ -144,7 +144,7 @@ osmates recordings show rec-0123456789ab --json
 osmates recordings export rec-0123456789ab --to ./session
 ```
 
-`recordings list` prints each recording with its machine, agent, when it opened and closed, its calls and its size. `recordings show` prints a line for each step with its tool, how it ended and its screens, or the whole trajectory with `--json`; it never prints what a program printed. `recordings export` writes `trajectory.json` with `images/`, `trees/` and `casts/` into a new or empty folder, and exits 1 naming each file that differs from the recording or is missing, a recording the audit trail doesn't match, or one that is still open. A call the audit trail has no result for, such as one cut by osmatesd's exit, is printed as a note. [AI agents](agents.md#record-what-agents-do) has what a recording keeps.
+`recordings list` prints each recording with its machine, agent, when it opened and closed, its calls and its size. `recordings show` prints a line for each step with its tool, how it ended and its screens, or the whole trajectory with `--json`; it never prints what a program printed. `recordings export` writes `trajectory.json` with `images/`, `trees/`, `casts/` and `video/` into a new or empty folder, and exits 1 naming each file that differs from the recording or is missing, a recording the audit trail doesn't match, or one that is still open. A call the audit trail has no result for, such as one cut by osmatesd's exit, is printed as a note. [AI agents](agents.md#record-what-agents-do) has what a recording keeps.
 
 ## Collect diagnostics
 

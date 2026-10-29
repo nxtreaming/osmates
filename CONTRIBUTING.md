@@ -331,6 +331,9 @@ changes the trail, and it restarts `osmatesd` twice to close two files
 the recordings stay in `~/Library/Application Support/OSMates/Recordings` until they are pruned (14 days or the
 10 GiB cap)
 ([ADR-0101](docs/adr/0101-an-agents-session-is-recorded-beside-the-audit-trail.md)).
+`IntegrationTests.Recording.measuresTheWorkerWithVideoWithoutAWindow` types for `OSMATES_VIDEO_MEASURE_SECONDS`
+(600 by default) with screens only and again with video; the Windows suite's `recording` step does the same for 60
+seconds unless the variable says otherwise.
 `IntegrationTests.GuestData` makes its own library Debian machine, writes hostile text in it, reads it through
 `osmates mcp` and deletes the machine; the Windows suite's `guest-data` step needs the desktop
 ([ADR-0102](docs/adr/0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md)).
@@ -345,7 +348,9 @@ own command-line tool, which must be installed and signed in. The first `screen_
 takes minutes, while the system prepares Vision's text model for the binary. A worker readies Vision in the background
 when a Windows machine starts, for the screens it reads during a stop and after a restart
 ([ADR-0060](docs/adr/0060-stops-wait-for-windows-servicing.md)). Vision reads no text in a virtual Mac,
-so its unit test runs only on a real one, not in CI.
+so its unit test runs only on a real one, not in CI. A virtual Mac has no hardware HEVC encoder either, so the
+`OSMatesVideoTests` that write a video run only on a real one; CI runs the writer's rules
+([ADR-0101](docs/adr/0101-an-agents-session-is-recorded-beside-the-audit-trail.md)).
 
 Every parser of untrusted bytes has a fuzz target ([ADR-0103](docs/adr/0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md),
 [`docs/threat-model.md`](docs/threat-model.md)). `make test` runs the unit tests first, then, in a second `swift test`
