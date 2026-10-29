@@ -31,15 +31,14 @@ extension MCPCommand {
         func run() async throws {
             let registrar = makeRegistrar()
             let client = try findClient(client, in: registrar)
-            let arguments = profile.profile == .full ? ["mcp"] : ["mcp", "--profile", profile.profile.rawValue]
             let plan = try registrar.plan(
-                installing: ServerCommand(path: executablePath(), arguments: arguments), in: client)
+                installing: .osmates(path: executablePath(), profile: profile.profile), in: client)
             guard !plan.isEmpty else {
                 print("osmates is already registered with \(client.name).")
                 return
             }
-            if try perform(plan, dryRun: dryRun, with: registrar) {
-                print("Registered osmates with \(client.name). \(client.nextStep)")
+            if try await perform(plan, dryRun: dryRun, with: registrar) {
+                print("Registered osmates with \(client.name). \(nextStep(client))")
                 print(
                     "The first time it uses a machine, OSMates asks you on this Mac. To allow it ahead, run "
                         + "`osmates agents allow <path of its program> --vm <machine> --scope observe,input --for 24h`."
@@ -69,8 +68,8 @@ extension MCPCommand {
                 print("osmates is not registered with \(client.name).")
                 return
             }
-            if try perform(plan, dryRun: dryRun, with: registrar) {
-                print("Removed osmates from \(client.name). \(client.nextStep)")
+            if try await perform(plan, dryRun: dryRun, with: registrar) {
+                print("Removed osmates from \(client.name). \(nextStep(client))")
             }
         }
     }
@@ -110,8 +109,16 @@ private func executablePath() throws -> String {
     return executable.resolvingSymlinksInPath().path
 }
 
+private func nextStep(_ client: MCPClient) -> String {
+    switch client.nextStep {
+    case .newSession: "Start a new \(client.name) session."
+    case .restart: "Restart \(client.name)."
+    case .reloadThenStart: "Reload \(client.name), then start osmates in its list of MCP servers."
+    }
+}
+
 // Prints the change to the osmates entry only, as the files hold other servers' secrets.
-private func perform(_ plan: ClientPlan, dryRun: Bool, with registrar: ClientRegistrar) throws -> Bool {
+private func perform(_ plan: ClientPlan, dryRun: Bool, with registrar: ClientRegistrar) async throws -> Bool {
     for change in plan.changes {
         print(display(change.file))
         print(change.diff)
@@ -123,7 +130,7 @@ private func perform(_ plan: ClientPlan, dryRun: Bool, with registrar: ClientReg
         print("Dry run: nothing was changed.")
         return false
     }
-    try registrar.apply(plan)
+    try await registrar.apply(plan)
     for case let backup? in plan.changes.map(\.backup) {
         print("The previous file is in \(display(backup)).")
     }

@@ -27,6 +27,8 @@ public final class FakeAuditStore: AuditStore, Sendable {
         var moved = false
         var readsWait = false
         var waitingReads = 0
+        var bytesRead: [String: Int] = [:]
+        var listings = 0
     }
 
     private let state = Mutex(State())
@@ -92,6 +94,22 @@ public final class FakeAuditStore: AuditStore, Sendable {
         state.withLock { $0.waitingReads }
     }
 
+    // How many bytes reads took of each file since the last reset, and how often `list` opened every file.
+    public var bytesRead: [String: Int] {
+        state.withLock { $0.bytesRead }
+    }
+
+    public var listings: Int {
+        state.withLock { $0.listings }
+    }
+
+    public func resetReads() {
+        state.withLock { state in
+            state.bytesRead = [:]
+            state.listings = 0
+        }
+    }
+
     // MARK: - What a test reads
 
     public var files: [String: File] {
@@ -129,6 +147,7 @@ public final class FakeAuditStore: AuditStore, Sendable {
     public func list() throws -> [AuditFileSummary] {
         try state.withLock { state in
             if let failure = state.failure { throw AuditStoreError.failed(failure) }
+            state.listings += 1
             return state.files.filter { AuditFile.firstSeq(of: $0.key) != nil }.map { name, file in
                 let records = AuditLine.lines(of: file.data).lines.compactMap { line -> AuditParsedLine? in
                     if case .success(let parsed) = AuditLine.parse(line) { parsed } else { nil }
@@ -140,7 +159,14 @@ public final class FakeAuditStore: AuditStore, Sendable {
         }
     }
 
-    public func read(_ file: String, upTo length: UInt64?) throws -> Data {
+    public func fileNames() throws -> [String] {
+        try state.withLock { state in
+            if let failure = state.readFailure { throw AuditStoreError.failed(failure) }
+            return state.files.keys.filter { AuditFile.firstSeq(of: $0) != nil }
+        }
+    }
+
+    public func read(_ file: String, from offset: UInt64, upTo end: UInt64?) throws -> Data {
         state.withLock { $0.waitingReads += 1 }
         while state.withLock({ $0.readsWait }) {
             Thread.sleep(forTimeInterval: 0.01)
@@ -149,7 +175,11 @@ public final class FakeAuditStore: AuditStore, Sendable {
             state.waitingReads -= 1
             if let failure = state.readFailure { throw AuditStoreError.failed(failure) }
             guard let data = state.files[file]?.data else { throw AuditStoreError.failed("\(file) is missing") }
-            return length.map { Data(data.prefix(Int($0))) } ?? data
+            let start = min(Int(clamping: offset), data.count)
+            let stop = max(start, min(end.map { Int(clamping: $0) } ?? data.count, data.count))
+            let read = Data(data.dropFirst(start).prefix(stop - start))
+            state.bytesRead[file, default: 0] += read.count
+            return read
         }
     }
 

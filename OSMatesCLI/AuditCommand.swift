@@ -21,7 +21,11 @@ struct AuditCommand: AsyncParsableCommand {
 
     struct Show: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            commandName: "show", abstract: "Show the trail, or a machine's records, oldest first.")
+            commandName: "show",
+            abstract: "Show the trail, or a machine's records, oldest first, or newest first with --newest-first.",
+            discussion: """
+                --newest-first reads the trail from its end back, which takes no machine or session.
+                """)
 
         @Argument(help: "A machine's name or identifier, also once it is deleted.")
         var machine: String?
@@ -32,14 +36,32 @@ struct AuditCommand: AsyncParsableCommand {
         @Option(help: "Only the records from this time on, such as 2026-10-28 or 2026-10-28T07:03:12Z.")
         var since: String?
 
+        @Flag(help: "Show the newest records first.")
+        var newestFirst = false
+
+        @Option(help: "Show at most this many records.")
+        var limit: Int?
+
         @Flag(help: "Print the trail's own lines, one JSON object a line.")
         var json = false
 
+        func validate() throws {
+            guard !newestFirst || (machine == nil && session == nil) else {
+                throw ValidationError("--newest-first reads the whole trail; it takes no machine or --session.")
+            }
+            guard limit.map({ $0 > 0 }) ?? true else { throw ValidationError("--limit takes a number above 0.") }
+        }
+
         func run() async throws {
             let service = makeService()
-            var query = AuditQuery(machine: machine, session: session, since: try since.map(Self.date))
+            var query = AuditQuery(
+                machine: machine, session: session, since: try since.map(Self.date), newestFirst: newestFirst)
+            var left = limit ?? .max
+            var next: AuditCursor?
             repeat {
+                query.limit = min(AuditQuery.maximumLimit, left)
                 let page = try await service.auditRecords(query)
+                next = page.next
                 for entry in page.entries {
                     if json {
                         printNow(entry.text)
@@ -49,8 +71,13 @@ struct AuditCommand: AsyncParsableCommand {
                         printNow("\(entry.file) line \(entry.line) is not a record of the trail.")
                     }
                 }
-                query.after = page.next
-            } while query.after != nil
+                left -= page.entries.count
+                if newestFirst {
+                    query.before = page.next
+                } else {
+                    query.after = page.next
+                }
+            } while next != nil && left > 0
         }
 
         static func date(_ text: String) throws -> Date {

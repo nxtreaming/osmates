@@ -6,8 +6,10 @@ import OSMatesDomain
 public protocol AuditStore: Sendable {
     // Each file with its size and, from its first line and its last, the records it holds.
     func list() throws -> [AuditFileSummary]
-    // At most `length` bytes from the start; nil reads the whole file.
-    func read(_ file: String, upTo length: UInt64?) throws -> Data
+    // The files' names, without opening them.
+    func fileNames() throws -> [String]
+    // The bytes from `offset` up to `end`; nil reads to the file's end.
+    func read(_ file: String, from offset: UInt64, upTo end: UInt64?) throws -> Data
     // False while another osmatesd holds the trail.
     func lock() throws -> Bool
     // Ends a file still open first; a file it cannot begin is not left behind.

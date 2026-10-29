@@ -1,7 +1,8 @@
 import Foundation
 import OSMatesDomain
 
-// Built in the client from pages, so no reply carries a whole recording (ADR-0101 points 14 and 15).
+// Built in the client from pages of the recording's span of the trail, so no reply carries a whole recording
+// (ADR-0101 points 14 and 15, ADR-0107 point 11).
 public struct RecordingTrajectory: Sendable {
     public enum Paths: Sendable {
         // The recording's own files, for `recordings show`.
@@ -40,12 +41,28 @@ public struct RecordingTrajectory: Sendable {
         guard let open = lines.first(where: { $0.line.type == .open })?.line, let machine = open.machine else {
             throw ServiceError.invalidInput("Recording \(id) has no open line.")
         }
+        let close = page.isOpen ? nil : lines.last(where: { $0.line.type == .close })
+        // A minute past the close covers the results and job ends that came after it.
+        let until = close?.line.date.map { $0.addingTimeInterval(60) }
         let since = (open.date ?? .distantPast).addingTimeInterval(-1)
-        let records = try await pages(AuditQuery(machine: machine.id.description, since: since))
-        let opened = records.first { $0.op == "recordingOpened" && $0.detail["recording"]?.string == id.description }
-        let firstSeq = open.seq ?? opened?.seq ?? 0
+        var opened = open.seq
+        if opened == nil {
+            // A lease opens a recording with no call in flight: its open record comes before every call it holds.
+            let below = lines.compactMap(\.line.seq).min()
+            opened = try await newest(
+                AuditQuery(since: since, seqs: below.map { 1...max($0, 1) }, newestFirst: true),
+                where: { $0.op == "recordingOpened" && $0.detail["recording"]?.string == id.description })?.seq
+            if opened == nil {
+                problems.append("The trail has no record of the recording's open: its span starts a second before it.")
+            }
+        }
+        let records = try await span(
+            AuditQuery(
+                since: opened == nil ? since : nil, until: until, seqs: (opened ?? 0)...AuditRecord.maximumSeq),
+            machine: machine, session: open.by?.session)
+        let firstSeq = opened ?? records.first?.seq ?? 0
         var lastSeq = AuditRecord.maximumSeq
-        if let close = lines.last(where: { $0.line.type == .close }), !page.isOpen {
+        if let close {
             if let record = records.first(where: {
                 $0.op == "recordingClosed" && $0.detail["recording"]?.string == id.description
             }) {
@@ -68,9 +85,11 @@ public struct RecordingTrajectory: Sendable {
         let range = firstSeq...lastSeq
         var kept = records.filter { range.contains($0.seq) || $0.ref.map(range.contains) == true }
         if let session = open.by?.session, firstSeq > 0,
-            let opening = try await pages(AuditQuery(session: session, seqs: 1...firstSeq)).first(where: {
-                $0.type == .session && $0.op == "open"
-            })
+            let opening = try await newest(
+                AuditQuery(
+                    since: AuditActor.sessionStart(session).map { $0.addingTimeInterval(-60) }, seqs: 1...firstSeq,
+                    newestFirst: true),
+                where: { $0.type == .session && $0.op == "open" && $0.by?.session == session })
         {
             kept.append(opening)
         }
@@ -85,18 +104,44 @@ public struct RecordingTrajectory: Sendable {
         document.extra?.osmates.problems = problems + built.problems
         return RecordingExport(
             id: id, machine: machine, isOpen: page.isOpen, document: document, folder: folder,
-            files: Self.files(of: index), problems: problems, notes: built.problems)
+            files: Self.files(of: index), problems: problems, notes: built.problems, index: index)
     }
 
-    private func pages(_ query: AuditQuery) async throws -> [AuditRecord] {
+    // The recording's span of the trail, read once and unfiltered: the machine's records, by its identifier or by its
+    // name when a record has none, the session's own records, and what refers to a record kept.
+    private func span(_ query: AuditQuery, machine: RecordedMachine, session: String?) async throws -> [AuditRecord] {
         var query = query
         var records: [AuditRecord] = []
+        var kept = Set<UInt64>()
         repeat {
             let page = try await audit.auditRecords(query)
-            records += page.entries.compactMap { try? AuditLine.parse(Data($0.text.utf8)).get().record }
+            for entry in page.entries {
+                guard case .success(let parsed) = AuditLine.parse(Data(entry.text.utf8)) else { continue }
+                let record = parsed.record
+                let named = record.machine.map { $0.id.map { $0 == machine.id } ?? ($0.name == machine.name) }
+                let own = record.type == .session && session != nil && record.by?.session == session
+                guard named == true || own || record.ref.map(kept.contains) == true else { continue }
+                kept.insert(record.seq)
+                records.append(record)
+            }
             query.after = page.next
         } while query.after != nil
         return records
+    }
+
+    // The newest record of a newest-first walk that `matches`, which ends the walk.
+    private func newest(_ query: AuditQuery, where matches: (AuditRecord) -> Bool) async throws -> AuditRecord? {
+        var query = query
+        repeat {
+            let page = try await audit.auditRecords(query)
+            for entry in page.entries {
+                if case .success(let parsed) = AuditLine.parse(Data(entry.text.utf8)), matches(parsed.record) {
+                    return parsed.record
+                }
+            }
+            query.before = page.next
+        } while query.before != nil
+        return nil
     }
 
     // Each screen once, each tree, cast and video, with the SHA-256 the index gives it.
@@ -136,10 +181,12 @@ public struct RecordingExport: Sendable {
     public var problems: [String]
     // Calls the trail has no result for, as one in flight when osmatesd exited.
     public var notes: [String]
+    // The index's lines that read, which give each file's size and SHA-256.
+    public var index: [RecordingIndexLine]
 
     public init(
         id: RecordingID, machine: RecordedMachine, isOpen: Bool, document: TrajectoryDocument, folder: URL,
-        files: [RecordingFile], problems: [String], notes: [String] = []
+        files: [RecordingFile], problems: [String], notes: [String] = [], index: [RecordingIndexLine] = []
     ) {
         self.id = id
         self.machine = machine
@@ -149,6 +196,7 @@ public struct RecordingExport: Sendable {
         self.files = files
         self.problems = problems
         self.notes = notes
+        self.index = index
     }
 }
 

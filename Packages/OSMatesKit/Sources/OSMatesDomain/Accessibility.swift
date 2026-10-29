@@ -239,6 +239,37 @@ public struct AccessibilityTree: Codable, Hashable, Sendable {
         self.elapsed = elapsed
     }
 
+    // Every string the guest gave, as the host shows the guest's text (ADR-0102).
+    public func escaped() -> AccessibilityTree {
+        var tree = self
+        tree.elements = elements.map { element in
+            var element = element
+            element.name = GuestText.escaped(element.name)
+            element.native = GuestText.escaped(element.native)
+            element.identifier = element.identifier.map(GuestText.escaped)
+            element.value = element.value.map(GuestText.escaped)
+            element.app = element.app.map(GuestText.escaped)
+            element.ref = GuestText.escaped(element.ref)
+            return element
+        }
+        return tree
+    }
+
+    // A tree read back from a file, held to the shape osmatesd let through at capture, without recursion.
+    public func validateOutline() throws {
+        guard elements.count <= AccessibilityLimits.elementCounts.upperBound else {
+            throw AccessibilityError.invalidTree("\(elements.count) elements")
+        }
+        var previous: Int?
+        for element in elements {
+            let allowed = previous.map { 0...min($0 + 1, AccessibilityLimits.depths.upperBound) } ?? 0...0
+            guard allowed.contains(element.depth) else {
+                throw AccessibilityError.invalidTree("\(element.ref) at depth \(element.depth)")
+            }
+            previous = element.depth
+        }
+    }
+
     // Checked without recursion: the first element at depth 0, each at most one deeper than the one before.
     public func validate(against request: AccessibilityTreeRequest) throws {
         let widest = AccessibilityLimits.displays

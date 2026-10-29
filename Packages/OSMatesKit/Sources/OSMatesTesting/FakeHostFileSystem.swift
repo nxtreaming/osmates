@@ -11,6 +11,7 @@ public final class FakeHostFileSystem: HostFileSystem {
         var folders: [String: HostItem] = [:]
         var extracted: [String: Data] = [:]
         var removed: [String] = []
+        var opened: [String] = []
         var moved: [(from: String, to: String)] = []
         var unpackedLink: String?
         var links: Set<String> = []
@@ -46,6 +47,11 @@ public final class FakeHostFileSystem: HostFileSystem {
         state.withLock { $0.removed }
     }
 
+    // The files `openFile` read, in order.
+    public var opened: [String] {
+        state.withLock { $0.opened }
+    }
+
     public var moved: [(from: String, to: String)] {
         state.withLock { $0.moved }
     }
@@ -68,7 +74,11 @@ public final class FakeHostFileSystem: HostFileSystem {
     }
 
     public func openFile(_ path: String) throws -> any HostByteSource {
-        guard let data = self[file: path] else { throw CocoaError(.fileNoSuchFile) }
+        let data = state.withLock { state in
+            state.opened.append(path)
+            return state.files[path]
+        }
+        guard let data else { throw CocoaError(.fileNoSuchFile) }
         return Source(data: data)
     }
 

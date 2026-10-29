@@ -93,6 +93,13 @@ public struct AuditActor: Codable, Hashable, Sendable {
         "\(process.processIdentifier)@\(Int(process.startedAt.timeIntervalSince1970))"
     }
 
+    // When a session's process started, from its name.
+    public static func sessionStart(_ session: String) -> Date? {
+        let parts = session.split(separator: "@")
+        guard parts.count == 2, Int32(parts[0]) != nil, let seconds = Int64(parts[1]) else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(seconds))
+    }
+
     public static let osmatesd = AuditActor(kind: .osmatesd)
 }
 

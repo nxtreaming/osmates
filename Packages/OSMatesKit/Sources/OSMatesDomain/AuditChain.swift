@@ -22,6 +22,15 @@ public struct AuditFile: Hashable, Sendable {
         return UInt64(name[..<dash])
     }
 
+    // When the file began, as its name says; a clock set back makes it a guess.
+    public static func start(of name: String) -> Date? {
+        guard name.hasSuffix(".jsonl"), let dash = name.firstIndex(of: "-") else { return nil }
+        let stamp = name[name.index(after: dash)...].dropLast(".jsonl".count)
+        guard let time = stamp.firstIndex(of: "T") else { return nil }
+        let text = String(stamp[..<time]) + stamp[time...].replacingOccurrences(of: "-", with: ":")
+        return try? Date.ISO8601FormatStyle().parse(text)
+    }
+
     public static func ordered(_ names: [String]) -> [String] {
         names.sorted { (firstSeq(of: $0) ?? .max, $0) < (firstSeq(of: $1) ?? .max, $1) }
     }

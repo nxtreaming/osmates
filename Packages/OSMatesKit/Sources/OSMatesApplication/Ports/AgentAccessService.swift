@@ -24,15 +24,35 @@ public struct AgentPermissions: Codable, Hashable, Sendable {
     public var questions: [ApprovalRequest]
     // Names of the machines grants and questions name, by identifier.
     public var machineNames: [VirtualMachineID: String]
+    // What each machine's creator may do on it by having made it (ADR-0107 point 5).
+    public var creatorAccess: [CreatorAccess]
 
     public init(
         clients: [KnownClient] = [], grants: [PermissionGrant] = [], questions: [ApprovalRequest] = [],
-        machineNames: [VirtualMachineID: String] = [:]
+        machineNames: [VirtualMachineID: String] = [:], creatorAccess: [CreatorAccess] = []
     ) {
         self.clients = clients
         self.grants = grants
         self.questions = questions
         self.machineNames = machineNames
+        self.creatorAccess = creatorAccess
+    }
+}
+
+// A machine an agent's client made, and what that gives it now: on an original, every scope but copies with the Mac
+// and the network while the client may create machines; on a clone, what it may do on the origin.
+public struct CreatorAccess: Codable, Hashable, Sendable {
+    public var machine: VirtualMachineID
+    // The client's key.
+    public var client: String
+    public var scopes: Set<AgentScope>
+    public var origin: VirtualMachineID?
+
+    public init(machine: VirtualMachineID, client: String, scopes: Set<AgentScope>, origin: VirtualMachineID? = nil) {
+        self.machine = machine
+        self.client = client
+        self.scopes = scopes
+        self.origin = origin
     }
 }
 
@@ -48,16 +68,19 @@ public struct GrantRequest: Codable, Hashable, Sendable {
     public var folders: [FolderAllowance]
     // Session is not offered here: only a question names a session.
     public var duration: GrantDuration
+    // Takes the place of every grant the client has on the target, its session grants too, instead of adding to them.
+    public var replacing: Bool
 
     public init(
         client: String, target: Target, scopes: Set<AgentScope>, folders: [FolderAllowance] = [],
-        duration: GrantDuration
+        duration: GrantDuration, replacing: Bool = false
     ) {
         self.client = client
         self.target = target
         self.scopes = scopes
         self.folders = folders
         self.duration = duration
+        self.replacing = replacing
     }
 }
 

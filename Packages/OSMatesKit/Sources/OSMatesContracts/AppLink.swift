@@ -1,13 +1,16 @@
 import Foundation
 import OSMatesDomain
 
-// A link a machine's window opens in the app: the machine's Snapshots or Settings window (ADR-0079). Any app may open
-// the scheme, so a link only opens a window, and anything else is dropped. It shares the app's scheme with a
-// question's link (ADR-0077), under a host of its own.
+// A link a machine's window opens in the app: the machine's Snapshots or Settings window (ADR-0079), or the Agents
+// window's Activity or Recordings for the machine (ADR-0107). Any app may open the scheme, so a link only opens a
+// window, and anything else is dropped. It shares the app's scheme with a question's link (ADR-0077), under a host of
+// its own.
 public struct AppLink: Hashable, Sendable {
     public enum Destination: Hashable, Sendable {
         case snapshots
         case settings(pane: MachineSettingsPane?)
+        case activity
+        case recordings
     }
 
     public static let scheme = ApprovalID.scheme
@@ -31,6 +34,10 @@ public struct AppLink: Hashable, Sendable {
         case .settings(let pane):
             components.path = "/\(machine)/settings"
             components.queryItems = pane.map { [URLQueryItem(name: "pane", value: $0.rawValue)] }
+        case .activity:
+            components.path = "/\(machine)/activity"
+        case .recordings:
+            components.path = "/\(machine)/recordings"
         }
         guard let url = components.url else { preconditionFailure("An app link is made of known parts.") }
         return url
@@ -56,6 +63,10 @@ public struct AppLink: Hashable, Sendable {
                 let pane = query[0].value.flatMap(MachineSettingsPane.init(rawValue:))
             else { return nil }
             destination = .settings(pane: pane)
+        case "activity" where components.query == nil:
+            destination = .activity
+        case "recordings" where components.query == nil:
+            destination = .recordings
         default:
             return nil
         }

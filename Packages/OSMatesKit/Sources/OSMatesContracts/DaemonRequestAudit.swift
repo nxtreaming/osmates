@@ -155,7 +155,7 @@ extension DaemonRequest {
                 "scopes": .texts(request.scopes.sorted().map(\.rawValue)),
                 "folders": .texts(request.folders.map { $0.path + ($0.readOnly ? " (read-only)" : "") }),
                 "duration": AuditValue(request.duration.rawValue),
-            ]
+            ].merging(request.replacing ? ["replace": AuditValue(true)] : [:]) { _, new in new }
         case .revoke(let request):
             [
                 "client": AuditValue(request.client), "target": AuditValue(Self.target(request.target)),
