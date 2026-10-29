@@ -145,7 +145,9 @@ public final class FakeEngine: VirtualMachineEngine {
         making.withLock { $0 -= 1 }
         let machine = try state.withLock { state in
             if let failure = state.failure { throw failure }
-            let machine = FakeMachine(spec: spec, sharedNetwork: sharedNetwork)
+            // Each run's display starts an epoch of its own (ADR-0108).
+            let epoch = DisplayEpoch(rawValue: 0x10 * UInt32(state.machines.count + 1))
+            let machine = FakeMachine(spec: spec, sharedNetwork: sharedNetwork, epoch: epoch)
             state.machines.append(machine)
             return machine
         }
@@ -192,7 +194,12 @@ public final class FakeMachine: RunningMachine {
         var refusedGuestAgentConnections = 0
         var connecting = 0
         var mostConnectingAtOnce = 0
-        var frame: UInt64 = 1
+        var frame: FrameID
+        // The size of the frame's epoch, and whether the display is between two sizes (ADR-0108).
+        var epochSize: (width: Int, height: Int)?
+        var isResizing = false
+        var startsAnEpochAtEachRead = false
+        var performedFrames: [FrameID?] = []
         // With the size shown then: the engine forgets the pointer when the display takes another size (ADR-0044).
         var pointer: (point: DisplayPoint, width: Int, height: Int)?
         var resizes: [DisplaySpec] = []
@@ -258,9 +265,10 @@ public final class FakeMachine: RunningMachine {
 
     private let continuation: AsyncStream<MachineEvent>.Continuation
     private let windowInputContinuation: AsyncStream<InputAction>.Continuation
-    private let state = Mutex(State())
+    private let state: Mutex<State>
 
-    init(spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) {
+    init(spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, epoch: DisplayEpoch) {
+        state = Mutex(State(frame: FrameID(epoch: epoch, number: 1)))
         self.spec = spec
         self.sharedNetwork = sharedNetwork
         let root = guest
@@ -719,7 +727,8 @@ public final class FakeMachine: RunningMachine {
         let size: (width: Int, height: Int) =
             maxPixelSize.map { MachineThumbnail.fitted(width: display.width, height: display.height, maxPixelSize: $0) }
             ?? (display.width, display.height)
-        return Screenshot(png: Data(), width: size.width, height: size.height, frame: display.frame)
+        return Screenshot(
+            png: Data(), width: size.width, height: size.height, frame: maxPixelSize == nil ? display.frame : nil)
     }
 
     public func displayState() async throws -> DisplayState {
@@ -737,12 +746,46 @@ public final class FakeMachine: RunningMachine {
         release(\.displayStateHold)
     }
 
-    // What the guest last had Windows show, or the spec's display.
+    // What the guest last had Windows show, or the spec's display. Another size starts an epoch, as a read of the
+    // engine's display does.
     private func currentDisplay() throws -> DisplayState {
         let shown = try shownSize()
-        let (frame, pointer, undrawn) = state.withLock { ($0.frame, $0.pointer, $0.undrawn) }
-        let placed = pointer.flatMap { $0.width == shown.width && $0.height == shown.height ? $0.point : nil }
-        return DisplayState(frame: frame, width: shown.width, height: shown.height, pointer: placed, undrawn: undrawn)
+        return state.withLock { state in
+            if let size = state.epochSize, size != shown {
+                state.frame = FrameID(epoch: state.frame.epoch.next(), number: state.frame.number + 1)
+            } else if state.startsAnEpochAtEachRead {
+                state.frame.epoch = state.frame.epoch.next()
+            }
+            state.epochSize = shown
+            let placed = state.pointer.flatMap {
+                $0.width == shown.width && $0.height == shown.height ? $0.point : nil
+            }
+            return DisplayState(
+                frame: state.frame, width: shown.width, height: shown.height, pointer: placed,
+                undrawn: state.undrawn, isResizing: state.isResizing)
+        }
+    }
+
+    // The display between two sizes, and its end at a size, as a Virtualization.framework reconfiguration's.
+    public func beginResize() {
+        state.withLock { $0.isResizing = true }
+    }
+
+    public func endResize(width: Int, height: Int) {
+        state.withLock { state in
+            state.isResizing = false
+            state.reconfigured = (width, height)
+        }
+    }
+
+    // At the same frame number, so only the epoch tells one read from the last.
+    public var startsAnEpochAtEachRead: Bool {
+        get { state.withLock { $0.startsAnEpochAtEachRead } }
+        set { state.withLock { $0.startsAnEpochAtEachRead = newValue } }
+    }
+
+    public var performedFrames: [FrameID?] {
+        state.withLock { $0.performedFrames }
     }
 
     public var undrawn: String? {
@@ -804,7 +847,7 @@ public final class FakeMachine: RunningMachine {
     public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
         let current = try currentDisplay()
         switch condition {
-        case .changed(let frame): return DisplayWait(state: current, isSatisfied: current.frame > frame)
+        case .changed(let frame): return DisplayWait(state: current, isSatisfied: current.frame.changed(since: frame))
         case .stable: return DisplayWait(state: current, isSatisfied: true)
         }
     }
@@ -818,9 +861,12 @@ public final class FakeMachine: RunningMachine {
         release(\.inputHold)
     }
 
-    // Takes its time between actions, as a machine's devices do.
-    public func perform(_ actions: [InputAction]) async throws {
+    // Takes its time between actions, as a machine's devices do. The frame is compared with the size of the same read,
+    // as the engines compare it.
+    public func perform(_ actions: [InputAction], shown frame: FrameID?) async throws {
         guard spec.display != nil else { throw FakeMachineError.noDisplay }
+        state.withLock { $0.performedFrames.append(frame) }
+        try InputAction.check(actions, against: frame, shown: try currentDisplay())
         for action in actions {
             let shown = try shownSize()
             let (interval, order) = state.withLock { state in
@@ -845,7 +891,7 @@ public final class FakeMachine: RunningMachine {
             await Task.yield()
         }
         await pass(\.inputHold)
-        state.withLock { $0.frame += 1 }
+        state.withLock { $0.frame.number += 1 }
     }
 
     public func releaseHeldInput() async {

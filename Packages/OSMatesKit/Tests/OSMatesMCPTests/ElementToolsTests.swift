@@ -36,8 +36,9 @@ extension VirtualMachineToolboxTests {
         let text = self.text(result)
         #expect(
             text.contains(
-                "Elements of alpine at frame_id 1, boxes [x0, y0, x1, y1] in display coordinates, scope focused: 3 "
-                    + "listed of 9 walked in 84 ms:\n<guest-data source=\"elements\" bytes=\""), "\(text)")
+                "Elements of alpine at frame_id 5e0c9b21-1, boxes [x0, y0, x1, y1] in display coordinates, "
+                    + "scope focused: 3 listed of 9 walked in 84 ms:\n<guest-data source=\"elements\" bytes=\""),
+            "\(text)")
         #expect(text.hasSuffix("\n</guest-data>"))
         #expect(
             text.contains(
@@ -52,6 +53,30 @@ extension VirtualMachineToolboxTests {
         #expect(field["actions"] == ["set_value", "focus"])
         let asked = try #require(control.guest.treeRequests.last?.request)
         #expect(asked == AccessibilityTreeRequest())
+    }
+
+    // The boxes are labelled with the frame of the display read before the tree, as a string (ADR-0108).
+    @Test func readsTheFrameBeforeTheTree() async throws {
+        try await withElements()
+
+        let result = try await harness.callTool("screen_elements", ["vm": "alpine"])
+
+        #expect(result["structuredContent"]?["frame_id"] == .string(control.frame.description))
+        #expect(text(result).contains("at frame_id \(control.frame),"))
+    }
+
+    // A tree of another size than the display read before it is of a display that changed size meanwhile.
+    @Test func aSizeChangeBetweenTheReadsFails() async throws {
+        var tree = Self.elements
+        tree.displayWidth = 1280
+        tree.displayHeight = 800
+        try await withElements(tree)
+
+        let result = try await harness.callTool("screen_elements", ["vm": "alpine"])
+
+        #expect(result["isError"] == true)
+        #expect(text(result).contains("The display changed size while its elements were read; read them again."))
+        #expect(!text(result).contains("frame_id"))
     }
 
     @Test(arguments: [("screenshot", 512), ("normalized_1000", 0)])
@@ -235,6 +260,31 @@ extension VirtualMachineToolboxTests {
         #expect(
             text(late).hasPrefix("Unverified: Invoke on kqzxw3 did not answer in time; the action may have happened."),
             "\(text(late))")
+    }
+
+    // A frame of another epoch is the screen changing, though its number is the same (ADR-0108).
+    @Test func verifiesAnInvokeByAnotherEpoch() async throws {
+        try await withElements()
+        _ = try await harness.callTool("screen_elements", ["vm": "alpine"])
+        control.guest.holdsActs = true
+
+        let harness = harness
+        let call = Task {
+            try await harness.callTool("element_action", ["vm": "alpine", "ref": "kqzxw3", "action": "invoke"])
+        }
+        let deadline = ContinuousClock.now + .seconds(30)
+        while control.guest.heldActs == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let before = control.frame
+        control.startEpoch()
+        control.guest.holdsActs = false
+
+        let acted = try await call.value
+        #expect(control.frame.number == before.number)
+        #expect(
+            text(acted).hasPrefix("Verified: Invoke ran on kqzxw3, and the screen changed within a second."),
+            "\(text(acted))")
     }
 
     @Test func aStaleRefSaysToReadAgain() async throws {

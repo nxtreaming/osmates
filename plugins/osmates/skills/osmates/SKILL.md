@@ -121,7 +121,9 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 - In macOS a person allows OSMates Agent once per machine, and clones keep it. Until then both tools fail saying so
   while macOS shows its request on the machine's screen: leave that request to the person, and do not click or type
   into it.
-- `screen_capture` returns an image and a `frame_id`; `region` zooms in at full resolution.
+- `screen_capture` returns an image and a `frame_id`; `region` zooms in at full resolution. Pass the `frame_id` to
+  `input_actions` with the coordinates you read from that image: once the display has shown another size, or the
+  machine started again, its pointer actions are refused with `frameOutdated`. Take a new screenshot then.
 - `input_actions` takes computer-use actions. Each result says whether the screen changed. Keys and buttons a
   session holds go up when the session ends.
 - After input, `screen_wait` with `until: changed` or `stable` instead of sleeping.

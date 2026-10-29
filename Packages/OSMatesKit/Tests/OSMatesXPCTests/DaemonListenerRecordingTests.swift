@@ -26,7 +26,7 @@ extension DaemonListenerAuditTests {
         _ = await send(
             .perform(
                 [.click(at: DisplayPoint(x: 1, y: 2), button: .left, count: 1, modifiers: [])],
-                machine: try await library.machine(named: "dev").id),
+                machine: try await library.machine(named: "dev").id, frame: nil),
             from: peer, tool: tool, router: router)
         guard
             case .call(let call, _, _, let ticket)? = recorder.entries.last(where: {

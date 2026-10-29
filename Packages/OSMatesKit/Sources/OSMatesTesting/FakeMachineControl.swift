@@ -4,11 +4,17 @@ import OSMatesDomain
 import Synchronization
 
 public final class FakeMachineControl: MachineControl {
+    // The epoch its display starts in; each other size it shows starts the next (ADR-0108).
+    public static let firstEpoch = DisplayEpoch(rawValue: 0x5e0c_9b21)
+
     private let display: Mutex<DisplaySpec>
     private let image: Screenshot?
     private let state = Mutex<
-        (performed: [InputAction], screenshots: Int, snapshots: [URL], frame: UInt64, waits: [DisplayWaitRecord])
-    >(([], 0, [], 1, []))
+        (
+            performed: [InputAction], screenshots: Int, snapshots: [URL], frame: FrameID, waits: [DisplayWaitRecord],
+            frames: [FrameID?], isResizing: Bool
+        )
+    >(([], 0, [], FrameID(epoch: FakeMachineControl.firstEpoch, number: 1), [], [], false))
     private let reported = Mutex<GuestAgentStatus?>(nil)
     private let checked = Mutex<GuestReadiness?>(
         GuestReadiness(network: .connected, clock: .synced(offsetMilliseconds: 0)))
@@ -107,11 +113,15 @@ public final class FakeMachineControl: MachineControl {
             return state.frame
         }
         let display = display.withLock { $0 }
-        if let image { return image }
+        if var image {
+            image.frame = maxPixelSize == nil ? frame : nil
+            return image
+        }
         let size: (width: Int, height: Int) =
             maxPixelSize.map { MachineThumbnail.fitted(width: display.width, height: display.height, maxPixelSize: $0) }
             ?? (display.width, display.height)
-        return Screenshot(png: Self.png, width: size.width, height: size.height, frame: frame)
+        return Screenshot(
+            png: Self.png, width: size.width, height: size.height, frame: maxPixelSize == nil ? frame : nil)
     }
 
     // The bytes of a PNG's signature, which is all a fake picture needs to be told from none.
@@ -121,9 +131,51 @@ public final class FakeMachineControl: MachineControl {
     public func displayState() async throws -> DisplayState {
         await pass("displayState")
         pictures.withLock { $0.displayStates += 1 }
+        return currentState()
+    }
+
+    private func currentState() -> DisplayState {
         let display = display.withLock { $0 }
+        let (frame, isResizing) = state.withLock { ($0.frame, $0.isResizing) }
         return DisplayState(
-            frame: state.withLock { $0.frame }, width: display.width, height: display.height, undrawn: undrawn)
+            frame: frame, width: display.width, height: display.height, undrawn: undrawn, isResizing: isResizing)
+    }
+
+    public var frame: FrameID {
+        state.withLock { $0.frame }
+    }
+
+    // The display shows another size, which starts an epoch, and its start is a frame.
+    public func showSize(width: Int, height: Int) {
+        display.withLock { $0 = DisplaySpec(width: width, height: height, scale: $0.scale) }
+        state.withLock { state in
+            state.frame = FrameID(epoch: state.frame.epoch.next(), number: state.frame.number + 1)
+        }
+    }
+
+    // At the same frame number, so only the epoch tells it from the last.
+    public func startEpoch() {
+        state.withLock { $0.frame.epoch = $0.frame.epoch.next() }
+    }
+
+    // The display shows another size once that many more inputs went, as a person's resize during a call does.
+    public func showSize(width: Int, height: Int, afterInputs count: Int) {
+        resizeAfter.withLock { $0 = (count, width, height) }
+    }
+
+    private let resizeAfter = Mutex<(inputs: Int, width: Int, height: Int)?>(nil)
+
+    // Between two sizes, as while the last drawn frame stands in for a new mode.
+    public func beginResize() {
+        state.withLock { $0.isResizing = true }
+    }
+
+    public func endResize() {
+        state.withLock { $0.isResizing = false }
+    }
+
+    public var performedFrames: [FrameID?] {
+        state.withLock { $0.frames }
     }
 
     private let drawing = Mutex<(undrawn: String?, refusesInput: Bool)>((nil, false))
@@ -251,7 +303,7 @@ public final class FakeMachineControl: MachineControl {
         let current = try await displayState()
         guard current.undrawn == nil else { return DisplayWait(state: current, isSatisfied: false) }
         switch condition {
-        case .changed(let frame): return DisplayWait(state: current, isSatisfied: current.frame > frame)
+        case .changed(let frame): return DisplayWait(state: current, isSatisfied: current.frame.changed(since: frame))
         case .stable: return DisplayWait(state: current, isSatisfied: true)
         }
     }
@@ -282,8 +334,11 @@ public final class FakeMachineControl: MachineControl {
     }
 
     // Pasting goes through the guest's clipboard, as the real control does, so a signed-out guest refuses it. Points
-    // are checked against what the display shows, as the worker checks them.
-    public func perform(_ actions: [InputAction], by caller: InputCaller, origin: InputOrigin) async throws {
+    // are checked against what the display shows, and the frame against its epoch, as the worker checks them.
+    public func perform(
+        _ actions: [InputAction], by caller: InputCaller, origin: InputOrigin, frame: FrameID?
+    ) async throws {
+        state.withLock { $0.frames.append(frame) }
         callers.withLock { $0.performers.append(caller) }
         control.withLock { $0.origins.append(origin) }
         await pass("perform")
@@ -296,7 +351,13 @@ public final class FakeMachineControl: MachineControl {
             return refusal.error
         }
         if let refusal { throw refusal }
-        let shown = display.withLock { $0 }
+        let shown = currentState()
+        do {
+            try InputAction.check(actions, against: frame, shown: shown)
+        } catch InputError.frameOutdated(let frame, let width, let height, let isResizing) {
+            throw ServiceError.frameOutdated(
+                machine: nil, frame: frame, width: width, height: height, isResizing: isResizing)
+        }
         do {
             for action in actions {
                 try action.validate(width: shown.width, height: shown.height)
@@ -309,7 +370,19 @@ public final class FakeMachineControl: MachineControl {
         }
         state.withLock { state in
             state.performed.append(contentsOf: actions)
-            state.frame += 1
+            state.frame.number += 1
+        }
+        let resize = resizeAfter.withLock { pending -> (width: Int, height: Int)? in
+            guard let waiting = pending else { return nil }
+            guard waiting.inputs <= 1 else {
+                pending?.inputs -= 1
+                return nil
+            }
+            pending = nil
+            return (waiting.width, waiting.height)
+        }
+        if let resize {
+            showSize(width: resize.width, height: resize.height)
         }
     }
 
@@ -393,6 +466,10 @@ public final class FakeMachineControl: MachineControl {
             return (resizes.outcomes.isEmpty ? .shown : resizes.outcomes.removeFirst(), resizes.guest)
         }
         if outcome == .shown {
+            let size = self.display.withLock { $0 }
+            if size.width != display.width || size.height != display.height {
+                showSize(width: display.width, height: display.height)
+            }
             self.display.withLock { $0 = display }
         }
         return DisplayResizeResult(display: display, outcome: outcome, guest: guest)
@@ -472,7 +549,7 @@ public final class FakeMachineControl: MachineControl {
         case .elementAction(let action):
             let result = try await guest.act(action, epoch: Self.accessibilityEpoch)
             if actsChangeTheScreen {
-                state.withLock { $0.frame += 1 }
+                state.withLock { $0.frame.number += 1 }
             }
             return .elementAction(result)
         case .clipboardState:

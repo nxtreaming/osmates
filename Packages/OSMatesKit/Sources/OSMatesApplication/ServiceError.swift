@@ -134,6 +134,9 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case guestProcessLost(String)
     // macOS draws nothing of the machine's window, and why.
     case displayNotDrawn(String)
+    // Pointer input named a frame of an epoch the display has left, or the display is between two sizes; with the size
+    // it shows now. The worker leaves the machine to osmatesd (ADR-0108).
+    case frameOutdated(machine: String?, frame: FrameID, width: Int, height: Int, isResizing: Bool)
     // osmatesd stopped waiting for a worker, whose log the process identifier finds.
     case workerNotAnswering(machine: String, call: String, after: Duration, worker: Int32?, isInput: Bool)
     // osmatesd did not send input to a worker that has owed an earlier input an answer this long.
@@ -229,6 +232,9 @@ extension ServiceError {
     static let whereTheAgentComesFrom =
         "Linux and Windows machines from the library run the agent once they have booted; a macOS guest older than "
         + "macOS 27 needs OSMates Agent.pkg from \(MacGuestTools.mountPoint) installed once."
+
+    public static let displayChangedSize = ServiceError.controlFailed(
+        "The display changed size while its elements were read; read them again.")
 }
 
 // What the guest said stays a guest piece of the explanation, so each surface marks it its way (ADR-0102).
@@ -268,6 +274,8 @@ extension ServiceError: CustomStringConvertible {
         case .guestScreenLocked(nil, let user): .guestScreenLocked(machine: machine, user: user)
         case .guestPromptShows(nil, let user): .guestPromptShows(machine: machine, user: user)
         case .networkUnavailable(nil, let problem): .networkUnavailable(machine: machine, problem)
+        case .frameOutdated(nil, let frame, let width, let height, let isResizing):
+            .frameOutdated(machine: machine, frame: frame, width: width, height: height, isResizing: isResizing)
         default: self
         }
     }
@@ -340,6 +348,10 @@ extension ServiceError: CustomStringConvertible {
 
     private static func screen(of machine: String?) -> String {
         machine.map { "\($0)'s screen" } ?? "the guest's screen"
+    }
+
+    private static func display(of machine: String?) -> String {
+        machine.map { "\($0)'s display" } ?? "The machine's display"
     }
 
     private static func nobodySignedIn(at machine: String?, agentSaid reason: String?) -> HostText {
@@ -568,6 +580,15 @@ extension ServiceError: CustomStringConvertible {
             Self.said(HostText(guest: reason))
         case .displayNotDrawn(let reason):
             Self.said(reason)
+        case .frameOutdated(let machine, let frame, let width, let height, let isResizing):
+            Explanation(
+                problem: isResizing
+                    ? "\(Self.display(of: machine)) is changing size, so points read from frame \(frame) may land "
+                        + "elsewhere."
+                    : "\(Self.display(of: machine)) is not as it was at frame \(frame): "
+                        + "it has shown another size since, or the machine started again. It shows \(width) x \(height) now.",
+                suggestion: "Take a new screenshot and read the coordinates from it.",
+                actions: machine.map { [.captureScreen(machine: $0)] } ?? [], kind: .wrongInput)
         case .workerNotAnswering(let machine, let call, let after, let worker, let isInput):
             Self.said(
                 "The worker of \(machine) did not answer \(call) within \(after.spoken)"

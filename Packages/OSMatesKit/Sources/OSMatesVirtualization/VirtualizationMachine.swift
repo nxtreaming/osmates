@@ -724,25 +724,31 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         return Screenshot(png: try DisplayCapture.png(image), width: image.width, height: image.height, frame: frame)
     }
 
-    // At once once macOS was found to draw nothing of the window, with why (ADR-0071).
+    // At once once macOS was found to draw nothing of the window, with why (ADR-0071). The size, the frame and the
+    // resize come from the stream's one read (ADR-0108).
     func displayState() async throws -> DisplayState {
-        guard let display, let displayStream else { throw VirtualizationError.displayUnavailable }
-        let (frame, undrawn) = await displayStream.state()
-        return DisplayState(
-            frame: frame, width: display.width, height: display.height, pointer: input.pointer, undrawn: undrawn)
+        guard let displayStream else { throw VirtualizationError.displayUnavailable }
+        let (shown, undrawn) = await displayStream.state()
+        return state(of: shown, undrawn: undrawn)
     }
 
     func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
-        guard let display, let displayStream else { throw VirtualizationError.displayUnavailable }
-        let (frame, isSatisfied, undrawn) = await displayStream.wait(for: condition, timeout: timeout)
-        return DisplayWait(
-            state: DisplayState(
-                frame: frame, width: display.width, height: display.height, pointer: input.pointer, undrawn: undrawn),
-            isSatisfied: isSatisfied)
+        guard let displayStream else { throw VirtualizationError.displayUnavailable }
+        let (shown, isSatisfied, undrawn) = await displayStream.wait(for: condition, timeout: timeout)
+        return DisplayWait(state: state(of: shown, undrawn: undrawn), isSatisfied: isSatisfied)
     }
 
-    func perform(_ actions: [InputAction]) async throws {
-        guard let displayView, let display else { throw VirtualizationError.displayUnavailable }
+    private func state(of shown: FrameCounter.Shown, undrawn: String?) -> DisplayState {
+        DisplayState(
+            frame: shown.frame, width: shown.width, height: shown.height, pointer: input.pointer, undrawn: undrawn,
+            isResizing: shown.isResizing)
+    }
+
+    // The frame is compared with the stream's read in the same stretch on the main actor as the synthesizer takes the
+    // display's size, which the end of a reconfiguration sets for both.
+    func perform(_ actions: [InputAction], shown frame: FrameID?) async throws {
+        guard let displayView, let display, let displayStream else { throw VirtualizationError.displayUnavailable }
+        try InputAction.check(actions, against: frame, shown: state(of: displayStream.frames.shown(), undrawn: nil))
         try await InputSynthesizer(
             view: displayView, display: display, state: input, keyboard: keyboard, pointer: pointer
         ).perform(actions)
@@ -903,16 +909,22 @@ final class VirtualizationMachine: NSObject, RunningMachine {
 
 // The framework calls these on the machine's queue, the main queue here.
 extension VirtualizationMachine: @MainActor VZGraphicsDisplayObserver {
+    // New frames are expected at another size or configuration: none is good for pointer input until the end
+    // (ADR-0108).
+    func displayDidBeginReconfiguration(_ graphicsDisplay: VZGraphicsDisplay) {
+        displayStream?.reconfigurationBegan()
+    }
+
     func displayDidEndReconfiguration(_ graphicsDisplay: VZGraphicsDisplay) {
         let size = graphicsDisplay.sizeInPixels
         let density = (graphicsDisplay as? VZMacGraphicsDisplay)?.pixelsPerInch
+        displayStream?.reconfigurationEnded(width: Int(size.width), height: Int(size.height))
         guard let current = display, size.width >= 1, size.height >= 1 else { return }
         let shown = DisplaySpec(
             width: Int(size.width), height: Int(size.height), scale: requestedScale ?? current.scale,
             pixelsPerInch: density ?? current.pixelsPerInch)
         guard shown != current else { return }
         display = shown
-        displayStream?.displayChanged(width: shown.width, height: shown.height)
         eventContinuation.yield(.displayChanged(shown))
     }
 }

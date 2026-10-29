@@ -2161,7 +2161,7 @@
                 "valueName": "until"
               },
               {
-                "abstract": "For changed: a frame number; by default the frame when the command starts.",
+                "abstract": "For changed: a frame id, as vm screenshot prints it; by default the frame when the command starts.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -2371,6 +2371,25 @@
                 "parsingStrategy": "default",
                 "shouldDisplay": true,
                 "valueName": "y"
+              },
+              {
+                "abstract": "The frame the coordinates come from, as vm screenshot prints it. The input is refused when the display has shown another size, or the machine started again, since.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "frame"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "frame"
+                },
+                "shouldDisplay": true,
+                "valueName": "frame"
               }
             ],
             "commandName": "move",
@@ -2428,6 +2447,25 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "holding"
+              },
+              {
+                "abstract": "The frame the coordinates come from, as vm screenshot prints it. The input is refused when the display has shown another size, or the machine started again, since.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "frame"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "frame"
+                },
+                "shouldDisplay": true,
+                "valueName": "frame"
               },
               {
                 "abstract": "left, right, middle, back or forward.",
@@ -2514,6 +2552,25 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "holding"
+              },
+              {
+                "abstract": "The frame the coordinates come from, as vm screenshot prints it. The input is refused when the display has shown another size, or the machine started again, since.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "frame"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "frame"
+                },
+                "shouldDisplay": true,
+                "valueName": "frame"
               },
               {
                 "abstract": "Points to drag through: x1 y1 x2 y2 and so on, in guest pixels.",
@@ -2607,6 +2664,25 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "holding"
+              },
+              {
+                "abstract": "The frame the coordinates come from, as vm screenshot prints it. The input is refused when the display has shown another size, or the machine started again, since.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "frame"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "frame"
+                },
+                "shouldDisplay": true,
+                "valueName": "frame"
               },
               {
                 "abstract": "Notches to scroll down; negative scrolls up.",

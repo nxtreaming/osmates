@@ -308,14 +308,15 @@ import XPC
     @Test func carriesTheCallerAndItsEnd() throws {
         let client = InputCaller.client(UUID())
         let actions: [InputAction] = [.keyDown(.shift), .buttonDown(.left, at: DisplayPoint(x: 3, y: 4))]
+        let frame = FrameID(epoch: DisplayEpoch(rawValue: 0x5e0c_9b21), number: 1287)
         let perform = try MessageEnvelope.decode(
             WorkerRequest.self,
-            from: MessageEnvelope.encode(WorkerRequest.perform(actions, by: client, origin: .agent)))
+            from: MessageEnvelope.encode(WorkerRequest.perform(actions, by: client, origin: .agent, frame: frame)))
         let ended = try MessageEnvelope.decode(
             WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.callerEnded(client)))
         let shows = try MessageEnvelope.decode(
             WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.showWindow))
-        guard case .perform(let performed, let caller, let origin) = perform.body,
+        guard case .perform(let performed, let caller, let origin, frame) = perform.body,
             case .callerEnded(let endedCaller) = ended.body, case .showWindow = shows.body
         else {
             Issue.record("Decoded \(perform.body), \(ended.body) and \(shows.body)")

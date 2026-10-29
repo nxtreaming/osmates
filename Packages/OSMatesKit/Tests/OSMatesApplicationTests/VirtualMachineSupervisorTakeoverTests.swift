@@ -29,7 +29,7 @@ extension VirtualMachineSupervisorLeaseTests {
         }
         await #expect(throws: ServiceError.controlPausedByPerson(machine: "dev", since: since, interruptedInput: true))
         {
-            try await supervisor.perform([Self.click], on: machine.id, by: .client(UUID()), origin: .agent)
+            try await supervisor.perform([Self.click], on: machine.id, by: .client(UUID()), origin: .agent, frame: nil)
         }
         if !reportFirst {
             try await supervisor.record(.personTookControl, for: machine.id)
@@ -49,7 +49,7 @@ extension VirtualMachineSupervisorLeaseTests {
             with: .controlPausedByPerson(machine: "dev", since: .now, interruptedInput: true))
 
         await #expect(throws: ServiceError.self) {
-            try await supervisor.perform([Self.click], on: machine.id, by: .window, origin: .person)
+            try await supervisor.perform([Self.click], on: machine.id, by: .window, origin: .person, frame: nil)
         }
 
         #expect(try await supervisor.info(of: "dev").control?.isPaused == false)
@@ -182,7 +182,7 @@ extension VirtualMachineSupervisorWorkspaceTests {
                 .controlPausedByPerson(machine: "sbx", since: $0, interruptedInput: false)
             })
         let click = VirtualMachineSupervisorLeaseTests.click
-        try await supervisor.perform([click], on: machine.id, by: .client(UUID()), origin: .agent)
+        try await supervisor.perform([click], on: machine.id, by: .client(UUID()), origin: .agent, frame: nil)
         #expect(try await supervisor.info(of: "sbx").control?.isPaused == false)
         let kinds = try await events(of: machine)
         let resumed = try #require(kinds.lastIndex(of: .controlResumed(holder: "“claude”")))
@@ -263,7 +263,7 @@ extension VirtualMachineSupervisorLeaseTests {
 
         await #expect(throws: refusal) { try await supervisor.control(personHolds ? .resume : .pause, of: "dev") }
         await #expect(throws: refusal) {
-            try await supervisor.perform([Self.click], on: machine.id, by: .client(UUID()), origin: .agent)
+            try await supervisor.perform([Self.click], on: machine.id, by: .client(UUID()), origin: .agent, frame: nil)
         }
         #expect(try await supervisor.info(of: "dev").control?.isPaused == personHolds, "the lease stays as it was")
         #expect(try await pausedEvents() == (personHolds ? 1 : 0))

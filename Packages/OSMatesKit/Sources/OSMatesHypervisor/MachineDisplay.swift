@@ -26,7 +26,8 @@ extension VirtioGPU: PresentedDisplay {}
 // scanout that an OS driver presents to (ADR-0030). The one shown is the one whose guest software last set it up or
 // presented to it; and the ramfb again when its contents change while the GPU's driver has presented nothing for a
 // second, as when Windows stops with an error. While the driver replaces the scanout, for a new mode, until the guest
-// draws on the new one, the GPU's last frame stays for up to a second (ADR-0044).
+// draws on the new one, the GPU's last frame stays for up to a second (ADR-0044). The display is in one epoch while it
+// shows one size, and a guest restart starts one too (ADR-0108).
 final class MachineDisplay: Sendable {
     let ramfb: Ramfb
     private let now: @Sendable () -> ContinuousClock.Instant
@@ -56,6 +57,37 @@ final class MachineDisplay: Sendable {
         var reportedSize: (width: Int, height: Int)?
         // Guest pixels per point of the window.
         var scale: Int
+        // The epoch, the size its decisions show, and how many epochs started after the first.
+        var epoch: DisplayEpoch
+        var noted: (width: Int, height: Int)?
+        var epochStarts: UInt64 = 0
+    }
+
+    private enum Source {
+        case ramfb
+        // The GPU's scanout, which the guest drew on.
+        case drawnScanout
+        // The GPU's last drawn frame, while its driver replaces the scanout.
+        case lastFrame
+        // A scanout the guest has not drawn on, or the GPU's while the ramfb has no mode.
+        case scanout
+        // Nothing yet: the machine's own size stands in.
+        case nothing
+    }
+
+    private struct Decision {
+        var source: Source
+        var width: Int
+        var height: Int
+        var isResizing: Bool
+        var epoch: DisplayEpoch
+    }
+
+    struct Shown: Equatable {
+        var frame: FrameID
+        var width: Int
+        var height: Int
+        var isResizing: Bool
     }
 
     // How often the ramfb is sampled while the GPU is shown, and how long the GPU must have been quiet.
@@ -64,11 +96,23 @@ final class MachineDisplay: Sendable {
     // How often the ramfb's pixels are compared at most, and waits look at the frame count.
     static let frameInterval = Duration.milliseconds(10)
 
-    init(ramfb: Ramfb, scale: Int = 1, now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }) {
+    init(
+        ramfb: Ramfb, scale: Int = 1, epoch: DisplayEpoch = .random(),
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
+    ) {
         self.ramfb = ramfb
         self.now = now
-        state = Mutex(State(scale: scale))
-        ramfb.onConfigure { [weak self] in self?.state.withLock { $0.showsGPU = false } }
+        state = Mutex(State(scale: scale, epoch: epoch))
+        ramfb.onConfigure { [weak self] in
+            guard let self else { return }
+            let mode = self.ramfb.mode
+            state.withLock { state in
+                state.showsGPU = false
+                if let mode {
+                    Self.note((mode.width, mode.height), in: &state)
+                }
+            }
+        }
     }
 
     // `sizeChanged` gets each size of the engine's display rule the GPU's scanout takes, once.
@@ -152,6 +196,9 @@ final class MachineDisplay: Sendable {
             guard isDrawn || state.lastSize == nil else { return (nil, false) }
             state.lastSize = (width, height)
             state.lostScanout = nil
+            if state.showsGPU {
+                Self.note((width, height), in: &state)
+            }
             let isNew = state.reportedSize.map { $0 != (width, height) } ?? true
             state.reportedSize = (width, height)
             return (state.sizeChanged, isNew)
@@ -164,20 +211,67 @@ final class MachineDisplay: Sendable {
         handler?(width, height)
     }
 
-    // The GPU, when it is the one to show.
-    private func shown() -> (gpu: (any PresentedDisplay)?, showsGPU: Bool) {
-        let time = now()
-        return state.withLock { state in
-            if state.showsGPU, state.sampled.map({ time - $0.time >= Self.sampleInterval }) ?? true {
-                compareRamfb(&state, at: time)
-                let quiet = state.presented.map { time - $0 >= Self.quietInterval } ?? true
-                if let sampled = state.sampled, sampled.changes != state.ramfbChanges, quiet {
-                    state.showsGPU = false
-                }
-                state.sampled = (time, state.ramfbChanges)
-            }
-            return (state.gpu, state.showsGPU)
+    // The guest restarted inside the worker: its frames so far are of another run of it (ADR-0108).
+    func guestRestarted() {
+        state.withLock { state in
+            state.epoch = state.epoch.next()
+            state.epochStarts += 1
+            state.noted = nil
+            state.lastSize = nil
+            state.lastImage = nil
+            state.lostScanout = nil
         }
+    }
+
+    // Another size than the last noted starts an epoch, whether a read decides it or the guest shows it between reads.
+    private static func note(_ size: (width: Int, height: Int), in state: inout State) {
+        if let noted = state.noted, noted != size {
+            state.epoch = state.epoch.next()
+            state.epochStarts += 1
+        }
+        state.noted = size
+    }
+
+    // One hold, so a frame never names an epoch newer than its pixels; the GPU is read first as it calls in locked.
+    private func decide(standIn: (width: Int, height: Int)? = nil) -> Decision? {
+        let time = now()
+        let gpu = state.withLock { $0.gpu }
+        let drawn = gpu?.drawnSize
+        let scanout = gpu?.size
+        let ramfbSize = ramfb.mode.map { (width: $0.width, height: $0.height) }
+        return state.withLock { state in
+            sampleRamfb(&state, at: time)
+            let choice: (source: Source, size: (width: Int, height: Int), isResizing: Bool)?
+            if !state.showsGPU {
+                choice = ramfbSize.map { (.ramfb, $0, false) } ?? scanout.map { (.scanout, $0, false) }
+            } else if let drawn {
+                state.lostScanout = nil
+                choice = (.drawnScanout, drawn, false)
+            } else if keepsLastFrame(&state, at: time), let last = state.lastSize {
+                // At the same size only a kept frame of it is worth more than the new scanout.
+                let isResizing = scanout.map { $0 != last } ?? true
+                let isKept = state.lastImage.map { $0.width == last.width && $0.height == last.height } ?? false
+                choice = isResizing || isKept ? (.lastFrame, last, isResizing) : (.scanout, last, false)
+            } else {
+                choice = scanout.map { (.scanout, $0, false) } ?? ramfbSize.map { (.ramfb, $0, false) }
+            }
+            guard let shown = choice ?? standIn.map({ (.nothing, $0, false) }) else { return nil }
+            Self.note(shown.size, in: &state)
+            return Decision(
+                source: shown.source, width: shown.size.width, height: shown.size.height,
+                isResizing: shown.isResizing, epoch: state.epoch)
+        }
+    }
+
+    // While the GPU is shown, a change of the ramfb's pixels after the GPU was quiet shows the ramfb again.
+    private func sampleRamfb(_ state: inout State, at time: ContinuousClock.Instant) {
+        guard state.showsGPU, state.sampled.map({ time - $0.time >= Self.sampleInterval }) ?? true else { return }
+        compareRamfb(&state, at: time)
+        let quiet = state.presented.map { time - $0 >= Self.quietInterval } ?? true
+        if let sampled = state.sampled, sampled.changes != state.ramfbChanges, quiet {
+            state.showsGPU = false
+        }
+        state.sampled = (time, state.ramfbChanges)
     }
 
     private func compareRamfb(_ state: inout State, at time: ContinuousClock.Instant) {
@@ -189,30 +283,44 @@ final class MachineDisplay: Sendable {
     }
 
     // Whether the GPU's last drawn frame stands in for a scanout the driver is replacing.
-    private func keepsLastFrame(_ state: inout State) -> Bool {
-        let time = now()
+    private func keepsLastFrame(_ state: inout State, at time: ContinuousClock.Instant) -> Bool {
         let since = state.lostScanout ?? time
         state.lostScanout = since
         return time - since < Self.quietInterval
     }
 
-    func image() -> CGImage? {
-        let (gpu, showsGPU) = shown()
-        guard showsGPU else { return ramfb.image() ?? gpu?.image() }
-        if gpu?.isDrawn == true, let image = gpu?.image() {
+    private func image(of source: Source) -> CGImage? {
+        switch source {
+        case .ramfb:
+            return ramfb.image()
+        case .drawnScanout:
+            let gpu = state.withLock { $0.gpu }
+            guard let image = gpu?.image() else { return nil }
             state.withLock { state in
                 state.lastImage = image
                 state.lostScanout = nil
             }
             return image
+        case .scanout:
+            return state.withLock { $0.gpu }?.image()
+        case .lastFrame:
+            return state.withLock { $0.lastImage }
+        case .nothing:
+            return nil
         }
-        let kept = state.withLock { state in keepsLastFrame(&state) ? state.lastImage : nil }
-        return kept ?? gpu?.image() ?? ramfb.image()
+    }
+
+    // What the window draws: the decided source's image, or else, for drawing only, the GPU's or the ramfb's.
+    func image() -> CGImage? {
+        if let decision = decide(), let image = image(of: decision.source) {
+            return image
+        }
+        return state.withLock { $0.gpu }?.image() ?? ramfb.image()
     }
 
     // The size of what it shows, in the guest's pixels.
     var size: (width: Int, height: Int)? {
-        shownFramebuffer.map { ($0.width, $0.height) }
+        decide().map { ($0.width, $0.height) }
     }
 
     // The size a recording's video keeps: the guest's mode while its GPU's scanout shows, within the engine's sizes;
@@ -226,51 +334,79 @@ final class MachineDisplay: Sendable {
 
     // The size of what it shows, and whether that is the GPU's scanout.
     var shownFramebuffer: (width: Int, height: Int, isGPU: Bool)? {
-        let (gpu, showsGPU) = shown()
-        let ramfbSize = ramfb.mode.map { (width: $0.width, height: $0.height, isGPU: false) }
-        guard showsGPU else {
-            return ramfbSize ?? gpu?.size.map { (width: $0.width, height: $0.height, isGPU: true) }
-        }
-        if let size = gpu?.drawnSize {
-            return (size.width, size.height, true)
-        }
-        let kept = state.withLock { state in keepsLastFrame(&state) ? state.lastSize : nil }
-        return (kept ?? gpu?.size).map { (width: $0.width, height: $0.height, isGPU: true) } ?? ramfbSize
+        decide().map { ($0.width, $0.height, $0.source != .ramfb) }
     }
 
-    // Every change to what the display shows: the GPU's frames and its cursor's moves, and changes to the ramfb's
-    // pixels.
-    var frame: UInt64 {
+    // Every change to what the display shows: the GPU's frames and its cursor's moves, changes to the ramfb's pixels,
+    // and each epoch's start.
+    private func number() -> UInt64 {
         let time = now()
-        let (gpu, ramfbChanges) = state.withLock { state in
+        let (gpu, ramfbChanges, epochStarts) = state.withLock { state in
             compareRamfb(&state, at: time)
-            return (state.gpu, state.ramfbChanges)
+            return (state.gpu, state.ramfbChanges, state.epochStarts)
         }
-        return UInt64(gpu?.frameCount ?? 0) + ramfbChanges
+        return UInt64(gpu?.frameCount ?? 0) + ramfbChanges + epochStarts
     }
 
-    // Returns the frame once the condition holds or the time is up, and whether it held.
-    func wait(for condition: DisplayCondition, timeout: Duration) async throws -> (frame: UInt64, isSatisfied: Bool) {
+    var frame: FrameID {
+        let epoch = decide()?.epoch ?? state.withLock { $0.epoch }
+        return FrameID(epoch: epoch, number: number())
+    }
+
+    // The machine's size stands in while nothing shows.
+    func current(fallback: (width: Int, height: Int)) -> Shown {
+        let decision = decide(standIn: fallback)
+        let epoch = decision?.epoch ?? state.withLock { $0.epoch }
+        return Shown(
+            frame: FrameID(epoch: epoch, number: number()), width: decision?.width ?? fallback.width,
+            height: decision?.height ?? fallback.height, isResizing: decision?.isResizing ?? false)
+    }
+
+    // The frame is read between the decision and the image, so an image never names a later frame (ADR-0108).
+    func capture() async -> (png: Data, width: Int, height: Int, frame: FrameID)? {
+        var decision = decide()
+        let deadline = ContinuousClock.now + Self.quietInterval
+        while decision?.isResizing == true, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: Self.frameInterval)
+            decision = decide()
+        }
+        for _ in 0..<2 {
+            guard let decided = decision else { return nil }
+            let frame = FrameID(epoch: decided.epoch, number: number())
+            if let image = image(of: decided.source), image.width == decided.width, image.height == decided.height,
+                let png = Self.png(image)
+            {
+                return (png, image.width, image.height, frame)
+            }
+            decision = decide()
+        }
+        return nil
+    }
+
+    // Returns the display once the condition holds or the time is up, and whether it held.
+    func wait(for condition: DisplayCondition, timeout: Duration, fallback: (width: Int, height: Int)) async throws
+        -> (shown: Shown, isSatisfied: Bool)
+    {
         let deadline = ContinuousClock.now + timeout
-        var last = frame
+        var last = current(fallback: fallback).frame
         var changed = ContinuousClock.now
         while true {
-            let current = frame
+            let shown = current(fallback: fallback)
             let time = ContinuousClock.now
-            if current != last {
-                last = current
+            if shown.frame != last {
+                last = shown.frame
                 changed = time
             }
             switch condition {
-            case .changed(let since) where current > since:
-                return (current, true)
+            case .changed(let since) where shown.frame.changed(since: since):
+                return (shown, true)
             case .stable(let quiet) where time - changed >= quiet:
-                return (current, true)
+                return (shown, true)
             default:
                 break
             }
             if time >= deadline {
-                return (current, false)
+                return (shown, false)
             }
             try await Task.sleep(for: Self.frameInterval)
         }
@@ -278,16 +414,20 @@ final class MachineDisplay: Sendable {
 
     // With a size, the image scaled down to at most that many pixels on its long side, for a thumbnail (ADR-0047).
     func png(maxPixelSize: Int? = nil) -> (data: Data, width: Int, height: Int)? {
-        guard let shown = image(), let image = maxPixelSize.map({ Self.scaled(shown, to: $0) }) ?? shown else {
-            return nil
-        }
+        guard let shown = image(), let image = maxPixelSize.map({ Self.scaled(shown, to: $0) }) ?? shown,
+            let data = Self.png(image)
+        else { return nil }
+        return (data, image.width, image.height)
+    }
+
+    private static func png(_ image: CGImage) -> Data? {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
             return nil
         }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else { return nil }
-        return (data as Data, image.width, image.height)
+        return data as Data
     }
 
     static func scaled(_ image: CGImage, to maxPixelSize: Int) -> CGImage? {

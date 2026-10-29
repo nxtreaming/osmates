@@ -27,8 +27,10 @@ struct XPCMachineControl: MachineControl {
         }
     }
 
-    func perform(_ actions: [InputAction], by caller: InputCaller, origin: InputOrigin) async throws {
-        try await send(.perform(actions, by: caller, origin: origin)) { if case .done = $0 { () } else { nil } }
+    func perform(_ actions: [InputAction], by caller: InputCaller, origin: InputOrigin, frame: FrameID?) async throws {
+        try await send(.perform(actions, by: caller, origin: origin, frame: frame)) {
+            if case .done = $0 { () } else { nil }
+        }
     }
 
     func callerEnded(_ caller: InputCaller) async throws {

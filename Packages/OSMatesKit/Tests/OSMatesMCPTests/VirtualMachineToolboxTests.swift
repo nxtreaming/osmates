@@ -378,7 +378,7 @@ import Testing
         #expect(result["structuredContent"] == nil)
         #expect(result["content"]?.arrayValue?.first?["mimeType"] == "image/jpeg")
         let description = text(result)
-        #expect(description.contains("frame_id 1") && description.contains("512 x 384"))
+        #expect(description.contains("frame_id 5e0c9b21-1") && description.contains("512 x 384"))
         #expect(description.contains("screenshot_width 512"))
     }
 
@@ -399,7 +399,8 @@ import Testing
             "screen_wait", ["vm": "alpine", "until": "stable", "screenshot": false, "timeout_seconds": 1])
 
         #expect(result["structuredContent"]?["satisfied"] == true)
-        #expect(text(result).contains("frame_id 1"))
+        #expect(result["structuredContent"]?["frame_id"] == "5e0c9b21-1")
+        #expect(text(result).contains("frame_id 5e0c9b21-1"))
     }
 
     @Test func readsTheScreensTextWithBoxesInTheCallsCoordinates() async throws {
@@ -894,7 +895,7 @@ import Testing
         let destination = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
         CGImageDestinationAddImage(destination, image, nil)
         #expect(CGImageDestinationFinalize(destination))
-        return Screenshot(png: data as Data, width: width, height: height, frame: 1)
+        return Screenshot(png: data as Data, width: width, height: height)
     }
 }
 

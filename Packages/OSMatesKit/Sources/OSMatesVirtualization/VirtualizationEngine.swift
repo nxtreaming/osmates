@@ -60,8 +60,8 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     public typealias VideoMaker =
         @Sendable (_ file: URL, _ width: Int, _ height: Int, _ limits: VideoLimits, _ frames: @escaping VideoFrames)
         throws -> any VideoRecording
-    // The display's newest picture when its frame number is not `after`.
-    public typealias VideoFrames = @Sendable (_ after: UInt64?) async -> (image: CGImage, frame: UInt64)?
+    // The display's newest picture when its frame is not `after`.
+    public typealias VideoFrames = @Sendable (_ after: FrameID?) async -> (image: CGImage, frame: FrameID)?
 
     // FUSEServer.checkFolder, which the worker's composition root hands in (ADR-0082).
     public typealias ShareFolderCheck =

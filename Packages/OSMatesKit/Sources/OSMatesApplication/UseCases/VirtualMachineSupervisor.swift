@@ -1623,15 +1623,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     static let maximumDisplayWait = Duration.seconds(300)
 
-    public func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
-        try await perform(actions, on: id, by: .osmatesd, origin: .person)
+    public func perform(_ actions: [InputAction], on id: VirtualMachineID, frame: FrameID?) async throws {
+        try await perform(actions, on: id, by: .osmatesd, origin: .person, frame: frame)
     }
 
-    // The worker checks the points against what the display shows when the actions run (ADR-0044). A client's machine
-    // is noted before the actions go: of a list that fails part way, any may have (ADR-0074). An agent's input stops in
-    // the worker once the person uses the window (ADR-0077 point 9).
+    // The worker checks the points against what the display shows when the actions run (ADR-0044), and a frame's epoch
+    // (ADR-0108). A client's machine is noted before the actions go: of a list that fails part way, any may have
+    // (ADR-0074). An agent's input stops in the worker once the person uses the window (ADR-0077 point 9).
     public func perform(
-        _ actions: [InputAction], on id: VirtualMachineID, by caller: InputCaller, origin: InputOrigin
+        _ actions: [InputAction], on id: VirtualMachineID, by caller: InputCaller, origin: InputOrigin,
+        frame: FrameID?
     ) async throws {
         let control = try await controllableMachine(id)
         do {
@@ -1645,20 +1646,20 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if case .client = caller, actions.contains(where: \.leavesInputDown) {
             leftDown[caller, default: []].insert(id)
         }
-        try await perform(actions, on: id, with: control, by: caller, origin: origin)
+        try await perform(actions, on: id, with: control, by: caller, origin: origin, frame: frame)
     }
 
     // The worker's pause error pauses the lease as its report of the person's touch does, whichever comes first, so
     // that the session's next change is refused (ADR-0085).
     private func perform(
         _ actions: [InputAction], on id: VirtualMachineID, with control: any MachineControl, by caller: InputCaller,
-        origin: InputOrigin
+        origin: InputOrigin, frame: FrameID?
     ) async throws {
         do {
             try await answeredInput(
                 by: id, call: "the input", own: InputAction.answerBound(actions) * timing.answerScale
             ) {
-                try await control.perform(actions, by: caller, origin: origin)
+                try await control.perform(actions, by: caller, origin: origin, frame: frame)
             }
         } catch ServiceError.controlPausedByPerson(let machine, let since, let interrupted) where origin == .agent {
             await pauseControl(of: id, at: since)
@@ -1876,17 +1877,20 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             let quiet = DisplayCondition.stable(quiet: timing.signInQuiet)
             _ = try await waitForDisplay(of: id, with: control, until: quiet, timeout: timing.signInSettle)
             let lifting = try await displayState(of: id, with: control).frame
-            try await perform([.press(Keystroke(.control))], on: id, with: control, by: .osmatesd, origin: origin)
+            try await perform(
+                [.press(Keystroke(.control))], on: id, with: control, by: .osmatesd, origin: origin, frame: nil)
             _ = try await waitForDisplay(
                 of: id, with: control, until: .changed(since: lifting), timeout: timing.signInSettle)
             _ = try await waitForDisplay(of: id, with: control, until: quiet, timeout: timing.signInSettle)
         } else {
             try await Task.sleep(for: timing.signInUndrawnBefore)
-            try await perform([.press(Keystroke(.control))], on: id, with: control, by: .osmatesd, origin: origin)
+            try await perform(
+                [.press(Keystroke(.control))], on: id, with: control, by: .osmatesd, origin: origin, frame: nil)
             try await Task.sleep(for: timing.signInUndrawnAfter)
         }
         try await perform(
-            [.type(password), .press(Keystroke(.return))], on: id, with: control, by: .osmatesd, origin: origin)
+            [.type(password), .press(Keystroke(.return))], on: id, with: control, by: .osmatesd, origin: origin,
+            frame: nil)
         let unseen = shown.undrawn == nil ? "" : " The password was typed while OSMates could not see the screen."
         guard let before else {
             return Verification(
@@ -3717,8 +3721,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
 extension VirtualMachineSupervisor: ClientSessions {
     // The person's sessions: the app's and the command line's (ADR-0077 point 1).
-    public func perform(_ actions: [InputAction], on id: VirtualMachineID, by caller: InputCaller) async throws {
-        try await perform(actions, on: id, by: caller, origin: .person)
+    public func perform(
+        _ actions: [InputAction], on id: VirtualMachineID, by caller: InputCaller, frame: FrameID?
+    ) async throws {
+        try await perform(actions, on: id, by: caller, origin: .person, frame: frame)
     }
 
     // A worker that is gone has nothing of the caller's down; one that stops may still, while Windows works on its

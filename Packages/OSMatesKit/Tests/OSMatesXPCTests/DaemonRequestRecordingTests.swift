@@ -13,7 +13,7 @@ import Testing
             #expect(request.changesScreen == !request.isReadOnly, "\(request)")
         }
         let id = DaemonRequestAuditTests.id
-        #expect(DaemonRequest.perform([.type("x")], machine: id).changesScreen)
+        #expect(DaemonRequest.perform([.type("x")], machine: id, frame: nil).changesScreen)
         #expect(DaemonRequest.guest(.elementAction(ElementAction(ref: "e", kind: .invoke)), machine: id).changesScreen)
         #expect(DaemonRequest.startJob(.deleteMachine("dev"), file: nil).changesScreen)
         #expect(!DaemonRequest.screenshot(id).changesScreen)
@@ -22,7 +22,8 @@ import Testing
     }
 
     @Test func recordsScreenshotTreeAndRefusalReplies() {
-        let shot = Screenshot(png: Data([1]), width: 1, height: 1, frame: 2)
+        let shot = Screenshot(
+            png: Data([1]), width: 1, height: 1, frame: FrameID(epoch: DisplayEpoch(rawValue: 1), number: 2))
         let tree = AccessibilityTree(displayWidth: 1, displayHeight: 1, scope: .focused, elements: [], walked: 0)
         #expect(DaemonReply.screenshot(shot).recorded == .screenshot(shot))
         #expect(DaemonReply.guest(.accessibilityTree(tree)).recorded == .tree(tree))
@@ -42,7 +43,8 @@ import Testing
         let actions: [InputAction] =
             [.type("secret-61"), .paste("paste-62"), .press(Keystroke(.a))]
             + Array(repeating: .click(at: point, button: .left, count: 1, modifiers: []), count: 70)
-        let (pointer, more) = DaemonRequest.perform(actions, machine: DaemonRequestAuditTests.id).recordedPointer
+        let (pointer, more) = DaemonRequest.perform(actions, machine: DaemonRequestAuditTests.id, frame: nil)
+            .recordedPointer
         #expect(pointer.count == 64 && more == 6)
         #expect(!"\(pointer)".contains("secret-61") && !"\(pointer)".contains("paste-62"))
         #expect(DaemonRequest.screenshot(DaemonRequestAuditTests.id).recordedPointer.actions.isEmpty)

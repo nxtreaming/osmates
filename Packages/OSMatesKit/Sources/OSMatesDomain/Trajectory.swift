@@ -187,7 +187,7 @@ public struct TrajectoryStepExtra: Codable, Hashable, Sendable {
     public var requests: [TrajectoryRequest]?
     public var pointer: [RecordedPointer]?
     public var morePointer: Int?
-    public var frames: [UInt64]?
+    public var frames: [FrameID]?
     public var trees: [String]?
     public var casts: [String]?
     // The step's image is the newest screen before it: the step changed nothing OSMates saw.

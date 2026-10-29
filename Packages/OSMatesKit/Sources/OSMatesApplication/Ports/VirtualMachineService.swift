@@ -27,7 +27,8 @@ public protocol VirtualMachineService: Sendable {
     func displayState(of id: VirtualMachineID) async throws -> DisplayState
     func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration) async throws
         -> DisplayWait
-    func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws
+    // A frame keeps pointer actions to its epoch (ADR-0108).
+    func perform(_ actions: [InputAction], on id: VirtualMachineID, frame: FrameID?) async throws
     // The person asked for the machine's window; the worker answers once the window has their attention (ADR-0074).
     func showWindow(of id: VirtualMachineID) async throws
     // Changes the display of a running machine, or the configuration of a stopped one; without a scale, it keeps the
@@ -122,6 +123,10 @@ public protocol JobService: Sendable {
 }
 
 extension VirtualMachineService {
+    public func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
+        try await perform(actions, on: id, frame: nil)
+    }
+
     public func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop) async throws -> String? {
         try await stop(id, force: force, workspace: workspace, discardingMemory: false)
     }

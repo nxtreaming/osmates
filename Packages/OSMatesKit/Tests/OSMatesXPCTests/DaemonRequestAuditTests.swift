@@ -28,8 +28,10 @@ import Testing
         .status, .start(spec), .stop(id, force: false, workspace: .take, discardingMemory: false),
         .suspendMachine(named: "dev"), .pause(id), .resume(id), .listVirtualMachines, .info(machine: "dev"),
         .changeSetting(.clipboard(.off), machine: "dev"), .remountShares(machine: "dev"), .screenshot(id),
-        .displayState(id), .waitForDisplay(id, until: .changed(since: 1), timeout: .seconds(1)),
-        .perform([.type("x")], machine: id), .showWindow(machine: id),
+        .displayState(id),
+        .waitForDisplay(
+            id, until: .changed(since: FrameID(epoch: DisplayEpoch(rawValue: 1), number: 1)), timeout: .seconds(1)),
+        .perform([.type("x")], machine: id, frame: nil), .showWindow(machine: id),
         .resizeDisplay(machine: "dev", width: 800, height: 600, scale: nil),
         .waitForGuestAgent(id, wait: .seconds(1)), .signIn(machine: "dev", assumingLocked: false),
         .setPassword("pw-7f3a", machine: "dev"), .sshEndpoint(machine: "dev", user: nil, renewHostKey: false),
@@ -150,6 +152,16 @@ import Testing
         #expect(DaemonRequest.verifyAudit.caseName == "verifyAudit" && DaemonRequest.status.caseName == "status")
     }
 
+    // A perform that names a frame keeps it, as the screenshot it came from keeps its own (ADR-0108).
+    @Test func recordsTheFrameAnInputNames() throws {
+        let frame = try #require(FrameID("5e0c9b21-1287"))
+        let click = InputAction.click(at: DisplayPoint(x: 1, y: 2), button: .left, count: 1, modifiers: [])
+        let named = try #require(DaemonRequest.perform([click], machine: Self.id, frame: frame).auditCall(by: .agent))
+        #expect(named.op == "perform" && named.detail["frame"] == "5e0c9b21-1287")
+        let unnamed = try #require(DaemonRequest.perform([click], machine: Self.id, frame: nil).auditCall(by: .agent))
+        #expect(unnamed.detail["frame"] == nil)
+    }
+
     @Test func keepsNoErrorTextOfRequestsThatCarrySecrets() {
         let secret: [DaemonRequest] = [
             .startJob(.execute(machine: "dev", process: Self.process, input: nil), file: nil),
@@ -160,7 +172,7 @@ import Testing
                 file: nil),
             .startJob(.resumeCreation("x"), file: nil),
             .startJob(.clipboard(ClipboardFileTransfer(machine: "dev", direction: .toGuest, paths: [])), file: nil),
-            .perform([.type("x")], machine: Self.id), .setPassword("x", machine: "dev"),
+            .perform([.type("x")], machine: Self.id, frame: nil), .setPassword("x", machine: "dev"),
             .signIn(machine: "dev", assumingLocked: false),
         ]
         let secretGuests: [GuestRequest] = [

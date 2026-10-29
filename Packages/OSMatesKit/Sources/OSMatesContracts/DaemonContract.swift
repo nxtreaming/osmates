@@ -66,7 +66,8 @@ public enum DaemonRequest: Codable, Sendable {
     case screenshot(VirtualMachineID)
     case displayState(VirtualMachineID)
     case waitForDisplay(VirtualMachineID, until: DisplayCondition, timeout: Duration)
-    case perform([InputAction], machine: VirtualMachineID)
+    // A frame keeps pointer actions to its epoch (ADR-0108).
+    case perform([InputAction], machine: VirtualMachineID, frame: FrameID?)
     case showWindow(machine: VirtualMachineID)
     case resizeDisplay(machine: String, width: Int, height: Int, scale: Int?)
     case guest(GuestRequest, machine: VirtualMachineID)
@@ -253,7 +254,7 @@ public enum WorkerRequest: Codable, Sendable {
     case displayState
     case waitForDisplay(DisplayCondition, timeout: Duration)
     // osmatesd names the caller: the client's session, or itself (ADR-0074).
-    case perform([InputAction], by: InputCaller, origin: InputOrigin)
+    case perform([InputAction], by: InputCaller, origin: InputOrigin, frame: FrameID?)
     case callerEnded(InputCaller)
     case showWindow
     // An agent's lease, which the window shows (ADR-0077 point 12).

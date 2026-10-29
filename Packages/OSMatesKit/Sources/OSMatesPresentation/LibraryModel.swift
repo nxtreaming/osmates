@@ -523,7 +523,8 @@ public final class LibraryModel {
             }
         case .openPage(let link):
             return link.url
-        case .shutDown, .signIn, .setPassword, .snapshotWithoutMemory, .pushWorkspace, .listImages, .openLoginItems:
+        case .shutDown, .signIn, .setPassword, .snapshotWithoutMemory, .pushWorkspace, .listImages, .openLoginItems,
+            .captureScreen:
             break
         }
         return nil

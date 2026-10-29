@@ -22,7 +22,8 @@ public enum ServiceErrorSamples {
         case diskGrowthNeedsClones, installationEnded, sshUnavailable, sshHostKeyChanged, sshHostKeysUnreadable
         case settingOutOfRange, soundNotOnThisMachine, videoRefused
         case settingNeedsStoppedMachine, ambiguousSnapshot, snapshotNameInUse, guestAgentSilent, guestAgentStalled
-        case guestProcessLost, displayNotDrawn, workerNotAnswering, inputNotSent, notPermitted, approvalPending
+        case guestProcessLost, displayNotDrawn, frameOutdated, frameOutdatedWhileResizing, workerNotAnswering
+        case inputNotSent, notPermitted, approvalPending
         case approvalRefused, approvalExpired, controlHeld, controlPausedByPerson, controlEnded, controlEndedAsItStarted
         case notThisSessionsProcess, notThisSessionsJob, invalidForward, forwardUnavailable, guestConnectFailed
         case noSuchGuestTunnel, workspaceRefused, noWorkspace, gitUnavailable, updatePending, otherBuild
@@ -49,6 +50,7 @@ public enum ServiceErrorSamples {
     static let machine = "mac3"
     static let id = VirtualMachineID()
     static let job = JobID()
+    static let frame = FrameID(epoch: DisplayEpoch(rawValue: 0x5e0c_9b21), number: 1287)
     static let silence = GuestSilence(agentSilentFor: .seconds(40), quietFor: .seconds(30), answeredSinceStart: true)
     static let problem = HostNetworkProblem(
         step: .startMachine, cause: .noAnswer(afterMilliseconds: 15000),
@@ -141,6 +143,8 @@ public enum ServiceErrorSamples {
         case .guestAgentStalled: .guestAgentStalled
         case .guestProcessLost: .guestProcessLost
         case .displayNotDrawn: .displayNotDrawn
+        case .frameOutdated(_, _, _, _, true): .frameOutdatedWhileResizing
+        case .frameOutdated: .frameOutdated
         case .workerNotAnswering: .workerNotAnswering
         case .inputNotSent: .inputNotSent
         case .notPermitted: .notPermitted
@@ -266,6 +270,10 @@ public enum ServiceErrorSamples {
             .guestAgentStalled(machine: machine, program: "make", pid: 812, silence: silence, capped: false)
         case .guestProcessLost: .guestProcessLost("the guest restarted")
         case .displayNotDrawn: .displayNotDrawn("macOS draws nothing of the window while it is hidden.")
+        case .frameOutdated:
+            .frameOutdated(machine: machine, frame: frame, width: 1920, height: 1200, isResizing: false)
+        case .frameOutdatedWhileResizing:
+            .frameOutdated(machine: machine, frame: frame, width: 1920, height: 1200, isResizing: true)
         case .workerNotAnswering:
             .workerNotAnswering(machine: machine, call: "the stop", after: .seconds(10), worker: 4242, isInput: false)
         case .inputNotSent: .inputNotSent(machine: machine, earlierUnansweredFor: .seconds(40), worker: 4242)
@@ -338,6 +346,7 @@ public enum RecoveryActionSamples {
         case .listImages: .listImages
         case .openPage: .openPage(.windowsArm64Download)
         case .openLoginItems: .openLoginItems
+        case .captureScreen: .captureScreen(machine: "debian")
         }
     }
 

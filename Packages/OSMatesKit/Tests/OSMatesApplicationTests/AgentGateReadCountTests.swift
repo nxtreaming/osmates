@@ -40,7 +40,7 @@ import Testing
         try await world.run(machine)
         try await world.grant(scopes, on: .machine("dev"))
         let gate = world.gate(try await world.session())
-        try await gate.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent)
+        try await gate.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent, frame: nil)
         return (machine, gate)
     }
 
@@ -49,7 +49,9 @@ import Testing
         let begun = world.control.begunControls.count
         let performed = world.control.performers.count
 
-        let added = try await added { try await gate.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent) }
+        let added = try await added {
+            try await gate.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent, frame: nil)
+        }
 
         #expect(added == Reads(configurations: 1))
         #expect(world.control.performers.count == performed + 1)
@@ -75,7 +77,9 @@ import Testing
         let begun = world.control.begunControls.count
         let performed = world.control.performers.count
 
-        let added = try await added { try await gate.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent) }
+        let added = try await added {
+            try await gate.perform([.press(Keystroke(.shift))], on: machine.id, by: .agent, frame: nil)
+        }
 
         #expect(added == Reads(configurations: 2, snapshots: 1))
         #expect(world.control.begunControls.count == begun + 1)
@@ -95,7 +99,9 @@ import Testing
         try await world.grant([.input], on: .machine("dev"))
         let gate = world.gate(try await world.session())
 
-        let added = try await added { try await gate.perform([.press(Keystroke(.shift))], on: spec.id, by: .agent) }
+        let added = try await added {
+            try await gate.perform([.press(Keystroke(.shift))], on: spec.id, by: .agent, frame: nil)
+        }
 
         #expect(added == Reads(configurations: 2))
         #expect(world.control.begunControls.count == 1)
@@ -110,9 +116,11 @@ import Testing
         let gate = world.gate(try await world.session())
         let clone = try await gate.cloneMachine(CloneRequest(source: "dev", name: "copy"))
         try await world.run(clone)
-        try await gate.perform([.press(Keystroke(.shift))], on: clone.id, by: .agent)
+        try await gate.perform([.press(Keystroke(.shift))], on: clone.id, by: .agent, frame: nil)
 
-        let added = try await added { try await gate.perform([.press(Keystroke(.shift))], on: clone.id, by: .agent) }
+        let added = try await added {
+            try await gate.perform([.press(Keystroke(.shift))], on: clone.id, by: .agent, frame: nil)
+        }
 
         #expect(added == Reads(configurations: 2))
     }

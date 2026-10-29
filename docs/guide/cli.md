@@ -99,13 +99,14 @@ osmates vm wait dev --until stable
 osmates vm type dev "hello\n"
 osmates vm key dev ctrl+c
 osmates vm click dev 250 150 --button right --holding shift
+osmates vm click dev 250 150 --frame 5e0c9b21-1287
 osmates vm drag dev 100 100 300 200
 osmates vm scroll dev 250 150 --dy 3
 osmates vm elements win
 osmates vm act win kqzxw41 set-value "hello"
 ```
 
-Coordinates are guest pixels from the top-left corner, as in screenshots. `vm type` types at the keyboard's pace, and `--method paste` goes through the guest's clipboard. `vm elements` and `vm act` read and use the controls of a Windows or macOS machine.
+Coordinates are guest pixels from the top-left corner, as in screenshots. With `--frame`, the frame `vm screenshot` printed, a click is refused once the display has shown another size, or the machine started again, since that screenshot. `vm type` types at the keyboard's pace, and `--method paste` goes through the guest's clipboard. `vm elements` and `vm act` read and use the controls of a Windows or macOS machine.
 
 `vm start --no-window` starts a machine with its window closed. Screenshots and input still work, and its Dock icon opens the window. A snapshot revert that starts the machine again keeps the window closed.
 

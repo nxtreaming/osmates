@@ -79,7 +79,7 @@ extension DaemonRequest {
         switch self {
         case .start(let spec): AuditMachine(id: spec.id, name: spec.name)
         case .stop(let id, _, _, _), .pause(let id), .resume(let id), .screenshot(let id), .displayState(let id),
-            .waitForDisplay(let id, _, _), .perform(_, let id), .showWindow(let id), .guest(_, let id),
+            .waitForDisplay(let id, _, _), .perform(_, let id, _), .showWindow(let id), .guest(_, let id),
             .waitForGuestAgent(let id, _), .thumbnail(let id), .checkIn(let id, _), .report(_, let id),
             .reportProgress(_, let id), .reportStep(_, _, let id), .record(_, let id):
             AuditMachine(id: id)
@@ -118,7 +118,7 @@ extension DaemonRequest {
                 "discardMemory": AuditValue(discardingMemory),
             ]
         case .changeSetting(let change, _): AuditDetail.settingChange(change)
-        case .perform(let actions, _): AuditDetail.input(actions)
+        case .perform(let actions, _, let frame): AuditDetail.input(actions, frame: frame)
         case .resizeDisplay(_, let width, let height, let scale):
             ["width": AuditValue(width), "height": AuditValue(height)].merging(
                 scale.map { ["scale": AuditValue($0)] } ?? [:]

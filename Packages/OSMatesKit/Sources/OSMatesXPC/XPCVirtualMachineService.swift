@@ -97,8 +97,8 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         }
     }
 
-    public func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
-        try await perform(.perform(actions, machine: id), "perform")
+    public func perform(_ actions: [InputAction], on id: VirtualMachineID, frame: FrameID?) async throws {
+        try await perform(.perform(actions, machine: id, frame: frame), "perform")
     }
 
     public func showWindow(of id: VirtualMachineID) async throws {

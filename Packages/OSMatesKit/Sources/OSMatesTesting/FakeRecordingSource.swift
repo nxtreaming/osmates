@@ -6,14 +6,21 @@ import Synchronization
 // Scripted screens, undrawn windows, slow captures and waits for a still display that hold until released.
 public final class FakeRecordingSource: RecordingSource, Sendable {
     public struct Shown: Sendable {
-        public var frame: UInt64
+        // The epoch of the frames given by number.
+        public static let epoch = DisplayEpoch(rawValue: 0x0000_00e1)
+
+        public var frame: FrameID
         public var png: Data
         public var undrawn: String?
 
-        public init(frame: UInt64, png: Data, undrawn: String? = nil) {
+        public init(frame: FrameID, png: Data, undrawn: String? = nil) {
             self.frame = frame
             self.png = png
             self.undrawn = undrawn
+        }
+
+        public init(frame number: UInt64, png: Data, undrawn: String? = nil) {
+            self.init(frame: FrameID(epoch: Self.epoch, number: number), png: png, undrawn: undrawn)
         }
     }
 

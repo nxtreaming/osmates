@@ -33,14 +33,16 @@ extension IntegrationTests {
             let machine = try environment.makeMachine(
                 named: name, display: Self.display, kernelOptions: "osmates.slowreader=40")
             try environment.start(machine)
+            try await waitForInput(on: machine.spec, in: environment)
+            return machine.spec
+        }
+
+        func waitForInput(on spec: VirtualMachineSpec, in environment: IntegrationEnvironment) async throws {
+            _ = try #require(try await environment.waitForConsole(spec, containing: "OSMATES-TEST-GUEST display"))
             _ = try #require(
-                try await environment.waitForConsole(machine.spec, containing: "OSMATES-TEST-GUEST display"))
-            _ = try #require(
-                try await environment.waitForConsole(machine.spec, containing: "OSMATES-TEST-GUEST input-device event1")
-            )
+                try await environment.waitForConsole(spec, containing: "OSMATES-TEST-GUEST input-device event1"))
             // evtest prints a device's capabilities before it reports events.
             try await Task.sleep(for: .seconds(2))
-            return machine.spec
         }
 
         // Runs `osmates vm <command> <machine> <arguments>` and returns the input events the guest reported for it.
@@ -501,19 +503,119 @@ extension IntegrationTests {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "m1-frames", in: environment)
             defer { stop(spec, in: environment) }
-            func frame() throws -> UInt64 {
+            func frame() throws -> FrameID {
                 let output = try environment.run(
                     environment.cli, "vm", "wait", spec.name, "--until", "stable", "--quiet", "300")
-                return try #require(UInt64(output.filter(\.isNumber)))
+                return try Self.frame(in: output)
             }
 
             let before = try frame()
             try environment.run(environment.cli, "vm", "key", spec.name, "shift")
             let started = ContinuousClock.now
             let changed = try environment.run(
-                environment.cli, "vm", "wait", spec.name, "--since", String(before), "--timeout", "5")
+                environment.cli, "vm", "wait", spec.name, "--since", before.description, "--timeout", "5")
             #expect(ContinuousClock.now - started < .seconds(2))
-            #expect(try #require(UInt64(changed.filter(\.isNumber))) > before)
+            #expect(try Self.frame(in: changed).changed(since: before))
+        }
+
+        // The frame id `vm screenshot` and `vm wait` print.
+        static func frame(in output: String) throws -> FrameID {
+            try #require(
+                output.firstMatch(of: /[Ff]rame ([0-9a-f]{8}-[0-9]+)/).flatMap { FrameID(String($0.output.1)) },
+                "\(output)")
+        }
+
+        // AG-21: pointer input that names a frame is refused once the display has shown another size, or the machine
+        // started again, since that frame, with nothing reaching the guest; a frame of the display as it is lands at
+        // its pixel. A screenshot right after a resize is of the new size (ADR-0108).
+        @Test(.timeLimit(.minutes(10))) func refusesInputFromBeforeAResizeOrARestart() async throws {
+            let environment = try #require(environment)
+            let machine = try environment.makeMachine(
+                named: "ag21-frames", display: Self.display, kernelOptions: "osmates.slowreader=40")
+            try environment.start(machine)
+            let spec = machine.spec
+            defer { stop(spec, in: environment) }
+            try await waitForInput(on: spec, in: environment)
+            func screenshot(_ name: String) throws -> (frame: FrameID, image: CGImage) {
+                let file = environment.workDirectory.appending(path: "ag21-\(name).png")
+                let output = try environment.run(environment.cli, "vm", "screenshot", spec.name, "--output", file.path)
+                return (try Self.frame(in: output), try TestPattern.image(fromPNG: Data(contentsOf: file)))
+            }
+            func refused(_ frame: FrameID, shows size: String) async throws {
+                let mark = environment.console(of: spec).count
+                let refusal = #expect(throws: CommandFailure.self) {
+                    try environment.run(environment.cli, "vm", "click", spec.name, "250", "150", "--frame", "\(frame)")
+                }
+                #expect(refusal?.status == 65, "\(String(describing: refusal))")
+                #expect(refusal?.output.contains("It shows \(size) now.") == true, "\(String(describing: refusal))")
+                #expect(refusal?.output.contains("osmates vm screenshot \(spec.name)") == true)
+                try await Task.sleep(for: .seconds(2))
+                #expect(events(since: mark, on: spec, in: environment).isEmpty, "the refused click reached the guest")
+            }
+            func lands(_ events: [InputEvent], at point: (x: Int, y: Int)) throws {
+                let x = try #require(events.last { $0.code == "ABS_X" }?.value)
+                let y = try #require(events.last { $0.code == "ABS_Y" }?.value)
+                #expect(abs(pixel(x, across: Self.display.width) - point.x) <= 1, "\(events)")
+                #expect(abs(pixel(y, across: Self.display.height) - point.y) <= 1, "\(events)")
+            }
+
+            let a = try screenshot("a").frame
+            try lands(
+                try await events(from: "click", "250", "150", "--frame", "\(a)", on: spec, in: environment),
+                at: (250, 150))
+
+            // The wait keeps the stream running, so the resize reconfigures it.
+            try environment.run(environment.cli, "vm", "wait", spec.name, "--until", "stable", "--quiet", "300")
+            try environment.run(environment.cli, "vm", "resize", spec.name, "1281x801")
+            let odd = try screenshot("odd")
+            #expect(odd.image.width == 1281 && odd.image.height == 801)
+            #expect(odd.frame.epoch != a.epoch)
+            try environment.run(environment.cli, "vm", "resize", spec.name, "1280x800")
+            try await refused(a, shows: "1280 x 800")
+
+            let session = try MCPSession(environment: environment, machine: spec.name)
+            defer { session.close() }
+            let mark = environment.console(of: spec).count
+            let result = try session.call(
+                "input_actions",
+                [
+                    "vm": spec.name, "frame_id": "\(a)",
+                    "actions": [["action": "left_click", "coordinate": [250, 150]]],
+                ])
+            let error = (result["structuredContent"] as? [String: Any])?["error"] as? [String: Any]
+            #expect(result["isError"] as? Bool == true && error?["code"] as? String == "frameOutdated", "\(result)")
+            #expect(error?["kind"] as? String == "wrongInput")
+            try await Task.sleep(for: .seconds(2))
+            #expect(events(since: mark, on: spec, in: environment).isEmpty, "the refused click reached the guest")
+            let asked = ContinuousClock.now
+            let waited = try session.call(
+                "screen_wait", ["vm": spec.name, "since_frame": "\(a)", "screenshot": false, "timeout_seconds": 10])
+            #expect(ContinuousClock.now - asked < .seconds(1), "a frame of another epoch is a change")
+            #expect((waited["structuredContent"] as? [String: Any])?["satisfied"] as? Bool == true, "\(waited)")
+
+            // The console keeps its 1024 x 768 mode between bars: the new frame's centre is its centre.
+            let b = try screenshot("b").frame
+            try lands(
+                try await events(from: "move", "640", "400", "--frame", "\(b)", on: spec, in: environment),
+                at: (Self.display.width / 2, Self.display.height / 2))
+
+            // At the machine's own size again, a stop and a start refuse the last frame of the run before.
+            try environment.run(environment.cli, "vm", "resize", spec.name, "1024x768")
+            let c = try screenshot("c").frame
+            let console = environment.console(of: spec).count
+            environment.stop(spec)
+            try environment.start(machine)
+            let emptied = try await environment.eventually(timeout: .seconds(30)) {
+                environment.console(of: spec).count < console
+            }
+            #expect(emptied, "the worker of the second start emptied the console log")
+            try await waitForInput(on: spec, in: environment)
+            try await refused(c, shows: "1024 x 768")
+            let d = try screenshot("d").frame
+            #expect(d.epoch != c.epoch)
+            try lands(
+                try await events(from: "click", "250", "150", "--frame", "\(d)", on: spec, in: environment),
+                at: (250, 150))
         }
     }
 }

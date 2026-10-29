@@ -68,8 +68,12 @@ import Testing
     ) -> RecordingIndexLine {
         .screen(
             at: date, seq: seq, cause: cause, after: after,
-            screenshot: Screenshot(png: Data(sha.utf8), width: 1280, height: 800, frame: frame),
+            screenshot: Screenshot(png: Data(sha.utf8), width: 1280, height: 800, frame: Self.frame(frame)),
             file: "screens/\(sha).png", sha256: sha)
+    }
+
+    static func frame(_ number: UInt64) -> FrameID {
+        FrameID(epoch: DisplayEpoch(rawValue: 0x5e0c_9b21), number: number)
     }
 
     func build(_ trail: Trail, _ index: [RecordingIndexLine], path: (String) -> String = RecordingFiles.exported)
@@ -147,7 +151,7 @@ import Testing
         ).document
         let steps = agentSteps(document)
         #expect(images(steps[0]) == ["images/aa.png"] && images(steps[1]) == ["images/bb.png"])
-        #expect(steps[1].extra?.osmates.frames == [5] && steps[1].extra?.osmates.unchanged == nil)
+        #expect(steps[1].extra?.osmates.frames == [Self.frame(5)] && steps[1].extra?.osmates.unchanged == nil)
         #expect(steps[1].observation?.results.first?.sourceCallID == "2")
         #expect(steps[1].observation?.results.first?.content.first == .text("ok"))
     }
@@ -422,7 +426,7 @@ import Testing
               "extra" : {
                 "osmates" : {
                   "frames" : [
-                    3
+                    "5e0c9b21-3"
                   ],
                   "requests" : [
                     {
@@ -476,7 +480,7 @@ import Testing
               "extra" : {
                 "osmates" : {
                   "frames" : [
-                    6
+                    "5e0c9b21-6"
                   ],
                   "pointer" : [
                     {

@@ -29,7 +29,7 @@ public actor SessionRecorder: SessionRecording {
         var capped: Set<RecordingBudget> = []
         // Kinds whose last write met a volume without room, said once until one goes through.
         var short: Set<RecordingBudget> = []
-        var lastFrame: UInt64?
+        var lastFrame: FrameID?
         var videos = 0
         var video: Video?
         // A worker that refused one, as on a Mac without the hardware encoder, is not asked again.

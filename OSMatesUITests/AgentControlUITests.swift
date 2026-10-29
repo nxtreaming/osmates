@@ -68,14 +68,14 @@ final class WorkerLog {
 
 // What the UI tests of an agent's machine share: its `osmates mcp` session, the worker's log, and the agent's screen.
 extension MachineWindowUITestCase {
-    func agentScreenshot(_ agent: MCPSession) throws -> (image: NSBitmapImageRep, frame: Int) {
+    func agentScreenshot(_ agent: MCPSession) throws -> (image: NSBitmapImageRep, frame: String) {
         let reply = try agent.answer(
             "screen_capture", ["vm": spec.id.description, "format": "png", "max_long_edge": 1280])
         let content = (reply.result["content"] as? [[String: Any]]) ?? []
         guard let encoded = content.first(where: { $0["type"] as? String == "image" })?["data"] as? String,
             let data = Data(base64Encoded: encoded), let image = NSBitmapImageRep(data: data)
         else { throw UITestSupport.CommandFailure(command: "screen_capture", reason: "returned no image") }
-        let frame = reply.text.firstMatch(of: /frame_id (\d+)/).flatMap { Int($0.output.1) } ?? -1
+        let frame = reply.text.firstMatch(of: /frame_id ([0-9a-f]{8}-\d+)/).map { String($0.output.1) } ?? "none"
         return (image, frame)
     }
 

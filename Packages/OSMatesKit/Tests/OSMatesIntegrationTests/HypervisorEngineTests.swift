@@ -39,7 +39,7 @@ extension IntegrationTests {
         }
 
         // The shell's reset command resets the machine through PSCI; the firmware starts again, and the keyboard
-        // still types.
+        // still types. A frame from before the reset is refused after it, at the same size (ADR-0108).
         @Test(.timeLimit(.minutes(10)))
         func resetsAndBootsAgain() async throws {
             let environment = try #require(environment)
@@ -53,6 +53,10 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(60)) {
                     Self.text(of: environment.console(of: spec)).hasSuffix("Shell> ")
                 }, "\(Self.text(of: environment.console(of: spec)).suffix(1000))")
+            let file = environment.workDirectory.appending(path: "uefi-reset.png")
+            let shot = try environment.run(environment.cli, "vm", "screenshot", spec.name, "--output", file.path)
+            let before = try IntegrationTests.DisplayControl.frame(in: shot)
+            let size = try #require(shot.firstMatch(of: /Saved ([0-9]+ x [0-9]+) screenshot/)?.output.1, "\(shot)")
             try environment.run(environment.cli, "vm", "type", spec.name, "reset\n")
             #expect(
                 try await environment.eventually(timeout: .seconds(60)) {
@@ -65,6 +69,15 @@ extension IntegrationTests {
             let restarts = try environment.events(of: spec).filter { $0.contains("the guest restarted") }
             #expect(restarts.count == 1 && restarts.allSatisfy { $0.hasSuffix("the guest restarted") }, "\(restarts)")
             #expect(try !environment.events(of: spec).contains { $0.contains("Stop code") })
+            let refusal = #expect(throws: CommandFailure.self) {
+                try environment.run(environment.cli, "vm", "move", spec.name, "10", "10", "--frame", "\(before)")
+            }
+            #expect(refusal?.status == 65, "\(String(describing: refusal))")
+            #expect(refusal?.output.contains("It shows \(size) now.") == true, "\(String(describing: refusal))")
+            let started = ContinuousClock.now
+            try environment.run(
+                environment.cli, "vm", "wait", spec.name, "--since", "\(before)", "--timeout", "5")
+            #expect(ContinuousClock.now - started < .seconds(2), "a frame of another epoch is a change")
 
             for line in ["set OSMATESKEY after", "echo %OSMATESKEY%-reset"] {
                 try environment.run(environment.cli, "vm", "type", spec.name, line + "\n")

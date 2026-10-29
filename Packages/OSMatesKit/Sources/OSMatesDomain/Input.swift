@@ -93,6 +93,13 @@ public enum InputAction: Codable, Hashable, Sendable {
         default: false
         }
     }
+
+    // Pointer actions keep to the epoch of the frame their points come from, and none goes while the display is
+    // between two sizes; keys and text land where the focus is, at any size (ADR-0108).
+    public static func check(_ actions: [InputAction], against frame: FrameID?, shown: DisplayState) throws {
+        guard let frame, actions.contains(where: { !$0.points.isEmpty }) else { return }
+        try shown.check(pointerFrom: frame)
+    }
 }
 
 extension [InputAction] {
@@ -466,6 +473,8 @@ public enum InputError: Error, Hashable, Sendable {
     case callTooLong(typing: Duration, approach: Duration)
     // The engine's guest took keys so slowly that the request's keyboard budget ran out (ADR-0066).
     case keysTakenTooSlowly(pressed: Int, of: Int)
+    // The display left the frame's epoch, or is between two sizes, with the size it shows (ADR-0108).
+    case frameOutdated(FrameID, width: Int, height: Int, isResizing: Bool)
 }
 
 extension InputError: CustomStringConvertible {
@@ -499,6 +508,11 @@ extension InputError: CustomStringConvertible {
         case .keysTakenTooSlowly(let pressed, let presses):
             "The guest took keys more slowly than the keyboard's pace; \(pressed) of \(presses) key presses went "
                 + "before typing stopped."
+        case .frameOutdated(let frame, _, _, true):
+            "The display is changing size, so points read from frame \(frame) may land elsewhere."
+        case .frameOutdated(let frame, let width, let height, false):
+            "The display has shown another size since frame \(frame), or the machine started again; it shows "
+                + "\(width) x \(height) now."
         }
     }
 }

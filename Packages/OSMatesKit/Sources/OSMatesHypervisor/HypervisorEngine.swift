@@ -114,8 +114,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
     public typealias VideoMaker =
         @Sendable (_ file: URL, _ width: Int, _ height: Int, _ limits: VideoLimits, _ frames: @escaping VideoFrames)
         throws -> any VideoRecording
-    // The display's newest picture when its frame number is not `after`.
-    public typealias VideoFrames = @Sendable (_ after: UInt64?) async -> (image: CGImage, frame: UInt64)?
+    // The display's newest picture when its frame is not `after`.
+    public typealias VideoFrames = @Sendable (_ after: FrameID?) async -> (image: CGImage, frame: FrameID)?
 
     // The Mac's sound devices, which another adapter drives (ADR-0099). Samples are 16-bit at 48 kHz: stereo out,
     // mono in. A stream starts on a queue of the machine's sound, never on a vCPU or with the USB controller's lock.

@@ -46,7 +46,7 @@ public enum ProblemKind: String, Codable, Hashable, Sendable {
     case failed
     // The same request can work later with nothing changed.
     case temporary
-    // A file or an image handed over is the wrong one.
+    // A file, an image, or a frame the display has left (ADR-0108): the same request fails until it changes.
     case wrongInput
 }
 
@@ -69,10 +69,11 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
     case openPage(OSMatesLink)
     // System Settings > General > Login Items & Extensions, where osmatesd waits for the person (ADR-0106).
     case openLoginItems
+    case captureScreen(machine: String)
 
     public enum Kind: String, CaseIterable, Codable, Hashable, Sendable {
         case start, startFromDisk, shutDown, resumeCreation, delete, signIn, setPassword, renewHostKey
-        case snapshotWithoutMemory, pushWorkspace, listImages, openPage, openLoginItems
+        case snapshotWithoutMemory, pushWorkspace, listImages, openPage, openLoginItems, captureScreen
     }
 
     public var kind: Kind {
@@ -90,6 +91,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         case .listImages: .listImages
         case .openPage: .openPage
         case .openLoginItems: .openLoginItems
+        case .captureScreen: .captureScreen
         }
     }
 
@@ -97,7 +99,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         switch self {
         case .start(let name, _, _), .startFromDisk(let name), .shutDown(let name), .signIn(let name, _),
             .setPassword(let name), .renewHostKey(let name), .snapshotWithoutMemory(let name),
-            .pushWorkspace(let name), .resumeCreation(let name, _), .delete(let name):
+            .pushWorkspace(let name), .resumeCreation(let name, _), .delete(let name), .captureScreen(let name):
             name
         case .listImages, .openPage, .openLoginItems:
             nil
@@ -131,6 +133,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         case .listImages: "see the images OSMates has"
         case .openPage(let link): link.purpose
         case .openLoginItems: "let OSMates' background service run"
+        case .captureScreen(let machine): "see what \(machine)'s display shows now"
         }
     }
 

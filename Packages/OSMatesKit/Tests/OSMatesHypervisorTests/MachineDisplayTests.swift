@@ -14,6 +14,7 @@ import Testing
     let gpu = Scanout()
     let clock = Clock()
     let sizes = Sizes()
+    static let epoch = DisplayEpoch(rawValue: 0x10)
 
     final class Sizes: Sendable {
         let reported = Mutex<[String]>([])
@@ -24,14 +25,16 @@ import Testing
         func advance(by duration: Duration) { time.withLock { $0 += duration } }
     }
 
-    // A scanout of 1920 by 1200 unless the guest sets another size, once something is set up on it.
+    // A scanout of 1920 by 1200 unless the guest sets another size, once something is set up on it. A broken one shows
+    // a rectangle past its resource: it has a size and no image.
     final class Scanout: PresentedDisplay {
         let enabled = Mutex(false)
         let drawn = Mutex(true)
+        let broken = Mutex(false)
         let shape = Mutex((width: 1920, height: 1200))
 
         func image() -> CGImage? {
-            guard enabled.withLock({ $0 }) else { return nil }
+            guard enabled.withLock({ $0 }), !broken.withLock({ $0 }) else { return nil }
             let (width, height) = shape.withLock { $0 }
             return CGContext(
                 data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -74,7 +77,7 @@ import Testing
         memory = GuestMemory(base: 0x4000_0000, size: 1 << 20, pointer: pointer)
         ramfb = Ramfb(memory: memory)
         let clock = clock
-        display = MachineDisplay(ramfb: ramfb) { clock.time.withLock { $0 } }
+        display = MachineDisplay(ramfb: ramfb, epoch: Self.epoch) { clock.time.withLock { $0 } }
         let sizes = sizes
         display.attach(gpu) { width, height in sizes.reported.withLock { $0.append("\(width)x\(height)") } }
     }
@@ -248,21 +251,168 @@ import Testing
         #expect(display.size?.width == 1920)
     }
 
-    // Frames count the GPU's presents and every change to the ramfb's pixels, and waits watch them.
-    @Test func countsFramesOfBothFramebuffers() async throws {
+    // Frames count the GPU's presents, every change to the ramfb's pixels and each epoch's start, and waits watch them.
+    @Test(.timeLimit(.minutes(1))) func countsFramesOfBothFramebuffers() async throws {
         setRamfbMode()
         let first = display.frame
         #expect(display.frame == first, "nothing changed")
         memory.write(Data(repeating: 0x77, count: 4096), at: 0x4000_1000)
         clock.advance(by: .milliseconds(20))
-        #expect(display.frame == first + 1)
+        #expect(display.frame == FrameID(epoch: first.epoch, number: first.number + 1))
         present()
-        #expect(display.frame == first + 2)
+        let gpu = FrameID(epoch: first.epoch.next(), number: first.number + 3)
+        #expect(display.frame == gpu, "a present, and the epoch of the GPU's size")
 
-        let unchanged = try await display.wait(for: .changed(since: display.frame), timeout: .milliseconds(50))
+        let unchanged = try await display.wait(
+            for: .changed(since: display.frame), timeout: .milliseconds(50), fallback: (1024, 768))
         #expect(!unchanged.isSatisfied)
-        let stable = try await display.wait(for: .stable(quiet: .milliseconds(30)), timeout: .seconds(2))
-        #expect(stable.isSatisfied && stable.frame == first + 2)
+        let stable = try await display.wait(
+            for: .stable(quiet: .milliseconds(30)), timeout: .seconds(2), fallback: (1024, 768))
+        #expect(stable.isSatisfied && stable.shown.frame == gpu)
+        let earlier = try await display.wait(
+            for: .changed(since: FrameID(epoch: first.epoch, number: gpu.number + 5)), timeout: .seconds(2),
+            fallback: (1024, 768))
+        #expect(earlier.isSatisfied, "a frame of another epoch is a change")
+    }
+}
+
+// The display's epoch is one size the window, size reads and screenshots take from one decision (ADR-0108).
+extension MachineDisplayTests {
+    func current() -> MachineDisplay.Shown {
+        display.current(fallback: (1024, 768))
+    }
+
+    @Test func aNewSizeStartsAnEpoch() {
+        present()
+        let first = current()
+        #expect(first.frame == FrameID(epoch: Self.epoch, number: 1) && first.width == 1920)
+        present()
+        #expect(current().frame == FrameID(epoch: Self.epoch, number: 2), "the same size keeps it")
+        present(width: 1600, height: 1000)
+        #expect(current().frame == FrameID(epoch: Self.epoch.next(), number: 4), "its start is a frame too")
+        #expect(current().width == 1600 && !current().isResizing)
+    }
+
+    @Test func aReplacedScanoutIsResizingWhileTheLastFrameStands() {
+        present()
+        _ = current()
+        present(width: 1600, height: 1000, isDrawn: false)
+        var shown = current()
+        #expect(shown.isResizing && shown.width == 1920 && shown.frame.epoch == Self.epoch)
+        clock.advance(by: .milliseconds(900))
+        #expect(current().isResizing)
+        clock.advance(by: .milliseconds(100))
+        shown = current()
+        #expect(!shown.isResizing && shown.width == 1600 && shown.frame.epoch == Self.epoch.next())
+
+        // Drawn on before the second is out, the new scanout ends it at once.
+        present(width: 1600, height: 1000)
+        _ = current()
+        present(width: 1280, height: 800, isDrawn: false)
+        #expect(current().isResizing && current().frame.epoch == Self.epoch.next())
+        present(width: 1280, height: 800)
+        shown = current()
+        #expect(!shown.isResizing && shown.width == 1280 && shown.frame.epoch == Self.epoch.next().next())
+
+        // The same size again, as a driver that sets the mode up anew, is not a resize.
+        present(width: 1280, height: 800, isDrawn: false)
+        shown = current()
+        #expect(!shown.isResizing && shown.width == 1280 && shown.frame.epoch == Self.epoch.next().next())
+    }
+
+    @Test func aReadThatShowsTheRamfbStartsAnEpoch() {
+        present()
+        #expect(current().frame.epoch == Self.epoch)
+        setRamfbMode()
+        let shown = current()
+        #expect(shown.width == 64 && shown.frame.epoch == Self.epoch.next())
+    }
+
+    // The firmware's console can show another size between, which nobody may have read (ADR-0108).
+    @Test func aGuestRestartStartsAnEpochAtTheSameSize() {
+        present()
+        #expect(current().frame.epoch == Self.epoch)
+        display.guestRestarted()
+        let restarted = current()
+        #expect(restarted.frame.epoch == Self.epoch.next() && restarted.width == 1920)
+        #expect(current().frame.epoch == Self.epoch.next(), "its first read only notes the size")
+    }
+
+    // A size the guest showed and left with no read between, as nobody looked at a machine without a window.
+    @Test func aSizeThatComesBackBetweenReadsStartsItsEpochs() {
+        present()
+        let first = current().frame
+        present(width: 1600, height: 1000)
+        present()
+        #expect(current().frame.epoch == first.epoch.next().next())
+
+        setRamfbMode()
+        present()
+        #expect(current().frame.epoch == first.epoch.next().next().next().next(), "the firmware's console between")
+    }
+
+    // No frame of the GPU was kept yet, so a driver's first scanout shows as it is.
+    @Test(.timeLimit(.minutes(1))) func aFirstScanoutNotDrawnOnIsCaptured() async throws {
+        present(isDrawn: false)
+
+        let shot = try #require(await display.capture())
+
+        #expect(shot.width == 1920 && shot.frame.epoch == Self.epoch)
+    }
+
+    @Test func aRestartForgetsTheKeptFrame() throws {
+        present()
+        let kept = try #require(display.image())
+        display.guestRestarted()
+        present(isDrawn: false)
+
+        #expect(display.image() !== kept)
+        #expect(!current().isResizing)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aScreenshotNamesTheEpochOfItsImage() async throws {
+        present()
+        let before = current()
+        present(width: 1600, height: 1000)
+
+        let shot = try #require(await display.capture())
+
+        #expect(before.frame.epoch == Self.epoch && before.width == 1920)
+        #expect(shot.width == 1600 && shot.frame == FrameID(epoch: Self.epoch.next(), number: 3))
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aScreenshotWaitsForAResizeToEnd() async throws {
+        present()
+        _ = current()
+        present(width: 1600, height: 1000, isDrawn: false)
+        #expect(current().isResizing)
+
+        let capture = Task { await display.capture() }
+        try await Task.sleep(for: .milliseconds(100))
+        present(width: 1600, height: 1000)
+        let shot = try #require(await capture.value)
+
+        #expect(shot.width == 1600 && shot.frame.epoch == Self.epoch.next())
+    }
+
+    // A size read and the window's draws decide the same as a capture; only a capture refuses an image of another size.
+    @Test(.timeLimit(.minutes(1))) func anImageAndItsSizeComeFromOneDecision() async throws {
+        setRamfbMode()
+        present()
+        let first = current()
+        gpu.broken.withLock { $0 = true }
+
+        #expect(display.size?.width == 1920)
+        #expect(display.image()?.width == 64, "the window draws the ramfb rather than nothing")
+        #expect(await display.capture() == nil)
+        #expect(current().frame.epoch == first.frame.epoch && current().width == 1920)
+    }
+
+    @Test func eachEpochIsAFrame() {
+        present()
+        let first = current().frame
+        display.guestRestarted()
+        #expect(current().frame == FrameID(epoch: first.epoch.next(), number: first.number + 1))
     }
 }
 

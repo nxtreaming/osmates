@@ -20,6 +20,8 @@
   window's copy, and the input path's signposts. Point 15 amends point 9 of
   [ADR-0077](0077-agent-permissions-approvals-and-leases.md); point 13 amends step 2 of point 5 of
   [ADR-0085](0085-the-agents-pointer-and-taking-control.md).
+  Point 14 is amended by [ADR-0108](0108-input-names-the-frame-its-points-come-from.md): the requests stay as they are,
+  each `perform` carries the frame, and a call refused in `osmates mcp` for its frame ends after the display read.
 - Date: 2026-10-24
 - Evidence: `CallersHeldInputTests`, `VirtualMachineRunnerTests` (`letsGoOfACallersKeysAndButtonsWhenItsSessionEnds`,
   `keepsWhatAnotherCallerOrThePersonHolds`, `letsGoOnceTheCallersInputInFlightIsDone`,

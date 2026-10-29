@@ -37,6 +37,9 @@
   Decision 2 is amended by [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): an error
   result's structured content carries `error` with its message, code, kind and actions, and `vm_start` and `vm_run`
   take `queue`.
+  Points 2, 3, 5 and 7 are amended by [ADR-0108](0108-input-names-the-frame-its-points-come-from.md): frame ids are
+  strings, `input_actions` takes `frame_id` and refuses a pointer action of another epoch after its display read,
+  `screen_wait` takes a frame id as `since_frame`, and `screen_elements` reads the display before the tree.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests` (with `everyToolWithAnImageTakesItsSizeAndFormat`), `MCPServerTests`,
   `MCPApprovalTests` (`refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`),

@@ -6,13 +6,14 @@ import Testing
 
 @testable import OSMatesVideo
 
-// A display's frames into a video: looks only while not held, a frame only on a new frame number, and an end of its
+// A display's frames into a video: looks only while not held, a frame only on a new frame, and an end of its
 // own at its budget (ADR-0101 point 13).
 @Suite(.timeLimit(.minutes(1)), .enabled(if: hasHardwareEncoder, "This Mac has no hardware HEVC encoder."))
 final class DisplayVideoTests {
-    // A display whose frame number moves each look, or stays.
+    // A display whose frame moves each look, or stays.
     final class Display: Sendable {
-        private let state = Mutex<(frame: UInt64, looks: Int, moves: Bool)>((1, 0, true))
+        private let state = Mutex<(frame: FrameID, looks: Int, moves: Bool)>(
+            (FrameID(epoch: DisplayEpoch(rawValue: 1), number: 1), 0, true))
 
         init(moves: Bool = true) {
             state.withLock { $0.moves = moves }
@@ -20,14 +21,14 @@ final class DisplayVideoTests {
 
         var looks: Int { state.withLock { $0.looks } }
 
-        func frame(after last: UInt64?) -> (image: CGImage, frame: UInt64)? {
-            let frame = state.withLock { state -> UInt64 in
+        func frame(after last: FrameID?) -> (image: CGImage, frame: FrameID)? {
+            let frame = state.withLock { state -> FrameID in
                 state.looks += 1
-                if state.moves { state.frame += 1 }
+                if state.moves { state.frame.number += 1 }
                 return state.frame
             }
             guard frame != last else { return nil }
-            return (HEVCVideoWriterTests.image(shade: Int(frame)), frame)
+            return (HEVCVideoWriterTests.image(shade: Int(frame.number)), frame)
         }
     }
 

@@ -832,7 +832,9 @@ extension IntegrationTests {
 
         // WE-02, ADR-0044: the first logon gave the account 200%; the virtio GPU takes new sizes over MSI-X and Windows
         // shows them within a second, past the 16 MiB viogpudo starts with; the pointer stays where it is reported; a
-        // size waits for the user's desktop at the login screen; a scale applies at the next sign-in.
+        // size waits for the user's desktop at the login screen; a scale applies at the next sign-in. AG-21: a pointer
+        // action from a screenshot before a resize is refused and leaves Windows' pointer where it was; one from a
+        // screenshot after it lands (ADR-0108).
         func checksTheDisplay(_ name: String, in environment: IntegrationEnvironment) async throws {
             #expect(try screenProbe(name, in: environment).hasPrefix("192 "), "the first logon's scale")
             // The worker logs every boot's drivers; the newest is Windows' own.
@@ -840,6 +842,18 @@ extension IntegrationTests {
                 environment.cli, "vm", "logs", name, "--source", "worker", "--bytes", String(1 << 20))
             let ready = log.split(separator: "\n").last { $0.contains("The GPU's driver is ready") }
             #expect(ready?.contains("with MSI-X and configuration vector") == true, "\(log.suffix(2000))")
+            let framed = try MCPSession(environment: environment, machine: name)
+            defer { framed.close() }
+            func frame() throws -> String {
+                let text = MCPSession.text(of: try framed.call("screen_capture", ["vm": name]))
+                return try #require(text.firstMatch(of: /frame_id ([0-9a-f]{8}-[0-9]+)/).map { String($0.output.1) })
+            }
+            func move(from frame: String) throws -> [String: Any] {
+                try framed.call(
+                    "input_actions",
+                    ["vm": name, "frame_id": frame, "actions": [["action": "mouse_move", "coordinate": [100, 100]]]])
+            }
+            let before = try frame()
 
             for (size, scale) in [("1600x1000", "1"), ("3840x2400", "1"), ("2880x1800", "2")] {
                 let started = ContinuousClock.now
@@ -848,6 +862,22 @@ extension IntegrationTests {
                 #expect(resized.hasPrefix("Verified: The display shows"), "\(size): \(resized)")
                 #expect(took < .seconds(1), "\(size) in \(took)")
                 #expect(try shownSize(of: name, in: environment) == size.replacingOccurrences(of: "x", with: " x "))
+                if size == "1600x1000" {
+                    let settled = try screenProbe(name, in: environment)
+                    let refused = try move(from: before)
+                    let error = (refused["structuredContent"] as? [String: Any])?["error"] as? [String: Any]
+                    #expect(error?["code"] as? String == "frameOutdated", "\(MCPSession.text(of: refused))")
+                    #expect(error?["kind"] as? String == "wrongInput")
+                    #expect(try screenProbe(name, in: environment) == settled, "Windows' pointer stayed")
+                    let moved = try move(from: try frame())
+                    #expect(moved["isError"] as? Bool != true, "\(MCPSession.text(of: moved))")
+                    #expect(try screenProbe(name, in: environment).hasSuffix(" 100,100"), "Windows' pointer")
+                    framed.close()
+                    #expect(
+                        try await environment.eventually(timeout: .seconds(10)) {
+                            (try? environment.run(environment.cli, "vm", "control", name))?.contains("No agent") == true
+                        }, "the framed session's lease ended")
+                }
                 if size == "3840x2400" {
                     try environment.run(environment.cli, "vm", "move", name, "3000", "2000")
                     _ = try environment.run(environment.cli, "vm", "resize", name, "1600x1000", "--scale", "1")

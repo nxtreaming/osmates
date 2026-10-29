@@ -382,6 +382,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         for device in resettable {
             device.reset()
         }
+        display?.guestRestarted()
         do {
             try tpm?.restartTPM()
         } catch {
@@ -699,37 +700,50 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         previous?.stop()
     }
 
+    // A full screenshot is of the size the display settles at, with its frame; a thumbnail has none (ADR-0108).
     public func screenshot(maxPixelSize: Int?) async throws -> Screenshot {
         guard let display else { throw HypervisorError.unsupported("screenshots of a machine without a display") }
-        let frame = display.frame
-        guard let image = display.png(maxPixelSize: maxPixelSize) else {
+        if let maxPixelSize {
+            guard let image = display.png(maxPixelSize: maxPixelSize) else {
+                throw HypervisorError.unsupported("screenshots before the firmware draws")
+            }
+            return Screenshot(png: image.data, width: image.width, height: image.height)
+        }
+        guard let image = await display.capture() else {
             throw HypervisorError.unsupported("screenshots before the firmware draws")
         }
-        return Screenshot(png: image.data, width: image.width, height: image.height, frame: frame)
+        return Screenshot(png: image.png, width: image.width, height: image.height, frame: image.frame)
     }
 
     public func displayState() async throws -> DisplayState {
         guard let display else { throw HypervisorError.unsupported("a machine without a display") }
-        let size = currentSize
-        return DisplayState(frame: display.frame, width: size.width, height: size.height, pointer: input.pointer)
+        return state(of: display.current(fallback: specSize))
     }
 
     public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
         guard let display else { throw HypervisorError.unsupported("a machine without a display") }
-        let (frame, isSatisfied) = try await display.wait(for: condition, timeout: timeout)
-        let size = currentSize
-        return DisplayWait(
-            state: DisplayState(frame: frame, width: size.width, height: size.height, pointer: input.pointer),
-            isSatisfied: isSatisfied)
+        let (shown, isSatisfied) = try await display.wait(for: condition, timeout: timeout, fallback: specSize)
+        return DisplayWait(state: state(of: shown), isSatisfied: isSatisfied)
     }
 
-    // The display's current mode, which the firmware or the guest chose.
-    private var currentSize: (width: Int, height: Int) {
-        display?.size ?? (spec.display?.width ?? 0, spec.display?.height ?? 0)
+    private func state(of shown: MachineDisplay.Shown) -> DisplayState {
+        DisplayState(
+            frame: shown.frame, width: shown.width, height: shown.height, pointer: input.pointer,
+            isResizing: shown.isResizing)
     }
 
-    public func perform(_ actions: [InputAction]) async throws {
-        let size = currentSize
+    // What the display shows before the firmware or the guest chose a mode.
+    private var specSize: (width: Int, height: Int) {
+        (spec.display?.width ?? 0, spec.display?.height ?? 0)
+    }
+
+    // The frame is compared in the read whose size scales the points.
+    public func perform(_ actions: [InputAction], shown frame: FrameID?) async throws {
+        let shown = display.map { state(of: $0.current(fallback: specSize)) }
+        if let shown {
+            try InputAction.check(actions, against: frame, shown: shown)
+        }
+        let size = shown.map { (width: $0.width, height: $0.height) } ?? specSize
         try await input.perform(actions, width: size.width, height: size.height)
     }
 

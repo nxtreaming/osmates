@@ -77,7 +77,7 @@ import Testing
         #expect(left < .seconds(5) && left >= .milliseconds(500), "the time left")
 
         machine.guest.accessibilityDisplays = [(1600, 1000)]
-        await #expect(throws: ServiceError.controlFailed(VirtualMachineRunner.displayChangedSize)) {
+        await #expect(throws: ServiceError.displayChangedSize) {
             try await read(runner)
         }
         #expect(machine.guest.treeRequests.count == 4)
@@ -89,7 +89,7 @@ import Testing
         machine.guest.accessibilityDisplays = [(1600, 1000)]
         let asked = machine.guest.treeRequests.count
 
-        await #expect(throws: ServiceError.controlFailed(VirtualMachineRunner.displayChangedSize)) {
+        await #expect(throws: ServiceError.displayChangedSize) {
             try await read(runner, timeout: .milliseconds(500))
         }
         #expect(machine.guest.treeRequests.count == asked + 1)

@@ -225,7 +225,7 @@ public struct RecordingIndexLine: Codable, Hashable, Sendable {
     public var cause: Cause?
     // An agent's screenshot that stood for the after screen of this request.
     public var after: UInt64?
-    public var frame: UInt64?
+    public var frame: FrameID?
     public var width: Int?
     public var height: Int?
     // screen, tree, castEnd, videoEnd, close

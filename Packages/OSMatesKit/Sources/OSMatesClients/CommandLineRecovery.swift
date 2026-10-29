@@ -39,6 +39,7 @@ public enum CommandLineRecovery {
         case .openPage(let link): link.url.absoluteString
         // No command turns it on; the line names where the person does.
         case .openLoginItems: "turn on OSMates in System Settings > General > Login Items & Extensions."
+        case .captureScreen(let machine): "osmates vm screenshot \(word(machine))"
         }
     }
 

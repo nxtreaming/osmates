@@ -120,16 +120,86 @@ public struct DisplayPoint: Codable, Hashable, Sendable, CustomStringConvertible
     }
 }
 
+// A display shows one size within one worker's run for as long as it is in one epoch (ADR-0108).
+public struct DisplayEpoch: RawRepresentable, Codable, Hashable, Sendable {
+    public var rawValue: UInt32
+
+    public init(rawValue: UInt32) {
+        self.rawValue = rawValue
+    }
+
+    public static func random() -> DisplayEpoch {
+        var generator = SystemRandomNumberGenerator()
+        return DisplayEpoch(rawValue: UInt32.random(in: .min ... .max, using: &generator))
+    }
+
+    public func next() -> DisplayEpoch {
+        DisplayEpoch(rawValue: rawValue &+ 1)
+    }
+}
+
+// A frame of a display: its epoch and its number in it, `<8 hexadecimal digits>-<number>` as text, such as
+// 5e0c9b21-1287, which is how it is encoded too (ADR-0108).
+public struct FrameID: Codable, Hashable, Sendable, LosslessStringConvertible {
+    public var epoch: DisplayEpoch
+    public var number: UInt64
+
+    public init(epoch: DisplayEpoch, number: UInt64) {
+        self.epoch = epoch
+        self.number = number
+    }
+
+    public init?(_ text: String) {
+        let parts = text.utf8.split(separator: UInt8(ascii: "-"), omittingEmptySubsequences: false)
+        guard parts.count == 2, parts[0].count == 8, parts[0].allSatisfy(Self.isHexDigit),
+            (1...20).contains(parts[1].count), parts[1].allSatisfy(Self.isDigit),
+            let epoch = UInt32(String(decoding: parts[0], as: UTF8.self), radix: 16),
+            let number = UInt64(String(decoding: parts[1], as: UTF8.self))
+        else { return nil }
+        self.init(epoch: DisplayEpoch(rawValue: epoch), number: number)
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        guard let frame = FrameID(try container.decode(String.self)) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Not a frame id.")
+        }
+        self = frame
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(description)
+    }
+
+    public var description: String {
+        let hex = String(epoch.rawValue, radix: 16)
+        return String(repeating: "0", count: 8 - hex.count) + hex + "-" + String(number)
+    }
+
+    public func changed(since earlier: FrameID) -> Bool {
+        epoch != earlier.epoch || number > earlier.number
+    }
+
+    private static func isHexDigit(_ byte: UInt8) -> Bool {
+        isDigit(byte) || (UInt8(ascii: "a")...UInt8(ascii: "f")).contains(byte | 0x20)
+    }
+
+    private static func isDigit(_ byte: UInt8) -> Bool {
+        (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte)
+    }
+}
+
 // An image of a virtual machine's display, with one image pixel per guest pixel.
 public struct Screenshot: Codable, Hashable, Sendable {
     // The image in PNG format.
     public var png: Data
     public var width: Int
     public var height: Int
-    // The display's frame when the image was taken.
-    public var frame: UInt64
+    // The display's frame when the image was taken; nil for a thumbnail (ADR-0047).
+    public var frame: FrameID?
 
-    public init(png: Data, width: Int, height: Int, frame: UInt64 = 0) {
+    public init(png: Data, width: Int, height: Int, frame: FrameID? = nil) {
         self.png = png
         self.width = width
         self.height = height
@@ -137,29 +207,42 @@ public struct Screenshot: Codable, Hashable, Sendable {
     }
 }
 
-// Frames count every change to what the display shows, the pointer included, from the machine's start; a restarted
-// machine counts from zero again.
+// Frames count every change of what the display shows, the pointer and an epoch's start included (ADR-0108).
 public struct DisplayState: Codable, Hashable, Sendable {
-    public var frame: UInt64
+    public var frame: FrameID
     public var width: Int
     public var height: Int
     // Where input last put the pointer, or where the guest last drew it.
     public var pointer: DisplayPoint?
     // Why the display's frames cannot be seen now, as while macOS draws no window; nil while they can (ADR-0071).
     public var undrawn: String?
+    // Between two sizes, while no frame is good for pointer input (ADR-0108).
+    public var isResizing: Bool
 
-    public init(frame: UInt64, width: Int, height: Int, pointer: DisplayPoint? = nil, undrawn: String? = nil) {
+    public init(
+        frame: FrameID, width: Int, height: Int, pointer: DisplayPoint? = nil, undrawn: String? = nil,
+        isResizing: Bool = false
+    ) {
         self.frame = frame
         self.width = width
         self.height = height
         self.pointer = pointer
         self.undrawn = undrawn
+        self.isResizing = isResizing
+    }
+}
+
+extension DisplayState {
+    // Points from the frame land as read while the display is in its epoch and not between two sizes (ADR-0108).
+    public func check(pointerFrom frame: FrameID) throws {
+        guard frame.epoch != self.frame.epoch || isResizing else { return }
+        throw InputError.frameOutdated(frame, width: width, height: height, isResizing: isResizing)
     }
 }
 
 public enum DisplayCondition: Codable, Hashable, Sendable {
-    // A frame after this one.
-    case changed(since: UInt64)
+    // A frame after this one, or one of another epoch.
+    case changed(since: FrameID)
     // No new frame for this long.
     case stable(quiet: Duration)
 }

@@ -442,8 +442,8 @@ struct Router: Sendable {
                 return (.displayState(try await service.displayState(of: id)), nil)
             case .waitForDisplay(let id, let condition, let timeout):
                 return (.displayWait(try await service.waitForDisplay(of: id, until: condition, timeout: timeout)), nil)
-            case .perform(let actions, let id):
-                try await services.sessions.perform(actions, on: id, by: peer.input.caller)
+            case .perform(let actions, let id, let frame):
+                try await services.sessions.perform(actions, on: id, by: peer.input.caller, frame: frame)
                 return (.done, nil)
             case .showWindow(let id):
                 try await service.showWindow(of: id)

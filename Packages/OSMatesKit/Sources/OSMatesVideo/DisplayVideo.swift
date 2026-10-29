@@ -4,10 +4,10 @@ import OSMatesApplication
 import OSMatesDomain
 
 // A display's frames into an HEVCVideoWriter: while it is not held, a look every 1/5 s, and a frame only when the
-// display's frame number changed, timed as it came (ADR-0101 point 13). Held, it looks at nothing.
+// display's frame changed, timed as it came (ADR-0101 point 13). Held, it looks at nothing.
 public actor DisplayVideo: VideoRecording {
-    // The display's newest picture when its frame number is not `after`; nil otherwise, or when there is none.
-    public typealias Frames = @Sendable (_ after: UInt64?) async -> (image: CGImage, frame: UInt64)?
+    // The display's newest picture when its frame is not `after`; nil otherwise, or when there is none.
+    public typealias Frames = @Sendable (_ after: FrameID?) async -> (image: CGImage, frame: FrameID)?
 
     private let writer: HEVCVideoWriter
     private let frames: Frames
@@ -15,7 +15,7 @@ public actor DisplayVideo: VideoRecording {
     private let began = ContinuousClock.now
     private var held = true
     private var looking: Task<Void, Never>?
-    private var lastFrame: UInt64?
+    private var lastFrame: FrameID?
     // The end of the last time it was not held, which the movie lasts to.
     private var activeUntil: Duration?
     private var finishing: Task<VideoSummary, Never>?

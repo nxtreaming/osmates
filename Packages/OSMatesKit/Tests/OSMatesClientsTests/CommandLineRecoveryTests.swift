@@ -61,6 +61,21 @@ import Testing
         #expect(!lines.joined().contains("<"))
     }
 
+    // A frame the display left exits 65, as other input the request cannot use (ADR-0108).
+    @Test func anOutdatedFrameOffersAScreenshot() {
+        let frame = FrameID(epoch: DisplayEpoch(rawValue: 0x5e0c_9b21), number: 1287)
+        let explanation = ServiceError.frameOutdated(
+            machine: "dev", frame: frame, width: 1920, height: 1200, isResizing: true
+        ).explanation
+        #expect(
+            CommandLineRecovery.lines(for: explanation) == [
+                "osmates: dev's display is changing size, so points read from frame 5e0c9b21-1287 may land elsewhere.",
+                "Take a new screenshot and read the coordinates from it.",
+                "To see what dev's display shows now: osmates vm screenshot dev",
+            ])
+        #expect(CommandLineRecovery.exitStatus(for: explanation.kind) == 65)
+    }
+
     @Test func exitsSeventyFiveToTryAgainSixtyFiveForAnotherFileAndOneOtherwise() {
         #expect(CommandLineRecovery.exitStatus(for: .temporary) == 75)
         #expect(CommandLineRecovery.exitStatus(for: .wrongInput) == 65)

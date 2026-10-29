@@ -13,7 +13,9 @@ public final class TracedService: VirtualMachineService {
     }
 
     private let service: any VirtualMachineService
-    private let state = Mutex<(calls: [String], status: StatusScript, delays: [String: Duration])>(([], .answers, [:]))
+    private let state = Mutex<
+        (calls: [String], status: StatusScript, delays: [String: Duration], frames: [FrameID?])
+    >(([], .answers, [:], []))
 
     public init(_ service: any VirtualMachineService) {
         self.service = service
@@ -21,6 +23,10 @@ public final class TracedService: VirtualMachineService {
 
     public var calls: [String] {
         state.withLock { $0.calls }
+    }
+
+    public var performedFrames: [FrameID?] {
+        state.withLock { $0.frames }
     }
 
     public var statusScript: StatusScript {
@@ -90,8 +96,9 @@ public final class TracedService: VirtualMachineService {
     {
         try await current("waitForDisplay").waitForDisplay(of: id, until: condition, timeout: timeout)
     }
-    public func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
-        try await current("perform").perform(actions, on: id)
+    public func perform(_ actions: [InputAction], on id: VirtualMachineID, frame: FrameID?) async throws {
+        state.withLock { $0.frames.append(frame) }
+        try await current("perform").perform(actions, on: id, frame: frame)
     }
     public func showWindow(of id: VirtualMachineID) async throws { try await current("showWindow").showWindow(of: id) }
     public func resizeDisplay(of machine: String, width: Int, height: Int, scale: Int?) async throws

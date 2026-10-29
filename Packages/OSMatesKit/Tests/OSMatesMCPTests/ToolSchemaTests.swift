@@ -168,6 +168,18 @@ enum ToolSchemaRules {
         #expect(VirtualMachineToolbox.instructions.contains("in Windows and macOS, screen_elements lists the controls"))
     }
 
+    // A frame id is a string an agent copies whole, and input_actions names the screenshot it reads (ADR-0108).
+    @Test func theFrameIdIsAString() throws {
+        let tools = VirtualMachineToolbox.allTools
+        let input = try #require(tools.first { $0.name == "input_actions" })
+        let wait = try #require(tools.first { $0.name == "screen_wait" })
+
+        #expect(input.inputSchema["properties"]?["frame_id"]?["type"] == "string")
+        #expect(wait.inputSchema["properties"]?["since_frame"]?["type"] == "string")
+        #expect(input.description.contains("Pass the frame_id of the screenshot you took coordinates from"))
+        #expect(VirtualMachineToolbox.instructions.contains("pass the frame_id of the screenshot they come from"))
+    }
+
     @Test func theInstructionsFitInClaudeCode() {
         #expect(VirtualMachineToolbox.instructions.count <= ToolSchemaRules.maximumDescription)
     }
