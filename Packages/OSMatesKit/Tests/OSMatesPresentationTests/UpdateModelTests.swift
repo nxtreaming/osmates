@@ -179,4 +179,19 @@ import Testing
         #expect(announced.withLock { $0 }.map(\.detail) == ["Its disk is missing."])
         #expect(model.situation.isFinished && !model.showsPending && model.failure == nil)
     }
+
+    // ADR-0111: a notification's click opens the update's sheet through the app's scheme, and only that link does.
+    @Test func takesOnlyTheUpdatesLink() throws {
+        #expect(UpdateModel.link.absoluteString == "osmates://update")
+        #expect(UpdateModel.isLink(try #require(URL(string: "osmates://update"))))
+        #expect(UpdateModel.isLink(try #require(URL(string: "OSMates://update"))))
+        let others = [
+            "osmates://update/", "osmates://update?finish=1", "osmates://update#x", "osmates://ana@update",
+            "osmates://update:80", "osmates://Update", "other://update", "osmates://approval/apr-0123456789ab",
+            "osmates://machine/\(VirtualMachineID())/snapshots",
+        ]
+        for text in others {
+            #expect(!UpdateModel.isLink(try #require(URL(string: text))), "\(text)")
+        }
+    }
 }

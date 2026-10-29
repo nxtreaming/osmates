@@ -38,6 +38,7 @@ struct GeneralSettingsView: View {
                         .foregroundStyle(.red)
                 }
             }
+            MenuBarSettingsSection()
             QuitSettingsSection()
             SSHSettingsSection()
         }
@@ -50,6 +51,23 @@ struct GeneralSettingsView: View {
         case .enabled: String(localized: "Running")
         case .requiresApproval: String(localized: "Waiting for approval in Login Items")
         case .notRegistered: String(localized: "Not registered")
+        }
+    }
+}
+
+// The menu bar extra, off until the person turns it on here (ADR-0111).
+private struct MenuBarSettingsSection: View {
+    @AppStorage(MenuBarPreference.key) private var showsMenuBarExtra = false
+
+    var body: some View {
+        Section("Menu Bar") {
+            Toggle(isOn: $showsMenuBarExtra) {
+                Text("Show OSMates in the menu bar")
+                Text(
+                    "Lists the machines that run, with quick actions. While it shows, closing the library keeps OSMates open."
+                )
+            }
+            .accessibilityIdentifier("settings.menuBarExtra")
         }
     }
 }

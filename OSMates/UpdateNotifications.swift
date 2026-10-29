@@ -1,9 +1,10 @@
 import AppKit
+import OSMatesPlatform
 import OSMatesPresentation
 import UserNotifications
 
-// The update's notifications: a call to finish it when osmatesd opened the app without bringing it forward, whose
-// action shows the sheet, and a machine that came back from its disk or did not come back (ADR-0093 points 5 and 17).
+// The update's notifications: a call to finish it unless the library is in front, whose action opens the library with
+// the sheet, and a machine that came back from its disk or did not come back (ADR-0093 points 5 and 17, ADR-0111).
 @MainActor
 final class UpdateNotifications {
     nonisolated static let identifier = "update"
@@ -12,7 +13,6 @@ final class UpdateNotifications {
         identifier: identifier,
         actions: [UNNotificationAction(identifier: finishAction, title: String(localized: "Finish Update…"))],
         intentIdentifiers: [], options: [.hiddenPreviewsShowTitle])
-    weak var update: UpdateModel?
     private let authorization: NotificationAuthorization
 
     init(authorization: NotificationAuthorization) {
@@ -44,10 +44,9 @@ final class UpdateNotifications {
         }
     }
 
-    // The action and a click on the call to finish both bring the app forward with the sheet.
+    // The action and a click on the call to finish both open the library with the sheet, in this copy (ADR-0111).
     func respond(info: [String: String]) {
         guard info["finish"] != nil else { return }
-        NSApp.activate()
-        update?.change()
+        AppLinkOpener.open(UpdateModel.link, in: Bundle.main.bundleURL)
     }
 }

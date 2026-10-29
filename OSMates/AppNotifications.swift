@@ -49,14 +49,16 @@ final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    // In front, an agent's question shows as its sheet; a creation stays in the list, which the library shows; a
-    // hang, a diff and an update show as banners, and the volume with its sound.
+    // With the library in front, an agent's question shows as its sheet (ADR-0111); a creation stays in the list, which
+    // the library shows; a hang, a diff and an update show as banners, and the volume with its sound.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         let request = notification.request
         switch request.content.categoryIdentifier {
-        case ApprovalNotifier.identifier: return []
+        case ApprovalNotifier.identifier:
+            let inFront = await MainActor.run { approvals.isInFront() }
+            return inFront ? [] : [.banner, .list]
         case WorkspaceNotifications.identifier, UpdateNotifications.identifier: return [.banner, .list]
         default:
             let id = NoticeID(rawValue: request.identifier)

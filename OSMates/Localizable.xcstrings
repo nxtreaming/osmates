@@ -20,6 +20,9 @@
     "%@ asks for permission" : {
 
     },
+    "%@ asks for permission…" : {
+
+    },
     "%@ changed %@ at %@." : {
       "localizations" : {
         "en" : {
@@ -40,6 +43,15 @@
 
     },
     "%@ could not be reached with ssh" : {
+
+    },
+    "%@ could not be suspended" : {
+
+    },
+    "%@ could not pause" : {
+
+    },
+    "%@ could not resume" : {
 
     },
     "%@ could not shut down" : {
@@ -297,6 +309,9 @@
           }
         }
       }
+    },
+    "%lld agents ask for permission…" : {
+
     },
     "%lld automatic snapshots of %@ are deleted now. You can’t undo this action." : {
       "localizations" : {
@@ -1082,6 +1097,9 @@
     "Finish Updating OSMates" : {
 
     },
+    "Finish Updating OSMates…" : {
+
+    },
     "Finishing" : {
 
     },
@@ -1450,6 +1468,9 @@
     "Listening, ^[%lld connection](inflect: true)" : {
 
     },
+    "Lists the machines that run, with quick actions. While it shows, closing the library keeps OSMates open." : {
+
+    },
     "Loaded by OSMates as a framework" : {
 
     },
@@ -1514,6 +1535,9 @@
 
     },
     "Memory is saved only while the machine runs or is suspended." : {
+
+    },
+    "Menu Bar" : {
 
     },
     "Microphone" : {
@@ -1589,6 +1613,9 @@
 
     },
     "No Machines" : {
+
+    },
+    "No Machines Running" : {
 
     },
     "No Network" : {
@@ -1737,6 +1764,9 @@
         }
       }
     },
+    "OSMates can’t reach its background service" : {
+
+    },
     "OSMates ends what you chose, then starts its new service and brings the machines back." : {
 
     },
@@ -1867,6 +1897,9 @@
 
     },
     "Password" : {
+
+    },
+    "Pause" : {
 
     },
     "Paused" : {
@@ -2257,10 +2290,16 @@
     "Show Inspector" : {
 
     },
+    "Show Library" : {
+
+    },
     "Show New Machines" : {
 
     },
     "Show one machine’s records" : {
+
+    },
+    "Show OSMates in the menu bar" : {
 
     },
     "Show Recordings" : {
@@ -2981,6 +3020,9 @@
     "Using an AI agent? It connects through the osmates command and asks you on this Mac the first time it uses a machine." : {
 
     },
+    "Using the microphone" : {
+
+    },
     "Valid until" : {
 
     },
@@ -3009,6 +3051,9 @@
 
     },
     "Waiting for a macOS machine to stop" : {
+
+    },
+    "Waiting for the background service…" : {
 
     },
     "Waiting for You" : {

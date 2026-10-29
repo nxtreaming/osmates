@@ -11,7 +11,7 @@ struct UpdatePendingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title)
+            Text(UpdateText.title(of: update.situation))
                 .font(.title2.bold())
             Text(message)
                 .foregroundStyle(.secondary)
@@ -37,16 +37,6 @@ struct UpdatePendingView: View {
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityIdentifier("update.pending")
-    }
-
-    private var title: String {
-        switch update.situation {
-        case .replaced: String(localized: "OSMates Was Updated")
-        case .finishing, .bringingBack: String(localized: "Finishing the Update")
-        case .needsApproval: String(localized: "OSMates Needs Your Approval")
-        case .failed: String(localized: "The Update Is Not Finished")
-        default: String(localized: "Finish Updating OSMates")
-        }
     }
 
     private var message: String {

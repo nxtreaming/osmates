@@ -132,29 +132,20 @@ struct LibraryView: View {
             await registration.registerOnFirstRun()
             await update.check()
         }
-        .task {
-            await model.run()
-        }
+        // The model follows osmatesd for the app's life; the window asks for what it shows. A selection made while
+        // the library was closed, as a failure from the menu bar makes, outlasts the scene's (ADR-0111).
         .onAppear {
-            model.selection = VirtualMachineID(storedSelection)
-            model.isActive = scenePhase == .active
-        }
-        // The scene stays active while another app is in use, so coming back from System Settings shows here.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            registration.refresh()
-            license.reload()
-            Task { await update.check() }
-        }
-        // The library met osmatesd of another build, which the update reads (ADR-0093 point 8).
-        .onChange(of: model.otherBuild) { _, identity in
-            if identity != nil {
-                Task {
-                    await update.check()
-                    if update.situation.isFinished {
-                        model.updateFinished()
-                    }
-                }
+            if let selection = model.selection {
+                storedSelection = selection.description
+            } else {
+                model.selection = VirtualMachineID(storedSelection)
             }
+            model.isActive = scenePhase == .active
+            model.isShown = true
+        }
+        .onDisappear {
+            model.isShown = false
+            model.isActive = false
         }
         .onChange(of: model.selection) { _, selection in
             storedSelection = selection?.description ?? ""
@@ -168,14 +159,6 @@ struct LibraryView: View {
                     await model.refreshSSH()
                 }
             }
-        }
-        .onChange(of: model.windowRequest) { _, request in
-            guard let request else { return }
-            // Only while OSMates is the app in use: a window never takes the focus from another app.
-            if NSApp.isActive {
-                WorkerActivation.show(worker: request.worker)
-            }
-            model.windowShown()
         }
     }
 
@@ -272,9 +255,9 @@ struct LibraryView: View {
         }
     }
 
-    // A question's link brings it forward (ADR-0077); a machine's link only opens its window (ADR-0079), or the Agents
-    // window for it (ADR-0107); a license file is installed and Settings shows the result (ADR-0095). Anything else is
-    // dropped.
+    // A question's link brings it forward (ADR-0077), the update's its sheet (ADR-0111); a machine's link only opens its
+    // window (ADR-0079), or the Agents window for it (ADR-0107); a license file is installed and Settings shows the
+    // result (ADR-0095). Anything else is dropped.
     private func open(_ url: URL) {
         if url.isFileURL, url.pathExtension.lowercased() == LicenseFile.pathExtension {
             Task {
@@ -286,6 +269,10 @@ struct LibraryView: View {
         }
         if ApprovalID(url: url) != nil {
             approvals.open(url)
+            return
+        }
+        if UpdateModel.isLink(url) {
+            update.change()
             return
         }
         guard let link = AppLink(url) else {
@@ -402,6 +389,9 @@ struct LibraryView: View {
         case .renewHostKey: String(localized: "The host key of \(name) changed")
         case .controlAgent: String(localized: "The agent on \(name) could not be changed")
         case .undoAgentSession: String(localized: "The agent's session on \(name) could not be undone")
+        case .pause: String(localized: "\(name) could not pause")
+        case .resumeMachine: String(localized: "\(name) could not resume")
+        case .suspend: String(localized: "\(name) could not be suspended")
         }
     }
 }

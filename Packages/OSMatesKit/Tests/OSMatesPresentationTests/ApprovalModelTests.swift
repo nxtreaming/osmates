@@ -11,11 +11,13 @@ import Testing
     final class Questions: AgentAccessService, Sendable {
         let pending = Mutex<[[ApprovalRequest]]>([])
         let answers = Mutex<[(ApprovalID, ApprovalAnswer)]>([])
+        let asked = Mutex(0)
 
         func permissions() async throws -> AgentPermissions { AgentPermissions() }
         func grant(_ request: GrantRequest) async throws -> PermissionGrant { throw CancellationError() }
         func revoke(_ request: RevokeRequest) async throws -> Int { 0 }
         func approvals(after sequence: UInt64?, waiting wait: Duration) async throws -> [ApprovalRequest] {
+            asked.withLock { $0 += 1 }
             let next = pending.withLock { $0.isEmpty ? nil : $0.removeFirst() }
             guard let next else {
                 try await Task.sleep(for: .seconds(30))
@@ -62,6 +64,26 @@ import Testing
         #expect(model.current?.id == first.id)
         #expect(questions.answers.withLock { $0.map(\.0) } == [second.id])
         run.cancel()
+    }
+
+    // ADR-0111: the app follows questions from its launch to its quit, also while no window shows.
+    @Test func followsOnce() async throws {
+        let questions = Questions()
+        questions.pending.withLock { $0 = [[Self.question(1)]] }
+        let model = ApprovalModel(access: questions)
+        let caller = Task { model.follow() }
+        let following = await caller.value
+        caller.cancel()
+
+        #expect(model.follow() == following)
+        while model.questions.isEmpty || questions.asked.withLock({ $0 }) < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        // One stream asks for the question, then waits; a second stream would have asked too.
+        #expect(questions.asked.withLock { $0 } == 2)
+        #expect(!following.isCancelled)
+        following.cancel()
     }
 
     @Test func aQuestionAnsweredElsewhereGoes() async throws {

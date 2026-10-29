@@ -387,14 +387,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         .deletingLastPathComponent()
 
     private static func open(_ link: AppLink) {
-        NSWorkspace.shared.open([link.url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) {
-            _, error in
-            if let error {
-                Logger(subsystem: "com.osmates.OSMates", category: "worker").error(
-                    "The app did not open \(link.url, privacy: .public): \(error.localizedDescription, privacy: .public)"
-                )
-            }
-        }
+        AppLinkOpener.open(link.url, in: app)
     }
 
     private func personAskedForTheWindow() {
