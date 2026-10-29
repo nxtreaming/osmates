@@ -67,6 +67,10 @@
   Points 6, 8 and 9 are amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md):
   `MachineSettingChange` gains `mute` and `microphone`, applied at any time and live while the machine runs; the
   Settings window gains a Sound pane for engine machines; `vm set` gains `--[no-]mute` and `--[no-]microphone`.
+  Points 4, 5 and 8 are amended by [ADR-0107](0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md): the Agents pane, with the agents that may use
+  the machine and the recording setting, takes the Recording pane's place (`pane=agents`); a machine's links gain
+  `/activity` and `/recordings`, which open the Agents window for it, and its window's Machine menu gains Show Agent
+  Activity and Show Recordings.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

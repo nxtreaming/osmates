@@ -1,0 +1,269 @@
+# ADR-0107: Agents have a window of their own, and each machine's settings say which agents may use it
+
+- Status: proposed. Roadmap UI-06, part 1; part 2, the Credentials section, comes after SF-06. Accepted once
+  `make uitest` passes the UI tests below and the group run's steps pass. Amends:
+  - point 11 of [ADR-0036](0036-mcp-surface.md): the app registers the server too, through the same
+    `ClientRegistrar`, which also looks for `claude` in the folders its installers use and runs it with that folder on
+    its PATH;
+  - [ADR-0047](0047-library-window-and-machine-creator.md): the app has a third kind of window, Agents;
+  - points 4, 7 and 13 of [ADR-0077](0077-agent-permissions-approvals-and-leases.md) and its consequence on screens:
+    Settings > Agents moves into the Agents window and each machine's Settings; the app allows ahead and edits; a
+    person's grant can replace the client's grants on its target (`osmates agents allow --replace`); `permissions` says
+    what each machine's creator may do by having made it;
+  - points 4, 5 and 8 of [ADR-0079](0079-snapshots-and-machine-settings.md): a machine's Settings has an Agents pane in
+    place of Recording, a machine's links gain `activity` and `recordings`, and its window's Machine menu opens them;
+  - points 6 and 10 of [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): a page's
+    cursor holds the byte it reads from; `auditRecords` pages newest first, stops at a time and waits for what comes;
+    `osmates audit show --newest-first`;
+  - points 14 to 16 of [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md): a trajectory reads
+    only the recording's span of the trail; the app lists, shows and exports recordings; the recording setting moves
+    to the Agents pane;
+  - point 7 of [ADR-0103](0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md): `AsciicastText` has the fuzz
+    target `cast-text`;
+  - the threat model: the app reads recordings' casts, trees, screens and videos.
+- Date: 2026-10-29
+- Evidence: `AuditReaderTests` (`pagesTheNewestRecordsFirstAcrossFiles`, `seeksInsteadOfRereading`,
+  `endsWithTheTrailsEndEvenWhenEmpty`, `waitsForTheNextRecord`, `skipsFilesBelowTheSeqsLowerBound`,
+  `keepsALineThatIsNoRecordWithinSince`, `honoursTheByteBoundNewestFirst`,
+  `entersTheFileBeforeOneThatBeganWithinTheSecond`), `FileAuditStoreTests` (`readsARangeFromAnOffset`,
+  `listsNamesWithoutOpeningFiles`, `refusesALinkInTheFolder`), `AuditFileStartTests`, `RecordingTrajectoryTests` (`readsOnlyTheRecordingsSpan`,
+  `findsALeasesOpenRecordBelowItsFirstCall`, `buildsALeasesRecordingWhoseOpenRecordIsGone`), `AgentAccessTests`
+  (`aReplacingGrantTakesThePlaceOfTheClientsGrantsOnItsTarget`, `aFailedWriteChangesNothing`,
+  `creatorAccessOfACloneIsWhatItMayDoOnTheOrigin`), `AgentGateTests.aReplacedGrantStopsTheNextCall`,
+  `DaemonRequestAuditTests.recordsAReplacingGrant`, `ClaudeSearchTests` (`findsClaudeInTheFoldersItsInstallersUse`,
+  `runsClaudeWithItsFolderOnPATHAndTheHome`, `endsACommandPastItsTime`, `endsACommandWhenCancelled`,
+  `endsOnceTheCommandEndsWhateverItStarted`, `endsPastItsTimeWhateverTheCommandStarted`), `ClientRegistrarTests`
+  (`readsClaudeCodeWhereCLAUDE_CONFIG_DIRSays`, `linesShowOnlyWhatDiffers`),
+  `ClientListingTests.showsArgumentsThatNameNoProfile`, `ServerCommandTests`, `ClientErrorTests.namesNoOSMatesCommand`,
+  `AccessibilityTests` (`aTreeReadBackKeepsTheShapeOfACapture`, `escapesEveryStringOfATree`), `AgentAppsModelTests`,
+  `PermissionsModelTests`, `ActivityModelTests`, `RecordingsModelTests`, `RecordingModelTests`,
+  `MachineSettingsModelTests` (`listsTheAgentsThatMayUseTheMachine`, `agentsPaneHoldsTheRecordingSetting`),
+  `RecordingFileReaderTests`, `PNGScreenTests`, `AsciicastTextTests`, the fuzz target `cast-text`, `AppLinkTests`
+  (`activityAndRecordingsRoundTrip`, `refusesAQueryOnThem`); in `make uitest`, `AgentAppsUITests`,
+  `AgentPermissionsUITests`, `AgentActivityUITests` (with `testStaysQuietWhileOpen`, and `testShowsAnAgentsCallsLive`
+  with Settings in front), `AgentRecordingsUITests`, `MachineSettingsUITests.testAgentsPane` and `AppLinkUITests`, each
+  with an accessibility audit. To come in the group run, one guest at a time:
+  `IntegrationTests.Audit.pagesTheNewestRecordsFirst`, `IntegrationTests.Recording.readsWhatTheAppReads` and
+  `IntegrationTests.AgentSafety.aReplacingAllowTakesThePlaceOfTheGrants` on a library Debian 13 machine, and the Windows
+  suite's `recording` step on a clone of `winbase-dd8add0`, with the newest page's time, Today's full listing time and
+  the trail's size, and the time a recording takes to open.
+- Builds on [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md) for failures,
+  [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md) for the guest's text, and
+  [ADR-0085](0085-the-agents-pointer-and-taking-control.md) and ADR-0077 for the driving line and the approval sheet,
+  which stay as they are.
+
+## Context
+
+What the app had of agents:
+
+- Settings > Agents lists clients by signature, their grants with Revoke, and the questions that wait, with no way to
+  answer them there. Nothing allows a client ahead, changes what a grant gives, or shows one machine's agents.
+- The approval sheet on the library window, and the driving line in a machine's detail and its window's accessory.
+- `osmates mcp install` registers the server with 13 clients, showing only the change to OSMates' own entry and
+  keeping a backup. Claude Code goes through its `claude` command, found on the PATH.
+- `osmates audit show|machines|verify` and `osmates recordings list|show|export`, which only the app and the command
+  line may use. No window shows either. A machine's Settings has a Recording pane with Show Recordings in Finder.
+
+What the platform says and gives:
+
+- Apple's guidelines: the settings window is for infrequently changed settings and takes its pane's size; tables have
+  column headings people sort and resize; outline views show hierarchy; the search field sits at the toolbar's
+  trailing end; custom shortcuts only for frequent commands, and Shift-Command-A is Deselect All.
+- SwiftUI on macOS 27: `Window` scenes, which the Window menu lists; `NavigationSplitView`; `Table`; `inspector`
+  with `InspectorCommands`; `searchable`; `quickLookPreview`; `restorationBehavior(.disabled)`. ImageIO's
+  `kCGImageSourceAllowableTypes` limits a decode to the types named.
+- An app opened from the Finder gets launchd's PATH, `/usr/bin:/bin:/usr/sbin:/sbin`, and none of the variables some
+  clients read for their files. Claude Code's installer puts its launcher in `~/.local/bin`; Homebrew links into
+  `/opt/homebrew/bin`, where npm's scripts start with `#!/usr/bin/env node`.
+
+What the trail and recordings cost:
+
+- The trail is up to 1 GiB in files of up to 64 MiB, a new one each UTC day; an agent at one request a second writes
+  about 20 MB in 8 hours. `auditRecords` paged forward only, and every page listed the files by reading each one's
+  head and tail, then read its cursor's file from the start. A page without a cursor read every file. A machine or
+  session filter reads every file from the first on each page, as a result follows its call by `ref`.
+- A recording's trajectory was built from the trail's machine-filtered pages from the recording's start to the
+  trail's end, each reading the whole trail.
+- A cast keeps the guest's colors and cursor moves, which a terminal acts on.
+- `osmatesd` appends a grant, and a revoke takes scopes from every grant of the client on the target. Editing one
+  grant cannot be said with those two. What a machine's creator may do comes from rules `osmatesd` applies when a call
+  comes, which no reply showed.
+- The owner placed the Credentials screen in UI-06 and SF-06 ships its command line only; SF-06 is not built yet.
+
+## Decision
+
+1. **The Agents window.** One `Window` scene, "Agents", that the Window menu lists, with no keyboard shortcut. Two
+   columns: the sidebar's sections, then the section's content; a section with details shows them in an inspector,
+   which View > Show Inspector toggles. Sections, in order: Apps, Permissions, Activity, Recordings
+   (`AgentsSection`); part 2 adds Credentials after Permissions. It opens at the last section used and is not reopened
+   at launch. It opens from the Window menu, the library's Machine menu (Show Agent Activity, Show Recordings), the
+   machine detail's Agent section (Show Activity), a machine's Settings > Agents (Show Recordings), and a machine
+   window's Machine menu through `osmates://machine/<id>/activity` and `/recordings`, which open the section filtered
+   to that machine. Settings keeps General, Updates and License.
+
+2. **Apps.** The clients `osmates mcp install` knows, through the same `ClientRegistrar` and `ClientListing`, found on
+   this Mac first. A row has the client's name, its state (Not Connected; Connected with Full, Operator or Read Only
+   tools; Connected to Another Copy of OSMates; Settings Can't Be Read, with why) and Connect... or Change...; its
+   context menu has Disconnect... and Show in Finder.
+   - The sheet: the tools, each file's path with OSMates' entry, its lines that change as `-` and `+`, and where the
+     backup goes, or for Claude Code the exact commands OSMates runs, and the client's next step. Cancel and Connect,
+     or Save; Connect is the default. The tools stay as they are while Connect or Save runs. Disconnect... shows the
+     removal with no default button.
+   - The entry runs this app's `Contents/Helpers/osmates` with links resolved, built by the same function the command
+     line uses. From a read-only volume, Connect is off and the detail says to move OSMates to Applications.
+   - `ClientRegistrar` looks for `claude` on the PATH, then in `~/.local/bin`, `/opt/homebrew/bin` and
+     `/usr/local/bin`, and runs it with its own folder first on the PATH and HOME set to the home it planned for, at
+     most 60 seconds; Cancel ends it. Its output is read as it comes, and no longer once it ended, as a program it
+     started may keep the pipe open. Not found, the sheet gives this app's `osmates mcp install claude-code` for
+     Terminal with Copy.
+   - A client whose files a variable can move (CLAUDE_CONFIG_DIR, CODEX_HOME, GROK_HOME, CLINE_DATA_DIR, CLINE_DIR,
+     CLINE_MCP_SETTINGS_PATH, XDG_CONFIG_HOME) shows its file's path and says that whoever set that variable connects
+     it from Terminal, with the command and Copy.
+   - A file changed between the sheet and Connect is not written; the sheet plans again. `osmatesd` takes no part.
+
+3. **Permissions.** Settings > Agents moves here: the questions that wait first, each with Answer..., which brings its
+   sheet forward on the library window; then each client by signature, with what it may do on each machine and on new
+   machines, until when, and Edit... and Revoke. The inspector shows the client's identity. Allow an Agent... is in
+   the toolbar; Revoke Everything... asks first with no default button.
+
+4. **One grant editor** serves Allow an Agent..., Edit... and a machine's pane: the client (seen clients first, or
+   Choose Program..., whose signature `osmatesd` reads from its path; an app can run `osmates mcp` through a helper
+   OSMates identifies on its own), the machine or New Machines (lifecycle only), the scopes in the approval sheet's
+   words, the folders with Read Only, and 24 Hours or Always as the signature allows. Return never grants.
+   - It starts from the union of the client's grants on the target, expired ones left out, also once Allow an
+     Agent... has the client and the machine picked; Always if one of them is, else 24 Hours if one is, End Session's
+     markers counting for none. Save is off until something changes; with nothing ticked it is Revoke.
+   - Save sends one `GrantRequest` with `replacing`: `osmatesd` replaces the client's grants on that target in one
+     change of `Permissions.json`, then drops its session grants there, then answers the open questions it covers.
+     A client with nothing there, or a program chosen by its path, which only `osmatesd` knows by its signature, is
+     added to instead. A failed write changes nothing. The sheet says that 24 Hours counts from now and that a running
+     session keeps only what is ticked. `osmates agents allow --replace` sends the same; `allow` alone still adds.
+
+5. **What a creator may do.** `permissions` returns `creatorAccess`, from the rule `osmatesd` applies to calls: the
+   client that made a machine may do everything but copies with the Mac and forwards while it may create machines,
+   and on a clone what it may do on the origin. The app and `osmates agents list` show it without Edit or Revoke, with
+   what ends it: lifecycle on New Machines, or the origin's access.
+
+6. **A machine's Agents pane** replaces Recording: Agents That May Use It (each client's grants with Edit... and
+   Revoke, the creator's row, Allow an Agent... with the machine set), then Record Agent Sessions, its note and Show
+   Recordings, off until the machine has one.
+
+7. **Activity.** The trail as a table, newest first: Time, Machine, From, Action, Outcome (a symbol and a word: OK,
+   Refused, Asked, Failed, Cancelled, or Changed for a line whose hash does not match). One row per call with its
+   result and job end, per event, per session's start and end, per file problem, gap and prune, and per line that is
+   no record.
+   - The toolbar: a range (Last Hour, Today by default, Last 7 Days, Last 30 Days, All); Machine (all, the library's,
+     gone ones seen in loaded rows, and Other Machine..., a sheet over `auditMachines` read only then); From; Problems
+     Only; Verify Trail...; the search field. The inspector has the record's fields, Show This Session, Show in
+     Recording and Copy Records, the trail's own lines.
+   - Loading: newest-first pages off the main thread, the next when the table nears its end or while filters match
+     fewer than 200 rows, up to the range's start or 100,000 records, where a footer says the range holds more. A
+     machine a link asks for before the library is read takes its name once it is.
+   - Live: while the section shows and some of its window is on screen, with another window or app in front too, a
+     forward page after the trail's end waits up to 25 seconds for what comes. A hidden, minimized or wholly covered
+     window stops it (`NSWindow.occlusionState`), and it reads on from the trail's end it reached when the window
+     shows again. Its rows count apart from the range's; 100,000 of them load the range again. A page that fails
+     reloads, a reload that fails is tried again, and the footer says why meanwhile.
+
+8. **The trail's pages.** A cursor holds the byte its next read starts from, so a page seeks instead of reading its
+   file again, and `osmatesd` lists the trail's files by name without opening them (`AuditStore.fileNames()`; its read
+   takes a start and an end).
+   - `newestFirst` reads from the snapshot's end backward, before `before`, numbering a file's lines once when it
+     enters it; it ends at the first record older than `since` or below `seqs`, keeps lines that are no record inside
+     that span, and refuses a machine or session filter, as a result follows its call by `ref`, which reading backward
+     meets first.
+   - A forward page skips files wholly below `seqs` by their names and ends after `until`, before a file whose name
+     says it began after `until`; a walk newest first does not enter a file whose next began at `since` or before,
+     which its name, in whole seconds, tells only once it is a second or more before `since`.
+   - A page that reaches the trail's end returns `end`; a forward page after it with `wait` returns when the trail
+     grows or the wait ends, at most 30 seconds.
+   - A clock set back can end a time bound early. `osmates audit show --newest-first [--limit n]` gives the same pages.
+
+9. **Verify.** Verify Trail... runs `verifyAudit` in a sheet: No Problem Found with the files, records, span and heads,
+   or each problem with its file and line, the gaps, prunes and notes. Kept copies stay the command line's
+   (`--against`), which needs Full Disk Access to read Time Machine's.
+
+10. **Recordings.** A table of recordings, newest first: Machine, Agent, Started, Ended or Recording, Steps, Size, with
+    Export... and Show in Finder. One opens in place: its header and problems, its steps as a table, and the selected
+    step's Screen, Video, Output, Tree and Details. Space shows the screen in Quick Look from a copy named
+    "<machine> step <n>.png" in a folder of the temporary folder named for the app's bundle identifier, written and
+    removed through `HostFileSystem`, removed when the recording closes and at the next launch. Video plays the
+    display's video from the step's time, seeking to the frame, once the whole file has the SHA-256 its end gives,
+    hashed once while the recording shows. Export... writes the ATIF folder as `osmates recordings export` does.
+
+11. **A recording's trajectory** reads only its span of the trail, unfiltered: from its open line's `seq`, until a
+    minute past its close for a closed one. A lease that opened it with no call in flight gives no `seq`: its open
+    record is found newest first below the first call it holds; without that record the span starts a second before
+    the open line, and the trajectory says so. It keeps the session's records, the machine's, and what refers to them,
+    and finds the session's open record reading back to the session's start. The app, `recordings show` and
+    `recordings export` share it.
+
+12. **What the app reads of a recording.** Plain files inside the recording's folder, no link, through
+    `RecordingFileReader`, with the index's lines that `RecordingExport` now carries; a file the index does not
+    describe is not read. A screen at most its size in pixels times four plus 1 MiB, sides whose product overflows
+    refused, decoded only once its SHA-256 matches its index line, by ImageIO held to PNG, at the index line's size. A
+    tree at most 16 MiB, held to the shape a capture lets through (2,000 elements, 100 deep, each at most one deeper
+    than the one before) and outlined without recursion, every string escaped. A video at most the recording's video
+    budget, played by AVFoundation only once its SHA-256 matches its end's. A cast hashed whole up to its 64 MiB cap,
+    with 4 KiB more for the markers that follow a cut, and its first 8 MiB shown as text through
+    `AsciicastText`: `o` events only; line feed, carriage return, backspace and tab as a terminal moves; every escape
+    and control sequence in its escape and C1 forms, and other controls, dropped; control and bidi characters left
+    escaped; markers on their own lines; 64 KiB a line. It is a parser of the guest's bytes with the fuzz target
+    `cast-text`. No terminal or web view plays a cast.
+
+13. **Privacy.** No MCP tool or resource; the tool count stays 39. The app reads recordings and the trail only with
+    requests `osmatesd` refuses to agents, keeps no copy but Quick Look's temporary one, and shows no screen until a
+    recording is opened. The window is not restored at launch. Notifications and diagnostics carry none of it. A
+    process of the person's user can read the files and capture the screen; the app does not hide its window from
+    capture.
+
+14. **Accessibility.** Headed tables with row labels; outcomes as a symbol and a word; diff lines read as removed or
+    added; screens labelled with their step and size; output in a read-only text view; every action in a menu,
+    context menu or button; Space, Return, Command-F and Escape; each section and sheet passes
+    `performAccessibilityAudit`.
+
+15. **Failures and words.** As ADR-0104 has them. A section `osmatesd` serves that fails to load shows
+    `DaemonUnavailableView`, which takes an optional retry and here offers Try Again, while Apps works on; its title
+    is the machine windows' "OSMates Is Not Running" and the Explanation under it says what failed. `ClientError` has one wording for the app and the command line, which names no OSMates
+    command; a client's next step is typed and each surface words it.
+
+16. **Layers.** Presentation holds typed values: `AgentsSection`, `AgentAppsModel` over `AgentAppsSetup` (closures the
+    composition root makes over `ClientRegistrar`, as `SSHSetup`; Presentation does not import the clients' module, so
+    the setup has its own `AgentApp` and next step), `PermissionsModel` with `GrantEditor`, `ActivityModel` with
+    `ActivityLoader`, `RecordingsModel`, `RecordingModel`. `AsciicastText` is in the domain, `RecordingFileReader` a use
+    case, `PNGScreen` in the platform adapters. No new port; `FakeAgentAccess` fakes the person's side of
+    `AgentAccessService`.
+
+17. **Part 2 and room for later.** The Credentials section is UI-06's: after SF-06 it lists credentials, adds and
+    changes one with its value typed once and never shown, removes, grants and revokes per machine, and shows a
+    machine's trust. Nothing of it shows before. A client added to the catalog shows in Apps without a change here.
+
+Not chosen:
+
+- Settings for any of it: tables with details need a window that grows.
+- The library's detail: the trail and recordings span machines and outlive them.
+- Three columns: a five-column table and a recording's steps do not fit a middle column.
+- A terminal emulator or a web player for casts: a terminal acts on the guest's control strings.
+- Filtering by machine in `osmatesd` newest first: results come before their call reading backward.
+- Polling the trail every few seconds: a page that waits costs nothing while nothing happens.
+- Tailing only while the window is key: an agent works while the person is in another app or window.
+- Reading the login shell's PATH or variables: it runs the person's startup files from the app.
+- A toggle per scope sending grant and revoke: revoke takes a scope from every grant, so durations could not stay
+  apart.
+- Edit or Revoke on a creator's row: grants do not take away what making the machine gives.
+- Deleting a recording from the app: retention removes it after 14 days, and the trail anchors it.
+- Hiding the window from screen capture, and a keyboard shortcut for the window.
+
+## Consequences
+
+- Connecting an agent is a click and a sheet that shows exactly what changes.
+- What an agent may do on a machine, made or granted, is seen and changed in that machine's Settings and in the Agents
+  window, with one editor and one request.
+- The trail's newest records show at once, and reading it costs `osmatesd` what a page holds, not the trail before
+  it; an open Activity section costs nothing while nothing happens.
+- A recording opens in the time its span of the trail takes to read; `recordings show` and `export` get faster too.
+- The app reads the guest's bytes for the first time, in casts, trees, screens and videos; each has its check, and
+  casts their fuzz target.
+- Settings has no Agents pane and a machine's Settings no Recording pane;
+  `osmates://machine/<id>/settings?pane=recording` is gone and `pane=agents` takes its place.
+- UI-06 stays open until its Credentials section follows SF-06.

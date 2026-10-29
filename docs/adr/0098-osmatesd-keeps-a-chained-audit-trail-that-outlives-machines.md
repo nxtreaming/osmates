@@ -34,6 +34,10 @@
   keeps its failure's case for every kind.
   The input and screenshot details are amended by [ADR-0108](0108-input-names-the-frame-its-points-come-from.md): a
   `perform` that names a frame keeps it, and a screenshot's frame is its frame id.
+  Points 6 and 10 are amended by [ADR-0107](0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md): a page's cursor holds the byte its next read
+  starts from, and the store lists its files by name without opening them; `auditRecords` pages newest first, stops
+  forward pages at `until`, returns the trail's `end`, and waits up to 30 seconds after it for a record;
+  `osmates audit show --newest-first [--limit n]`; the app shows the trail in the Agents window.
 - Date: 2026-10-28
 - Evidence: `AuditLineTests`, `AuditChainTests` (`namesTheLargestSeqWithoutOverflow`), `AuditDetailTests`,
   `AuditRetentionTests`, `AuditToolCallTests`, `AuditActorTests`,

@@ -64,6 +64,12 @@
   meanwhile does not act; a snapshot it took ends with the session unless the session's own release or the expiry
   ended the lease; osmatesd sends a machine's worker one control message at a time, in order, each with the lease it
   holds then.
+  Points 4, 7 and 13 and the consequence on screens are amended by [ADR-0107](0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md):
+  Settings > Agents moves into the Agents window and each machine's Settings; the app allows a client ahead, by its
+  program's path too, and edits a client's grants on a target with one `GrantRequest` whose `replacing` takes the place
+  of every grant the client has there, its session's too (`osmates agents allow --replace`); `permissions` returns
+  `creatorAccess`, what each machine's creator may do by having made it, which the app and `osmates agents list` show
+  read-only.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

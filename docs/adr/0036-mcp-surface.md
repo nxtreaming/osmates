@@ -40,6 +40,10 @@
   Points 2, 3, 5 and 7 are amended by [ADR-0108](0108-input-names-the-frame-its-points-come-from.md): frame ids are
   strings, `input_actions` takes `frame_id` and refuses a pointer action of another epoch after its display read,
   `screen_wait` takes a frame id as `since_frame`, and `screen_elements` reads the display before the tree.
+  Point 11 is amended by [ADR-0107](0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md): the app registers the server too, through the same
+  `ClientRegistrar`, which looks for `claude` on the PATH, then in `~/.local/bin`, `/opt/homebrew/bin` and
+  `/usr/local/bin`, runs it with its own folder first on the PATH and HOME set to the home it planned for, and ends it
+  after 60 seconds; a client's next step is typed; no tool reads the trail or a recording, and the count stays 39.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests` (with `everyToolWithAnImageTakesItsSizeAndFormat`), `MCPServerTests`,
   `MCPApprovalTests` (`refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`),

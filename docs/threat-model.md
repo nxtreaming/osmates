@@ -30,7 +30,7 @@ document against the fuzz corpus.
 
 | Process | Runs as | Sandbox and entitlements | Untrusted bytes it reads | A crash costs | Code execution gives |
 |---|---|---|---|---|---|
-| `OSMates.app` | the person | hardened runtime; no App Sandbox | `osmates://` links any app opens, license files, Sparkle's signed feed | its windows; machines go on ([ADR-0005](adr/0005-process-model.md)) | the person's account |
+| `OSMates.app` | the person | hardened runtime; no App Sandbox | `osmates://` links any app opens, license files, Sparkle's signed feed, a recording's casts, trees, screens and videos, which the guest made ([ADR-0107](adr/0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md)) | its windows; machines go on ([ADR-0005](adr/0005-process-model.md)) | the person's account |
 | `osmatesd` | the person | hardened runtime, `com.apple.security.virtualization`; no App Sandbox | signatures and checksum lists of downloads, the agent's workspace stream, a macOS disk's GPT, a guest's SSH host keys | requests and jobs in flight and their handles ([ADR-0031](adr/0031-jobs.md) point 9); machines go on and their workers rejoin ([ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md)); downloads resume | the person's account |
 | `osmatesd --unpack-image` | the person | as `osmatesd`; no sandbox ([ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)) | a downloaded or handed disk image: qcow2, tar, xz, raw, and its EFI boot files | one creation | the person's account |
 | `osmatesd --latest-restore-image` | the person | as `osmatesd` | Apple's restore image catalog, read by Virtualization.framework ([ADR-0068](adr/0068-the-newest-restore-image-is-looked-up-in-a-process-of-its-own.md)) | one lookup | the person's account |
@@ -195,7 +195,9 @@ document against the fuzz corpus.
 - Controls: the app takes only the links a machine window makes; a license is a JWS checked against OSMates' keys
   ([ADR-0095](adr/0095-companies-pay-per-user-for-official-builds-and-a-license-file-locks-nothing.md)); forwards
   listen on loopback only ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)).
-- Left: any local process of any user can connect to a forward.
+- Left: any local process of any user can connect to a forward. A process of the person's user can change a
+  recording's files and its index alike; the app reads them as the guest's bytes, and the trail's close record anchors
+  the index ([ADR-0107](adr/0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md)).
 
 ### Inside the guest
 
@@ -221,6 +223,12 @@ document against the fuzz corpus.
 Text from a guest, in tool results or on screen, is data and never instructions to the model that reads it.
 [ADR-0012](adr/0012-mcp-server.md) point 5 and SF-11's ADR-0102 own this boundary: what is marked as a guest's,
 the size limits, and the tools' descriptions.
+
+The app shows a recording's guest text to the person: a cast's output as text without any escape or control
+sequence, through `AsciicastText`, in a read-only text view and never in a terminal or a web view, and a tree's
+strings escaped; a screen shows only once its SHA-256 matches the index and ImageIO read it as PNG of the index's size,
+and a video plays only once its SHA-256 matches its end's
+([ADR-0107](adr/0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md) point 12).
 
 ## Parsers
 
@@ -249,6 +257,10 @@ the size limits, and the tools' descriptions.
 | The workspace stream and the patch made of it | `OSMatesDomain/WorkspaceStream.swift`, `GitPatch.swift` | the guest's agent | `osmatesd` | requests in flight | `workspace-stream` |
 | A guest's SSH host keys | `OSMatesDomain/SSH.swift`, through `SSHAccess.readHostKeys` | the guest | `osmatesd` | requests in flight | `ssh-host-key` |
 | A macOS disk's GPT and the plan to grow it | `OSMatesDomain/GUIDPartitionTable.swift` | the guest's disk | `osmatesd` | requests in flight | `gpt` |
+| A recording's casts as the Output pane's text: escape and control sequences, carriage returns, backspaces and tabs | `OSMatesDomain/AsciicastText.swift`, through `RecordingFileReader` | the guest, through the recorded output | `OSMates.app` | its windows | `cast-text` |
+| A recording's screens | ImageIO held to PNG at the index's size, from `OSMatesPlatform/PNGScreen.swift`, after the SHA-256 the index gives | the guest's display, as osmatesd wrote it | `OSMates.app` | its windows | none: Apple's code, held to PNG by `kCGImageSourceAllowableTypes` |
+| A recording's accessibility trees | `JSONDecoder` of `AccessibilityTree`, after the SHA-256 the index gives, held to a capture's shape and outlined without recursion, every string escaped | the guest's agent, as osmatesd wrote it | `OSMates.app` | its windows | none: Apple's code |
+| A recording's videos | AVFoundation, from the Video pane of `OSMates/Agents/StepPane.swift`, after the SHA-256 the video's end gives | the guest's display, as osmatesd encoded it | `OSMates.app` | its windows | none: Apple's code |
 | Marks, escapes and bounds on the guest's text in MCP results: payload blocks and their pages, inline marks, listings, `HostText`, the JSON form | `OSMatesDomain/GuestMarkup.swift`, `GuestText.swift`, `HostText.swift`, `OSMatesMCP/GuestData.swift` | the guest | `osmates mcp` | the agent's session | `guest-data` |
 | TPM CRB registers and command buffer | `OSMatesHypervisor/TPMCommandResponseBuffer.swift` | the guest | worker, vCPU and the TPM's queue | the machine | `tpm-crb` |
 | Virtualization.framework's devices | Apple's | the guest | `com.apple.Virtualization.VirtualMachine` | the machine | none: Apple's code |

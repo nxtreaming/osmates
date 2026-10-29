@@ -4691,10 +4691,29 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "for"
+              },
+              {
+                "abstract": "Replace what the client may do there instead of adding to it.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "replace"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "replace"
+                },
+                "shouldDisplay": true,
+                "valueName": "replace"
               }
             ],
             "commandName": "allow",
-            "discussion": "Name the program by the path of its executable, which allows the build there now, even before its first call, or by a key or a name that `osmates agents list` shows; a name several builds share is refused. Scopes: observe, input, exec_user, exec_admin, guest_files, host_transfer, snapshots, lifecycle, network. A program signed by a team may be allowed always; others for 24 hours at most.",
+            "discussion": "Name the program by the path of its executable, which allows the build there now, even before its first call, or by a key or a name that `osmates agents list` shows; a name several builds share is refused. Scopes: observe, input, exec_user, exec_admin, guest_files, host_transfer, snapshots, lifecycle, network. A program signed by a team may be allowed always; others for 24 hours at most. --replace takes the place of every grant the program has on the machine, its session's too, as the app's Save does.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -4906,7 +4925,7 @@
         "shouldDisplay": true,
         "subcommands": [
           {
-            "abstract": "Show the trail, or a machine's records, oldest first.",
+            "abstract": "Show the trail, or a machine's records, oldest first, or newest first with --newest-first.",
             "arguments": [
               {
                 "abstract": "A machine's name or identifier, also once it is deleted.",
@@ -4956,6 +4975,44 @@
                 "valueName": "since"
               },
               {
+                "abstract": "Show the newest records first.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "newest-first"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "newest-first"
+                },
+                "shouldDisplay": true,
+                "valueName": "newest-first"
+              },
+              {
+                "abstract": "Show at most this many records.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "limit"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "limit"
+                },
+                "shouldDisplay": true,
+                "valueName": "limit"
+              },
+              {
                 "abstract": "Print the trail's own lines, one JSON object a line.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -4976,6 +5033,7 @@
               }
             ],
             "commandName": "show",
+            "discussion": "--newest-first reads the trail from its end back, which takes no machine or session.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
