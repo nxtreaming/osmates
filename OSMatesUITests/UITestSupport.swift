@@ -50,7 +50,51 @@ enum UITestSupport {
         return app
     }
 
+    // The app with its menu bar extra on or off, through the argument domain, which writes nothing (ADR-0111).
+    @MainActor
+    static func launch(menuBarExtra: Bool) -> XCUIApplication {
+        let app = application()
+        app.launchArguments += ["-\(MenuBarPreference.key)", menuBarExtra ? "YES" : "NO"]
+        app.launch()
+        return app
+    }
+
+    // The extra's menu, opened as a click on its status item does.
+    @MainActor
+    @discardableResult
+    static func openMenuBarExtra(_ app: XCUIApplication) -> XCUIElement {
+        let item = app.statusItems["OSMates"].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        item.click()
+        return item
+    }
+
     static let defaults = URL(filePath: "/usr/bin/defaults")
+
+    // The person's ShowsMenuBarExtra, which the Settings test changes and puts back: nil when there was none.
+    static func readMenuBarExtra() -> String? {
+        (try? run(defaults, ["read", "com.osmates.OSMates", MenuBarPreference.key]))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func restoreMenuBarExtra(_ value: String?) {
+        if let value {
+            _ = try? run(
+                defaults,
+                ["write", "com.osmates.OSMates", MenuBarPreference.key, "-bool", value == "1" ? "YES" : "NO"])
+        } else {
+            _ = try? run(defaults, ["delete", "com.osmates.OSMates", MenuBarPreference.key])
+        }
+    }
+
+    // A Debug osmatesd's own defaults, which it reads at each start, clone and snapshot (ADR-0104 point 11).
+    static func setDaemonDefault(_ key: String, _ value: Int) throws {
+        try run(defaults, ["write", "com.osmates.OSMates.Daemon", key, "-int", String(value)])
+    }
+
+    static func removeDaemonDefault(_ key: String) {
+        _ = try? run(defaults, ["delete", "com.osmates.OSMates.Daemon", key])
+    }
 
     // The person's WelcomeShown, which OnboardingUITests deletes and puts back: nil when there was none.
     static func forgetWelcome() -> String? {

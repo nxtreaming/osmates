@@ -221,8 +221,10 @@ macos-base-locked: build
 ## The app's UI tests, against the build and the daemon registered from it (ADR-0047). They need Automation Mode;
 ## OSMATES_WINDOWS_ISO and OSMATES_MACOS_IPSW, files in ~/Downloads, run the installs. The machine window's tests run
 ## the Linux test guest and the engine's firmware, with no other machine's worker running (ADR-0048);
-## OSMATES_UITEST_AGENT_MACHINE names a running Windows machine with Notepad for the agent's takeover (ADR-0085), and
-## OSMATES_UITEST_MACOS_MACHINE a stopped macOS machine, such as the macOS base, that a library test clones (ADR-0112).
+## OSMATES_UITEST_AGENT_MACHINE names a running Windows machine with Notepad for the agent's takeover (ADR-0085),
+## OSMATES_UITEST_MACOS_MACHINE a stopped macOS machine, such as the macOS base, that a library test clones (ADR-0112),
+## and OSMATES_UITEST_WINDOWS_MACHINE a stopped Windows machine, such as the Windows base, that the menu bar extra's test
+## clones and suspends (ADR-0111).
 uitest-locked: build
 	@if automationmodetool | grep -q "requires user authentication"; then \
 		echo "Automation Mode asks for authentication, which hangs the test runner. Once, as an administrator:"; \
@@ -235,6 +237,7 @@ uitest-locked: build
 		TEST_RUNNER_OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		TEST_RUNNER_OSMATES_UITEST_AGENT_MACHINE="$(OSMATES_UITEST_AGENT_MACHINE)" \
 		TEST_RUNNER_OSMATES_UITEST_MACOS_MACHINE="$(OSMATES_UITEST_MACOS_MACHINE)" \
+		TEST_RUNNER_OSMATES_UITEST_WINDOWS_MACHINE="$(OSMATES_UITEST_WINDOWS_MACHINE)" \
 		xcodebuild -project $(PROJECT) -scheme $(SCHEME) -testPlan UITests -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" $(XCODEBUILD_FLAGS) test; \
 		status=$$?; "$(APP)/Contents/MacOS/OSMates" --unregister-daemon; exit $$status
