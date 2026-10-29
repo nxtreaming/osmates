@@ -301,6 +301,12 @@ within 30 seconds of the person's input starts paused. `LibraryAgentControlUITes
 `OSMATES_UITEST_AGENT_MACHINE` naming a running Windows machine, signed in with Notepad in front, which it leaves
 running ([ADR-0085](docs/adr/0085-the-agents-pointer-and-taking-control.md)). The plan ends a UI test after 20 minutes
 and an install after 2 hours. CI compiles the UI tests with `make build-tests` and does not run them.
+UI tests launch the app through `UITestSupport.application()`, which passes `-WelcomeShown YES` so that no test meets
+the welcome sheet and none writes your defaults. `OnboardingUITests` launches without it: it deletes your
+`WelcomeShown` and `RegisteredDaemonBuild` and puts them back, unregisters `osmatesd` and lets the first run register
+it, copies the app onto a read-only disk image of its own and ejects it, and downloads Debian 13 again (about 300 MB)
+for a machine of 4 CPUs, 4 GiB and 32 GiB that it starts and deletes, so run it with no other machine running
+([ADR-0106](docs/adr/0106-the-first-run-registers-osmatesd-and-makes-a-first-machine-in-one-click.md)).
 `DiagnosticsUITests` save Help > Collect Diagnostics…'s archive through the save panel and run `osmates diagnostics`
 beside it: in Debug builds both read their report folders from `OSMATES_TEST_DIAGNOSTIC_REPORTS`, which the tests point
 at a copy of the anonymized reports in `Packages/OSMatesKit/Tests/OSMatesDomainTests/Fixtures/Diagnostics`, as

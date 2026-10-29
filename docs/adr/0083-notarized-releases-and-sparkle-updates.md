@@ -24,6 +24,12 @@
     when it builds it, and the package is notarized inside the disk image, not on its own.
   Point 7 is amended by [ADR-0094](0094-a-machines-first-start-on-another-version-saves-it-first.md): no script deletes
   or rewrites a published disk image, so every release stays at its URL.
+  Point 5 is amended by
+  [ADR-0106](0106-the-first-run-registers-osmatesd-and-makes-a-first-machine-in-one-click.md): Sparkle no longer asks
+  at the second launch, and the welcome turns automatic checks on next to the line that says so. ADR-0106 adds to
+  point 3 that `make release` checks `LSMinimumSystemVersion` 27.0 in the app and the worker, and amends points 9 and
+  10: from a read-only volume there is no Register, only the background service's explanation that says to move
+  OSMates, and on the clean Mac the copy in Applications shows the welcome and registers without Register.
 - Date: 2026-10-25
 - Evidence: `LaunchAgentRegistrationTests`, `scripts/test-appcast.sh` (in `make test`), `UpdatesUITests` (compiled; it
   runs with `make uitest`), `FinderListTests` (the disk image's rows `ReleaseInstall` drags between, as group run 1

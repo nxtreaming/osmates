@@ -32,6 +32,10 @@
   Amended by [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): the library's alerts
   render explanations with their actions, a creation's failure is an explanation, and a creation whose installation
   file is refused discards its copy and waits for another.
+  [ADR-0106](0106-the-first-run-registers-osmatesd-and-makes-a-first-machine-in-one-click.md) builds point 3's
+  onboarding sheet and amends points 2 and 4: the registration's logic is `ServiceRegistration` in
+  `OSMatesPresentation`, over the `LaunchAgentControl` port, and the first run registers without a click; after it,
+  the library still offers Register.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,
