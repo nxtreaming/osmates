@@ -67,12 +67,16 @@
   inputs' machine in points 3 and 4: a base whose `config.json` or manifest has none, or another, is stale.
   Point 1 is amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): the `sound` step
   comes after `display`, one more step.
+  [ADR-0112](0112-the-macos-suite-runs-on-a-clone-of-a-base-install.md) amends point 8 (each system's retention sees
+  only its own bases), point 9 (the choice of a base, retention and file stamps move to `IntegrationBase`, which the
+  macOS base shares) and point 10 (`MacOS` runs on a base's clone unless its change touches the install). It also drops
+  the manifest's `usedAt`, which no point named and nothing read.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
-  `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `keepsOneBase`, `comparesDevicesWithoutSerials`,
+  `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `comparesDevicesWithoutSerials`,
   `namesABaseAfterItsInputs`, `fingerprintsTheAnswerDisc`, `fingerprintsTheVariableStore`, `endsTheRunAtAThrow`,
   `restartsAnOldWorker`, `signsInAgainAfterAFailedSignIn`, `writesTheStepLines`, `listsTheDiskSteps`,
-  `runsOneGuestAtATime`);
+  `runsOneGuestAtATime`); `IntegrationBaseTests` (`choosesABase`, `keepsOneBase`, moved there by ADR-0112);
   `IntegrationTests.Windows` (`makesABase`, `checksWindows`).
   On 2026-10-14 with Windows 11 build 26300's ISO:
   - `make windows-base` installed `winbase-409f8a5` in 27 min 12 s by its own clock, `install` taking 25 min 6 s. The

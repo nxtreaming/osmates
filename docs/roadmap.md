@@ -1161,6 +1161,37 @@ Chung:
   - Xong khi: `VirtualMachineToolboxRequestCountTests` qua (một phím: 4 request tới osmatesd, 2 trước phím; osmatesd hỏi worker trạng thái màn hình 1 lần ngoài lần chờ verify), `AgentGateReadCountTests` qua (input trên lease đang giữ: 1 lần đọc file cấu hình, không liệt kê thư viện, không đọc snapshot), và unit test cho hai race lúc lease bắt đầu và cho thứ tự lệnh điều khiển qua. Trên main, `DisplayControl.aCallersKeysAndButtonsGoUpWhenItsSessionEnds` qua 10 lần liền: lần nào osmatesd cũng đã nhận `perform` của lần kill 20 ms ở cả hai vòng, từ bàn phím có ít nhất một `key_down` bị kill xuống rồi nhả, sau thao tác chuột không phím nào còn bị giữ; bảng audit của các lần kill và nguyên nhân đo được ghi vào ADR-0074. `InputPath` cho trung vị và p95 của từng pha qua 200 lần bấm trên lease đang giữ ở một máy Linux của thư viện và qua lần bấm đầu của 20 phiên mới trên test guest, ghi vào ADR-0074.
   - Đã làm: vòng kill của test không đổi trên main `58ad414` (2026-10-28, load 26 tới 53) fail như lần chạy nhóm 5; audit trail cho thấy osmatesd đã nhận `perform` của các lần kill 5 tới 50 ms, 3 tới 6 ms sau request đầu của call, và mỗi `perform` kết thúc `controlEnded` khi phiên kết thúc, phím chưa xuống; lần kill 0 ms không gửi gì. Khớp cách đọc thứ nhất (bảng trong ADR-0074). Unit test của số request, số lần đọc thư viện, các race lúc lease bắt đầu (phiên kết thúc trước hay trong lúc chụp snapshot, lúc cửa sổ hay recorder trả lời; End Session, nhả lease hay pause trong lúc chụp) và thứ tự lệnh điều khiển (cả lần hết hạn) qua trên nhánh.
   - Còn lại: lần chạy nhóm trên main sau khi merge (10 lần `aCallersKeysAndButtonsGoUpWhenItsSessionEnds` liền, hai test của `InputPath`), rồi ghi bảng và nguyên nhân đo được vào ADR-0074.
+- [ ] **FX-45** (P1, M) Kiểm trên guest chậm: suite macOS cài lại từ restore image ở mọi lần chạy. `vm create` từ image đã cache mất 273 giây trên host rảnh, 798 và 1250 giây ở lượt chạy nhóm 4; khi chưa có image thì thêm khoảng 7 phút tải 25,6 GB. Kế hoạch lượt chạy nhóm 6 có 4 lần cài macOS, mỗi lần chờ 75 GB trống. Lượt chạy nhóm 6 chỉ giữ lane 3 giờ 23 phút trong 14 giờ 40 phút, phần còn lại là chờ đĩa và load.
+  - Làm ([ADR-0112](adr/0112-the-macos-suite-runs-on-a-clone-of-a-base-install.md)):
+    - `make macos-base` (cần `OSMATES_MACOS_IPSW`, là `latest` hay một file) tạo base bằng `vm create` của suite, chạy các kiểm của lần tạo, rồi giữ base dừng, chưa từng start. Base tên `macbase-<fingerprint>`, có manifest trong bundle. Nếu đã có base khớp thì chỉ báo tên. Build của file IPSW được đọc từ `Restore.plist` trong file, trước khi tạo máy.
+    - `IntegrationTests.MacOS` có hai chế độ. Chỉ có `OSMATES_MACOS_IPSW` thì cài như trước. Có thêm `OSMATES_MACOS_BASE=<base>|auto` thì clone base bằng `vm clone`, chạy mọi kiểm sau lần tạo trên clone, rồi xóa clone. Cả hai chế độ đều in thời gian tạo hay clone và thời gian tới desktop đầu.
+    - Input của base gồm:
+      - build của restore image;
+      - tài khoản và lệnh set-up;
+      - mã của đường cài macOS: danh sách file trong repo, gồm set-up của lần tạo, `setup` và `install` của agent, các file gói agent macOS;
+      - build macOS của host;
+      - mặc định máy.
+    - Base bị từ chối trước khi máy nào start, có nêu lý do, khi: input khác; `config.json` đổi; `disk.img` hay `auxiliary-storage.bin` đã đổi (start, ghi, grow, compact); có snapshot; hay tree không đọc được. Không có hạn tuổi. Agent không phải input: clone tự cập nhật agent ở lần kết nối đầu ([ADR-0040](adr/0040-guest-agent-updates-itself.md)). Không tra được `latest` thì dùng base khớp mọi input còn lại và in lý do; không có base như vậy thì dừng, không tạo máy.
+    - Máy macOS của người dùng không bao giờ là base. Suite không start và không ghi gì vào base. Chỉ giữ một base macOS. Máy tên `macbase-...` không có manifest chỉ được in ra, không bị xóa. Việc dọn base của hệ này không đụng base của hệ kia. Phần chung của hai loại base (dấu file, chọn base, giữ base) chuyển vào `IntegrationBase` của `OSMatesTesting`, có unit test trong `make test`.
+    - Kiểm forward của `MacOSForwards` chạy trong chuỗi kiểm của suite. `Unattended` clone base khi có `OSMATES_MACOS_BASE`. `OSMATES_UPDATE_MACOS_SOURCE`, `OSMATES_MACOS_QUEUE_MACHINE` và `OSMATES_UITEST_MACOS_MACHINE` nhận tên base.
+    - Thay đổi phần còn lại của đường cài macOS (luồng tạo máy của supervisor, phần cài macOS của engine, xử lý restore image) thì chạy suite ở chế độ cài.
+    - Không làm: dùng chung một máy Linux cho cả suite. Theo audit trail của lượt chạy nhóm 6, lần chạy đầu của các suite Linux tạo 69 máy thư viện và 17 clone. Mỗi máy mất khoảng 8 giây (trung vị: tạo 0,2 giây, start tới agent 6,7 giây, tắt cưỡng bức 0,8 giây), tổng khoảng 11 trong 203 phút giữ lane. Chỉ khoảng 8 trong 96 test không để lại gì cho test sau, nên dùng chung tiết kiệm dưới 1 phút mà lại làm lỗi của một test phụ thuộc test chạy trước nó.
+  - Xong khi:
+    - `make macos-base` với `latest` tạo base một lần. Lần gọi sau, và một lần gọi với file IPSW cùng build, báo base khớp trong dưới 60 giây theo thời gian test tự in, không tạo hay start máy nào (audit trail).
+    - `IntegrationTests.MacOS` với `OSMATES_MACOS_BASE=auto` thỏa:
+      - không gọi `vm create` (audit trail);
+      - `vm clone` base xong dưới 60 giây;
+      - output nói các kiểm của lần tạo đã chạy khi làm base;
+      - có chạy kiểm forward;
+      - dấu file của base không đổi sau lần chạy.
+    - Trên cùng tree, chế độ base và chế độ cài cho cùng kết quả ở từng kiểm sau lần tạo. Thời gian tạo hay clone và thời gian tới desktop đầu của cả hai lần được ghi vào ADR-0112. Kiểm nào hỏng ở cả hai chế độ là lỗi sản phẩm, ghi vào item của nó, không chặn FX-45.
+    - Các trường hợp sau đều bị từ chối trước khi máy nào start, có nêu lý do: manifest ghi build khác (sửa rồi trả lại đúng từng byte), một máy không phải base, một clone của base, file không có `Restore.plist`, `OSMATES_MACOS_BASE` thiếu `OSMATES_MACOS_IPSW`.
+    - `Update.suspendsAMacOSMachineAcrossABuild` chạy với `OSMATES_UPDATE_MACOS_SOURCE` là base (không skip); kết quả được ghi lại, dấu file của base không đổi.
+    - Sau khi dời phần chung, một lần chạy machine mode trên clone dùng-một-lần của base Windows qua. Dấu file của base Windows không đổi sau mọi lần chạy của item.
+  - Đã làm: `IntegrationBase` và `MacOSBaseManifest` trong `OSMatesTesting` với `IntegrationBaseTests`, `MacOSBaseManifestTests` (qua trong `make test`); `BaseLibrary` dùng chung cho base Windows và macOS, `MacOSBase`; `IntegrationTests.MacOS.checksMacOS` hai chế độ và `makesABase`; `make macos-base`; `make uitest` chuyển `OSMATES_UITEST_MACOS_MACHINE`; manifest bỏ `usedAt`.
+  - Còn lại: lượt chạy nhóm trên main sau khi merge (base đầu tiên, chế độ base và chế độ cài trên cùng tree, các lần từ chối, `Update` trên base, machine mode của Windows trên clone), rồi ghi số đo vào ADR-0112.
+- [ ] **FX-46** (P2, S) Ước lượng dung lượng trước khi tạo máy macOS dùng số cũ. Khi server không trả kích thước restore image hay không tra được `latest`, `MachineTemplate.macOS.downloadSize` dùng 18 GiB, và `vm create --help` ghi "about 17 GB". Image đo được là 23,8 GiB (27.2, 26B123) và 24,8 GiB (27.0.1, 26A434). Bình thường ước lượng đã lấy kích thước từ server.
+  - Xong khi: giá trị dự phòng theo image đo được, `--help` không ghi số cố định, unit test của ước lượng có trường hợp server không trả kích thước. Nếu FX-45 đo được base lớn hơn `installedSize` (24 GiB) thì `installedSize` theo số đo đó.
 
 ## 5. Chân trời
 
