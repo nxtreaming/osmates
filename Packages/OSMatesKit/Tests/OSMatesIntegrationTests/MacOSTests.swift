@@ -4,25 +4,150 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// OSMATES_MACOS_IPSW: an IPSW file, or `latest` for the newest image this Mac supports.
+// Installs from OSMATES_MACOS_IPSW, a file or `latest`, or with OSMATES_MACOS_BASE runs on a base's clone (ADR-0112).
 extension IntegrationTests {
-    @Suite(.enabled(if: IntegrationEnvironment.setting("OSMATES_MACOS_IPSW") != nil, "Set OSMATES_MACOS_IPSW."))
+    @Suite(
+        .enabled(
+            if: MacOSBase.Settings.current.isEnabled,
+            "Set OSMATES_MACOS_IPSW, and OSMATES_MACOS_BASE for a base's clone."))
     struct MacOS {
         let environment = IntegrationEnvironment.current
 
+        struct Creation {
+            var machine: MachineConfiguration
+            var startedAt: Date
+        }
+
         // Two hours for a create with `latest`, which downloads the image the first time, and half an hour for the
         // checks, elements, agent update and clone after it.
-        @Test(.timeLimit(.minutes(150)))
-        func installsProvisionsAndRunsMacOS() async throws {
+        @Test(
+            .enabled(
+                if: MacOSBase.Settings.current.checksAMachine,
+                "Set OSMATES_MACOS_IPSW, and OSMATES_MACOS_BASE for a base's clone."),
+            .timeLimit(.minutes(150)))
+        func checksMacOS() async throws {
             let environment = try #require(environment)
-            let ipsw = try #require(IntegrationEnvironment.setting("OSMATES_MACOS_IPSW"))
-            let latest = ipsw == "latest"
+            let settings = MacOSBase.Settings.current
+            let ipsw = try #require(
+                settings.ipsw, "OSMATES_MACOS_BASE needs OSMATES_MACOS_IPSW: the base is checked against it")
             let name = "it-macos-\(UUID().uuidString.prefix(8).lowercased())"
+            guard let requested = settings.base else {
+                // A creation that fails stays under its name.
+                defer { environment.remove(name) }
+                let creation = try creates(name, from: ipsw, in: environment)
+                try checksTheCreation(of: creation, in: environment)
+                try await runsMacOS(creation.machine, fromABase: false, in: environment)
+                return
+            }
+            let run = try await MacOSBase.run(ipsw, in: environment)
+            let (base, manifest) = try MacOSBase.resolve(requested, for: run, in: environment)
+            defer { environment.remove(name) }
+            let (machine, took) = try MacOSBase.clone(base.name, as: name, in: environment)
+            // The suite never starts, writes or snapshots a base, whether its checks pass or not.
+            defer {
+                let stamps = Result { try MacOSLibrary.stamps(of: base.bundle) }
+                #expect(
+                    (try? stamps.get()) == manifest.files, "\(base.name)'s files changed during the run: \(stamps)")
+            }
+            print("macOS: \(manifest.header(clone: name)).")
+            print("vm clone took \(took).")
+            try await runsMacOS(machine, fromABase: true, in: environment)
+        }
+
+        // A base is never started, so its clones share its disk.
+        @Test(
+            .enabled(if: MacOSBase.Settings.current.makesABase, "Run with make macos-base."), .namesItsSteps,
+            .timeLimit(.minutes(150)))
+        func makesABase() async throws {
+            let started = ContinuousClock.now
+            let environment = try #require(environment)
+            let ipsw = try #require(MacOSBase.Settings.current.ipsw, "make macos-base needs OSMATES_MACOS_IPSW")
+            let run = try await MacOSBase.run(ipsw, in: environment)
+            let library = try MacOSLibrary.read(environment)
+            let candidates = MacOSBase.candidates(library, for: run, in: environment)
+            let name: String
+            switch MacOSBaseManifest.choice(for: run, among: candidates) {
+            case .success(.reuse(let base)):
+                let manifest = try #require(library.base(named: base)?.readableManifest)
+                if case .unknown(let reason) = run.image {
+                    // Without the newest build, the run cannot tell which base is current.
+                    print("macOS: \(manifest.lookupLine(reason)); no base is deleted.")
+                } else {
+                    library.retain(base, in: environment)
+                }
+                let took = IntegrationBase.duration((ContinuousClock.now - started).seconds)
+                print(
+                    "macOS base: \(base) matches this tree, this Mac and macOS \(manifest.madeFrom.version) "
+                        + "(\(manifest.inputs.build)) (checked in \(took)).")
+                return
+            case .success(.refuse(let base, let running)) where running == base:
+                Issue.record("\(base) runs, and the suite never stops a base: stop it, then run make macos-base.")
+                return
+            case .success(.refuse(let base, let clone)):
+                Issue.record("\(base) is stale and its clone \(clone) runs: stop \(clone), then run make macos-base.")
+                return
+            case .success(.make(let base, let replacing)):
+                if replacing, let old = candidates.first(where: { $0.name == base }) {
+                    // A macOS machine's account is the Mac user's, so one without a manifest may be a person's.
+                    guard library.base(named: base)?.manifest != nil else {
+                        Issue.record(
+                            "\(base) has no manifest: delete it by hand if make macos-base left it, then run it again.")
+                        return
+                    }
+                    print("macOS: \(MacOSBaseManifest.staleLine(base, old.reasons))")
+                    environment.delete(base)
+                }
+                name = base
+            case .failure(let failure):
+                Issue.record("\(failure); nothing was made.")
+                return
+            }
+
+            let inputs = try #require(run.inputs)
+            let madeFrom = try #require(run.madeFrom)
+            let ledger = try #require(StepLedger.current, "makesABase needs the test's .namesItsSteps trait")
+            var isBase = false
+            // A creation that fails stays under the name the next make macos-base takes.
+            defer {
+                if !isBase {
+                    environment.remove(name)
+                }
+            }
+            let creation = try creates(name, from: ipsw, in: environment)
+            ledger.begin("the creation's checks")
+            try checksTheCreation(of: creation, in: environment)
+            let installed = creation.machine.source?.build ?? "none"
+            let why =
+                ipsw == "latest"
+                ? "the newest image moved during the creation" : "the file's Restore.plist names another build"
+            #expect(
+                installed == inputs.build,
+                "the creation installed build \(installed), the run named \(inputs.build): \(why)")
+            guard ledger.end() == 0 else { return }
+            let bundle = MachineBundle(library: MacOSLibrary.folder, id: creation.machine.id)
+            let manifest = MacOSBaseManifest(
+                name: name, madeAt: .now, tree: MacOSLibrary.tree(), inputs: inputs, madeFrom: madeFrom,
+                files: try MacOSLibrary.stamps(of: bundle))
+            try MacOSLibrary.write(manifest, to: bundle)
+            isBase = true
+            try MacOSLibrary.read(environment).retain(name, in: environment)
+            let files = try FileManager.default.contentsOfDirectory(
+                at: bundle.url, includingPropertiesForKeys: [.totalFileAllocatedSizeKey])
+            let size = IntegrationBase.gigabytes(MacOSLibrary.allocatedBytes(of: files))
+            Attachment.record(try manifest.encoded(), named: "macos-base.json")
+            let took = IntegrationBase.duration((ContinuousClock.now - started).seconds)
+            print(
+                "macOS base: made \(name) from macOS \(madeFrom.version) (\(inputs.build)) in \(took); it takes \(size)."
+            )
+        }
+
+        // ADR-0080: the account is the Mac's user's, and nothing turns Remote Login on.
+        func creates(_ name: String, from ipsw: String, in environment: IntegrationEnvironment) throws -> Creation {
+            let latest = ipsw == "latest"
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            // ADR-0080: the account is the Mac's user's, and nothing turns Remote Login on.
-            let created = ContinuousClock.now
-            let createdAt = Date.now
+            let started = ContinuousClock.now
+            let startedAt = Date.now
             let machine = try decoder.decode(
                 MachineConfiguration.self,
                 from: Data(
@@ -32,13 +157,18 @@ extension IntegrationTests {
                             + ["--password-stdin", "--json"],
                         input: Self.password + "\n", timeout: .seconds(latest ? 7200 : 2700)
                     ).utf8))
-            print("vm create took \(ContinuousClock.now - created).")
+            print("vm create took \(ContinuousClock.now - started).")
+            return Creation(machine: machine, startedAt: startedAt)
+        }
+
+        func checksTheCreation(of creation: Creation, in environment: IntegrationEnvironment) throws {
+            let machine = creation.machine
+            let name = machine.name
             let user = machine.account.user
             #expect(user == GuestUserName.suggested(from: NSUserName()), "the Mac's user name")
             #expect(!machine.account.enablesRemoteLogin)
             let bundle = MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id)
             let spec = machine.spec(in: bundle)
-            defer { environment.remove(name) }
             // The machine joins the library once its set-up's worker has exited (ADR-0063, ADR-0080).
             #expect(environment.workers(of: machine.id).isEmpty, "the set-up's worker outlived vm create")
             #expect(machine.operatingSystem == .macOS)
@@ -66,7 +196,7 @@ extension IntegrationTests {
             #expect(!events.contains { $0.contains("stopping") }, "the set-up's stop is the guest's own")
             // Whether Vision readied its model first, and what the set-up's end found of Terminal and Finder's window.
             // `vm logs` reads a worker's log only while its machine runs, so this is the unified log's copy.
-            let seconds = Int(Date.now.timeIntervalSince(createdAt).rounded(.up)) + 5
+            let seconds = Int(Date.now.timeIntervalSince(creation.startedAt).rounded(.up)) + 5
             let workerLog = try IntegrationEnvironment.run(
                 URL(filePath: "/usr/bin/log"),
                 [
@@ -80,7 +210,19 @@ extension IntegrationTests {
             print("The set-up's worker log:\n" + setUpLines.joined(separator: "\n"))
             // The agent answers power/off before launchd ends it, so nothing is pressed (ADR-0073 point 3).
             #expect(!setUpLines.contains { $0.contains("power button") }, "the set-up pressed the power button")
+        }
 
+        // A clone updates its agent at the first connection when the base's is of another build (ADR-0040).
+        func runsMacOS(_ machine: MachineConfiguration, fromABase: Bool, in environment: IntegrationEnvironment)
+            async throws
+        {
+            let name = machine.name
+            let user = machine.account.user
+            let bundle = MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id)
+            let spec = machine.spec(in: bundle)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let starting = ContinuousClock.now
             try environment.run(environment.cli, "vm", "start", name)
 
             // The account logs in by itself, and the agent answers with nothing typed.
@@ -92,6 +234,7 @@ extension IntegrationTests {
                 try environment.screenText(of: name).contains("Finder")
             }
             #expect(loggedIn, "the desktop did not appear")
+            print("macOS: the first desktop showed \(ContinuousClock.now - starting) after vm start.")
             // Finder reopens its windows a few seconds after the desktop, and macOS the apps that ran at the shutdown:
             // the set-up closed Utilities, ended Terminal and gave Finder time to save (ADR-0080 point 10).
             try await Task.sleep(for: .seconds(15))
@@ -105,9 +248,17 @@ extension IntegrationTests {
             // Remote Login stays off: sshd is not loaded and nothing listens on port 22.
             #expect(try environment.exec(name, ["launchctl", "print", "system/com.openssh.sshd"]).exitCode != 0)
             #expect(try environment.exec(name, ["/usr/bin/nc", "-z", "-G", "2", "127.0.0.1", "22"]).exitCode == 1)
-            let installs =
-                "grep -c 'Executing script \"postinstall\" in .*com.osmates.agent' /var/log/install.log || true"
-            #expect(try environment.guestOutput(name, "/bin/sh", "-c", installs) == "1", "one installation")
+            let installs = try environment.guestOutput(name, "/bin/sh", "-c", Self.postinstalls)
+            if fromABase {
+                // The worker sends an update again, with no event of its own, after a restart cut it short (ADR-0040).
+                let updates = try environment.events(of: spec).count { $0.contains("updating the guest agent from") }
+                print(
+                    "macOS: the package's postinstall ran \(installs) times, and the clone updated its agent \(updates)."
+                )
+                #expect((Int(installs) ?? 0) >= 1 + updates, "the base's installation and one per update")
+            } else {
+                #expect(installs == "1", "one installation")
+            }
 
             // macOS, like Linux, lets only root listen on a vsock port below 1024, which keeps the agent's port.
             let bind = """
@@ -124,6 +275,7 @@ extension IntegrationTests {
                 name, "launchctl", "bootstrap", "system", "/System/Library/LaunchDaemons/ssh.plist")
             #expect(try environment.osmatesSSHDirectly(name, "sw_vers -productName") == "macOS")
             #expect(try environment.exec(name, ["test", "-f", "/etc/ssh/ssh_host_ed25519_key.pub"]).exitCode == 0)
+            try await MacOSForwards.forwards(to: name, environment)
             environment.expectsNoDesktopOrArchitecture(in: name)
             let info = try #require(
                 try decoder.decode(
@@ -226,6 +378,11 @@ extension IntegrationTests {
             #expect(stop.contains { $0.hasSuffix("stopping: Asking the guest agent to shut the guest down.") })
             #expect(!stop.contains { $0.contains("Pressing the power button") || $0.contains("power cut") })
             try await growsTheDiskAndItsContainer(of: name, bundle: bundle, in: environment)
+            // What the run wrote, before the snapshot below shares its blocks.
+            let use = IntegrationBase.diskUse(
+                allocated: MacOSLibrary.allocatedBytes(of: [bundle.rootDisk]),
+                unshared: fromABase ? MacOSLibrary.unsharedBytes(of: bundle.rootDisk) : nil)
+            print("macOS: \(name)'s \(use).")
             // A snapshot keeps the auxiliary storage with the disk.
             try environment.run(environment.cli, "snapshot", "create", name, "--name", "installed")
             let snapshots = try FileManager.default.contentsOfDirectory(
@@ -411,5 +568,7 @@ extension IntegrationTests {
         }
 
         static let password = "osmates-test"
+        static let postinstalls =
+            "grep -c 'Executing script \"postinstall\" in .*com.osmates.agent' /var/log/install.log || true"
     }
 }

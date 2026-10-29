@@ -23,7 +23,7 @@ extension IntegrationTests {
                 try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
             }
             do {
-                try await forwards(to: name, environment)
+                try await Self.forwards(to: name, environment)
             } catch {
                 if starts {
                     try? await environment.stopsAndWaits(name)
@@ -35,7 +35,8 @@ extension IntegrationTests {
             }
         }
 
-        func forwards(to name: String, _ environment: IntegrationEnvironment) async throws {
+        // The macOS suite's chain checks the same once its sshd runs (ADR-0112).
+        static func forwards(to name: String, _ environment: IntegrationEnvironment) async throws {
             try environment.run(
                 environment.cli, "vm", "set", name, "--forward", "12222:22", "--forward", "15310:5310/udp")
             defer {

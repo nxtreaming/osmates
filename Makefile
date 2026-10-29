@@ -48,9 +48,9 @@ FUZZ_ASAN_OPTIONS := handle_sigtrap=1:strip_env=0:max_allocation_size_mb=512:all
 DMG           ?=
 SBOM_OUTPUT   ?= $(dir $(DMG))
 
-.PHONY: all build build-tests agent agent-variant update-variant libtpms test fuzz integration windows-base uitest \
-	contract format lint check clean integration-locked windows-base-locked uitest-locked contract-locked release publish \
-	sbom docs-reference
+.PHONY: all build build-tests agent agent-variant update-variant libtpms test fuzz integration windows-base macos-base \
+	uitest contract format lint check clean integration-locked windows-base-locked macos-base-locked uitest-locked \
+	contract-locked release publish sbom docs-reference
 
 all: build
 
@@ -167,14 +167,14 @@ endif
 # What a run reads from .cache is made first, outside the lock: a caller's `make -o` never reaches a sub-make.
 INTEGRATION_LOCK := $(shell getconf DARWIN_USER_TEMP_DIR)com.osmates.OSMates.integration.lock
 
-integration windows-base uitest contract:
+integration windows-base macos-base uitest contract:
 	@lockf -ks -t 0 "$(INTEGRATION_LOCK)" true || echo "Waiting for the integration run of $$(cat "$(INTEGRATION_LOCK)")."
 	@OSMATES_INTEGRATION_LOCK="$(INTEGRATION_LOCK)" lockf -k "$(INTEGRATION_LOCK)" sh -c \
 		'echo "$(CURDIR) pid $$$$ since $$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$$OSMATES_INTEGRATION_LOCK" && exec "$$0" "$$@"' \
 		$(MAKE) --no-print-directory $@-locked
 
 integration: $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe $(FIO_MSI) $(ALSA_DEBS)/fetched $(WINDOWS_TOOLS)
-windows-base uitest contract: $(TEST_GUEST)/Image
+windows-base macos-base uitest contract: $(TEST_GUEST)/Image
 
 ## Registers the LaunchAgent for the run and unregisters it afterwards.
 integration-locked: build agent-variant $(STATE_PROBE)
@@ -204,10 +204,25 @@ windows-base-locked: build
 		swift test --package-path $(PACKAGE) --filter 'IntegrationTests/Windows/makesABase' \
 		--attachments-path "$(abspath $(ATTACHMENTS))"
 
+ifneq ($(filter macos-base,$(MAKECMDGOALS)),)
+ifeq ($(strip $(OSMATES_MACOS_IPSW)),)
+$(error Set OSMATES_MACOS_IPSW)
+endif
+endif
+
+## Installs the macOS suite's base from OSMATES_MACOS_IPSW, `latest` or an IPSW file, and keeps it stopped, or names the
+## one that matches the tree and this Mac (ADR-0112).
+macos-base-locked: build
+	mkdir -p $(ATTACHMENTS)
+	OSMATES_MACOS_MAKE_BASE=1 OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
+		swift test --package-path $(PACKAGE) --filter 'IntegrationTests/MacOS/makesABase' \
+		--attachments-path "$(abspath $(ATTACHMENTS))"
+
 ## The app's UI tests, against the build and the daemon registered from it (ADR-0047). They need Automation Mode;
 ## OSMATES_WINDOWS_ISO and OSMATES_MACOS_IPSW, files in ~/Downloads, run the installs. The machine window's tests run
 ## the Linux test guest and the engine's firmware, with no other machine's worker running (ADR-0048);
-## OSMATES_UITEST_AGENT_MACHINE names a running Windows machine with Notepad for the agent's takeover (ADR-0085).
+## OSMATES_UITEST_AGENT_MACHINE names a running Windows machine with Notepad for the agent's takeover (ADR-0085), and
+## OSMATES_UITEST_MACOS_MACHINE a stopped macOS machine, such as the macOS base, that a library test clones (ADR-0112).
 uitest-locked: build
 	@if automationmodetool | grep -q "requires user authentication"; then \
 		echo "Automation Mode asks for authentication, which hangs the test runner. Once, as an administrator:"; \
@@ -219,6 +234,7 @@ uitest-locked: build
 	TEST_RUNNER_OSMATES_WINDOWS_ISO="$(OSMATES_WINDOWS_ISO)" TEST_RUNNER_OSMATES_MACOS_IPSW="$(OSMATES_MACOS_IPSW)" \
 		TEST_RUNNER_OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		TEST_RUNNER_OSMATES_UITEST_AGENT_MACHINE="$(OSMATES_UITEST_AGENT_MACHINE)" \
+		TEST_RUNNER_OSMATES_UITEST_MACOS_MACHINE="$(OSMATES_UITEST_MACOS_MACHINE)" \
 		xcodebuild -project $(PROJECT) -scheme $(SCHEME) -testPlan UITests -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" $(XCODEBUILD_FLAGS) test; \
 		status=$$?; "$(APP)/Contents/MacOS/OSMates" --unregister-daemon; exit $$status
