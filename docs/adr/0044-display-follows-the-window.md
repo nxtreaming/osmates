@@ -13,6 +13,10 @@
   [ADR-0064](0064-hypervisor-memory-and-suspend.md): a restored display keeps its saved size and scale, which the
   machine's configuration takes before the agent answers. [ADR-0079](0079-snapshots-and-machine-settings.md) offers the
   sizes of the display rule that fit the screen in the Settings window.
+  Points 2 and 11 and the consequence on AG-21 are amended by
+  [ADR-0108](0108-input-names-the-frame-its-points-come-from.md): while the last drawn frame stands in for a new scanout
+  the display is resizing, screenshots wait for it and pointer input that names a frame is refused; an agent's points
+  are pixels of the frame it names.
 - Date: 2026-10-11
 - Evidence: `EDIDTests`, `VirtioGPUTests`, `MachineDisplayTests`, `USBInputTests`, `DisplayWindowSizingTests`,
   `DisplayTests`, `InputActionTests`, `MachineConfigurationTests`, `WindowsAnswerFileTests`, `MachineLibraryTests`,
@@ -164,7 +168,8 @@ and give a temporary profile.
 - Every Windows machine gives `viogpudo` 64 MiB of non-paged memory, and live changes depend on MSI-X.
 - 2880x1800 has 2.25 times the pixels of 1920x1200, for WARP in the guest and for each frame the host copies.
 - An agent that clicks from a screenshot taken before a resize lands in the new layout; `displayChanged` tells it,
-  and AG-21 is to let an action name its screenshot.
+  and an action that names its screenshot's frame is refused instead
+  ([ADR-0108](0108-input-names-the-frame-its-points-come-from.md)).
 - Snapshots with memory (WE-03) must save the GPU's preferred size and pending event.
 - A machine made before this change needs `scale` in its configuration's display, added by hand.
 - The behaviour follows `viogpudo` 0.1.302; a driver update that changes its mode list, its framebuffer memory or

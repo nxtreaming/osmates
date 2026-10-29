@@ -67,6 +67,9 @@
   Amended by [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): the window's alerts
   offer the explanation's actions, OK staying the default, and a start that waits for a macOS machine shows Cancel
   Start.
+  Point 11 is amended by [ADR-0108](0108-input-names-the-frame-its-points-come-from.md): from a reconfiguration's begin
+  to its end, at most 5 seconds, screenshots wait and pointer input that names a frame is refused, and the frame stream
+  counts a sample only under the configuration made for the shown size.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

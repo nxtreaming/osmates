@@ -32,6 +32,8 @@
   state of a machine's microphone is a recorded event.
   Point 3 is amended by [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): a job's end
   keeps its failure's case for every kind.
+  The input and screenshot details are amended by [ADR-0108](0108-input-names-the-frame-its-points-come-from.md): a
+  `perform` that names a frame keeps it, and a screenshot's frame is its frame id.
 - Date: 2026-10-28
 - Evidence: `AuditLineTests`, `AuditChainTests` (`namesTheLargestSeqWithoutOverflow`), `AuditDetailTests`,
   `AuditRetentionTests`, `AuditToolCallTests`, `AuditActorTests`,

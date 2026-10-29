@@ -114,6 +114,7 @@
 - Ngày 2026-10-28 SF-10 từ M lên L theo thiết kế, 13,5 ngày trong ba phần: thêm 8,5 ngày.
 - Ngày 2026-10-28 WE-07 từ M lên L theo thiết kế, 14 ngày: thêm 9 ngày.
 - Ngày 2026-10-28 SF-11 từ S lên L theo thiết kế, 7 ngày: thêm 5 ngày.
+- Ngày 2026-10-29 AG-21 từ S lên M theo thiết kế, 4 ngày: thêm 2 ngày.
 - WG-13 nằm ngoài đường găng, nhưng một người làm nên vẫn tốn tới 2 ngày.
 
 ## 4. Danh sách task
@@ -198,7 +199,15 @@
   - `osmates mcp --profile read-only` chỉ liệt kê và chỉ nhận tool chỉ đọc.
   - Daemon ép profile theo danh tính client khi có `SF-01`; trước đó profile chỉ là lớp lọc phía client.
   - Kết quả với SF-01: `osmatesd` từ chối thao tác ngoài profile của phiên agent, dù đã cấp quyền gì ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)).
-- [ ] **AG-21** (P1, S) Input nêu screenshot nó dựa vào: `frame_id` cho `input_actions`, `--frame` cho CLI; từ chối khi màn hình đã đổi kích thước từ frame đó, kể cả sau restart (ADR-0044). Làm sau `WE-02`.
+- [ ] **AG-21** (P1, M) Input nêu screenshot nó dựa vào ([ADR-0108](adr/0108-input-names-the-frame-its-points-come-from.md)): `frame_id` cho `input_actions`, `--frame` cho `vm move`, `vm click`, `vm drag`, `vm scroll`; từ chối khi màn hình đã đổi kích thước từ frame đó, kể cả sau restart (ADR-0044). Làm sau `WE-02` và `UI-12`.
+  - Frame id là `<epoch>-<số frame>`, như `5e0c9b21-1287`, dạng chuỗi ở MCP, CLI, audit và recording. Epoch mới mỗi lần worker chạy máy (start, start từ suspend, start sau revert), mỗi lần guest restart trên engine và mỗi lần màn hình hiện chiều rộng hoặc cao khác; pause rồi resume giữ epoch; epoch đầu ngẫu nhiên, sau đó cộng 1; bắt đầu epoch tính là một frame.
+  - Trong lúc màn hình đang đổi kích thước (engine giữ frame cuối chờ scanout mới, Virtualization.framework từ begin tới end của reconfiguration, tối đa 5 giây) không frame nào được nhận và screenshot chờ đổi xong. Stream của Virtualization.framework chỉ đếm sample khi cấu hình của epoch hiện tại đã áp dụng.
+  - Chỉ thao tác con trỏ bị kiểm; phím và text đi bất kể; frame cũ cùng epoch vẫn nhận. `osmates mcp` so ngay sau lần đọc màn hình duy nhất của call, trước khi đọc tọa độ; worker so lại trước khi con trỏ của agent tới đích; engine và Virtualization.framework so lần cuối với kích thước dùng để scale điểm. `screen_elements` đọc màn hình trước cây.
+  - `input_actions` không có `frame_id` giữ màn hình nó đọc lúc bắt đầu; CLI không có `--frame` thì như cũ.
+  - Lời từ chối theo UI-12: `frameOutdated`, kiểu `wrongInput`, nêu kích thước hiện tại hoặc đang đổi kích thước, hành động mới `captureScreen` (MCP gọi `screen_capture`, CLI in `osmates vm screenshot`, exit 65).
+  - `screen_wait` `since_frame` và `vm wait --since` nhận frame id; frame của epoch khác tính là đã đổi. Số request của `input_actions` giữ như FX-43; call bị `osmates mcp` từ chối chỉ tốn 2 request.
+  - Xong khi: test host pass (`FrameIDTests`, `MachineDisplayTests`, `DisplayStreamTests`, `VirtualMachineRunnerTests` và `VirtualMachineToolboxTests` (các file `VirtualMachineRunnerFrameTests.swift`, `VirtualMachineToolboxFrameTests.swift`, `ElementToolsTests.swift`), `VirtualMachineToolboxRequestCountTests` vẫn 4 request cho một phím có `frame_id` và 2 cho call bị từ chối); trên Linux test guest, `vm screenshot` ngay sau `vm resize 1281x801` khi stream đang chạy cho ảnh 1281 x 801, sau `vm resize` thì `vm click --frame <frame trước resize>` thoát 65, nêu kích thước mới và `osmates vm screenshot`, guest không nhận event nào trong 2 giây, `input_actions` với frame đó trả `error.code` `frameOutdated` và cũng không tới guest, còn frame mới thì click đúng pixel; sau stop rồi start ở cùng kích thước và evtest đã chạy lại, frame cuối của lần chạy trước bị từ chối như vậy; trên engine, frame trước `reset` của UEFI Shell bị từ chối sau reset dù cùng kích thước; trên clone của `winbase-dd8add0`, bước `display` gửi `input_actions` với `frame_id` trước `vm resize` thì bị từ chối và con trỏ của Windows giữ đúng chỗ đọc sau khi resize xong, với `frame_id` mới thì con trỏ tới đúng điểm.
+  - Từ S lên M theo thiết kế, 4 ngày.
 - [ ] **AG-22** (P2, S) `osmates mcp install hermes` cho Hermes Agent (cấu hình `mcp_servers`): hiện diff, có backup, có gỡ như AG-16.
   - Xong khi: test của AG-16 cho cài, diff, backup và gỡ pass với file cấu hình `mcp_servers` của Hermes; contract test của AG-18 chạy với Hermes ở chế độ không tương tác, hoặc ghi lý do nếu nó không có chế độ đó.
 - [ ] **AG-23** (P2, S) Ngân sách kích thước `tools/list` trong CI, cạnh lint của AG-11: trần cho tổng byte và cho mỗi tool, cho client nạp mọi tool lúc đầu (Codex, Gemini CLI, VS Code).

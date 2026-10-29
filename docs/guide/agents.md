@@ -132,6 +132,7 @@ It keeps what the machine showed, typed text on screen included, but not what th
 The tools cover machines, snapshots, programs, files, workspaces and the clipboard in the guest. They also cover the screen, forwarded ports, the lease and jobs.
 
 - Computer-use actions from Anthropic, OpenAI or Gemini go straight into `input_actions`. Each result says verified, unverified or failed.
+- An agent passes the `frame_id` of the screenshot its coordinates come from. Once the display has shown another size, or the machine started again, its clicks are refused instead of landing in the wrong place, and it takes a new screenshot.
 - Verified means the screen changed. Unverified means the input arrived but the screen didn't change within a second.
 - In a Windows or macOS guest, `screen_elements` lists the controls of its windows, with refs and boxes. `element_action` acts on a ref.
 - Anything that takes longer than 30 seconds comes back as a job.

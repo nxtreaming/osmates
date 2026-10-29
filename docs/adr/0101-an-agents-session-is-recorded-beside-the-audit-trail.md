@@ -23,6 +23,9 @@
     recorded and the accessory shows it; OSMates' own screens, like agents' screenshots, carry no overlay.
 
   Part 2 adds `OSMatesVideo` to the table of [ADR-0004](0004-layered-architecture.md).
+  Points 5, 10 and 13 are amended by [ADR-0108](0108-input-names-the-frame-its-points-come-from.md): a recording's
+  `frame` is the frame id, a screen is taken while the frame id is not the last kept screen's, and a video takes a frame
+  when the frame id changes.
 - Date: 2026-10-28
 - Evidence: `AsciicastTests` (`filtersBothStreamsAsOne`, `leavesOutWhatATerminalTakesAsAString`,
   `dropsAnESCBeforeACharacterBeyondASCII`, `keepsATitleByItsNumbersValue`), `TrajectoryBuilderTests`

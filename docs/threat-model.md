@@ -302,6 +302,10 @@ the size limits, and the tools' descriptions.
   ([ADR-0099](adr/0099-engine-machines-play-and-record-through-a-usb-audio-device.md)).
 - A guest can stop its own machine with an exception the engine does not emulate (`VirtualCPU.swift`). That costs
   that machine only.
+- A guest can make its own frames stale or its own screenshots fail by changing what its display shows, its modes, its
+  scanouts or its ramfb, which refuses its agents' pointer input that names a frame. That costs that machine only: an
+  epoch is the display's own and allocates nothing
+  ([ADR-0108](adr/0108-input-names-the-frame-its-points-come-from.md)).
 - `make test`'s mutations have no coverage; only `make fuzz`'s libFuzzer has.
 - Any local process of any user can connect to a port forward on loopback
   ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)).
