@@ -186,6 +186,40 @@ import Testing
         let box = ElementBox(x: 598, y: 81, width: 1032, height: 64)
         #expect(box.center == DisplayPoint(x: 1114, y: 113))
     }
+
+    // A tree read back from a recording, which another process may have written (ADR-0107 point 12).
+    @Test func aTreeReadBackKeepsTheShapeOfACapture() throws {
+        try Self.tree([Self.element(depth: 0), Self.element(depth: 1), Self.element(depth: 0)]).validateOutline()
+        try Self.tree([]).validateOutline()
+        #expect(throws: AccessibilityError.self) {
+            try Self.tree([Self.element(depth: 0), Self.element(depth: 2)]).validateOutline()
+        }
+        #expect(throws: AccessibilityError.self) { try Self.tree([Self.element(depth: 1)]).validateOutline() }
+        #expect(throws: AccessibilityError.self) {
+            try Self.tree((0...101).map { Self.element(depth: $0) }).validateOutline()
+        }
+        #expect(throws: AccessibilityError.self) {
+            try Self.tree(Array(repeating: Self.element(), count: 2001)).validateOutline()
+        }
+    }
+
+    @Test func escapesEveryStringOfATree() {
+        var element = Self.element(name: "Notes \u{202E}txt.exe", app: "App\u{1B}]52;c;x\u{7}")
+        element.native = "AX\u{7}"
+        element.identifier = "id\u{200F}"
+        element.value = "line\n"
+        let escaped = Self.tree([element]).escaped().elements[0]
+        let fields: [String?] = [
+            escaped.name, escaped.native, escaped.identifier, escaped.value, escaped.app, escaped.ref,
+        ]
+        #expect(
+            fields.compactMap(\.self).allSatisfy { field in
+                !field.unicodeScalars.contains {
+                    $0.properties.isBidiControl || $0.properties.generalCategory == .control
+                }
+            })
+        #expect(escaped.name == "Notes \\u{202e}txt.exe")
+    }
 }
 
 extension AccessibilityTreeRequest {

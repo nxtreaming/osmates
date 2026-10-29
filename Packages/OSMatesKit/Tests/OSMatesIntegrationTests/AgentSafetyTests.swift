@@ -235,5 +235,27 @@ extension IntegrationTests {
             let next = try session.call("vm_exec", ["vm": name, "argv": ["true"], "wait_seconds": 0])
             #expect(text(next).contains("asking the person"), "\(text(next))")
         }
+
+        // Runs with the command line alone: `--replace` takes the place of the runner's grants on the machine, as the
+        // Agents window's Save does, so what it no longer names asks again and the trail says so (ADR-0107 point 4).
+        @Test(.timeLimit(.minutes(10))) func aReplacingAllowTakesThePlaceOfTheGrants() async throws {
+            let environment = try #require(environment)
+            let name = try machine("safety-replace", in: environment)
+            defer { environment.remove(name) }
+            let session = try MCPSession(environment: environment, machine: name)
+            defer { session.close() }
+            let keys: [String: Any] = ["vm": name, "actions": [["action": "key", "text": "shift"]]]
+            #expect(try session.call("input_actions", keys)["isError"] == nil)
+
+            try environment.run(
+                environment.cli, "agents", "allow", IntegrationEnvironment.runner, "--vm", name, "--scope", "observe",
+                "--for", "24h", "--replace")
+
+            #expect(try session.call("screen_capture", ["vm": name, "max_long_edge": 256])["isError"] == nil)
+            let asked = try session.call("input_actions", keys)
+            #expect(text(asked).contains("asking the person"), "\(text(asked))")
+            let grant = try environment.auditRecords(of: name).last { $0.type == .call && $0.op == "grant" }
+            #expect(grant?.detail["replace"] == true, "\(String(describing: grant))")
+        }
     }
 }

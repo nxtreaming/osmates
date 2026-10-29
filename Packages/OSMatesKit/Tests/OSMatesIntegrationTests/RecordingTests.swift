@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesPlatform
 import Testing
 
 // Recordings of agents' sessions on a library Debian machine, one guest at a time: a session's screens, steps and
@@ -113,6 +114,56 @@ extension IntegrationTests {
             let output = events.filter { $0.code == "o" }.map(\.data).joined()
             #expect(output == "rec-\(marker)\r\né\r\nerr-\(marker)\r\n", "\(output.debugDescription)")
             #expect(events.last?.code == "m" && events.last?.data == "exit 3", "\(String(describing: events.last))")
+        }
+
+        // What the app reads of a recording, read here the same way over `osmates recordings show --json`: every screen
+        // held to the SHA-256 its name gives and decoded as PNG of its index size, the program's output as text without
+        // an escape, and the time a recording takes to open (ADR-0107 points 11 and 12).
+        @Test(.timeLimit(.minutes(15))) func readsWhatTheAppReads() async throws {
+            let environment = try #require(environment)
+            let name = try machine("rec-app", in: environment)
+            defer { environment.remove(name) }
+            let session = try MCPSession(environment: environment, machine: name)
+            _ = try session.call("screen_capture", ["vm": name])
+            _ = try session.call("input_actions", ["vm": name, "actions": [["action": "key", "text": "shift"]]])
+            let exec = try session.call(
+                "vm_exec", ["vm": name, "argv": ["/bin/sh", "-c", #"printf 'hello \033[31mred\033[0m\n'"#]])
+            #expect(text(exec).contains("hello"), "\(text(exec))")
+            session.close()
+            let recording = try #require(try await environment.recording(of: name) { $0.closed != nil })
+
+            let start = ContinuousClock.now
+            let shown = try IntegrationEnvironment.run(
+                environment.cli, ["recordings", "show", recording.id.description, "--json"])
+            let took = ContinuousClock.now - start
+            print("recordings show \(recording.id): \(took)")
+            #expect(took < .seconds(2), "recordings show took \(took)")
+            let document = try JSONDecoder().decode(TrajectoryDocument.self, from: Data(shown.utf8))
+            #expect(document.steps.filter { $0.source == .agent }.count == 3, "one step per tool call")
+
+            let index = try IntegrationEnvironment.index(of: recording)
+            let reader = RecordingFileReader(files: HostFiles())
+            let folder = recording.folder
+            let screens = index.filter { $0.type == .screen }
+            #expect(!screens.isEmpty)
+            for line in screens {
+                let file = try #require(line.file)
+                #expect(file == RecordingFiles.screen(line.sha256 ?? ""), "the name holds the SHA-256")
+                let data = try reader.screen(line, in: folder)
+                #expect(
+                    PNGScreen.image(from: data, width: line.width ?? 0, height: line.height ?? 0) != nil,
+                    "\(file) decodes as PNG of its size")
+            }
+            let cast = try #require(index.first { $0.type == .cast })
+            let end = index.first { $0.type == .castEnd && $0.job == cast.job }
+            let read = try await reader.cast(try #require(cast.file), sha256: end?.sha256, in: folder)
+            let text = try AsciicastText.render(read.data, isCut: read.isCut)
+            #expect(text.lines.first == .text("hello red"), "\(text.lines)")
+            for line in text.lines {
+                if case .text(let words) = line {
+                    #expect(!words.contains("\u{1B}"))
+                }
+            }
         }
 
         @Test(.timeLimit(.minutes(15))) func takesNoScreenOfItsOwnWhileThePersonHasTheMachine() async throws {

@@ -1,6 +1,8 @@
 import AVFoundation
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
+import OSMatesPlatform
 import Testing
 
 // SF-08: an agent's session on the clone with recording on, Notepad driven through MCP, and its export; then with
@@ -179,6 +181,8 @@ extension IntegrationTests.Windows {
         #expect(output.filter { $0.code == "o" }.map(\.data).joined().contains("rec-\(marker)"))
         #expect(output.last?.data == "exit 0", "\(String(describing: output.last))")
 
+        try await readsWhatTheAppReads(recording, environment: environment, tree: try step(elementsID))
+
         let images = files.filter { $0.path.contains("/images/") }
         let imageBytes = try images.reduce(0) { $0 + (try Data(contentsOf: $1).count) }
         print(
@@ -186,6 +190,48 @@ extension IntegrationTests.Windows {
                 + "\(recording.bytes / UInt64(max(agentSteps.count, 1))) bytes a step, recording \(recording.bytes) bytes, "
                 + "\(trajectory.steps.count) steps; export \(export)")
         try await recordsTheSessionsVideo(run)
+    }
+
+    // The app's reading path over `osmates recordings show --json`: every screen held to its SHA-256 and decoded as PNG
+    // of its index size, and the tree the agent read decoded with its elements and every string escaped (ADR-0107
+    // point 12).
+    func readsWhatTheAppReads(
+        _ recording: RecordingSummary, environment: IntegrationEnvironment, tree step: TrajectoryStep
+    ) async throws {
+        let started = ContinuousClock.now
+        let shown = try IntegrationEnvironment.run(
+            environment.cli, ["recordings", "show", recording.id.description, "--json"])
+        let took = ContinuousClock.now - started
+        print("UI-06 Windows recordings show \(recording.id): \(took)")
+        #expect(took < .seconds(2), "recordings show took \(took)")
+        let document = try JSONDecoder().decode(TrajectoryDocument.self, from: Data(shown.utf8))
+        #expect(!document.steps.isEmpty)
+        let index = try IntegrationEnvironment.index(of: recording)
+        let reader = RecordingFileReader(files: HostFiles())
+        for line in index where line.type == .screen {
+            let data = try reader.screen(line, in: recording.folder)
+            #expect(
+                PNGScreen.image(from: data, width: line.width ?? 0, height: line.height ?? 0) != nil,
+                "\(line.file ?? "") decodes as PNG of its size")
+        }
+        let treeFile = try #require(step.extra?.osmates.trees?.first)
+        let treeLine = try #require(index.first { $0.type == .tree && treeFile.hasSuffix($0.file ?? "-") })
+        let tree = try JSONDecoder().decode(
+            AccessibilityTree.self, from: try reader.tree(treeLine, in: recording.folder))
+        try tree.validateOutline()
+        let escaped = tree.escaped()
+        #expect(!escaped.elements.isEmpty)
+        for element in escaped.elements {
+            let fields: [String?] = [
+                element.name, element.native, element.identifier, element.value, element.app, element.ref,
+            ]
+            for field in fields.compactMap(\.self) {
+                #expect(
+                    !field.unicodeScalars.contains {
+                        $0.properties.isBidiControl || $0.properties.generalCategory == .control
+                    }, "\(field)")
+            }
+        }
     }
 
     // With Notepad still in front, a session types for OSMATES_VIDEO_MEASURE_SECONDS (60 by default) with screens only

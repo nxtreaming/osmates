@@ -10,6 +10,7 @@ import Testing
     let auditStore = FakeAuditStore()
     let store = FakeRecordingStore()
     let source = FakeRecordingSource()
+    let clock = TestClock()
     let trail: AuditTrail
     let recorder: SessionRecorder
 
@@ -20,10 +21,12 @@ import Testing
         setting: .on)
 
     init() {
+        let clock = clock
         trail = AuditTrail(
             store: auditStore, heads: FakeAuditHeads(),
-            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "dat"))
-        recorder = SessionRecorder(store: store, source: source, audit: trail)
+            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "dat"),
+            now: { clock.now })
+        recorder = SessionRecorder(store: store, source: source, audit: trail, now: { clock.now })
         source.add(Self.machine)
     }
 
@@ -38,17 +41,18 @@ import Testing
     @discardableResult
     func request(
         _ tool: String, _ id: String, _ op: String, startsJob: Bool = false, pointer: [RecordedPointer] = [],
-        reply: RecordedReply = .ok
+        reply: RecordedReply = .ok, session: MachineOwner = session, machine: AuditMachine = AuditMachine(name: "dev")
     ) async throws -> AuditTicket {
-        let machine = AuditMachine(name: "dev")
+        let actor = AuditActor(
+            kind: .agent, session: AuditActor.session(session), client: "claude-code", clientKind: "team")
         let ticket = try #require(
             try await trail.begin(
-                AuditCall(op: op, machine: machine, startsJob: startsJob), by: Self.actor,
+                AuditCall(op: op, machine: machine, startsJob: startsJob), by: actor,
                 tool: AuditToolCall(name: tool, call: id)))
         let seq = try #require(ticket.seq)
         await recorder.willServe(
             RecordedCall(
-                session: Self.session, actor: Self.actor, machine: machine, seq: seq,
+                session: session, actor: actor, machine: machine, seq: seq,
                 tool: AuditToolCall(name: tool, call: id), op: op, startsJob: startsJob,
                 program: startsJob ? "/bin/sh" : nil, pointer: pointer))
         await recorder.served(seq, reply)
@@ -182,5 +186,128 @@ import Testing
         #expect(export.isOpen && export.document.steps.count == 2)
         #expect(export.problems.contains { $0.hasPrefix("The recording is open") }, "\(export.problems)")
         #expect(export.document.extra?.osmates.problems == export.problems)
+    }
+
+    // MARK: - The recording's span of the trail (ADR-0107 point 11)
+
+    var reader: AuditReader {
+        let trail = trail
+        return AuditReader(store: auditStore, heads: FakeAuditHeads(), snapshot: { await trail.snapshot() })
+    }
+
+    func person(_ op: String, on machine: String) async throws {
+        let ticket = try await trail.begin(
+            AuditCall(op: op, machine: AuditMachine(name: machine)), by: AuditActor(kind: .cli, session: "600@1"),
+            tool: nil)
+        await trail.end(ticket, .ok, detail: [:])
+    }
+
+    // A day's file before the session, the session's file, and a file a day after its close.
+    @Test func readsOnlyTheRecordingsSpan() async throws {
+        await trail.open()
+        try await person("info", on: "dev")
+        clock.advance(minutes: 24 * 60)
+        try await person("info", on: "other")
+        clock.advance(minutes: 2)
+        let session = MachineOwner(processIdentifier: 501, startedAt: clock.now)
+        await trail.session(
+            AuditActor(kind: .agent, session: AuditActor.session(session), client: "claude-code"), opened: true,
+            detail: ["signer": "Developer ID Application: Anthropic PBC (Q6L2SF6YDW)"])
+        try await request("vm_info", "1", "info", session: session)
+        try await request("screen_capture", "2", "screenshot", session: session)
+        await recorder.sessionEnded(session)
+        clock.advance(minutes: 24 * 60)
+        try await person("info", on: "dev")
+        let names = auditStore.names
+        try #require(names.count == 3)
+        auditStore.resetReads()
+        let export = try await trajectory.build(try id, paths: .relative)
+        #expect(export.problems.isEmpty, "\(export.problems)")
+        #expect(export.document.steps.filter { $0.source == .agent }.count == 2)
+        #expect(export.document.agent.extra?.osmates.signer == "Developer ID Application: Anthropic PBC (Q6L2SF6YDW)")
+        #expect(auditStore.bytesRead[names[0]] == nil && auditStore.bytesRead[names[2]] == nil)
+        #expect(auditStore.listings == 0)
+    }
+
+    @Test func keepsTheSessionTheMachineAndWhatRefersToThem() async throws {
+        await trail.open()
+        try await request("vm_info", "1", "info")
+        try await request("vm_info", "2", "info", machine: AuditMachine(name: "other"))
+        try await person("info", on: "other")
+        let ticket = try await request("vm_exec", "3", "exec", startsJob: true)
+        let status = JobStatus(
+            id: JobID(), kind: .execute, summary: "", machine: "dev", state: .succeeded,
+            result: .process(GuestProcessState(isRunning: false, exitCode: 0)))
+        await trail.jobEnded(status, ticket: ticket)
+        await recorder.sessionEnded(Self.session)
+        let export = try await trajectory.build(try id, paths: .relative)
+        let calls = export.document.steps.compactMap { $0.toolCalls?.first?.toolCallID }
+        #expect(calls == ["1", "3"])
+        let exec = try #require(export.document.steps.first { $0.toolCalls?.first?.toolCallID == "3" })
+        #expect(exec.observation?.results.first?.content.first?.text?.contains("exit 0") == true)
+    }
+
+    @Test func findsTheSessionsOpenNewestFirst() async throws {
+        await trail.open()
+        let session = MachineOwner(processIdentifier: 502, startedAt: clock.now)
+        await trail.session(
+            AuditActor(kind: .agent, session: AuditActor.session(session), client: "claude-code"), opened: true,
+            detail: ["reportedName": "Claude Code"])
+        for call in 0..<5 {
+            try await person("info", on: "dev\(call)")
+        }
+        clock.advance(minutes: 1)
+        try await request("vm_info", "1", "info", session: session)
+        await recorder.sessionEnded(session)
+        let export = try await trajectory.build(try id, paths: .relative)
+        #expect(export.document.agent.extra?.osmates.reportedName == "Claude Code")
+        #expect(export.document.sessionID == AuditActor.session(session))
+    }
+
+    // A lease that starts with no call in flight opens a recording whose open line has no seq.
+    func leaseOpened() async throws {
+        await trail.open()
+        try await person("info", on: "dev")
+        let lease = MachineLease(
+            machine: Self.machine.id,
+            holder: LeaseHolder(session: Self.session, clientKey: "k", name: "claude-code", displayName: "claude-code"),
+            acquiredAt: clock.now)
+        await recorder.leaseStarted(lease, screen: false)
+        clock.advance(minutes: 1)
+        try await request("vm_info", "1", "info")
+        await recorder.sessionEnded(Self.session)
+        let index = try #require(store.data(RecordingFiles.index, of: try id))
+        let open = try RecordingIndexLine.parse(try #require(AuditLine.lines(of: index).lines.first))
+        try #require(open.type == .open && open.seq == nil)
+    }
+
+    @Test func findsALeasesOpenRecordBelowItsFirstCall() async throws {
+        try await leaseOpened()
+        let export = try await trajectory.build(try id, paths: .relative)
+        #expect(export.problems.isEmpty, "\(export.problems)")
+        #expect(export.document.steps.compactMap { $0.toolCalls?.first?.toolCallID } == ["1"])
+    }
+
+    @Test func buildsALeasesRecordingWhoseOpenRecordIsGone() async throws {
+        try await leaseOpened()
+        let file = try #require(auditStore.names.first)
+        let lines = AuditLine.lines(of: auditStore.files[file]?.data ?? Data()).lines.filter { line in
+            (try? AuditLine.parse(line).get().record.op) != "recordingOpened"
+        }
+        auditStore.setData(lines.reduce(Data()) { $0 + $1 + Data([0x0A]) }, of: file)
+        let export = try await trajectory.build(try id, paths: .relative)
+        #expect(export.problems.contains { $0.hasPrefix("The trail has no record of the recording's open") })
+        #expect(export.document.steps.compactMap { $0.toolCalls?.first?.toolCallID } == ["1"])
+    }
+
+    @Test func anOpenRecordingReadsToTheEnd() async throws {
+        await trail.open()
+        try await request("vm_info", "1", "info")
+        clock.advance(minutes: 23 * 60)
+        try await request("vm_info", "2", "info")
+        try #require(auditStore.names.count == 2)
+        let export = try await trajectory.build(try id, paths: .relative)
+        #expect(export.isOpen)
+        #expect(export.document.steps.compactMap { $0.toolCalls?.first?.toolCallID } == ["1", "2"])
     }
 }

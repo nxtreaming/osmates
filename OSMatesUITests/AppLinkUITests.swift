@@ -57,6 +57,29 @@ final class AppLinkUITests: XCTestCase {
         XCTAssertTrue(app.radioButtons["Private (NAT)"].waitForExistence(timeout: 30))
     }
 
+    // A machine window's Show Agent Activity and Show Recordings open the Agents window for the machine (ADR-0107
+    // point 1).
+    @MainActor
+    func testOpensAMachinesActivity() throws {
+        let machine = try machine()
+        app.open(try link(machine, "activity"))
+
+        XCTAssertTrue(app.tables["agents.activity.table"].waitForExistence(timeout: 30))
+        let name = try XCTUnwrap(made.last)
+        XCTAssertTrue(app.menuButtons["agents.activity.machine"].label.contains(name))
+    }
+
+    @MainActor
+    func testOpensAMachinesRecordings() throws {
+        let machine = try machine()
+        app.open(try link(machine, "recordings"))
+
+        let picker = app.popUpButtons["agents.recordings.machine"]
+        XCTAssertTrue(app.descendants(matching: .any)["agents.section.recordings"].waitForExistence(timeout: 30))
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        XCTAssertNotEqual(picker.value as? String, "All Machines")
+    }
+
     @MainActor
     func testAMalformedLinkOpensNoWindow() throws {
         let machine = try machine()

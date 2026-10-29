@@ -113,8 +113,25 @@ import Testing
         #expect(AppLink(try #require(URL(string: "\(base)/snapshots")))?.machine == machine)
     }
 
+    // The Agents window's sections for one machine (ADR-0107 point 1).
+    @Test func activityAndRecordingsRoundTrip() throws {
+        let base = "osmates://machine/\(machine)"
+        #expect(AppLink(try #require(URL(string: "\(base)/activity")))?.destination == .activity)
+        #expect(AppLink(try #require(URL(string: "\(base)/recordings")))?.destination == .recordings)
+        for destination in [AppLink.Destination.activity, .recordings] {
+            let link = AppLink(machine: machine, destination: destination)
+            #expect(AppLink(link.url) == link)
+        }
+        #expect(AppLink(machine: machine, destination: .settings(pane: .agents)).url.query == "pane=agents")
+    }
+
+    @Test(arguments: ["activity?machine=other", "recordings?id=rec-0123456789ab", "activity/extra", "recordings#x"])
+    func refusesAQueryOnThem(_ suffix: String) throws {
+        #expect(AppLink(try #require(URL(string: "osmates://machine/\(VirtualMachineID())/\(suffix)"))) == nil)
+    }
+
     @Test func buildsWhatItParses() {
-        for destination in [AppLink.Destination.snapshots, .settings(pane: nil)]
+        for destination in [AppLink.Destination.snapshots, .settings(pane: nil), .activity, .recordings]
             + MachineSettingsPane.allCases.map({ .settings(pane: $0) })
         {
             let link = AppLink(machine: machine, destination: destination)
@@ -127,6 +144,7 @@ import Testing
         "osmates://machine/snapshots",
         "osmates://machine/\(VirtualMachineID())/snapshots/extra",
         "osmates://machine/\(VirtualMachineID())/settings?pane=usb",
+        "osmates://machine/\(VirtualMachineID())/settings?pane=recording",
         "osmates://machine/\(VirtualMachineID())/settings?pane=network&x=1",
         "osmates://machine/\(VirtualMachineID())/snapshots?delete=all",
         "osmates://library/\(VirtualMachineID())/snapshots",

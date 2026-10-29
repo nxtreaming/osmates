@@ -51,7 +51,7 @@ import Testing
         #expect(flags() & UInt32(UF_APPEND) != 0)
         #expect(lstat(folder.path(percentEncoded: false), &status) == 0 && status.st_mode & 0o777 == 0o700)
         try store.append(line("second"))
-        #expect(try store.read(Self.name, upTo: nil) == line() + line("second"))
+        #expect(try store.read(Self.name, from: 0, upTo: nil) == line() + line("second"))
         try store.close()
     }
 
@@ -64,7 +64,7 @@ import Testing
         #expect(errno { truncate(path(), 0) } == EPERM)
         #expect(errno { rename(path(), path("other.jsonl")) } == EPERM)
         #expect(errno { unlink(path()) } == EPERM)
-        #expect(try store.read(Self.name, upTo: nil) == line())
+        #expect(try store.read(Self.name, from: 0, upTo: nil) == line())
         try store.close()
     }
 
@@ -121,9 +121,53 @@ import Testing
         let store = FileAuditStore(folder: folder)
         try store.begin(Self.name, first: line())
         try store.append(line("second"))
-        #expect(try store.read(Self.name, upTo: UInt64(line().count)) == line())
-        #expect(try store.read(Self.name, upTo: 1_000_000) == line() + line("second"))
+        #expect(try store.read(Self.name, from: 0, upTo: UInt64(line().count)) == line())
+        #expect(try store.read(Self.name, from: 0, upTo: 1_000_000) == line() + line("second"))
         try store.close()
+    }
+
+    // A page seeks to its cursor instead of reading the file again (ADR-0107 point 8).
+    @Test func readsARangeFromAnOffset() throws {
+        defer { removeFolder() }
+        let store = FileAuditStore(folder: folder)
+        try store.begin(Self.name, first: line())
+        try store.append(line("second"))
+        try store.append(line("third"))
+        let start = UInt64(line().count)
+        let end = start + UInt64(line("second").count)
+        #expect(try store.read(Self.name, from: start, upTo: end) == line("second"))
+        #expect(try store.read(Self.name, from: start, upTo: nil) == line("second") + line("third"))
+        #expect(try store.read(Self.name, from: end, upTo: start) == Data())
+        try store.close()
+    }
+
+    // Names without opening: a file no read can open is still listed.
+    @Test func listsNamesWithoutOpeningFiles() throws {
+        defer { removeFolder() }
+        let store = FileAuditStore(folder: folder)
+        try store.begin(Self.name, first: line())
+        try store.close()
+        let other = AuditFile.name(first: 9, at: Date(timeIntervalSince1970: 1_790_100_000))
+        try Data().write(to: folder.appending(path: other))
+        chmod(path(other), 0)
+        try Data().write(to: folder.appending(path: "notes.txt"))
+        #expect(try Set(store.fileNames()) == [Self.name, other])
+        #expect(throws: (any Error).self) { try store.read(other, from: 0, upTo: nil) }
+    }
+
+    // A link named as a trail file is listed by name but never read through.
+    @Test func refusesALinkInTheFolder() throws {
+        defer { removeFolder() }
+        let store = FileAuditStore(folder: folder)
+        try store.begin(Self.name, first: line())
+        try store.close()
+        let target = folder.appending(path: "elsewhere")
+        try line("elsewhere").write(to: target)
+        let link = AuditFile.name(first: 9, at: Date(timeIntervalSince1970: 1_790_100_000))
+        try FileManager.default.createSymbolicLink(
+            atPath: path(link), withDestinationPath: target.path(percentEncoded: false))
+        #expect(try Set(store.fileNames()) == [Self.name, link])
+        #expect(throws: (any Error).self) { try store.read(link, from: 0, upTo: nil) }
     }
 
     // Descriptors of this store's files open in the process, and whether each closes on exec.

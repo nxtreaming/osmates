@@ -3,7 +3,7 @@ import OSMatesClients
 import Synchronization
 import Testing
 
-@Suite struct ClientRegistrarTests {
+@Suite(.timeLimit(.minutes(1))) struct ClientRegistrarTests {
     struct Shape: Sendable, CustomTestStringConvertible {
         let client: String
         let file: String
@@ -55,7 +55,7 @@ import Testing
     }
 
     func registrar(
-        _ environment: [String: String] = [:], run: @escaping ClientRegistrar.Runner = { _, _ in }
+        _ environment: [String: String] = [:], run: @escaping ClientRegistrar.Runner = { _, _, _ in }
     ) -> ClientRegistrar {
         ClientRegistrar(home: home, environment: environment, run: run)
     }
@@ -83,14 +83,14 @@ import Testing
         try FileManager.default.attributesOfItem(atPath: file(path).path)[.posixPermissions] as? Int
     }
 
-    func install(_ id: String, _ command: ServerCommand? = nil) throws {
+    func install(_ id: String, _ command: ServerCommand? = nil) async throws {
         let registrar = registrar()
-        try registrar.apply(registrar.plan(installing: command ?? osmates, in: client(id, registrar)))
+        try await registrar.apply(registrar.plan(installing: command ?? osmates, in: client(id, registrar)))
     }
 
     @Test(arguments: shapes)
-    func writesEachClientsEntry(_ shape: Shape) throws {
-        try install(shape.client)
+    func writesEachClientsEntry(_ shape: Shape) async throws {
+        try await install(shape.client)
 
         let written = try JSONSerialization.jsonObject(with: Data(contentsOf: file(shape.file))) as? NSDictionary
         let entry = shape.keys.reduce(written) { $0?[$1] as? NSDictionary }?["osmates"] as? NSDictionary
@@ -102,8 +102,8 @@ import Testing
     }
 
     @Test(arguments: tables)
-    func writesEachClientsTable(_ id: String, _ path: String) throws {
-        try install(id, ServerCommand(path: Self.path, arguments: ["mcp", "--profile", "read-only"]))
+    func writesEachClientsTable(_ id: String, _ path: String) async throws {
+        try await install(id, ServerCommand(path: Self.path, arguments: ["mcp", "--profile", "read-only"]))
 
         #expect(
             try read(path) == """
@@ -132,12 +132,42 @@ import Testing
         #expect(try files("opencode", ["XDG_CONFIG_HOME": "/x"]) == ["/x/opencode/opencode.json"])
         #expect(try files("zed", ["XDG_CONFIG_HOME": "/x"]) == [file(".config/zed/settings.json").path])
         #expect(try files("codex", ["CODEX_HOME": ""]) == [file(".codex/config.toml").path])
+        #expect(try files("claude-code", ["CLAUDE_CONFIG_DIR": "/cc"]) == ["/cc/.claude.json"])
+        #expect(try files("claude-code", [:]) == [file(".claude.json").path])
     }
 
-    @Test func prefersAnExistingOpenCodeJSONC() throws {
+    // Claude Code keeps .claude.json in CLAUDE_CONFIG_DIR, with what ~/.claude holds.
+    @Test func readsClaudeCodeWhereCLAUDE_CONFIG_DIRSays() throws {
+        let folder = file("claude-config")
+        try write(
+            #"{"mcpServers": {"osmates": {"type": "stdio", "command": "\#(Self.path)", "args": ["mcp"], "env": {}}}}"#,
+            to: "claude-config/.claude.json")
+        let moved = registrar(["CLAUDE_CONFIG_DIR": folder.path])
+        let claude = try client("claude-code", moved)
+        #expect(claude.locatedBy == ["CLAUDE_CONFIG_DIR"])
+        let status = try moved.status(of: claude)
+        #expect(status.isInstalled)
+        #expect(status.registrations.map(\.file) == [folder.appending(path: ".claude.json")])
+        #expect(status.registrations.first?.command == osmates)
+        #expect(try registrar().status(of: client("claude-code")).registrations.isEmpty)
+    }
+
+    // Read Only in place of Full changes only the arguments' line of a fresh file's entry.
+    @Test func linesShowOnlyWhatDiffers() async throws {
+        try await install("cursor")
+        let readOnly = ServerCommand(path: Self.path, arguments: ["mcp", "--profile", "read-only"])
+        let change = try #require(try registrar().plan(installing: readOnly, in: client("cursor")).changes.first)
+        let differing = change.lines.filter { $0.kind != .unchanged }
+        #expect(differing.map(\.kind) == [.removed, .added])
+        #expect(differing.allSatisfy { $0.text.contains("\"args\"") })
+        #expect(differing.last?.text.contains("read-only") == true)
+        #expect(change.lines.contains { $0.kind == .unchanged && $0.text.contains("\"command\"") })
+    }
+
+    @Test func prefersAnExistingOpenCodeJSONC() async throws {
         try write("{\n  // mine\n}\n", to: ".config/opencode/opencode.jsonc")
 
-        try install("opencode")
+        try await install("opencode")
 
         #expect(
             try read(".config/opencode/opencode.jsonc") == """
@@ -157,11 +187,11 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: file(".config/opencode/opencode.json").path))
     }
 
-    @Test func backsUpTheFileAndKeepsItsMode() throws {
+    @Test func backsUpTheFileAndKeepsItsMode() async throws {
         let original = "model = \"gpt-5\"\n"
         try write(original, to: ".codex/config.toml", mode: 0o600)
 
-        try install("codex")
+        try await install("codex")
 
         #expect(try read(".codex/config.toml.osmates-backup") == original)
         #expect(try mode(of: ".codex/config.toml.osmates-backup") == 0o600)
@@ -169,51 +199,55 @@ import Testing
         let installed = try read(".codex/config.toml")
         #expect(installed.hasPrefix(original + "\n[mcp_servers.osmates]\n"))
 
-        try install("codex", ServerCommand(path: Self.path, arguments: ["mcp", "--profile", "operator"]))
+        try await install("codex", ServerCommand(path: Self.path, arguments: ["mcp", "--profile", "operator"]))
 
         #expect(try read(".codex/config.toml.osmates-backup") == installed)
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: file(".codex").path)
         #expect(leftovers.sorted() == ["config.toml", "config.toml.osmates-backup"])
     }
 
-    @Test func keepsTheModeOfAnOpenFile() throws {
+    @Test func keepsTheModeOfAnOpenFile() async throws {
         try write("{}\n", to: ".cursor/mcp.json", mode: 0o644)
 
-        try install("cursor")
+        try await install("cursor")
 
         #expect(try mode(of: ".cursor/mcp.json") == 0o644)
     }
 
-    @Test func editsTheTargetOfASymbolicLink() throws {
+    @Test func editsTheTargetOfASymbolicLink() async throws {
         try write("{}\n", to: "dotfiles/zed.json")
         try FileManager.default.createDirectory(at: file(".config/zed"), withIntermediateDirectories: true)
         try FileManager.default.createSymbolicLink(
             at: file(".config/zed/settings.json"), withDestinationURL: file("dotfiles/zed.json"))
 
-        try install("zed")
+        try await install("zed")
 
         let link = try FileManager.default.destinationOfSymbolicLink(atPath: file(".config/zed/settings.json").path)
         #expect(link == file("dotfiles/zed.json").path)
         #expect(try read("dotfiles/zed.json").contains("\"context_servers\""))
     }
 
-    @Test func refusesWhenTheFileChangedSinceThePlan() throws {
+    @Test func refusesWhenTheFileChangedSinceThePlan() async throws {
         try write("{}\n", to: ".cursor/mcp.json")
         let registrar = registrar()
         let plan = try registrar.plan(installing: osmates, in: client("cursor"))
         try write("{\"theme\": \"dark\"}\n", to: ".cursor/mcp.json")
 
-        #expect(throws: ClientError.changedSincePlan(file(".cursor/mcp.json"))) { try registrar.apply(plan) }
+        await #expect(throws: ClientError.changedSincePlan(file(".cursor/mcp.json"))) {
+            try await registrar.apply(plan)
+        }
         #expect(try read(".cursor/mcp.json") == "{\"theme\": \"dark\"}\n")
         #expect(!FileManager.default.fileExists(atPath: file(".cursor/mcp.json.osmates-backup").path))
     }
 
-    @Test func refusesWhenAMissingFileAppearedSinceThePlan() throws {
+    @Test func refusesWhenAMissingFileAppearedSinceThePlan() async throws {
         let registrar = registrar()
         let plan = try registrar.plan(installing: osmates, in: client("cursor"))
         try write("{}\n", to: ".cursor/mcp.json")
 
-        #expect(throws: ClientError.changedSincePlan(file(".cursor/mcp.json"))) { try registrar.apply(plan) }
+        await #expect(throws: ClientError.changedSincePlan(file(".cursor/mcp.json"))) {
+            try await registrar.apply(plan)
+        }
     }
 
     @Test func showsOnlyTheEntryInTheDiff() throws {
@@ -241,13 +275,13 @@ import Testing
         #expect(change.backup == file("Library/Application Support/Claude/claude_desktop_config.json.osmates-backup"))
     }
 
-    @Test func doesNothingWhenTheEntryIsCurrent() throws {
-        try install("gemini")
+    @Test func doesNothingWhenTheEntryIsCurrent() async throws {
+        try await install("gemini")
 
         #expect(try registrar().plan(installing: osmates, in: client("gemini")).isEmpty)
     }
 
-    @Test func uninstallRestoresTheFile() throws {
+    @Test func uninstallRestoresTheFile() async throws {
         let original = """
             {
               // Keep this.
@@ -259,12 +293,12 @@ import Testing
 
             """
         try write(original, to: ".gemini/settings.json")
-        try install("gemini")
+        try await install("gemini")
         let registrar = registrar()
 
         let plan = try registrar.plan(uninstallingFrom: client("gemini"))
         #expect(plan.changes.first?.after == nil)
-        try registrar.apply(plan)
+        try await registrar.apply(plan)
 
         #expect(try read(".gemini/settings.json") == original)
         #expect(try registrar.plan(uninstallingFrom: client("gemini")).isEmpty)
@@ -287,7 +321,7 @@ import Testing
         #expect(throws: ClientError.self) { try registrar().plan(installing: osmates, in: client("cursor")) }
     }
 
-    @Test func removesAntigravitysCachedTools() throws {
+    @Test func removesAntigravitysCachedTools() async throws {
         for cache in ["antigravity", "antigravity-ide"] {
             try write("[]", to: ".gemini/\(cache)/mcp/osmates/tools.json")
         }
@@ -299,7 +333,7 @@ import Testing
             plan.removedDirectories.map(\.path) == [
                 file(".gemini/antigravity/mcp/osmates").path, file(".gemini/antigravity-ide/mcp/osmates").path,
             ])
-        try registrar.apply(plan)
+        try await registrar.apply(plan)
 
         #expect(!FileManager.default.fileExists(atPath: file(".gemini/antigravity/mcp/osmates").path))
         #expect(!FileManager.default.fileExists(atPath: file(".gemini/antigravity-ide/mcp/osmates").path))
@@ -307,7 +341,7 @@ import Testing
     }
 }
 
-@Suite struct ClaudeCodeTests {
+@Suite(.timeLimit(.minutes(1))) struct ClaudeCodeTests {
     final class Runs: Sendable {
         let calls = Mutex<[[String]]>([])
     }
@@ -328,7 +362,7 @@ import Testing
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: claude.path)
         let runs = runs
         registrar = ClientRegistrar(home: home, environment: ["PATH": "/nonexistent:\(home.path)/bin"]) {
-            executable, arguments in
+            executable, arguments, _ in
             runs.calls.withLock { $0.append([executable.path] + arguments) }
         }
     }
@@ -337,9 +371,9 @@ import Testing
         try #require(registrar.client(withID: "claude-code"))
     }
 
-    @Test func addsTheServerWithClaudesCommand() throws {
+    @Test func addsTheServerWithClaudesCommand() async throws {
         let plan = try registrar.plan(installing: osmates, in: client())
-        try registrar.apply(plan)
+        try await registrar.apply(plan)
 
         let entry =
             #"{"type": "stdio", "command": "/bin/osmates", "args": ["mcp", "--profile", "operator"], "env": {}}"#
@@ -349,7 +383,7 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: home.appending(path: ".claude.json").path))
     }
 
-    @Test func replacesAndRemovesAnExistingServer() throws {
+    @Test func replacesAndRemovesAnExistingServer() async throws {
         let configuration = home.appending(path: ".claude.json")
         let text = """
             {
@@ -367,8 +401,8 @@ import Testing
         try Data(text.utf8).write(to: configuration)
 
         let replacing = try registrar.plan(installing: osmates, in: client())
-        try registrar.apply(replacing)
-        try registrar.apply(registrar.plan(uninstallingFrom: client()))
+        try await registrar.apply(replacing)
+        try await registrar.apply(registrar.plan(uninstallingFrom: client()))
 
         let remove = [claude.path, "mcp", "remove", "-s", "user", "osmates"]
         let calls = runs.calls.withLock { $0 }
@@ -386,7 +420,8 @@ import Testing
     }
 
     @Test func needsClaudeOnThePath() throws {
-        let registrar = ClientRegistrar(home: home, environment: ["PATH": "/nonexistent"])
+        let registrar = ClientRegistrar(
+            home: home, environment: ["PATH": "/nonexistent"], searchFolders: [URL(filePath: "/nonexistent")])
         let client = try #require(registrar.client(withID: "claude-code"))
 
         #expect(throws: ClientError.commandNotFound("claude")) { try registrar.plan(installing: osmates, in: client) }

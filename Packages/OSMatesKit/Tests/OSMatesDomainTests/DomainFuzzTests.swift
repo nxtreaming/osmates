@@ -7,9 +7,11 @@ import Testing
 @testable import OSMatesDomain
 
 // What osmatesd reads of a guest: the agent's workspace stream and the patch made of it, a guest's SSH host keys, a
-// macOS disk's GPT (ADR-0103).
+// macOS disk's GPT; and what the app reads of a recording: a cast's output as text (ADR-0103).
 enum DomainFuzzTargets {
-    static let all: [FuzzTarget] = [WorkspaceStreamFuzz.target, SSHHostKeyFuzz.target, GPTFuzz.target]
+    static let all: [FuzzTarget] = [
+        WorkspaceStreamFuzz.target, SSHHostKeyFuzz.target, GPTFuzz.target, AsciicastTextFuzz.target,
+    ]
     static let names = all.map(\.name)
 
     static func named(_ name: String) -> FuzzTarget {
@@ -437,6 +439,82 @@ enum GPTFuzz {
             FuzzSeed(
                 "past-the-end",
                 program(sectorSize: 512, layout: .appleSilicon, size: 0, growth: 1, [(2, 2 * 128 + 40, [0xFF, 0xFF])])),
+        ]
+    }
+}
+
+// A recording's cast as the app reads it, in a size the reader may have cut: the text's lines hold no escape, no C0
+// control but a tab, no C1 control and no bidi control, and stay within the limits (ADR-0107 point 12).
+enum AsciicastTextFuzz {
+    static let limit = 4096
+    static let lineLimit = 512
+
+    static let target = FuzzTarget(
+        name: "cast-text", maximumSize: 16384,
+        tokens: [
+            #"\u001b"#, #"\u009b"#, #"\u009d"#, #"\u0090"#, #"\u009c"#, #"\u0007"#, #"\r"#, #"\n"#, #"\b"#, #"\t"#,
+            #"\u202e"#, #""o""#, #""m""#, "[0.5,", "]\n", #""version":2"#,
+        ].map { Array($0.utf8) },
+        seeds: seeds
+    ) { bytes in
+        var input = FuzzInput(bytes)
+        let isCut = input.flag()
+        guard let text = try? AsciicastText.render(Data(input.rest()), isCut: isCut, limit: limit, lineLimit: lineLimit)
+        else { return }
+        var total = 0
+        for line in text.lines {
+            let shown: String
+            switch line {
+            case .text(let words): shown = words
+            case .marker(let words): shown = words
+            }
+            for scalar in shown.unicodeScalars {
+                let value = scalar.value
+                guard value != 0x1B, value >= 0x20 || value == 0x09, !(0x7F...0x9F).contains(value),
+                    !scalar.properties.isBidiControl
+                else { fatalError("cast-text: a line holds U+\(String(value, radix: 16))") }
+            }
+            if case .text = line, shown.utf8.count > lineLimit + AsciicastText.lineCutMark.utf8.count {
+                fatalError("cast-text: a line past its limit")
+            }
+            total += shown.utf8.count
+        }
+        guard total <= limit else { fatalError("cast-text: text past its limit") }
+    }
+
+    static func cast(_ events: [(String, String)], cut: Bool = false) -> [UInt8] {
+        var data = #"{"height":24,"timestamp":1,"title":"sh","version":2,"width":80}"# + "\n"
+        for (index, (code, text)) in events.enumerated() {
+            let encoded = (try? JSONEncoder().encode(text)).map { String(decoding: $0, as: UTF8.self) } ?? "\"\""
+            data += "[\(Double(index) / 10),\"\(code)\",\(encoded)]\n"
+        }
+        var program = FuzzProgram()
+        program.flag(cut)
+        program.rest(Array(data.utf8))
+        return program.bytes
+    }
+
+    // Plain output, colours, cursor moves, a carriage return over a line, OSC 52 in both forms, UTF-8 cut short, a
+    // bidi override, markers, and a cast the reader cut in its last line.
+    static var seeds: [FuzzSeed] {
+        let cut = Array(cast([("o", "hello\r\n"), ("o", "world\r\n")]).dropLast(6))
+        var cutProgram = FuzzProgram()
+        cutProgram.flag(true)
+        cutProgram.rest(Array(cut.dropFirst()))
+        return [
+            FuzzSeed("plain", cast([("o", "hello\r\n"), ("o", "world\r\n"), ("m", "exit 0")])),
+            FuzzSeed("sgr", cast([("o", "\u{1B}[1;31mred\u{1B}[0m\r\n")])),
+            FuzzSeed("cursor", cast([("o", "\u{1B}[2J\u{1B}[H\u{1B}[10;5Hmoved\u{1B}[K\r\n")])),
+            FuzzSeed("carriage-return", cast([("o", "progress 10%\rprogress 100%\r\n"), ("o", "a\tb\u{8}c\r\n")])),
+            FuzzSeed(
+                "osc-52",
+                cast([("o", "\u{1B}]52;c;aGk=\u{7}x\u{9D}52;c;aGk=\u{9C}y\u{1B}]0;title\u{1B}\\z\r\n")])),
+            FuzzSeed("dcs-apc", cast([("o", "\u{1B}Pq#0\u{1B}\\\u{9F}apc\u{9C}\u{98}sos\u{9C}\u{9E}pm\u{9C}ok\r\n")])),
+            FuzzSeed("cut-utf8", cast([("o", "caf\u{FFFD}\r\n")])),
+            FuzzSeed("bidi", cast([("o", "abc\u{202E}fed\u{2066}\r\n")])),
+            FuzzSeed(
+                "markers", cast([("o", "out"), ("m", "output cut"), ("m", "exit 1, 3 control strings left out")])),
+            FuzzSeed("reader-cut", cutProgram.bytes),
         ]
     }
 }
