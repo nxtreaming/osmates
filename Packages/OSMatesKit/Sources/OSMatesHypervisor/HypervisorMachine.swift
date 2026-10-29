@@ -404,17 +404,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // The person's pause: the guest's counter stands still from when the last vCPU leaves, as for a full volume; returns
     // once none runs the guest (ADR-0048).
     public func pause() async throws {
-        guard running.withLock({ $0 }), !isStopping else {
+        guard await hold({ $0.holdForPerson() }) else {
             throw HypervisorError.unsupported("pausing a stopped machine")
-        }
-        gate.change { holds, _ in
-            if let event = holds.holdForPerson() { continuation.yield(event) }
-        }
-        await withCheckedContinuation { continuation in
-            queue.async { [self] in
-                gate.waitForVCPUsToLeave(cpus)
-                continuation.resume()
-            }
         }
     }
 
@@ -422,6 +413,32 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         gate.change { holds, now in
             if let event = holds.releasePerson(at: now) { continuation.yield(event) }
         }
+    }
+
+    // No disk sync: a guest's Flush already reaches permanent storage (ADR-0046 point 7, ADR-0109).
+    public func holdForHostSleep() async -> Bool {
+        await hold { $0.holdForSleep() }
+    }
+
+    public func releaseHostSleep() async {
+        gate.change { holds, now in
+            if let event = holds.releaseSleep(at: now) { continuation.yield(event) }
+        }
+    }
+
+    // Returns once no vCPU runs the guest; false for a machine that does not run.
+    private func hold(_ take: (inout MachineHolds) -> MachineEvent?) async -> Bool {
+        guard running.withLock({ $0 }), !isStopping else { return false }
+        gate.change { holds, _ in
+            if let event = take(&holds) { continuation.yield(event) }
+        }
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in
+                gate.waitForVCPUsToLeave(cpus)
+                continuation.resume()
+            }
+        }
+        return true
     }
 
     // A guest whose write the volume refused waits at it and answers nothing until there is room (ADR-0046).

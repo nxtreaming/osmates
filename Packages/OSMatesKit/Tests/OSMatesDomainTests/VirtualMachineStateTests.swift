@@ -35,10 +35,12 @@ import Testing
         #expect(PauseReason.volumeLow(path: "/v/disk.img", resumesAt: 6 << 30).letsTheGuestShutDown)
         #expect(!PauseReason.volumeFull(path: "/v/disk.img").letsTheGuestShutDown)
         #expect(!PauseReason.tpmStateUnsaved(path: "/v/tpm", reason: "Permission denied").letsTheGuestShutDown)
+        #expect(PauseReason.hostAsleep.letsTheGuestShutDown, "once the Mac is awake")
     }
 
-    @Test func onlyThePersonsPauseKeepsAWaitForTheGuest() {
+    @Test func thePersonsPauseAndTheMacsSleepKeepAWaitForTheGuest() {
         #expect(!PauseReason.person.refusesWaitsForTheGuest)
+        #expect(!PauseReason.hostAsleep.refusesWaitsForTheGuest)
         #expect(PauseReason.volumeLow(path: "/v/disk.img", resumesAt: 6 << 30).refusesWaitsForTheGuest)
         #expect(PauseReason.volumeFull(path: "/v/disk.img").refusesWaitsForTheGuest)
         #expect(PauseReason.tpmStateUnsaved(path: "/v/tpm", reason: "Permission denied").refusesWaitsForTheGuest)
@@ -50,5 +52,12 @@ import Testing
             pauseReason: .volumeLow(path: "/v/disk.img", resumesAt: 6 << 30))
         let decoded = try JSONDecoder().decode(VirtualMachineStatus.self, from: JSONEncoder().encode(status))
         #expect(decoded.pauseReason == status.pauseReason)
+    }
+
+    @Test func saysTheMacIsAsleep() {
+        #expect(PauseReason.hostAsleep.description == "the Mac is asleep; the machine continues once the Mac is awake")
+        let running = [VirtualMachineState.starting, .running, .stopping].filter { $0.runsTheGuest }
+        let held = [VirtualMachineState.paused, .stopped, .failed, .suspended].filter { $0.runsTheGuest }
+        #expect(running.count == 3 && held.isEmpty)
     }
 }

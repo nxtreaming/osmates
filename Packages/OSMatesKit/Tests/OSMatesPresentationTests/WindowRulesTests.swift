@@ -271,6 +271,14 @@ import Testing
         #expect(!held.canTakeSnapshot && !held.canSendKeys)
     }
 
+    // Only a full wake shows the window, so the Mac is awake; snapshots and suspends stay the person's (ADR-0109).
+    @Test func resumesAndShutsDownAMachineHeldWhileTheMacSleeps() {
+        let held = MachineCommands(
+            MachineReport(state: .paused, pauseReason: .hostAsleep, canSuspend: true), traits: windows)
+        #expect(held.primary == .resume && held.canDoPrimary && held.canShutDown)
+        #expect(!held.canTakeSnapshot && !held.canSuspend)
+    }
+
     @Test func shutDownWhileRunningOrPausedByThePerson() {
         #expect(commands(.running).canShutDown)
         #expect(commands(.paused, .person).canShutDown)

@@ -33,4 +33,18 @@ struct PowerAssertionsTests {
         #expect(PowerAssertions.idleSleep(in: Self.listing, for: 1234).isEmpty)
         #expect(PowerAssertions.idleSleep(in: Self.listing, for: 777).count == 1)
     }
+
+    // The worker's keep-awake by its name, apart from coreaudiod's for the same worker's sound (ADR-0109).
+    @Test func findsTheWorkersKeepAwakeByName() {
+        let listing =
+            Self.listing + "\n" + """
+                   pid 6262(OSMatesWorker): [0x0000a6f0000193f4] 00:00:09 PreventUserIdleSystemSleep named: "OSMates keeps the Mac awake while dev runs"
+                   pid 797(coreaudiod): [0x0000a6f0000193f5] 00:00:12 PreventUserIdleSleep named: "com.apple.audio.context2714.preventuseridlesleep"
+                \tCreated for PID: 6262.
+                """
+        let found = PowerAssertions.workerKeepsAwake(in: listing, for: 6262)
+        #expect(found.count == 1 && found.first?.contains("while dev runs") == true)
+        #expect(PowerAssertions.idleSleep(in: listing, for: 6262).count == 2)
+        #expect(PowerAssertions.workerKeepsAwake(in: listing, for: 5151).isEmpty, "named otherwise")
+    }
 }

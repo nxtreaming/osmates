@@ -457,6 +457,7 @@ import Testing
             { _ = try await gate.openGuestStream(of: machine.name, port: 22) },
             { _ = try await gate.change(.forward(PortForward(hostPort: 8080, guestPort: 80)), of: machine.name) },
             { _ = try await gate.change(.unforward(PortForward.Key(hostPort: 8080)), of: machine.name) },
+            { _ = try await gate.change(.keepsMacAwake(true), of: machine.name) },
             { _ = try await gate.control(.resume, of: machine.name) },
             { _ = try await gate.undoAgentSession(of: machine.name) },
             { _ = try await gate.editSnapshot("x", of: machine.name, SnapshotEdit(isKept: true)) },

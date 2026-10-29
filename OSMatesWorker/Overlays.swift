@@ -114,8 +114,8 @@ final class CaptureNotice {
     }
 }
 
-// A paused machine's display, dimmed, with why and Resume when the person paused it. The overlay cannot become key, so
-// Resume takes clicks only and draws as no default button.
+// A paused machine's display, dimmed, with why, and Resume when the person paused it or the Mac's sleep holds it
+// (ADR-0109). The overlay cannot become key, so Resume takes clicks only and draws as no default button.
 @MainActor
 final class PausedOverlay {
     private weak var parent: NSWindow?

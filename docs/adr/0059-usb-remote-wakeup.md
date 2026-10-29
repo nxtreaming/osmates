@@ -18,6 +18,8 @@
   machine is saved, serves every port once a restored one runs, and logs each port restored in U3. Point 11 is amended
   by [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md): `keyboard-wake`
   takes the window's move before, between or after the keys, and low-level hooks must see the move once.
+  Guest sleep is not WE-08's: [ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md) covers the
+  Mac's sleep, and a Linux guest's suspend to idle on the engine is roadmap FX-44.
 - Date: 2026-10-17
 - Evidence: `XHCITests` (`wakesASuspendedPortForInput`, `waitsFiveMillisecondsOfGuestTimeBeforeWaking`,
   `holdsInputOfAPortSuspendedWithoutRemoteWakeup`, `servesAWaitingTDWhenItsPortReturnsToU0`,

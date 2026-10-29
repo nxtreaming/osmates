@@ -26,4 +26,11 @@ public enum PowerAssertions {
                     && block.dropFirst().contains { $0.contains("Created for PID: \(pid).") }
         }.map { $0.joined(separator: "\n") }
     }
+
+    // The worker's own assertion for a machine that keeps the Mac awake (ADR-0109).
+    public static func workerKeepsAwake(in listing: String, for pid: Int32) -> [String] {
+        idleSleep(in: listing, for: pid).filter {
+            $0.contains("pid \(pid)(") && $0.contains("PreventUserIdleSystemSleep named: \"OSMates keeps the Mac awake")
+        }
+    }
 }

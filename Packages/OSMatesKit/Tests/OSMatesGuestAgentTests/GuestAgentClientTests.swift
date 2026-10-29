@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesGuestAgent
@@ -500,6 +501,28 @@ import Testing
             if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
         }
         #expect(ContinuousClock.now - started >= .milliseconds(600))
+    }
+
+    // The Mac's sleep stands the suspending clock still, and with it the deadline (ADR-0109).
+    @Test func theDeadlineCountsTheClockItIsGiven() async throws {
+        let agent = try ScriptedAgent { _, _, _, _ in .silence }
+        let clock = ManualClock()
+        let client = try await agent.connect(replyTimeout: .milliseconds(100), clock: clock)
+        let ended = Locked(false)
+
+        let status = Task {
+            defer { ended.withLock { $0 = true } }
+            return try await client.status(ofFile: "/x")
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!ended.value, "the clock stood still")
+        clock.advance(by: .milliseconds(150))
+
+        await #expect {
+            try await status.value
+        } throws: { error in
+            if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
+        }
     }
 
     // A hold that starts as the deadline nearly runs out keeps it nearly out; meanwhile the deadline is not looked at

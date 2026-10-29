@@ -196,7 +196,7 @@ public struct DisposableRun: Sendable {
     // shows. The wait counts only the time the guest writes nothing to its disks and its session stays as it was, up
     // to `startTimeout`, and 10 minutes in all (ADR-0071).
     private func settledSession(of clone: MachineConfiguration) async throws -> GuestSessionState {
-        let started = ContinuousClock.now
+        let started = SuspendingClock.now
         var counted = Duration.zero
         var last = started
         var previous: GuestSessionState?
@@ -220,7 +220,7 @@ public struct DisposableRun: Sendable {
             } catch {
                 silence = nil
             }
-            let now = ContinuousClock.now
+            let now = SuspendingClock.now
             let wrote = silence?.sinceWrite.map { $0 < max(now - last, Self.writeWindow) } ?? false
             if !changed, !wrote {
                 counted += now - last

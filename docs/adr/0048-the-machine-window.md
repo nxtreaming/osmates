@@ -70,6 +70,9 @@
   Point 11 is amended by [ADR-0108](0108-input-names-the-frame-its-points-come-from.md): from a reconfiguration's begin
   to its end, at most 5 seconds, screenshots wait and pointer input that names a frame is refused, and the frame stream
   counts a sample only under the configuration made for the shown size.
+  Points 13 and 15 are amended by [ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md): the
+  Mac's sleep is one more reason of the paused state, after the host's volume and TPM and the person's pause; Resume,
+  the window's Shut Down and Quit end it.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

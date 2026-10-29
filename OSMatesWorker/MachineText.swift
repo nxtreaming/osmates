@@ -136,6 +136,7 @@ enum MachineText {
         case (.held(.volumeFull), _): String(localized: "it is paused because the Mac’s disk is full")
         case (.held(.volumeLow), _): String(localized: "it is paused because the Mac’s disk is nearly full")
         case (.held(.tpmStateUnsaved), _): String(localized: "it is paused because the TPM cannot save its state")
+        case (.held(.hostAsleep), _): String(localized: "it is paused because the Mac is asleep")
         case (.held(.person), _): String(localized: "it is paused")
         case (.shuttingDown, _): String(localized: "it is shutting down")
         // As a snapshot's refusal words it (ADR-0079 point 13).
@@ -172,6 +173,7 @@ enum MachineText {
         case .volumeFull: String(localized: "Paused: the Mac’s disk is full")
         case .volumeLow: String(localized: "Paused: the Mac’s disk is nearly full")
         case .tpmStateUnsaved: String(localized: "Paused: the TPM cannot save its state")
+        case .hostAsleep: String(localized: "Paused: the Mac is asleep")
         case .person, nil: String(localized: "Paused")
         }
     }
@@ -192,6 +194,7 @@ enum MachineText {
                 localized:
                     "\(path) cannot be written: \(reason). It continues by itself once it can. Force Stop is in the Machine menu."
             )
+        case .hostAsleep: String(localized: "It continues by itself once the Mac is awake.")
         case .person, nil: nil
         }
     }

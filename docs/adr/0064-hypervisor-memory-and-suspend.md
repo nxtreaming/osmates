@@ -129,6 +129,8 @@
   Amended by [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): saved memory that does
   not load names the build it was saved on and this Mac's, and offers a start from the disk; the Mac's macOS is
   recorded as "27.0.1 (26A434)".
+  Whether the guest's counters behave across a sleep of the host:
+  [ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md), under Measurements.
 - Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26; part 4 2026-10-27
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which

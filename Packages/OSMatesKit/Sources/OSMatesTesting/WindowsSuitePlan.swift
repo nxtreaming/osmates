@@ -90,6 +90,9 @@ public enum WindowsSuitePlan {
         Step("sound", needs: [.desktop]),
         Step("pause", needs: [.agent]),
         Step("activity", needs: [.agent]),
+        // WE-08: five feigned sleeps of the Mac, the last after the default route went, keep-awake, and a stop through
+        // a hold (ADR-0109).
+        Step("host-sleep", needs: [.agent]),
         Step("desktop-programs", needs: [.desktop]),
         // FX-40: stops the machine before its throwaway clone starts, so it needs no desktop of its own.
         Step("desktop-run", needs: [.agent]),

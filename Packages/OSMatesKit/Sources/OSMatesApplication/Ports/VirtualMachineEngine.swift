@@ -48,6 +48,11 @@ public protocol RunningMachine: Sendable {
     // Lifts a hold the host took before the guest's writes could fail, and the person's pause, for the guest's
     // shutdown, for `limit` at most; throws when there is none to lift or the volume has too little room (ADR-0073).
     func resumeForShutdown(within limit: Duration) async throws
+    // Holds the guest for the Mac's sleep, its counter standing still, after the host's holds and the person's pause in
+    // what the machine reports: true once no vCPU runs it or the framework holds it paused, false when it cannot be held
+    // now, as while Virtualization.framework starts or restores it. A second hold changes nothing (ADR-0109).
+    func holdForHostSleep() async -> Bool
+    func releaseHostSleep() async
     // The guest sees its link drop and come back, and renews its address.
     func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws
     func screenshot(maxPixelSize: Int?) async throws -> Screenshot

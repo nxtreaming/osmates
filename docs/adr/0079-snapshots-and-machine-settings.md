@@ -71,6 +71,9 @@
   the machine and the recording setting, takes the Recording pane's place (`pane=agents`); a machine's links gain
   `/activity` and `/recordings`, which open the Agents window for it, and its window's Machine menu gains Show Agent
   Activity and Show Recordings.
+  Points 6, 8 and 9 are amended by [ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md):
+  `MachineSettingChange` gains `keepsMacAwake`, live on either engine; the Settings window gains a Power pane; `vm set`
+  gains `--[no-]keep-awake`.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

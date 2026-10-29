@@ -41,6 +41,8 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
   until then, and one already running finishes after it. It continues by itself once there is room. Tell the user to
   free space there, or stop the machine: `vm_stop` shuts down one paused while the disk is nearly full cleanly. A
   machine the person paused says so and refuses input the same way; do not resume a machine you did not pause.
+  A machine paused because the Mac is asleep continues by itself once the Mac wakes: retry then. `vm_stop` waits for
+  the wake.
 - `vm_start`, `vm_clone` and `vm_snapshot` can be refused for room on the Mac's disk, with how much to free. A
   machine whose guest kernel panicked is `failed`; its event in `vm_events` and the console log in `vm_logs` hold the
   kernel's message.

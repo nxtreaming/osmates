@@ -723,6 +723,8 @@ extension ServiceError: CustomStringConvertible {
             "It continues by itself once its TPM can save its state; try again then."
         case .person?:
             "Resume it, then try again."
+        case .hostAsleep?:
+            "It continues by itself once the Mac is awake; try again then."
         case nil:
             "Try again once it continues."
         }

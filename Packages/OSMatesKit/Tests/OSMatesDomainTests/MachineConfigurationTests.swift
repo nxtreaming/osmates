@@ -370,4 +370,14 @@ extension MachineConfigurationTests {
         #expect(machine.processor?.name == "Renamed CPU")
         #expect(machine.processor?.midr == ProcessorModel.standard.midr)
     }
+
+    @Test func anAbsentKeepsMacAwakeIsOff() throws {
+        var machine = configuration()
+        let object = try #require(JSONSerialization.jsonObject(with: try machine.encoded()) as? [String: Any])
+        #expect(object["keepsMacAwake"] == nil, "nothing writes it until it is set")
+        #expect(machine.spec(in: MachineBundle(library: URL(filePath: "/M"), id: machine.id)).keepsMacAwake == nil)
+
+        machine.keepsMacAwake = true
+        #expect(try MachineConfiguration.decode(try machine.encoded()).keepsMacAwake == true)
+    }
 }

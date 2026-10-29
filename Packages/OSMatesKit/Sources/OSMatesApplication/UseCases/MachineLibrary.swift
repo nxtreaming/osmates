@@ -1058,6 +1058,9 @@ public actor MachineLibrary {
             let quiet = muted ?? (creator != nil || (source.sound ?? .quiet).muted)
             clone.sound = Self.newSound(muted: quiet)
         }
+        // The person's clones and throwaway runs keep it, so a CI runner's base can carry it; agents' never get it
+        // (ADR-0109).
+        clone.keepsMacAwake = creator == nil ? source.keepsMacAwake : nil
         // A workspace belongs to the machine it was pushed to (ADR-0082).
         clone.workspace = nil
         clone.id = VirtualMachineID()

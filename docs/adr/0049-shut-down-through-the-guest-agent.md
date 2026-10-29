@@ -24,6 +24,8 @@
   macOS's quit suspends a machine that can, or shuts it down under Shut Down.
   The first consequence is amended by part 4 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) (point 20): a revert
   turns a running machine off without its guest's shutdown.
+  Point 5 does not cover the Mac's sleep, which a stop waits through and leaves out of its grace
+  ([ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md)).
 - Date: 2026-10-12
 - Evidence: `VirtualMachineRunnerTests` (`asksTheAgentToPowerTheGuestOff`, `shutDownAsksTheGuestFirst`,
   `pressesThePowerButtonWhenTheAgentRefuses`, `pressesThePowerButtonWhenTheAgentDoesNotAnswer`,

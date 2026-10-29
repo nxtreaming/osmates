@@ -20,9 +20,10 @@ public final class GuestAgentClient: GuestAgent {
     // Any agent that answers hello connects; only one that identifies itself and serves this protocol gets a client.
     public static func connect(
         over connection: FileHandle, replyTimeout: Duration = .seconds(30),
-        frozenTime: @escaping @Sendable () -> Duration = { .zero }
+        frozenTime: @escaping @Sendable () -> Duration = { .zero }, clock: any Clock<Duration> = SuspendingClock()
     ) async throws -> GuestAgentConnection {
-        let channel = try GuestAgentChannel.open(over: connection, replyTimeout: replyTimeout, frozenTime: frozenTime)
+        let channel = try GuestAgentChannel.open(
+            over: connection, replyTimeout: replyTimeout, frozenTime: frozenTime, clock: clock)
         do {
             let (identity, servesVersion) = try await channel.hello(version: protocolVersion)
             let agent = identity != nil && servesVersion ? GuestAgentClient(channel: channel) : nil

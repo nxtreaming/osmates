@@ -125,8 +125,9 @@ struct WindowsSuitePlanTests {
                 "install", "secure-boot-store", "first-desktop", "agent", "agent-file", "network", "ssh", "forwards",
                 "smbios", "processors", "clock", "device-ids", "file-copy", "workspace", "agent-update",
                 "agent-silence", "agent-down", "stops", "diagnostics", "restarts", "power-supply", "secure-boot",
-                "display", "sound", "pause", "activity", "desktop-programs", "desktop-run", "paste", "audit",
-                "recording", "clipboard", "elements", "guest-data", "shares", "shares-reads", "share-events", "click",
+                "display", "sound", "pause", "activity", "host-sleep", "desktop-programs", "desktop-run", "paste",
+                "audit", "recording", "clipboard", "elements", "guest-data", "shares", "shares-reads", "share-events",
+                "click",
                 "keyboard-wake", "typing", "throughput", "disk", "trim", "disk-fragment", "disk-snapshot",
                 "disk-clone", "disk-clone-boot", "disk-clone-delete",
                 "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker", "disk-grow",
@@ -141,7 +142,11 @@ struct WindowsSuitePlanTests {
         // The recording drives Notepad after the trail's step (ADR-0101).
         #expect(try step("recording").needs == [.desktop])
         #expect(try step("stops").needs == [.desktop])
-        #expect(try step("diagnostics").needs == [.agent] && steps.count == 66)
+        #expect(try step("diagnostics").needs == [.agent] && steps.count == 67)
+        // WE-08: the Mac's sleep after the activity meter's step (ADR-0109).
+        let ids = steps.map(\.id)
+        #expect(try step("host-sleep").needs == [.agent])
+        #expect(ids.firstIndex(of: "host-sleep") == ids.firstIndex(of: "activity").map { $0 + 1 })
         // Windows plays and records in the signed-in session, after the display (ADR-0099).
         #expect(try step("sound").needs == [.desktop])
         #expect(try step("keyboard-wake").needs == [.desktop])

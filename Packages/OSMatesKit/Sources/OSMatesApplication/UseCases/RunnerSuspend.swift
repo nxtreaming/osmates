@@ -83,8 +83,10 @@ extension VirtualMachineRunner {
     }
 
     // Returns once the machine ended, so that osmatesd hears of it before the worker exits. A suspend the person chose
-    // that fails throws and keeps the machine; macOS's quit shuts it down instead (ADR-0091).
+    // that fails throws and keeps the machine; macOS's quit shuts it down instead (ADR-0091). A hold for the Mac's sleep
+    // goes first: only a full wake shows the Quit (ADR-0109).
     public func quit(_ way: QuitWay) async throws {
+        await liftSleepHold()
         switch way {
         case .suspend:
             _ = try await suspend(keepingWindow: false)

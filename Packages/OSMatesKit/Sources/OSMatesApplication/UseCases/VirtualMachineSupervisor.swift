@@ -22,18 +22,18 @@ public actor VirtualMachineSupervisor {
         // Set on any stopping state; only an unmarked stop ends an installation (ADR-0072).
         var stopRequested = false
         var opensWindow = true
-        var launchedAt = ContinuousClock.now
+        var launchedAt = SuspendingClock.now
         // How long the guest was held, paused or for a snapshot of the running machine, which deadlines on its worker
-        // leave out (ADR-0071).
+        // leave out (ADR-0071), on the suspending clock as withDeadline counts (ADR-0109).
         var heldTotal = Duration.zero
-        var heldSince: ContinuousClock.Instant?
+        var heldSince: SuspendingClock.Instant?
         var isSnapshotting = false
 
-        func heldTime(at now: ContinuousClock.Instant) -> Duration {
+        func heldTime(at now: SuspendingClock.Instant) -> Duration {
             heldTotal + (heldSince.map { now - $0 } ?? .zero)
         }
 
-        mutating func noteHold(at now: ContinuousClock.Instant) {
+        mutating func noteHold(at now: SuspendingClock.Instant) {
             let isHeld = status.state == .paused || isSnapshotting
             if isHeld, heldSince == nil {
                 heldSince = now
@@ -479,8 +479,8 @@ public actor VirtualMachineSupervisor {
     private func startedMachine(_ id: VirtualMachineID, allowingPaused: Bool = false) async throws
         -> any MachineControl
     {
-        let deadline = ContinuousClock.now + Self.startTimeout
-        while records[id]?.status.state == .starting, ContinuousClock.now < deadline {
+        let deadline = SuspendingClock.now + Self.startTimeout
+        while records[id]?.status.state == .starting, SuspendingClock.now < deadline {
             try await Task.sleep(for: .milliseconds(100))
             reapExitedWorkers()
         }
@@ -1229,7 +1229,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         guard let record = records[machine.id], record.status.state == .running, record.control != nil else {
             return false
         }
-        return ContinuousClock.now - record.launchedAt >= timing.agentHintDelay
+        return SuspendingClock.now - record.launchedAt >= timing.agentHintDelay
     }
 
     // A readiness wait for the agent that ended without it: a Linux machine whose agent never answered is told how to
@@ -1428,8 +1428,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         case .whileStopped, .anyTime:
             guard let configuration else {
                 throw ServiceError.invalidSpecification(
-                    "A machine from a spec file changes only its clipboard, shares, shortcuts, forwards, mute and "
-                        + "microphone.")
+                    "A machine from a spec file changes only its clipboard, shares, shortcuts, forwards, mute, "
+                        + "microphone and whether it keeps the Mac awake.")
             }
             if change.timing == .whileStopped {
                 if isActive(configuration.id) {
@@ -1800,15 +1800,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // While the machine starts, a silence; a stopped machine's agent never answers.
     public func waitForGuestAgent(of id: VirtualMachineID, upTo wait: Duration) async throws -> GuestAgentWait {
         let wait = min(max(wait, .zero), VirtualMachineRunner.longestAgentWait)
-        let deadline = ContinuousClock.now + wait
+        let deadline = SuspendingClock.now + wait
         reapExitedWorkers()
         if let refusal = foreignRefusal(id) { throw refusal }
         while let record = records[id], record.status.state == .starting || record.control == nil,
             !record.status.state.isFinal
         {
-            guard ContinuousClock.now < deadline else {
+            guard SuspendingClock.now < deadline else {
                 // A machine still starting is the host's work, not the guest's stillness.
-                let since = ContinuousClock.now - record.launchedAt
+                let since = SuspendingClock.now - record.launchedAt
                 return GuestAgentWait(
                     agent: nil,
                     silence: GuestSilence(agentSilentFor: since, quietFor: .zero, answeredSinceStart: false))
@@ -1822,7 +1822,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 "\(record.status.name) is \(record.status.state.rawValue)"
                     + (record.status.detail.map { ": \($0)" } ?? "."))
         }
-        let left = max(.zero, deadline - ContinuousClock.now)
+        let left = max(.zero, deadline - SuspendingClock.now)
         return try await answered(by: id, call: "the wait for the guest agent", within: left + timing.quickAnswer) {
             try await control.waitForAgent(upTo: left)
         }
@@ -1896,8 +1896,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             return Verification(
                 .unverified, "The password was typed; the guest agent cannot tell who is signed in.\(unseen)")
         }
-        let deadline = ContinuousClock.now + timing.signInVerification
-        while ContinuousClock.now < deadline {
+        let deadline = SuspendingClock.now + timing.signInVerification
+        while SuspendingClock.now < deadline {
             if let state = try? await session(of: control, in: id), state.user != nil, !state.showsLoginScreen {
                 let user = Self.who(state.user, account: account)
                 switch state.isLocked {
@@ -1961,7 +1961,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         let id = machine.id
         _ = try await startedMachine(id)
-        let started = ContinuousClock.now
+        let started = SuspendingClock.now
         let hasNetwork = records[id]?.spec.network != nil
         var info: GuestInfo
         do {
@@ -1970,7 +1970,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             // without a network device has none to wait for, and one that gets none goes through the guest agent
             // (ADR-0084).
             while hasNetwork, SSHRoute.ipv4(info.addresses).isEmpty,
-                ContinuousClock.now < started + timing.sshAddressWait
+                SuspendingClock.now < started + timing.sshAddressWait
             {
                 try await Task.sleep(for: .milliseconds(500))
                 info = try await guestInfo(of: id)
@@ -2533,7 +2533,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // The firmware boots Windows Setup from the answer disc once, and says on its console when it starts it or why it
     // could not; nothing is sent to the machine (ADR-0051).
     private func waitForSetup(of spec: VirtualMachineSpec, creation: MachineCreation) async throws {
-        let deadline = ContinuousClock.now + timing.setupBootTimeout
+        let deadline = SuspendingClock.now + timing.setupBootTimeout
         while WindowsInstallation.setupStart(in: library.console(of: spec, last: Self.maximumLog)) != .started {
             reapExitedWorkers()
             if let stopped = stopOnRequest(of: spec.id) {
@@ -2546,7 +2546,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if let status = records[spec.id]?.status, status.state.isFinal, let detail = status.detail {
                 throw ServiceError.installationFailed(detail)
             }
-            guard ContinuousClock.now < deadline, records[spec.id]?.status.state.isFinal == false else {
+            guard SuspendingClock.now < deadline, records[spec.id]?.status.state.isFinal == false else {
                 throw ServiceError.installationFailed("The firmware did not start Windows Setup.")
             }
             try await Task.sleep(for: .milliseconds(100))
@@ -3373,8 +3373,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let result: WorkspaceDiffResult
         do {
             var status = started
-            let deadline = ContinuousClock.now + Self.workspaceStartTimeout
-            while status.state == .starting, ContinuousClock.now < deadline {
+            let deadline = SuspendingClock.now + Self.workspaceStartTimeout
+            while status.state == .starting, SuspendingClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(250))
                 status = records[machine.id]?.status ?? status
             }
@@ -3580,11 +3580,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // Throws once cancelled: a cancelled revert or delete neither waits out the stop nor goes on after it (ADR-0072).
     private func waitUntilFinal(_ id: VirtualMachineID, timeout: Duration) async throws -> Bool {
-        let deadline = ContinuousClock.now + timeout
+        let deadline = SuspendingClock.now + timeout
         while true {
             reapExitedWorkers()
             if records[id]?.status.state.isFinal ?? true { return true }
-            guard ContinuousClock.now < deadline else { return false }
+            guard SuspendingClock.now < deadline else { return false }
             try await Task.sleep(for: .milliseconds(250))
         }
     }

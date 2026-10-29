@@ -801,6 +801,9 @@
         }
       }
     },
+    "Closing the lid, choosing Sleep from the Apple menu or a low battery still puts the Mac to sleep. The machine then pauses, and continues when the Mac wakes. The display still turns off." : {
+
+    },
     "cloud-init applies it at the first boot with OSMates' account and agent; where both set a value, yours wins." : {
 
     },
@@ -1426,6 +1429,9 @@
     "Keep %lld of each kind?" : {
 
     },
+    "Keeping the Mac awake now" : {
+
+    },
     "Kept" : {
 
     },
@@ -1940,6 +1946,9 @@
 
     },
     "Press the button at %@" : {
+
+    },
+    "Prevent automatic sleeping while this machine runs" : {
 
     },
     "Previous" : {

@@ -40,18 +40,23 @@ public final class GuestAgentChannel: GuestAgentUpdater {
     private let connection: FileHandle
     private let replyTimeout: Duration
     private let frozenTime: @Sendable () -> Duration
+    private let clock: any Clock<Duration>
     private let state = Mutex(State())
     private let writes = DispatchQueue(label: "com.osmates.OSMates.guest-agent.writes")
 
-    private init(connection: FileHandle, replyTimeout: Duration, frozenTime: @escaping @Sendable () -> Duration) {
+    private init(
+        connection: FileHandle, replyTimeout: Duration, frozenTime: @escaping @Sendable () -> Duration,
+        clock: any Clock<Duration>
+    ) {
         self.connection = connection
         self.replyTimeout = replyTimeout
         self.frozenTime = frozenTime
+        self.clock = clock
     }
 
     static func open(
         over connection: FileHandle, replyTimeout: Duration,
-        frozenTime: @escaping @Sendable () -> Duration = { .zero }
+        frozenTime: @escaping @Sendable () -> Duration = { .zero }, clock: any Clock<Duration> = SuspendingClock()
     ) throws -> GuestAgentChannel {
         // Without this, a write after the guest hangs up raises SIGPIPE and ends the worker and its machine.
         var on: Int32 = 1
@@ -63,7 +68,8 @@ public final class GuestAgentChannel: GuestAgentUpdater {
             try? connection.close()
             throw ServiceError.guestAgentUnavailable("The connection cannot be configured: \(reason)")
         }
-        let channel = GuestAgentChannel(connection: connection, replyTimeout: replyTimeout, frozenTime: frozenTime)
+        let channel = GuestAgentChannel(
+            connection: connection, replyTimeout: replyTimeout, frozenTime: frozenTime, clock: clock)
         connection.readabilityHandler = { [weak channel] handle in
             channel?.receive(handle.availableData)
         }
@@ -198,22 +204,10 @@ public final class GuestAgentChannel: GuestAgentUpdater {
             throw ServiceError.invalidGuestRequest("The request is larger than \(Self.maximumMessage) bytes.")
         }
         let limit = timeout ?? replyTimeout
-        // A machine waiting for disk space holds its guest for minutes (ADR-0046), and a request in flight waits.
-        let deadline = Task { [weak self, frozenTime] in
-            let start = ContinuousClock.now
-            let frozen = frozenTime()
-            var lastFrozen = frozen
-            var remaining = limit
-            repeat {
-                try await Task.sleep(for: remaining)
-                let nowFrozen = frozenTime()
-                remaining = limit - (ContinuousClock.now - start - (nowFrozen - frozen))
-                // The deadline stands still with the guest, so the next look waits a while.
-                if nowFrozen > lastFrozen {
-                    remaining = max(remaining, min(limit, .seconds(1)))
-                }
-                lastFrozen = nowFrozen
-            } while remaining > .zero
+        // A machine waiting for disk space holds its guest for minutes (ADR-0046), and a request in flight waits; the
+        // Mac's sleep and a hold for it stand the deadline still too (ADR-0109).
+        let deadline = Task { [weak self, frozenTime, clock] in
+            try await Self.waitOut(limit, on: clock, frozenTime: frozenTime)
             self?.abandon(
                 id, with: ServiceError.guestAgentUnavailable("The agent did not answer \(method) within \(limit)."))
         }
@@ -387,6 +381,26 @@ public final class GuestAgentChannel: GuestAgentUpdater {
         }
         buffer = Data(buffer[start...])
         return messages
+    }
+
+    // Returns once `limit` of the clock passed with the guest running.
+    private static func waitOut<C: Clock>(
+        _ limit: Duration, on clock: C, frozenTime: @Sendable () -> Duration
+    ) async throws where C.Duration == Duration {
+        let start = clock.now
+        let frozen = frozenTime()
+        var lastFrozen = frozen
+        var remaining = limit
+        repeat {
+            try await clock.sleep(for: remaining)
+            let nowFrozen = frozenTime()
+            remaining = limit - (start.duration(to: clock.now) - (nowFrozen - frozen))
+            // The deadline stands still with the guest, so the next look waits a while.
+            if nowFrozen > lastFrozen {
+                remaining = max(remaining, min(limit, .seconds(1)))
+            }
+            lastFrozen = nowFrozen
+        } while remaining > .zero
     }
 
     // Gives up on a request. Its reply, if it still comes, is dropped rather than taken for one nobody asked for.

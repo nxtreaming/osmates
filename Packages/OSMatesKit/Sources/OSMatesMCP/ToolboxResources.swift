@@ -165,11 +165,12 @@ extension VirtualMachineToolbox {
         and agent.
         - A creation that was interrupted goes on with `vm_create` and `resume`, or goes with `vm_delete`.
         - A machine in state `paused` says why: the host's disk is full or nearly full, its TPM cannot save its \
-        state, or the person paused it. Input and resizes fail until it runs again. One paused for the disk or its \
-        TPM also refuses new guest commands, with the reason; `vm_exec` on one the person paused waits until they \
-        resume it. One paused for the disk continues by itself once there is room. `vm_stop` shuts down the guest of \
-        one paused because the disk is nearly full, and turns off at once one paused because the disk is full. Do not \
-        resume a machine you did not pause.
+        state, the person paused it, or the Mac is asleep. Input and resizes fail until it runs again. One paused \
+        for the disk or its TPM also refuses new guest commands, with the reason; `vm_exec` on one the person paused \
+        waits until they resume it. One paused for the disk continues by itself once there is room. `vm_stop` shuts \
+        down the guest of one paused because the disk is nearly full, and turns off at once one paused because the \
+        disk is full. Do not resume a machine you did not pause. One paused because the Mac is asleep continues by \
+        itself once the Mac wakes: retry then. `vm_stop` waits for the wake.
         - A machine in state `suspended` has its memory saved: `vm_start` resumes it where it was, with new job and \
         process ids. `vm_stop` refuses it unless `discard_memory` throws the memory away; ask the user first. \
         `vm_suspend` suspends a running machine.

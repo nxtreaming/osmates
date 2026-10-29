@@ -75,6 +75,13 @@ public actor VirtualMachineRunner {
         // wait for the videos to end (ADR-0101 point 13).
         public var videoRoomCheck: Duration
         public var videoEndLimit: Duration
+        // After a wake, how long apart the two checks of a guest that lost its internet are, how long the Mac's own
+        // path has to have been usable, and how long the check waits for it; a join after a lost attachment comes at
+        // most this often (ADR-0109).
+        public var wakeRecheck: Duration
+        public var pathSteady: Duration
+        public var pathWait: Duration
+        public var lossJoinEvery: Duration
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
@@ -101,7 +108,10 @@ public actor VirtualMachineRunner {
             approachBudget: Duration = InputAction.approachBudget,
             approachWindow: Duration = InputAction.maximumTypingDuration, suspendFlush: Duration = .seconds(5),
             snapshotFlush: Duration = .seconds(2), startNetworkWindow: Duration = .seconds(15),
-            videoRoomCheck: Duration = .seconds(10), videoEndLimit: Duration = .seconds(2)
+            videoRoomCheck: Duration = .seconds(10), videoEndLimit: Duration = .seconds(2),
+            wakeRecheck: Duration = .seconds(10), pathSteady: Duration = .seconds(10),
+            pathWait: Duration = .seconds(120),
+            lossJoinEvery: Duration = .seconds(60)
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -144,6 +154,10 @@ public actor VirtualMachineRunner {
             self.startNetworkWindow = startNetworkWindow
             self.videoRoomCheck = videoRoomCheck
             self.videoEndLimit = videoEndLimit
+            self.wakeRecheck = wakeRecheck
+            self.pathSteady = pathSteady
+            self.pathWait = pathWait
+            self.lossJoinEvery = lossJoinEvery
         }
     }
 
@@ -155,6 +169,12 @@ public actor VirtualMachineRunner {
     private let engine: any VirtualMachineEngine
     // The Mac's routes, name servers and firewall, which the guest's readiness and a network problem name (ADR-0078).
     let hostNetwork: any HostNetwork
+    // The keep-awake assertion, and the Mac's own path, which a guest's network after a wake is judged against
+    // (ADR-0109).
+    let idleSleep: (any IdleSleepPrevention)?
+    let internetPath: (any HostInternetPath)?
+    var hostSleep = RunnerHostSleep()
+    var networkJoins = NetworkJoins()
     private let bundleLock: (any BundleLock)?
     private let retryDelays: [Duration]
     let timing: Timing
@@ -383,9 +403,13 @@ public actor VirtualMachineRunner {
         socketPairs: (@Sendable () throws -> (local: any HostStream, remote: FileHandle))? = nil,
         forwardTiming: PortForwarding.Timing = PortForwarding.Timing(),
         showWindow: @escaping @Sendable () async -> Void = {},
-        shareEvents: ShareEventReplay.Host? = nil
+        shareEvents: ShareEventReplay.Host? = nil,
+        idleSleep: (any IdleSleepPrevention)? = nil,
+        internetPath: (any HostInternetPath)? = nil
     ) {
         self.shareEvents = shareEvents
+        self.idleSleep = idleSleep
+        self.internetPath = internetPath
         self.id = id
         self.worker = worker
         self.coordinator = coordinator
@@ -437,6 +461,7 @@ public actor VirtualMachineRunner {
         }
         self.assignment = assignment
         installation = installation ?? assignment.installation
+        keepMacAwake()
         publish {
             $0.display = assignment.spec.display
             $0.shortcuts = ShortcutProfile.effective(assignment.spec.shortcuts, for: assignment.spec.system)
@@ -548,6 +573,7 @@ public actor VirtualMachineRunner {
                 case .failed(let reason):
                     await report(.failed, detail: reason)
                 case .networkLost(let reason):
+                    let isAtStart = ContinuousClock.now - started < timing.startNetworkWindow
                     let reason = await lostNetworkReason(reason, since: started)
                     let lost = "Network connection lost: \(reason)"
                     if let pauseReason {
@@ -556,7 +582,12 @@ public actor VirtualMachineRunner {
                         await report(.running, detail: lost)
                     }
                     await setNetwork(.lost(reason: reason))
-                    startReadinessCheck()
+                    // The framework drops an attachment as the Mac's network changes; the join checks the guest after.
+                    if isAtStart {
+                        startReadinessCheck()
+                    } else {
+                        joinNetwork(because: .attachmentDropped)
+                    }
                 case .displayChanged(let display):
                     publish { $0.display = display }
                     if takesRestoredDisplay {
@@ -646,21 +677,28 @@ public actor VirtualMachineRunner {
 
     // The clipboard and the display hear of it before osmatesd, so that a request meanwhile finds them in step. A
     // change of reason, as when the host's volume fills while the person paused, is reported too.
-    private func enterPause(_ reason: PauseReason) async {
+    // Each change is numbered, so that the Mac's sleep can wait for osmatesd to have its report (ADR-0109).
+    func enterPause(_ reason: PauseReason) async {
         guard reason != pauseReason else { return }
         let wasRunning = pauseReason == nil
         pauseReason = reason
+        hostSleep.pauseChanges += 1
+        let change = hostSleep.pauseChanges
         quiet.hold(reason.description, at: .now)
         holdReadinessCheck()
+        if reason.refusesWaitsForTheGuest {
+            agentChanged()
+        }
         await clipboard.sync?.observePause(reason.description)
         if wasRunning {
             letGoOfCallersInputAfterTheTurn()
             await resizing?.guestPaused()
         }
         await report(.paused, detail: reason.description)
+        pauseAnswered(change)
     }
 
-    private func leavePause() async {
+    func leavePause() async {
         guard pauseReason != nil else { return }
         pauseReason = nil
         quiet.hold(isTakingSnapshot ? Self.takingSnapshot : nil, at: .now)
@@ -704,12 +742,16 @@ public actor VirtualMachineRunner {
                     await setNetwork(.lost(reason: explained.description))
                     throw NetworkSetupError(explained)
                 }
-                // A machine not made yet takes the new network from run().
-                if renewed.sharedNetwork != current.sharedNetwork, let machine {
-                    try await machine.reconnectNetwork(to: renewed.sharedNetwork)
-                    await report(state, detail: "Joined a new shared network after osmatesd restarted.")
-                    linkChanges()
-                    startReadinessCheck()
+                // A machine not made yet takes the new network from run(); a made one through the join a wake shares,
+                // which takes the renewed lease (ADR-0109).
+                if renewed.sharedNetwork != current.sharedNetwork, machine != nil {
+                    assignment = renewed
+                    do {
+                        try await joinNetwork(because: .daemonRestarted).value
+                    } catch {
+                        assignment?.sharedNetwork = current.sharedNetwork
+                        throw error
+                    }
                 }
                 assignment = renewed
                 if let pauseReason {
@@ -830,6 +872,8 @@ public actor VirtualMachineRunner {
     // back after that cuts it (ADR-0073).
     // A snapshot under way holds the guest, which gets its whole grace once the snapshot ends (ADR-0053).
     // A suspend under way ends the machine suspended, which the stop then waits for (ADR-0064).
+    // A hold for the Mac's sleep, at the stop or during it, is waited through: the guest is asked once the Mac is awake,
+    // and the grace leaves the hold out (ADR-0109).
     private func stopMachine(timeout: Duration) async {
         if await suspendEnded() { return }
         guard let machine else { return }
@@ -843,7 +887,7 @@ public actor VirtualMachineRunner {
         unansweredNotice = nil
         shutdownWait = nil
         let snapshotEnded = await waitForSnapshot()
-        let deadline = SuspendingClock.now + (snapshotEnded ? timeout : .zero)
+        var deadline = SuspendingClock.now + (snapshotEnded ? timeout : .zero)
         var isHeldPastTheGrace = false
         if pauseReason == .person || isPausing {
             isHeldPastTheGrace = await !liftPersonsPause(before: deadline)
@@ -860,11 +904,22 @@ public actor VirtualMachineRunner {
         if isWindowsOnEngine {
             reason = await stopWindows(machine, grace, started: started, since: since, shown: shownWork)
         } else {
-            if pauseReason != nil, !isHeldPastTheGrace {
+            if let pauseReason, pauseReason != .hostAsleep, !isHeldPastTheGrace {
                 await report(.stopping, detail: "Turning the paused machine off.")
             }
             var asked = false
-            while !hasLetGo, !isForcingStop, SuspendingClock.now < deadline {
+            var sleepHeldSince: SuspendingClock.Instant?
+            while !hasLetGo, !isForcingStop {
+                if pauseReason == .hostAsleep {
+                    sleepHeldSince = sleepHeldSince ?? .now
+                    try? await Task.sleep(for: .milliseconds(100))
+                    continue
+                }
+                if let since = sleepHeldSince {
+                    deadline = deadline + (SuspendingClock.now - since)
+                    sleepHeldSince = nil
+                }
+                guard SuspendingClock.now < deadline else { break }
                 if let pauseReason {
                     guard case .volumeLow = pauseReason, !hasLiftedRoom else { break }
                     hasLiftedRoom = true
@@ -953,7 +1008,7 @@ public actor VirtualMachineRunner {
             let isInTime = await withLifecycleTurn {
                 guard SuspendingClock.now < deadline else { return false }
                 if !hasLetGo, pauseReason == .person {
-                    try? await liftPersonsPause()
+                    try? await liftPersonsPause(endingSleepHold: false)
                 }
                 return true
             }
@@ -1107,8 +1162,13 @@ public actor VirtualMachineRunner {
     ) async {
         // A lost network's, a rejoin's or a pause's report would show a machine that is stopping as running or paused
         // again.
-        if !state.isFinal, self.state.isFinal || (isShuttingDown && state != .stopping) { return }
+        defer { wakePauseReportWaiters() }
+        if !state.isFinal, self.state.isFinal || (isShuttingDown && state != .stopping) {
+            keepMacAwake()
+            return
+        }
         self.state = state
+        keepMacAwake()
         let pauseReason = state == .paused ? pauseReason : nil
         let wait = state == .stopping ? shutdownWait : nil
         let isShutDownRequested = state == .running && shutDownRequest != nil
@@ -1183,14 +1243,15 @@ public actor VirtualMachineRunner {
         "The guest did not shut down when it was asked; Force Stop turns the machine off at once."
 
     // The window's Shut Down: the guest is asked, and may decline, as for unsaved work; the machine runs on, and says
-    // so for a while, and then that the guest did not shut down. A person's pause ends first, and a hold for room is
-    // lifted while the notice shows (ADR-0073); a hold of a guest that cannot answer refuses it, and Force Stop is left.
+    // so for a while, and then that the guest did not shut down. A person's pause and a hold for the Mac's sleep end
+    // first, since only a full wake shows the window (ADR-0109), and a hold for room is lifted while the notice shows
+    // (ADR-0073); a hold of a guest that cannot answer refuses it, and Force Stop is left.
     public func requestShutDown() async throws {
         guard let machine, await machine.isRunning, !isShuttingDown else { throw ServiceError.workerNotReady(id) }
         if let pauseReason, !pauseReason.letsTheGuestShutDown {
             throw ServiceError.machinePaused(id, pauseReason.description, reason: pauseReason)
         }
-        if pauseReason == .person {
+        if pauseReason == .person || pauseReason == .hostAsleep {
             try await resume()
         } else if let pauseReason, case .volumeLow = pauseReason {
             let shown = timing.shutDownRequestShown
@@ -1541,7 +1602,7 @@ public actor VirtualMachineRunner {
 
     private enum AgentState {
         case unavailable(problem: HostText?)
-        case updating(from: GuestAgentIdentity, to: GuestAgentPackage, until: ContinuousClock.Instant)
+        case updating(from: GuestAgentIdentity, to: GuestAgentPackage, since: SuspendingClock.Instant)
         case ready(any GuestAgent, GuestAgentIdentity)
         case refused(Refusal)
     }
@@ -1588,18 +1649,25 @@ public actor VirtualMachineRunner {
 
     static let guestAgentRetryInterval = Duration.milliseconds(500)
 
-    // Waits for an agent of the app's build. A guest request also waits for an update in progress.
+    // The time the guest ran since `start`: the Mac's sleep and the host's holds stand it still (ADR-0071, ADR-0109).
+    func guestTime(since start: SuspendingClock.Instant) -> Duration {
+        quiet.span(from: start, to: .now)
+    }
+
+    // Waits for an agent of the app's build, `wait` of the guest's time. A guest request also waits for an update in
+    // progress. The person's pause, the Mac's sleep and a snapshot stand the wait still; the host's other holds end it
+    // with their reason (ADR-0073 point 2), and enterPause wakes it for them.
     func withGuestAgent<Result: Sendable>(
         waiting wait: Duration? = nil, throughUpdates: Bool = false,
         _ body: (any GuestAgent) async throws -> Result
     ) async throws -> Result {
         guard let machine else { throw ServiceError.workerNotReady(id) }
         let wait = wait ?? timing.guestAgentWait
-        let deadline = ContinuousClock.now + wait
+        let started = SuspendingClock.now
         let steps = finishedConnectSteps
         while true {
             guard await machine.isRunning else { throw ServiceError.workerNotReady(id) }
-            var limit = deadline
+            var left = wait - guestTime(since: started)
             let problem: String
             switch agent {
             case .ready(let agent, _) where agent.isConnected:
@@ -1610,9 +1678,9 @@ public actor VirtualMachineRunner {
                 }
                 startConnectStep()
                 problem = refusal.problem.description
-            case .updating(let from, let to, let until):
+            case .updating(let from, let to, let since):
                 if throughUpdates {
-                    limit = max(deadline, until)
+                    left = max(left, timing.agentUpdateWait - guestTime(since: since))
                 }
                 problem = "The guest agent is being updated from \(from) to \(to); try again in a moment."
             case .unavailable(let reason):
@@ -1624,10 +1692,13 @@ public actor VirtualMachineRunner {
                 startConnectStep()
                 problem = "The connection to the guest agent closed, and it has not answered again."
             }
-            guard ContinuousClock.now < limit else {
+            if let pauseReason, pauseReason.refusesWaitsForTheGuest {
+                throw ServiceError.machinePaused(id, pauseReason.description, reason: pauseReason)
+            }
+            guard left > .zero else {
                 throw ServiceError.guestAgentUnavailable("\(problem) \(silence())")
             }
-            await waitForAgentChange(until: limit)
+            await waitForAgentChange(within: left)
             try Task.checkCancellation()
         }
     }
@@ -1650,9 +1721,10 @@ public actor VirtualMachineRunner {
         }
     }
 
-    // Nil once the machine has stopped or the step was cancelled; until then it tries again.
+    // Nil once the machine has stopped or the step was cancelled, or once `limit` of the guest's time from `since`
+    // passed; until then it tries again.
     private func connect(
-        to machine: any RunningMachine, until deadline: ContinuousClock.Instant? = nil
+        to machine: any RunningMachine, within limit: (since: SuspendingClock.Instant, wait: Duration)? = nil
     ) async -> GuestAgentConnection? {
         while !Task.isCancelled, await machine.isRunning {
             do {
@@ -1663,7 +1735,7 @@ public actor VirtualMachineRunner {
                     setAgent(.unavailable(problem: ServiceError.text(of: error)))
                 }
             }
-            if let deadline, ContinuousClock.now + Self.guestAgentRetryInterval >= deadline { return nil }
+            if let limit, guestTime(since: limit.since) + Self.guestAgentRetryInterval >= limit.wait { return nil }
             try? await Task.sleep(for: Self.guestAgentRetryInterval)
         }
         return nil
@@ -1773,14 +1845,14 @@ public actor VirtualMachineRunner {
         on machine: any RunningMachine
     ) async -> Bool {
         let pair = UpdatePair(from: from.build, to: package.agentBuild)
-        let deadline = ContinuousClock.now + timing.agentUpdateWait
-        setAgent(.updating(from: from, to: package, until: deadline))
+        let since = SuspendingClock.now
+        setAgent(.updating(from: from, to: package, since: since))
         announcedAgent = nil
         await record(.agentUpdating(from: from.description, to: package.description))
         var current = (connection: connection, identity: from)
         while true {
             let updater = current.connection.updater
-            guard ContinuousClock.now < deadline else {
+            guard guestTime(since: since) < timing.agentUpdateWait else {
                 let reason = "the update did not finish within \(timing.agentUpdateWait.spoken)"
                 await fail(pair, current.identity, updater, package, reason, isTheAgents: false)
                 return true
@@ -1801,7 +1873,7 @@ public actor VirtualMachineRunner {
                 continue
             } catch {}
             updater.close()
-            guard let next = await connect(to: machine, until: deadline) else {
+            guard let next = await connect(to: machine, within: (since, timing.agentUpdateWait)) else {
                 // A machine that stopped meanwhile says nothing about the update.
                 if !Task.isCancelled, await machine.isRunning {
                     let reason = "no agent answered within \(timing.agentUpdateWait.spoken) of the update"
@@ -1865,11 +1937,11 @@ public actor VirtualMachineRunner {
         }
     }
 
-    // Returns when the agent's state changes, at `deadline`, or when the task is cancelled.
-    private func waitForAgentChange(until deadline: ContinuousClock.Instant) async {
+    // Returns when the agent's state changes, after `wait` of the suspending clock, or when the task is cancelled.
+    private func waitForAgentChange(within wait: Duration) async {
         let waiter = UUID()
         let timer = Task { [weak self] in
-            try? await Task.sleep(until: deadline)
+            try? await Task.sleep(for: wait, clock: .suspending)
             await self?.resumeAgentWaiter(waiter)
         }
         await withTaskCancellationHandler {
@@ -1895,8 +1967,8 @@ public actor VirtualMachineRunner {
     private struct Observation {
         var connected = false
         var session: GuestSessionState?
-        var silentSince: ContinuousClock.Instant?
-        var stillSince: ContinuousClock.Instant?
+        var silentSince: SuspendingClock.Instant?
+        var stillSince: SuspendingClock.Instant?
         var frameWhenSilent: FrameID?
         var reportedLost = false
         var reportedUnresponsive = false
@@ -2032,7 +2104,7 @@ public actor VirtualMachineRunner {
     // for `unresponsiveAfter`, which a display macOS does not draw cannot tell (ADR-0071).
     private func noticeSilence(of machine: any RunningMachine) async {
         guard observation.connected else { return }
-        let now = ContinuousClock.now
+        let now = SuspendingClock.now
         let shown = try? await machine.displayState()
         let frame = shown?.frame
         guard let silentSince = observation.silentSince else {
@@ -2090,7 +2162,7 @@ public actor VirtualMachineRunner {
         try await withThrowingTaskGroup(of: Result.self) { group in
             group.addTask { try await body() }
             group.addTask {
-                try await Task.sleep(for: timeout)
+                try await Task.sleep(for: timeout, clock: .suspending)
                 throw ServiceError.guestAgentUnavailable("The agent did not answer within \(timeout.spoken).")
             }
             defer { group.cancelAll() }
@@ -2432,6 +2504,8 @@ extension VirtualMachineRunner: MachineControl {
             try await applyForwards(change)
         case .mute, .microphone:
             try await applySound(change, to: current.spec)
+        case .keepsMacAwake:
+            break
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording:
             throw ServiceError.invalidInput("A running machine does not take \(change); osmatesd records it.")
         }
@@ -2439,6 +2513,7 @@ extension VirtualMachineRunner: MachineControl {
             change.apply(to: &spec)
             assignment?.spec = spec
         }
+        keepMacAwake()
     }
 
     public func resizeDisplay(_ requested: DisplaySpec) async throws -> DisplayResizeResult {
@@ -2582,20 +2657,28 @@ extension VirtualMachineRunner: MachineControl {
         }
     }
 
+    // Ends the person's pause and a hold for the Mac's sleep, whichever stand (ADR-0109).
     public func resume() async throws {
         try await withLifecycleTurn {
             guard !isShuttingDown else { throw ServiceError.workerNotReady(id) }
-            try await liftPersonsPause()
+            try await liftPersonsPause(endingSleepHold: true)
         }
     }
 
-    // Inside a lifecycle turn: the host's hold stays.
-    private func liftPersonsPause() async throws {
+    // Inside a lifecycle turn: the host's other holds stay. The sleep's hold goes first, so that the person's resume
+    // reports the machine running at once.
+    func liftPersonsPause(endingSleepHold: Bool) async throws {
         guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
         guard let reason = pauseReason else { throw ServiceError.notPaused(id) }
-        guard reason == .person else { throw ServiceError.notPausedByPerson(id, reason.description) }
-        try await withRunningMachine { try await $0.resume() }
-        if pauseReason == .person {
+        let lifts: Set<PauseReason> = endingSleepHold ? [.person, .hostAsleep] : [.person]
+        guard lifts.contains(reason) else { throw ServiceError.notPausedByPerson(id, reason.description) }
+        if endingSleepHold {
+            await releaseSleepHold(of: machine)
+        }
+        if reason == .person {
+            try await withRunningMachine { try await $0.resume() }
+        }
+        if let reason = pauseReason, lifts.contains(reason) {
             await leavePause()
         }
     }
@@ -2817,7 +2900,7 @@ extension VirtualMachineRunner: MachineControl {
         isAboutAProgram: Bool, refusingHostHolds: Bool = false, _ body: (any GuestAgent) async throws -> Result
     ) async throws -> Result {
         let answering = try await answeringAgent(
-            until: .now + timing.answerWait, stopped: ServiceError.guestProcessLost,
+            within: timing.answerWait, stopped: ServiceError.guestProcessLost,
             refused: { isAboutAProgram ? .guestProcessLost(Self.notServed($0)) : .guestAgentUnavailable($0) },
             refusingHostHolds: refusingHostHolds)
         guard let answering else { throw ServiceError.guestAgentSilent(silence()) }
@@ -2828,20 +2911,17 @@ extension VirtualMachineRunner: MachineControl {
         }
     }
 
-    // The agent for the machine's tunnels once it answers, within `wait` of the guest's running time: a pause or a
-    // snapshot's hold does not count (ADR-0084).
+    // The agent for the machine's tunnels once it answers, within `wait` of the guest's running time: a pause, a
+    // snapshot's hold and the Mac's sleep do not count (ADR-0084, ADR-0109).
     func tunnelAgent(waiting wait: Duration = .seconds(10)) async throws -> any GuestAgent {
-        var left = wait
+        let started = SuspendingClock.now
         while true {
-            let started = ContinuousClock.now
+            let left = wait - guestTime(since: started)
+            guard left > .zero else { throw ServiceError.guestAgentSilent(silence()) }
             let answering = try await answeringAgent(
-                until: started + min(left, .seconds(1)), stopped: { _ in .workerNotReady(self.id) },
+                within: min(left, .seconds(1)), stopped: { _ in .workerNotReady(self.id) },
                 refused: ServiceError.guestFeatureUnavailable)
             if let answering { return answering.agent }
-            if !isGuestHeld {
-                left -= ContinuousClock.now - started
-            }
-            guard left > .zero else { throw ServiceError.guestAgentSilent(silence()) }
         }
     }
 
@@ -2851,19 +2931,22 @@ extension VirtualMachineRunner: MachineControl {
 
     public func waitForAgent(upTo wait: Duration) async throws -> GuestAgentWait {
         let answering = try await answeringAgent(
-            until: .now + min(wait, Self.longestAgentWait), stopped: ServiceError.guestAgentUnavailable,
+            within: min(wait, Self.longestAgentWait), stopped: ServiceError.guestAgentUnavailable,
             refused: ServiceError.guestAgentUnavailable, refusingHostHolds: true)
         return GuestAgentWait(agent: answering?.identity, silence: silence())
     }
 
-    // The agent once it answers, connecting as needed, or nil at `deadline`. `stopped` and `refused` make the error for
+    // The agent once it answers, connecting as needed, or nil after `wait`. `stopped` and `refused` make the error for
     // a machine that stopped and for an agent that serves no requests, from their reason. With `refusingHostHolds`, a
-    // hold of the host's ends the wait with its reason (ADR-0073 point 2).
+    // hold of the host's ends the wait with its reason (ADR-0073 point 2). The wait counts the suspending clock, not the
+    // guest's time: its end tells a follower that the guest is held (ADR-0071), and the Mac's sleep does not count
+    // (ADR-0109).
     private func answeringAgent(
-        until deadline: ContinuousClock.Instant, stopped: (String) -> ServiceError,
+        within wait: Duration, stopped: (String) -> ServiceError,
         refused: (String) -> ServiceError, refusingHostHolds: Bool = false
     ) async throws -> (agent: any GuestAgent, identity: GuestAgentIdentity)? {
         guard let machine else { throw ServiceError.workerNotReady(id) }
+        let deadline = SuspendingClock.now + wait
         let steps = finishedConnectSteps
         while true {
             guard await machine.isRunning else {
@@ -2888,8 +2971,9 @@ extension VirtualMachineRunner: MachineControl {
             case .ready, .updating:
                 break
             }
-            guard ContinuousClock.now < deadline else { return nil }
-            await waitForAgentChange(until: min(deadline, ContinuousClock.now + Self.answerPoll))
+            let left = deadline - .now
+            guard left > .zero else { return nil }
+            await waitForAgentChange(within: min(left, Self.answerPoll))
             try Task.checkCancellation()
         }
     }

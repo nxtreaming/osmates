@@ -161,6 +161,12 @@ extension VirtualMachineCommand {
                 otherwise. Both apply at once while the machine runs, and only to machines on OSMates' engine. \
                 Machines that agents make or clone, and throwaway runs, start muted.
 
+                --keep-awake keeps the Mac from sleeping on its own while the machine starts, runs or stops, on \
+                either engine; --no-keep-awake, the default, lets it sleep. Closing a laptop's lid, the Apple menu's \
+                Sleep and a low battery still sleep the Mac; the machine pauses then and continues when the Mac \
+                wakes. The display still turns off. Clones and osmates run keep it; machines agents make or clone \
+                don't.
+
                 --processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows \
                 reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when \
                 the machine was made.
@@ -172,7 +178,7 @@ extension VirtualMachineCommand {
                 revert to it or a clone of it gives back. The other options apply once the disk has grown.
 
                 A machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares, \
-                forwards, mute and microphone.
+                forwards, mute, microphone and --keep-awake.
                 """)
 
         @Argument(help: "The machine's name or identifier.")
@@ -232,6 +238,11 @@ extension VirtualMachineCommand {
         @Flag(inversion: .prefixedNo, help: "Whether the guest hears the Mac's microphone.")
         var microphone: Bool?
 
+        @Flag(
+            inversion: .prefixedNo,
+            help: "Keep the Mac from sleeping on its own while the machine runs; its lid still sleeps the Mac.")
+        var keepAwake: Bool?
+
         @OptionGroup var output: OutputOptions
 
         func validate() throws {
@@ -239,6 +250,7 @@ extension VirtualMachineCommand {
                 clipboard != nil || shortcuts != nil || !share.isEmpty || !unshare.isEmpty || cpus != nil
                     || memory != nil || network != nil || processorName != nil || !forward.isEmpty
                     || !unforward.isEmpty || disk != nil || record != nil || mute != nil || microphone != nil
+                    || keepAwake != nil
             else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --forward.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
             guard !noEvents || !share.isEmpty else { throw ValidationError("--no-events goes with --share.") }
@@ -260,6 +272,7 @@ extension VirtualMachineCommand {
                     record.map { MachineSettingChange.recording($0.setting) },
                     mute.map { MachineSettingChange.mute($0) },
                     microphone.map { MachineSettingChange.microphone($0) },
+                    keepAwake.map { MachineSettingChange.keepsMacAwake($0) },
                 ].compactMap(\.self)
             let service = makeService()
             var info: MachineInfo?
@@ -326,6 +339,10 @@ extension VirtualMachineCommand {
             }
             if mute != nil || microphone != nil, let sound = info.sound {
                 lines.append(VirtualMachineToolbox.describe(sound, namesMacDevices: true))
+            }
+            if keepAwake != nil {
+                let keeps = info.configuration.map { $0.keepsMacAwake == true } ?? (keepAwake == true)
+                lines.append(VirtualMachineToolbox.describe(keepsMacAwake: keeps))
             }
             print(lines.isEmpty ? "Changed \(machine)." : lines.joined(separator: "\n"))
         }

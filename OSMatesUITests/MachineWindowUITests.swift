@@ -311,6 +311,33 @@ final class VirtualizationWindowUITests: TestGuestWindowUITestCase {
     }
 }
 
+// The Mac's sleep, which the Debug worker's TestHostSleep default feigns for the machine (ADR-0109): the window says
+// why, and its Resume ends the hold.
+final class VirtualizationHostSleepWindowUITests: TestGuestWindowUITestCase {
+    static let feigned = (domain: "com.osmates.OSMates.Worker", key: "TestHostSleep")
+
+    override func tearDown() async throws {
+        _ = try? UITestSupport.run(
+            URL(filePath: "/usr/bin/defaults"), ["delete", Self.feigned.domain, Self.feigned.key])
+        try await super.tearDown()
+    }
+
+    func testResumesAPauseForTheMacsSleepFromTheWindow() throws {
+        try UITestSupport.run(
+            URL(filePath: "/usr/bin/defaults"),
+            ["write", Self.feigned.domain, Self.feigned.key, "-dict-add", spec.id.description, "asleep"])
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .paused })
+        XCTAssertEqual(status?.detail, PauseReason.hostAsleep.description)
+        XCTAssertTrue(worker.staticTexts["Paused: the Mac is asleep"].waitForExistence(timeout: 5))
+        XCTAssertTrue(worker.staticTexts["It continues by itself once the Mac is awake."].waitForExistence(timeout: 5))
+        let resume = worker.descendants(matching: .any)["paused.resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        resume.click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .running })
+    }
+}
+
 // A machine paused before its volume filled, which a raised reserve stands in for (ADR-0073): the window says so and
 // leaves Shut Down on, since the guest shuts down on the room it kept.
 final class VirtualizationRoomWindowUITests: MachineWindowUITestCase {

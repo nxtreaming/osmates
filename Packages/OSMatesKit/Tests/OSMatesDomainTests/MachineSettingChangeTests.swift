@@ -243,4 +243,23 @@ import Testing
         video.apply(to: &machine)
         #expect(machine.recording == .video && video.description == "recording video")
     }
+
+    // Any time, on either engine, and live: the running machine's worker takes it (ADR-0109).
+    @Test(arguments: [GuestOperatingSystem.windows, .linux, .macOS])
+    func keepsMacAwakeIsLiveOnBothEngines(system: GuestOperatingSystem) throws {
+        var machine = Self.machine(system)
+        var spec = Self.spec(of: machine)
+        let on = MachineSettingChange.keepsMacAwake(true)
+
+        try on.validate(for: spec)
+        on.apply(to: &machine)
+        on.apply(to: &spec)
+
+        #expect(on.timing == .live)
+        #expect(machine.keepsMacAwake == true && spec.keepsMacAwake == true)
+        #expect(Self.spec(of: machine).keepsMacAwake == true)
+        #expect(on.description == "keep the Mac awake on")
+        MachineSettingChange.keepsMacAwake(false).apply(to: &machine)
+        #expect(machine.keepsMacAwake == nil, "off is absent")
+    }
 }

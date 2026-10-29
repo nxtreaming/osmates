@@ -1265,6 +1265,7 @@ extension IntegrationTests {
                 "sound": { try await checksTheSound($0) },
                 "pause": { try await checksThePause($0.name, in: $0.environment) },
                 "activity": { try await reportsActivity($0) },
+                "host-sleep": { try await checksTheHostSleep($0) },
                 "desktop-programs": { try await runsDesktopPrograms($0) },
                 "desktop-run": { try await runsInAClone($0) },
                 "paste": { try await pastes($0) },

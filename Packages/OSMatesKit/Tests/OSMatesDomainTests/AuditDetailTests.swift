@@ -250,4 +250,9 @@ import Testing
         #expect(retention.rotates(file: started, size: 10, now: started.addingTimeInterval(11)))
         #expect(retention.rotates(file: started, size: 64 << 20, now: started))
     }
+
+    @Test func recordsKeepsMacAwake() {
+        #expect(AuditDetail.settingChange(.keepsMacAwake(true)) == ["keepsMacAwake": true])
+        #expect(AuditDetail.settingChange(.keepsMacAwake(false)) == ["keepsMacAwake": false])
+    }
 }

@@ -321,6 +321,9 @@ and a video plays only once its SHA-256 matches its end's
 - `make test`'s mutations have no coverage; only `make fuzz`'s libFuzzer has.
 - Any local process of any user can connect to a port forward on loopback
   ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)).
+- A guest's network verdict after a wake of the Mac, true or false, can make its own network join again once per wake,
+  a 2-second drop of its own link
+  ([ADR-0109](adr/0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md)).
 - Files from a guest carry no quarantine (SF-13).
 - The root or LocalSystem agent works on paths unprivileged guest users can write; a race between a check and a use
   there is not something fuzzing finds.

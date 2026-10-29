@@ -154,6 +154,7 @@ extension VirtualMachineToolbox {
                 lines.append("Shortcuts: \(host: describe(shortcuts)), for the person's keys in the window.")
             }
             lines.append(HostText(host: describe(machine.recording ?? .off)))
+            lines.append(HostText(host: describe(keepsMacAwake: machine.keepsMacAwake == true)))
         }
         if let display = info.display {
             let scale = (info.status.display ?? info.configuration?.display).map { " at scale \($0.scale)" } ?? ""
@@ -205,6 +206,14 @@ extension VirtualMachineToolbox {
             lines.append("Undo Agent Session returns its disks to \(host: session.name).")
         }
         return lines.joined(separator: "\n")
+    }
+
+    // `vm info` and `vm_info` say what still sleeps the Mac (ADR-0109).
+    public static func describe(keepsMacAwake: Bool) -> String {
+        keepsMacAwake
+            ? "Keeps the Mac awake while it runs; closing a laptop's lid, the Apple menu's Sleep and a low battery "
+                + "still sleep the Mac."
+            : "Lets the Mac sleep; the machine pauses while it sleeps."
     }
 
     // The settings, then what the Mac does with each stream, while the machine runs (ADR-0099).

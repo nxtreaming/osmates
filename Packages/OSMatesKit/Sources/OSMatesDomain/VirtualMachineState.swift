@@ -17,10 +17,14 @@ public enum VirtualMachineState: String, Codable, Sendable {
     public var isFinal: Bool {
         self == .stopped || self == .failed || self == .suspended
     }
+
+    public var runsTheGuest: Bool {
+        self == .starting || self == .running || self == .stopping
+    }
 }
 
-// What the host waits for outranks the person's pause, which resuming cannot lift (ADR-0048): the volume's, then the
-// person's (ADR-0073).
+// What the host waits for outranks the person's pause, which resuming cannot lift (ADR-0048): the volume's and the
+// TPM's, then the person's (ADR-0073), then the Mac's sleep, which a wake ends by itself (ADR-0109).
 public enum PauseReason: Codable, Hashable, Sendable, CustomStringConvertible {
     // From the machine's window, its Dock menu or `osmates vm pause`.
     case person
@@ -31,6 +35,8 @@ public enum PauseReason: Codable, Hashable, Sendable, CustomStringConvertible {
     case volumeLow(path: String, resumesAt: UInt64)
     // A failed save for any reason but room, which is volumeFull (ADR-0051).
     case tpmStateUnsaved(path: String, reason: String)
+    // From the Mac's sleep to its next full wake, through every dark wake between (ADR-0109).
+    case hostAsleep
 
     // What holds the guest, which a stop that turns the paused machine off names (ADR-0049).
     public var cause: String {
@@ -39,6 +45,7 @@ public enum PauseReason: Codable, Hashable, Sendable, CustomStringConvertible {
         case .volumeFull(let path): "the volume holding \(path) is full"
         case .volumeLow(let path, _): "the volume holding \(path) is nearly full"
         case .tpmStateUnsaved(let path, let reason): "the TPM cannot save its state to \(path): \(reason)"
+        case .hostAsleep: "the Mac is asleep"
         }
     }
 
@@ -50,14 +57,16 @@ public enum PauseReason: Codable, Hashable, Sendable, CustomStringConvertible {
             "\(cause); the machine continues once it has \(resumesAt.formatted(.byteCount(style: .file))) free, not "
                 + "counting purgeable space"
         case .tpmStateUnsaved: "\(cause); the machine continues once it can"
+        case .hostAsleep: "\(cause); the machine continues once the Mac is awake"
         }
     }
 
-    // A stop resumes the guest to ask it to shut down: the person's pause, and the room a machine paused for before
-    // its volume filled kept for it (ADR-0073). A guest waiting at a write it cannot make answers nothing.
+    // A stop resumes the guest to ask it to shut down: the person's pause, the room a machine paused for before its
+    // volume filled kept for it (ADR-0073), and the Mac's sleep once the Mac is awake (ADR-0109). A guest waiting at a
+    // write it cannot make answers nothing.
     public var letsTheGuestShutDown: Bool {
         switch self {
-        case .person, .volumeLow: true
+        case .person, .volumeLow, .hostAsleep: true
         case .volumeFull, .tpmStateUnsaved: false
         }
     }
@@ -65,7 +74,7 @@ public enum PauseReason: Codable, Hashable, Sendable, CustomStringConvertible {
     // The host's holds may last, so waits for the guest end with the reason; the person ends theirs (ADR-0073).
     public var refusesWaitsForTheGuest: Bool {
         switch self {
-        case .person: false
+        case .person, .hostAsleep: false
         case .volumeFull, .volumeLow, .tpmStateUnsaved: true
         }
     }

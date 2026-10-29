@@ -2,9 +2,10 @@ import Testing
 
 @testable import OSMatesVirtualization
 
-// The time a Virtualization.framework machine stood paused, which its agent's deadlines leave out (ADR-0053).
+// The time a Virtualization.framework machine stood paused, which its agent's deadlines leave out (ADR-0053), on the
+// suspending clock, as the channel counts (ADR-0109).
 @Suite struct PausedTimeTests {
-    let start = ContinuousClock.now
+    let start = SuspendingClock.now
 
     @Test func countsAPauseFromItsStartToTheResumesEnd() {
         var time = PausedTime()
@@ -29,5 +30,12 @@ import Testing
         time.paused(at: start + .seconds(10))
         time.resumed(at: start + .seconds(15))
         #expect(time.held(at: start + .seconds(20)) == .seconds(7))
+    }
+
+    @Test func countsTheSuspendingClock() {
+        var time = PausedTime()
+        time.paused(at: start)
+        time.resumed(at: start + .milliseconds(100))
+        #expect(time.held(at: SuspendingClock.now + .seconds(1)) == .milliseconds(100))
     }
 }

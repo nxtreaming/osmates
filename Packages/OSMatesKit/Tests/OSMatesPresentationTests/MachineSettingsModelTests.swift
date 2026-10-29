@@ -357,6 +357,29 @@ import Testing
             ])
     }
 
+    // Any time, on either engine; the pane says when it holds: while the machine runs, not while it is paused
+    // (ADR-0109).
+    @Test func setsKeepsMacAwakeAndSaysWhenItHolds() async throws {
+        let machine = try await machine()
+        let model = try await model(machine, pane: .power)
+        #expect(model.pane == .power && !model.keepsMacAwake && !model.isKeepingMacAwake)
+
+        await model.setKeepsMacAwake(true)
+        #expect(model.keepsMacAwake && model.error(of: .keepsMacAwake) == nil)
+        #expect(!model.isKeepingMacAwake, "a stopped machine keeps nothing awake")
+        #expect(try await library.machine(named: machine.name).keepsMacAwake == true)
+
+        try await run(machine)
+        let following = Task { await model.run() }
+        defer { following.cancel() }
+        try await until { model.isKeepingMacAwake }
+        try await supervisor.report(.paused, detail: nil, for: machine.id)
+        try await until { !model.isKeepingMacAwake }
+        await model.setKeepsMacAwake(false)
+        #expect(control.appliedChanges.last == .keepsMacAwake(false), "the worker takes it at once")
+        #expect(try await library.machine(named: machine.name).keepsMacAwake == nil)
+    }
+
     @Test func restoresTheLastPanePerMachine() async throws {
         let machine = try await machine()
         let first = try await model(machine)

@@ -28,6 +28,10 @@
   to start without a network, which is its action; status, report and job carry an explanation where they carried
   `networkProblem`; osmatesd adds a change of macOS since a machine last had its network; an attachment
   Virtualization.framework disconnects at a start names the host's cause.
+  Points 8 and 9 are amended by [ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md): after
+  a wake a guest that was connected and is not, in two checks 10 s apart while the Mac's own path is steady through a
+  route that is not a tunnel, joins its network again once; an attachment dropped after the start window joins again,
+  at most once a minute, once the guest runs; the clock is also set after every full wake of the Mac.
 - Date: 2026-10-24
 - Evidence: `VmnetCallsTests`, `VmnetErrorTests`, `VmnetNetworkProviderTests`, `NetworkSpecTests`
   (`takesAnExternalInterfaceOnASharedNetwork`), `HostNetworkProblemTests`, `GuestReadinessCheckTests`,

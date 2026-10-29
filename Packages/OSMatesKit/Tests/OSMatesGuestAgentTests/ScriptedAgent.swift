@@ -154,15 +154,18 @@ final class ScriptedAgent: Sendable {
     }
 
     func connection(
-        replyTimeout: Duration = .seconds(5), frozenTime: @escaping @Sendable () -> Duration = { .zero }
+        replyTimeout: Duration = .seconds(5), frozenTime: @escaping @Sendable () -> Duration = { .zero },
+        clock: any Clock<Duration> = SuspendingClock()
     ) async throws -> GuestAgentConnection {
-        try await GuestAgentClient.connect(over: host, replyTimeout: replyTimeout, frozenTime: frozenTime)
+        try await GuestAgentClient.connect(
+            over: host, replyTimeout: replyTimeout, frozenTime: frozenTime, clock: clock)
     }
 
     func connect(
-        replyTimeout: Duration = .seconds(5), frozenTime: @escaping @Sendable () -> Duration = { .zero }
+        replyTimeout: Duration = .seconds(5), frozenTime: @escaping @Sendable () -> Duration = { .zero },
+        clock: any Clock<Duration> = SuspendingClock()
     ) async throws -> any GuestAgent {
-        try #require(try await connection(replyTimeout: replyTimeout, frozenTime: frozenTime).agent)
+        try #require(try await connection(replyTimeout: replyTimeout, frozenTime: frozenTime, clock: clock).agent)
     }
 
     static func result(_ id: Int, _ result: Any, data: Data = Data()) -> Message {

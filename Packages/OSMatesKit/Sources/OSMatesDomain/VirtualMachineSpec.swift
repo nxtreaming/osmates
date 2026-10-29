@@ -36,6 +36,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var macGuestTools: Bool?
     // The engine's only; a spec file may leave it out, which is muted with the microphone off (ADR-0099).
     public var sound: SoundSettings?
+    // A spec file may leave it out, which lets the Mac sleep (ADR-0109).
+    public var keepsMacAwake: Bool?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -59,7 +61,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         forwards: [PortForward]? = nil,
         partitionGrowth: UInt64? = nil,
         macGuestTools: Bool? = nil,
-        sound: SoundSettings? = nil
+        sound: SoundSettings? = nil,
+        keepsMacAwake: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -83,6 +86,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.partitionGrowth = partitionGrowth
         self.macGuestTools = macGuestTools
         self.sound = sound
+        self.keepsMacAwake = keepsMacAwake
     }
 
     public func validate() throws {
