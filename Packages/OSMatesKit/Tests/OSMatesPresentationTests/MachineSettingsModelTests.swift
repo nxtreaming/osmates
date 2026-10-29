@@ -315,6 +315,9 @@ import Testing
         store.seed(id, machine: machine.id, files: [RecordingFiles.index: open])
         await model.refreshRecordings()
         #expect(model.recordingsFolder == store.folder(of: id, machine: machine.id).deletingLastPathComponent())
+        await model.setRecording(.video)
+        #expect(model.recording == .video && model.error(of: .recording) == nil)
+        #expect(try await library.machine(named: machine.name).recording == .video)
         await model.setRecording(.off)
         #expect(try await library.machine(named: machine.name).recording == nil)
     }

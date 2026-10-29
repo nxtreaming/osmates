@@ -68,6 +68,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let powerSource: HypervisorEngine.PowerSource
     // The sound of the audio device on port 9, for the whole run (ADR-0099).
     private let sound: MachineSound
+    private let makeVideo: HypervisorEngine.VideoMaker?
     private var genericEvents: GenericEventDevice?
     private var supply: PowerSupply?
     private var interruptController: InterruptController?
@@ -90,10 +91,11 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         spec: VirtualMachineSpec, boot: FirmwareBoot, powerSource: HypervisorEngine.PowerSource,
         diskImages: any DiskImageCopier, network: Network? = nil, fileServer: HypervisorEngine.FileServer? = nil,
         connectGuestAgent: HypervisorEngine.GuestAgentConnector? = nil,
-        serialPortID: USBDeviceID, sound: HypervisorEngine.SoundHost? = nil, consoleLogs: any ConsoleLogs,
-        engineRevision: String?
+        serialPortID: USBDeviceID, sound: HypervisorEngine.SoundHost? = nil,
+        makeVideo: HypervisorEngine.VideoMaker? = nil, consoleLogs: any ConsoleLogs, engineRevision: String?
     ) throws {
         self.spec = spec
+        self.makeVideo = makeVideo
         self.engineRevision = engineRevision
         self.boot = boot
         self.powerSource = powerSource
@@ -948,6 +950,21 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     public func soundStatus() async -> SoundStatus? {
         sound.status()
+    }
+
+    // From the framebuffer the window and screenshots show (ADR-0101 point 13).
+    public func recordVideo(into file: URL, limits: VideoLimits) async throws -> any VideoRecording {
+        guard let display, let displaySpec = spec.display else {
+            throw HypervisorError.unsupported("a video of a machine without a display")
+        }
+        guard let makeVideo else { throw HypervisorError.unsupported("a video without the worker's writer") }
+        let size = display.videoSize(of: displaySpec)
+        return try makeVideo(file, size.width, size.height, limits) { [weak display] last in
+            guard let display else { return nil }
+            let frame = display.frame
+            guard frame != last, let image = display.image() else { return nil }
+            return (image, frame)
+        }
     }
 
     public func setRealTimeClock(_ offset: RealTimeClockOffset) async throws {

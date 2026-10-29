@@ -108,6 +108,13 @@ public final class FileRecordingStore: RecordingStore, Sendable {
         try Self.sha256(of: folder(of: id, machine: machine).appending(path: file))
     }
 
+    public func size(of file: String, of id: RecordingID, machine: VirtualMachineID) throws -> UInt64 {
+        let path = folder(of: id, machine: machine).appending(path: file).path(percentEncoded: false)
+        var status = stat()
+        guard lstat(path, &status) == 0 else { throw StorageError.readFailed(path, String(cString: strerror(errno))) }
+        return UInt64(status.st_size)
+    }
+
     static func sha256(of url: URL) throws -> String {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }

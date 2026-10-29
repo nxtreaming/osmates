@@ -55,6 +55,14 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         }
     }
 
+    // A recording's video, which another adapter writes from the display's frames: the file, the size it keeps and
+    // its limits (ADR-0101 point 13).
+    public typealias VideoMaker =
+        @Sendable (_ file: URL, _ width: Int, _ height: Int, _ limits: VideoLimits, _ frames: @escaping VideoFrames)
+        throws -> any VideoRecording
+    // The display's newest picture when its frame number is not `after`.
+    public typealias VideoFrames = @Sendable (_ after: UInt64?) async -> (image: CGImage, frame: UInt64)?
+
     // FUSEServer.checkFolder, which the worker's composition root hands in (ADR-0082).
     public typealias ShareFolderCheck =
         @Sendable (SharedFolder, _ protected: [URL], _ others: [URL]) throws -> URL
@@ -68,11 +76,13 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     private let consoleLogs: any ConsoleLogs
     private let reserve: @Sendable (VirtualMachineID) -> UInt64
     private let diskCaching: @Sendable (VirtualMachineID) -> VZDiskImageCachingMode?
+    private let makeVideo: VideoMaker?
 
     // - macGuestTools: a folder that macOS guests see at /Volumes/My Shared Files, with the agent's installer and the
     //   agent binary its set-up runs.
     // - reserve: the base of a machine's reserve of room, which a test may raise (ADR-0073).
     // - diskCaching: the caching of a machine's disks for a test's control row; nil caches them (FX-20).
+    // - makeVideo: without it, machines record no video.
     public init(
         bindNetwork: @escaping NetworkBinder,
         presentDisplay: @escaping DisplayPresenter,
@@ -82,8 +92,10 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         checkShareFolder: @escaping ShareFolderCheck,
         consoleLogs: any ConsoleLogs,
         reserve: @escaping @Sendable (VirtualMachineID) -> UInt64 = { _ in HostRoom.reserve },
-        diskCaching: @escaping @Sendable (VirtualMachineID) -> VZDiskImageCachingMode? = { _ in nil }
+        diskCaching: @escaping @Sendable (VirtualMachineID) -> VZDiskImageCachingMode? = { _ in nil },
+        makeVideo: VideoMaker? = nil
     ) {
+        self.makeVideo = makeVideo
         self.checkShareFolder = checkShareFolder
         self.bindNetwork = bindNetwork
         self.presentDisplay = presentDisplay
@@ -135,7 +147,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
             room: (
                 persistentFiles + [spec.machineIdentifierFile?.deletingLastPathComponent()].compactMap(\.self),
                 { reserve(id) }
-            ))
+            ), makeVideo: makeVideo)
         if let view = machine.displayView, let input = machine.personInput {
             presentDisplay(view, spec, input)
         }

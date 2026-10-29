@@ -39,6 +39,12 @@ import Testing
             .cast(at: Self.date, seq: 11, job: JobID(), file: "exec/job.cast"),
             .castEnd(
                 at: Self.date, seq: 11, job: JobID(), seen: 10, kept: 8, removed: 1, sha256: "ef", end: "exit 3"),
+            .video(at: Self.date, file: "video-1.mp4"),
+            .videoEnd(
+                at: Self.date, file: "video-1.mp4", end: .capped,
+                summary: VideoSummary(
+                    bytes: 9, frames: 3, dropped: 1, duration: 2.5, width: 1280, height: 800, end: .capped),
+                bytes: 9, sha256: "01"),
             .missed(at: Self.date, seq: 12, what: "screen", reason: "undrawn"),
             .capped(at: Self.date, seq: 13, budget: .output),
             .close(at: Self.date, reason: .sessionEnded, calls: 4, files: 3, bytes: 900),
@@ -51,9 +57,35 @@ import Testing
         }
         #expect(lines[0].time == "2026-09-21T14:13:20.500Z")
         #expect(lines.last?.closeReason == .sessionEnded && lines[6].closeReason == nil)
+        #expect(lines[7].end == "capped" && lines[7].frames == 3 && lines[7].dropped == 1 && lines[7].duration == 2.5)
         lines[1].frame = nil
         let text = String(decoding: try lines[1].line, as: UTF8.self)
         #expect(!text.contains("frame") && text.contains(#""file":"screens/ab.png""#), "slashes as they are")
+    }
+
+    @Test func namesFilesAsAnExportPutsThem() {
+        #expect(RecordingFiles.video(2) == "video-2.mp4")
+        #expect(RecordingFiles.exported("video-2.mp4") == "video/video-2.mp4")
+        #expect(RecordingFiles.exported("screens/ab.png") == "images/ab.png")
+        #expect(RecordingFiles.exported("exec/job.cast") == "casts/job.cast")
+        #expect(RecordingFiles.exported("trees/9.json") == "trees/9.json")
+        #expect(RecordingFiles.exported(RecordingFiles.index) == RecordingFiles.index)
+    }
+
+    // The export's files and its trajectory's videos both come from here (ADR-0101 point 13).
+    @Test func namesEachVideoThatLeftAFile() {
+        let date = Self.date
+        let videos = RecordingFiles.videos(in: [
+            .video(at: date, file: "video-1.mp4"),
+            .videoEnd(at: date, file: "video-1.mp4", end: .osmatesdLost, summary: nil, bytes: nil, sha256: nil),
+            .videoEnd(at: date, file: "video-1.mp4", end: .closed, summary: nil, bytes: 9, sha256: "01"),
+            .video(at: date, file: "video-2.mp4"),
+            .videoEnd(at: date, file: "video-2.mp4", end: .closed, summary: nil, bytes: nil, sha256: nil),
+            .video(at: date, file: "video-3.mp4"),
+            .video(at: date, file: "video-3.mp4"),
+        ])
+        #expect(videos.map(\.file) == ["video-1.mp4", "video-3.mp4"])
+        #expect(videos.map(\.sha256) == ["01", nil])
     }
 
     @Test func takesAPerformsPointerButNoKeyOrText() {
@@ -118,6 +150,9 @@ import Testing
         #expect(limits.mayWrite(.output, spent: 0, adding: 20, free: nil) == nil, "screens past 1 GiB take output")
         #expect(limits.mayWrite(.output, spent: 512 << 20, adding: 1, free: nil) == .capped(.output))
         #expect(limits.mayWrite(.screens, spent: 0, adding: 1, free: nil) == nil)
+        #expect(limits.mayWrite(.video, spent: 1 << 30, adding: 1, free: nil) == .capped(.video))
+        #expect(limits.mayWrite(.output, spent: 0, adding: 1, free: nil) == nil, "a spent video budget takes output")
+        #expect(limits.video == 1 << 30)
     }
 
     @Test func stopsMediaBelowTheRoomAMachineNeeds() {

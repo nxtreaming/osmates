@@ -282,6 +282,47 @@ import Testing
                 == "failed: " + GuestMarkup.inline(HostileGuest.hostile))
     }
 
+    @Test func namesTheVideosThatHaveAFile() {
+        var trail = Trail()
+        let capture = trail.call("screen_capture", "1", "screenshot")
+        var machine = Self.machine
+        machine.setting = .video
+        let none = VideoSummary(bytes: 0, frames: 0, duration: 0, width: 1280, height: 800, end: .closed)
+        let index: [RecordingIndexLine] = [
+            .open(at: Self.start, seq: capture, by: Trail.agent, machine: machine),
+            .video(at: Self.start, file: "video-1.mp4"),
+            .videoEnd(at: Self.start, file: "video-1.mp4", end: .machineStopped, summary: nil, bytes: 9, sha256: "01"),
+            .video(at: Self.start, file: "video-2.mp4"),
+            .videoEnd(at: Self.start, file: "video-2.mp4", end: .closed, summary: none, bytes: nil, sha256: nil),
+            .video(at: Self.start, file: "video-3.mp4"),
+        ]
+        let document = build(trail, index).document
+        #expect(document.extra?.osmates.videos == ["video/video-1.mp4", "video/video-3.mp4"])
+        #expect(document.steps.first?.message.contains("a video of the display") == true)
+        #expect(build(trail, [Self.open(seq: capture)]).document.extra?.osmates.videos == nil)
+    }
+
+    // The opening says what the index holds, whatever the setting was when the recording opened.
+    @Test func mentionsAVideoOnlyWhenThereIsOne() {
+        var trail = Trail()
+        let capture = trail.call("screen_capture", "1", "screenshot")
+        let started: [RecordingIndexLine] = [
+            Self.open(seq: capture),
+            .video(at: Self.start, file: "video-1.mp4"),
+            .videoEnd(at: Self.start, file: "video-1.mp4", end: .closed, summary: nil, bytes: 9, sha256: "01"),
+        ]
+        let opened = build(trail, started).document
+        #expect(opened.extra?.osmates.videos == ["video/video-1.mp4"])
+        #expect(opened.steps.first?.message.contains("a video of the display") == true, "set to video after it opened")
+        var machine = Self.machine
+        machine.setting = .video
+        let refused: [RecordingIndexLine] = [
+            .open(at: Self.start, seq: capture, by: Trail.agent, machine: machine),
+            .missed(at: Self.start, seq: nil, what: "video", reason: "no hardware HEVC encoder"),
+        ]
+        #expect(build(trail, refused).document.steps.first?.message.contains("video") == false)
+    }
+
     @Test func writesAbsolutePathsForShow() {
         var trail = Trail()
         let capture = trail.call("screen_capture", "1", "screenshot")

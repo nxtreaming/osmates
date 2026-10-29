@@ -131,6 +131,12 @@ final class ScriptedFrames: Sendable {
         startDeadline: .seconds(10), captureDeadline: .seconds(10), captureInterval: .milliseconds(20),
         screenshotWait: .seconds(10), drawnWithin: .seconds(10), retryEvery: .milliseconds(400))
 
+    // For a recording's video: its own captures, and a stream it keeps past an idle time.
+    static let video = DisplayStream.Timing(
+        startDeadline: .milliseconds(300), captureDeadline: .seconds(10), captureInterval: .milliseconds(20),
+        videoCaptureInterval: .milliseconds(300), screenshotWait: .milliseconds(200), drawnWithin: .seconds(10),
+        retryEvery: .milliseconds(400), idleTimeout: .milliseconds(300), idleCheck: .milliseconds(20))
+
     let window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 64, height: 64), styleMask: [.titled], backing: .buffered,
         defer: false)
@@ -274,6 +280,57 @@ final class ScriptedFrames: Sendable {
         #expect(changed.isSatisfied)
         #expect(scripted.starts == 0)
         #expect(try await stream.latest().frame == changed.frame)
+    }
+
+    // A recording's video of a window not on screen takes a capture an interval of its own, which counts only when its
+    // pixels changed, and starts no capture loop (ADR-0101 point 13).
+    @Test func aVideoCapturesAWindowNotOnScreenAtItsOwnPace() async throws {
+        scripted.capture = .draws(1)
+        let stream = stream(onScreen: false, timing: Self.video)
+        let first = try #require(await stream.videoFrame(after: nil))
+        #expect(await stream.videoFrame(after: first.frame) == nil)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(scripted.captures == 1, "one capture within the interval, and no loop of captures")
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(await stream.videoFrame(after: first.frame) == nil, "an unchanged capture")
+        #expect(scripted.captures == 2)
+        scripted.capture = .draws(2)
+        try await Task.sleep(for: .milliseconds(350))
+        let next = await stream.videoFrame(after: first.frame)
+        #expect(next != nil && next?.frame != first.frame && scripted.captures == 3)
+        #expect(scripted.starts == 0)
+    }
+
+    @Test func aVideoTakesNoCaptureWhileTheStreamDraws() async throws {
+        scripted.start = .draws(1)
+        scripted.capture = .draws(2)
+        let stream = stream(timing: Self.video)
+        _ = await stream.videoFrame(after: nil)
+        try await eventually { scripted.starts == 1 && stream.frames.streamDrawnAt != nil }
+        let captures = scripted.captures
+        for _ in 0..<25 {
+            stream.frames.noteDrawn(captured: false)
+            _ = await stream.videoFrame(after: nil)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(scripted.captures == captures, "the stream's frames for longer than the video's capture interval")
+    }
+
+    // A video's looks keep the stream past the idle time, which stops it once they end.
+    @Test func aVideoKeepsTheStream() async throws {
+        scripted.start = .draws(1)
+        scripted.capture = .draws(1)
+        let stream = stream(timing: Self.video)
+        _ = await stream.videoFrame(after: nil)
+        try await eventually { scripted.starts == 1 }
+        for _ in 0..<20 {
+            _ = await stream.videoFrame(after: nil)
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        #expect(scripted.starts == 1, "kept for 800 ms, past an idle time of 300")
+        try await Task.sleep(for: .milliseconds(500))
+        _ = await stream.videoFrame(after: nil)
+        try await eventually { scripted.starts == 2 }
     }
 
     // A capture that never returns: a screenshot fails at its deadline with the reason.

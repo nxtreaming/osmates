@@ -238,5 +238,9 @@ import Testing
         MachineSettingChange.recording(.off).apply(to: &machine)
         #expect(machine.recording == nil)
         #expect(on.description == "recording on")
+        let video = MachineSettingChange.recording(.video)
+        #expect(video.timing == .anyTime)
+        video.apply(to: &machine)
+        #expect(machine.recording == .video && video.description == "recording video")
     }
 }

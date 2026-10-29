@@ -148,9 +148,11 @@ extension VirtualMachineCommand {
 
                 --record on keeps each agent's session on the machine: the screenshots it got, a screen after each of \
                 its steps while it held the machine, the accessibility trees it read and its programs' output, for 14 \
-                days, outside Time Machine; `osmates recordings` lists, shows and exports them. It applies at once, \
-                and an agent's session already going is recorded from its next call. Clones keep it; the agent-sandbox \
-                preset turns it on. Agents can't change it or read recordings through OSMates.
+                days, outside Time Machine; `osmates recordings` lists, shows and exports them. --record video also \
+                keeps an HEVC video of the display while the agent holds the machine, on the Mac's hardware encoder, \
+                without sound. It applies at once, and an agent's session already going is recorded from its next \
+                call. Clones keep it; the agent-sandbox preset turns it on. Agents can't change it or read recordings \
+                through OSMates.
 
                 --mute and --no-mute say whether the Mac plays a Windows machine's sound; muted, the guest still \
                 plays. --microphone and --no-microphone say whether the guest hears the Mac's microphone. It's off on \
@@ -221,7 +223,7 @@ extension VirtualMachineCommand {
         @Option(help: "The disk's new size, such as 96G.")
         var disk: ByteCount?
 
-        @Option(help: ArgumentHelp("Record agents' sessions: off or on.", valueName: "off|on"))
+        @Option(help: ArgumentHelp("Record agents' sessions: off, on, or video.", valueName: "off|on|video"))
         var record: RecordingArgument?
 
         @Flag(inversion: .prefixedNo, help: "Mute the machine on the Mac; --no-mute plays its sound.")

@@ -67,6 +67,28 @@ import Testing
         #expect(!recording.entries.dropFirst(count).contains { if case .leaseStarted = $0 { true } else { false } })
     }
 
+    // A running machine's worker records a recording's video and hands back its summary (ADR-0101 point 13).
+    @Test func forwardsARecordingsVideoToTheWorker() async throws {
+        let machine = try await world.machine()
+        let session = holder().session
+        let file = URL(filePath: "/Recordings/m/rec-0123456789ab/video-1.mp4")
+        let limits = VideoLimits(maxBytes: 1 << 30)
+        #expect(
+            try await supervisor.startVideo(of: machine.id, into: file, session: session, limits: limits) == false,
+            "a machine that does not run")
+        #expect(await supervisor.stopVideo(of: machine.id, session: session) == nil)
+        try await world.run(machine)
+        #expect(try await supervisor.startVideo(of: machine.id, into: file, session: session, limits: limits))
+        #expect(world.control.videoStarts.map(\.file) == [file] && world.control.videoStarts.first?.limits == limits)
+        #expect(await supervisor.stopVideo(of: machine.id, session: session)?.frames == 5)
+        #expect(world.control.videoStops == [session])
+        let refusal = ServiceError.videoRefused("This Mac has no hardware HEVC encoder.")
+        world.control.refuseVideos(refusal)
+        await #expect(throws: refusal) {
+            try await supervisor.startVideo(of: machine.id, into: file, session: session, limits: limits)
+        }
+    }
+
     @Test func servesTheLeaseOfAMachine() async throws {
         let machine = try await world.machine()
         try await world.run(machine)

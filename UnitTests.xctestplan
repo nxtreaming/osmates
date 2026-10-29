@@ -141,6 +141,13 @@
     {
       "target" : {
         "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesVideoTests",
+        "name" : "OSMatesVideoTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesVirtualizationTests",
         "name" : "OSMatesVirtualizationTests"
       }

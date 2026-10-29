@@ -12,6 +12,7 @@ public protocol RecordingStore: Sendable {
     // False when the file is there already, as an unchanged screen is.
     func writeOnce(_ data: Data, named file: String, of id: RecordingID, machine: VirtualMachineID) throws -> Bool
     func sha256(of file: String, of id: RecordingID, machine: VirtualMachineID) throws -> String
+    func size(of file: String, of id: RecordingID, machine: VirtualMachineID) throws -> UInt64
     func list() throws -> [StoredRecording]
     // Lines without their `\n`, up to `limit` or `maxBytes`, after the first `after`; `noSuchRecording` for none.
     func index(of id: RecordingID, after: Int, limit: Int, maxBytes: Int) throws -> RecordingIndexPage

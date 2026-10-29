@@ -268,6 +268,9 @@ public enum WorkerRequest: Codable, Sendable {
     case apply(MachineSettingChange)
     case clipboardStatus
     case soundStatus
+    // A recording's video, into the file osmatesd names (ADR-0101 point 13).
+    case startVideo(into: URL, session: MachineOwner, limits: VideoLimits)
+    case stopVideo(session: MachineOwner)
     case shares
     case activity
     case remountShares
@@ -294,6 +297,7 @@ public enum WorkerReply: Codable, Sendable {
     case agentStatus(GuestAgentStatus)
     case clipboardStatus(ClipboardStatus)
     case soundStatus(SoundStatus?)
+    case video(VideoSummary?)
     case shares([ShareStatus])
     case activity(MachineActivity?)
     case shareMount(ShareMount)

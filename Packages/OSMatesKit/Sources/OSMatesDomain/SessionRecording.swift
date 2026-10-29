@@ -5,6 +5,8 @@ public enum RecordingSetting: String, Codable, Hashable, Sendable, CaseIterable 
     case off
     // Screens, trees and program output.
     case on
+    // And a video of the display while the agent holds the machine (point 13).
+    case video
 }
 
 public struct RecordingID: Hashable, Sendable, Codable, LosslessStringConvertible, Comparable {
@@ -82,14 +84,38 @@ public enum RecordingFiles {
     public static func screen(_ sha256: String) -> String { "screens/\(sha256).png" }
     public static func tree(_ seq: UInt64) -> String { "trees/\(seq).json" }
     public static func cast(_ job: JobID) -> String { "exec/\(job).cast" }
+    public static func video(_ number: Int) -> String { "video-\(number).mp4" }
 
     public static func exported(_ file: String) -> String {
-        guard let slash = file.firstIndex(of: "/") else { return file }
+        guard let slash = file.firstIndex(of: "/") else {
+            return file.hasPrefix("video-") ? "video/" + file : file
+        }
         let name = file[file.index(after: slash)...]
         switch file[..<slash] {
         case "screens": return "images/" + name
         case "exec": return "casts/" + name
         default: return file
+        }
+    }
+
+    // Each video the index names, with the SHA-256 its end gives, nil while it is written. One that ended without a
+    // SHA-256, as one that got no frame, left no file and is not among them.
+    public static func videos(in index: [RecordingIndexLine]) -> [(file: String, sha256: String?)] {
+        var ended: Set<String> = []
+        var digests: [String: String] = [:]
+        for line in index where line.type == .videoEnd {
+            guard let file = line.file else { continue }
+            ended.insert(file)
+            if digests[file] == nil {
+                digests[file] = line.sha256
+            }
+        }
+        var named: Set<String> = []
+        return index.compactMap { line in
+            guard line.type == .video, let file = line.file, named.insert(file).inserted,
+                !ended.contains(file) || digests[file] != nil
+            else { return nil }
+            return (file, digests[file])
         }
     }
 }
@@ -167,12 +193,13 @@ public enum RecordingBudget: String, Codable, Hashable, Sendable, CaseIterable {
     case screens
     // Program output.
     case output
+    case video
 }
 
 // A line of a recording's index; which fields it carries depends on its type (ADR-0101 point 10).
 public struct RecordingIndexLine: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
-        case open, screen, tree, input, cast, castEnd, missed, capped, close
+        case open, screen, tree, input, cast, castEnd, video, videoEnd, missed, capped, close
     }
 
     public enum Cause: String, Codable, Hashable, Sendable {
@@ -201,10 +228,10 @@ public struct RecordingIndexLine: Codable, Hashable, Sendable {
     public var frame: UInt64?
     public var width: Int?
     public var height: Int?
-    // screen, tree, castEnd, close
+    // screen, tree, castEnd, videoEnd, close
     public var bytes: UInt64?
     public var sha256: String?
-    // screen, tree, cast: the file's path in the recording's folder.
+    // screen, tree, cast, video, videoEnd: the file's path in the recording's folder.
     public var file: String?
     // input
     public var pointer: [RecordedPointer]?
@@ -214,7 +241,12 @@ public struct RecordingIndexLine: Codable, Hashable, Sendable {
     public var seen: UInt64?
     public var kept: UInt64?
     public var removed: Int?
+    // castEnd, and a videoEnd's VideoEnd
     public var end: String?
+    // videoEnd, beside the size it kept as `width` and `height`; its duration in seconds
+    public var frames: Int?
+    public var dropped: Int?
+    public var duration: Double?
     // missed
     public var what: String?
     // missed, and a close's RecordingCloseReason
@@ -315,6 +347,30 @@ public struct RecordingIndexLine: Codable, Hashable, Sendable {
         return line
     }
 
+    public static func video(at date: Date, file: String) -> RecordingIndexLine {
+        var line = RecordingIndexLine(type: .video, at: date)
+        line.file = file
+        return line
+    }
+
+    // Without the worker's summary, as when its machine stopped with it, only the file's size and digest; a video that
+    // got no frame has no file.
+    public static func videoEnd(
+        at date: Date, file: String, end: VideoEnd, summary: VideoSummary?, bytes: UInt64?, sha256: String?
+    ) -> RecordingIndexLine {
+        var line = RecordingIndexLine(type: .videoEnd, at: date)
+        line.file = file
+        line.end = end.rawValue
+        line.frames = summary?.frames
+        line.dropped = summary.flatMap { $0.dropped > 0 ? $0.dropped : nil }
+        line.duration = summary?.duration
+        line.width = summary?.width
+        line.height = summary?.height
+        line.bytes = bytes
+        line.sha256 = sha256
+        return line
+    }
+
     public static func missed(at date: Date, seq: UInt64?, what: String, reason: String) -> RecordingIndexLine {
         var line = RecordingIndexLine(type: .missed, at: date, seq: seq)
         line.what = what
@@ -403,31 +459,37 @@ public struct RecordingLimits: Hashable, Sendable {
     public var screens: UInt64
     public var output: UInt64
     public var cast: UInt64
+    public var video: UInt64
     public var total: UInt64
     public var roll: TimeInterval
     public var rollCalls: Int
     public var still: Duration
     public var settleLimit: Duration
     public var captureLimit: Duration
+    // How long a close waits for the worker to end its video.
+    public var videoStopLimit: Duration
     public var freeRoom: UInt64
     public var pruneInterval: Duration
 
     public init(
         age: TimeInterval = 14 * 24 * 60 * 60, screens: UInt64 = 1 << 30, output: UInt64 = 512 << 20,
-        cast: UInt64 = 64 << 20, total: UInt64 = 10 << 30, roll: TimeInterval = 24 * 60 * 60, rollCalls: Int = 10_000,
-        still: Duration = .milliseconds(300), settleLimit: Duration = .seconds(2), captureLimit: Duration = .seconds(2),
-        freeRoom: UInt64 = HostRoom.toRun, pruneInterval: Duration = .seconds(60 * 60)
+        cast: UInt64 = 64 << 20, video: UInt64 = 1 << 30, total: UInt64 = 10 << 30, roll: TimeInterval = 24 * 60 * 60,
+        rollCalls: Int = 10_000, still: Duration = .milliseconds(300), settleLimit: Duration = .seconds(2),
+        captureLimit: Duration = .seconds(2), videoStopLimit: Duration = .seconds(2), freeRoom: UInt64 = HostRoom.toRun,
+        pruneInterval: Duration = .seconds(60 * 60)
     ) {
         self.age = age
         self.screens = screens
         self.output = output
         self.cast = cast
+        self.video = video
         self.total = total
         self.roll = roll
         self.rollCalls = rollCalls
         self.still = still
         self.settleLimit = settleLimit
         self.captureLimit = captureLimit
+        self.videoStopLimit = videoStopLimit
         self.freeRoom = freeRoom
         self.pruneInterval = pruneInterval
     }
@@ -436,6 +498,7 @@ public struct RecordingLimits: Hashable, Sendable {
         switch kind {
         case .screens: screens
         case .output: output
+        case .video: video
         }
     }
 

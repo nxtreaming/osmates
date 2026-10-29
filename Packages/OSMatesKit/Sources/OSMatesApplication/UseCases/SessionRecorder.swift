@@ -3,9 +3,19 @@ import OSMatesDomain
 
 // Nothing here reaches the caller: a recording that cannot be written says so in its index (ADR-0101 point 12).
 public actor SessionRecorder: SessionRecording {
-    private struct Key: Hashable {
+    private struct Key: Hashable, Sendable {
         var session: MachineOwner
         var machine: VirtualMachineID
+    }
+
+    // A video the worker writes for the recording (ADR-0101 point 13).
+    private struct Video {
+        var file: String
+        // Until the worker said whether it records.
+        var start: Task<Void, Never>?
+        var isRecording = false
+        // Until its end is in the index, which a close and another stop wait for.
+        var stopping: Task<Void, Never>?
     }
 
     private struct Recording {
@@ -20,6 +30,12 @@ public actor SessionRecorder: SessionRecording {
         // Kinds whose last write met a volume without room, said once until one goes through.
         var short: Set<RecordingBudget> = []
         var lastFrame: UInt64?
+        var videos = 0
+        var video: Video?
+        // A worker that refused one, as on a Mac without the hardware encoder, is not asked again.
+        var videoRefused = false
+        // Its video ends before its close line; a second close waits for the first.
+        var closeUnderWay: Task<Void, Never>?
     }
 
     private struct Cast {
@@ -263,6 +279,13 @@ public actor SessionRecorder: SessionRecording {
         closing = true
         hourly?.cancel()
         await prunePass?.value
+        // Each worker ends its video at once, within osmatesd's bound to exit.
+        let videos = recordings.filter { $0.value.video != nil }.keys
+        await withTaskGroup(of: Void.self) { group in
+            for key in videos {
+                group.addTask { await self.stopVideo(key, .closed) }
+            }
+        }
         for key in recordings.keys {
             await close(key, reason)
         }
@@ -307,12 +330,30 @@ public actor SessionRecorder: SessionRecording {
             drop(id)
         }
         switch event.kind {
+        case .state(let state, _) where state == .running:
+            for key in recordings.keys where key.machine == id {
+                startVideo(key)
+            }
+        case .state(let state, _) where state.isFinal:
+            for key in recordings.keys where key.machine == id {
+                await stopVideo(key, .machineStopped)
+            }
         case .created:
             machines[id] = nil
         case .settingsChanged:
             machines[id] = nil
-            if let machine = await recorded(AuditMachine(id: id)), machine.setting == .off {
+            guard let machine = await recorded(AuditMachine(id: id)) else { return }
+            if machine.setting == .off {
                 await close(machine: id, .settingOff)
+                return
+            }
+            for key in recordings.keys where key.machine == id {
+                recordings[key]?.machine.setting = machine.setting
+                if machine.setting == .video {
+                    startVideo(key)
+                } else {
+                    await stopVideo(key, .closed)
+                }
             }
         case .deleted:
             machines[id] = nil
@@ -359,6 +400,7 @@ public actor SessionRecorder: SessionRecording {
             .opened(
                 id, machine: machine.audited, session: actor.session ?? AuditActor.session(key.session),
                 setting: machine.setting))
+        startVideo(key)
         return id
     }
 
@@ -368,9 +410,22 @@ public actor SessionRecorder: SessionRecording {
         }
     }
 
-    // Open casts end with the recording; the trail records the index's SHA-256 through its close line.
     private func close(_ key: Key, _ reason: RecordingCloseReason) async {
         guard let recording = recordings[key] else { return }
+        if let underWay = recording.closeUnderWay {
+            await underWay.value
+            return
+        }
+        let id = recording.id
+        let closing = Task { await self.closeRecording(key, id: id, reason) }
+        recordings[key]?.closeUnderWay = closing
+        await closing.value
+    }
+
+    // Open casts end with the recording; the trail records the index's SHA-256 through its close line.
+    private func closeRecording(_ key: Key, id: RecordingID, _ reason: RecordingCloseReason) async {
+        await stopVideo(key, .closed)
+        guard let recording = recordings[key], recording.id == id else { return }
         if case .waiting(let screen, let task)? = pending[key.machine], screen.key == key {
             task.cancel()
             pending[key.machine] = nil
@@ -425,6 +480,19 @@ public actor SessionRecorder: SessionRecording {
                 end.job = job
                 end.sha256 = digest
                 end.end = "recording closed"
+                if let line = try? end.line {
+                    try? store.append(line, to: RecordingFiles.index, of: recording.id, machine: recording.machine)
+                }
+            }
+            let videoEnds = Set(lines.filter { $0.type == .videoEnd }.compactMap(\.file))
+            for video in lines where video.type == .video {
+                guard let file = video.file, !videoEnds.contains(file) else { continue }
+                let bytes = try? store.size(of: file, of: recording.id, machine: recording.machine)
+                let sha256 = bytes.flatMap { _ in
+                    try? store.sha256(of: file, of: recording.id, machine: recording.machine)
+                }
+                let end = RecordingIndexLine.videoEnd(
+                    at: now(), file: file, end: .osmatesdLost, summary: nil, bytes: bytes, sha256: sha256)
                 if let line = try? end.line {
                     try? store.append(line, to: RecordingFiles.index, of: recording.id, machine: recording.machine)
                 }
@@ -504,12 +572,7 @@ public actor SessionRecorder: SessionRecording {
             write(.capped(at: now(), seq: seq, budget: kind), key)
             return false
         case .lowRoom(let free)?:
-            if recordings[key]?.short.insert(budget).inserted == true {
-                write(
-                    .missed(
-                        at: now(), seq: seq, what: budget.rawValue,
-                        reason: "the volume has \(free) bytes free, under the \(limits.freeRoom) machines need"), key)
-            }
+            noteLowRoom(budget, free: free, key, seq: seq)
             return false
         case nil:
             break
@@ -531,6 +594,14 @@ public actor SessionRecorder: SessionRecording {
             recordings[key]?.files += 1
         }
         return true
+    }
+
+    private func noteLowRoom(_ budget: RecordingBudget, free: UInt64?, _ key: Key, seq: UInt64?) {
+        guard recordings[key]?.short.insert(budget).inserted == true else { return }
+        let reason =
+            free.map { "the volume has \($0) bytes free, under the \(limits.freeRoom) machines need" }
+            ?? "the volume had less than the \(limits.freeRoom) bytes free that machines need"
+        write(.missed(at: now(), seq: seq, what: budget.rawValue, reason: reason), key)
     }
 
     // Stored by its SHA-256, so an unchanged screen is one file.
@@ -617,6 +688,154 @@ public actor SessionRecorder: SessionRecording {
             if let code = exit.exitCode { return "exit \(code)" }
         }
         return status.state == .failed ? "failed" : status.state.rawValue
+    }
+
+    // MARK: - Video
+
+    // Off the request's way: the worker records the display into the recording's next video file while the machine
+    // runs, within what is left of its budget (ADR-0101 point 13).
+    private func startVideo(_ key: Key) {
+        guard !closing, var recording = recordings[key], recording.machine.setting == .video, recording.video == nil,
+            recording.closeUnderWay == nil, !recording.videoRefused, !recording.capped.contains(.video)
+        else { return }
+        let spent = recording.spent[.video] ?? 0
+        switch limits.mayWrite(.video, spent: spent, adding: 1, free: store.availableRoom()) {
+        case .capped?:
+            recordings[key]?.capped.insert(.video)
+            write(.capped(at: now(), seq: nil, budget: .video), key)
+            return
+        case .lowRoom(let free)?:
+            noteLowRoom(.video, free: free, key, seq: nil)
+            return
+        case nil:
+            break
+        }
+        recording.videos += 1
+        let file = RecordingFiles.video(recording.videos)
+        let url = store.folder(of: recording.id, machine: key.machine).appending(path: file)
+        let videoLimits = VideoLimits(maxBytes: limits.video - spent, freeRoom: limits.freeRoom)
+        let id = recording.id
+        recording.video = Video(file: file)
+        recordings[key] = recording
+        recordings[key]?.video?.start = Task {
+            await self.videoStarted(key, id: id, file: file, url: url, limits: videoLimits)
+        }
+    }
+
+    private func videoStarted(_ key: Key, id: RecordingID, file: String, url: URL, limits videoLimits: VideoLimits)
+        async
+    {
+        let started: Result<Bool, any Error>
+        do {
+            started = .success(
+                try await source.startVideo(of: key.machine, into: url, session: key.session, limits: videoLimits))
+        } catch {
+            started = .failure(error)
+        }
+        // A close waits for the start, so the recording is still this one.
+        guard recordings[key]?.id == id, recordings[key]?.video?.file == file else { return }
+        switch started {
+        case .success(true):
+            recordings[key]?.video?.isRecording = true
+            recordings[key]?.short.remove(.video)
+            write(.video(at: now(), file: file), key)
+        case .success(false):
+            recordings[key]?.video = nil
+            recordings[key]?.videos -= 1
+        case .failure(ServiceError.videoRefused(let reason)):
+            recordings[key]?.video = nil
+            recordings[key]?.videos -= 1
+            recordings[key]?.videoRefused = true
+            write(.missed(at: now(), seq: nil, what: "video", reason: reason), key)
+        case .failure(let error):
+            // The worker may have started it after the call's deadline: it ends now, and the index names what it
+            // wrote. The machine's next run, the next setting or the next recording asks again.
+            write(.missed(at: now(), seq: nil, what: "video", reason: Self.reason(of: error)), key)
+            if let summary = await workersEnd(key) {
+                write(.video(at: now(), file: file), key)
+                await recordEnd(key, id: id, file: file, summary: summary, end: .closed)
+            } else {
+                recordings[key]?.video = nil
+                recordings[key]?.videos -= 1
+            }
+        }
+        recordings[key]?.video?.start = nil
+    }
+
+    // The worker's summary, or without it, as when the machine's worker ended with it, what the file holds. A stop
+    // under way is waited for, so the video's end is in the index once this returns.
+    private func stopVideo(_ key: Key, _ end: VideoEnd) async {
+        if let start = recordings[key]?.video?.start {
+            await start.value
+        }
+        guard let video = recordings[key]?.video, video.isRecording, let id = recordings[key]?.id else { return }
+        if let stopping = video.stopping {
+            await stopping.value
+            return
+        }
+        let file = video.file
+        let stopping = Task {
+            let summary = await self.workersEnd(key)
+            await self.recordEnd(key, id: id, file: file, summary: summary, end: end)
+        }
+        recordings[key]?.video?.stopping = stopping
+        await stopping.value
+    }
+
+    // Nil once the machine's worker is gone, or past the stop's limit.
+    private func workersEnd(_ key: Key) async -> VideoSummary? {
+        let (source, machine, session) = (source, key.machine, key.session)
+        let summary = try? await withDeadline(limits.videoStopLimit) {
+            await source.stopVideo(of: machine, session: session)
+        }
+        return summary ?? nil
+    }
+
+    // A video may be a GiB, so its digest is taken off the actor, which every recorded request waits for.
+    private func recordEnd(_ key: Key, id: RecordingID, file: String, summary: VideoSummary?, end: VideoEnd) async {
+        let (store, machine) = (store, key.machine)
+        let measured = await Task.detached(priority: .utility) { () -> (bytes: UInt64?, sha256: String?) in
+            // A video that got no frame left no file.
+            guard summary?.frames != 0, let bytes = try? store.size(of: file, of: id, machine: machine) else {
+                return (nil, nil)
+            }
+            return (bytes, try? store.sha256(of: file, of: id, machine: machine))
+        }.value
+        guard recordings[key]?.id == id else { return }
+        recordings[key]?.video = nil
+        videoEnded(file, summary: summary, end: end, bytes: measured.bytes, sha256: measured.sha256, key)
+    }
+
+    private func videoEnded(
+        _ file: String, summary: VideoSummary?, end: VideoEnd, bytes: UInt64?, sha256: String?, _ key: Key
+    ) {
+        let ended = summary?.end ?? end
+        write(.videoEnd(at: now(), file: file, end: ended, summary: summary, bytes: bytes, sha256: sha256), key)
+        if let bytes, sha256 != nil {
+            recordings[key]?.spent[.video, default: 0] += bytes
+            recordings[key]?.bytes += bytes
+            recordings[key]?.files += 1
+        }
+        switch ended {
+        case .capped:
+            if recordings[key]?.capped.insert(.video).inserted == true {
+                write(.capped(at: now(), seq: nil, budget: .video), key)
+            }
+        case .lowRoom:
+            noteLowRoom(.video, free: nil, key, seq: nil)
+        case .failed:
+            write(.missed(at: now(), seq: nil, what: file, reason: summary?.problem ?? "the video failed"), key)
+        case .closed, .machineStopped, .osmatesdLost:
+            break
+        }
+    }
+
+    // A worker's own words, without the transport's.
+    private static func reason(of error: any Error) -> String {
+        if let error = error as? ServiceError, case .controlFailed(let reason) = error {
+            return reason
+        }
+        return String(describing: error)
     }
 
     // MARK: - OSMates' own screens

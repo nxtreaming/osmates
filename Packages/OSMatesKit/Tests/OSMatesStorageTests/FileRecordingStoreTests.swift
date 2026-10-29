@@ -70,6 +70,20 @@ import Testing
         #expect(names == ["a.png"], "no temporary file is left")
     }
 
+    // A video the worker wrote is measured where it lies, and a link is not followed (ADR-0101 point 13).
+    @Test func measuresAVideoTheWorkerWrote() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = store
+        let id = try open(store)
+        let recording = store.folder(of: id, machine: Self.machine.id)
+        try Data(count: 1234).write(to: recording.appending(path: "video-1.mp4"))
+        #expect(try store.size(of: "video-1.mp4", of: id, machine: Self.machine.id) == 1234)
+        try FileManager.default.createSymbolicLink(
+            at: recording.appending(path: "video-2.mp4"), withDestinationURL: recording.appending(path: "video-1.mp4"))
+        #expect(try store.size(of: "video-2.mp4", of: id, machine: Self.machine.id) != 1234)
+        #expect(throws: (any Error).self) { try store.size(of: "video-3.mp4", of: id, machine: Self.machine.id) }
+    }
+
     @Test func appendsWholeLines() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = store

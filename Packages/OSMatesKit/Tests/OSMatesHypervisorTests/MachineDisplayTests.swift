@@ -104,6 +104,23 @@ import Testing
         #expect(display.size?.width == 1920 && display.image()?.height == 1200)
     }
 
+    // A recording's video keeps the machine's display while the firmware's ramfb or nothing shows, as Windows Boot
+    // Manager's 1024 by 768, and the guest's mode within the engine's sizes once its GPU shows (ADR-0101 point 13).
+    @Test func sizesAVideoByWhatShows() {
+        let spec = DisplaySpec(width: 1920, height: 1080)
+        var size = display.videoSize(of: spec)
+        #expect(size.width == 1920 && size.height == 1080, "nothing shows")
+        setRamfbMode()
+        size = display.videoSize(of: spec)
+        #expect(size.width == 1920 && size.height == 1080, "the ramfb's 64 by 32")
+        present(width: 1280, height: 800)
+        size = display.videoSize(of: spec)
+        #expect(size.width == 1280 && size.height == 800)
+        present(width: 8192, height: 4320)
+        size = display.videoSize(of: spec)
+        #expect(size.width == 4088 && size.height == 4095)
+    }
+
     // ADR-0064: a restored scanout's size goes to the runner once, and the framebuffer shown stays the restored one.
     @Test func announcesARestoredScanoutWithoutShowingIt() throws {
         setRamfbMode()

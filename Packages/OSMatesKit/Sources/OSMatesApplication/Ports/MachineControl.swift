@@ -36,6 +36,11 @@ public protocol MachineControl: Sendable {
     func clipboardStatus() async throws -> ClipboardStatus
     // The machine's sound with its counters; nil on an engine without sound (ADR-0099).
     func soundStatus() async throws -> SoundStatus?
+    // A recording's video of the display, which takes frames only while `session` holds the lease and the person has
+    // not paused it; one a session (ADR-0101 point 13).
+    func startVideo(into file: URL, session: MachineOwner, limits: VideoLimits) async throws
+    // The session's video ended now, or as it ended by itself or with the machine; nil without one.
+    func stopVideo(session: MachineOwner) async throws -> VideoSummary?
     // What the guest sees of the machine's shares (ADR-0043).
     func shares() async throws -> [ShareStatus]
     // Nil while the machine is paused, and on an engine that cannot tell (ADR-0076).
