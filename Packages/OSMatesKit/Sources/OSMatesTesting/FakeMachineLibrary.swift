@@ -372,6 +372,11 @@ public actor FakeMachineStore: MachineStore {
         return volume
     }
 
+    public func libraryFreeSpace() async throws -> VolumeSpace {
+        guard !volumeIsUnreadable else { throw FakeStoreError.unreadable }
+        return VolumeSpace(name: volume.name, free: volume.free)
+    }
+
     // The volume once the deletes under way have finished; nil when none is.
     public private(set) var volumeAfterDeletes: LibraryVolume?
     public private(set) var settledDeletes = 0

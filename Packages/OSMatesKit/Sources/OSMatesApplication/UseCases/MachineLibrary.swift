@@ -1416,6 +1416,11 @@ public actor MachineLibrary {
         (try? await store.libraryVolume().available) ?? 0
     }
 
+    // What the room warning reads, the quantity the pause reads (ADR-0110 point 7).
+    public func freeSpace() async throws -> VolumeSpace {
+        try await storing { try await store.libraryFreeSpace() }
+    }
+
     // MARK: - Disk images in pieces (ADR-0053)
 
     public func diskUsage(of machine: MachineConfiguration) async -> DiskUsage? {

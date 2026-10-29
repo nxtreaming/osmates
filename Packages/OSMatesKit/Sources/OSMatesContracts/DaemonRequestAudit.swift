@@ -9,8 +9,8 @@ extension DaemonRequest {
         case change
         // A read that names a machine, recorded for an agent's session only.
         case read
-        // Waits, reads of events, jobs, approvals and the display's state, listings that name no machine, a worker's
-        // plumbing, a guest program's input and output after its start, and the trail itself.
+        // Waits, reads of events, jobs, approvals, notices and the display's state, listings that name no machine, a
+        // worker's plumbing, a guest program's input and output after its start, and the trail itself.
         case none
     }
 
@@ -37,7 +37,7 @@ extension DaemonRequest {
             .offeredChecksum, .storageEstimate, .events, .job, .jobOutput, .listJobs, .checkIn, .rejoin, .report,
             .reportProgress, .reportStep, .record, .openAgentSession, .machineAccess, .approvals, .waitForApproval,
             .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex,
-            .daemonLog:
+            .daemonLog, .notices, .handleNotice:
             .none
         }
     }
@@ -103,7 +103,8 @@ extension DaemonRequest {
         case .status, .listVirtualMachines, .listTemplates, .latestRestoreImage, .library, .inspectInstallationFile,
             .inspectDiskImage, .offeredChecksum, .storageEstimate, .job, .jobOutput, .cancelJob, .listJobs,
             .openAgentSession, .machineAccess, .approvals, .answerApproval, .waitForApproval, .permissions,
-            .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog:
+            .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog,
+            .notices, .handleNotice:
             nil
         }
     }
@@ -167,7 +168,8 @@ extension DaemonRequest {
             .storageEstimate, .deleteMachine, .listSnapshots, .resourceLimits, .events, .job, .jobOutput, .listJobs,
             .checkIn, .rejoin, .report, .reportProgress, .reportStep, .record, .openAgentSession, .machineAccess,
             .releaseControl, .undoAgentSession, .approvals, .waitForApproval, .permissions, .bringBackStatus,
-            .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog, .status:
+            .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog, .status, .notices,
+            .handleNotice:
             [:]
         }
     }

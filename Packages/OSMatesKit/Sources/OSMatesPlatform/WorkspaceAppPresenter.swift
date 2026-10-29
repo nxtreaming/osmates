@@ -1,8 +1,9 @@
 import AppKit
 import OSMatesApplication
 
-// Opens the OSMates.app osmatesd runs from, without bringing it forward, so that it asks the person (ADR-0077 point 7).
-public struct WorkspaceAppPresenter: ApprovalPresenter {
+// Opens the OSMates.app osmatesd runs from, without bringing it forward, so that it asks the person (ADR-0077 point 7)
+// or tells them (ADR-0110 point 3).
+public struct WorkspaceAppPresenter: ApprovalPresenter, NoticePresenter {
     private let application: URL
 
     public init(application: URL) {
@@ -12,6 +13,18 @@ public struct WorkspaceAppPresenter: ApprovalPresenter {
     public func openApp() async {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
+        configuration.addsToRecentItems = false
+        _ = try? await NSWorkspace.shared.openApplication(at: application, configuration: configuration)
+    }
+
+    // A hidden open of an app that runs would hide the person's windows.
+    public func openAppHidden() async {
+        guard let identifier = Bundle(url: application)?.bundleIdentifier,
+            NSRunningApplication.runningApplications(withBundleIdentifier: identifier).isEmpty
+        else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        configuration.hides = true
         configuration.addsToRecentItems = false
         _ = try? await NSWorkspace.shared.openApplication(at: application, configuration: configuration)
     }

@@ -1,0 +1,445 @@
+import Foundation
+import OSMatesDomain
+
+// What osmatesd tells the person, decided from every event the supervisor records and from the library volume's free
+// space, and kept in memory until the app takes it; only the app posts (ADR-0110).
+public actor Notices: MachineEventSink, NoticeService {
+    public struct Timing: Sendable {
+        public var longCreation: Duration
+        public var hangWait: Duration
+        public var repeatAfter: Duration
+        public var withdrawnKept: Duration
+        public var appFollows: Duration
+        public var openAgain: Duration
+        public var roomCheck: Duration
+
+        public init(
+            longCreation: Duration = Notice.longCreation, hangWait: Duration = Notice.hangWait,
+            repeatAfter: Duration = Notice.repeatAfter, withdrawnKept: Duration = Notice.withdrawnKept,
+            appFollows: Duration = Notice.appFollows, openAgain: Duration = Notice.openAgain,
+            roomCheck: Duration = HostRoom.roomCheck
+        ) {
+            self.longCreation = longCreation
+            self.hangWait = hangWait
+            self.repeatAfter = repeatAfter
+            self.withdrawnKept = withdrawnKept
+            self.appFollows = appFollows
+            self.openAgain = openAgain
+            self.roomCheck = roomCheck
+        }
+    }
+
+    private struct Creation {
+        var name: String
+        var startedAt: Date
+        var creator: String?
+        var system: GuestOperatingSystem
+        var file: InstallationFileKind?
+        // It ran in this osmatesd: one found interrupted at osmatesd's start is not told again at each start.
+        var ran: Bool
+
+        init(_ creation: NoticeCreation, startedAt: Date, ran: Bool) {
+            name = creation.name
+            self.startedAt = startedAt
+            creator = creation.creator
+            system = creation.system
+            file = creation.file
+            self.ran = ran
+        }
+    }
+
+    private let source: any NoticeSource
+    private let presenter: any NoticePresenter
+    private let timing: Timing
+    private let startedAt: Date
+    private let now: @Sendable () -> Date
+    private let onChange: @Sendable (Notice) -> Void
+    private let events: AsyncStream<VirtualMachineEvent>
+    private let incoming: AsyncStream<VirtualMachineEvent>.Continuation
+
+    private var notices: [NoticeID: Notice] = [:]
+    private var withdrawnAt: [NoticeID: ContinuousClock.Instant] = [:]
+    private var lastSequence: UInt64 = 0
+    private var lastAlerts: [String: ContinuousClock.Instant] = [:]
+    private var creations: [VirtualMachineID: Creation] = [:]
+    private var hangs: [VirtualMachineID: (token: UUID, wait: Task<Void, Never>)] = [:]
+    private var machines: [VirtualMachineID: NoticeMachine] = [:]
+    private var states: [VirtualMachineID: VirtualMachineState] = [:]
+    private var pausedForRoom: [VirtualMachineID: PauseReason] = [:]
+    private var roomCheck: Task<Void, Never>?
+    private var isLow = false
+    private var lastPoll: ContinuousClock.Instant?
+    private var lastDelivering: Bool?
+    private var lastOpen: ContinuousClock.Instant?
+    private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+
+    // `startedAt` is osmatesd's, which tells the app that notices began again; `onChange` logs each change.
+    public init(
+        source: any NoticeSource, presenter: any NoticePresenter, timing: Timing = Timing(),
+        startedAt: Date = .now, now: @escaping @Sendable () -> Date = { .now },
+        onChange: @escaping @Sendable (Notice) -> Void = { _ in }
+    ) {
+        self.source = source
+        self.presenter = presenter
+        self.timing = timing
+        self.startedAt = startedAt
+        self.now = now
+        self.onChange = onChange
+        (events, incoming) = AsyncStream.makeStream(
+            of: VirtualMachineEvent.self, bufferingPolicy: .bufferingNewest(2000))
+    }
+
+    public nonisolated func note(_ event: VirtualMachineEvent) {
+        incoming.yield(event)
+    }
+
+    // Once, for osmatesd's life: the creations an earlier osmatesd left, the machines that run, then each event.
+    public func run() async {
+        for creation in await source.creations() where creations[creation.id] == nil {
+            creations[creation.id] = Creation(creation, startedAt: creation.startedAt, ran: false)
+        }
+        await readMachines()
+        for await event in events {
+            await take(event)
+        }
+        // Cancelled: the room check and the hang waits go with it.
+        roomCheck?.cancel()
+        roomCheck = nil
+        for id in Array(hangs.keys) {
+            disarm(id)
+        }
+    }
+
+    private func take(_ event: VirtualMachineEvent) async {
+        let id = event.machine
+        switch event.kind {
+        case .creationStarted:
+            if let creation = await source.creations().first(where: { $0.id == id }) {
+                creations[id] = Creation(creation, startedAt: event.date, ran: true)
+            }
+            withdraw(.creation(id))
+        case .created:
+            created(event)
+        case .creationInterrupted(let interruption):
+            interrupted(event, interruption)
+        case .deleted:
+            creations[id] = nil
+            disarm(id)
+            for notice in [NoticeID.ready(id), .creation(id), .hang(id)] {
+                withdraw(notice)
+            }
+        case .guestUnresponsive:
+            await arm(event)
+        case .agentConnected, .restarted, .resumedFromMemory:
+            disarm(id)
+            withdraw(.hang(id))
+        case .state(let state, _):
+            if state == .starting {
+                withdraw(.ready(id))
+            }
+            // A change of the running detail, as a snapshot or a lost network shows, keeps the wait.
+            if state != .running {
+                disarm(id)
+                withdraw(.hang(id))
+            }
+            // An installation's worker that rejoined this osmatesd.
+            creations[id]?.ran = true
+            if states[id] != state || state == .paused {
+                states[id] = state
+                await readMachines()
+            }
+        case .workspaceDiffTaken(let path, let changes, let returnPaths, true):
+            publish(
+                .diff(event.sequence, startedAt: startedAt),
+                .diffTaken(machine: id, name: event.name, path: path, changes: changes, returnPaths: returnPaths))
+        default:
+            break
+        }
+    }
+
+    // MARK: - Creations
+
+    // A clone has no creation; an agent's and a quick one say nothing.
+    private func created(_ event: VirtualMachineEvent) {
+        guard let creation = creations.removeValue(forKey: event.machine), creation.creator == nil,
+            event.date.timeIntervalSince(creation.startedAt) >= timing.longCreation.timeInterval
+        else { return }
+        publish(.ready(event.machine), .ready(machine: event.machine, name: event.name, system: creation.system))
+    }
+
+    // A quicker failure happens with whoever started it in front. The update's stop is none: the next osmatesd goes on
+    // with it (ADR-0093 point 7).
+    private func interrupted(_ event: VirtualMachineEvent, _ interruption: CreationInterruption) {
+        guard let creation = creations[event.machine], creation.ran, creation.creator == nil,
+            event.date.timeIntervalSince(creation.startedAt) >= timing.longCreation.timeInterval
+        else { return }
+        if case .failed(let explanation) = interruption, explanation.code == Self.updateCode {
+            return
+        }
+        creations[event.machine]?.ran = false
+        let explanation =
+            switch interruption {
+            case .failed(let explanation): explanation
+            case .installationFileNeeded:
+                Explanation(
+                    problem: interruption.text, actions: [.resumeCreation(name: event.name, file: creation.file)])
+            case .installerStopped, .setUpStopped:
+                Explanation(problem: interruption.text, actions: [.resumeCreation(name: event.name, file: nil)])
+            }
+        publish(
+            .creation(event.machine),
+            .creationStopped(machine: event.machine, name: event.name, explanation: explanation))
+    }
+
+    // MARK: - Not responding
+
+    // The worker's report, then `hangWait` on a clock that stands still while the Mac sleeps. Ignored while a wait or
+    // a notice stands, and for machines an agent made, whose agent reads the event.
+    private func arm(_ event: VirtualMachineEvent) async {
+        let id = event.machine
+        guard hangs[id] == nil, notices[.hang(id)].map(\.isWithdrawn) ?? true else { return }
+        await readMachines()
+        guard let machine = machines[id], machine.creator == nil, !machine.isInstalling, machine.state == .running,
+            hangs[id] == nil
+        else { return }
+        let token = UUID()
+        hangs[id] = (token, hangWait(timing.hangWait, id, token))
+    }
+
+    private func hangWait(_ wait: Duration, _ id: VirtualMachineID, _ token: UUID) -> Task<Void, Never> {
+        Task {
+            do {
+                try await Task.sleep(for: wait, clock: SuspendingClock())
+            } catch {
+                return
+            }
+            self.hangDue(id, token)
+        }
+    }
+
+    // Due within the half hour since the machine's last hang alert, it waits for the rest of it.
+    private func hangDue(_ id: VirtualMachineID, _ token: UUID) {
+        guard hangs[id]?.token == token else { return }
+        let rest = quiet(for: [NoticeID.hang(id).rawValue])
+        if rest > .zero {
+            hangs[id] = (token, hangWait(rest, id, token))
+            return
+        }
+        hangs[id] = nil
+        guard let machine = machines[id] else { return }
+        publish(
+            .hang(id),
+            .notResponding(machine: id, name: machine.name, hasDisplay: machine.hasDisplay, worker: machine.worker))
+    }
+
+    private func disarm(_ id: VirtualMachineID) {
+        hangs.removeValue(forKey: id)?.wait.cancel()
+    }
+
+    // MARK: - Room
+
+    // The check runs while a library machine's or an installation's worker runs, and machines from spec files are
+    // left out (ADR-0073 point 4).
+    private func readMachines() async {
+        let read = await source.machines()
+        machines = Dictionary(read.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        let runs = read.contains { !$0.state.isFinal }
+        let starts = runs && roomCheck == nil
+        if !runs {
+            roomCheck?.cancel()
+            roomCheck = nil
+        }
+        let paused = Dictionary(
+            read.filter(\.isPausedForRoom).compactMap { machine in machine.pauseReason.map { (machine.id, $0) } },
+            uniquingKeysWith: { $1 })
+        let pauseChanged = paused != pausedForRoom
+        pausedForRoom = paused
+        // A check that starts reads at once.
+        if starts {
+            startRoomCheck()
+        } else if runs, pauseChanged, let space = try? await source.freeSpace() {
+            judgeRoom(space)
+        } else if !runs, case .pausedForRoom = notices[.room].flatMap({ $0.isWithdrawn ? nil : $0.subject }) {
+            // Its machines ended while paused, as when their workers are force quit.
+            withdraw(.room)
+        }
+    }
+
+    private func startRoomCheck() {
+        let every = timing.roomCheck
+        roomCheck = Task {
+            while !Task.isCancelled {
+                if let space = try? await source.freeSpace() {
+                    judgeRoom(space)
+                }
+                // A little leeway lets the Mac group wakes; the warning still comes within 20 seconds.
+                try? await Task.sleep(for: every, tolerance: every / 5, clock: SuspendingClock())
+            }
+        }
+    }
+
+    // Almost full under the reserve plus 10 GiB, again roomy 2 GiB above it with nothing paused for room. A pause for
+    // room turns the notice into one that names the machines, which alerts at once.
+    private func judgeRoom(_ space: VolumeSpace) {
+        let paused = machines.values.filter { pausedForRoom[$0.id] != nil }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        if space.free < HostRoom.warning {
+            isLow = true
+        } else if space.free >= HostRoom.warningCleared, paused.isEmpty {
+            isLow = false
+        }
+        let standing = notices[.room].flatMap { $0.isWithdrawn ? nil : $0.subject }
+        if !paused.isEmpty {
+            let full = paused.contains {
+                if case .volumeFull = $0.pauseReason { true } else { false }
+            }
+            let marks = paused.compactMap { machine -> UInt64? in
+                if case .volumeLow(_, let mark) = machine.pauseReason { mark } else { nil }
+            }
+            let subject = NoticeSubject.pausedForRoom(
+                volume: space.name, names: paused.map(\.name), full: full, resumesAt: full ? nil : marks.max())
+            if case .pausedForRoom = standing { return }
+            publish(.room, subject, repeatingAfter: ["room.paused"])
+            return
+        }
+        if case .pausedForRoom = standing {
+            withdraw(.room)
+        }
+        if isLow {
+            if case .roomRunningLow = standing { return }
+            publish(
+                .room, .roomRunningLow(volume: space.name, free: space.free), repeatingAfter: ["room", "room.paused"])
+        } else {
+            withdraw(.room)
+        }
+    }
+
+    // MARK: - Changes
+
+    // An id alerts at most once in `repeatAfter`; `keys` name what counts as its last alert, the first is this one.
+    private func publish(_ id: NoticeID, _ subject: NoticeSubject, repeatingAfter keys: [String]? = nil) {
+        let keys = keys ?? [id.rawValue]
+        guard quiet(for: keys) <= .zero else { return }
+        lastAlerts[keys[0]] = .now
+        lastSequence += 1
+        let notice = Notice(id: id, sequence: lastSequence, subject: subject, date: now())
+        notices[id] = notice
+        withdrawnAt[id] = nil
+        changed(notice)
+        openAppIfNoneFollows()
+    }
+
+    // What is left of the half hour since the last of these alerts.
+    private func quiet(for keys: [String]) -> Duration {
+        let at = ContinuousClock.now
+        return keys.compactMap { key in lastAlerts[key].map { $0 + timing.repeatAfter - at } }.max() ?? .zero
+    }
+
+    private func withdraw(_ id: NoticeID) {
+        guard var notice = notices[id], !notice.isWithdrawn else { return }
+        lastSequence += 1
+        notice.sequence = lastSequence
+        notice.isWithdrawn = true
+        notices[id] = notice
+        withdrawnAt[id] = .now
+        changed(notice)
+    }
+
+    private func changed(_ notice: Notice) {
+        trim()
+        let waiting = waiters
+        waiters = [:]
+        for waiter in waiting.values {
+            waiter.resume()
+        }
+        onChange(notice)
+    }
+
+    // Withdrawn ones go after `withdrawnKept`; past `kept`, handled and withdrawn ones go first, then the oldest.
+    private func trim() {
+        let at = ContinuousClock.now
+        for (id, since) in withdrawnAt where at - since >= timing.withdrawnKept {
+            notices[id] = nil
+            withdrawnAt[id] = nil
+        }
+        guard notices.count > Notice.kept else { return }
+        let order = notices.values.sorted { lhs, rhs in
+            let left = lhs.isHandled || lhs.isWithdrawn
+            let right = rhs.isHandled || rhs.isWithdrawn
+            return left != right ? left : lhs.sequence < rhs.sequence
+        }
+        for notice in order.prefix(notices.count - Notice.kept) {
+            notices[notice.id] = nil
+            withdrawnAt[notice.id] = nil
+        }
+    }
+
+    // MARK: - Opening the app (ADR-0110 point 3)
+
+    // Hidden and not activated, at most once in `openAgain` across all notices, unless an app follows or the last one
+    // said macOS does not let it notify; a notice that gets no open waits for the next app.
+    private func openAppIfNoneFollows() {
+        let at = ContinuousClock.now
+        guard !(lastPoll.map { at - $0 < timing.appFollows } ?? false), lastDelivering != false,
+            lastOpen.map({ at - $0 >= timing.openAgain }) ?? true
+        else { return }
+        lastOpen = at
+        let presenter = presenter
+        Task { await presenter.openAppHidden() }
+    }
+
+    // MARK: - The app's poll
+
+    public func notices(after sequence: UInt64?, waiting wait: Duration, delivering: Bool) async throws
+        -> NoticePage
+    {
+        guard wait >= .zero, wait <= Notice.longestWait else {
+            throw ServiceError.invalidInput("A wait for notices lasts at most 30 seconds.")
+        }
+        let deadline = ContinuousClock.now + wait
+        while true {
+            lastPoll = .now
+            lastDelivering = delivering
+            trim()
+            let found = notices.values.filter { $0.sequence > (sequence ?? 0) }.sorted { $0.sequence < $1.sequence }
+            // A sequence past this osmatesd's comes from an earlier one: the page's start tells the app at once.
+            if !found.isEmpty || (sequence ?? 0) > lastSequence || ContinuousClock.now >= deadline || Task.isCancelled {
+                return NoticePage(startedAt: startedAt, notices: found)
+            }
+            await change(before: deadline)
+        }
+    }
+
+    // The notice the app took, not one published again under its id meanwhile.
+    public func handleNotice(_ id: NoticeID, sequence: UInt64) {
+        guard notices[id]?.sequence == sequence else { return }
+        notices[id]?.isHandled = true
+    }
+
+    // Until a notice changes, the deadline passes or the poll is cancelled.
+    private func change(before deadline: ContinuousClock.Instant) async {
+        let waiter = UUID()
+        let timer = Task {
+            try? await Task.sleep(until: deadline, clock: .continuous)
+            self.wake(waiter)
+        }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume()
+                } else {
+                    waiters[waiter] = continuation
+                }
+            }
+        } onCancel: {
+            Task { await self.wake(waiter) }
+        }
+        timer.cancel()
+    }
+
+    private func wake(_ waiter: UUID) {
+        waiters.removeValue(forKey: waiter)?.resume()
+    }
+
+    private static let updateCode = ServiceError.updatePending("").caseName
+}

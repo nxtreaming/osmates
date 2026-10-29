@@ -7,6 +7,7 @@ import SwiftUI
 struct MachineCreatorSheet: View {
     @Environment(LibraryModel.self) private var library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.notificationAuthorization) private var notificationAuthorization
     @State private var creator: MachineCreatorModel?
 
     var body: some View {
@@ -14,6 +15,10 @@ struct MachineCreatorSheet: View {
             if let creator {
                 CreatorSteps(creator: creator) { job in
                     Task { await library.creationStarted(job) }
+                    // An installation takes long enough to be told of its end (ADR-0110 point 12).
+                    if let system = creator.template?.system, system != .linux {
+                        Task { await notificationAuthorization?.ask() }
+                    }
                     dismiss()
                 } cancel: {
                     dismiss()

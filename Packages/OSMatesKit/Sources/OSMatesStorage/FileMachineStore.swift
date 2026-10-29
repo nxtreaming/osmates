@@ -47,23 +47,39 @@ public struct FileMachineStore: MachineStore {
     // space for important use counts what macOS expects to purge; its free space, statfs's f_bavail as the worker
     // reads it, does not (ADR-0073).
     public static func volume(holding folder: URL) throws -> LibraryVolume {
+        let existing = nearestExisting(folder)
+        let values = try existing.resourceValues(forKeys: [
+            .volumeLocalizedNameKey, .volumeAvailableCapacityForImportantUsageKey,
+        ])
+        return LibraryVolume(
+            name: values.volumeLocalizedName ?? existing.path,
+            available: UInt64(max(values.volumeAvailableCapacityForImportantUsage ?? 0, 0)),
+            free: try free(at: existing))
+    }
+
+    // Without the capacity for important use, which macOS works out slowly: osmatesd reads it every 15 seconds
+    // (ADR-0110).
+    public static func freeSpace(holding folder: URL) throws -> VolumeSpace {
+        let existing = nearestExisting(folder)
+        let values = try existing.resourceValues(forKeys: [.volumeLocalizedNameKey])
+        return VolumeSpace(name: values.volumeLocalizedName ?? existing.path, free: try free(at: existing))
+    }
+
+    // A new URL: one keeps the values it read until its run loop turns, and osmatesd's never does.
+    private static func nearestExisting(_ folder: URL) -> URL {
         var existing = folder
         while !FileManager.default.fileExists(atPath: existing.path), existing.pathComponents.count > 1 {
             existing = existing.deletingLastPathComponent()
         }
-        // A new URL: one keeps the values it read until its run loop turns, and osmatesd's never does.
-        existing = URL(filePath: existing.path)
-        let values = try existing.resourceValues(forKeys: [
-            .volumeLocalizedNameKey, .volumeAvailableCapacityForImportantUsageKey,
-        ])
+        return URL(filePath: existing.path)
+    }
+
+    private static func free(at folder: URL) throws -> UInt64 {
         var status = statfs()
-        guard statfs(existing.path, &status) == 0 else {
-            throw StorageError.readFailed(existing.path, String(cString: strerror(errno)))
+        guard statfs(folder.path, &status) == 0 else {
+            throw StorageError.readFailed(folder.path, String(cString: strerror(errno)))
         }
-        return LibraryVolume(
-            name: values.volumeLocalizedName ?? existing.path,
-            available: UInt64(max(values.volumeAvailableCapacityForImportantUsage ?? 0, 0)),
-            free: status.f_bavail * UInt64(status.f_bsize))
+        return status.f_bavail * UInt64(status.f_bsize)
     }
 
     public func machines() async throws -> [MachineConfiguration] {
@@ -504,6 +520,15 @@ public struct FileMachineStore: MachineStore {
         do {
             try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
             return try volume(library)
+        } catch {
+            throw StorageError.writeFailed(library.path, error.localizedDescription)
+        }
+    }
+
+    public func libraryFreeSpace() async throws -> VolumeSpace {
+        do {
+            try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+            return try Self.freeSpace(holding: library)
         } catch {
             throw StorageError.writeFailed(library.path, error.localizedDescription)
         }

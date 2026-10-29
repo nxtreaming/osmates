@@ -214,6 +214,8 @@ public actor VirtualMachineSupervisor {
     private let audit: (any AuditRecorder)?
     // Set after both exist: the recorder reads machines through the supervisor (ADR-0101).
     private var recording: (any SessionRecording)?
+    // Set after both exist, as the recorder is: notices read machines through the supervisor (ADR-0110).
+    private var notices: (any MachineEventSink)?
     private let timing: Timing
     private var records: [VirtualMachineID: Record] = [:]
     private var events: [VirtualMachineEvent] = []
@@ -335,6 +337,10 @@ public actor VirtualMachineSupervisor {
         self.recording = recording
     }
 
+    public func notify(with sink: any MachineEventSink) {
+        notices = sink
+    }
+
     // Picks up what a previous daemon left: owners to watch, ephemeral machines whose worker did not rejoin, and
     // creations. An installation goes on if its worker rejoins; a copy cut off needs its file again (ADR-0047).
     public func resume() async {
@@ -449,6 +455,7 @@ public actor VirtualMachineSupervisor {
         if kind.concernsRecordings {
             recording?.note(event)
         }
+        notices?.note(event)
         if events.count > Self.retainedEvents {
             events.removeFirst(events.count - Self.retainedEvents)
         }
@@ -2259,9 +2266,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         records[id] = nil
         if pausedForUpdate.remove(id) != nil || error.isUpdatePending {
             let reason = (error as? ServiceError).map(\.description) ?? Self.pausedForUpdateReason
+            let failure = ServiceError.updatePending(reason)
             activeCreations[id] = nil
-            interrupt(creation, .failed(Explanation(problem: reason, kind: .temporary)))
-            throw ServiceError.updatePending(reason)
+            interrupt(creation, .failed(Explanation(code: failure.caseName, problem: reason, kind: .temporary)))
+            throw failure
         }
         let isCancelled = error is CancellationError || Task.isCancelled
         if isCancelled {

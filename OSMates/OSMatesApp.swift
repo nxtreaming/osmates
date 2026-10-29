@@ -19,6 +19,9 @@ struct OSMatesApp: App {
     static let installed = AppSignature(launchPath: Bundle.main.bundleURL)
     // `--finish-update` opens no window (ADR-0093 point 16).
     static let isHeadless = ProcessInfo.processInfo.arguments.contains(FinishUpdateCommand.argument)
+    // The launches AppDelegate ends before any window, which follow neither notices nor questions.
+    static let runsCommand = ["--register-daemon", "--unregister-daemon", FinishUpdateCommand.argument].contains(
+        where: ProcessInfo.processInfo.arguments.contains)
     // The app delegate starts it once a launch with windows finishes (ADR-0083).
     static let updater = SoftwareUpdater()
 
@@ -42,6 +45,7 @@ struct OSMatesApp: App {
     private let daemon: DaemonServices
     private let diagnostics: DiagnosticsFactory
     private let notifications: AppNotifications
+    private let notices: NoticeModel
 
     // One connection serves every port; its interruptions reload the library (ADR-0047). An update finishes on a
     // connection of its own, which waits for a LaunchAgent registered again (ADR-0093 point 9).
@@ -54,9 +58,10 @@ struct OSMatesApp: App {
         let notifications = AppNotifications()
         self.notifications = notifications
         let library = LibraryModel(
-            service: service, jobs: service, reconnections: connection.interruptions, ssh: Self.ssh(),
-            announceDiff: { notifications.diffs.post($0) })
+            service: service, jobs: service, reconnections: connection.interruptions, ssh: Self.ssh())
         _library = State(initialValue: library)
+        Self.followActivation(of: library)
+        notifications.notices.library = library
         let registration = ServiceRegistration(
             control: Self.launchAgent, isOnReadOnlyVolume: Self.launchAgent.isOnReadOnlyVolume,
             build: Self.installed.own.build?.signature, openLoginItems: { Self.launchAgent.openLoginItemsSettings() },
@@ -73,6 +78,13 @@ struct OSMatesApp: App {
                 announce: notifications.approvals.announce, withdraw: notifications.approvals.withdraw))
         notifications.approvals.approvals = approvals
         _approvals = State(initialValue: approvals)
+        let notices = Self.notices(service: service, notifications: notifications, library: library)
+        self.notices = notices
+        // From the start, not from a window, which a hidden launch may never show (ADR-0110 point 13).
+        if !Self.runsCommand {
+            Task { await notices.run() }
+            Task { await approvals.run() }
+        }
         _agentApps = State(
             initialValue: AgentAppsModel(
                 setup: AgentAppsFactory.setup(
@@ -95,6 +107,43 @@ struct OSMatesApp: App {
             announce: { notifications.update.announce($0) })
         notifications.update.update = update
         _update = State(initialValue: update)
+    }
+
+    // From the launch, not from the library's view: a hidden launch may show none, and a notification's click reads it
+    // (ADR-0074, ADR-0110 point 11).
+    private static func followActivation(of library: LibraryModel) {
+        for (name, isActive) in [
+            (NSApplication.didBecomeActiveNotification, true), (NSApplication.didResignActiveNotification, false),
+        ] {
+            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { library.isAppActive = isActive }
+            }
+        }
+    }
+
+    // A notice is not posted while the person looks at what it says: OSMates in front for a creation, the machine the
+    // library starts itself, a hung machine's window in front (ADR-0110 point 9). A Debug app replays TestNoticeFixture
+    // in place of osmatesd.
+    private static func notices(
+        service: XPCVirtualMachineService, notifications: AppNotifications, library: LibraryModel
+    ) -> NoticeModel {
+        let posting = notifications.notices
+        var source: any NoticeService = service
+        #if DEBUG
+            if let fixture = TestNoticeFixture.load(respond: { await posting.respond(to: $0, action: $1) }) {
+                source = fixture
+            }
+        #endif
+        return NoticeModel(
+            service: source,
+            alerts: NoticeModel.Alerts(
+                post: { await posting.post($0) }, skip: { posting.skipped($0) }, withdraw: { posting.withdraw($0) },
+                delivered: { await posting.delivered() },
+                delivering: { await notifications.authorization.delivering() }),
+            context: NoticeModel.Context(
+                appIsActive: { NSApp.isActive },
+                frontmostProcess: { NSWorkspace.shared.frontmostApplication?.processIdentifier },
+                startsItself: { library.startsItself($0, named: $1) }))
     }
 
     // Sparkle's setting, as Settings > Updates writes it; nil in a build without Sparkle (ADR-0106).
@@ -184,6 +233,7 @@ struct OSMatesApp: App {
                     .environment(requests)
                     .environment(\.daemon, daemon)
                     .environment(\.diagnostics, diagnostics)
+                    .environment(\.notificationAuthorization, notifications.authorization)
                     .environment(approvals)
                     .environment(update)
                     .environment(license)
@@ -200,7 +250,6 @@ struct OSMatesApp: App {
                             .environment(approvals)
                             .id(question.id)
                     }
-                    .task { await approvals.run() }
                     // osmates://approval/<id> brings that question forward in this window,
                     // osmates://machine/<id>/… opens that machine's window, and a license file opened from Finder is
                     // installed; LibraryView takes them all.

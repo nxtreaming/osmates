@@ -57,6 +57,8 @@ public protocol MachineStore: Sendable {
     func receive(_ file: HandedFile, at destination: URL, progress: @escaping @Sendable (UInt64, UInt64) -> Void)
         async throws
     func libraryVolume() async throws -> LibraryVolume
+    // Without the capacity for important use, which macOS works out slowly: read every 15 seconds (ADR-0110).
+    func libraryFreeSpace() async throws -> VolumeSpace
     // Deletes give their space back in the background (ADR-0053): waits up to `limit` for those under way, and is
     // false when there were none.
     func settleDeletes(within limit: Duration) async -> Bool
@@ -184,6 +186,16 @@ public struct LibraryVolume: Hashable, Sendable {
     public init(name: String, available: UInt64, free: UInt64) {
         self.name = name
         self.available = available
+        self.free = free
+    }
+}
+
+public struct VolumeSpace: Hashable, Sendable {
+    public var name: String
+    public var free: UInt64
+
+    public init(name: String, free: UInt64) {
+        self.name = name
         self.free = free
     }
 }

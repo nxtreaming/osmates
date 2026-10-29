@@ -1991,6 +1991,8 @@ public actor VirtualMachineRunner {
         if isGuestHeld {
             observation.silentSince = nil
             observation.stillSince = nil
+            // A hold ends a silence, so a guest still silent after it is reported again (ADR-0110).
+            observation.reportedUnresponsive = false
             return
         }
         switch agent {
