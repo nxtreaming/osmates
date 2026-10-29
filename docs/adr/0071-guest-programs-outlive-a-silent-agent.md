@@ -17,6 +17,9 @@
   as long as the hold: a hold of the host's, for room or the TPM, ends a wait for the agent and refuses a start that
   would run a new program, with its reason; the person's pause and a snapshot's hold keep the wait standing still
   ([ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) point 2).
+  The silence monitor is amended by
+  [ADR-0110](0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md): a hold ends a silence, so a
+  guest still silent with a still screen 30 seconds after a hold is reported unresponsive again.
 - Date: 2026-10-22
 - Evidence: the agent's tests (`a_repeated_start_answers_without_starting`, `a_first_start_refuses_an_id_in_use`,
   `a_repeated_start_never_spawns`, `a_repeated_start_waits_for_the_first`,

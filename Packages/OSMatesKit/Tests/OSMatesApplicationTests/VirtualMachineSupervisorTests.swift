@@ -63,6 +63,25 @@ import Testing
         #expect(launcher.launched == [spec.id])
     }
 
+    // Notices hear of every event in the supervisor's order, without a poll (ADR-0110 point 2).
+    @Test func pushesEveryEventToItsNoticeSink() async throws {
+        let supervisor = makeSupervisor()
+        let sink = FakeMachineEventSink()
+        await supervisor.notify(with: sink)
+        let machine = try await supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        _ = try await supervisor.startMachine(named: "dev")
+        _ = try await supervisor.checkIn(machine.id, worker: 7, control: control)
+        try await supervisor.report(.running, detail: nil, for: machine.id)
+        try await supervisor.record(.guestUnresponsive, for: machine.id)
+
+        let kinds = sink.events.map(\.kind)
+        #expect(kinds.first == .creationStarted && kinds.contains(.created))
+        #expect(kinds.contains(.state(.running, detail: nil)) && kinds.last == .guestUnresponsive)
+        #expect(sink.events == (try await supervisor.events(after: nil, of: nil, waiting: .zero)))
+        #expect(sink.events.map(\.sequence) == sink.events.map(\.sequence).sorted())
+    }
+
     @Test func rejectsAnInvalidSpecWithoutLaunching() async {
         let supervisor = makeSupervisor()
         var spec = Fixtures.spec()

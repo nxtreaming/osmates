@@ -1,0 +1,222 @@
+import Foundation
+
+// What osmatesd keeps for the person until the app tells them, by a stable id: a repeat replaces it (ADR-0110).
+public struct NoticeID: RawRepresentable, Codable, Hashable, Sendable, CustomStringConvertible {
+    public var rawValue: String
+
+    public init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    public static func ready(_ machine: VirtualMachineID) -> NoticeID { NoticeID(rawValue: "ready-\(machine)") }
+    public static func creation(_ machine: VirtualMachineID) -> NoticeID { NoticeID(rawValue: "creation-\(machine)") }
+    public static func hang(_ machine: VirtualMachineID) -> NoticeID { NoticeID(rawValue: "hang-\(machine)") }
+    public static let room = NoticeID(rawValue: "room")
+    // Event sequences start again with each osmatesd, and a diff's notification outlives it.
+    public static func diff(_ sequence: UInt64, startedAt: Date) -> NoticeID {
+        NoticeID(rawValue: "diff-\(Int64(startedAt.timeIntervalSince1970 * 1000))-\(sequence)")
+    }
+
+    public var isHang: Bool { rawValue.hasPrefix("hang-") }
+
+    public var description: String { rawValue }
+
+    // A diff's stays; the others go with what they say.
+    public var isWithdrawable: Bool {
+        self == .room || ["ready-", "creation-", "hang-"].contains { rawValue.hasPrefix($0) }
+    }
+}
+
+// What a notice is about, which osmatesd words, as it words failures (ADR-0104); UI-15 can localize from it.
+public enum NoticeSubject: Codable, Hashable, Sendable {
+    case ready(machine: VirtualMachineID, name: String, system: GuestOperatingSystem)
+    case creationStopped(machine: VirtualMachineID, name: String, explanation: Explanation)
+    // `worker` is the machine's worker process, which the app compares with the app in front.
+    case notResponding(machine: VirtualMachineID, name: String, hasDisplay: Bool, worker: Int32?)
+    case roomRunningLow(volume: String, free: UInt64)
+    // `resumesAt` is nil when a machine waits at a full volume, which continues once there is room.
+    case pausedForRoom(volume: String, names: [String], full: Bool, resumesAt: UInt64?)
+    case diffTaken(machine: VirtualMachineID, name: String, path: String, changes: Int, returnPaths: Int)
+}
+
+public struct Notice: Codable, Hashable, Sendable, Identifiable {
+    public var id: NoticeID
+    // osmatesd's order of changes, which the app's poll follows.
+    public var sequence: UInt64
+    public var subject: NoticeSubject
+    public var date: Date
+    // The app posted it or chose not to, and never posts it again.
+    public var isHandled: Bool
+    public var isWithdrawn: Bool
+
+    public init(
+        id: NoticeID, sequence: UInt64, subject: NoticeSubject, date: Date = .now, isHandled: Bool = false,
+        isWithdrawn: Bool = false
+    ) {
+        self.id = id
+        self.sequence = sequence
+        self.subject = subject
+        self.date = date
+        self.isHandled = isHandled
+        self.isWithdrawn = isWithdrawn
+    }
+
+    // A creation that took this long is one the person may have left.
+    public static let longCreation = Duration.seconds(120)
+    // After the worker's `guestUnresponsive`, which comes 30 seconds into a silence with a still screen: about two
+    // minutes since the agent last answered.
+    public static let hangWait = Duration.seconds(90)
+    public static let repeatAfter = Duration.seconds(30 * 60)
+    // For an app that comes late.
+    public static let withdrawnKept = Duration.seconds(10 * 60)
+    public static let kept = 100
+    // An app that asked this recently follows notices, as an app follows questions (ADR-0077 point 7).
+    public static let appFollows = Duration.seconds(40)
+    public static let openAgain = Duration.seconds(10 * 60)
+    public static let longestWait = Duration.seconds(30)
+
+    public static let diffCategory = "workspace-diff"
+    // Registered as a set when the app starts: the center replaces its categories whole.
+    public static let actionSets: [[NoticeAction]] = [
+        [], [.start], [.resume], [.resumeFile], [.page], [.resume, .page], [.resumeFile, .page],
+    ]
+    public static let categories = actionSets.map(category(of:))
+
+    public static func category(of actions: [NoticeAction]) -> String {
+        (["notice"] + actions.map(\.rawValue)).joined(separator: ".")
+    }
+
+    public var machine: VirtualMachineID? {
+        switch subject {
+        case .ready(let machine, _, _), .creationStopped(let machine, _, _), .notResponding(let machine, _, _, _),
+            .diffTaken(let machine, _, _, _, _):
+            machine
+        case .roomRunningLow, .pausedForRoom:
+            nil
+        }
+    }
+
+    public var thread: String {
+        machine.map { "machine-\($0)" } ?? "volume"
+    }
+
+    public var isWithdrawable: Bool {
+        id.isWithdrawable
+    }
+
+    public var makesSound: Bool {
+        switch subject {
+        case .roomRunningLow, .pausedForRoom: true
+        default: false
+        }
+    }
+
+    // Titles in title case without ending punctuation, as the HIG has them.
+    public var title: String {
+        switch subject {
+        case .ready(_, let name, _): "\(name) Is Ready"
+        case .creationStopped(_, let name, _): "Creating \(name) Stopped"
+        case .notResponding(_, let name, _, _): "\(name) Is Not Responding"
+        case .roomRunningLow(let volume, _): "\(volume) Is Almost Full"
+        case .pausedForRoom(_, let names, _, _):
+            names.count == 1 ? "\(names[0]) Paused for Disk Space" : "\(names.count) Machines Paused for Disk Space"
+        case .diffTaken(_, let name, _, _, _): name
+        }
+    }
+
+    // A guest's piece of a creation's explanation shows escaped and cut, as in the library's alerts (ADR-0102).
+    public var body: String {
+        switch subject {
+        case .ready(_, _, .windows): "Windows finished installing."
+        case .ready(_, _, .macOS): "macOS finished installing."
+        case .ready(_, _, .linux): "Its disk image finished downloading."
+        case .creationStopped(_, _, let explanation): explanation.description
+        case .notResponding(_, _, true, _):
+            "Its guest agent has not answered for 2 minutes and its screen has not changed."
+        case .notResponding(_, _, false, _): "Its guest agent has not answered for 2 minutes."
+        case .roomRunningLow(_, let free):
+            "\(Self.spoken(free)) free, not counting purgeable space. Running machines pause if it runs out."
+        case .pausedForRoom(let volume, let names, let full, let resumesAt):
+            Self.paused(volume: volume, names: names, full: full, resumesAt: resumesAt)
+        case .diffTaken(_, _, _, let changes, let returnPaths):
+            (changes == 1 ? "1 file changed, " : "\(changes) files changed, ")
+                + (returnPaths == 1 ? "1 of them a return path." : "\(returnPaths) of them return paths.")
+                + " The diff was taken as the machine stopped."
+        }
+    }
+
+    private static func paused(volume: String, names: [String], full: Bool, resumesAt: UInt64?) -> String {
+        let state = full ? "full" : "nearly full"
+        let mark = full ? nil : resumesAt.map { "\(spoken($0)) free, not counting purgeable space" }
+        guard names.count > 1 else {
+            return "\(volume) is \(state). It continues by itself once "
+                + (mark.map { "\(volume) has \($0)." } ?? "there is room.")
+        }
+        return "\(listed(names)) paused. \(volume) is \(state); they continue by themselves once "
+            + (mark.map { "it has \($0)." } ?? "there is room.")
+    }
+
+    static func listed(_ names: [String]) -> String {
+        let shown = Array(names.prefix(3))
+        let more = names.count - shown.count
+        if more > 0 {
+            return shown.joined(separator: ", ") + " and \(more) more"
+        }
+        guard let last = shown.last, shown.count > 1 else { return shown.first ?? "" }
+        return shown.dropLast().joined(separator: ", ") + " and \(last)"
+    }
+
+    // As PauseReason words its mark.
+    private static func spoken(_ bytes: UInt64) -> String {
+        bytes.formatted(.byteCount(style: .file))
+    }
+
+    // In the order the categories name them: Start, Resume, the download page.
+    public var actions: [RecoveryAction] {
+        let offered: [RecoveryAction] =
+            switch subject {
+            case .ready(_, let name, _): [.start(machine: name, withoutNetwork: false, queue: false)]
+            case .creationStopped(_, _, let explanation): explanation.actions
+            default: []
+            }
+        let ranked = offered.compactMap { action in
+            NoticeAction(action).flatMap(NoticeAction.allCases.firstIndex(of:)).map { (action, $0) }
+        }
+        return Array(ranked.sorted { $0.1 < $1.1 }.map(\.0).prefix(Explanation.maximumActions))
+    }
+
+    public var category: String {
+        if case .diffTaken = subject { return Self.diffCategory }
+        return Self.category(of: actions.compactMap { NoticeAction($0) })
+    }
+}
+
+// An action a notification offers, by its identifier in the notification's category: what the library performs and
+// discards nothing. Deleting and a start from the disk stay in the app, which asks again.
+public enum NoticeAction: String, CaseIterable, Sendable {
+    case start
+    case resume
+    case resumeFile = "resume-file"
+    case page
+
+    public init?(_ action: RecoveryAction) {
+        switch action {
+        case .start(_, false, false): self = .start
+        case .resumeCreation(_, nil): self = .resume
+        case .resumeCreation(_, .some): self = .resumeFile
+        case .openPage: self = .page
+        default: return nil
+        }
+    }
+}
+
+// What osmatesd holds for the app, with its start: notices do not outlive it.
+public struct NoticePage: Codable, Hashable, Sendable {
+    public var startedAt: Date
+    public var notices: [Notice]
+
+    public init(startedAt: Date, notices: [Notice]) {
+        self.startedAt = startedAt
+        self.notices = notices
+    }
+}

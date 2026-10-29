@@ -80,6 +80,33 @@ final class AppLinkUITests: XCTestCase {
         XCTAssertNotEqual(picker.value as? String, "All Machines")
     }
 
+    // While OSMates is not in front, an agent's question about a machine goes to that machine's thread at the active
+    // level (ADR-0110 point 10), as the app's notice log says.
+    @MainActor
+    func testAQuestionGoesToItsMachinesThread() throws {
+        _ = try machine()
+        let allowed = try XCTUnwrap(made.last)
+        let other = try machine()
+        let otherName = try XCTUnwrap(made.last)
+        let log = FileManager.default.temporaryDirectory.appending(path: "osmates-approvals-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: log) }
+        app.launchArguments += ["-TestNoticeLog", log.path]
+        app.launch()
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 30))
+        let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
+        finder.activate()
+        XCTAssertTrue(finder.wait(for: .runningForeground, timeout: 5))
+        let session = try UITestSupport.mcpSession(on: allowed)
+        defer { session.end() }
+
+        _ = try session.start("vm_info", ["vm": otherName])
+
+        let text = { (try? String(contentsOf: log, encoding: .utf8)) ?? "" }
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 20) { text().contains("\"thread\":\"machine-\(other)\"") })
+        XCTAssertTrue(text().contains("\"level\":\"active\""), text())
+        XCTAssertTrue(text().contains("\"category\":\"approval\""), text())
+    }
+
     @MainActor
     func testAMalformedLinkOpensNoWindow() throws {
         let machine = try machine()

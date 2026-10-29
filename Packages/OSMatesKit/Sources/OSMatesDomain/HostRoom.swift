@@ -22,6 +22,11 @@ public enum HostRoom {
     public static let window = Duration.seconds(2)
     // How long a volume keeps its room before a paused machine continues.
     public static let settle = Duration.seconds(3)
+    // The pause's own quantity with a flat lead: shared blocks make any estimate of what machines can still write too
+    // low (ADR-0110).
+    public static let warning = reserve + (10 << 30)
+    public static let warningCleared = warning + margin
+    public static let roomCheck = Duration.seconds(15)
 }
 
 // One volume's free space, read again and again: whether a machine on it should pause, and when it can go on.

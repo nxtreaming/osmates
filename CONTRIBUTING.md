@@ -340,6 +340,17 @@ beside it: in Debug builds both read their report folders from `OSMATES_TEST_DIA
 at a copy of the anonymized reports in `Packages/OSMatesKit/Tests/OSMatesDomainTests/Fixtures/Diagnostics`, as
 `UpdateSheetUITests` serve an earlier `osmatesd` from a plan file
 ([ADR-0100](docs/adr/0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md)).
+`NotificationsUITests` replay notices from the file a Debug app's `TestNoticeFixture` default names, in place of
+`osmatesd`, each step once the test made the file it waits for, and read what the app posted, skipped and withdrew from
+the lines it writes to the file its `TestNoticeLog` default names; both go in as launch arguments, so none writes your
+defaults. They make Debian machines of their own, and the hang test brings its machine's window in front through the
+worker's application proxy, so stop every other running machine first. Allow OSMates to notify in System Settings >
+Notifications and keep any Focus off while they run;
+`testTheBannerShowsInNotificationCenter` looks for the banner in Notification Center and skips when none shows within
+10 seconds. `AppLinkUITests.testAQuestionGoesToItsMachinesThread` reads the same log. `IntegrationTests.Notices` needs
+a Debug build: it writes `TestNoticeLog` to the app's defaults, since `osmatesd` opens the app, and `TestLibraryFree` to
+`com.osmates.OSMates.Daemon`'s, which a Debug `osmatesd` reads as the library volume's free space at each room check,
+and deletes both at its end ([ADR-0110](docs/adr/0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md)).
 
 The agent's Windows tests need a Windows guest with a user signed in, and LocalSystem outside the agent's job: a
 process in that job cannot start one in the user's session. Build them with

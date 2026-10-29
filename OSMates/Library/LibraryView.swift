@@ -138,17 +138,12 @@ struct LibraryView: View {
         .onAppear {
             model.selection = VirtualMachineID(storedSelection)
             model.isActive = scenePhase == .active
-            model.isAppActive = NSApp.isActive
         }
         // The scene stays active while another app is in use, so coming back from System Settings shows here.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            model.isAppActive = true
             registration.refresh()
             license.reload()
             Task { await update.check() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
-            model.isAppActive = false
         }
         // The library met osmatesd of another build, which the update reads (ADR-0093 point 8).
         .onChange(of: model.otherBuild) { _, identity in

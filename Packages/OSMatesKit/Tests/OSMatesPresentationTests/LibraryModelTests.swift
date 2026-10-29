@@ -768,45 +768,43 @@ import Testing
         _ = try? await creating.value
     }
 
-    // ADR-0082 point 11: the app tells the person of a diff OSMates took at a stop, not of one they asked for.
-    @Test func announcesOnlyTheDiffsTakenAtAStop() async throws {
-        let notices = DiffNotices()
-        let model = LibraryModel(
-            service: service, jobs: jobs, reconnections: reconnections, ssh: ssh.setup(),
-            timing: LibraryModel.Timing(
-                eventWait: .milliseconds(200), creationPoll: .milliseconds(20), thumbnailPoll: .milliseconds(20),
-                retry: .milliseconds(20)),
-            announceDiff: { notices.list.append($0) })
-        let sandbox = try await machine("sbx")
+    // A notification's click: the machine selected, and the window of one that runs (ADR-0110 point 11).
+    @Test func revealSelectsAMachineOrCreation() async throws {
+        let stopped = try await machine("quiet", display: DisplaySpec(width: 1280, height: 800))
+        let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
+        try await runMachine(desk)
+        let cut = MachineCreation(request: request("cut"))
+        await store.record(cut)
+        let model = makeModel()
         let running = try await run(model)
+        model.isAppActive = true
 
-        service.inject(
-            [
-                (path: "/d/sbx-1.patch", changes: 2, returnPaths: 1, atStop: false),
-                (path: "/d/sbx-2.patch", changes: 3, returnPaths: 0, atStop: true),
-            ].enumerated().map { index, diff in
-                VirtualMachineEvent(
-                    sequence: 1_000_000 + UInt64(index), machine: sandbox.id, name: "sbx",
-                    kind: .workspaceDiffTaken(
-                        path: diff.path, changes: diff.changes, returnPaths: diff.returnPaths, atStop: diff.atStop))
-            })
-
-        try await until { !notices.list.isEmpty }
-        #expect(
-            notices.list == [
-                LibraryModel.DiffNotice(machine: "sbx", patchPath: "/d/sbx-2.patch", changes: 3, returnPaths: 0)
-            ])
+        #expect(item(model, "cut")?.isCreation == true && item(model, "cut")?.canResume == true)
+        await model.reveal(cut.id)
+        #expect(model.selection == cut.id && model.windowRequest == nil)
+        await model.reveal(stopped.id)
+        #expect(model.selection == stopped.id && model.windowRequest == nil)
+        await model.reveal(desk.id)
+        #expect(model.selection == desk.id)
+        #expect(model.windowRequest == LibraryModel.WindowRequest(machine: desk.id, worker: 7))
         running.cancel()
+    }
+
+    // A hidden launch may not have loaded the library: an action loads it first.
+    @Test func anActionWaitsForTheLoad() async throws {
+        _ = try await machine("dev")
+        let model = makeModel()
+        #expect(!model.isLoaded)
+
+        #expect(await model.waitUntilLoaded(within: .seconds(5)))
+        #expect(item(model, "dev") != nil)
+        _ = await model.perform(.start(machine: "dev", withoutNetwork: false, queue: false))
+        try await until { launcher.launched.count == 1 }
     }
 }
 
 struct TestFailure: Error, CustomStringConvertible {
     var description = "simulated failure"
-}
-
-@MainActor
-final class DiffNotices {
-    var list: [LibraryModel.DiffNotice] = []
 }
 
 // The library shows which agent uses a machine, takes it from the agent and gives it back (ADR-0085).

@@ -85,21 +85,6 @@ public final class LibraryModel {
         public var app: SSHApp?
     }
 
-    // A workspace's diff OSMates took at a machine's stop, which the app tells the person of (ADR-0082).
-    public struct DiffNotice: Hashable, Sendable {
-        public var machine: String
-        public var patchPath: String
-        public var changes: Int
-        public var returnPaths: Int
-
-        public init(machine: String, patchPath: String, changes: Int, returnPaths: Int) {
-            self.machine = machine
-            self.patchPath = patchPath
-            self.changes = changes
-            self.returnPaths = returnPaths
-        }
-    }
-
     // A worker whose window to bring forward.
     public struct WindowRequest: Hashable, Sendable {
         public var machine: VirtualMachineID
@@ -169,6 +154,9 @@ public final class LibraryModel {
     // The welcome's first machine, started once it joins the library, by name, with whether its creation was listed
     // (ADR-0106).
     private var startsOnceCreated: [String: Bool] = [:]
+    // Those it started, whose ready notice their window takes the place of (ADR-0110 point 9). By id: another machine
+    // may take the name later.
+    private var startedOnceCreated: Set<VirtualMachineID> = []
     private var thumbnailsShown: [VirtualMachineID: LibraryEntry.State] = [:]
     private var infoRequest: Task<Void, Never>?
     // Compactions the listing named or that started from here, with their progress, while their jobs run. Each job is
@@ -177,14 +165,11 @@ public final class LibraryModel {
     private var followedCompactions: Set<JobID> = []
     private var compactionsStartedHere: Set<JobID> = []
 
-    private let announceDiff: @MainActor (DiffNotice) -> Void
-
     // `reconnections` yields when the connection to osmatesd ended, as `DaemonConnection.interruptions` does.
     public init(
         service: any VirtualMachineService, jobs: any JobService, reconnections: AsyncStream<Void>, ssh: SSHSetup,
-        timing: Timing = Timing(), announceDiff: @escaping @MainActor (DiffNotice) -> Void = { _ in }
+        timing: Timing = Timing()
     ) {
-        self.announceDiff = announceDiff
         self.service = service
         self.jobs = jobs
         self.reconnections = reconnections
@@ -369,7 +354,6 @@ public final class LibraryModel {
                 // A daemon that restarted numbers its events from 1 again.
                 guard try await service.status().startedAt == status?.startedAt else { return }
                 noteNetworks(in: events)
-                announceDiffs(in: events)
                 if !events.isEmpty {
                     try await reloadListing()
                 }
@@ -393,15 +377,6 @@ public final class LibraryModel {
                 guestNetworks[event.machine] = nil
             default:
                 break
-            }
-        }
-    }
-
-    private func announceDiffs(in events: [VirtualMachineEvent]) {
-        for event in events {
-            if case .workspaceDiffTaken(let path, let changes, let returnPaths, true) = event.kind {
-                announceDiff(
-                    DiffNotice(machine: event.name, patchPath: path, changes: changes, returnPaths: returnPaths))
             }
         }
     }
@@ -573,6 +548,26 @@ public final class LibraryModel {
         windowRequest = nil
     }
 
+    // A notification's subject: the machine or creation selected, and the window of one that runs (ADR-0110 point
+    // 11), through the path a start from here takes (ADR-0074).
+    public func reveal(_ id: VirtualMachineID) async {
+        guard let item = item(id) else { return }
+        selection = id
+        if item.canShowWindow {
+            await showWindow(of: item)
+        }
+    }
+
+    // A notification's action waits for the library, which a hidden launch may not have loaded: it loads it then.
+    public func waitUntilLoaded(within limit: Duration) async -> Bool {
+        let deadline = ContinuousClock.now + limit
+        while !isLoaded, ContinuousClock.now < deadline, !Task.isCancelled {
+            if await load() { break }
+            try? await Task.sleep(for: timing.retry)
+        }
+        return isLoaded
+    }
+
     public func performPrimaryAction(on item: LibraryEntry) async {
         switch item.primaryAction {
         case .showWindow: await showWindow(of: item)
@@ -742,6 +737,10 @@ public final class LibraryModel {
         startsOnceCreated[name] != nil
     }
 
+    public func startsItself(_ id: VirtualMachineID, named name: String) -> Bool {
+        startsWhenCreated(name) || startedOnceCreated.contains(id)
+    }
+
     // Once: a creation that failed, was interrupted or went, and a machine the person started or deleted first, are
     // forgotten.
     private func startCreatedMachines() {
@@ -756,6 +755,7 @@ public final class LibraryModel {
             }
             startsOnceCreated[name] = nil
             if item.state == .stopped, item.canStart {
+                startedOnceCreated.insert(item.id)
                 // Its own task: the start reloads the listing that called this.
                 Task { await start(item) }
             }

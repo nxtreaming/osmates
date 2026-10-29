@@ -96,8 +96,14 @@ let hostNetwork = SystemHostNetwork()
         let bytes = UserDefaults.standard.integer(forKey: "TestRoomToRun")
         return bytes > 0 ? UInt64(bytes) : HostRoom.toRun
     }
+    // The room warning reads it at each check, without filling a disk; the worker's pause still reads statfs (ADR-0110).
+    let libraryFree: @Sendable () -> UInt64? = {
+        let bytes = UserDefaults.standard.integer(forKey: "TestLibraryFree")
+        return bytes > 0 ? UInt64(bytes) : nil
+    }
 #else
     let roomToRun: @Sendable () -> UInt64 = { HostRoom.toRun }
+    let libraryFree: @Sendable () -> UInt64? = { nil }
 #endif
 let store = FileMachineStore(
     sshConfiguration: sshConfiguration, guestAgent: guestAgents[.linux], windowsGuestAgent: guestAgents[.windows],
@@ -153,6 +159,15 @@ let supervisor = VirtualMachineSupervisor(
     systems: DefaultsHostSystemHistory()
 )
 let recorder = SessionRecorder(store: recordingStore, source: supervisor, audit: trail)
+// What the person is told: osmatesd decides, and only the app posts (ADR-0110).
+let noticeLogger = Logger(subsystem: "com.osmates.OSMates", category: "notices")
+let notices = Notices(
+    source: SupervisorNoticeSource(supervisor: supervisor, library: library, freeOverride: libraryFree),
+    presenter: presenter,
+    onChange: { notice in
+        noticeLogger.notice(
+            "\(notice.id.rawValue, privacy: .public) \(notice.isWithdrawn ? "withdrawn" : "due", privacy: .public)")
+    })
 // osmatesd exits only once its recordings and then the trail are closed: at SIGTERM, a restart for another build and
 // an update's end.
 let closeAndExit: @Sendable () -> Void = {
@@ -180,6 +195,10 @@ if installed.own != .replaced {
         await supervisor.record(with: recorder)
         await trail.open()
         await recorder.start()
+    }
+    Task {
+        await supervisor.notify(with: notices)
+        await notices.run()
     }
 }
 // Downloads an earlier osmatesd left go on by themselves; an installation goes on once its worker rejoins. What an
@@ -223,6 +242,7 @@ do {
         auditing: reader,
         recording: recorder,
         recordings: recordingReader,
+        notices: notices,
         daemonLog: { since, limit in try ProcessLog.text(since: since, limit: limit) },
         commandLineClient: { pid in
             access.commandLineClient(pid, signedAs: UpdateBootstrap.commandLineIdentifier).map {

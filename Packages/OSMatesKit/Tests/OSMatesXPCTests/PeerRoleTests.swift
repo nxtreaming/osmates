@@ -107,6 +107,42 @@ import Testing
         #expect(Self.refusal(fromCommandLine) != nil)
     }
 
+    // The person's notices are the app's alone, safe to send again, and reach no agent (ADR-0110 point 2).
+    @Test func onlyTheAppFollowsNotices() async throws {
+        let requests: [DaemonRequest] = [
+            .notices(after: nil, wait: .zero, delivering: true), .handleNotice(.room, sequence: 1),
+        ]
+        for request in requests {
+            #expect(request.allowedCallers == [.app], "\(request)")
+            #expect(request.isReadOnly, "\(request)")
+        }
+        var router = router
+        router.notices = Notices(source: FakeNoticeSource(), presenter: FakeNoticePresenter())
+
+        let app = peer(.app)
+        let fromApp = await router.respond(to: .success((requests[0], nil)), from: app, isFirst: app.receive()).0
+        guard case .notices(let page) = fromApp else {
+            Issue.record("The app follows the notices: \(fromApp)")
+            return
+        }
+        #expect(page.notices.isEmpty)
+        let handled = await router.respond(to: .success((requests[1], nil)), from: app, isFirst: app.receive()).0
+        guard case .done = handled else {
+            Issue.record("The app handles a notice: \(handled)")
+            return
+        }
+        for request in requests {
+            let commandLine = peer(.commandLine)
+            let reply = await router.respond(
+                to: .success((request, nil)), from: commandLine, isFirst: commandLine.receive()
+            ).0
+            #expect(Self.refusal(reply) != nil, "\(request)")
+            let agent = await agentPeer()
+            let refused = await router.respond(to: .success((request, nil)), from: agent, isFirst: agent.receive()).0
+            #expect(Self.refusal(refused) != nil, "\(request)")
+        }
+    }
+
     @Test func anAgentSessionCannotReachPersonOnlyRequests() async throws {
         let peer = await agentPeer()
         #expect(peer.caller == .agent)

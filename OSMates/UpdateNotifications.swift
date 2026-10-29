@@ -11,9 +11,13 @@ final class UpdateNotifications {
     static let category = UNNotificationCategory(
         identifier: identifier,
         actions: [UNNotificationAction(identifier: finishAction, title: String(localized: "Finish Update…"))],
-        intentIdentifiers: [])
+        intentIdentifiers: [], options: [.hiddenPreviewsShowTitle])
     weak var update: UpdateModel?
-    private var isAuthorized: Bool?
+    private let authorization: NotificationAuthorization
+
+    init(authorization: NotificationAuthorization) {
+        self.authorization = authorization
+    }
 
     func askToFinish() {
         post(
@@ -28,17 +32,15 @@ final class UpdateNotifications {
 
     private func post(title: String, body: String, info: [String: String]) {
         Task {
-            let center = UNUserNotificationCenter.current()
-            if isAuthorized == nil {
-                isAuthorized = (try? await center.requestAuthorization(options: [.alert])) ?? false
-            }
-            guard isAuthorized == true else { return }
+            await authorization.ask()
             let content = UNMutableNotificationContent()
             content.title = title
             content.body = body
+            content.interruptionLevel = .active
             content.categoryIdentifier = Self.identifier
             content.userInfo = info
-            try? await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+            try? await UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
         }
     }
 

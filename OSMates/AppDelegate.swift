@@ -30,8 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let commands = ["--register-daemon", "--unregister-daemon", FinishUpdateCommand.argument]
-        if !commands.contains(where: arguments.contains) {
+        if !OSMatesApp.runsCommand {
             OSMatesApp.updater.start()
         }
     }

@@ -56,6 +56,7 @@ public final class DaemonListener: Sendable {
         auditing: any AuditService,
         recording: (any SessionRecording)? = nil,
         recordings: (any RecordingService)? = nil,
+        notices: (any NoticeService)? = nil,
         daemonLog: @escaping DaemonLogReader,
         commandLineClient: @escaping CommandLineClient,
         exit: @escaping @Sendable () -> Void
@@ -65,7 +66,8 @@ public final class DaemonListener: Sendable {
         let router = Router(
             person: person, coordinator: coordinator, openAgentSession: openAgentSession, networkObject: networkObject,
             build: build, host: host, restart: restart, audit: audit, auditing: auditing,
-            commandLineClient: commandLineClient, recording: recording, recordings: recordings, daemonLog: daemonLog)
+            commandLineClient: commandLineClient, recording: recording, recordings: recordings, notices: notices,
+            daemonLog: daemonLog)
         do {
             let listeners = try PeerRole.allCases.map { role in
                 try XPCListener(
@@ -209,6 +211,8 @@ struct Router: Sendable {
     // Agents' sessions on recorded machines, and the recordings' pages (ADR-0101).
     var recording: (any SessionRecording)? = nil
     var recordings: (any RecordingService)? = nil
+    // The person's notices, which only the app follows (ADR-0110).
+    var notices: (any NoticeService)? = nil
     var daemonLog: DaemonListener.DaemonLogReader? = nil
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
@@ -588,6 +592,13 @@ struct Router: Sendable {
                 return (.recordings(try await recorded().recordings(machine: machine)), nil)
             case .recordingIndex(let query):
                 return (.recordingIndex(try await recorded().recordingIndex(query)), nil)
+            case .notices(let sequence, let wait, let delivering):
+                return (
+                    .notices(try await noticed().notices(after: sequence, waiting: wait, delivering: delivering)), nil
+                )
+            case .handleNotice(let id, let sequence):
+                try await noticed().handleNotice(id, sequence: sequence)
+                return (.done, nil)
             case .daemonLog(let since, let limit):
                 guard (1...Self.maximumDaemonLog).contains(limit) else {
                     throw ServiceError.invalidInput("osmatesd's log is read in 1 to \(Self.maximumDaemonLog) bytes.")
@@ -624,6 +635,11 @@ extension Router {
     private func recorded() throws -> any RecordingService {
         guard let recordings else { throw ServiceError.invalidInput("This osmatesd keeps no recordings.") }
         return recordings
+    }
+
+    private func noticed() throws -> any NoticeService {
+        guard let notices else { throw ServiceError.invalidInput("This osmatesd keeps no notices.") }
+        return notices
     }
 
     private func control(of peer: Peer) throws -> any MachineControl {

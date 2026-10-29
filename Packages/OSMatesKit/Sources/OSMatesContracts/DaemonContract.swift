@@ -146,6 +146,10 @@ public enum DaemonRequest: Codable, Sendable {
     // point 17); the reply is `.log`.
     case daemonLog(since: Date, limit: Int)
 
+    // The person's notices, which only the app follows and posts (ADR-0110 point 2).
+    case notices(after: UInt64?, wait: Duration, delivering: Bool)
+    case handleNotice(NoticeID, sequence: UInt64)
+
     // A client sends it again when its session was cut before the reply (ADR-0093 point 15).
     public var isReadOnly: Bool {
         switch self {
@@ -153,7 +157,7 @@ public enum DaemonRequest: Codable, Sendable {
             .latestRestoreImage, .library, .thumbnail, .offeredChecksum, .storageEstimate, .listSnapshots,
             .snapshotScreen, .resourceLimits, .log, .events, .job, .jobOutput, .listJobs, .machineAccess, .approvals,
             .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
-            .recordingIndex, .daemonLog:
+            .recordingIndex, .daemonLog, .notices, .handleNotice:
             true
         default:
             false
@@ -165,7 +169,7 @@ public enum DaemonRequest: Codable, Sendable {
         switch self {
         case .checkIn, .rejoin, .report, .reportProgress, .reportStep, .record:
             [.worker]
-        case .approvals, .answerApproval:
+        case .approvals, .answerApproval, .notices, .handleNotice:
             [.app]
         case .permissions, .grant, .revoke, .sshEndpoint, .openGuestStream, .editSnapshot, .bringBackStatus,
             .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog:
@@ -243,6 +247,7 @@ public enum DaemonReply: Codable, Sendable {
     case auditVerification(AuditVerification)
     case recordings([RecordingSummary])
     case recordingIndex(RecordingIndexPage)
+    case notices(NoticePage)
     case done
     case failure(ServiceError)
     case rejected(String)

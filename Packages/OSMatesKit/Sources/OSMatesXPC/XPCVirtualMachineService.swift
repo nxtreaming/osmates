@@ -404,3 +404,15 @@ extension XPCVirtualMachineService: DaemonLog {
         }
     }
 }
+
+extension XPCVirtualMachineService: NoticeService {
+    public func notices(after sequence: UInt64?, waiting wait: Duration, delivering: Bool) async throws -> NoticePage {
+        try await send(.notices(after: sequence, wait: wait, delivering: delivering), "notices") {
+            if case .notices(let page) = $0 { page } else { nil }
+        }
+    }
+
+    public func handleNotice(_ id: NoticeID, sequence: UInt64) async throws {
+        try await perform(.handleNotice(id, sequence: sequence), "handleNotice")
+    }
+}

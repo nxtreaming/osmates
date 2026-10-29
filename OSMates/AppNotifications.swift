@@ -1,20 +1,27 @@
-import Foundation
+import AppKit
+import OSMatesDomain
 import UserNotifications
 
 // The app's one delegate of the notification center, which has a single one, and its categories, which it replaces
-// as a set: agents' questions (ADR-0077), workspace diffs taken at a stop (ADR-0082) and updates (ADR-0093).
+// as a set: agents' questions (ADR-0077), workspace diffs taken at a stop (ADR-0082), updates (ADR-0093) and
+// osmatesd's notices (ADR-0110). They share one request for permission.
 @MainActor
 final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
-    let approvals = ApprovalNotifier()
+    let authorization = NotificationAuthorization()
+    let approvals: ApprovalNotifier
     let diffs = WorkspaceNotifications()
-    let update = UpdateNotifications()
+    let update: UpdateNotifications
+    let notices: NoticeNotifications
 
     override init() {
+        approvals = ApprovalNotifier(authorization: authorization)
+        update = UpdateNotifications(authorization: authorization)
+        notices = NoticeNotifications(authorization: authorization, diffs: diffs)
         super.init()
         let center = UNUserNotificationCenter.current()
-        center.setNotificationCategories([
-            ApprovalNotifier.category, WorkspaceNotifications.category, UpdateNotifications.category,
-        ])
+        center.setNotificationCategories(
+            Set([ApprovalNotifier.category, WorkspaceNotifications.category, UpdateNotifications.category])
+                .union(NoticeNotifications.categories))
         center.delegate = self
     }
 
@@ -27,22 +34,34 @@ final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
         let info = content.userInfo.reduce(into: [String: String]()) { info, entry in
             if let key = entry.key as? String, let value = entry.value as? String { info[key] = value }
         }
-        await MainActor.run {
-            switch category {
-            case ApprovalNotifier.identifier: approvals.respond(to: action, info: info)
-            case WorkspaceNotifications.identifier: diffs.respond(info: info)
-            case UpdateNotifications.identifier: update.respond(info: info)
-            default: break
-            }
+        await respond(category: category, action: action, info: info)
+    }
+
+    private func respond(category: String, action: String, info: [String: String]) {
+        switch category {
+        case ApprovalNotifier.identifier: approvals.respond(to: action, info: info)
+        case WorkspaceNotifications.identifier: diffs.respond(info: info)
+        case UpdateNotifications.identifier: update.respond(info: info)
+        // Its own task: an action may wait for the library to load.
+        case _ where Notice.categories.contains(category):
+            Task { await notices.respond(action: action, info: info) }
+        default: break
         }
     }
 
-    // In front, an agent's question shows as its sheet; a diff shows as a banner still.
+    // In front, an agent's question shows as its sheet; a creation stays in the list, which the library shows; a
+    // hang, a diff and an update show as banners, and the volume with its sound.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        let category = notification.request.content.categoryIdentifier
-        return category == WorkspaceNotifications.identifier || category == UpdateNotifications.identifier
-            ? [.banner, .list] : []
+        let request = notification.request
+        switch request.content.categoryIdentifier {
+        case ApprovalNotifier.identifier: return []
+        case WorkspaceNotifications.identifier, UpdateNotifications.identifier: return [.banner, .list]
+        default:
+            let id = NoticeID(rawValue: request.identifier)
+            if id == .room { return [.banner, .list, .sound] }
+            return id.isHang ? [.banner, .list] : [.list]
+        }
     }
 }

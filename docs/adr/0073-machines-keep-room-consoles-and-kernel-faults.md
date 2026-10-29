@@ -28,6 +28,9 @@
   hold the message.
   Amended by [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): room is worded as what
   to free, a write that fills the volume says so, and a refusal while a machine is paused for room can work later.
+  Point 1 is amended by [ADR-0110](0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md):
+  osmatesd warns the person when the library's volume has less than the reserve plus 10 GiB free, and names the machines
+  paused for room.
 - Date: 2026-10-24
 - Evidence: `HostRoomTests`, `VolumeWatchTests`, `GuestKernelFaultTests`, `CloudInitSeedTests`
   (`logsTheKernelConsoleFromTheSecondBoot`, `grubTakesOutTheImagesConsoles`), `VirtualMachineStateTests`,
