@@ -181,7 +181,7 @@ public final class FakeAuditService: AuditService {
             let page = Array(state.entries[min(start, state.entries.count)...].prefix(pageSize))
             let next =
                 start + page.count < state.entries.count
-                ? page.last.map { AuditCursor(file: $0.file, line: $0.line) } : nil
+                ? page.last.map { AuditCursor(file: $0.file, line: $0.line, offset: 0) } : nil
             return AuditPage(entries: page, next: next)
         }
     }

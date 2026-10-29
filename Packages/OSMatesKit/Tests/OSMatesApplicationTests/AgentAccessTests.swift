@@ -608,4 +608,122 @@ import Testing
             try await access.openSession(AgentSessionHello(processIdentifier: 701, profile: .full))
         }
     }
+
+    // MARK: - Replacing a client's grants on a target, and what a creator may do (ADR-0107 points 4 and 5)
+
+    // As the Agents window sends it: the client by its key.
+    func replace(_ scopes: Set<AgentScope>, on target: GrantRequest.Target, for duration: GrantDuration = .always)
+        async throws
+    {
+        let claude = try #require(try await access.permissions().clients.first { $0.client.name == "claude-code" })
+        _ = try await world.person.grant(
+            GrantRequest(
+                client: claude.client.key, target: target, scopes: scopes, duration: duration, replacing: true))
+    }
+
+    @Test func aReplacingGrantTakesThePlaceOfTheClientsGrantsOnItsTarget() async throws {
+        let session = try await world.session()
+        let dev = try await world.facts(world.machine())
+        _ = try await world.machine("other")
+        try await world.grant([.observe], on: .machine("dev"), for: .always)
+        try await world.grant([.input], on: .machine("dev"), for: .day)
+        let ticket = try await world.ticket { try await access.authorize(.snapshot(dev), for: session, on: dev) }
+        try await access.answer(ticket.id, with: .allow(duration: .session, scopes: [.snapshots]))
+        try await world.grant([.observe], on: .machine("other"), for: .always)
+        try await world.grant([.observe], on: .machine("dev"), to: AgentWorld.codex.executable, for: .always)
+        let saves = world.permissions.saves
+
+        try await replace([.execUser], on: .machine("dev"))
+
+        #expect(world.permissions.saves == saves + 1, "Permissions.json is written once")
+        let grants = try await access.permissions().grants
+        let claude = try #require(world.permissions.book?.clients.first { $0.client.name == "claude-code" }).client
+        let onDev = grants.filter { $0.clientKey == claude.key && $0.target == .machine(dev.id) }
+        #expect(onDev.map(\.scopes) == [[.execUser]] && onDev.first?.duration == .always)
+        #expect(grants.contains { $0.clientKey == claude.key && $0.target != .machine(dev.id) })
+        #expect(grants.contains { $0.clientKey != claude.key && $0.target == .machine(dev.id) })
+        _ = try await world.ticket { try await access.authorize(.snapshot(dev), for: session, on: dev) }
+        _ = try await world.ticket { try await access.authorize(.input(dev), for: session, on: dev) }
+    }
+
+    @Test func aReplacingGrantClearsTheConfirmationWait() async throws {
+        let session = try await world.session()
+        let dev = try await world.facts(world.machine())
+        try await world.grant([.observe, .input], on: .machine("dev"), for: .always)
+        try await access.sessionEnded(on: dev.id, holder: session.process, creator: nil)
+
+        try await replace([.observe], on: .machine("dev"))
+
+        try await access.authorize(.observe(dev), for: session, on: dev)
+        #expect(try await access.permissions().grants.allSatisfy { !$0.needsConfirmation })
+    }
+
+    @Test func aReplacingGrantAnswersTheQuestionsItCovers() async throws {
+        let session = try await world.session()
+        let dev = try await world.facts(world.machine())
+        let asked = try await world.ticket { try await access.authorize(.input(dev), for: session, on: dev) }
+
+        try await replace([.input], on: .machine("dev"))
+
+        #expect(try await access.waitForApproval(asked.id, for: session, waiting: .zero) == .allowed)
+        #expect(try await access.permissions().questions.isEmpty)
+    }
+
+    @Test func aGrantWithoutReplacingStillAdds() async throws {
+        _ = try await world.machine()
+        try await world.grant([.observe], on: .machine("dev"), for: .always)
+        try await world.grant([.input], on: .machine("dev"), for: .day)
+        #expect(Set(world.permissions.book?.grants.map(\.scopes) ?? []) == [[.observe], [.input]])
+    }
+
+    // The book's write fails: the stored grants and the session's stay as they were.
+    @Test func aFailedWriteChangesNothing() async throws {
+        let session = try await world.session()
+        let dev = try await world.facts(world.machine())
+        try await world.grant([.observe], on: .machine("dev"), for: .always)
+        let ticket = try await world.ticket { try await access.authorize(.input(dev), for: session, on: dev) }
+        try await access.answer(ticket.id, with: .allow(duration: .session, scopes: [.input]))
+        let before = try await access.permissions().grants
+        world.permissions.fail("The volume is full.")
+
+        await #expect(throws: ServiceError.self) { try await replace([.snapshots], on: .machine("dev")) }
+
+        world.permissions.fail(nil)
+        #expect(try await access.permissions().grants == before)
+        try await access.authorize(.input(dev), for: session, on: dev)
+    }
+
+    @Test func creatorAccessOfAnOriginalFollowsLifecycleOnNewMachines() async throws {
+        let session = try await world.session()
+        let made = try await world.supervisor.createMachine(
+            MachineRequest(
+                name: "made", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
+                creator: session.client.key))
+        let facts = try await world.facts(made)
+        #expect(try await access.permissions(machines: [facts]).creatorAccess.map(\.scopes) == [[]])
+
+        try await world.grant([.lifecycle], on: .newMachines)
+
+        let access = try await world.person.permissions().creatorAccess
+        #expect(
+            access == [
+                CreatorAccess(
+                    machine: made.id, client: session.client.key,
+                    scopes: Set(AgentScope.allCases).subtracting([.hostTransfer, .network]))
+            ])
+    }
+
+    @Test func creatorAccessOfACloneIsWhatItMayDoOnTheOrigin() async throws {
+        let session = try await world.session()
+        let dev = try await world.machine()
+        try await world.grant([.observe, .input], on: .machine("dev"))
+        let clone = try await world.supervisor.cloneMachine(
+            CloneRequest(source: "dev", name: "copy", creator: session.client.key))
+
+        let made = try #require(try await world.person.permissions().creatorAccess.first { $0.machine == clone.id })
+        #expect(made.scopes == [.observe, .input] && made.origin == dev.id && made.client == session.client.key)
+
+        _ = try await world.person.revoke(RevokeRequest(client: "claude-code", target: .machine("dev")))
+        #expect(try await world.person.permissions().creatorAccess.first { $0.machine == clone.id }?.scopes == [])
+    }
 }

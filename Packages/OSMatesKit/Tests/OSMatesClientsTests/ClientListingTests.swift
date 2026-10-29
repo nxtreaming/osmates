@@ -104,4 +104,18 @@ import Testing
         #expect(one.clients.map(\.installed) != other.clients.map(\.installed))
         #expect(one.clients.map { $0.files.map(\.registered) } != other.clients.map { $0.files.map(\.registered) })
     }
+
+    // The app reads the same profile: arguments that name none show as they are.
+    @Test func showsArgumentsThatNameNoProfile() throws {
+        let home = try Self.home()
+        defer { try? FileManager.default.removeItem(at: home) }
+        try Self.write(
+            #"{"mcpServers": {"osmates": {"command": "\#(Self.osmates)", "args": ["mcp", "--profile", "all"]}}}"#,
+            to: ".cursor/mcp.json", in: home)
+
+        let cursor = try #require(Self.listing(home: home).clients.first { $0.id == "cursor" })
+
+        let registered = try #require(cursor.files.first?.registered)
+        #expect(registered.profile == "mcp --profile all" && registered.thisOSMates)
+    }
 }

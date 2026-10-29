@@ -31,7 +31,7 @@ struct MachineSettingsWindow: View {
             guard let daemon else { return }
             let model = MachineSettingsModel(
                 machine: machine, service: daemon.service, jobs: daemon.jobs, memory: MachineSettingsMemory(),
-                requestedPane: requests.takePane(of: machine), recordings: daemon.recordings)
+                requestedPane: requests.takePane(of: machine), recordings: daemon.recordings, access: daemon.access)
             self.model = model
             await model.run()
             if model.isGone {
@@ -77,8 +77,8 @@ struct MachineSettingsView: View {
             Tab("Snapshots", systemImage: "clock.arrow.circlepath", value: MachineSettingsPane.snapshots) {
                 SnapshotPolicyPane(model: model)
             }
-            Tab("Recording", systemImage: "record.circle", value: MachineSettingsPane.recording) {
-                RecordingPane(model: model)
+            Tab("Agents", systemImage: "person.badge.key", value: MachineSettingsPane.agents) {
+                AgentsPane(model: model)
             }
         }
         .tabViewStyle(.sidebarAdaptable)
@@ -660,7 +660,7 @@ enum SettingsText {
         case .network: String(localized: "Network")
         case .sharing: String(localized: "Sharing")
         case .snapshots: String(localized: "Snapshots")
-        case .recording: String(localized: "Recording")
+        case .agents: String(localized: "Agents")
         }
     }
 

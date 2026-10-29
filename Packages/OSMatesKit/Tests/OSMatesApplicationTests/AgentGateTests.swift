@@ -204,6 +204,28 @@ import Testing
         }
     }
 
+    // Save in the Agents window replaces the client's grants on the machine: what it no longer ticks asks again at the
+    // next call (ADR-0107 point 4).
+    @Test func aReplacedGrantStopsTheNextCall() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        try await world.grant([.observe, .input], on: .machine("dev"), for: .always)
+        let gate = world.gate(try await world.session())
+        _ = try await gate.screenshot(of: machine.id)
+        try await gate.perform([.press(Keystroke(.a))], on: machine.id)
+
+        _ = try await world.person.grant(
+            GrantRequest(
+                client: AgentWorld.claude.executable, target: .machine("dev"), scopes: [.observe], duration: .always,
+                replacing: true))
+
+        _ = try await gate.screenshot(of: machine.id)
+        let ticket = try await world.ticket {
+            try await gate.perform([.press(Keystroke(.b))], on: machine.id)
+        }
+        #expect(try await world.question(ticket).subject.target == .machine(machine.id))
+    }
+
     // An agent's growth takes the lease, so its session's snapshot has the size before, which Undo gives back
     // (ADR-0088).
     @Test func undoGivesBackTheSizeBeforeAnAgentGrewTheDisk() async throws {

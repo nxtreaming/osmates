@@ -290,3 +290,13 @@ import Testing
         #expect(verification.prunes.isEmpty && verification.problems.isEmpty, "\(verification)")
     }
 }
+
+// A file's start from its name, which bounds reads by time (ADR-0107 point 8).
+@Suite struct AuditFileStartTests {
+    @Test func readsTheStartFromTheName() {
+        let date = Date(timeIntervalSince1970: 1_790_000_000)
+        #expect(AuditFile.start(of: AuditFile.name(first: 42, at: date)) == date)
+        #expect(AuditFile.start(of: "lock") == nil)
+        #expect(AuditFile.start(of: "000000000001-garbage.jsonl") == nil)
+    }
+}

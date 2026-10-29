@@ -168,7 +168,7 @@ public actor AuditTrail: AuditRecorder {
     ) {
         var passed: String?
         for name in AuditFile.ordered(files.map(\.name)).reversed() {
-            let (lines, rest) = AuditLine.lines(of: try store.read(name, upTo: nil))
+            let (lines, rest) = AuditLine.lines(of: try store.read(name, from: 0, upTo: nil))
             var found = passed ?? (rest == nil ? "complete" : "incomplete")
             for (index, line) in lines.enumerated().reversed() {
                 guard case .success(let parsed) = AuditLine.parse(line) else {

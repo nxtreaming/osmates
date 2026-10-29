@@ -36,6 +36,8 @@
   onboarding sheet and amends points 2 and 4: the registration's logic is `ServiceRegistration` in
   `OSMatesPresentation`, over the `LaunchAgentControl` port, and the first run registers without a click; after it,
   the library still offers Register.
+  [ADR-0107](0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md) adds a third kind of window, Agents, which the Window menu lists, and to
+  the Machine menu Show Agent Activity, Show Recordings and Agent Permissions….
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,

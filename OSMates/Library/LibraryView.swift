@@ -117,10 +117,8 @@ struct LibraryView: View {
         } message: { recoverable in
             Text(recoverable.recoverySuggestion ?? "")
         }
-        .focusedSceneValue(
-            \.library,
-            LibraryFocus(model: model, requests: requests, newMachine: newMachine, find: { searchFocused = true })
-        )
+        .focusedSceneValue(\.library, LibraryFocus(model: model, requests: requests, newMachine: newMachine))
+        .focusedSceneValue(\.find, { searchFocused = true })
         .onOpenURL { open($0) }
         // A deleted machine's Settings window forgets its last pane (ADR-0079).
         .onChange(of: model.items.map(\.id)) { _, ids in
@@ -279,8 +277,9 @@ struct LibraryView: View {
         }
     }
 
-    // A question's link brings it forward (ADR-0077); a machine's link only opens its window (ADR-0079); a license file
-    // is installed and Settings shows the result (ADR-0095). Anything else is dropped.
+    // A question's link brings it forward (ADR-0077); a machine's link only opens its window (ADR-0079), or the Agents
+    // window for it (ADR-0107); a license file is installed and Settings shows the result (ADR-0095). Anything else is
+    // dropped.
     private func open(_ url: URL) {
         if url.isFileURL, url.pathExtension.lowercased() == LicenseFile.pathExtension {
             Task {
@@ -307,6 +306,12 @@ struct LibraryView: View {
                 requests.requestPane(pane, of: link.machine)
             }
             openWindow(id: MachineSettingsWindow.id, value: link.machine)
+        case .activity:
+            requests.requestAgents(.activity, machine: link.machine)
+            openWindow(id: AgentsWindow.id)
+        case .recordings:
+            requests.requestAgents(.recordings, machine: link.machine)
+            openWindow(id: AgentsWindow.id)
         }
     }
 

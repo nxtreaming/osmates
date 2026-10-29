@@ -8,7 +8,7 @@ public protocol RecordingService: Sendable {
     func recordingIndex(_ query: RecordingIndexQuery) async throws -> RecordingIndexPage
 }
 
-public struct RecordingSummary: Codable, Hashable, Sendable {
+public struct RecordingSummary: Codable, Hashable, Sendable, Identifiable {
     public var id: RecordingID
     public var machine: VirtualMachineID
     public var name: String

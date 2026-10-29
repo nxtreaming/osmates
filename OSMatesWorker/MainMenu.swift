@@ -99,6 +99,10 @@ enum MainMenu {
         add(
             String(localized: "Machine Settings…"), #selector(MachineWindowController.showMachineSettings(_:)),
             to: menu)
+        add(
+            String(localized: "Show Agent Activity"), #selector(MachineWindowController.showAgentActivity(_:)),
+            to: menu)
+        add(String(localized: "Show Recordings"), #selector(MachineWindowController.showRecordings(_:)), to: menu)
         menu.addItem(.separator())
         add(String(localized: "Take Control"), #selector(MachineWindowController.takeControl(_:)), to: menu)
         add(String(localized: "Resume Agent"), #selector(MachineWindowController.resumeAgent(_:)), to: menu)

@@ -46,11 +46,24 @@ struct AgentsCommand: AsyncParsableCommand {
                 for grant in permissions.grants where grant.clientKey == client.key {
                     print("  " + describe(grant, names: permissions.machineNames))
                 }
+                for made in permissions.creatorAccess where made.client == client.key {
+                    print("  " + describe(made, names: permissions.machineNames))
+                }
             }
             for question in permissions.questions {
                 print(
                     "Open question \(question.id): \(question.client.displayName) asks to \(question.subject.summary).")
             }
+        }
+
+        // What making a machine gives its creator, which no grant takes away (ADR-0107 point 5).
+        private func describe(_ made: CreatorAccess, names: [VirtualMachineID: String]) -> String {
+            let machine = names[made.machine] ?? made.machine.description
+            let scopes = made.scopes.sorted().map(\.rawValue).joined(separator: ", ")
+            let ends =
+                made.origin.map { "what it may do on \(names[$0] ?? $0.description), which it cloned it from" }
+                ?? "while it may create machines"
+            return "\(machine): \(scopes.isEmpty ? "nothing" : scopes), as it made it, \(ends)"
         }
 
         private func describe(_ grant: PermissionGrant, names: [VirtualMachineID: String]) -> String {
@@ -79,7 +92,8 @@ struct AgentsCommand: AsyncParsableCommand {
                 Name the program by the path of its executable, which allows the build there now, even before its \
                 first call, or by a key or a name that `osmates agents list` shows; a name several builds share is \
                 refused. Scopes: \(AgentScope.allCases.map(\.rawValue).joined(separator: ", ")). \
-                A program signed by a team may be allowed always; others for 24 hours at most.
+                A program signed by a team may be allowed always; others for 24 hours at most. --replace takes the \
+                place of every grant the program has on the machine, its session's too, as the app's Save does.
                 """)
 
         @Argument(help: "The program's executable path, name or key.")
@@ -103,6 +117,9 @@ struct AgentsCommand: AsyncParsableCommand {
         @Option(name: .customLong("for"), help: "24h or always.")
         var duration: String
 
+        @Flag(help: "Replace what the client may do there instead of adding to it.")
+        var replace = false
+
         func validate() throws {
             guard (vm == nil) != !newMachines else { throw ValidationError("Give --vm <machine> or --new-machines.") }
             guard GrantDuration(rawValue: duration) == .day || GrantDuration(rawValue: duration) == .always else {
@@ -120,7 +137,7 @@ struct AgentsCommand: AsyncParsableCommand {
             let grant = try await makeService().grant(
                 GrantRequest(
                     client: absoluteIfPath(client), target: target, scopes: scopes, folders: folders,
-                    duration: GrantDuration(rawValue: duration) ?? .day))
+                    duration: GrantDuration(rawValue: duration) ?? .day, replacing: replace))
             let names = grant.scopes.sorted().map(\.rawValue).joined(separator: ", ")
             print(
                 "Allowed \(names) on \(vm ?? "new machines")"

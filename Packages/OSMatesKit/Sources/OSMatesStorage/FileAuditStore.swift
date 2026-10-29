@@ -234,10 +234,20 @@ public final class FileAuditStore: AuditStore, Sendable {
         return summary
     }
 
-    public func read(_ file: String, upTo length: UInt64?) throws -> Data {
+    public func fileNames() throws -> [String] {
+        guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) else { return [] }
+        return try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
+            .filter { AuditFile.firstSeq(of: $0) != nil }
+    }
+
+    public func read(_ file: String, from offset: UInt64, upTo end: UInt64?) throws -> Data {
         let handle = try handle(file)
-        guard let length else { return try handle.readToEnd() ?? Data() }
-        return try handle.read(upToCount: Int(length)) ?? Data()
+        if offset > 0 {
+            try handle.seek(toOffset: offset)
+        }
+        guard let end else { return try handle.readToEnd() ?? Data() }
+        guard end > offset else { return Data() }
+        return try handle.read(upToCount: Int(end - offset)) ?? Data()
     }
 
     // A file of the trail, never a link in its place.

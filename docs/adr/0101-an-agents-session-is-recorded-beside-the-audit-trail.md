@@ -26,6 +26,10 @@
   Points 5, 10 and 13 are amended by [ADR-0108](0108-input-names-the-frame-its-points-come-from.md): a recording's
   `frame` is the frame id, a screen is taken while the frame id is not the last kept screen's, and a video takes a frame
   when the frame id changes.
+  Points 14 to 16 are amended by [ADR-0107](0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md): a trajectory reads only its recording's span
+  of the trail, unfiltered; the app lists, shows and exports recordings in the Agents window; the recording setting moves
+  to a machine's Agents pane, whose Show Recordings opens them. `MachineSettingsUITests.testRecordingPane` in the
+  evidence is now `testAgentsPane`.
 - Date: 2026-10-28
 - Evidence: `AsciicastTests` (`filtersBothStreamsAsOne`, `leavesOutWhatATerminalTakesAsAString`,
   `dropsAnESCBeforeACharacterBeyondASCII`, `keepsATitleByItsNumbersValue`), `TrajectoryBuilderTests`

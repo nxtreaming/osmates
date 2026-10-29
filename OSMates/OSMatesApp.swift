@@ -25,7 +25,10 @@ struct OSMatesApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var library: LibraryModel
     @State private var approvals: ApprovalModel
-    @State private var agents: AgentsModel
+    @State private var agentApps: AgentAppsModel
+    @State private var permissions: PermissionsModel
+    @State private var activity: ActivityModel
+    @State private var recordings: RecordingsModel
     @State private var registration: ServiceRegistration
     @State private var welcome: WelcomeModel
     @State private var requests = WindowRequests()
@@ -46,7 +49,7 @@ struct OSMatesApp: App {
         let build = Self.installed.own.signature
         let connection = DaemonConnection.app(build: build)
         let service = XPCVirtualMachineService(connection: connection)
-        daemon = DaemonServices(service: service, jobs: service, recordings: service)
+        daemon = DaemonServices(service: service, jobs: service, recordings: service, access: service, audit: service)
         diagnostics = Self.diagnostics(service: service)
         let notifications = AppNotifications()
         self.notifications = notifications
@@ -70,7 +73,22 @@ struct OSMatesApp: App {
                 announce: notifications.approvals.announce, withdraw: notifications.approvals.withdraw))
         notifications.approvals.approvals = approvals
         _approvals = State(initialValue: approvals)
-        _agents = State(initialValue: AgentsModel(access: service))
+        _agentApps = State(
+            initialValue: AgentAppsModel(
+                setup: AgentAppsFactory.setup(
+                    osmates: Bundle.main.bundleURL.appending(path: "Contents/Helpers/osmates"),
+                    canRegister: !Self.launchAgent.isOnReadOnlyVolume)))
+        _permissions = State(initialValue: PermissionsModel(access: service))
+        _activity = State(initialValue: ActivityModel(audit: service, machines: service, recordings: service))
+        _recordings = State(
+            initialValue: RecordingsModel(
+                service: service, audit: service,
+                write: { export, folder in
+                    try await RecordingExportWriter(files: HostFiles()).write(
+                        export, to: folder.path(percentEncoded: false))
+                }))
+        // Quick Look's copies of recordings' screens that a crash left (ADR-0107 point 13).
+        try? HostFiles().remove(RecordingView.quickLookFolder.path(percentEncoded: false))
         let update = UpdateModel(
             transition: Self.transition(build: build, service: service),
             installedVersion: Self.installed.own.build?.version, relaunch: { Relaunch.now() },
@@ -199,7 +217,23 @@ struct OSMatesApp: App {
             UpdateCommands(updater: Self.updater)
             LibraryCommands()
             HelpCommands(requests: requests)
+            InspectorCommands()
         }
+
+        // The Window menu lists it, without a shortcut; it is not reopened at launch (ADR-0107 point 1).
+        Window("Agents", id: AgentsWindow.id) {
+            AgentsWindow()
+                .environment(requests)
+                .environment(\.daemon, daemon)
+                .environment(agentApps)
+                .environment(permissions)
+                .environment(activity)
+                .environment(recordings)
+        }
+        .defaultSize(width: 1100, height: 700)
+        .windowResizability(.contentMinSize)
+        .restorationBehavior(.disabled)
+        .handlesExternalEvents(matching: [])
 
         WindowGroup("Snapshots", id: SnapshotsWindow.id, for: VirtualMachineID.self) { $machine in
             if let machine {
@@ -236,7 +270,6 @@ struct OSMatesApp: App {
             SettingsView()
                 .environment(library)
                 .environment(registration)
-                .environment(agents)
                 .environment(Self.updater)
                 .environment(license)
         }

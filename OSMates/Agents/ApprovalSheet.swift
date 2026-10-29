@@ -177,11 +177,9 @@ private struct GrantChoices: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(AgentScope.allCases.filter(grant.offered.contains), id: \.self) { scope in
-                Toggle(isOn: binding(for: scope)) {
-                    Text(AgentText.scope(scope, administrator: grant.administrator))
-                }
-            }
+            ScopeToggles(
+                offered: AgentScope.allCases.filter(grant.offered.contains), administrator: grant.administrator,
+                scopes: $scopes)
             ForEach(grant.shares, id: \.name) { share in
                 Label(shareText(share), systemImage: "folder")
                     .font(.callout)
@@ -189,18 +187,6 @@ private struct GrantChoices: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-    }
-
-    private func binding(for scope: AgentScope) -> Binding<Bool> {
-        Binding(
-            get: { scopes.contains(scope) },
-            set: { isOn in
-                if isOn {
-                    scopes.insert(scope)
-                } else {
-                    scopes.remove(scope)
-                }
-            })
     }
 
     private func shareText(_ share: SharedFolder) -> String {

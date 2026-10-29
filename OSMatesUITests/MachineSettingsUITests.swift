@@ -149,15 +149,19 @@ final class MachineSettingsUITests: XCTestCase {
                 .waitForExistence(timeout: 10))
     }
 
-    // SF-08: the Recording pane is reachable by keyboard and off at first; Screens and Output reaches the machine, and
-    // Show Recordings in Finder waits for a recording (ADR-0101).
+    // The Agents pane, which took the Recording pane's place, is reachable by keyboard: who may use the machine, Allow
+    // an Agent…, and the recording setting, off at first; Show Recordings waits for a recording (ADR-0101, ADR-0107
+    // point 6).
     @MainActor
-    func testRecordingPane() throws {
+    func testAgentsPane() throws {
         let (name, window) = try settingsWindow()
         window.outlines.firstMatch.click()
         for _ in 0..<6 {
             window.typeKey(.downArrow, modifierFlags: [])
         }
+        XCTAssertTrue(window.buttons["settings.agents.allow"].waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            window.staticTexts["No agent may use this machine yet. The first time one asks, OSMates asks you."].exists)
         let picker = window.popUpButtons["settings.recording"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertEqual(picker.value as? String, "Off")
@@ -174,6 +178,15 @@ final class MachineSettingsUITests: XCTestCase {
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.recording == .video })
         XCTAssertTrue(try UITestSupport.osmates("vm", "info", name).contains("Recording: screens, output and video,"))
+
+        try UITestSupport.osmates(
+            "agents", "allow", UITestSupport.runner, "--vm", name, "--scope", "observe", "--for", "24h")
+        defer { _ = try? UITestSupport.osmates("agents", "revoke", UITestSupport.runner) }
+        window.outlines.firstMatch.click()
+        window.typeKey(.upArrow, modifierFlags: [])
+        window.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(window.descendants(matching: .any)["settings.agents.row"].waitForExistence(timeout: 10))
+        try app.performAccessibilityAudit()
     }
 
     @MainActor

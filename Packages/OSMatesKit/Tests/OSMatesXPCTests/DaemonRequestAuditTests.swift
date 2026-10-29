@@ -131,6 +131,17 @@ import Testing
         }
     }
 
+    // The Agents window's Save takes the place of the client's grants on the target (ADR-0107 point 4).
+    @Test func recordsAReplacingGrant() throws {
+        let request = GrantRequest(
+            client: "c", target: .machine("dev"), scopes: [.observe], duration: .day, replacing: true)
+        let call = try #require(DaemonRequest.grant(request).auditCall(by: .person))
+        #expect(call.detail["replace"] == true)
+        var adding = request
+        adding.replacing = false
+        #expect(try #require(DaemonRequest.grant(adding).auditCall(by: .person)).detail["replace"] == nil)
+    }
+
     @Test func namesAJobByItsKindAndTheMachine() throws {
         let call = try #require(
             DaemonRequest.startJob(.execute(machine: "dev", process: Self.process, input: nil), file: nil)

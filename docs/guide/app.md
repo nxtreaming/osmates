@@ -113,9 +113,20 @@ Machine Settings… has these panes:
 - Network, while the machine is shut down;
 - Sharing: shared folders, and a Windows machine's clipboard, any time;
 - Snapshots: how many to keep, and hourly or daily ones;
-- Recording: whether agents' sessions on the machine are recorded, with a video of the display or without, any time ([AI agents](agents.md#record-what-agents-do)).
+- Agents: the agents that may use the machine, with Edit… and Revoke, what the agent that made it may do, Allow an Agent…, and whether agents' sessions on it are recorded, with a video of the display or without, any time; Show Recordings opens them ([AI agents](agents.md#record-what-agents-do)).
 
-The app's own Settings has the background service, what quitting a machine does, ssh by name, the agents you allowed, updates and the license file ([License](license.md)).
+The app's own Settings has the background service, what quitting a machine does, ssh by name, updates and the license file ([License](license.md)).
+
+## Agents
+
+Window > Agents has four sections ([AI agents](agents.md)):
+
+- Apps: connect OSMates to Claude Code, Codex, Cursor and the other clients it knows, and see which tools each has.
+- Permissions: what each agent's program may do on each machine, the questions waiting for you, and Allow an Agent….
+- Activity: the audit trail, newest first, as it grows, with filters, search and Verify Trail….
+- Recordings: agents' recorded sessions, step by step, with their screens, programs' output and trees, and Export….
+
+The library's Machine menu has Show Agent Activity, Show Recordings and Agent Permissions… for the selected machine, and a machine's window has the first two in its own Machine menu.
 
 ## Grow a disk
 

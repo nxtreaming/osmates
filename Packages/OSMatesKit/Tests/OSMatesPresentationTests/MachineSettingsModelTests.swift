@@ -294,16 +294,17 @@ import Testing
         #expect(model.automaticSnapshotsSize == 4 << 30, "the change lists the snapshots again")
     }
 
-    // Off at first, applied at once, and Show Recordings in Finder only once the machine has one (ADR-0101).
-    @Test func changesTheRecordingSetting() async throws {
+    // The Agents pane holds the setting: off at first, applied at once, and Show Recordings only once the machine has
+    // one (ADR-0101, ADR-0107 point 6).
+    @Test func agentsPaneHoldsTheRecordingSetting() async throws {
         let machine = try await machine()
         let store = FakeRecordingStore()
         let model = MachineSettingsModel(
-            machine: machine.id, service: service, jobs: jobs, memory: memory, requestedPane: .recording,
+            machine: machine.id, service: service, jobs: jobs, memory: memory, requestedPane: .agents,
             timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)),
             recordings: RecordingReader(store: store))
         #expect(await model.load())
-        #expect(model.recording == .off && model.recordingsFolder == nil && model.pane == .recording)
+        #expect(model.recording == .off && !model.hasRecordings && model.pane == .agents)
         await model.setRecording(.on)
         #expect(model.recording == .on && model.error(of: .recording) == nil)
         #expect(try await library.machine(named: machine.name).recording == .on)
@@ -314,12 +315,46 @@ import Testing
         ).line
         store.seed(id, machine: machine.id, files: [RecordingFiles.index: open])
         await model.refreshRecordings()
-        #expect(model.recordingsFolder == store.folder(of: id, machine: machine.id).deletingLastPathComponent())
+        #expect(model.hasRecordings)
         await model.setRecording(.video)
         #expect(model.recording == .video && model.error(of: .recording) == nil)
         #expect(try await library.machine(named: machine.name).recording == .video)
         await model.setRecording(.off)
         #expect(try await library.machine(named: machine.name).recording == nil)
+    }
+
+    // The pane's clients that may use the machine and what its creator may do, from osmatesd's permissions.
+    @Test func listsTheAgentsThatMayUseTheMachine() async throws {
+        let machine = try await machine()
+        let client = AgentClient(key: "cdhash:ab", kind: .adHoc, name: "agent")
+        let other = VirtualMachineID()
+        let access = FakeAgentAccess(
+            AgentPermissions(
+                clients: [KnownClient(client: client, firstSeen: .now, lastSeen: .now)],
+                grants: [
+                    PermissionGrant(clientKey: client.key, target: .machine(machine.id), scopes: [.observe]),
+                    PermissionGrant(clientKey: client.key, target: .machine(other), scopes: [.input]),
+                ],
+                creatorAccess: [CreatorAccess(machine: machine.id, client: client.key, scopes: [.observe])]))
+        let model = MachineSettingsModel(
+            machine: machine.id, service: service, jobs: jobs, memory: memory, requestedPane: .agents,
+            timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)),
+            access: access)
+        #expect(await model.load())
+        let agents = try #require(model.agents)
+        #expect(agents.rows(on: machine.id).map(\.scopes) == [[.observe]])
+        #expect(agents.creator(of: machine.id)?.client == client.key)
+        var editor = agents.editor(target: .machine(machine.id))
+        editor.client = .known(client)
+        editor = agents.loaded(editor)
+        editor.set(.input, true)
+        #expect(await agents.save(editor))
+        #expect(
+            access.grants == [
+                GrantRequest(
+                    client: client.key, target: .machine(machine.id.description), scopes: [.observe, .input],
+                    duration: .day, replacing: true)
+            ])
     }
 
     @Test func restoresTheLastPanePerMachine() async throws {

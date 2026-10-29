@@ -32,7 +32,7 @@ public struct ClientListing: Equatable, Sendable {
             let files = client.configurationFiles.map { file in
                 let registration = status?.registrations.first { $0.file == file }
                 return File(
-                    path: Self.display(file, home: registrar.home),
+                    path: registrar.display(file),
                     registered: registration.map {
                         Registered(
                             profile: $0.command.map(Self.profile(of:)),
@@ -70,20 +70,6 @@ public struct ClientListing: Equatable, Sendable {
     }
 
     private static func profile(of command: ServerCommand) -> String {
-        let arguments = command.arguments
-        if arguments == ["mcp"] {
-            return "full"
-        }
-        if arguments.count == 3, arguments[0] == "mcp", arguments[1] == "--profile" {
-            return arguments[2]
-        }
-        return arguments.joined(separator: " ")
-    }
-
-    private static func display(_ file: URL, home: URL) -> String {
-        let home = home.standardizedFileURL.path
-        let path = file.standardizedFileURL.path
-        guard path.hasPrefix(home + "/") else { return path }
-        return "~" + path.dropFirst(home.count)
+        command.profile?.rawValue ?? command.arguments.joined(separator: " ")
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesDomain
 
 public enum ClientError: Error, Equatable, Sendable {
     public enum HandEdit: Equatable, Sendable {
@@ -10,6 +11,8 @@ public enum ClientError: Error, Equatable, Sendable {
     case changedSincePlan(URL)
     case commandNotFound(String)
     case commandFailed(String, String)
+    // The command ran past its limit, so it was ended.
+    case timedOut(String, limit: Duration)
     case writeFailed(URL, String)
     // The file is not writable, so the person makes the change.
     case readOnly(URL, HandEdit)
@@ -17,26 +20,37 @@ public enum ClientError: Error, Equatable, Sendable {
     case addedByThePerson(URL, line: String)
 }
 
-extension ClientError: CustomStringConvertible {
-    public var description: String {
+// One wording for the app and the command line, which names no OSMates command (ADR-0104).
+extension ClientError: HostTextConvertible, CustomStringConvertible {
+    public var text: HostText {
         switch self {
         case .malformedFile(let file, let reason):
-            "\(file.path) could not be read, so it was left unchanged: \(reason)"
+            "\(host: file.path) could not be read, so it was left unchanged: \(host: reason)"
         case .changedSincePlan(let file):
-            "\(file.path) changed while osmates was editing it. Nothing was written to it; run the command again."
+            "\(host: file.path) changed while OSMates was editing it. Nothing was written to it; try again."
         case .commandNotFound(let name):
-            "\(name) is not on PATH. Install it, or add its directory to PATH."
+            "\(host: name) was found neither on the PATH nor in ~/.local/bin, /opt/homebrew/bin or /usr/local/bin."
         case .commandFailed(let command, let output):
-            "\(command) failed: \(output)"
+            "\(host: command) failed: \(guest: output)"
+        case .timedOut(let command, let limit):
+            "\(host: command) did not finish within \(host: Self.words(limit)), so OSMates ended it."
         case .writeFailed(let file, let reason):
-            "\(file.path) could not be written: \(reason)"
+            "\(host: file.path) could not be written: \(host: reason)"
         case .readOnly(let file, .add(let line)):
-            "\(file.path) is read-only, so it was left unchanged. Add this line at its top yourself: \(line)"
+            "\(host: file.path) is read-only, so it was left unchanged. Add this line at its top yourself: \(host: line)"
         case .readOnly(let file, .remove(let lines)):
-            "\(file.path) is read-only, so it was left unchanged. Remove these lines from it yourself:\n\(lines)"
+            "\(host: file.path) is read-only, so it was left unchanged. Remove these lines from it yourself:\n\(host: lines)"
         case .addedByThePerson(let file, let line):
-            "OSMates did not add the Include in \(file.path), so it was left there. Remove this line yourself: \(line)"
+            "OSMates did not add the Include in \(host: file.path), so it was left there. Remove this line yourself: \(host: line)"
         }
+    }
+
+    public var description: String {
+        text.description
+    }
+
+    private static func words(_ limit: Duration) -> String {
+        limit.formatted(.units(allowed: [.seconds, .milliseconds], width: .wide))
     }
 }
 

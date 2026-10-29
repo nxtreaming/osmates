@@ -4,9 +4,9 @@ import OSMatesDomain
 import Testing
 
 // osmatesd's audit trail on a library Debian machine, one guest at a time: what agents and the command line did stays
-// readable after the machine and a throwaway clone are deleted, no agent or guest reaches it, and a changed or deleted
-// line of a kept copy is named (ADR-0098). The suite reads the trail and copies its files into a temporary folder; it
-// never changes the trail.
+// readable after the machine and a throwaway clone are deleted, no agent or guest reaches it, a changed or deleted line
+// of a kept copy is named (ADR-0098), and its newest records page first (ADR-0107). The suite reads the trail and
+// copies its files into a temporary folder; it never changes the trail.
 extension IntegrationTests {
     @Suite(.serialized) struct Audit {
         let environment = IntegrationEnvironment.current
@@ -195,6 +195,48 @@ extension IntegrationTests {
                 #expect(
                     flags.contains(index == files.count - 1 ? "uappnd" : "uchg"), "\(file.lastPathComponent): \(flags)")
             }
+        }
+
+        // The trail's newest records first through the command line, as Activity reads them: a page in descending seq
+        // order that matches the oldest-first listing, and Today's whole range, each timed (ADR-0107 point 8).
+        @Test(.timeLimit(.minutes(10))) func pagesTheNewestRecordsFirst() async throws {
+            let environment = try #require(environment)
+            let name = try machine("audit-newest", starting: false, in: environment)
+            environment.remove(name)
+            let today = Calendar.current.startOfDay(for: .now).formatted(.iso8601)
+
+            func timed(_ arguments: String...) throws -> (lines: [String], took: Duration) {
+                let start = ContinuousClock.now
+                let output = try IntegrationEnvironment.run(environment.cli, arguments)
+                return (output.split(separator: "\n").map(String.init), ContinuousClock.now - start)
+            }
+            func seq(_ line: String) throws -> UInt64 {
+                try AuditLine.parse(Data(line.utf8)).get().record.seq
+            }
+
+            let newest = try timed("audit", "show", "--newest-first", "--limit", "1000", "--json")
+            let seqs = try newest.lines.map(seq)
+            #expect(!seqs.isEmpty && seqs == seqs.sorted(by: >), "descending seq order")
+            let forward = try timed("audit", "show", "--since", today, "--json")
+            let backward = try timed("audit", "show", "--newest-first", "--since", today, "--json")
+            let shared = try Set(forward.lines.map(seq)).intersection(backward.lines.map(seq))
+            #expect(
+                try backward.lines.filter { shared.contains(try seq($0)) }.reversed()
+                    == forward.lines.filter { shared.contains(try seq($0)) }, "the same records, the other way")
+            let oldestFirst = try forward.lines.map(seq)
+            if oldestFirst.count >= 1000, let last = seqs.last {
+                #expect(oldestFirst.contains(last), "the 1000th newest is in today's listing")
+            }
+            #expect(try backward.lines.last.map(seq) == oldestFirst.first, "the listing ends at today's first record")
+            let files = try environment.trailFiles()
+            let size = try files.reduce(UInt64(0)) {
+                $0 + UInt64(try $1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+            }
+            print(
+                "audit newest page: \(newest.took), today newest first: \(backward.took) (\(backward.lines.count) "
+                    + "records), today oldest first: \(forward.took); the trail: \(files.count) files, \(size) bytes")
+            #expect(newest.took < .milliseconds(300), "the newest page took \(newest.took)")
+            #expect(backward.took < .seconds(3), "today's listing took \(backward.took)")
         }
 
         @Test(.timeLimit(.minutes(10))) func namesAChangedOrDeletedLine() async throws {

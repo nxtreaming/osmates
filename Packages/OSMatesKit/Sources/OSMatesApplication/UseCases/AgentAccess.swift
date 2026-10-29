@@ -277,11 +277,18 @@ public actor AgentAccess {
 
     // Explicit grants of the client and this session, and what making the machine gives it (ADR-0077 point 4).
     private func heldScopes(
-        of session: AgentSession, on target: PermissionTarget, facts: MachineFacts?, depth: Int = 0
+        of session: AgentSession, on target: PermissionTarget, facts: MachineFacts?
+    ) async throws -> Held {
+        try await held(client: session.client.key, session: session.process, on: target, facts: facts, depth: 0)
+    }
+
+    // `session` nil counts the grants of every session of the client.
+    private func held(
+        client: String, session: MachineOwner?, on target: PermissionTarget, facts: MachineFacts?, depth: Int
     ) async throws -> Held {
         let at = now()
         var held = Held()
-        for grant in try grants(of: session.client.key, session: session.process) where grant.target == target {
+        for grant in try grants(of: client, session: session) where grant.target == target {
             let scopes = grant.scopes(at: at)
             guard !scopes.isEmpty else { continue }
             held.scopes.formUnion(scopes)
@@ -295,18 +302,28 @@ public actor AgentAccess {
         if facts == nil {
             facts = await self.facts(of: id)
         }
-        guard let facts, facts.creator == session.client.key else { return held }
+        guard let facts, let implied = try await implied(client: client, session: session, on: facts, depth: depth)
+        else { return held }
         held.isCreator = true
-        if let origin = facts.origin {
-            let source = try await heldScopes(of: session, on: .machine(origin), facts: nil, depth: depth + 1)
-            held.scopes.formUnion(source.scopes)
-            held.folders += source.folders
-        } else if try await heldScopes(of: session, on: .newMachines, facts: nil, depth: depth + 1).scopes
-            .contains(.lifecycle)
-        {
-            held.scopes.formUnion(Set(AgentScope.allCases).subtracting([.hostTransfer, .network]))
-        }
+        held.scopes.formUnion(implied.scopes)
+        held.folders += implied.folders
         return held
+    }
+
+    // What making a machine gives its creator: on a clone what it holds on the origin, on an original every scope but
+    // copies with the Mac and the network while it may create machines. Nil for another client.
+    private func implied(client: String, session: MachineOwner?, on facts: MachineFacts, depth: Int) async throws
+        -> (scopes: Set<AgentScope>, folders: [FolderAllowance])?
+    {
+        guard facts.creator == client else { return nil }
+        if let origin = facts.origin {
+            let source = try await held(
+                client: client, session: session, on: .machine(origin), facts: nil, depth: depth + 1)
+            return (source.scopes, source.folders)
+        }
+        let creates = try await held(client: client, session: session, on: .newMachines, facts: nil, depth: depth + 1)
+        guard creates.scopes.contains(.lifecycle) else { return ([], []) }
+        return (Set(AgentScope.allCases).subtracting([.hostTransfer, .network]), [])
     }
 
     private func facts(of id: VirtualMachineID) async -> MachineFacts? {
@@ -540,11 +557,21 @@ public actor AgentAccess {
 
     // MARK: - The person's view and changes
 
-    public func permissions() throws -> AgentPermissions {
+    // `machines` are the library's, whose creators' access it says.
+    public func permissions(machines: [MachineFacts] = []) async throws -> AgentPermissions {
         expireQuestions()
+        var creators: [CreatorAccess] = []
+        for machine in machines {
+            guard let creator = machine.creator,
+                let implied = try await implied(client: creator, session: nil, on: machine, depth: 0)
+            else { continue }
+            creators.append(
+                CreatorAccess(machine: machine.id, client: creator, scopes: implied.scopes, origin: machine.origin))
+        }
         return AgentPermissions(
             clients: try knownClients(), grants: try book().grants + sessionGrants,
-            questions: questions.values.filter { $0.state == .pending }.sorted { $0.sequence < $1.sequence })
+            questions: questions.values.filter { $0.state == .pending }.sorted { $0.sequence < $1.sequence },
+            creatorAccess: creators)
     }
 
     // The clients seen, and the unidentified programs of running sessions, which are never kept.
@@ -627,9 +654,19 @@ public actor AgentAccess {
         } catch let error as AgentAccessError {
             throw ServiceError.invalidInput(error.description)
         }
-        try add(grant)
+        if request.replacing {
+            // The book changes once, markers of End Session too; session grants go only once it is written.
+            try change { book in
+                book.grants.removeAll { $0.clientKey == client.key && $0.target == target }
+                book.grants.append(grant)
+            }
+            sessionGrants.removeAll { $0.clientKey == client.key && $0.target == target }
+        } else {
+            try add(grant)
+        }
         refusals = refusals.filter { $0.key.client != client.key || $0.key.target != target }
-        if case .machine(let machine) = target {
+        // A replacing grant took the place of the client's markers there too.
+        if case .machine(let machine) = target, !request.replacing {
             try confirm(client.key, on: machine)
         }
         await settle(client.key)
@@ -769,8 +806,15 @@ public struct PersonAccess: AgentAccessService {
     }
 
     public func permissions() async throws -> AgentPermissions {
-        var permissions = try await access.permissions()
-        for machine in try await supervisor.virtualMachines() {
+        let machines = try await supervisor.virtualMachines()
+        var facts: [MachineFacts] = []
+        for machine in machines {
+            if let found = try? await supervisor.facts(of: machine.id) {
+                facts.append(found)
+            }
+        }
+        var permissions = try await access.permissions(machines: facts)
+        for machine in machines {
             permissions.machineNames[machine.id] = machine.name
         }
         return permissions
