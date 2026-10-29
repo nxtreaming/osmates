@@ -50,7 +50,7 @@ struct LicenseSettingsView: View {
             } header: {
                 Text("License")
             } footer: {
-                Text("OSMates works the same with or without a license file.")
+                Text("OSMates works the same with or without a license file, and never sends anything about it.")
                     .foregroundStyle(.secondary)
             }
         }

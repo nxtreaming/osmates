@@ -30,6 +30,7 @@ extension IntegrationTests {
         static let downloaded = "/Users/\(user)/Downloads/OSMates.app"
         static let volume = "/Volumes/OSMates"
         static let moveMessage = "Move OSMates to the Applications folder"
+        static let welcome = "Welcome to OSMates"
 
         let environment = IntegrationEnvironment.current
 
@@ -332,21 +333,24 @@ extension IntegrationTests {
                 let reports = try guest.crashReports()
                 try guest.asUser("open -a \(copy)")
                 #expect(
-                    try await guest.showsTheLibrary(),
-                    "\(language): the library did not appear: \(guest.screen.textOrError())")
+                    try await guest.showsTheWelcome(),
+                    "\(language): the welcome did not appear: \(guest.screen.textOrError())")
                 let process = try guest.appProcess()
                 try await Task.sleep(for: .seconds(10))
                 #expect(try guest.appProcess() == process, "\(language): OSMates quit after it opened")
                 let crashed = try guest.crashReports().subtracting(reports)
                 #expect(crashed.isEmpty, "\(language): crash reports \(crashed.sorted())")
                 print("OSMates opened for the first time with the system in \(language), process \(process).")
+                // The first run registered osmatesd from this copy, which goes (ADR-0106).
                 try guest.forgetsTheApp()
+                try guest.asUser("\(copy)/Contents/MacOS/OSMates --unregister-daemon 2>&1 || true")
                 try guest.root("rm -rf \(folder)")
             }
             try guest.asUser("defaults delete -g AppleLanguages; defaults delete -g AppleLocale; true")
         }
 
-        // A disk image is read-only, so its app would register osmatesd at a place that goes away.
+        // A disk image is read-only, so its app would register osmatesd at a place that goes away; it says what the app
+        // says (ADR-0106).
         func refusesToRegisterFromADiskImage(in guest: Guest) throws {
             try guest.root(
                 "rm -rf /private/tmp/release /private/tmp/release.dmg"
@@ -357,7 +361,7 @@ extension IntegrationTests {
             defer { _ = try? guest.root("diskutil eject \(Self.volume)") }
             let refusal = try guest.asUser(
                 "\(Self.volume)/OSMates.app/Contents/MacOS/OSMates --register-daemon 2>&1; echo \"exit $?\"")
-            #expect(refusal.contains("read-only volume") && refusal.hasSuffix("exit 1"), "\(refusal)")
+            #expect(refusal.contains(Self.moveMessage) && refusal.hasSuffix("exit 1"), "\(refusal)")
         }
 
         func passesGatekeeper(_ dmg: URL, in guest: Guest) async throws {
@@ -386,14 +390,16 @@ extension IntegrationTests {
                 "offline, the copied app: \(offline)")
             try guest.asUser("open -a \(Self.installed)")
             try await guest.answersGatekeepersQuestion()
-            #expect(try await guest.showsTheLibrary(), "the first launch offline: \(guest.screen.textOrError())")
+            #expect(try await guest.showsTheWelcome(), "the first launch offline: \(guest.screen.textOrError())")
             #expect(try !guest.isTranslocated(), "the copy Finder made in Applications was translocated")
-            #expect(try guest.offersRegister(), "the copy in Applications: \(guest.screen.textOrError())")
+            try await guest.registersByItself()
             let crashed = try guest.crashReports()
             #expect(crashed.isEmpty, "crash reports \(crashed.sorted())")
             try guest.network(on: true)
 
+            // The Downloads copy meets no service, as on a Mac where Applications never ran.
             try guest.forgetsTheApp()
+            try guest.asUser("\(Self.installed)/Contents/MacOS/OSMates --unregister-daemon 2>&1 || true")
             try guest.asUser("open \(Self.downloaded)")
             try await guest.answersGatekeepersQuestion()
             #expect(
@@ -401,6 +407,11 @@ extension IntegrationTests {
                     $0.contains { $0.text.contains(Self.moveMessage) }
                 }, "a copy opened from Downloads: \(guest.screen.textOrError())")
             #expect(try guest.isTranslocated(), "the copy in Downloads was not translocated")
+            // launchd can keep the unregistered job for a few seconds; one this copy registered stays.
+            #expect(
+                try await guest.environment.eventually(timeout: .seconds(30)) { try !guest.hasTheJob() },
+                "the copy in Downloads registered osmatesd")
+            #expect(try guest.recordedBuild() == nil, "the copy in Downloads recorded a registration")
 
             // Recorded only: reports differ on whether later launches are translocated too.
             try guest.forgetsTheApp()
@@ -410,6 +421,7 @@ extension IntegrationTests {
                 try await guest.screen.shows(timeout: .seconds(90)) { lines in
                     asked = lines.contains { $0.text.contains("downloaded from the Internet") }
                     return asked || lines.contains { $0.text.contains("OSMates Is Not Running") }
+                        || lines.contains { $0.text.contains(Self.welcome) }
                 }, "the second launch from Downloads: \(guest.screen.textOrError())")
             if asked {
                 try await guest.answersGatekeepersQuestion()
@@ -428,13 +440,35 @@ extension IntegrationTests {
             try guest.forgetsTheApp()
         }
 
-        // After the Gatekeeper cases, since a registered service would take the place of the move message.
+        // After the Gatekeeper cases, since a registered service would take the place of the move message. The second
+        // launch has neither the welcome nor Sparkle's question (ADR-0106).
         func registersFromApplications(in guest: Guest) async throws {
             try guest.asUser("open -a \(Self.installed)")
-            #expect(try await guest.showsTheLibrary(), "the copy in Applications: \(guest.screen.textOrError())")
+            #expect(try await guest.showsTheWelcome(), "the copy in Applications: \(guest.screen.textOrError())")
             #expect(try !guest.isTranslocated(), "the copy in Applications was translocated")
-            try await guest.registers()
-            print("After Register: \(guest.screen.textOrError())")
+            let status = try await guest.registersByItself()
+            #expect(
+                try await guest.screen.shows(timeout: .seconds(60)) { lines in
+                    lines.contains { $0.text.contains("run virtual machines") }
+                }, "the welcome in a macOS guest: \(guest.screen.textOrError())")
+            #expect(
+                try !guest.screen.lines().contains { $0.text.contains("without a desktop") },
+                "the welcome offered a machine in a macOS guest: \(guest.screen.textOrError())")
+            print("The first machine in a macOS guest: \(guest.firstMachineWords())")
+            try await guest.closesTheWelcome()
+            print("Registered without a click: \(status)")
+
+            try guest.root("pkill -x OSMates; sleep 1; true")
+            try guest.asUser("open -a \(Self.installed)")
+            #expect(
+                try await guest.screen.shows(timeout: .seconds(60)) { lines in
+                    lines.contains { $0.text == "New Machine" || $0.text.contains("No Machines") }
+                }, "the second launch: \(guest.screen.textOrError())")
+            let asked = try await guest.screen.shows(timeout: .seconds(20)) { lines in
+                lines.contains { $0.text.contains(Self.welcome) || $0.text.contains("Don’t Check") }
+                    || lines.contains { $0.text.contains("Don't Check") }
+            }
+            #expect(!asked, "the second launch showed the welcome or Sparkle's question: \(guest.screen.textOrError())")
         }
 
         // A macOS guest runs no machines, so the worker reports Virtualization's failure; Gatekeeper must not ask.
@@ -474,14 +508,14 @@ extension IntegrationTests {
             #expect(
                 try await other.screen.shows(timeout: .seconds(90)) { lines in
                     asked = lines.contains { $0.text.contains("downloaded from the Internet") }
-                    return asked || lines.contains { $0.text.contains("OSMates Is Not Running") }
+                    return asked || lines.contains { $0.text.contains(Self.welcome) }
                 }, "\(Self.otherUser)'s first launch: \(other.screen.textOrError())")
             if asked {
                 try await other.answersGatekeepersQuestion()
-                #expect(try await other.showsTheLibrary(), "\(Self.otherUser): \(other.screen.textOrError())")
+                #expect(try await other.showsTheWelcome(), "\(Self.otherUser): \(other.screen.textOrError())")
             }
             #expect(try !other.isTranslocated(), "\(Self.otherUser)'s launch was translocated")
-            let status = try await other.registers()
+            let status = try await other.registersByItself()
             let pid = try #require(status.firstMatch(of: /pid (\d+)/)?.output.1, "\(status)")
             #expect(
                 try other.root("ps -o user= -p \(pid)") == Self.otherUser, "osmatesd \(pid) is not \(Self.otherUser)'s")
@@ -582,15 +616,70 @@ extension IntegrationTests {
                 try root("xattr -p com.apple.quarantine '\(path)' >/dev/null 2>&1 && echo yes || echo no") == "yes"
             }
 
+            // osmatesd's job in the account's launchd domain, which only a registration makes.
+            func hasTheJob() throws -> Bool {
+                try asUser(
+                    "launchctl print gui/\(uid)/com.osmates.OSMates.Daemon >/dev/null 2>&1 && echo yes || echo no")
+                    == "yes"
+            }
+
+            func recordedBuild() throws -> String? {
+                let build = try asUser("defaults read com.osmates.OSMates RegisteredDaemonBuild 2>/dev/null || true")
+                return build.isEmpty ? nil : build
+            }
+
             func isTranslocated() throws -> Bool {
                 try root("ps -axo command= | grep -c '[A]ppTranslocation.*OSMates.app' || true") != "0"
             }
 
-            // Nothing is registered for the account, so the library asks to register its background service.
+            // The welcome of a first launch, or the library of a release before it, which asks to register its
+            // background service (ADR-0106).
             func showsTheLibrary() async throws -> Bool {
                 try await screen.shows(timeout: .seconds(90)) { lines in
-                    lines.contains { $0.text.contains("OSMates Is Not Running") }
+                    lines.contains { $0.text.contains(ReleaseInstall.welcome) }
+                        || lines.contains { $0.text.contains("OSMates Is Not Running") }
                 }
+            }
+
+            func showsTheWelcome() async throws -> Bool {
+                try await screen.shows(timeout: .seconds(90)) { lines in
+                    lines.contains { $0.text.contains(ReleaseInstall.welcome) }
+                }
+            }
+
+            // Not Now, or Done once the library has a machine, when the welcome shows.
+            func closesTheWelcome() async throws {
+                let lines = try screen.lines()
+                guard lines.contains(where: { $0.text.contains(ReleaseInstall.welcome) }) else { return }
+                try screen.clicks(lines.contains { $0.text == "Not Now" } ? "Not Now" : "Done")
+                #expect(
+                    try await environment.eventually(timeout: .seconds(10)) {
+                        try !screen.lines().contains { $0.text.contains(ReleaseInstall.welcome) }
+                    }, "the welcome stayed: \(screen.textOrError())")
+            }
+
+            // What the welcome says of the first machine; in a macOS guest, that this Mac runs none.
+            func firstMachineWords() -> String {
+                let lines = (try? screen.lines()) ?? []
+                let words = lines.filter {
+                    $0.text.contains("virtual machines") || $0.text.contains("without a desktop")
+                        || $0.text.contains("background service")
+                }
+                return words.map(\.text).joined(separator: " ")
+            }
+
+            // The first run registers osmatesd with no click: `osmates status` answers and Register never showed.
+            @discardableResult
+            func registersByItself() async throws -> String {
+                let version = try version()
+                var status = ""
+                #expect(
+                    try await environment.eventually(timeout: .seconds(60)) {
+                        status = try asUser("\(ReleaseInstall.installed)/Contents/Helpers/osmates status 2>&1 || true")
+                        return status.hasPrefix("osmatesd \(version), pid ")
+                    }, "\(user)'s osmates status without a click: \(status)")
+                #expect(try !offersRegister(), "Register showed: \(screen.textOrError())")
+                return status
             }
 
             // Register's description, which a copy on a read-only volume replaces with the move message.
@@ -600,9 +689,12 @@ extension IntegrationTests {
                     && !lines.contains { $0.text.contains(ReleaseInstall.moveMessage) }
             }
 
+            // A release before ADR-0106 offers Register; a later one registered by itself.
             @discardableResult
             func registers() async throws -> String {
-                try screen.clicks("Register")
+                if try offersRegister() {
+                    try screen.clicks("Register")
+                }
                 let version = try version()
                 var status = ""
                 #expect(
@@ -741,6 +833,7 @@ extension IntegrationTests {
                 try await answersGatekeepersQuestion()
                 #expect(try await showsTheLibrary(), "\(dmg.lastPathComponent): \(screen.textOrError())")
                 try await registers()
+                try await closesTheWelcome()
             }
 
             // What `osmates status --json` says of osmatesd (ADR-0093 point 15).

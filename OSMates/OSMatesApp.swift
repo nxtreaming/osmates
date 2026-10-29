@@ -19,12 +19,15 @@ struct OSMatesApp: App {
     static let installed = AppSignature(launchPath: Bundle.main.bundleURL)
     // `--finish-update` opens no window (ADR-0093 point 16).
     static let isHeadless = ProcessInfo.processInfo.arguments.contains(FinishUpdateCommand.argument)
+    // The app delegate starts it once a launch with windows finishes (ADR-0083).
+    static let updater = SoftwareUpdater()
 
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var library: LibraryModel
     @State private var approvals: ApprovalModel
     @State private var agents: AgentsModel
-    @State private var background = BackgroundService(launchAgent: Self.launchAgent)
+    @State private var registration: ServiceRegistration
+    @State private var welcome: WelcomeModel
     @State private var requests = WindowRequests()
     @State private var update: UpdateModel
     // The app's own defaults hold the file; only the app and the CLI read it (ADR-0095).
@@ -47,10 +50,20 @@ struct OSMatesApp: App {
         diagnostics = Self.diagnostics(service: service)
         let notifications = AppNotifications()
         self.notifications = notifications
-        _library = State(
-            initialValue: LibraryModel(
-                service: service, jobs: service, reconnections: connection.interruptions, ssh: Self.ssh(),
-                announceDiff: { notifications.diffs.post($0) }))
+        let library = LibraryModel(
+            service: service, jobs: service, reconnections: connection.interruptions, ssh: Self.ssh(),
+            announceDiff: { notifications.diffs.post($0) })
+        _library = State(initialValue: library)
+        let registration = ServiceRegistration(
+            control: Self.launchAgent, isOnReadOnlyVolume: Self.launchAgent.isOnReadOnlyVolume,
+            build: Self.installed.own.build?.signature, openLoginItems: { Self.launchAgent.openLoginItemsSettings() },
+            whenRegistered: { await library.load() })
+        _registration = State(initialValue: registration)
+        _welcome = State(
+            initialValue: WelcomeModel(
+                library: library, registration: registration, preference: WelcomePreference(suite: nil),
+                defaultUser: GuestUserName.suggested(from: NSUserName()), availableKeys: { PublicKeys.available() },
+                updates: Self.updateChecks()))
         let approvals = ApprovalModel(
             access: service,
             alerts: ApprovalModel.Alerts(
@@ -64,6 +77,15 @@ struct OSMatesApp: App {
             announce: { notifications.update.announce($0) })
         notifications.update.update = update
         _update = State(initialValue: update)
+    }
+
+    // Sparkle's setting, as Settings > Updates writes it; nil in a build without Sparkle (ADR-0106).
+    private static func updateChecks() -> WelcomeModel.UpdateChecks? {
+        guard updater.isAvailable else { return nil }
+        return WelcomeModel.UpdateChecks(
+            isOn: { updater.automaticallyChecksForUpdates },
+            set: { updater.setAutomaticallyChecksForUpdates($0) },
+            isUnchosen: { !updater.hasChosenAutomaticChecks })
     }
 
     static func transition(build: String, service: XPCVirtualMachineService) -> UpdateTransition {
@@ -139,7 +161,8 @@ struct OSMatesApp: App {
             if !Self.isHeadless {
                 LibraryView()
                     .environment(library)
-                    .environment(background)
+                    .environment(registration)
+                    .environment(welcome)
                     .environment(requests)
                     .environment(\.daemon, daemon)
                     .environment(\.diagnostics, diagnostics)
@@ -173,7 +196,7 @@ struct OSMatesApp: App {
         .handlesExternalEvents(matching: [AppLink.scheme, LicenseFile.pathExtension])
         .commands {
             AboutCommands()
-            UpdateCommands(updater: appDelegate.updater)
+            UpdateCommands(updater: Self.updater)
             LibraryCommands()
             HelpCommands(requests: requests)
         }
@@ -212,9 +235,9 @@ struct OSMatesApp: App {
         Settings {
             SettingsView()
                 .environment(library)
-                .environment(background)
+                .environment(registration)
                 .environment(agents)
-                .environment(appDelegate.updater)
+                .environment(Self.updater)
                 .environment(license)
         }
     }

@@ -126,7 +126,7 @@ public actor UpdateTransition {
     private func registerAgain(_ own: AppBuild) async -> UpdateSituation {
         do {
             try await agent.unregister()
-            try await register()
+            try await agent.register(recording: nil, retrying: timing.registerRetry)
             agent.recordRegistration(by: own.signature)
             return .current
         } catch LaunchAgentError.requiresApproval {
@@ -143,7 +143,7 @@ public actor UpdateTransition {
     {
         guard let own = app.own.build, await !app.isReplaced() else { return .replaced }
         guard !app.isOnReadOnlyVolume else {
-            throw LaunchAgentError.readOnlyVolume(app.launchPath.path)
+            throw LaunchAgentError.readOnlyVolume
         }
         let lease: any BundleLease
         do {
@@ -190,7 +190,7 @@ public actor UpdateTransition {
         }
         try await agent.unregister()
         do {
-            try await register()
+            try await agent.register(recording: nil, retrying: timing.registerRetry)
         } catch LaunchAgentError.requiresApproval {
             await progress(.needsApproval)
             return .needsApproval
@@ -198,18 +198,6 @@ public actor UpdateTransition {
         try await waitForIdentity(of: own)
         agent.recordRegistration(by: own.signature)
         return try await followBringBack(progress)
-    }
-
-    // kSMErrorAlreadyRegistered while launchd removes the old job.
-    private func register() async throws {
-        let deadline = ContinuousClock.now + timing.registerRetry.within
-        while true {
-            do {
-                return try agent.register()
-            } catch LaunchAgentError.alreadyRegistered where ContinuousClock.now < deadline {
-                try await Task.sleep(for: timing.registerRetry.every)
-            }
-        }
     }
 
     private func runs(_ own: AppBuild) async -> Bool {

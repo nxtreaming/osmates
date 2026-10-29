@@ -22,12 +22,7 @@ import Testing
         try DiskImage.withMounted { app in
             let registration = LaunchAgentRegistration(plistName: "com.osmates.OSMates.Daemon.plist", bundleURL: app)
             try #require(registration.isOnReadOnlyVolume)
-            #expect {
-                try registration.register()
-            } throws: { error in
-                guard case .readOnlyVolume(let refused) = error as? LaunchAgentError else { return false }
-                return refused == app.path(percentEncoded: false)
-            }
+            #expect(throws: LaunchAgentError.readOnlyVolume) { try registration.register() }
         }
     }
 
@@ -50,6 +45,36 @@ import Testing
     @Test func itsErrorsSayWhy() {
         let error: any Error = LaunchAgentError.requiresApproval
         #expect(error.localizedDescription == LaunchAgentError.requiresApproval.description)
+    }
+
+    // ADR-0106: an account that never registered the agent reads notFound, which is not registered; a bundle without
+    // the property list fails the registration.
+    @Test func aCleanAccountIsNotRegisteredAndAMissingPropertyListFailsTheRegistration() {
+        #expect(LaunchAgentRegistration.status(of: .notFound) == .notRegistered)
+        #expect(LaunchAgentRegistration.status(of: .notRegistered) == .notRegistered)
+        #expect(LaunchAgentRegistration.status(of: .enabled) == .enabled)
+        #expect(LaunchAgentRegistration.status(of: .requiresApproval) == .requiresApproval)
+        let missing = NSError(domain: SMAppServiceErrorDomain, code: kSMErrorJobPlistNotFound)
+        #expect(LaunchAgentRegistration.error(registering: missing, then: .notRegistered) == .missingFromApp)
+    }
+
+    // The bundle is read before SMAppService, which this test must never reach.
+    @Test func aBundleWithoutThePropertyListSaysToDownloadAgain() throws {
+        let plist = "com.osmates.OSMates.Daemon.plist"
+        let app = FileManager.default.temporaryDirectory.appending(
+            path: "osmates-bundle-\(UUID().uuidString)/OSMates.app")
+        try FileManager.default.createDirectory(at: app.appending(path: "Contents"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent()) }
+
+        #expect(!LaunchAgentRegistration.hasPropertyList(plist, in: app))
+        #expect(throws: LaunchAgentError.missingFromApp) {
+            try LaunchAgentRegistration(plistName: plist, bundleURL: app).register()
+        }
+
+        let agents = app.appending(path: LaunchAgentRegistration.agentsFolder)
+        try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: true)
+        try Data().write(to: agents.appending(path: plist))
+        #expect(LaunchAgentRegistration.hasPropertyList(plist, in: app))
     }
 
     enum DiskImage {

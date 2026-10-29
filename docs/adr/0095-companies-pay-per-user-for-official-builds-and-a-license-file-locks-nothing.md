@@ -6,6 +6,9 @@
     the app and `osmates` carry `OSMatesLicensing` and that no Release binary carries the test key;
   - the rule in `docs/architecture.md` that the app, the CLI and the MCP tools have no use cases of their own:
     `Licensing` is the one use case the app and the CLI run themselves, since no license reaches `osmatesd`.
+  [ADR-0106](0106-the-first-run-registers-osmatesd-and-makes-a-first-machine-in-one-click.md) adds to point 7: the
+  welcome links the terms of service, the same for everyone and saying nothing about a license, and the License pane
+  says that OSMates sends nothing about a license.
 - Date: 2026-10-28
 - Evidence: `LicenseTests`, `LicensingTests`, `SignedLicenseVerifierTests` (the issuer's golden files and RFC 8037
   A.4), `IssuerKeysTests`, `PreferencesLicenseStoreTests`, `LicenseFileReaderTests`, `LicenseModelTests`,

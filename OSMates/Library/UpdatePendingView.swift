@@ -1,4 +1,5 @@
 import OSMatesApplication
+import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
@@ -6,7 +7,7 @@ import SwiftUI
 // Finish Update… or Change…; an app that was replaced offers Relaunch only (ADR-0093 points 8 and 17).
 struct UpdatePendingView: View {
     @Environment(UpdateModel.self) private var update
-    @Environment(BackgroundService.self) private var background
+    @Environment(ServiceRegistration.self) private var registration
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -83,7 +84,7 @@ struct UpdatePendingView: View {
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("update.relaunch")
         case .needsApproval:
-            Button("Open Login Items Settings") { background.openLoginItemsSettings() }
+            Button("Open Login Items Settings") { registration.perform(.openLoginItems) }
         case .failed:
             Button("Change…") { update.change() }
                 .accessibilityIdentifier("update.change")

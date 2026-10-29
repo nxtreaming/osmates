@@ -75,7 +75,7 @@ public enum MCPRecovery {
             return ([Call(tool: "vm_snapshot", arguments: ["vm": .string(machine), "include_memory": false])], [])
         case .pushWorkspace(let machine):
             return ([Call(tool: "vm_workspace_push", arguments: ["vm": .string(machine)])], ["host_path"])
-        case .setPassword, .renewHostKey, .listImages, .openPage:
+        case .setPassword, .renewHostKey, .listImages, .openPage, .openLoginItems:
             return ([], [])
         }
     }
@@ -87,6 +87,8 @@ public enum MCPRecovery {
             switch action {
             case .listImages: return nil
             case .openPage(let link): return "Ask the person to \(action.purpose): \(link.url.absoluteString)."
+            case .openLoginItems:
+                return "Ask the person to turn on OSMates in System Settings > General > Login Items & Extensions."
             default: return "Ask the person to \(action.purpose)."
             }
         }

@@ -136,6 +136,13 @@ check_channel() {
     plist_is "$1/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist" OSMatesReleaseChannel "$CHANNEL"
 }
 
+# macOS 27 or later: LaunchServices refuses the app on an earlier macOS and names the version, so no OSMates code has
+# to (ADR-0106).
+check_minimum_macos() {
+    plist_is "$1/Contents/Info.plist" LSMinimumSystemVersion 27.0
+    plist_is "$1/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist" LSMinimumSystemVersion 27.0
+}
+
 # Only the app and osmates read a license; osmates carrying the module shows that the name survives the build
 # (ADR-0095 point 2).
 check_license_reach() {
@@ -168,6 +175,7 @@ verify_app() {
     plist_is "$info" SUVerifyUpdateBeforeExtraction true
     plist_is "$info" SURequireSignedFeed true
     check_channel "$app"
+    check_minimum_macos "$app"
     plist_is "$info" UTExportedTypeDeclarations:0:UTTypeIdentifier com.osmates.license
     check_license_reach "$app"
 

@@ -256,6 +256,23 @@ import Testing
         try await until { model.canCreate }
     }
 
+    // ADR-0106: the welcome's click asks at once, once, and leaves nothing scheduled: a later estimate would come
+    // within the short delay.
+    @Test func estimateNowAsksOnceWithoutTheDelay() async throws {
+        let model = MachineCreatorModel(
+            service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake, takenNames: [],
+            defaultUser: "dat", timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(20)))
+        try choose("debian-13", in: model)
+        #expect(service.calls("storageEstimate") == 0)
+
+        await model.estimateNow()
+
+        #expect(service.calls("storageEstimate") == 1)
+        #expect(model.estimate?.isEnough == true && model.canCreate)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(service.calls("storageEstimate") == 1)
+    }
+
     @Test func refusesCreateWithoutSpace() async throws {
         await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 1 << 20, free: 1 << 20))
         let model = try await makeModel()

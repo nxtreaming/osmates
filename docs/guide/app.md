@@ -2,6 +2,16 @@
 
 The library lists your machines and creates new ones. Each running machine also gets a window of its own, with its menus and toolbar.
 
+## Get started
+
+The first time OSMates opens, a welcome sits on the library. It says what runs your machines, offers a first machine, shows how agents connect and what OSMates sends.
+
+- Create Debian Machine makes a Debian 13 machine with 4 CPUs, 4 GB of memory and a 32 GB disk, with an account named after you and the public keys in your `~/.ssh`. It's the default button while you have no machine. The sheet closes at once, the machine's row shows the download, and OSMates starts the machine once it's ready, while OSMates is open. If the Mac lacks room for it, the welcome says how much to free.
+- Choose Another System… opens New Machine… at its first step.
+- Not Now, or Done once you have machines, closes the welcome. New Machine… and Help > Collect Diagnostics… close it too.
+
+Help > Welcome to OSMates opens it again. Create Debian Machine is off, with the reason, while the background service doesn't run or when the Mac can't run virtual machines, as inside a virtual machine.
+
 ## Find your way around the library
 
 Each machine shows its system, its state and the newest picture of its screen. A stopped machine keeps its last picture.

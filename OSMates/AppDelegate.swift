@@ -5,17 +5,13 @@ import OSMatesPlatform
 // `--register-daemon`, `--unregister-daemon` and `--finish-update` exit before any window opens, without the updater
 // (ADR-0093 point 16).
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let updater = SoftwareUpdater()
     private let arguments = ProcessInfo.processInfo.arguments
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         let launchAgent = OSMatesApp.launchAgent
         if arguments.contains("--register-daemon") {
             finish {
-                try launchAgent.register()
-                if let build = OSMatesApp.installed.own.build {
-                    launchAgent.recordRegistration(by: build.signature)
-                }
+                try launchAgent.register(recording: OSMatesApp.installed.own.build?.signature)
             }
         } else if arguments.contains(FinishUpdateCommand.argument) {
             NSApp.setActivationPolicy(.prohibited)
@@ -36,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let commands = ["--register-daemon", "--unregister-daemon", FinishUpdateCommand.argument]
         if !commands.contains(where: arguments.contains) {
-            updater.start()
+            OSMatesApp.updater.start()
         }
     }
 

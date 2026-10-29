@@ -30,6 +30,8 @@
     is its explanation's text, so each case is worded once, in `ServiceError.explanation`, and the cases that quote
     the guest keep its words as guest pieces of the problem; an error result's structured content carries the same
     sentence, marked inline, as `error.message`.
+  [ADR-0106](0106-the-first-run-registers-osmatesd-and-makes-a-first-machine-in-one-click.md) adds the action
+  `openLoginItems`, which only the app performs, and the background service's problems as explanations.
 - Date: 2026-10-28
 - Evidence: `ExplanationTextTests`, `ServiceWordsScanTests`, `ExplanationTests`, `ServiceErrorTextTests`,
   `MacOSSlotsTests`, `HostNetworkProblemTests`, `WindowsMediaTests`, `RestoreImageProblemTests`, `MacOSQueueTests`,

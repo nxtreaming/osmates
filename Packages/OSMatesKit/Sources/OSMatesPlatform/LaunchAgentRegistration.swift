@@ -6,6 +6,8 @@ import ServiceManagement
 // records the build that registered it, which an update registers again (ADR-0093 point 9).
 public struct LaunchAgentRegistration: LaunchAgentControl {
     static let registeredBuildKey = "RegisteredDaemonBuild"
+    // Where SMAppService.agent(plistName:) looks for the property list in the app's bundle.
+    static let agentsFolder = "Contents/Library/LaunchAgents"
 
     private let plistName: String
     private let bundleURL: URL
@@ -27,11 +29,12 @@ public struct LaunchAgentRegistration: LaunchAgentControl {
         Self.status(of: service.status)
     }
 
+    // notFound is both an agent never registered, as on a clean account, and a property list the bundle lacks, which
+    // `register()` tells apart (ADR-0106).
     static func status(of status: SMAppService.Status) -> LaunchAgentStatus {
         switch status {
         case .enabled: .enabled
         case .requiresApproval: .requiresApproval
-        case .notFound: .notFound
         default: .notRegistered
         }
     }
@@ -45,10 +48,19 @@ public struct LaunchAgentRegistration: LaunchAgentControl {
         (try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) ?? false
     }
 
+    static func hasPropertyList(_ name: String, in bundle: URL) -> Bool {
+        FileManager.default.fileExists(
+            atPath: bundle.appending(path: "\(agentsFolder)/\(name)").path(percentEncoded: false))
+    }
+
     // launchd may still remove the job an unregister ended, which the caller retries (ADR-0093 point 9).
     public func register() throws {
         if isOnReadOnlyVolume {
-            throw LaunchAgentError.readOnlyVolume(bundleURL.path(percentEncoded: false))
+            throw LaunchAgentError.readOnlyVolume
+        }
+        // SMAppService fails a missing property list in its own error domain, not with kSMErrorJobPlistNotFound.
+        guard Self.hasPropertyList(plistName, in: bundleURL) else {
+            throw LaunchAgentError.missingFromApp
         }
         var failure: NSError?
         do {
@@ -72,6 +84,9 @@ public struct LaunchAgentRegistration: LaunchAgentControl {
         guard let failure else { return nil }
         if failure.domain == SMAppServiceErrorDomain, failure.code == kSMErrorLaunchDeniedByUser {
             return .requiresApproval
+        }
+        if failure.domain == SMAppServiceErrorDomain, failure.code == kSMErrorJobPlistNotFound {
+            return .missingFromApp
         }
         return .failed(failure.localizedDescription)
     }

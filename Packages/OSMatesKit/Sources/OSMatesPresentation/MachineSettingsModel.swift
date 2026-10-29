@@ -576,4 +576,16 @@ public final class WindowRequests {
         defer { diagnostics = false }
         return diagnostics
     }
+
+    // Help > Welcome to OSMates, which the library window takes as its sheet (ADR-0106).
+    public private(set) var welcome = false
+
+    public func requestWelcome() {
+        welcome = true
+    }
+
+    public func takeWelcome() -> Bool {
+        defer { welcome = false }
+        return welcome
+    }
 }

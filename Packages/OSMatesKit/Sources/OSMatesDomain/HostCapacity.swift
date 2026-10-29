@@ -18,9 +18,13 @@ public struct HostCapacity: Codable, Hashable, Sendable {
     public var virtualization: EngineLimits
     // The engine's: the Mac's processors and memory, since only a worker may ask Hypervisor.framework.
     public var hypervisor: EngineLimits
+    // VZVirtualMachine.isSupported, false inside a virtual machine; only the welcome gates on it (ADR-0106).
+    public var virtualizationIsSupported: Bool
 
-    public init(processorCount: Int, memorySize: UInt64, virtualization: EngineLimits, hypervisor: EngineLimits? = nil)
-    {
+    public init(
+        processorCount: Int, memorySize: UInt64, virtualization: EngineLimits, hypervisor: EngineLimits? = nil,
+        virtualizationIsSupported: Bool = true
+    ) {
         self.processorCount = processorCount
         self.memorySize = memorySize
         self.virtualization = virtualization
@@ -28,7 +32,12 @@ public struct HostCapacity: Codable, Hashable, Sendable {
         self.hypervisor =
             hypervisor
             ?? EngineLimits(cpuCounts: 1...max(processorCount, 1), memorySizes: least...max(memorySize, least))
+        self.virtualizationIsSupported = virtualizationIsSupported
     }
+
+    public static let virtualizationUnavailable = Explanation(
+        problem: "This Mac can't run virtual machines.",
+        suggestion: "macOS says virtualization isn't available here, as inside a virtual machine.")
 
     public func limits(for engine: VirtualMachineEngineKind) -> EngineLimits {
         switch engine {

@@ -55,7 +55,7 @@ To try a build, register its background service and use its `osmates`; the guide
 
 ```sh
 APP=.build/xcode/Build/Products/Debug/OSMates.app
-"$APP/Contents/MacOS/OSMates" --register-daemon    # or open the app and choose Register
+"$APP/Contents/MacOS/OSMates" --register-daemon    # or open the app; a first run registers it by itself
 "$APP/Contents/Helpers/osmates" status
 ```
 
@@ -63,7 +63,7 @@ APP=.build/xcode/Build/Products/Debug/OSMates.app
 
 | Path | Contents |
 |---|---|
-| `OSMates/` | the app: the library, the creator, Settings, and each machine's Snapshots and Settings windows |
+| `OSMates/` | the app: the library, its welcome, the creator, Settings, and each machine's Snapshots and Settings windows |
 | `OSMatesUITests/` | the app's UI tests |
 | `OSMatesWorker/` | the worker app; one instance runs one VM |
 | `OSMatesDaemon/` | `osmatesd`, the per-user LaunchAgent |

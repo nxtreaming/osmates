@@ -8,7 +8,8 @@ import os
 // The library window: machines and creations in the sidebar, the selected one in the detail (ADR-0047).
 struct LibraryView: View {
     @Environment(LibraryModel.self) private var model
-    @Environment(BackgroundService.self) private var background
+    @Environment(ServiceRegistration.self) private var registration
+    @Environment(WelcomeModel.self) private var welcome
     @Environment(WindowRequests.self) private var requests
     @Environment(ApprovalModel.self) private var approvals
     @Environment(UpdateModel.self) private var update
@@ -22,7 +23,13 @@ struct LibraryView: View {
     @SceneStorage("library.selection") private var storedSelection = ""
     @State private var showsCreator = false
     @State private var diagnostics: DiagnosticsModel?
+    // The sheet that takes the welcome's place once it has gone: one sheet at a time (ADR-0106).
+    @State private var afterWelcome: AfterWelcome?
     @FocusState private var searchFocused: Bool
+
+    private enum AfterWelcome {
+        case creator, diagnostics
+    }
 
     var body: some View {
         @Bindable var model = model
@@ -73,11 +80,22 @@ struct LibraryView: View {
                 DiagnosticsSheet(model: diagnostics)
             }
         }
-        // Help > Collect Diagnostics…, with the selected machine (ADR-0100 point 14).
+        // The welcome yields to every other sheet and comes back after them (ADR-0106).
+        .sheet(isPresented: welcomePresented, onDismiss: welcomeDismissed) {
+            WelcomeSheet { leaveWelcome(for: .creator) }
+        }
+        // Help > Collect Diagnostics…, with the selected machine (ADR-0100 point 14), once the welcome has gone.
         .onChange(of: requests.diagnostics, initial: true) { _, asked in
-            if asked, requests.takeDiagnostics(), diagnostics == nil, let diagnosticsFactory {
-                let selected = model.selectedItem.flatMap { $0.isCreation ? nil : $0.name }
-                diagnostics = diagnosticsFactory.model(machine: selected)
+            guard asked else { return }
+            if welcomeShows {
+                leaveWelcome(for: .diagnostics)
+            } else {
+                openDiagnostics()
+            }
+        }
+        .onChange(of: requests.welcome, initial: true) { _, asked in
+            if asked, requests.takeWelcome() {
+                welcome.reopen()
             }
         }
         // OK first and the default; an action is never the default, and a destructive one asks again (ADR-0104).
@@ -101,8 +119,7 @@ struct LibraryView: View {
         }
         .focusedSceneValue(
             \.library,
-            LibraryFocus(
-                model: model, requests: requests, newMachine: { showsCreator = true }, find: { searchFocused = true })
+            LibraryFocus(model: model, requests: requests, newMachine: newMachine, find: { searchFocused = true })
         )
         .onOpenURL { open($0) }
         // A deleted machine's Settings window forgets its last pane (ADR-0079).
@@ -111,8 +128,10 @@ struct LibraryView: View {
                 MachineSettingsMemory().forget(besides: Set(ids))
             }
         }
+        // The first run registers osmatesd before the update reads it, which then finds this build recorded
+        // (ADR-0106).
         .task {
-            background.refresh()
+            await registration.registerOnFirstRun()
             await update.check()
         }
         .task {
@@ -123,8 +142,10 @@ struct LibraryView: View {
             model.isActive = scenePhase == .active
             model.isAppActive = NSApp.isActive
         }
+        // The scene stays active while another app is in use, so coming back from System Settings shows here.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.isAppActive = true
+            registration.refresh()
             license.reload()
             Task { await update.check() }
         }
@@ -148,7 +169,7 @@ struct LibraryView: View {
         .onChange(of: scenePhase) { _, phase in
             model.isActive = phase == .active
             if phase == .active {
-                background.refresh()
+                registration.refresh()
                 Task {
                     await model.refreshThumbnails()
                     await model.refreshSSH()
@@ -168,7 +189,7 @@ struct LibraryView: View {
     @ViewBuilder private var detail: some View {
         if update.showsPending {
             UpdatePendingView()
-        } else if !background.isEnabled || (model.connectionProblem != nil && !model.isLoaded) {
+        } else if !registration.isEnabled || (model.connectionProblem != nil && !model.isLoaded) {
             ServiceUnavailableView()
         } else if let item = model.selectedItem {
             if item.isCreation {
@@ -307,6 +328,56 @@ struct LibraryView: View {
         }
     }
 
+    private var blocksWelcome: Bool {
+        showsCreator || model.sshSetupRequest != nil || diagnostics != nil || update.isSheetShown
+            || update.showsPending || approvals.current != nil
+    }
+
+    private var welcomeShows: Bool {
+        welcome.isPresented(blocked: blocksWelcome)
+    }
+
+    // Set to false only by the person's close, Escape among them; another sheet hides it without a set.
+    private var welcomePresented: Binding<Bool> {
+        Binding(
+            get: { welcomeShows },
+            set: { shown in
+                if !shown, welcomeShows {
+                    welcome.close()
+                }
+            })
+    }
+
+    private func leaveWelcome(for next: AfterWelcome) {
+        afterWelcome = next
+        welcome.close()
+    }
+
+    private func welcomeDismissed() {
+        switch afterWelcome {
+        case .creator: showsCreator = true
+        case .diagnostics: openDiagnostics()
+        case nil: break
+        }
+        afterWelcome = nil
+    }
+
+    // New Machine… with the welcome up closes it first, and the creator opens once it has gone.
+    private func newMachine() {
+        if welcomeShows {
+            leaveWelcome(for: .creator)
+        } else {
+            showsCreator = true
+        }
+    }
+
+    private func openDiagnostics() {
+        if requests.takeDiagnostics(), diagnostics == nil, let diagnosticsFactory {
+            let selected = model.selectedItem.flatMap { $0.isCreation ? nil : $0.name }
+            diagnostics = diagnosticsFactory.model(machine: selected)
+        }
+    }
+
     private func needsFile(_ action: RecoveryAction) -> Bool {
         model.items.first { $0.name == action.machineName }?.needsInstallationFile ?? true
     }
@@ -378,46 +449,30 @@ struct ItemActions: View {
     }
 }
 
-// osmatesd runs as a LaunchAgent the app registers, which macOS may want approved in Login Items.
+// osmatesd runs as a LaunchAgent the app registers; its problems are worded as in the welcome and Settings
+// (ADR-0106).
 struct ServiceUnavailableView: View {
-    @Environment(BackgroundService.self) private var background
+    @Environment(ServiceRegistration.self) private var registration
     @Environment(LibraryModel.self) private var model
 
     var body: some View {
         ContentUnavailableView {
             Label("OSMates Is Not Running", systemImage: "exclamationmark.triangle")
         } description: {
-            switch background.registration {
-            case .requiresApproval:
-                Text("Allow OSMates in Login Items, so that it can run your machines in the background.")
-            case .notRegistered, .notFound:
-                if background.isOnReadOnlyVolume {
-                    Text(BackgroundService.moveToApplications)
-                } else {
-                    Text("Register OSMates' background service, which runs your machines while this window is closed.")
-                }
-            case .enabled:
+            if let explanation = registration.problem?.explanation {
+                Text(verbatim: explanation.description)
+            } else if !registration.isEnabled {
+                Text("Register OSMates' background service, which runs your machines while this window is closed.")
+            } else {
                 Text(
                     model.connectionProblem.map { Explanation($0).description }
                         ?? String(localized: "The background service does not answer yet."))
             }
         } actions: {
-            switch background.registration {
-            case .requiresApproval:
-                Button("Open Login Items Settings") { background.openLoginItemsSettings() }
-            case .notRegistered, .notFound:
-                Button("Register") {
-                    background.register()
-                    Task { await model.load() }
-                }
-                .disabled(background.isOnReadOnlyVolume)
-                .accessibilityIdentifier("library.register")
-            case .enabled:
+            if registration.problem != nil || !registration.isEnabled {
+                ServiceRegistrationButtons()
+            } else {
                 Button("Try Again") { Task { await model.load() } }
-            }
-            if let failure = background.failure {
-                Text(failure)
-                    .foregroundStyle(.secondary)
             }
         }
     }

@@ -3,12 +3,13 @@ import OSMatesApplication
 import Synchronization
 
 // osmatesd's LaunchAgent as a test has macOS answer: registered, refused a number of times as launchd still removes the
-// old job, or waiting for approval (ADR-0093 point 9).
+// old job, waiting for approval, or failing (ADR-0093 point 9, ADR-0106).
 public final class FakeLaunchAgentControl: LaunchAgentControl {
     private struct State {
         var status = LaunchAgentStatus.enabled
         var alreadyRegisteredAnswers = 0
         var requiresApproval = false
+        var nextFailure: LaunchAgentError?
         var registeredBuild: String?
         var calls: [String] = []
         var onRegister: (@Sendable () -> Void)?
@@ -16,8 +17,11 @@ public final class FakeLaunchAgentControl: LaunchAgentControl {
 
     private let state = Mutex(State())
 
-    public init(registeredBuild: String? = nil) {
-        state.withLock { $0.registeredBuild = registeredBuild }
+    public init(status: LaunchAgentStatus = .enabled, registeredBuild: String? = nil) {
+        state.withLock {
+            $0.status = status
+            $0.registeredBuild = registeredBuild
+        }
     }
 
     // "unregister", "register" and "register refused", in order.
@@ -31,6 +35,16 @@ public final class FakeLaunchAgentControl: LaunchAgentControl {
 
     public func requireApproval() {
         state.withLock { $0.requiresApproval = true }
+    }
+
+    // The next registration fails with `error` and leaves the status as it was.
+    public func answer(_ error: LaunchAgentError) {
+        state.withLock { $0.nextFailure = error }
+    }
+
+    // What the person does in Login Items, or launchd once it removed a job.
+    public func set(_ status: LaunchAgentStatus) {
+        state.withLock { $0.status = status }
     }
 
     // What a registration does, as launchd starting the new osmatesd.
@@ -50,6 +64,10 @@ public final class FakeLaunchAgentControl: LaunchAgentControl {
                 throw LaunchAgentError.alreadyRegistered
             }
             state.calls.append("register")
+            if let failure = state.nextFailure {
+                state.nextFailure = nil
+                throw failure
+            }
             if state.requiresApproval {
                 state.status = .requiresApproval
                 throw LaunchAgentError.requiresApproval

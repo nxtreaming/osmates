@@ -67,10 +67,12 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
     case pushWorkspace(machine: String)
     case listImages
     case openPage(OSMatesLink)
+    // System Settings > General > Login Items & Extensions, where osmatesd waits for the person (ADR-0106).
+    case openLoginItems
 
     public enum Kind: String, CaseIterable, Codable, Hashable, Sendable {
         case start, startFromDisk, shutDown, resumeCreation, delete, signIn, setPassword, renewHostKey
-        case snapshotWithoutMemory, pushWorkspace, listImages, openPage
+        case snapshotWithoutMemory, pushWorkspace, listImages, openPage, openLoginItems
     }
 
     public var kind: Kind {
@@ -87,6 +89,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         case .pushWorkspace: .pushWorkspace
         case .listImages: .listImages
         case .openPage: .openPage
+        case .openLoginItems: .openLoginItems
         }
     }
 
@@ -96,7 +99,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
             .setPassword(let name), .renewHostKey(let name), .snapshotWithoutMemory(let name),
             .pushWorkspace(let name), .resumeCreation(let name, _), .delete(let name):
             name
-        case .listImages, .openPage:
+        case .listImages, .openPage, .openLoginItems:
             nil
         }
     }
@@ -127,6 +130,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         case .pushWorkspace(let machine): "copy a workspace into \(machine)"
         case .listImages: "see the images OSMates has"
         case .openPage(let link): link.purpose
+        case .openLoginItems: "let OSMates' background service run"
         }
     }
 
