@@ -63,6 +63,7 @@ import Testing
         .revoke(RevokeRequest(client: "c")), .bringBackStatus, .auditRecords(AuditQuery()), .auditMachines,
         .verifyAudit, .recordings(machine: nil), .recordingIndex(RecordingIndexQuery(id: RecordingID())),
         .daemonLog(since: Date(timeIntervalSince1970: 0), limit: 1024),
+        .notices(after: nil, wait: .zero, delivering: true), .handleNotice(.room, sequence: 1),
     ]
 
     static let guests: [GuestRequest] = [
@@ -103,7 +104,7 @@ import Testing
             .offeredChecksum, .storageEstimate, .events, .job, .jobOutput, .listJobs, .checkIn, .rejoin, .report,
             .reportProgress, .reportStep, .record, .openAgentSession, .machineAccess, .approvals, .waitForApproval,
             .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex,
-            .daemonLog:
+            .daemonLog, .notices, .handleNotice:
             .none
         }
     }
@@ -114,7 +115,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 72, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 74, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 18)
     }
 
@@ -128,6 +129,18 @@ import Testing
                 case .none: #expect(call == nil, "\(request) by \(caller)")
                 }
             }
+        }
+    }
+
+    // The app follows notices with nothing in the trail and nothing in a recording (ADR-0110 point 2).
+    @Test func recordsNoNoticeRequest() {
+        for request: DaemonRequest in [
+            .notices(after: 3, wait: .seconds(25), delivering: false), .handleNotice(.room, sequence: 1),
+        ] {
+            for caller in DaemonCaller.allCases {
+                #expect(request.auditCall(by: caller) == nil, "\(request) by \(caller)")
+            }
+            #expect(!request.changesScreen, "\(request)")
         }
     }
 

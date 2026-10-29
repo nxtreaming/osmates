@@ -563,6 +563,31 @@ import Testing
         await run.value
     }
 
+    // A hold ends a silence: a guest still silent after it is reported again, and its next answer once (ADR-0110).
+    @Test func recordsUnresponsiveAgainAfterAHold() async throws {
+        let (_, machine, run, coordinator) = try await runningMachine()
+        try await eventually { machine.guest.answered.contains("session/state") }
+        machine.refuseGuestAgentConnections(.max)
+        machine.guest.disconnect()
+        try await eventually { coordinator.events.contains(.guestUnresponsive) }
+
+        machine.emit(.paused(.person))
+        try await eventually { coordinator.reportedStates.last == .paused }
+        try await Task.sleep(for: .milliseconds(100))
+        let resumed = ContinuousClock.now
+        machine.emit(.resumed)
+        try await eventually { coordinator.events.filter { $0 == .guestUnresponsive }.count == 2 }
+        #expect(ContinuousClock.now - resumed >= .milliseconds(200), "unresponsiveAfter of a still screen")
+
+        let connected = VirtualMachineEvent.Kind.agentConnected(agent: "0.2.0 (aaaaaaaa)")
+        machine.refuseGuestAgentConnections(0)
+        try await eventually { coordinator.events.filter { $0 == connected }.count == 2 }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(coordinator.events.filter { $0 == connected }.count == 2)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
     @Test func turnsSessionChangesIntoEvents() {
         let signedIn = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
 

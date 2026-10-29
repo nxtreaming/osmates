@@ -13,12 +13,16 @@ extension LibraryModelTests {
         let running = try await run(model)
 
         model.startWhenCreated("dev")
+        #expect(model.startsItself(VirtualMachineID(), named: "dev"))
         await model.creationStarted(try await jobs.startJob(.createMachine(request("dev"))))
 
         try await until { launcher.launched.count == 1 }
         let dev = try #require(item(model, "dev"))
         #expect(launcher.launched == [dev.id])
         #expect(!model.startsWhenCreated("dev"))
+        // Its ready notice is the library's to skip (ADR-0110 point 9); a later machine of its name is not.
+        #expect(model.startsItself(dev.id, named: "dev"))
+        #expect(!model.startsItself(VirtualMachineID(), named: "dev"))
         #expect(model.selection == dev.id)
         try await model.reloadListing()
         try await Task.sleep(for: .milliseconds(100))

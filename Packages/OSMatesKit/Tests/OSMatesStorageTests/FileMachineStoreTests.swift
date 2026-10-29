@@ -169,6 +169,28 @@ extension FileMachineStore {
         #expect(after.free + (8 << 20) <= before.free, "\(before.free) bytes free, then \(after.free)")
     }
 
+    // The room warning reads what the pause reads, and no capacity for important use (ADR-0110 point 7).
+    // On the temporary folder's volume: an attached image would wait behind the suite's other volume tests.
+    @Test func freeSpaceIsStatfs() async throws {
+        func statfsFree() throws -> UInt64 {
+            var status = statfs()
+            try #require(statfs(root.path, &status) == 0)
+            return status.f_bavail * UInt64(status.f_bsize)
+        }
+        let name = try root.resourceValues(forKeys: [.volumeLocalizedNameKey]).volumeLocalizedName
+
+        let before = try statfsFree()
+        let space = try await store.libraryFreeSpace()
+        let after = try statfsFree()
+
+        #expect(space.name == name)
+        // Other writes on the Mac's volume move it between the reads.
+        let slack: UInt64 = 64 << 20
+        #expect(
+            space.free + slack >= min(before, after) && space.free <= max(before, after) + slack,
+            "\(space.free), statfs \(before) then \(after)")
+    }
+
     @Test func listsMachinesByNameAndSkipsUnreadableBundles() async throws {
         let web = try await store.create(configuration(name: "web"), rootDiskFrom: baseImage, seed: seed)
         let api = try await store.create(configuration(name: "api"), rootDiskFrom: baseImage, seed: seed)

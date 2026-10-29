@@ -343,10 +343,12 @@ import Testing
         #expect(ended.state == .failed)
         #expect(ended.failure?.explanation.code == "updatePending")
         let creation = try #require(try await world.supervisor.library().creations.first { $0.name == "mac9" })
-        guard case .interrupted = creation.state else {
+        guard case .interrupted(.failed(let explanation)) = creation.state else {
             Issue.record("\(creation.state)")
             return
         }
+        // Notices leave it untold by its code (ADR-0110).
+        #expect(explanation.code == "updatePending")
         #expect(world.launcher.launched.count == 2)
     }
 

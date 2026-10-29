@@ -8,6 +8,15 @@ import Testing
         #expect(HostRoom.toRun == 6 << 30)
         #expect(HostRoom.lastResort == 512 << 20)
     }
+
+    // A machine writes 10 GiB before it pauses; the warning goes 2 GiB above its mark (ADR-0110 point 7).
+    @Test func warnsUnderFourteenAndClearsAtSixteen() {
+        #expect(HostRoom.warning == HostRoom.reserve + (10 << 30))
+        #expect(HostRoom.warning == 14 << 30)
+        #expect(HostRoom.warningCleared == HostRoom.warning + HostRoom.margin)
+        #expect(HostRoom.warningCleared == 16 << 30)
+        #expect(HostRoom.roomCheck == .seconds(15))
+    }
 }
 
 @Suite struct VolumeWatchTests {
