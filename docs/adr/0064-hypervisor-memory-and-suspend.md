@@ -131,6 +131,9 @@
   recorded as "27.0.1 (26A434)".
   Whether the guest's counters behave across a sleep of the host:
   [ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md), under Measurements.
+  Point 15 is amended by [ADR-0111](0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md): the
+  worker records a `suspendable` event when it can or cannot suspend the machine now, and osmatesd lists it as the
+  status's `canSuspend`.
 - Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26; part 4 2026-10-27
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which

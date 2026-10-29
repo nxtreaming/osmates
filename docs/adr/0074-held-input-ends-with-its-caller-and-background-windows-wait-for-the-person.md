@@ -22,6 +22,9 @@
   [ADR-0085](0085-the-agents-pointer-and-taking-control.md).
   Point 14 is amended by [ADR-0108](0108-input-names-the-frame-its-points-come-from.md): the requests stay as they are,
   each `perform` carries the frame, and a call refused in `osmates mcp` for its frame ends after the display read.
+  Point 8 is amended by [ADR-0111](0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md): the menu bar
+  extra asks macOS to make OSMates active first, a request macOS declined bounces the Dock icon and waits 30 seconds for
+  the person's click, and the library checks that OSMates is still active once osmatesd answered.
 - Date: 2026-10-24
 - Evidence: `CallersHeldInputTests`, `VirtualMachineRunnerTests` (`letsGoOfACallersKeysAndButtonsWhenItsSessionEnds`,
   `keepsWhatAnotherCallerOrThePersonHolds`, `letsGoOnceTheCallersInputInFlightIsDone`,

@@ -188,13 +188,17 @@ document against the fuzz corpus.
 - What crosses: `osmates://` links any app may open, license files any app may hand the app, and connections to
   port forwards on loopback. XPC to `osmatesd` takes only OSMates' signed programs.
 - Entry points: `OSMatesContracts/AppLink.swift`, `OSMatesDomain/Approval.swift` (`ApprovalID.init?(url:)`),
-  `OSMatesLicensing/SignedLicenseVerifier.swift`, `OSMatesPlatform/LoopbackListeners.swift`.
+  `OSMatesPresentation/UpdateModel.swift` (`UpdateModel.isLink`), `OSMatesLicensing/SignedLicenseVerifier.swift`,
+  `OSMatesPlatform/LoopbackListeners.swift`.
 - Process: the app for links and licenses; the worker for forwards.
 - A crash costs the app's windows, or one forward.
 - Code execution runs as the person, in the app or the worker.
-- Controls: the app takes only the links a machine window makes; a license is a JWS checked against OSMates' keys
-  ([ADR-0095](adr/0095-companies-pay-per-user-for-official-builds-and-a-license-file-locks-nothing.md)); forwards
-  listen on loopback only ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)).
+- Controls: the app takes only the links a machine window makes, a question's link and `osmates://update`, which only
+  opens the library with the update's sheet, where the person chooses
+  ([ADR-0111](adr/0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md)); a license
+  ([ADR-0095](adr/0095-companies-pay-per-user-for-official-builds-and-a-license-file-locks-nothing.md)) is a JWS checked
+  against OSMates' keys; forwards listen on loopback only
+  ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)).
 - Left: any local process of any user can connect to a forward. A process of the person's user can change a
   recording's files and its index alike; the app reads them as the guest's bytes, and the trail's close record anchors
   the index ([ADR-0107](adr/0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md)).

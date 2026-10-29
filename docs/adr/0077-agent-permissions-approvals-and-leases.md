@@ -73,6 +73,10 @@
   Point 7 is amended by [ADR-0110](0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md): a
   question shares the app's one request for permission, goes to its machine's thread at the active level, and is
   followed from the app's start.
+  Point 7 is amended by [ADR-0111](0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md): in front means
+  OSMates is active and the library shows, not minimized; a question that comes while OSMates is active without the
+  library in front opens the library with its sheet, and a notification's click opens the question's link in this copy
+  of the app.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

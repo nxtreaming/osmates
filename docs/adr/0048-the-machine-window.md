@@ -73,6 +73,9 @@
   Points 13 and 15 are amended by [ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md): the
   Mac's sleep is one more reason of the paused state, after the host's volume and TPM and the person's pause; Resume,
   the window's Shut Down and Quit end it.
+  Point 13 is amended by [ADR-0111](0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md): Resume
+  lifts the pauses `PauseReason.personCanLift` names, the person's and the Mac's sleep (ADR-0109), and the menu bar
+  extra pauses and resumes too.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

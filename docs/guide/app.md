@@ -36,6 +36,23 @@ Help > Known Issues opens the [known issues](known-issues.md). Before 1.0, and o
 
 Help > Collect Diagnostics… saves a zip of OSMates' logs, reports and versions to attach to an issue. [Report a problem](diagnostics.md) has what it holds and what it never does.
 
+## Use the menu bar
+
+Turn on Show OSMates in the menu bar in Settings > General. Its menu lists the machines that run and the ones on their way, by name, each with a symbol for its state: a filled circle while it runs, a pause symbol while it's paused, a clock while it starts or waits to start, and a power symbol while it shuts down. A machine that records from your Mac's microphone shows a microphone instead. Control Center says OSMates for every machine; the menu says which one.
+
+Each machine's submenu starts with its state, as the library words it, and why your Mac holds it, if it does. Then come the actions that apply right now:
+
+- Show Window, or Open in Terminal for a headless machine.
+- Take Control while an agent drives the machine, or Resume Agent once you took it.
+- Pause, or Resume after you paused it or your Mac slept.
+- Suspend, once the machine can be suspended.
+- Cancel Start while a macOS machine waits for another to stop.
+- Shut Down, unless your Mac holds the machine at a write it couldn't make: a full disk, or its TPM's state it couldn't save. Its window then has Force Stop….
+
+Start lists the library's machines that can start, and resumes a suspended one. It doesn't bring OSMates forward. An agent's question or Finish Updating OSMates… comes first in the menu and opens the library to answer it. Show Library opens the library. When an action fails, the library opens with the alert.
+
+While the menu bar shows OSMates, closing the library keeps OSMates open with its Dock icon. Quitting OSMates stops no machine. To remove it, turn the setting off, or hold ⌘ and drag the symbol out of the menu bar. Control-F8 moves the keyboard to the menu bar's right side.
+
 ## Create a machine
 
 New Machine… (⌘N) asks which system you want:
@@ -87,12 +104,13 @@ Keys sends what your Mac keeps for itself, and keys a Mac keyboard lacks, such a
 - Force Stop asks first, and warns while Windows works on its shutdown.
 - Pause holds the machine, with its clock standing still, until you resume it.
 - Machine > Suspend, or Suspend in the Dock menu, saves the machine's memory to its bundle and turns it off.
+- The [menu bar](#use-the-menu-bar) has Pause, Resume, Suspend and Shut Down for each running machine too.
 
 Start, or Resume in the library, brings a suspended machine back where it was, even after your Mac restarts.
 
 ## When the Mac sleeps
 
-Running machines pause when your Mac goes to sleep and continue when it wakes, with their clock set again and their network as it was. While the Mac sleeps, programs in the guest and requests already sent to it wait; a new request is refused until the Mac wakes. Resume or Shut Down in the machine's window ends the pause at once.
+Running machines pause when your Mac goes to sleep and continue when it wakes, with their clock set again and their network as it was. While the Mac sleeps, programs in the guest and requests already sent to it wait; a new request is refused until the Mac wakes. Resume or Shut Down in the machine's window, or Resume in the [menu bar](#use-the-menu-bar), ends the pause at once.
 
 To keep your Mac from going to sleep on its own while a machine runs, as for a server or a CI runner, turn on Prevent automatic sleeping while this machine runs in the machine's Power pane, or run `osmates vm set dev --keep-awake`. Closing the lid, choosing Sleep from the Apple menu or a low battery still puts the Mac to sleep, and the display still turns off. Clones of the machine and `osmates run` keep the setting.
 
@@ -122,7 +140,7 @@ Machine Settings… has these panes:
 - Snapshots: how many to keep, and hourly or daily ones;
 - Agents: the agents that may use the machine, with Edit… and Revoke, what the agent that made it may do, Allow an Agent…, and whether agents' sessions on it are recorded, with a video of the display or without, any time; Show Recordings opens them ([AI agents](agents.md#record-what-agents-do)).
 
-The app's own Settings has the background service, what quitting a machine does, ssh by name, updates and the license file ([License](license.md)).
+The app's own Settings has the background service, the [menu bar](#use-the-menu-bar), what quitting a machine does, ssh by name, updates and the license file ([License](license.md)).
 
 ## Agents
 
