@@ -158,7 +158,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             suspensions: FileSuspensionStore(), hostBuild: SystemHostFacts.system.description,
             build: build, listening: LoopbackListeners(), socketPairs: SocketPairs.make,
             showWindow: { [weak self] in await self?.personAskedForTheWindow() },
-            shareEvents: ShareEventReplay.Host(watcher: FSEventsFolderWatcher(), files: files))
+            shareEvents: ShareEventReplay.Host(watcher: FSEventsFolderWatcher(), files: files),
+            idleSleep: ActivityIdleSleepPrevention(), internetPath: PathMonitorInternetPath())
         activations = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] notification in
@@ -169,6 +170,14 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         self.runner = runner
         watchForTermination(of: runner)
+        // Before the check-in, so that a sleep while the machine starts finds the follower (ADR-0109).
+        #if DEBUG
+            let sleep: any HostSleep = MergedHostSleep([SystemSleepNotices(), TestHostSleep(machine: id)])
+        #else
+            let sleep: any HostSleep = SystemSleepNotices()
+        #endif
+        let follower = HostSleepFollower(sleep: sleep, runner: runner) { logger.notice("\($0, privacy: .public)") }
+        Task { await follower.run() }
         Task {
             for await report in await runner.reports() where QuitPolicy.refusesPendingQuit(report) {
                 refusePendingQuit()
@@ -650,6 +659,71 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 }
 
 #if DEBUG
+    // The notices of several sources, in the order they come.
+    nonisolated struct MergedHostSleep: HostSleep {
+        let events: AsyncStream<HostSleepEvent>
+
+        init(_ sources: [any HostSleep]) {
+            let (events, continuation) = AsyncStream.makeStream(of: HostSleepEvent.self)
+            self.events = events
+            let readers = sources.map { source in
+                Task {
+                    for await event in source.events {
+                        continuation.yield(event)
+                    }
+                }
+            }
+            continuation.onTermination = { _ in
+                for reader in readers {
+                    reader.cancel()
+                }
+            }
+        }
+    }
+
+    // The Mac's sleep that a suite feigns for one machine with `defaults write com.osmates.OSMates.Worker TestHostSleep
+    // -dict-add <machine id> asleep`, and ends with `awake`, observed while the worker runs (ADR-0109): a change only, so
+    // that a value left from an earlier run does nothing. The suite reads the answer from the worker's log.
+    nonisolated private final class TestHostSleep: NSObject, HostSleep, Sendable {
+        let events: AsyncStream<HostSleepEvent>
+        private let continuation: AsyncStream<HostSleepEvent>.Continuation
+        private let machine: String
+        private let last = Mutex<String?>(nil)
+        nonisolated(unsafe) private var observation: NSKeyValueObservation?
+
+        init(machine: VirtualMachineID) {
+            self.machine = machine.description
+            (events, continuation) = AsyncStream.makeStream(of: HostSleepEvent.self)
+            super.init()
+            last.withLock { $0 = Self.value(for: self.machine) }
+            observation = UserDefaults.standard.observe(\.testHostSleep) { [weak self] _, _ in self?.read() }
+        }
+
+        private static func value(for machine: String) -> String? {
+            UserDefaults.standard.dictionary(forKey: "TestHostSleep")?[machine] as? String
+        }
+
+        private func read() {
+            let value = Self.value(for: machine)
+            let changed = last.withLock { last in
+                defer { last = value }
+                return last != value
+            }
+            guard changed else { return }
+            switch value {
+            case "asleep": continuation.yield(.willSleep {})
+            case "awake": continuation.yield(.awake)
+            default: break
+            }
+        }
+    }
+
+    extension UserDefaults {
+        @objc(TestHostSleep) nonisolated dynamic fileprivate var testHostSleep: [String: Any]? {
+            dictionary(forKey: "TestHostSleep")
+        }
+    }
+
     // The base of a machine's reserve of room that a suite sets with `defaults write com.osmates.OSMates.Worker
     // TestVolumeReserve -dict-add <machine id> <bytes>`, observed while the worker runs (ADR-0073).
     nonisolated private final class TestVolumeReserve: NSObject, Sendable {

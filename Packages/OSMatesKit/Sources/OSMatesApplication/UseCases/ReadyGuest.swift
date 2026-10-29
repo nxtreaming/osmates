@@ -19,10 +19,10 @@ extension VirtualMachineService {
     public func readyGuest(
         _ id: VirtualMachineID, timeout: Duration = .seconds(30), note: @escaping FollowedProcess.Note = { _ in }
     ) async throws -> ReadyGuest {
-        let started = ContinuousClock.now
+        let started = SuspendingClock.now
         try await waitForGuest(id, rule: .readiness(timeout), note: note)
         // The worker's verdict comes within its 20 s for an address and a 3 s check from the agent's first answer.
-        let deadline = max(started + timeout, ContinuousClock.now + min(timeout, .seconds(25)))
+        let deadline = max(started + timeout, SuspendingClock.now + min(timeout, .seconds(25)))
         var latest = try await guestInfo(of: id)
         while true {
             let agent = try await info(of: id.description).agent
@@ -30,7 +30,7 @@ extension VirtualMachineService {
             if let readiness = agent?.readiness {
                 return ReadyGuest(info: latest, readiness: readiness)
             }
-            guard ContinuousClock.now < deadline else { return ReadyGuest(info: latest, readiness: nil) }
+            guard SuspendingClock.now < deadline else { return ReadyGuest(info: latest, readiness: nil) }
             try await Task.sleep(for: .milliseconds(500))
         }
     }

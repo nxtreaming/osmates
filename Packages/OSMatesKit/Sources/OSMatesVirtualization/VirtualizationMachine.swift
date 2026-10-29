@@ -223,17 +223,55 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         let end = SuspendingClock.now + limit
         holds.liftForShutdown(until: end)
         monitor?.setLifted(true)
+        timeLift(until: end)
+        if let failure = await applyHolds() {
+            endLift()
+            throw VirtualizationError.pauseFailed(failure)
+        }
+        reportHolds()
+    }
+
+    private func timeLift(until end: SuspendingClock.Instant) {
         liftEnd?.cancel()
         liftEnd = Task { [weak self] in
             try? await Task.sleep(until: end, clock: .suspending)
             guard !Task.isCancelled else { return }
             self?.expireLift()
         }
-        if let failure = await applyHolds() {
-            endLift()
-            throw VirtualizationError.pauseFailed(failure)
+    }
+
+    // A machine the framework can pause now, or has paused or is saving; one still starting or restoring runs into the
+    // sleep (ADR-0109).
+    func holdForHostSleep() async -> Bool {
+        guard !hasEnded else { return false }
+        switch virtualMachine.state {
+        case .running where virtualMachine.canPause: break
+        case .paused, .pausing, .resuming, .saving: break
+        default: return false
+        }
+        holds.holdForSleep(at: .now)
+        await applyHolds()
+        let isHeld = virtualMachine.state == .paused || virtualMachine.state == .saving
+        if !isHeld {
+            letSleepGo()
+            Self.logger.error("\(self.name, privacy: .public) could not be held for the Mac's sleep")
         }
         reportHolds()
+        return isHeld
+    }
+
+    func releaseHostSleep() async {
+        guard holds.isHeldForSleep else { return }
+        letSleepGo()
+        await applyHolds()
+        reportHolds()
+    }
+
+    // A lift for room goes on from where the hold found it, on a timer for its new end.
+    private func letSleepGo() {
+        if let end = holds.releaseSleep(at: .now) {
+            timeLift(until: end)
+        }
     }
 
     private func endLift() {

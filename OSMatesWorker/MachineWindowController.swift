@@ -341,7 +341,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         pausedOverlay.show(
             over: displayArea, title: MachineText.pause(report.pauseReason),
-            detail: MachineText.pauseDetail(report.pauseReason), canResume: report.pauseReason == .person)
+            detail: MachineText.pauseDetail(report.pauseReason),
+            canResume: MachineCommands(report, traits: model.traits).canDoPrimary)
     }
 
     // The display's part of the screen, where the overlays go.

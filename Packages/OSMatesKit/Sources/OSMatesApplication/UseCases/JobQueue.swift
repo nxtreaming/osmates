@@ -7,7 +7,7 @@ public actor JobQueue {
     private struct Entry {
         var status: JobStatus
         var task: Task<Void, Never>?
-        var finishedAt: ContinuousClock.Instant?
+        var finishedAt: SuspendingClock.Instant?
         // The progress before the guest's agent went silent, which comes back once it answers (ADR-0071).
         var beforeSilence: JobProgress??
         // A client read its final status or the end of its output (ADR-0093 point 7).
@@ -108,7 +108,7 @@ public actor JobQueue {
     }
 
     private func prune() async {
-        let now = ContinuousClock.now
+        let now = SuspendingClock.now
         for (id, entry) in entries {
             guard let finished = entry.finishedAt, now - finished > retention else { continue }
             entries[id] = nil
@@ -272,7 +272,7 @@ public actor JobQueue {
 
     // An MCP client reads a task's result at its next poll.
     public func hasUnreadEnded(within grace: Duration) -> Bool {
-        let now = ContinuousClock.now
+        let now = SuspendingClock.now
         return entries.values.contains { entry in
             guard let finished = entry.finishedAt, !entry.isRead else { return false }
             return now - finished < grace
@@ -323,7 +323,7 @@ public actor JobQueue {
         let lookUp =
             lookUp ?? { status in try await service.virtualMachines().first { $0.id == status.id } ?? status }
         var status = started
-        var deadline: ContinuousClock.Instant?
+        var deadline: SuspendingClock.Instant?
         var shown = status.macOSWait
         if shown != nil {
             await noting(status)
@@ -335,7 +335,7 @@ public actor JobQueue {
                 } else if deadline == nil {
                     deadline = .now + limit
                 }
-                if let deadline, ContinuousClock.now >= deadline { break }
+                if let deadline, SuspendingClock.now >= deadline { break }
                 try await Task.sleep(for: .milliseconds(250))
                 status = try await lookUp(status)
                 if status.macOSWait != shown {

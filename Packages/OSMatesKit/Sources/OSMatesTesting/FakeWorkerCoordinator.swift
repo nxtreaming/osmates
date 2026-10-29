@@ -49,6 +49,8 @@ public final class FakeWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         var replacementNetwork: NetworkLease?
         var rejoinAnswer: MachineAssignment?
         var holdsReports = false
+        var reportDelay = Duration.zero
+        var answeredReports: [Report] = []
         var holdsRecords = false
         var holdsRejoins = false
         var answered: [MachineAssignment] = []
@@ -184,23 +186,39 @@ public final class FakeWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         set { state.withLock { $0.holdsRejoins = newValue } }
     }
 
-    // While set, a report is recorded and then waits, as one to a supervisor that is slow to answer.
+    // While set, a report is recorded and then waits, as one to a supervisor that is slow to answer, or never answers.
     public var holdsReports: Bool {
         get { state.withLock { $0.holdsReports } }
         set { state.withLock { $0.holdsReports = newValue } }
     }
 
+    // How long each report waits after it is recorded before it is answered.
+    public var reportDelay: Duration {
+        get { state.withLock { $0.reportDelay } }
+        set { state.withLock { $0.reportDelay = newValue } }
+    }
+
+    // The reports answered, in the order they were.
+    public var answeredReports: [Report] {
+        state.withLock { $0.answeredReports }
+    }
+
     public func report(_ report: WorkerReport, for id: VirtualMachineID) async throws {
-        state.withLock { recorded in
-            recorded.reports.append(
-                Report(
-                    state: report.state, detail: report.detail, pauseReason: report.pauseReason,
-                    shutdownWait: report.shutdownWait))
-            recorded.workerReports.append(report)
+        let recorded = Report(
+            state: report.state, detail: report.detail, pauseReason: report.pauseReason,
+            shutdownWait: report.shutdownWait)
+        let delay = state.withLock { state in
+            state.reports.append(recorded)
+            state.workerReports.append(report)
+            return state.reportDelay
+        }
+        if delay > .zero {
+            try await Task.sleep(for: delay)
         }
         while holdsReports {
             try await Task.sleep(for: .milliseconds(10))
         }
+        state.withLock { $0.answeredReports.append(recorded) }
     }
 
     private let fractions = Mutex<[Double]>([])

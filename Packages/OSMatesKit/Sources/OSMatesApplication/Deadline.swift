@@ -20,7 +20,7 @@ public func withDeadline<T: Sendable>(
 }
 
 // The deadline stands still while `held`, a total that only grows, does: as while a paused machine's guest is held
-// (ADR-0071).
+// (ADR-0071). It counts the suspending clock, so a sleep of the Mac, when nothing runs, does not count (ADR-0109).
 public func withDeadline<T: Sendable>(
     _ duration: Duration, standingStill held: @escaping @Sendable () async -> Duration,
     operation: @escaping @Sendable () async throws -> T
@@ -39,13 +39,13 @@ public func withDeadline<T: Sendable>(
                 })
             gate.keep(
                 Task {
-                    let start = ContinuousClock.now
+                    let start = SuspendingClock.now
                     let heldBefore = await held()
                     var remaining = duration
                     repeat {
-                        guard (try? await Task.sleep(for: remaining)) != nil else { return }
+                        guard (try? await Task.sleep(for: remaining, clock: .suspending)) != nil else { return }
                         let heldSince = await held() - heldBefore
-                        remaining = duration - (ContinuousClock.now - start - heldSince)
+                        remaining = duration - (SuspendingClock.now - start - heldSince)
                     } while remaining > .zero
                     gate.finish(.failure(DeadlineExceeded(duration)))
                 })

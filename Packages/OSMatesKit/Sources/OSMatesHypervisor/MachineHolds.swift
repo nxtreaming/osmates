@@ -1,13 +1,15 @@
 import OSMatesApplication
 import OSMatesDomain
 
-// The guest's counter stands still for every hold: a store's stall (ADR-0046, ADR-0051), the person's pause (ADR-0048)
-// and a snapshot's copy (ADR-0053), which also holds a save of the machine's memory (ADR-0064). A store's reason
-// outranks the person's pause; a snapshot is no reason to report.
+// The guest's counter stands still for every hold: a store's stall (ADR-0046, ADR-0051), the person's pause (ADR-0048),
+// a snapshot's copy (ADR-0053), which also holds a save of the machine's memory (ADR-0064), and the Mac's sleep
+// (ADR-0109). A store's reason outranks the person's pause, which outranks the Mac's sleep; a snapshot is no reason to
+// report.
 struct MachineHolds {
     private var snapshots = 0
     private(set) var stalls: [(key: String, reason: PauseReason)] = []
     private(set) var isPausedByPerson = false
+    private(set) var isHeldForSleep = false
     private var frozenSince: UInt64?
     // Host ticks, as mach_absolute_time counts them, of the frozen holds that have ended.
     private(set) var frozenTicks: UInt64 = 0
@@ -16,10 +18,10 @@ struct MachineHolds {
 
     var allowsGuest: Bool { !freezes }
 
-    private var freezes: Bool { snapshots > 0 || !stalls.isEmpty || isPausedByPerson }
+    private var freezes: Bool { snapshots > 0 || !stalls.isEmpty || isPausedByPerson || isHeldForSleep }
 
     var reason: PauseReason? {
-        stalls.first?.reason ?? (isPausedByPerson ? .person : nil)
+        stalls.first?.reason ?? (isPausedByPerson ? .person : isHeldForSleep ? .hostAsleep : nil)
     }
 
     // With the frozen hold under way up to `now`.
@@ -90,6 +92,18 @@ struct MachineHolds {
     mutating func releasePerson(at now: UInt64) -> MachineEvent? {
         let before = reason
         isPausedByPerson = false
+        return change(from: before, at: now)
+    }
+
+    mutating func holdForSleep() -> MachineEvent? {
+        let before = reason
+        isHeldForSleep = true
+        return change(from: before, at: nil)
+    }
+
+    mutating func releaseSleep(at now: UInt64) -> MachineEvent? {
+        let before = reason
+        isHeldForSleep = false
         return change(from: before, at: now)
     }
 

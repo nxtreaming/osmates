@@ -46,9 +46,11 @@ extension VirtualMachineRunner {
         var update: WindowsScreen.UpdateWork?
         var readEnded: SuspendingClock.Instant?
         var clearReads = 0
-        // Neither the stall nor the cap counts the host's holds.
+        // Neither the stall nor the cap counts the host's holds, and the grace's end moves out by a hold for the Mac's
+        // sleep (ADR-0109).
         var held = Duration.zero
         var heldSince: SuspendingClock.Instant?
+        var sleepSince: SuspendingClock.Instant?
         var lastProgress = Duration.zero
         var writes: UInt64?
         var nextWatch: SuspendingClock.Instant?
@@ -62,12 +64,18 @@ extension VirtualMachineRunner {
             now - started - held - (heldSince.map { now - $0 } ?? .zero)
         }
 
-        mutating func noteHold(_ isHeld: Bool, at now: SuspendingClock.Instant) {
-            if isHeld, heldSince == nil {
+        mutating func noteHold(_ reason: PauseReason?, at now: SuspendingClock.Instant) {
+            if reason != nil, heldSince == nil {
                 heldSince = now
-            } else if !isHeld, let since = heldSince {
+            } else if reason == nil, let since = heldSince {
                 held += now - since
                 heldSince = nil
+            }
+            if reason == .hostAsleep, sleepSince == nil {
+                sleepSince = now
+            } else if reason != .hostAsleep, let since = sleepSince {
+                graceEnds = graceEnds.map { $0 + (now - since) }
+                sleepSince = nil
             }
         }
     }
@@ -82,7 +90,7 @@ extension VirtualMachineRunner {
         var stop = WindowsStop(started: started, graceEnds: grace.ends, update: shown)
         while !hasLetGo, !isForcingStop {
             let now = SuspendingClock.now
-            stop.noteHold(pauseReason != nil, at: now)
+            stop.noteHold(pauseReason, at: now)
             if restartedInStop {
                 restartedInStop = false
                 stop.restarted = true
@@ -103,6 +111,8 @@ extension VirtualMachineRunner {
                     } else {
                         await reportWait(&stop, since: since, at: now)
                     }
+                } else if pauseReason == .hostAsleep {
+                    // The guest is asked once the Mac is awake.
                 } else if stop.readEnded == nil {
                     // A Windows the host held before the stop can show its update work.
                     startStopRead()
@@ -123,6 +133,10 @@ extension VirtualMachineRunner {
                 switch await askToShutDown(machine) {
                 case .accepted: stop.accepted = true
                 case .pressed: stop.pressed = true
+                // Asked again once the Mac is awake.
+                case .interrupted where pauseReason == .hostAsleep:
+                    stop.asked = false
+                    stop.lastPowerOff = nil
                 case .interrupted: break
                 }
                 continue

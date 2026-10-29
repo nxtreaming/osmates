@@ -64,7 +64,8 @@ public struct MachineTraits: Hashable, Sendable {
 }
 
 // A full host volume leaves only Force Stop: the guest can neither resume nor shut down until there is room. A machine
-// paused before its volume filled can still shut down on the room it kept (ADR-0073).
+// paused before its volume filled can still shut down on the room it kept (ADR-0073). A machine held while the Mac
+// slept resumes and shuts down as the person's pause does; its snapshot and suspend stay the person's (ADR-0109).
 public struct MachineCommands: Hashable, Sendable {
     public enum Primary: Hashable, Sendable {
         case start
@@ -99,7 +100,7 @@ public struct MachineCommands: Hashable, Sendable {
             canDoPrimary = traits.canStartAgain
         case .paused:
             primary = .resume
-            canDoPrimary = personPaused
+            canDoPrimary = personPaused || report.pauseReason == .hostAsleep
         case .starting, .running, .stopping:
             primary = .pause
             canDoPrimary = report.state == .running

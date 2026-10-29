@@ -195,10 +195,11 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 shows how far it is. A machine paused with `vm pause` or its window resumes first; one the host holds (a full \
                 volume, or a TPM state it cannot save) is turned off at once, unless Windows is at such work. One \
                 paused because its volume is nearly full resumes for its shutdown on the room it kept, and is turned \
-                off only if that room runs out. --force turns the machine off at once. An ephemeral machine with a \
-                workspace takes its diff while it stops, and this says where the patch goes; one whose agent does not \
-                answer, whose diff fails, that the host holds paused or that is forced off is kept, until \
-                `osmates workspace diff` takes the diff or `osmates vm delete` drops it. A suspended machine is \
+                off only if that room runs out. One paused while the Mac sleeps waits for the Mac to wake, then shuts \
+                down; the 30 seconds leave the sleep out. --force turns the machine off at once. An ephemeral \
+                machine with a workspace takes its diff while it stops, and this says where the patch goes; one whose \
+                agent does not answer, whose diff fails, that the host holds paused or that is forced off is kept, \
+                until `osmates workspace diff` takes the diff or `osmates vm delete` drops it. A suspended machine is \
                 refused unless --discard throws its saved memory away.
                 """)
 
@@ -323,7 +324,10 @@ struct VirtualMachineCommand: AsyncParsableCommand {
     struct Resume: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Let a machine paused with its window or vm pause run again, with its clock set.",
-            discussion: "A machine its host holds, as for a full volume, resumes by itself once the host can go on.")
+            discussion: """
+                It also ends a pause while the Mac sleeps, which otherwise ends by itself when the Mac wakes. A \
+                machine its host holds, as for a full volume, resumes by itself once the host can go on.
+                """)
 
         @Argument(help: "The machine's identifier or name.")
         var machine: String

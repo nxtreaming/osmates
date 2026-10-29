@@ -68,6 +68,9 @@ struct MachineSettingsView: View {
                     SoundPane(model: model)
                 }
             }
+            Tab("Power", systemImage: "powersleep", value: MachineSettingsPane.power) {
+                PowerPane(model: model)
+            }
             Tab("Network", systemImage: "network", value: MachineSettingsPane.network) {
                 NetworkPane(model: model)
             }
@@ -657,6 +660,7 @@ enum SettingsText {
         case .storage: String(localized: "Storage")
         case .display: String(localized: "Display")
         case .sound: String(localized: "Sound")
+        case .power: String(localized: "Power")
         case .network: String(localized: "Network")
         case .sharing: String(localized: "Sharing")
         case .snapshots: String(localized: "Snapshots")

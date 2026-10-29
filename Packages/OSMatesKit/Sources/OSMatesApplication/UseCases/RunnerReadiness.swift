@@ -23,6 +23,8 @@ struct RunnerReadiness {
     // After a restore or a network move, until a verdict is recorded: the guest's link went down and up, and it may
     // still have the old run's address or wait for DHCP.
     var linkChanged = false
+    // The verdict before the Mac slept, until the check after the wake has decided whether to join again (ADR-0109).
+    var afterWake: GuestNetwork?
 }
 
 extension VirtualMachineRunner {
@@ -166,9 +168,56 @@ extension VirtualMachineRunner {
             }
             readiness.linkChanged = false
             await setNetwork(network)
+            if await joinsAfterWake(network, with: agent) { return }
             if network == .connected || isOnHostOnlyNetwork { return }
             try? await Task.sleep(for: timing.readinessRecheck)
         }
+    }
+
+    // A guest connected before the Mac slept and without internet after it, in two checks `wakeRecheck` apart while the
+    // Mac's own path is steady through a route that is not a tunnel, joins its network again, once per wake (ADR-0109).
+    // True once it asked the join.
+    private func joinsAfterWake(_ network: GuestNetwork, with agent: any GuestAgent) async -> Bool {
+        guard readiness.afterWake == .connected else { return false }
+        guard Self.lacksInternet(network), await waitForSteadyHostPath() else {
+            if !Task.isCancelled {
+                readiness.afterWake = nil
+            }
+            return false
+        }
+        try? await Task.sleep(for: timing.wakeRecheck)
+        guard !Task.isCancelled, let again = await checkNetwork(with: agent) else { return false }
+        await setNetwork(again)
+        readiness.afterWake = nil
+        guard Self.lacksInternet(again), isHostPathSteady else { return false }
+        joinNetwork(because: .wake(again))
+        return true
+    }
+
+    private static func lacksInternet(_ network: GuestNetwork) -> Bool {
+        switch network {
+        case .noAddress, .noDNS, .isolated: true
+        default: false
+        }
+    }
+
+    // A usable path is not an answer from the internet, which OSMates does not ask for: the route is a lookup.
+    private var isHostPathSteady: Bool {
+        guard let steady = internetPath?.steadiness(), steady >= timing.pathSteady,
+            let route = hostNetwork.internetRoute(), !route.isTunnel
+        else { return false }
+        return true
+    }
+
+    // False after `pathWait`, or when the task was cancelled.
+    private func waitForSteadyHostPath() async -> Bool {
+        let started = SuspendingClock.now
+        while !Task.isCancelled {
+            if isHostPathSteady { return true }
+            guard SuspendingClock.now - started < timing.pathWait else { return false }
+            try? await Task.sleep(for: min(timing.addressPoll, timing.pathSteady), clock: .suspending)
+        }
+        return false
     }
 
     // A snapshot's hold answers nothing, nor does a silent agent, which gets heartbeats alone (ADR-0071); a pause
@@ -206,6 +255,10 @@ extension VirtualMachineRunner {
             if ContinuousClock.now >= deadline {
                 if readiness.network != .noAddress {
                     await setNetwork(.noAddress)
+                }
+                // The rule after a wake judges this verdict too.
+                if readiness.afterWake == .connected, info != nil {
+                    return .noAddress
                 }
                 try? await Task.sleep(for: timing.addressRecheck)
             } else {

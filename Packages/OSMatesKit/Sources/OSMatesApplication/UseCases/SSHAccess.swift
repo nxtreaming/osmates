@@ -158,8 +158,8 @@ public struct SSHAccess: Sendable {
             keys = try await readHostKeys()
         }
         if keys.isEmpty, system == .linux {
-            let deadline = ContinuousClock.now + timing.hostKeyWait
-            while keys.isEmpty, ContinuousClock.now < deadline {
+            let deadline = SuspendingClock.now + timing.hostKeyWait
+            while keys.isEmpty, SuspendingClock.now < deadline {
                 try await Task.sleep(for: timing.poll)
                 keys = try await readHostKeys()
             }

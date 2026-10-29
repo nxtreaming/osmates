@@ -11,6 +11,7 @@ public final class MachineSettingsModel {
     // Where an error shows: under its control, or for a share under its row.
     public enum Field: Hashable, Sendable {
         case processors, memory, processorName, display, network, clipboard, policy, recording, mute, microphone
+        case keepsMacAwake
         case share(String)
         case newShare
     }
@@ -437,6 +438,21 @@ public final class MachineSettingsModel {
 
     public func setMicrophone(_ on: Bool) async {
         await change(.microphone(on), field: .microphone)
+    }
+
+    // MARK: - Power (ADR-0109)
+
+    public var keepsMacAwake: Bool {
+        configuration?.keepsMacAwake ?? false
+    }
+
+    // The setting holds while the machine starts, runs or stops; a pause and a stop let the Mac sleep.
+    public var isKeepingMacAwake: Bool {
+        keepsMacAwake && info?.status.state.runsTheGuest == true
+    }
+
+    public func setKeepsMacAwake(_ on: Bool) async {
+        await change(.keepsMacAwake(on), field: .keepsMacAwake)
     }
 
     // MARK: - Recording (ADR-0101)

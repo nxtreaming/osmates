@@ -222,10 +222,16 @@
     "Installing Updates, %lld%%" : {
 
     },
+    "It continues by itself once the Mac is awake." : {
+
+    },
     "It continues by itself once the Mac’s disk has %@ free. Finder’s figure also counts purgeable space." : {
 
     },
     "It continues by itself once the Mac’s disk has room. Force Stop is in the Machine menu." : {
+
+    },
+    "it is paused because the Mac is asleep" : {
 
     },
     "Its saved memory is discarded, with what was open in it. You can’t undo this." : {
@@ -367,6 +373,9 @@
 
     },
     "Open System Settings > Privacy & Security > Device Control and Data Access, turn on OSMates, then click the machine’s window." : {
+
+    },
+    "Paused: the Mac is asleep" : {
 
     },
     "PC Style" : {

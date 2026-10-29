@@ -210,6 +210,8 @@ public final class FakeMachine: RunningMachine {
         var startHold = Hold()
         var snapshotHold = Hold()
         var pauseHold = Hold()
+        var reconnectHold = Hold()
+        var failingReconnects = 0
         // Start and restore calls, and snapshots, that have yet to return.
         var starting = 0
         var snapshotting = 0
@@ -224,6 +226,10 @@ public final class FakeMachine: RunningMachine {
         var unopenableFolders: Set<URL> = []
         var screenshotSizes: [Int?] = []
         var pausedByPerson = false
+        var heldForSleep = false
+        var canHoldForSleep = true
+        var hostSleepHoldDelay = Duration.zero
+        var sleepCalls: [String] = []
         var pauses: [String] = []
         var shutdownLifts: [Duration] = []
         var refusesShutdownLifts = false
@@ -627,13 +633,69 @@ public final class FakeMachine: RunningMachine {
         state.withLock { $0.refusesResumes = true }
     }
 
+    // A hold for the Mac's sleep under the person's pause is what the machine reports next (ADR-0109).
     public func resume() async throws {
-        try state.withLock { state in
+        let heldForSleep = try state.withLock { state in
             guard !state.refusesResumes else { throw FakeMachineError.cannotResume }
             state.pauses.append("resume")
             state.pausedByPerson = false
+            return state.heldForSleep
         }
-        continuation.yield(.resumed)
+        continuation.yield(heldForSleep ? .paused(.hostAsleep) : .resumed)
+    }
+
+    // MARK: - The Mac's sleep (ADR-0109)
+
+    // "hold" and "release", as the runner asked, and "denied" for a hold the machine could not take.
+    public var sleepCalls: [String] {
+        state.withLock { $0.sleepCalls }
+    }
+
+    public var isHeldForSleep: Bool {
+        state.withLock { $0.heldForSleep }
+    }
+
+    // As a Virtualization.framework machine that is still starting or restoring.
+    public var canHoldForSleep: Bool {
+        get { state.withLock { $0.canHoldForSleep } }
+        set { state.withLock { $0.canHoldForSleep = newValue } }
+    }
+
+    // How long a hold takes after the machine reported it; the wait ignores cancellation, as the vCPUs' does.
+    public var hostSleepHoldDelay: Duration {
+        get { state.withLock { $0.hostSleepHoldDelay } }
+        set { state.withLock { $0.hostSleepHoldDelay = newValue } }
+    }
+
+    public func holdForHostSleep() async -> Bool {
+        let hold = state.withLock { state -> (reports: Bool, delay: Duration)? in
+            guard state.canHoldForSleep else {
+                state.sleepCalls.append("denied")
+                return nil
+            }
+            state.sleepCalls.append("hold")
+            defer { state.heldForSleep = true }
+            return (!state.heldForSleep && !state.pausedByPerson, state.hostSleepHoldDelay)
+        }
+        guard let hold else { return false }
+        if hold.reports {
+            continuation.yield(.paused(.hostAsleep))
+        }
+        if hold.delay > .zero {
+            await Task.detached { try? await Task.sleep(for: hold.delay) }.value
+        }
+        return true
+    }
+
+    public func releaseHostSleep() async {
+        let resumes = state.withLock { state -> Bool in
+            state.sleepCalls.append("release")
+            defer { state.heldForSleep = false }
+            return state.heldForSleep && !state.pausedByPerson
+        }
+        if resumes {
+            continuation.yield(.resumed)
+        }
     }
 
     // The limits of the lifts asked of a hold for room, in order (ADR-0073).
@@ -713,8 +775,31 @@ public final class FakeMachine: RunningMachine {
         return GuestAgentConnection(identity: setUpGuest.identity, agent: setUpGuest, updater: setUpGuest)
     }
 
+    // Recorded as it is asked; it ends once released when held.
     public func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {
-        state.withLock { $0.reconnections.append(sharedNetwork) }
+        let fails = state.withLock { state in
+            state.reconnections.append(sharedNetwork)
+            guard state.failingReconnects > 0 else { return false }
+            state.failingReconnects -= 1
+            return true
+        }
+        await pass(\.reconnectHold)
+        if fails {
+            throw FakeMachineError.connectionRefused
+        }
+    }
+
+    // The next `count` reconnects asked from now on throw, once released when held.
+    public func failNextReconnects(_ count: Int) {
+        state.withLock { $0.failingReconnects = count }
+    }
+
+    public func holdReconnects() {
+        state.withLock { $0.reconnectHold.isOn = true }
+    }
+
+    public func releaseReconnects() {
+        release(\.reconnectHold)
     }
 
     public var screenshotSizes: [Int?] {
