@@ -32,7 +32,7 @@ final class UpdateSheetUITests: XCTestCase {
         try Data(Self.plan.utf8).write(to: planFile)
         let plan = planFile.path
         app = await MainActor.run {
-            let app = XCUIApplication()
+            let app = UITestSupport.application()
             app.launchArguments += ["-TestUpdatePlan", plan]
             app.launch()
             return app

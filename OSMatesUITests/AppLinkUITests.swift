@@ -8,7 +8,7 @@ final class AppLinkUITests: XCTestCase {
 
     override func setUp() async throws {
         continueAfterFailure = false
-        app = await MainActor.run { XCUIApplication() }
+        app = await UITestSupport.application()
     }
 
     override func tearDown() async throws {

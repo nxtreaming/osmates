@@ -42,7 +42,7 @@ final class LicenseUITests: XCTestCase {
         earlierPane = LicenseDefaults.read(LicenseDefaults.paneKey)
         LicenseDefaults.set(nil)
         LicenseDefaults.set("general", for: LicenseDefaults.paneKey)
-        app = await MainActor.run { XCUIApplication() }
+        app = await UITestSupport.application()
     }
 
     override func tearDown() async throws {

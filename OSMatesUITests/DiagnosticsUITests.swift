@@ -22,7 +22,7 @@ final class DiagnosticsUITests: XCTestCase {
         try Self.copyFixtures(to: folder.appending(path: "reports"))
         let reports = reports.path
         app = await MainActor.run {
-            let app = XCUIApplication()
+            let app = UITestSupport.application()
             app.launchEnvironment[Self.variable] = reports
             app.launch()
             return app

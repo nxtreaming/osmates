@@ -34,11 +34,38 @@ enum UITestSupport {
         return app.releaseStage == .beta ? "Version \(app.releaseVersion) beta" : "Version \(app.releaseVersion)"
     }
 
+    // The app past its welcome, through the argument domain, which writes nothing to the person's defaults; only
+    // OnboardingUITests launches without it (ADR-0106).
+    @MainActor
+    static func application() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-\(WelcomePreference.key)", "YES"]
+        return app
+    }
+
     @MainActor
     static func launch() -> XCUIApplication {
-        let app = XCUIApplication()
+        let app = application()
         app.launch()
         return app
+    }
+
+    static let defaults = URL(filePath: "/usr/bin/defaults")
+
+    // The person's WelcomeShown, which OnboardingUITests deletes and puts back: nil when there was none.
+    static func forgetWelcome() -> String? {
+        let value = try? run(defaults, ["read", "com.osmates.OSMates", WelcomePreference.key])
+        _ = try? run(defaults, ["delete", "com.osmates.OSMates", WelcomePreference.key])
+        return value?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func restoreWelcome(_ value: String?) {
+        if let value {
+            _ = try? run(
+                defaults, ["write", "com.osmates.OSMates", WelcomePreference.key, "-bool", value == "1" ? "YES" : "NO"])
+        } else {
+            _ = try? run(defaults, ["delete", "com.osmates.OSMates", WelcomePreference.key])
+        }
     }
 
     static func uniqueName(_ prefix: String = "ui") -> String {
