@@ -11,17 +11,17 @@ extension IntegrationTests {
         let environment = IntegrationEnvironment.current
 
         func sample(_ name: String, for seconds: Int, in environment: IntegrationEnvironment) async throws -> String {
-            var frames: [UInt64] = []
+            var frames: [FrameID] = []
             var undrawn = 0
             for _ in 0..<seconds {
                 let display = try environment.info(of: name).display
-                frames.append(display?.frame ?? 0)
+                if let frame = display?.frame { frames.append(frame) }
                 if display?.undrawn != nil { undrawn += 1 }
                 try await Task.sleep(for: .seconds(1))
             }
             let changes = zip(frames, frames.dropFirst()).filter { $0 != $1 }.count
-            return "\(seconds) looks, frames \(frames.first ?? 0) to \(frames.last ?? 0), \(changes) changes, "
-                + "\(undrawn) undrawn"
+            return "\(seconds) looks, frames \(frames.first.map(String.init(describing:)) ?? "none") to "
+                + "\(frames.last.map(String.init(describing:)) ?? "none"), \(changes) changes, \(undrawn) undrawn"
         }
 
         func modified(_ file: URL) -> timespec? {
