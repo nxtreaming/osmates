@@ -242,6 +242,11 @@ public final class MachineCreatorModel {
     }
 
     private func refresh() {
+        refreshProblems()
+        scheduleEstimate()
+    }
+
+    private func refreshProblems() {
         guard let template, let request else {
             problems = []
             return
@@ -277,7 +282,6 @@ public final class MachineCreatorModel {
             found.append(MachineRequestProblem(.installationFile, .installationFileRequired))
         }
         problems = found
-        scheduleEstimate()
     }
 
     // The file chosen in the open panel, which osmatesd checks through its descriptor. A file chosen while another is
@@ -363,28 +367,49 @@ public final class MachineCreatorModel {
         refresh()
     }
 
-    private func scheduleEstimate() {
-        estimating?.cancel()
-        guard let template else { return }
-        var file = fileInfo
+    // What the estimate is asked for: the form as it is now.
+    private struct EstimateQuery: Sendable {
+        var template: String
+        var diskSize: UInt64
+        var file: InstallationFileInfo?
         var imageURL: URL?
         var image: DiskImageInfo?
+    }
+
+    private var estimateQuery: EstimateQuery? {
+        guard let template else { return nil }
+        var query = EstimateQuery(template: template.id, diskSize: diskSize, file: fileInfo)
         if template.source == .diskImage {
             switch imageInput {
             case .file:
-                image = imageInfo
-                file = installationFile.map { InstallationFileInfo(name: $0.name, size: imageInfo?.fileSize ?? 0) }
+                query.image = imageInfo
+                query.file = installationFile.map {
+                    InstallationFileInfo(name: $0.name, size: imageInfo?.fileSize ?? 0)
+                }
             case .url:
-                imageURL = request?.imageURL
+                query.imageURL = request?.imageURL
             }
         }
-        let diskSize = diskSize
+        return query
+    }
+
+    private func scheduleEstimate() {
+        estimating?.cancel()
+        guard let query = estimateQuery else { return }
         estimating = Task {
             try? await Task.sleep(for: timing.estimateDelay)
             guard !Task.isCancelled else { return }
-            await updateEstimate(
-                template: template.id, diskSize: diskSize, file: file, imageURL: imageURL, image: image)
+            await updateEstimate(query)
         }
+    }
+
+    // The welcome's one click asks at once, without the form's rest (ADR-0106).
+    public func estimateNow() async {
+        estimating?.cancel()
+        estimating = nil
+        guard let query = estimateQuery else { return }
+        await updateEstimate(query)
+        refreshProblems()
     }
 
     // Asks for the space again after it could not be measured.
@@ -393,14 +418,13 @@ public final class MachineCreatorModel {
         scheduleEstimate()
     }
 
-    private func updateEstimate(
-        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL? = nil,
-        image: DiskImageInfo? = nil
-    ) async {
+    // The form's inputs are the query's, so only its problems change with the room.
+    private func updateEstimate(_ query: EstimateQuery) async {
         let estimate: StorageEstimate
         do {
             estimate = try await service.storageEstimate(
-                template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image)
+                template: query.template, diskSize: query.diskSize, file: query.file, imageURL: query.imageURL,
+                image: query.image)
         } catch {
             guard !Task.isCancelled else { return }
             self.estimate = nil
@@ -412,7 +436,7 @@ public final class MachineCreatorModel {
         let changedSpace = self.estimate?.available != estimate.available
         self.estimate = estimate
         if changedSpace {
-            refresh()
+            refreshProblems()
         }
     }
 

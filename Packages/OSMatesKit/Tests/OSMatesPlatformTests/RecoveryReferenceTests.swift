@@ -11,20 +11,21 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct RecoveryReferenceTests {
     static let actions = RecoveryActionSamples.all + RecoveryActionSamples.variants
 
+    // A page's URL and the Login Items path are no commands of OSMates (ADR-0106).
     @Test func everyCommandIsOneTheCommandLineTakes() throws {
         let root = try GuideTests.cli()
-        var checked = 0
+        var unchecked = Set<RecoveryAction.Kind>()
         for action in Self.actions {
             guard let command = CommandLineRecovery.command(for: action), command.hasPrefix("osmates ") else {
+                unchecked.insert(action.kind)
                 continue
             }
             for part in command.components(separatedBy: " && ") {
                 let words = try #require(GuideTests.words(part))
                 #expect(GuideTests.problem(with: words, in: root) == nil, "\(part)")
-                checked += 1
             }
         }
-        #expect(checked == Self.actions.count)
+        #expect(unchecked == [.openPage, .openLoginItems])
     }
 
     @Test func everyCallIsAToolWithArgumentsItTakes() throws {

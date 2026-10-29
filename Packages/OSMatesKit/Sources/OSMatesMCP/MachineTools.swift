@@ -582,7 +582,7 @@ extension VirtualMachineToolbox {
     // the person each time (ADR-0090).
     func createMachine(_ arguments: [String: JSONValue], _ context: MCPCallContext) async throws -> MCPToolOutcome {
         let name = try Self.string(arguments, "name")
-        let image = arguments["image"]?.stringValue ?? "debian-13"
+        let image = arguments["image"]?.stringValue ?? GuestImage.defaultID
         let reference: ImageReference
         do {
             reference = try ImageReference(image)

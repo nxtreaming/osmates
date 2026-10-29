@@ -97,10 +97,10 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
             display: nil, downloadSize: figures.download, unpackedSize: figures.unpacked, installedSize: 1 << 30)
     }
 
-    // Measured on this project's cache: the download, the unpacked image's allocated size, and the image's own size,
-    // which a root disk cannot be smaller than.
+    // The download is the server's Content-Length (Debian) or this project's cache; then the unpacked image's allocated
+    // size, and the image's own size, which a root disk cannot be smaller than.
     private static let cloudImageFigures: [String: (download: UInt64, unpacked: UInt64, minimumDisk: UInt64)] = [
-        "debian-13": (350 << 20, 1120 << 20, 4 << 30),
+        "debian-13": (289 << 20, 1120 << 20, 4 << 30),
         "ubuntu-26.04": (650 << 20, 2560 << 20, 4 << 30),
         "fedora-44": (600 << 20, 720 << 20, 5 << 30),
     ]

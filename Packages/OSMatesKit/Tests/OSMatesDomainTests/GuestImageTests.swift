@@ -9,6 +9,14 @@ import Testing
         9F86D081884C7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00A08 *ubuntu.img
         """
 
+    // ADR-0106: the CLI, MCP and the welcome take it when no image is named.
+    @Test func defaultImageIsInTheCatalog() throws {
+        let image = try #require(GuestImage.catalog.first { $0.id == GuestImage.defaultID })
+        #expect(image.id == "debian-13")
+        let template = try #require(MachineTemplate.named(GuestImage.defaultID))
+        #expect(template.system == .linux && template.source == .cloudImage && template.display == nil)
+    }
+
     @Test func findsAFileInASHA512SUMSList() {
         let digest = FileDigest.find("debian-13-genericcloud-arm64.tar.xz", in: sums, algorithm: .sha512)
         #expect(

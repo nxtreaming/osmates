@@ -3,16 +3,17 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// The background service that runs the machines: what the app's window showed before the library.
+// The background service that runs the machines: what the app's window showed before the library. Its problems are
+// the welcome's and the library's words (ADR-0106).
 struct GeneralSettingsView: View {
-    @Environment(BackgroundService.self) private var background
+    @Environment(ServiceRegistration.self) private var registration
     @Environment(LibraryModel.self) private var library
 
     var body: some View {
         Form {
             Section("Background Service") {
-                LabeledContent("osmatesd", value: registration)
-                if let status = library.status, background.isEnabled {
+                LabeledContent("osmatesd", value: state)
+                if let status = library.status, registration.isEnabled {
                     LabeledContent("Version", value: status.version)
                     LabeledContent("Process", value: String(status.processIdentifier))
                     LabeledContent(
@@ -23,24 +24,16 @@ struct GeneralSettingsView: View {
                 }
                 HStack {
                     Spacer()
-                    switch background.registration {
-                    case .enabled:
-                        Button("Unregister") { Task { await background.unregister() } }
-                    case .requiresApproval:
-                        Button("Open Login Items Settings") { background.openLoginItemsSettings() }
-                    case .notRegistered, .notFound:
-                        Button("Register") {
-                            background.register()
-                            Task { await library.load() }
-                        }
-                        .disabled(background.isOnReadOnlyVolume)
+                    if registration.isEnabled {
+                        Button("Unregister") { Task { await registration.unregister() } }
+                    } else {
+                        ServiceRegistrationButtons()
                     }
                 }
-                if background.isOnReadOnlyVolume, !background.isEnabled {
-                    Text(BackgroundService.moveToApplications)
-                        .foregroundStyle(.secondary)
-                }
-                if let failure = background.failure {
+                if let problem = registration.problem {
+                    Label(problem.explanation.description, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(registration.isEnabled ? Color.secondary : Color.red)
+                } else if let failure = registration.unregisterFailure {
                     Label(failure, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.red)
                 }
@@ -49,15 +42,14 @@ struct GeneralSettingsView: View {
             SSHSettingsSection()
         }
         .formStyle(.grouped)
-        .onAppear { background.refresh() }
+        .onAppear { registration.refresh() }
     }
 
-    private var registration: String {
-        switch background.registration {
+    private var state: String {
+        switch registration.status {
         case .enabled: String(localized: "Running")
         case .requiresApproval: String(localized: "Waiting for approval in Login Items")
         case .notRegistered: String(localized: "Not registered")
-        case .notFound: String(localized: "Missing from the app")
         }
     }
 }

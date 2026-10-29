@@ -166,6 +166,9 @@ public final class LibraryModel {
     private var windowsToShow: Set<VirtualMachineID> = []
     // A creation started from here, selected once it is listed.
     private var pendingSelection: String?
+    // The welcome's first machine, started once it joins the library, by name, with whether its creation was listed
+    // (ADR-0106).
+    private var startsOnceCreated: [String: Bool] = [:]
     private var thumbnailsShown: [VirtualMachineID: LibraryEntry.State] = [:]
     private var infoRequest: Task<Void, Never>?
     // Compactions the listing named or that started from here, with their progress, while their jobs run. Each job is
@@ -201,6 +204,9 @@ public final class LibraryModel {
     public var takenNames: Set<String> {
         Set(items.map(\.name))
     }
+
+    // No machine and no creation.
+    public var isEmpty: Bool { items.isEmpty }
 
     public func item(_ id: VirtualMachineID) -> LibraryEntry? {
         items.first { $0.id == id }
@@ -342,6 +348,7 @@ public final class LibraryModel {
             selection = item.id
             pendingSelection = nil
         }
+        startCreatedMachines()
         let ids = Set(items.map(\.id))
         thumbnails = thumbnails.filter { ids.contains($0.key) }
         if let selection, !ids.contains(selection) {
@@ -516,7 +523,7 @@ public final class LibraryModel {
             }
         case .openPage(let link):
             return link.url
-        case .shutDown, .signIn, .setPassword, .snapshotWithoutMemory, .pushWorkspace, .listImages:
+        case .shutDown, .signIn, .setPassword, .snapshotWithoutMemory, .pushWorkspace, .listImages, .openLoginItems:
             break
         }
         return nil
@@ -723,6 +730,37 @@ public final class LibraryModel {
         }
     }
 
+    // MARK: - The welcome's first machine (ADR-0106)
+
+    // Starts the machine once its creation joins the library stopped, while this app runs.
+    public func startWhenCreated(_ name: String) {
+        startsOnceCreated[name] = startsOnceCreated[name] ?? false
+    }
+
+    public func startsWhenCreated(_ name: String) -> Bool {
+        startsOnceCreated[name] != nil
+    }
+
+    // Once: a creation that failed, was interrupted or went, and a machine the person started or deleted first, are
+    // forgotten.
+    private func startCreatedMachines() {
+        for (name, listed) in startsOnceCreated {
+            guard let item = items.first(where: { $0.name == name }) else {
+                if listed { startsOnceCreated[name] = nil }
+                continue
+            }
+            if item.isCreation {
+                startsOnceCreated[name] = item.canResume ? nil : true
+                continue
+            }
+            startsOnceCreated[name] = nil
+            if item.state == .stopped, item.canStart {
+                // Its own task: the start reloads the listing that called this.
+                Task { await start(item) }
+            }
+        }
+    }
+
     // Selects a creation the creator started, once it is listed.
     public func creationStarted(_ job: JobStatus) async {
         pendingSelection = job.machine
@@ -741,8 +779,11 @@ public final class LibraryModel {
                 if let failure = status.failure {
                     report(action, machine: job.machine, error: failure)
                 }
-                if status.state != .succeeded, pendingSelection == job.machine {
-                    pendingSelection = nil
+                if status.state != .succeeded {
+                    if pendingSelection == job.machine {
+                        pendingSelection = nil
+                    }
+                    startsOnceCreated[job.machine] = nil
                 }
                 return
             }

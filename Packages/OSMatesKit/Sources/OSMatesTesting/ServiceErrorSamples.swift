@@ -337,6 +337,7 @@ public enum RecoveryActionSamples {
         case .pushWorkspace: .pushWorkspace(machine: "debian")
         case .listImages: .listImages
         case .openPage: .openPage(.windowsArm64Download)
+        case .openLoginItems: .openLoginItems
         }
     }
 

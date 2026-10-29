@@ -30,7 +30,7 @@ extension VirtualMachineCommand {
 
         @Option(
             help: "An image of `osmates vm images`, the path of an arm64 disk image, or its https URL with --checksum.")
-        var image = "debian-13"
+        var image = GuestImage.defaultID
 
         @Option(
             help:

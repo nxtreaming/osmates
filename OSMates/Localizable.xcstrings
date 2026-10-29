@@ -231,6 +231,16 @@
         }
       }
     },
+    "%@: %@ without a desktop, reached from Terminal or by agents. %lld CPUs, %@ memory, %@ disk." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: %2$@ without a desktop, reached from Terminal or by agents. %3$lld CPUs, %4$@ memory, %5$@ disk."
+          }
+        }
+      }
+    },
     "%@; OSMates checks that it starts once it is unpacked." : {
 
     },
@@ -478,9 +488,6 @@
         }
       }
     },
-    "Allow OSMates in Login Items, so that it can run your machines in the background." : {
-
-    },
     "Allow OSMates in System Settings > General > Login Items & Extensions. Your machines come back once it runs." : {
 
     },
@@ -591,10 +598,16 @@
     "Checking the image…" : {
 
     },
+    "Checking the room the machine needs…" : {
+
+    },
     "Checksum" : {
 
     },
     "Choose a disk image OSMates can read, or give its URL." : {
+
+    },
+    "Choose Another System…" : {
 
     },
     "cloud-init applies it at the first boot with OSMates' account and agent; where both set a value, yours wins." : {
@@ -607,6 +620,9 @@
 
     },
     "Collect Diagnostics…" : {
+
+    },
+    "Connect an Agent" : {
 
     },
     "Copy the command, to type it in the guest" : {
@@ -723,6 +739,9 @@
 
     },
     "Create a machine with Linux, macOS or Windows." : {
+
+    },
+    "Create Debian Machine" : {
 
     },
     "Create machines" : {
@@ -1032,6 +1051,16 @@
     "Its disk, its snapshot and its saved password are deleted. You can’t undo this." : {
 
     },
+    "Its image is about %@ and unpacks to about %@. OSMates downloads it when you create the machine, and starts the machine once it's ready." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Its image is about %1$@ and unpacks to about %2$@. OSMates downloads it when you create the machine, and starts the machine once it's ready."
+          }
+        }
+      }
+    },
     "Its saved memory is discarded, with what was open in it. You can’t undo this." : {
 
     },
@@ -1165,12 +1194,6 @@
     "Microphone" : {
 
     },
-    "Missing from the app" : {
-
-    },
-    "Move OSMates to the Applications folder and open it from there, to register its background service." : {
-
-    },
     "Mute" : {
 
     },
@@ -1178,6 +1201,9 @@
 
     },
     "Name" : {
+
+    },
+    "Needs the background service." : {
 
     },
     "Network" : {
@@ -1255,6 +1281,9 @@
     "Not listening: %@" : {
 
     },
+    "Not Now" : {
+
+    },
     "Not registered" : {
 
     },
@@ -1309,6 +1338,9 @@
       }
     },
     "OSMates ends what you chose, then starts its new service and brings the machines back." : {
+
+    },
+    "OSMates has no telemetry and sends no crash reports. It goes online for updates and for the systems you install." : {
 
     },
     "OSMates Help" : {
@@ -1371,7 +1403,7 @@
     "OSMates was updated. Choose what happens to what still runs." : {
 
     },
-    "OSMates works the same with or without a license file." : {
+    "OSMates works the same with or without a license file, and never sends anything about it." : {
 
     },
     "OSMatesWorker may ask for access to a folder you add." : {
@@ -1446,6 +1478,9 @@
     "Pricing" : {
 
     },
+    "Privacy Policy" : {
+
+    },
     "Private (NAT)" : {
 
     },
@@ -1491,7 +1526,13 @@
     "Register" : {
 
     },
+    "Register OSMates' background service, which runs your machines while OSMates is closed." : {
+
+    },
     "Register OSMates' background service, which runs your machines while this window is closed." : {
+
+    },
+    "Register the background service to create a machine." : {
 
     },
     "Relaunch" : {
@@ -1559,6 +1600,9 @@
 
     },
     "Revoke" : {
+
+    },
+    "Run Linux, macOS and Windows machines on this Mac, for you and your AI agents." : {
 
     },
     "Run programs as an account that is not an administrator" : {
@@ -1760,6 +1804,12 @@
     "Starting macOS for the first time" : {
 
     },
+    "Starting the background service…" : {
+
+    },
+    "Starts when it's ready, while OSMates is open." : {
+
+    },
     "State" : {
 
     },
@@ -1833,6 +1883,9 @@
 
     },
     "Temporary: deleted when it stops." : {
+
+    },
+    "Terms of Service" : {
 
     },
     "The file can’t be read: %@" : {
@@ -1987,6 +2040,9 @@
 
     },
     "The Update Is Not Finished" : {
+
+    },
+    "This build never checks for updates." : {
 
     },
     "This copy of OSMates was replaced while it ran. Relaunch to use the new one." : {
@@ -2159,6 +2215,9 @@
     "User-data is for Linux machines." : {
 
     },
+    "Using an AI agent? It connects through the osmates command and asks you on this Mac the first time it uses a machine." : {
+
+    },
     "Valid until" : {
 
     },
@@ -2195,6 +2254,9 @@
     "Website" : {
 
     },
+    "Welcome to OSMates" : {
+
+    },
     "What %@ wrote since %@ is lost." : {
       "localizations" : {
         "en" : {
@@ -2212,6 +2274,9 @@
 
     },
     "What it made so far is deleted. You can’t undo this." : {
+
+    },
+    "What OSMates Sends" : {
 
     },
     "When you quit a machine" : {
@@ -2270,6 +2335,12 @@
 
     },
     "Your account, Mac and machine names, folders and public addresses are replaced; secrets always are. osmatesd does not answer, so the names of machines and guests are not known and stay." : {
+
+    },
+    "Your First Machine" : {
+
+    },
+    "Your machines run in OSMates' background service, which keeps them running after you quit OSMates. Settings > General turns it off." : {
 
     },
     "Your ssh configuration has %@." : {

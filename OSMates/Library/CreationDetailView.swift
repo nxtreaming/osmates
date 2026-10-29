@@ -45,6 +45,12 @@ struct CreationDetailView: View {
                     Label(reason, systemImage: "pause.circle")
                         .foregroundStyle(.secondary)
                 }
+                // The welcome's first machine (ADR-0106).
+                if item.canCancel, model.startsWhenCreated(item.name) {
+                    Label("Starts when it's ready, while OSMates is open.", systemImage: "play.circle")
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("creation.startsWhenReady")
+                }
                 if case .interrupted(let interruption) = item.state {
                     Label(CreationText.interruption(interruption), systemImage: "exclamationmark.triangle")
                         .accessibilityIdentifier("creation.interruption")

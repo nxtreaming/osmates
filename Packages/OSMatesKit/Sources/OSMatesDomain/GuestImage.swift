@@ -67,6 +67,9 @@ public enum ImageFormat: Codable, Hashable, Sendable {
 }
 
 extension GuestImage {
+    // The image a request without one takes, and the welcome's first machine (ADR-0106).
+    public static let defaultID = "debian-13"
+
     // The images OSMates creates machines from (ADR-0015).
     public static let catalog: [GuestImage] = [
         // `generic`, not `genericcloud`: its kernel drives the display, the USB keyboard and pointer, and without a
