@@ -100,6 +100,16 @@ import Testing
         #expect(entry.text.split(separator: "\n").dropLast().last?.hasSuffix("long heaviest stack") == true)
     }
 
+    // The collector reads a resource report's first MiB: a head that ends inside a line keeps the lines before it.
+    @Test func cutsTheHeadOfALongerResourceReport() throws {
+        let text = try DiagnosticsFixtures.text(Self.resource) + "\n  12 ???  frame cut off by the rea"
+        let entry = try Self.entry(
+            try Self.reduced(
+                DiagnosticReport.resource(text, goesOn: true, hidesPersonalDetails: true, timeZone: Self.zone)))
+        #expect(entry.cut != nil && entry.text.hasSuffix("[cut: the report goes on past 1 MiB]"))
+        #expect(!entry.text.contains("frame cut off"))
+    }
+
     @Test func leavesAnotherAppsResourceReport() throws {
         let text = try DiagnosticsFixtures.text(Self.resource)
             .replacingOccurrences(of: "com.osmates.OSMates.Worker", with: "com.example.Editor")

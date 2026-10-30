@@ -125,9 +125,11 @@ extension IntegrationTests {
             let name = try machine("diag-console", in: environment)
             defer { environment.remove(name) }
             let id = try machineID(name, in: environment)
+            // The serial console that console.log holds: /dev/console is tty0, the framebuffer, the last console= of
+            // the kernel's command line (ADR-0073).
             try environment.run(
                 environment.cli, "vm", "exec", name, "--", "sh", "-c",
-                #"printf 'esc \033[31mred\007 bell\r\n' > /dev/console"#)
+                #"printf 'esc \033[31mred\007 bell\r\n' > /dev/hvc0"#)
             let (scan, _) = try collect([name], in: environment)
             let console = try #require(scan.files["machines/\(id)/console.log"])
             #expect(console.unicodeScalars.allSatisfy { $0.value >= 0x20 || $0 == "\n" || $0 == "\t" || $0 == "\r" })

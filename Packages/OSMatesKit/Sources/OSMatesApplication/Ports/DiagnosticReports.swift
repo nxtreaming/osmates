@@ -6,6 +6,19 @@ public protocol DiagnosticReports: Sendable {
     func list(changedSince date: Date) -> DiagnosticReportListing
     // Refuses a file over `limit` bytes.
     func read(_ file: DiagnosticReportFile, limit: Int) throws -> String
+    // At most the first `limit` bytes, whatever the file's size.
+    func head(_ file: DiagnosticReportFile, limit: Int) throws -> DiagnosticReportHead
+}
+
+public struct DiagnosticReportHead: Hashable, Sendable {
+    public var text: String
+    // The file holds more than `text`.
+    public var goesOn: Bool
+
+    public init(text: String, goesOn: Bool) {
+        self.text = text
+        self.goesOn = goesOn
+    }
 }
 
 public struct DiagnosticReportFile: Hashable, Sendable {

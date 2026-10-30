@@ -103,6 +103,16 @@ public final class FakeDiagnosticReports: DiagnosticReports {
             return text
         }
     }
+
+    public func head(_ file: DiagnosticReportFile, limit: Int) throws -> DiagnosticReportHead {
+        try state.withLock { state in
+            state.reads.append("\(file.folder.rawValue)/\(file.name)")
+            guard let text = state.files[file] else { throw POSIXError(.ENOENT) }
+            let bytes = text.utf8
+            return DiagnosticReportHead(
+                text: String(decoding: bytes.prefix(limit), as: UTF8.self), goesOn: bytes.count > limit)
+        }
+    }
 }
 
 public final class FakeHostFacts: HostFacts {

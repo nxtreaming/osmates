@@ -367,7 +367,6 @@ public struct DiagnosticsCollector: Sendable {
         var kinds: [DiagnosticReport.Kind] = []
         if request.parts.contains(.reports) { kinds += [.crash, .resource] }
         if request.parts.contains(.panics) { kinds += [.panic, .memory] }
-        let hides = request.hidesPersonalDetails
         for kind in kinds {
             let files = listing.files.filter { Self.kind(of: $0) == kind }
                 .sorted { $0.modified != $1.modified ? $0.modified > $1.modified : $0.name < $1.name }
@@ -375,21 +374,13 @@ public struct DiagnosticsCollector: Sendable {
             for file in files where kept < kind.newest {
                 let changed = DiagnosticsJSON.timestamp(file.modified)
                 let named = "a \(kind.rawValue) report changed \(changed)"
-                let text: String
+                let reduction: DiagnosticReport.Reduction
                 do {
-                    text = try reports.read(file, limit: Cap.report)
+                    reduction = try reduce(file, as: kind, request)
                 } catch {
                     gathered.leftOut.append(DiagnosticsLeftOut(named, why: String(describing: error)))
                     continue
                 }
-                let reduction: DiagnosticReport.Reduction =
-                    switch kind {
-                    case .crash: DiagnosticReport.crash(text, hidesPersonalDetails: hides, timeZone: request.timeZone)
-                    case .resource:
-                        DiagnosticReport.resource(text, hidesPersonalDetails: hides, timeZone: request.timeZone)
-                    case .panic: DiagnosticReport.panic(text, timeZone: request.timeZone)
-                    case .memory: DiagnosticReport.memory(text, timeZone: request.timeZone)
-                    }
                 switch reduction {
                 case .reduced(var reduced):
                     reduced.name = unique(reduced.name, among: gathered.reports.map(\.name))
@@ -401,6 +392,24 @@ public struct DiagnosticsCollector: Sendable {
                     gathered.leftOut.append(DiagnosticsLeftOut(named, why: problem))
                 }
             }
+        }
+    }
+
+    // A resource report's head holds what selects it and all the archive keeps, so another program's of any size is
+    // never named as left out (ADR-0100 point 5). The other kinds parse as a whole.
+    private func reduce(_ file: DiagnosticReportFile, as kind: DiagnosticReport.Kind, _ request: DiagnosticsRequest)
+        throws -> DiagnosticReport.Reduction
+    {
+        let (hides, zone) = (request.hidesPersonalDetails, request.timeZone)
+        let whole = { try reports.read(file, limit: Cap.report) }
+        switch kind {
+        case .resource:
+            let head = try reports.head(file, limit: DiagnosticReport.maximumResource)
+            return DiagnosticReport.resource(
+                head.text, goesOn: head.goesOn, hidesPersonalDetails: hides, timeZone: zone)
+        case .crash: return DiagnosticReport.crash(try whole(), hidesPersonalDetails: hides, timeZone: zone)
+        case .panic: return DiagnosticReport.panic(try whole(), timeZone: zone)
+        case .memory: return DiagnosticReport.memory(try whole(), timeZone: zone)
         }
     }
 

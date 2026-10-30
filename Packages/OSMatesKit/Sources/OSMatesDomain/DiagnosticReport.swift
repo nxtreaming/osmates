@@ -162,8 +162,11 @@ public enum DiagnosticReport {
 
     // The header up to the blank line after `Event:` selects the report by its `Identifier:`, `Codesigning ID:` or
     // `Resource Coalition:`, osmatesd's having no `Identifier:` and at times a coalition by its number only. Other
-    // `.diag` files, such as JSON reports, are not ours. The whole report goes in, cut at a line's end.
-    public static func resource(_ report: String, hidesPersonalDetails: Bool, timeZone: TimeZone) -> Reduction {
+    // `.diag` files, such as JSON reports, are not ours. The report goes in up to its first MiB, cut at a line's end;
+    // `goesOn` says the file holds more than `report`, its first bytes.
+    public static func resource(
+        _ report: String, goesOn: Bool = false, hidesPersonalDetails: Bool, timeZone: TimeZone
+    ) -> Reduction {
         var fields: [String: String] = [:]
         var sawEvent = false
         for line in report.split(separator: "\n", omittingEmptySubsequences: false) {
@@ -189,7 +192,7 @@ public enum DiagnosticReport {
             text = text.split(separator: "\n", omittingEmptySubsequences: false)
                 .filter { !$0.hasPrefix("Beta Identifier:") }.joined(separator: "\n")
         }
-        let (kept, cut) = firstLines(of: text, within: maximumResource)
+        let (kept, cut) = firstLines(of: text, within: maximumResource, goesOn: goesOn)
         return .reduced(
             Reduced(
                 kind: .resource,
@@ -240,10 +243,10 @@ public enum DiagnosticReport {
         return kept.isEmpty ? "unnamed" : String(kept.prefix(64))
     }
 
-    static func firstLines(of text: String, within limit: Int) -> (String, Bool) {
+    static func firstLines(of text: String, within limit: Int, goesOn: Bool) -> (String, Bool) {
         let bytes = text.utf8
-        guard bytes.count > limit else { return (text, false) }
-        var end = bytes.index(bytes.startIndex, offsetBy: limit)
+        guard goesOn || bytes.count > limit else { return (text, false) }
+        var end = bytes.index(bytes.startIndex, offsetBy: min(limit, bytes.count))
         if let newline = bytes[..<end].lastIndex(of: UInt8(ascii: "\n")) {
             end = newline
         }

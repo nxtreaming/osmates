@@ -15,6 +15,10 @@
 
   Records a grey area under [ADR-0002](0002-public-apis-only.md): the JSON of macOS's panic and memory-pressure
   reports and the header of its resource reports, which Apple documents for crash reports only (point 5).
+  Point 5 is amended on 2026-10-30, after group run 6, whose Linux check left out "a resource report changed
+  2026-10-28T16:36:29.450Z: it is larger than 4 MiB": logd's 9,568,637-byte report, read whole before its header could
+  say whose it was, so the archive named another program's report as one of OSMates' missing. The collector now reads a
+  resource report's first MiB, which holds the header and all the archive keeps of it.
 - Date: 2026-10-28
 - Evidence: `DiagnosticsArchiveTests`, `ImageMarkersTests`, `RedactionTests`, `DiagnosticReportTests`,
   `DiagnosticsMachineTests`, `DiagnosticsRequestTests`, `SystemLogEntryTests`, `DiagnosticsCollectorTests`,
@@ -33,6 +37,16 @@
   thread, with or without a start position, and `log show` returned none of the same 1.7 million entries twice. To
   come, in the group run after the merge: `DiagnosticsUITests`, `IntegrationTests.Diagnostics` on a library Debian 13
   machine and the Windows suite's `diagnostics` step on a clone of the base.
+  - Point 5's amendment (2026-10-30): `DiagnosticsCollectorTests.readsTheFirstMiBOfALargeResourceReport` (another
+    program's 5 MiB report leaves nothing out, OSMates' own is cut to its first MiB),
+    `DiagnosticsCollectorTests.leavesOutACrashOrPanicReportOver4MiB` (parsed whole, named as left out, never cut),
+    `DiagnosticReportTests.cutsTheHeadOfALongerResourceReport`,
+    `FileDiagnosticReportsTests.readsTheHeadOfAFileOfAnySize`. Group run 6's other Diagnostics failure was the test's:
+    it wrote to `/dev/console`, which is `tty0` on a library Linux machine
+    ([ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md)), so the text never reached `console.log`; it
+    writes to `/dev/hvc0` now. To come, in the group run after the merge:
+    `IntegrationTests.Diagnostics.collectsALinuxMachine` on a Mac whose system report folder holds a resource report
+    over 4 MiB.
 
 ## Context
 
@@ -123,13 +137,16 @@ What exists:
    own start if later, and with Machines each running worker's, and the manifest says why the rest is missing. A worker
    logs its machine's name, identifier and build when it checks in, and the engine logs Hypervisor.framework's limits at
    each start, so the log maps processes to machines and keeps limits only an entitled process may ask for.
-5. **Reports.** Files changed in the window or the last 7 days, whichever is longer, at most 4 MiB each:
+5. **Reports.** Files changed in the window or the last 7 days, whichever is longer: a crash, panic or memory report
+   of at most 4 MiB, which is parsed whole, and a resource report's first MiB:
    - Crash reports (`.ips`, bug type 309) from `~/Library/Logs/DiagnosticReports` and its `Retired`, when the process
      name or bundle identifier is OSMates', or the coalition starts with `com.osmates.OSMates`, as a worker's
      Virtualization service's does: the newest 20, parsed and written back.
    - Resource reports (`.diag`) from both folders, when their `Identifier:`, `Codesigning ID:` or `Resource Coalition:`
-     names `com.osmates.OSMates`: the newest 10, each cut to 1 MiB. `osmatesd`'s has no `Identifier:`, and at times a
-     coalition by its number only. Other `.diag` files, such as reports with a JSON header, are not ours.
+     names `com.osmates.OSMates`: the newest 10, each cut to its first MiB at a line's end. `osmatesd`'s has no
+     `Identifier:`, and at times a coalition by its number only. Other `.diag` files, such as reports with a JSON
+     header, are not ours. The header that selects a report comes first, so another program's report of any size is
+     passed over and never named as left out.
    - Panics (bug type 210) from `/Library/Logs/DiagnosticReports`, reduced to the header, product, build, kernel,
      panic string, memory status and OSMates' processes from the process list: the newest 5.
    - Memory-pressure reports (bug type 298) from `/Library/Logs/DiagnosticReports`, when the largest process (the row of

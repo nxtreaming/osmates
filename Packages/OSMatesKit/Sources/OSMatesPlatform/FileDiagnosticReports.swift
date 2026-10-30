@@ -74,6 +74,19 @@ public struct FileDiagnosticReports: DiagnosticReports {
     }
 
     public func read(_ file: DiagnosticReportFile, limit: Int) throws -> String {
+        let (handle, size) = try opened(file)
+        guard size <= off_t(limit) else { throw DiagnosticReportsError.tooLarge(limit: limit) }
+        return String(decoding: try handle.readToEnd() ?? Data(), as: UTF8.self)
+    }
+
+    public func head(_ file: DiagnosticReportFile, limit: Int) throws -> DiagnosticReportHead {
+        let (handle, size) = try opened(file)
+        let data = try handle.read(upToCount: limit) ?? Data()
+        return DiagnosticReportHead(text: String(decoding: data, as: UTF8.self), goesOn: off_t(data.count) < size)
+    }
+
+    // A regular file, not a link, with its size.
+    private func opened(_ file: DiagnosticReportFile) throws -> (FileHandle, off_t) {
         let folder = file.folder == .user ? user : system
         let path = folder.appending(path: file.name).path(percentEncoded: false)
         let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
@@ -82,8 +95,7 @@ public struct FileDiagnosticReports: DiagnosticReports {
         var status = stat()
         guard fstat(descriptor, &status) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         guard status.st_mode & S_IFMT == S_IFREG else { throw POSIXError(.EFTYPE) }
-        guard status.st_size <= off_t(limit) else { throw DiagnosticReportsError.tooLarge(limit: limit) }
-        return String(decoding: try handle.readToEnd() ?? Data(), as: UTF8.self)
+        return (handle, status.st_size)
     }
 
     static func reason(_ error: any Error) -> String {
