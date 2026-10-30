@@ -53,6 +53,12 @@ public struct MachineTraits: Hashable, Sendable {
         engine == .hypervisor
     }
 
+    // The engine's Windows and Linux machines have the relative mouse; whether the window shows a display is the
+    // window's (ADR-0113).
+    public var capturesPointer: Bool {
+        engine == .hypervisor && system != .macOS
+    }
+
     public var sendKeys: [[SendKeys]] {
         SendKeys.groups(for: system, engine: engine)
     }

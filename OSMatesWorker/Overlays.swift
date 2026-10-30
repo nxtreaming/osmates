@@ -13,8 +13,9 @@ private func overlayWindow(above parent: NSWindow, ignoresMouse: Bool) -> NSWind
     return window
 }
 
-// "Press ⌃⌥ to release the keyboard", with what system shortcuts stay with the Mac below it, near the top of the
-// display for a moment, and read out by VoiceOver; for a window opened in the background, how to type in it (ADR-0074).
+// "Press ⌃⌥ to release the keyboard", or the pointer and keyboard while Capture Pointer holds it (ADR-0113), with what
+// system shortcuts stay with the Mac below it, near the top of the display for a moment, and read out by VoiceOver; for
+// a window opened in the background, how to type in it (ADR-0074).
 @MainActor
 final class CaptureNotice {
     private weak var parent: NSWindow?
@@ -27,11 +28,15 @@ final class CaptureNotice {
         self.parent = parent
     }
 
-    func show(over area: NSRect, releasesWithChord: Bool, staysWithMac: String?) {
+    func show(over area: NSRect, releasesWithChord: Bool, staysWithMac: String?, holdsPointer: Bool = false) {
         let text =
-            releasesWithChord
-            ? String(localized: "Press ⌃⌥ to release the keyboard")
-            : String(localized: "Choose Machine > Release Keyboard to release the keyboard")
+            switch (releasesWithChord, holdsPointer) {
+            case (true, false): String(localized: "Press ⌃⌥ to release the keyboard")
+            case (false, false): String(localized: "Choose Machine > Release Keyboard to release the keyboard")
+            case (true, true):
+                String(localized: "Keep the mouse still and press ⌃⌥ to release the pointer and keyboard")
+            case (false, true): String(localized: "Choose Machine > Release Pointer to release the pointer")
+            }
         show(text, detail: staysWithMac, over: area)
     }
 

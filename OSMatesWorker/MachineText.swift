@@ -218,6 +218,8 @@ enum MachineText {
         switch item {
         case .captureKeyboard: String(localized: "Capture Keyboard")
         case .releaseKeyboard: String(localized: "Release Keyboard")
+        case .capturePointer: String(localized: "Capture Pointer")
+        case .releasePointer: String(localized: "Release Pointer")
         }
     }
 

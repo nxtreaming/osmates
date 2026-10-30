@@ -145,6 +145,11 @@ enum MainMenu {
         add(
             String(localized: "Capture Keyboard"), #selector(MachineWindowController.toggleKeyboardCapture(_:)),
             to: menu)
+        if traits.capturesPointer {
+            add(
+                String(localized: "Capture Pointer"), #selector(MachineWindowController.togglePointerCapture(_:)), "p",
+                [.control, .command], to: menu)
+        }
         return menu
     }
 

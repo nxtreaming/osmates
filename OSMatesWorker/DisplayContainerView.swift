@@ -20,6 +20,13 @@ final class DisplayContainerView: NSView {
             NSAccessibility.post(element: self, notification: .valueChanged)
         }
     }
+    var holdsPointer = false {
+        didSet {
+            guard holdsPointer != oldValue else { return }
+            NSAccessibility.post(element: self, notification: .valueChanged)
+        }
+    }
+    var offersCapturePointer = false
     private let machineName: String
     // While an agent drives a Virtualization.framework machine (ADR-0085).
     private var cover: WatchCover?
@@ -86,18 +93,21 @@ final class DisplayContainerView: NSView {
     }
 
     override func accessibilityValue() -> Any? {
-        switch (isCaptured, systemShortcutsGoToGuest) {
-        case (false, _): String(localized: "Keyboard released")
-        case (true, true): String(localized: "Keyboard captured; system shortcuts go to the guest")
-        case (true, false): String(localized: "Keyboard captured; system shortcuts stay with the Mac")
+        switch (isCaptured, holdsPointer, systemShortcutsGoToGuest) {
+        case (false, _, _): String(localized: "Keyboard released")
+        case (true, true, _): String(localized: "Keyboard and pointer captured")
+        case (true, false, true): String(localized: "Keyboard captured; system shortcuts go to the guest")
+        case (true, false, false): String(localized: "Keyboard captured; system shortcuts stay with the Mac")
         }
     }
 
     override func accessibilityHelp() -> String? {
-        String(
+        let help = String(
             localized:
                 "Click the display to send keys to the machine. Press Control-Option to release the keyboard. While an agent uses the machine, click, scroll or type in it to take control."
         )
+        guard offersCapturePointer else { return help }
+        return help + " " + String(localized: "Choose Machine > Capture Pointer (⌃⌘P) for games that read the mouse.")
     }
 
     override func accessibilityIdentifier() -> String { "machine-display" }

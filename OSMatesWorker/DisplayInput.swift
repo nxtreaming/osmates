@@ -1,6 +1,7 @@
 import AppKit
 import OSMatesDomain
 import OSMatesHypervisor
+import OSMatesPlatform
 import OSMatesPresentation
 import OSMatesVirtualization
 import Virtualization
@@ -22,6 +23,9 @@ protocol DisplayInput: AnyObject {
     // While an agent drives, the person's pointer reaches nothing of the display and the Mac's arrow shows over it
     // (ADR-0085).
     func watch(_ isWatching: Bool, in container: DisplayContainerView)
+    // Capture Pointer (ADR-0113): false when the view cannot hold the pointer, as Virtualization.framework's.
+    func holdPointer(_ holds: Bool) -> Bool
+    func recentrePointer()
 }
 
 extension PersonInput: DisplayInput {
@@ -54,6 +58,12 @@ extension PersonInput: DisplayInput {
         }
         container.cover(isWatching)
     }
+
+    func holdPointer(_ holds: Bool) -> Bool {
+        false
+    }
+
+    func recentrePointer() {}
 
     private static var toldTouchTypes = false
 }
@@ -103,6 +113,14 @@ final class EngineDisplayInput: DisplayInput {
     func watch(_ isWatching: Bool, in container: DisplayContainerView) {
         view.showsMacPointer = isWatching
     }
+
+    func holdPointer(_ holds: Bool) -> Bool {
+        view.holdPointer(holds)
+    }
+
+    func recentrePointer() {
+        view.recentrePointer()
+    }
 }
 
 // A button's release where the pointer is, as AppKit sends one, for a view whose window no longer holds the pointer.
@@ -117,44 +135,13 @@ enum ButtonRelease {
             case .middle, .back, .forward: .otherMouseUp
             }
         guard
-            let made = NSEvent.mouseEvent(
-                with: type, location: window.mouseLocationOutsideOfEventStream, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 0, clickCount: 1, pressure: 0),
-            let copy = made.cgEvent?.copy()
+            let event = MacButtonEvent.make(
+                type, button: button, location: window.mouseLocationOutsideOfEventStream, window: window)
         else { return }
-        // NSEvent.mouseEvent leaves the button number at 0, by which views tell the other buttons apart.
-        copy.setIntegerValueField(.mouseEventButtonNumber, value: Int64(number(of: button)))
-        guard let event = NSEvent(cgEvent: copy) else { return }
         switch type {
         case .leftMouseUp: view.mouseUp(with: event)
         case .rightMouseUp: view.rightMouseUp(with: event)
         default: view.otherMouseUp(with: event)
-        }
-    }
-
-    static func number(of button: MouseButton) -> Int {
-        switch button {
-        case .left: 0
-        case .right: 1
-        case .middle: 2
-        case .back: 3
-        case .forward: 4
-        }
-    }
-
-    // NSEvent's numbers: 2 is the middle button, 3 and 4 the side ones.
-    static func button(of event: NSEvent) -> MouseButton? {
-        switch event.type {
-        case .leftMouseDown, .leftMouseUp, .leftMouseDragged: .left
-        case .rightMouseDown, .rightMouseUp, .rightMouseDragged: .right
-        default:
-            switch event.buttonNumber {
-            case 2: .middle
-            case 3: .back
-            case 4: .forward
-            default: nil
-            }
         }
     }
 }
