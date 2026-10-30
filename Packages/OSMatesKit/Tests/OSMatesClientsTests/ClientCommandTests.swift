@@ -157,6 +157,7 @@ import Testing
             .readOnly(file, .add("Include ~/.osmates/ssh/config")),
             .readOnly(file, .remove("Include ~/.osmates/ssh/config")),
             .addedByThePerson(file, line: "Include ~/.osmates/ssh/config"),
+            .missingProfile(URL(filePath: "/Users/dat/.hermes/profiles/typo")),
         ]
         for error in errors {
             #expect(vocabulary.ownWords(in: error.text.description).isEmpty, "\(error.text)")

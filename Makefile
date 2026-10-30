@@ -25,7 +25,7 @@ ATTACHMENTS   := .cache/integration-attachments
 XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
 
 # The MCP clients `make contract` drives; each calls its model, and needs its command-line tool signed in.
-CLIENTS       ?= claude,codex,gemini,cursor
+CLIENTS       ?= claude,codex,gemini,cursor,hermes
 
 # What `make integration` runs: a suite or a test, such as IntegrationTests/Windows/checksWindows.
 INTEGRATION_FILTER ?= OSMatesIntegrationTests

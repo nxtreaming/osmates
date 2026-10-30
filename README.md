@@ -32,7 +32,7 @@ make integration    # end-to-end tests with real VMs (builds the app, an agent v
 make windows-base   # installs the Windows suite's base from OSMATES_WINDOWS_ISO, or names the one that matches
 make macos-base     # installs the macOS suite's base from OSMATES_MACOS_IPSW, latest or a file, or names the one that matches
 make uitest         # the app's UI tests, with Automation Mode on; OSMATES_WINDOWS_ISO and OSMATES_MACOS_IPSW add installs
-make contract       # real MCP clients against a machine; they call models (CLIENTS=claude,codex,gemini,cursor)
+make contract       # real MCP clients against a machine; they call models (CLIENTS=claude,codex,gemini,cursor,hermes)
 make agent          # builds only the guest agents, into .build/agent
 make libtpms        # builds libtpms and OpenSSL's libcrypto for the TPM; build, build-tests and test do it first
 make format         # formats the Swift sources with swift-format and the Rust sources with cargo fmt
