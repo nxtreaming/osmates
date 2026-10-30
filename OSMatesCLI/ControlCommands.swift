@@ -359,11 +359,14 @@ extension VirtualMachineCommand {
         @OptionGroup var modifiers: ModifierOptions
         @OptionGroup var frame: FrameOption
 
-        @Option(name: .customLong("dy"), parsing: .unconditional, help: "Notches to scroll down; negative scrolls up.")
+        @Option(
+            name: .customLong("dy"), parsing: .unconditional,
+            help: "Notches to scroll down, parts of one included; negative scrolls up.")
         var deltaY = 0.0
 
         @Option(
-            name: .customLong("dx"), parsing: .unconditional, help: "Notches to scroll right; negative scrolls left.")
+            name: .customLong("dx"), parsing: .unconditional,
+            help: "Notches to scroll right, parts of one included; negative scrolls left.")
         var deltaX = 0.0
 
         func run() async throws {

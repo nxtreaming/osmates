@@ -811,8 +811,16 @@ extension VirtualMachineToolbox {
             "scroll_direction": string("Scroll direction.", ["up", "down", "left", "right"]),
             "direction": string("Scroll direction.", ["up", "down", "left", "right"]),
             "scroll_amount": integer("Wheel notches.", 1...1000),
-            "scroll_x": ["type": "number", "description": "Pixels to scroll right."],
-            "scroll_y": ["type": "number", "description": "Pixels to scroll down."],
+            "scroll_x": [
+                "type": "number",
+                "description":
+                    "Pixels to scroll right, 100 a wheel notch; a guest that scrolls by parts of a notch gets the part.",
+            ],
+            "scroll_y": [
+                "type": "number",
+                "description":
+                    "Pixels to scroll down, 100 a wheel notch; a guest that scrolls by parts of a notch gets the part.",
+            ],
             "magnitude_in_pixels": ["type": "number"], "magnitude": ["type": "number"],
             "duration": ["type": "number", "description": "Seconds, at most 300."],
             "seconds": ["type": "number"],

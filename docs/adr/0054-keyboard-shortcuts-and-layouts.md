@@ -16,6 +16,10 @@
   osmatesd's end leave what only the window holds to capture's end. Point 8 is amended by
   [ADR-0081](0081-macos-accessibility-tree.md): later picks name System Settings > Privacy & Security > Device Control
   and Data Access, the list's name from macOS 27, which every host OSMates runs on has.
+  Decision 2 is amended by
+  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): in Mac Style a
+  lone Control waits for the next event, and Control-click is the secondary click; ⌃⌘P is Machine > Capture Pointer on
+  engine windows.
 - Date: 2026-10-14
 - Evidence: `KeyRouterTests` (`aMenuOrWindowDragLetsGoOfKeysAndButtons`), `SystemShortcutPolicyTests`,
   `SystemShortcutsTests` (`popsAtReleaseResignKeyPauseStopAndClose`, `pushesOncePerCapture`,

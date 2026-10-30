@@ -18,6 +18,10 @@
   Point 5 is amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): the root hub has
   nine ports, sound on port 9 and discs on 4 to 8; the slot that addressed a port last owns it; isochronous transfers
   with their bounds against the guest; MFINDEX counts the guest's counter and posts wrap events.
+  Points 5 and 6 are amended by
+  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): OSMates' own
+  devices take ports 1 to 10, with a relative USB mouse, `1209:0006`, on port 10; the tablet's wheel and pan take a
+  Resolution Multiplier, and the HID devices answer GET_REPORT and SET_REPORT by report type and ID.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`; Debian 13's
   cloud kernel on its NVMe disk

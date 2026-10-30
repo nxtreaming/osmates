@@ -73,6 +73,9 @@
   the manifest's `usedAt`, which no point named and nothing read.
   Point 1 is amended by [ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md): the
   `host-sleep` step comes after `activity`, 67 steps.
+  Point 1 is amended by
+  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): the `wheel`
+  step comes after `click`, 68 steps.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `comparesDevicesWithoutSerials`,

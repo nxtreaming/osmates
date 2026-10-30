@@ -76,11 +76,19 @@ The new machine's row shows its progress. Quitting the app doesn't stop a creati
 
 The window has the machine's menus and a toolbar: Start, Pause or Resume, Shut Down, Take Snapshot, Keys and, for Windows, Clipboard and Sound. Sound, and Machine > Sound, mute the machine and turn its microphone on or off ([Windows machines](windows.md#hear-and-record-sound)).
 
-Click into the display and every key goes to the guest, ⌘Q and ⌘W too. ⌘V still pastes from your Mac into a Windows guest. Control-Option, or Machine > Release Keyboard, gives the keyboard back to your Mac.
+Click into the display and every key goes to the guest, ⌘Q and ⌘W too. ⌘V still pastes from your Mac into a Windows guest, and on OSMates' own engine ⌃⌘P still [captures the pointer](#capture-the-pointer-for-games). Control-Option, or Machine > Release Keyboard, gives the keyboard back to your Mac.
+
+In a Windows or Linux machine with Mac Style shortcuts, Control-click is a right click, as on your Mac. Control with a key, a scroll or another button is Ctrl.
+
+On OSMates' own engine, a trackpad scrolls Windows and Linux smoothly, with the Mac's inertia, and pinch zooms as Ctrl and the wheel. A mouse wheel turns a notch at a time.
 
 A window that the command line or an agent opened takes no keys until you click in it. The click that brings it forward does only that. The next click into the display captures the keyboard.
 
 Drag the window to change the guest's resolution, on every machine whose guest takes it. Full screen hides the menu bar and the Dock while the keyboard is captured.
+
+### Capture the pointer for games
+
+Games read the mouse's motion, not where the pointer is. On a Windows or Linux machine of OSMates' own engine, choose Machine > Capture Pointer, or press ⌃⌘P. Your Mac's pointer hides and the guest gets a mouse that moves as yours does. Keep the mouse still and press Control-Option to get the pointer and the keyboard back, or press ⌃⌘P again to keep the keyboard. Switching to another app gives the pointer back too.
 
 ## Choose what Command does in the guest
 

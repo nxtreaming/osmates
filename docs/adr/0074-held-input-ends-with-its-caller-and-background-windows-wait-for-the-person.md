@@ -25,6 +25,10 @@
   Point 8 is amended by [ADR-0111](0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md): the menu bar
   extra asks macOS to make OSMates active first, a request macOS declined bounces the Dock icon and waits 30 seconds for
   the person's click, and the library checks that OSMates is still active once osmatesd answered.
+  Point 12 is amended by
+  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): the HID devices
+  answer GET_REPORT by report type and ID, an input report with its motion and wheel at 0 and a feature report as the
+  guest set it.
 - Date: 2026-10-24
 - Evidence: `CallersHeldInputTests`, `VirtualMachineRunnerTests` (`letsGoOfACallersKeysAndButtonsWhenItsSessionEnds`,
   `keepsWhatAnotherCallerOrThePersonHolds`, `letsGoOnceTheCallersInputInFlightIsDone`,

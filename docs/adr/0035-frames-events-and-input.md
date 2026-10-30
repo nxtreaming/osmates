@@ -37,6 +37,9 @@
   Points 1 and 2 are amended by [ADR-0108](0108-input-names-the-frame-its-points-come-from.md): a frame is named by its
   display epoch and its number, as `<epoch>-<number>`, an epoch's start is a frame, and a wait since a frame of another
   epoch ends at once.
+  Point 4 is amended by
+  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): the keyboard,
+  the tablet and the relative mouse are three devices, and a report on one waits until the guest took the other two's.
 - Date: 2026-10-08
 - Evidence: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`,
   `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`,

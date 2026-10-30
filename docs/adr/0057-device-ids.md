@@ -12,6 +12,9 @@
   The `1209:0004` row is amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): the
   ID is the USB audio device's, `OSMates Audio`. The `1014:0001` row is amended by
   [ADR-0105](0105-the-engines-tpm-is-a-crb-except-for-windows.md): a CRB carries it in `TPM_CRB_INTF_ID`.
+  The `1209:0006` row is added by
+  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): the relative
+  mouse of Capture Pointer, from pid.codes' test range like the others, unregistered.
 - Date: 2026-10-17
 - Evidence: `DeviceIdentifiersTests`, `NVMeTests.becomesReadyAndIdentifiesItself`, `XHCITests`, `VirtioGPUTests`,
   `VirtioNetTests.answersAtTheDeviceNumbersItWasGiven`, `ACPITablesTests`,
@@ -135,16 +138,16 @@ What reads the IDs:
 | `00-00-00` | NVMe Identify IEEE OUI | none | none: recorded deviation, IEEE lists it as Xerox's | NVMe 1.4, Identify Controller | `DeviceIdentifiers.nvmeIEEE` |
 | `nqn.2014-08.org.nvmexpress:uuid:…` | NVMe subsystem NQN | NVM Express | needs no registration | NVMe 1.4, 7.9 | `NVMeController`, `MachineIdentity` |
 | `1af4:1041`, `1050`, `105a` | virtio net, GPU and file system | VIRTIO | needs no registration | VIRTIO 1.3, 4.1.2.1 | `VirtioPCIFunction` |
-| `1209:0001`, `0002`, `0003`, `0004`, `0005` | USB keyboard, tablet, DVD-ROM drive, audio device ([ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md), unused from [ADR-0042](0042-virtio-net.md) until then), serial port | pid.codes' test range | unregistered; pid.codes says test IDs must not ship | pid.codes `1209` | `DeviceIdentifiers.keyboard`, `.tablet`, `.opticalDrive`, `.audio`, `.serialPort` |
+| `1209:0001`, `0002`, `0003`, `0004`, `0005`, `0006` | USB keyboard, tablet, DVD-ROM drive, audio device ([ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md), unused from [ADR-0042](0042-virtio-net.md) until then), serial port, relative mouse ([ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md)) | pid.codes' test range | unregistered; pid.codes says test IDs must not ship | pid.codes `1209` | `DeviceIdentifiers.keyboard`, `.tablet`, `.opticalDrive`, `.audio`, `.serialPort`, `.mouse` |
 | `OSMates Serial Port` | the serial port's iProduct, which the agent matches | OSMates | needs no registration; part of the bootstrap | USB 2.0, 9.6.1 and 9.6.7 | `DeviceIdentifiers.serialPortProduct`, `protocol::SERIAL_PORT_PRODUCT` |
 | `OSMates` | USB iManufacturer of every device | OSMates | needs no registration | USB 2.0, 9.6.7 | `USBDescriptor.manufacturer` |
-| `OSMates USB Keyboard`, `OSMates USB Tablet`, `OSMates DVD-ROM Drive` | the other devices' iProduct | OSMates | free text, no registry | USB 2.0, 9.6.1 and 9.6.7 | `USBHIDDevice.Profile`, `USBMassStorage` |
+| `OSMates USB Keyboard`, `OSMates USB Tablet`, `OSMates USB Mouse`, `OSMates DVD-ROM Drive` | the other devices' iProduct | OSMates | free text, no registry | USB 2.0, 9.6.1 and 9.6.7 | `USBHIDDevice.Profile`, `USBMassStorage` |
 | `0100` | USB bcdDevice of every device, Windows' `REV_0100` | OSMates | free text, no registry | USB 2.0, 9.6.1 | `USBHIDDevice`, `USBMassStorage`, `USBSerialPort` |
 | `OSMates NVMe`, `1.0` | NVMe Identify model and firmware revision, which Windows' disk IDs and Linux's `/dev/disk/by-id` names hold | OSMates | free text, no registry | NVMe 1.4, Identify Controller | `NVMeController` |
 | `DVD-ROM Drive`, `1.0` | the drive's INQUIRY product and revision | OSMates | free text, no registry | SPC-3, 6.4.2 | `OpticalDrive` |
 | `OSMates` | EDID monitor name, descriptor `FC` | OSMates | free text, no registry | VESA E-EDID 1.4, 3.10.3 | `EDID` |
 | serial numbers and UUIDs | NVMe namespace UUIDs and subsystem NQNs; the serials of the serial port, the drives, the battery and SMBIOS; SMBIOS' UUID, the machine's identifier | OSMates, from the machine's identifier | needs no registration | RFC 9562, 5.5 ([ADR-0039](0039-hypervisor-smbios.md)) | `MachineIdentity`, `SMBIOSTables` |
-| `OSMATES1`, `OSMATES2`, …; `1`, `2` | NVMe serial numbers by disk; the keyboard's and the tablet's USB serials | OSMates | free text, no registry | NVMe 1.4, Identify Controller; USB 2.0, 9.6.1 | `HypervisorMachine`, `USBHIDDevice.Profile` |
+| `OSMATES1`, `OSMATES2`, …; `1`, `2`, `3` | NVMe serial numbers by disk; the keyboard's, the tablet's and the mouse's USB serials | OSMates | free text, no registry | NVMe 1.4, Identify Controller; USB 2.0, 9.6.1 | `HypervisorMachine`, `USBHIDDevice.Profile` |
 | `OSMates` | DVD-ROM drive's INQUIRY vendor and VPD 83h T10 designator | OSMates | unregistered with T10 | SPC-3, 6.4.2 and 7.6.3 | `DeviceIdentifiers.t10Vendor`, `OpticalDrive` |
 | `OSM`, product `0001` | EDID manufacturer and product, `MONITOR\OSM0001` | OSMates | unregistered; the UEFI Forum issues no more PNP IDs ([ADR-0030](0030-virtio-gpu.md)) | VESA E-EDID 1.4, 3.4 | `DeviceIdentifiers.displayManufacturer`, `.displayProduct`, `EDID` |
 | `OSMATE`, `OSMATES `, `OSMA` | ACPI OEM ID, OEM table ID, creator ID | OSMates | unregistered with the UEFI Forum | ACPI 6.5, 5.2.5.3 and 5.2.6 | `DeviceIdentifiers.acpiOEM`, `.acpiOEMTable`, `.acpiCreator`, `ACPITables` |
@@ -152,7 +155,7 @@ What reads the IDs:
 | `OSMates`, `Virtual Machine Arm64`, … | SMBIOS strings | OSMates | free text, no registry ([ADR-0039](0039-hypervisor-smbios.md)) | SMBIOS 3.1 | `SMBIOSTables` |
 | random, locally administered | MAC address | OSMates | needs no OUI | IEEE 802, the locally administered bit | `MACAddress` |
 | `060000`, `0C0330`, `010802`, `038000`, `020000`, `018000` | PCI class codes | PCI-SIG | defined, not registered | PCI Code and ID Assignment | each device's `classCode` |
-| `03/01/01`, `03/00/00`, `08/06/50`, `EF/02/01`, `02/02/00`, `0A/00/00` | USB classes: keyboard, tablet, drive, the serial port's association and interfaces | USB-IF | defined, not registered | USB class codes; HID 1.11; CDC 1.2 | `USBHIDDevice`, `USBMassStorage`, `USBSerialPort` |
+| `03/01/01`, `03/00/00`, `08/06/50`, `EF/02/01`, `02/02/00`, `0A/00/00` | USB classes: keyboard, tablet and mouse, drive, the serial port's association and interfaces | USB-IF | defined, not registered | USB class codes; HID 1.11; CDC 1.2 | `USBHIDDevice`, `USBMassStorage`, `USBSerialPort` |
 | `ACPI0007`, `ARMH0011`, `PNP0C0F`, `MSFT0101`, `PNP0C0C`, `ACPI0013`, `PNP0C0A`, `ACPI0003`, `PNP0C02`, `PNP0A08`, `PNP0A03` | ACPI `_HID`s and `_CID` | UEFI Forum's ACPI and PNP lists, Arm, Microsoft | defined, not OSMates' | ACPI 6.5; Arm's and Microsoft's ACPI device IDs | `ACPITables` |
 | `OSMT0001` | the VM generation counter's ACPI `_HID`, which Microsoft's paper asks to be the vendor's own | OSMates | unregistered with the UEFI Forum: recorded deviation ([ADR-0064](0064-hypervisor-memory-and-suspend.md)) | ACPI 6.5, 6.1.5; Microsoft's "Virtual Machine Generation ID" | `DeviceIdentifiers.generationCounter`, `ACPITables` |
 | `VM_Gen_Counter` | the VM generation counter's `_CID` and `_DDN`, which Windows' `wgencounter.inf` and Linux's vmgenid bind | Microsoft | defined, not OSMates' | Microsoft's "Virtual Machine Generation ID" | `ACPITables` |

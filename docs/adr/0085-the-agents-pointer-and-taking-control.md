@@ -28,6 +28,10 @@
   [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md) point 13 (2026-10-28):
   on Virtualization.framework the cancelled input also ends at once in the handover between the keyboard and the
   pointer, sending nothing.
+  Points 2 and 5 are amended by
+  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): Machine >
+  Capture Pointer takes control too, and the pointer is held once watching ends; at step 5, in Mac Style a lone Control
+  the person still holds waits for their next event instead of going down in the guest.
 - Date: 2026-10-26
 - Evidence: `SharedControlTests`, `KeyRouterTests` (`watchingDeliversNothing`, `theFirstKeyForTheGuestTakesControl`,
   `aCommandTapTakesControlOnWindowsAndLinux`, `modifiersAloneAndTheReleaseChordDoNotTakeControl`,
