@@ -45,6 +45,8 @@ public final class DaemonListener: Sendable {
     public typealias LoginStart = @Sendable () async -> Void
 
     private let restart: Restart
+    // Why the login job's service is not served, when osmatesd runs under a job definition from before it (ADR-0123).
+    public let loginUnserved: String?
 
     // A session's role is the listener that took it, held to that program's running process (ADR-0077, ADR-0093).
     public init(
@@ -71,28 +73,38 @@ public final class DaemonListener: Sendable {
             build: build, host: host, restart: restart, audit: audit, auditing: auditing,
             commandLineClient: commandLineClient, recording: recording, recordings: recordings, notices: notices,
             daemonLog: daemonLog, startAtLogin: startAtLogin)
+        func listen(_ role: PeerRole) throws -> XPCListener {
+            try XPCListener(
+                service: role.machServiceName,
+                requirement: PeerRequirements.process(signingIdentifier: role.signingIdentifier)
+            ) { request in
+                let peer = Peer(role: role, sessions: person.sessions)
+                let (decision, session) = request.accept(
+                    incomingMessageHandler: { (message: XPCDictionary) -> XPCDictionary? in
+                        router.handle(PendingReply(message: message), from: peer)
+                        return nil
+                    },
+                    cancellationHandler: { _ in
+                        peer.end()
+                        Task { await peer.input.ended() }
+                        Task { await router.ended(peer) }
+                    }
+                )
+                peer.session.withLock { $0 = session }
+                return decision
+            }
+        }
         do {
-            let listeners = try PeerRole.allCases.map { role in
-                try XPCListener(
-                    service: role.machServiceName,
-                    requirement: PeerRequirements.process(signingIdentifier: role.signingIdentifier)
-                ) { request in
-                    let peer = Peer(role: role, sessions: person.sessions)
-                    let (decision, session) = request.accept(
-                        incomingMessageHandler: { (message: XPCDictionary) -> XPCDictionary? in
-                            router.handle(PendingReply(message: message), from: peer)
-                            return nil
-                        },
-                        cancellationHandler: { _ in
-                            peer.end()
-                            Task { await peer.input.ended() }
-                            Task { await router.ended(peer) }
-                        }
-                    )
-                    peer.session.withLock { $0 = session }
-                    return decision
+            var listeners: [XPCListener] = []
+            var loginUnserved: String?
+            for role in PeerRole.allCases {
+                do {
+                    listeners.append(try listen(role))
+                } catch  where role == .login {
+                    loginUnserved = String(describing: error)
                 }
             }
+            self.loginUnserved = loginUnserved
             restart.hold(listeners)
         } catch {
             throw XPCTransportError.connectionFailed(String(describing: error))
