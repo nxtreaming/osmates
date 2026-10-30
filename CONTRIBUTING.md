@@ -5,10 +5,12 @@ behind the rules are in [`docs/architecture.md`](docs/architecture.md) and [`doc
 
 ## Setup
 
-You need macOS 27 on an Apple silicon Mac, Xcode 27.1 or later, and [rustup](https://rustup.rs) for the guest agent. The
-first build downloads llvm-mingw, about 130 MB, into `.build/` to link the agent for Windows; `make lint` fetches it
-too, since the agent's build script compiles its version resource with llvm-mingw's `windres` and takes the product
-version from `MARKETING_VERSION` in `Configs/Shared.xcconfig`
+You need macOS 27 on an Apple silicon Mac, Xcode 27.1 or later, [rustup](https://rustup.rs) for the guest agent, and
+autoconf, automake and libtool (`brew install autoconf automake libtool`), with which the first build makes libtpms
+for the engine's TPM ([ADR-0022](docs/adr/0022-hypervisor-tpm.md)). The first build downloads llvm-mingw, about
+130 MB, into `.build/` to link the agent for Windows; `make lint` fetches it too, since the agent's build script
+compiles its version resource with llvm-mingw's `windres` and takes the product version from `MARKETING_VERSION` in
+`Configs/Shared.xcconfig`
 ([ADR-0089](docs/adr/0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md)). Formatting uses
 `swift format` from the Xcode toolchain and `cargo fmt`. Package dependencies are resolved by Xcode and SwiftPM, and
 the agent's by Cargo from `osmates-agent/Cargo.lock`; rustup installs the Rust toolchain that
@@ -24,6 +26,7 @@ make macos-base     # the macOS suite's base install, made once per image, set-u
 make uitest         # the app's UI tests; needs Automation Mode
 make contract       # real MCP clients against a machine; they call models
 make fuzz           # every fuzz target for FUZZ_SECONDS, with libFuzzer, under AddressSanitizer
+make soak           # the release soak of Windows on the engine, one night (ADR-0118)
 ```
 
 The macOS suite runs only when `OSMATES_MACOS_IPSW` is set, to `latest`, the newest image this Mac supports, or to an
@@ -102,12 +105,12 @@ vCPUs and GIC with it in one process and restores them in another
 pages it never wrote untouched ([ADR-0097](docs/adr/0097-the-engines-guest-memory-counts-once.md));
 `clearsTheActivePrioritiesAResetKeeps` resets one with an interrupt active on vCPU 0
 ([ADR-0018](docs/adr/0018-hypervisor-engine.md)). The probe imports the engine for testing, so it builds in Debug only.
-`make integration`, `make windows-base`, `make macos-base`, `make contract` and `make uitest` share your `osmatesd`, its
-LaunchAgent and your library, so one runs at a time per user, its build included: a second says which checkout and
-process hold the lock and waits ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md)). Each registration of
-`osmatesd` runs its login job, which in a login session that had no login run yet starts the machines set to start at
-login, so the integration suites and `make uitest` refuse to register while a library machine has Start at Login on;
-turn it off for the run ([ADR-0123](docs/adr/0123-a-machine-can-start-when-the-person-logs-in.md)).
+`make integration`, `make windows-base`, `make macos-base`, `make contract`, `make uitest` and `make soak` share your
+`osmatesd`, its LaunchAgent and your library, so one runs at a time per user, its build included: a second says which
+checkout and process hold the lock and waits ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md)). Each
+registration of `osmatesd` runs its login job, which in a login session that had no login run yet starts the machines
+set to start at login, so the integration suites and `make uitest` refuse to register while a library machine has Start
+at Login on; turn it off for the run ([ADR-0123](docs/adr/0123-a-machine-can-start-when-the-person-logs-in.md)).
 `IntegrationTests.StartAtLogin` has launchd run the login job with `launchctl kickstart` after it removes the session
 record, which stands in for a new login. A test process you start without make, such as `swift test --filter
 IntegrationTests/DisplayControl` with the variables `make integration` sets, takes the same lock. A test ends its
@@ -584,8 +587,9 @@ A build before 1.0.0, or one released with `CHANNEL=beta`, is a beta: About and 
 `OSMatesReleaseChannel` and the release checks
 ([ADR-0092](docs/adr/0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md)).
 
-`make release` first checks that the tree is committed, with no untracked file in the folders the build reads, and that
-every credential is there, and names any that is not. Before anything is notarized it builds `osmates-sbom` and fetches
+`make release` first checks that the tree is committed, with no untracked file in the folders the build reads, that
+`docs/soak/<version>` has a committed passing soak record of the release's code (below), and that every credential is
+there, and names any that is not. Before anything is notarized it builds `osmates-sbom` and fetches
 WinFsp's source and `pyspdxtools` 0.8.5 into `.build/sbom`, with its dependencies, each pinned by SHA-256 in
 `scripts/spdx-tools-requirements.txt`; they need CPython 3.10 to 3.14 on the `PATH` (`brew install python@3.14`). After
 stapling it writes `OSMates-<version>.spdx.json` for the app in the DMG, which `pyspdxtools` validates, and puts it and
@@ -619,9 +623,32 @@ release made again needs a new `MARKETING_VERSION`. The workflow takes the same 
 the timestamps and the notary service, and downloads the disk images of the appcast's items, which Sparkle makes its
 deltas from.
 
+Every release, beta and fix included, passes the release soak of its code first
+([ADR-0118](docs/adr/0118-every-release-passes-a-nights-soak-of-windows-on-the-engine.md)). `scripts/release-soak.sh`
+checks the Mac, then runs `make windows-base` and `make soak`: this tree's Release build on a throwaway clone
+`it-soak-<run>` of the Windows base with 6 GiB and no window, 50 restarts of Windows, 10 cold boots, Windows Setup's
+in-place upgrade from the base's ISO, 50 restarts, the pinned cumulative update, 10 cold boots and end checks, with
+`osmatesd` restarted on purpose 4 times and the guest's display, network, disk, clock, devices and event log checked
+after every boot. It takes about 4 to 6 hours on an M4 Pro, holds the integration lock and the Mac's one guest, needs
+60 GB free beside the base, the ISO and the 4.5 GB update it fetches, and keeps the Mac from idle sleep; a laptop keeps
+its lid open and its adapter in. A run cut short, by its time limit or a killed process, goes on at the next `make soak`
+of the same request (commit, phases, build kind, app and ISO) in the same boot of the Mac, with its clone and the
+clone's base still there, and redoes the cut cycle; otherwise it starts again and names any panic report.
+`OSMATES_SOAK_ONLY=restarts-1:3,cold-boots-1:2`, or the script's `--only`, runs some phases, which never makes a record.
+The report, the record, diagnostics and any minidumps or Setup logs are in `.build/soak/<run>`. `scripts/release-soak.sh
+record <run folder>` copies a passed, full record of a tree with no uncommitted changes in its code to
+`docs/soak/<version>/<chip>.json`, and `make release` refuses a version without a committed passing record of a commit
+whose code is the release's; notes, known issues and records may change after the soak. On another Apple silicon Mac,
+`scripts/release-soak.sh --app <OSMates.app>` soaks a published release from the repository at its tag, which needs
+about 110 GB free with the base's install; its record says `installed` and documents that chip only.
+
 A release goes out in this order
 ([ADR-0092](docs/adr/0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md)):
 
+0. The release's pull request is up to date with `main`, and its update pin in `scripts/fetch-test-tools.sh` is
+   Microsoft's newest cumulative update for the base's Windows version. `scripts/release-soak.sh` runs on its head,
+   and `record` is committed to it. From the soak's start until that pull request merges, nothing that changes code
+   merges into `main`, or the gate refuses and the soak runs again.
 1. The release's pull request, with its notes, merges.
 2. Its tag is pushed; for 0.1.0, `make release` and `make publish` run on a Mac first.
 3. The workflow moves `site` to the tag.

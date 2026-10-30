@@ -30,6 +30,8 @@
   point 3 that `make release` checks `LSMinimumSystemVersion` 27.0 in the app and the worker, and amends points 9 and
   10: from a read-only volume there is no Register, only the background service's explanation that says to move
   OSMates, and on the clean Mac the copy in Applications shows the welcome and registers without Register.
+  Point 3 is amended by [ADR-0118](0118-every-release-passes-a-nights-soak-of-windows-on-the-engine.md):
+  `make release`, beta or not, also refuses a version without a committed, passing soak record of its code.
 - Date: 2026-10-25
 - Evidence: `LaunchAgentRegistrationTests`, `scripts/test-appcast.sh` (in `make test`), `UpdatesUITests` (compiled; it
   runs with `make uitest`), `FinderListTests` (the disk image's rows `ReleaseInstall` drags between, as group run 1

@@ -31,6 +31,12 @@ CLIENTS       ?= claude,codex,gemini,cursor,hermes
 # What `make integration` runs: a suite or a test, such as IntegrationTests/Windows/checksWindows.
 INTEGRATION_FILTER ?= OSMatesIntegrationTests
 
+# An installed release that `make soak` and `make windows-base` run instead of this tree's build; its version must be
+# MARKETING_VERSION (ADR-0118).
+SOAK_APP      ?=
+SOAK_RELEASE  := $(DERIVED_DATA)/Build/Products/Release/OSMates.app
+SOAK_RUN_APP  := $(if $(SOAK_APP),$(SOAK_APP),$(SOAK_RELEASE))
+
 # What `make release` makes and `make publish` uploads: VERSION is MARKETING_VERSION, CHANNEL=beta for a beta.
 VERSION       ?=
 CHANNEL       ?=
@@ -50,8 +56,8 @@ DMG           ?=
 SBOM_OUTPUT   ?= $(dir $(DMG))
 
 .PHONY: all build build-tests agent agent-variant update-variant libtpms test fuzz integration windows-base macos-base \
-	uitest contract format lint check clean integration-locked windows-base-locked macos-base-locked uitest-locked \
-	contract-locked release publish sbom docs-reference
+	uitest contract soak format lint check clean integration-locked windows-base-locked macos-base-locked uitest-locked \
+	contract-locked soak-locked release publish sbom docs-reference
 
 all: build
 
@@ -168,7 +174,7 @@ endif
 # What a run reads from .cache is made first, outside the lock: a caller's `make -o` never reaches a sub-make.
 INTEGRATION_LOCK := $(shell getconf DARWIN_USER_TEMP_DIR)com.osmates.OSMates.integration.lock
 
-integration windows-base macos-base uitest contract:
+integration windows-base macos-base uitest contract soak:
 	@lockf -ks -t 0 "$(INTEGRATION_LOCK)" true || echo "Waiting for the integration run of $$(cat "$(INTEGRATION_LOCK)")."
 	@OSMATES_INTEGRATION_LOCK="$(INTEGRATION_LOCK)" lockf -k "$(INTEGRATION_LOCK)" sh -c \
 		'echo "$(CURDIR) pid $$$$ since $$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$$OSMATES_INTEGRATION_LOCK" && exec "$$0" "$$@"' \
@@ -176,6 +182,9 @@ integration windows-base macos-base uitest contract:
 
 integration: $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe $(FIO_MSI) $(ALSA_DEBS)/fetched $(WINDOWS_TOOLS)
 windows-base macos-base uitest contract: $(TEST_GUEST)/Image
+# swift test links libtpms, which a build makes first unless SOAK_APP skips it.
+windows-base soak: $(LIBTPMS)
+soak: $(TEST_GUEST)/Image $(WINDOWS_UPDATE)/build.txt
 
 ## Registers the LaunchAgent for the run and unregisters it afterwards.
 integration-locked: build agent-variant $(STATE_PROBE)
@@ -191,17 +200,18 @@ integration-locked: build agent-variant $(STATE_PROBE)
 		--attachments-path "$(abspath $(ATTACHMENTS))"
 
 # Checked as make reads the file, before any prerequisite builds.
-ifneq ($(filter windows-base,$(MAKECMDGOALS)),)
+ifneq ($(filter windows-base soak,$(MAKECMDGOALS)),)
 ifeq ($(strip $(OSMATES_WINDOWS_ISO)),)
 $(error Set OSMATES_WINDOWS_ISO)
 endif
 endif
 
 ## Installs the Windows suite's base from OSMATES_WINDOWS_ISO and keeps it stopped, or names the one that matches the
-## tree (ADR-0055).
-windows-base-locked: build
+## tree (ADR-0055); with SOAK_APP, that app makes it and nothing is built (ADR-0118).
+windows-base-locked: $(if $(SOAK_APP),,build)
 	mkdir -p $(ATTACHMENTS)
-	OSMATES_WINDOWS_MAKE_BASE=1 OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
+	OSMATES_WINDOWS_MAKE_BASE=1 OSMATES_APP="$(abspath $(if $(SOAK_APP),$(SOAK_APP),$(APP)))" \
+		OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		swift test --package-path $(PACKAGE) --filter 'IntegrationTests/Windows/makesABase' \
 		--attachments-path "$(abspath $(ATTACHMENTS))"
 
@@ -250,6 +260,19 @@ uitest-locked: build
 		xcodebuild -project $(PROJECT) -scheme $(SCHEME) -testPlan UITests -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" $(XCODEBUILD_FLAGS) test; \
 		status=$$?; "$(APP)/Contents/MacOS/OSMates" --unregister-daemon; exit $$status
+
+## The release soak of Windows on the engine, one night, on a clone of the base make windows-base names: this tree's
+## Release build, or SOAK_APP; OSMATES_SOAK_ONLY picks phases, and a run cut short goes on at the next make soak of the
+## same commit in the same boot of the Mac. Its report and record are in .build/soak/<run> (ADR-0118).
+soak-locked:
+	$(if $(SOAK_APP),,$(MAKE) --no-print-directory build CONFIGURATION=Release)
+	mkdir -p .build/soak $(ATTACHMENTS)
+	OSMATES_SOAK=1 OSMATES_SOAK_FOLDER="$(abspath .build/soak)" OSMATES_SOAK_BUILD=$(if $(SOAK_APP),installed,release) \
+		OSMATES_SOAK_ONLY="$(OSMATES_SOAK_ONLY)" OSMATES_APP="$(abspath $(SOAK_RUN_APP))" \
+		OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" OSMATES_WINDOWS_ISO="$(OSMATES_WINDOWS_ISO)" \
+		OSMATES_WINDOWS_BASE=auto OSMATES_WINDOWS_UPDATE="$(abspath $(WINDOWS_UPDATE))" \
+		swift test --package-path $(PACKAGE) --filter 'IntegrationTests/ReleaseSoak' \
+		--attachments-path "$(abspath $(ATTACHMENTS))"
 
 contract-locked: build
 	OSMATES_CONTRACT_CLIENTS="$(CLIENTS)" OSMATES_APP="$(abspath $(APP))" \

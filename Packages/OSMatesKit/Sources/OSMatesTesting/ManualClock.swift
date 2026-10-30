@@ -38,6 +38,11 @@ public final class ManualClock: Clock {
 
     public var minimumResolution: Duration { .zero }
 
+    // How many sleeps wait for the clock to move, so a test moves it only once its waiter sleeps.
+    public var sleepers: Int {
+        state.withLock { $0.sleepers.count }
+    }
+
     public func sleep(until deadline: Instant, tolerance: Duration? = nil) async throws {
         let id = UUID()
         try await withTaskCancellationHandler {

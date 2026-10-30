@@ -51,9 +51,7 @@ extension IntegrationTests {
         func detach(_ name: String, _ options: [String], _ argv: [String], in environment: IntegrationEnvironment)
             throws -> String
         {
-            let started = try IntegrationEnvironment.run(
-                environment.cli, ["vm", "exec", "--detach", name] + options + ["--"] + argv)
-            return try #require(started.firstMatch(of: /job-[0-9a-f]+/).map { String($0.output) }, "\(started)")
+            try environment.detach(name, argv, options: options)
         }
 
         // FX-18: a program with unsaved work, whose window cancels its own closing.
@@ -3213,73 +3211,6 @@ extension IntegrationTests {
             try await forcesTheStop(of: clone, in: environment)
         }
 
-        // The build Windows runs, as "26300.9711".
-        func build(of name: String, in environment: IntegrationEnvironment) throws -> String {
-            try environment.guestOutput(
-                name, "powershell.exe", "-NoProfile", "-Command",
-                "$v = Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion'; "
-                    + "\"$($v.CurrentBuild).$($v.UBR)\"")
-        }
-
-        static func isOlder(_ build: String, than pin: String) -> Bool {
-            let (have, want) = (
-                build.split(separator: ".").compactMap { Int($0) }, pin.split(separator: ".").compactMap { Int($0) }
-            )
-            return have.lexicographicallyPrecedes(want)
-        }
-
-        // One of Microsoft's pending-restart checks, which says a staged update waits for the restart.
-        func rebootPending(_ name: String, in environment: IntegrationEnvironment) throws -> Bool {
-            try environment.guestOutput(
-                name, "powershell.exe", "-NoProfile", "-Command",
-                "Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending'"
-            )
-                == "True"
-        }
-
-        // The System log's events of these ids since a time of the guest's clock, as a FILETIME.
-        func systemEvents(ids: [Int], since: String, of name: String, in environment: IntegrationEnvironment) throws
-            -> Int
-        {
-            let list = ids.map(String.init).joined(separator: ",")
-            return Int(
-                try environment.guestOutput(
-                    name, "powershell.exe", "-NoProfile", "-Command",
-                    "@(Get-WinEvent -FilterHashtable @{LogName='System';Id=\(list);"
-                        + "StartTime=[DateTime]::FromFileTimeUtc(\(since))} -ErrorAction SilentlyContinue).Count"))
-                ?? -1
-        }
-
-        static let dismResult = "C:\\Users\\Public\\osmates-dism.txt"
-
-        // Copies the update's packages into the guest and runs DISM on them in the background.
-        func stage(_ packages: [URL], on name: String, in environment: IntegrationEnvironment) throws {
-            _ = try? environment.exec(name, ["cmd.exe", "/c", "mkdir C:\\osmates-update & del /q \(Self.dismResult)"])
-            for package in packages {
-                try environment.run(
-                    environment.cli, "vm", "copy", package.path, "\(name):C:\\osmates-update\\", timeout: .seconds(1800)
-                )
-            }
-            // DISM's exit code; 3010 asks for the restart that applies the update.
-            let install =
-                packages.map { "C:\\osmates-update\\\($0.lastPathComponent)" }.map {
-                    "& DISM.exe /Online /Add-Package /PackagePath:\($0) /NoRestart /Quiet; "
-                        + "if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) { Set-Content \(Self.dismResult) $LASTEXITCODE; exit }; "
-                }.joined() + "Set-Content \(Self.dismResult) 0"
-            _ = try detach(name, [], ["powershell.exe", "-NoProfile", "-Command", install], in: environment)
-        }
-
-        func waitForTheStaging(on name: String, in environment: IntegrationEnvironment) async throws {
-            var code = ""
-            #expect(
-                try await environment.eventually(timeout: .seconds(3600)) {
-                    code = (try? environment.guestOutput(name, "cmd.exe", "/c", "type \(Self.dismResult)")) ?? ""
-                    return !code.isEmpty
-                }, "DISM did not end within an hour on \(name)")
-            try #require(code == "0", "DISM answered \(code) on \(name)")
-            try #require(try rebootPending(name, in: environment), "DISM staged nothing for the restart on \(name)")
-        }
-
         // A cumulative update staged with DISM is applied in Windows' shutdown, which the stop waits for: it says that
         // Windows installs updates, does not cut the machine, and Windows starts again with the update's build. A clone
         // staged with it repeats the incident.
@@ -3288,8 +3219,8 @@ extension IntegrationTests {
             let folder = URL(filePath: try #require(IntegrationEnvironment.setting("OSMATES_WINDOWS_UPDATE")))
             let pin = try String(contentsOf: folder.appending(path: "build.txt"), encoding: .utf8)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            let before = try build(of: name, in: environment)
-            guard Self.isOlder(before, than: pin) else {
+            let before = try WindowsServicing.build(of: name, in: environment)
+            guard WindowsServicing.isOlder(before, than: pin) else {
                 Issue.record(
                     "Windows is at \(before), not older than the pin's \(pin), so the step proves nothing; update fetch-test-tools.sh"
                 )
@@ -3305,8 +3236,8 @@ extension IntegrationTests {
                 name, "powershell.exe", "-NoProfile", "-Command", "[DateTime]::UtcNow.ToFileTimeUtc()")
             let packages = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
                 .filter { $0.pathExtension == "msu" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-            try stage(packages, on: name, in: environment)
-            try await waitForTheStaging(on: name, in: environment)
+            try WindowsServicing.stage(packages, on: name, in: environment)
+            try await WindowsServicing.waitForTheStaging(on: name, in: environment)
             let mark = try environment.lastEvent(of: name)
             try environment.run(environment.cli, "vm", "stop", name)
             try await Task.sleep(for: .seconds(35))
@@ -3326,9 +3257,11 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(1200)) {
                     try environment.guestOutput(name, "cmd.exe", "/c", "ver").contains("Microsoft Windows")
                 }, "the agent did not answer within 20 minutes of the start")
-            #expect(try build(of: name, in: environment) == pin)
-            #expect(try systemEvents(ids: [41, 6008], since: started, of: name, in: environment) == 0, "a power cut")
-            #expect(try !rebootPending(name, in: environment))
+            #expect(try WindowsServicing.build(of: name, in: environment) == pin)
+            #expect(
+                try WindowsServicing.systemEvents(ids: [41, 6008], since: started, of: name, in: environment) == 0,
+                "a power cut")
+            #expect(try !WindowsServicing.rebootPending(name, in: environment))
             let next = ContinuousClock.now
             try environment.run(environment.cli, "vm", "stop", name)
             #expect(
@@ -3347,8 +3280,8 @@ extension IntegrationTests {
                     try environment.event("the guest restarted", of: forced, after: created) != nil
                         && environment.guestOutput(forced, "cmd.exe", "/c", "ver").contains("Microsoft Windows")
                 }, "\(forced) did not restart for its new devices and answer within 5 minutes of its first start")
-            try stage(packages, on: forced, in: environment)
-            try await waitForTheStaging(on: forced, in: environment)
+            try WindowsServicing.stage(packages, on: forced, in: environment)
+            try await WindowsServicing.waitForTheStaging(on: forced, in: environment)
             try await startsAfterAStopForcedInTheUpdate(forced, of: run)
         }
 

@@ -3,10 +3,10 @@ import Darwin
 import Foundation
 import Synchronization
 
-// An HTTP server in the test process, on every address of the host, that guests measure their network against: a GET
-// of `/` gets `size` bytes of a pseudo-random stream and one of `/<count>` the first `count`, and a PUT's body is
-// hashed and dropped. It serves one connection at a time. Accepting connections from a guest needs no local network
-// access (TN3179).
+// An HTTP server in the test process, on every address of the host or on one, that guests measure their network
+// against: a GET of `/` gets `size` bytes of a pseudo-random stream and one of `/<count>` the first `count`, and a PUT's
+// body is hashed and dropped. It serves one connection at a time. Accepting connections from a guest needs no local
+// network access (TN3179).
 final class ByteServer: Sendable {
     struct Failure: Error, CustomStringConvertible {
         var description: String
@@ -32,14 +32,18 @@ final class ByteServer: Sendable {
     let uploads = Mutex<[Upload]>([])
     private let listener: Int32
 
-    init(size: Int) throws {
+    // An IPv4 address, such as a machine's gateway, takes connections on that address alone.
+    init(size: Int, address host: String? = nil) throws {
         self.size = size
-        let listener = socket(AF_INET, SOCK_STREAM, 0)
-        guard listener >= 0 else { throw Failure(description: "socket: \(String(cString: strerror(errno)))") }
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
         address.sin_addr.s_addr = INADDR_ANY
+        if let host, inet_pton(AF_INET, host, &address.sin_addr) != 1 {
+            throw Failure(description: "\(host) is not an IPv4 address")
+        }
+        let listener = socket(AF_INET, SOCK_STREAM, 0)
+        guard listener >= 0 else { throw Failure(description: "socket: \(String(cString: strerror(errno)))") }
         let bound = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 bind(listener, $0, socklen_t(MemoryLayout<sockaddr_in>.size))

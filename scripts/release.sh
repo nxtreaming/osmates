@@ -24,9 +24,10 @@ WINDOWS_AGENT_GUIDE=$GUIDES/windows-guest-agent
 # RFC 8037 A.2's public key, which only Debug builds trust for license files (ADR-0095).
 TEST_LICENSE_KEY=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo
 # What the archive and the notes read, which a release takes from the commit alone; other files at the root are left
-# alone.
-BUILD_INPUTS=(OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesSBOMTool Icon OSMates.xcodeproj Packages
-    osmates-agent Configs scripts ThirdParty docs/releases docs/guide/known-issues.md)
+# alone. The code inputs are what a soak's record vouches for (ADR-0118).
+CODE_INPUTS=(OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesSBOMTool Icon OSMates.xcodeproj Packages
+    osmates-agent Configs scripts ThirdParty)
+BUILD_INPUTS=("${CODE_INPUTS[@]}" docs/releases docs/guide/known-issues.md)
 DERIVED="$ROOT/.build/release/xcode"
 export SPARKLE_BIN="$DERIVED/SourcePackages/artifacts/sparkle/Sparkle/bin"
 
@@ -63,6 +64,7 @@ preflight() {
     local untracked
     untracked="$(git -C "$ROOT" ls-files --others --exclude-standard -- "${BUILD_INPUTS[@]}")"
     [[ -z "$untracked" ]] || die "the build would take files no commit has: $(tr '\n' ' ' <<<"$untracked")"
+    soak_passed
     local missing=()
     APPLICATION="$(identity "Developer ID Application")"
     INSTALLER="$(identity "Developer ID Installer")"
@@ -87,6 +89,39 @@ preflight() {
     "$APPCAST" fetch "$OUT/feed" "$VERSION"
     # The SBOM's tool, the source archives and the validator, before anything is notarized.
     "$ROOT/scripts/sbom.sh" prepare
+}
+
+record_field() {
+    plutil -extract "$2" raw -o - "$ROOT/$1" 2>/dev/null
+}
+
+# A record's commit may differ from HEAD only outside the code inputs (ADR-0118).
+soak_passed() {
+    local file record commit changed reasons=()
+    for file in "$ROOT/docs/soak/$VERSION"/*.json; do
+        [[ -f "$file" ]] || continue
+        record="docs/soak/$VERSION/$(basename "$file")"
+        if ! git -C "$ROOT" ls-files --error-unmatch -- "$record" >/dev/null 2>&1; then
+            reasons+=("$record is not committed")
+        elif [[ "$(record_field "$record" result)" != passed ]]; then
+            reasons+=("$record did not pass")
+        elif [[ "$(record_field "$record" partial)" != false ]]; then
+            reasons+=("$record is of a partial soak")
+        elif [[ "$(record_field "$record" build)" != release ]]; then
+            reasons+=("$record soaked an installed app, not this tree's Release build")
+        elif [[ "$(record_field "$record" clean)" != true ]]; then
+            reasons+=("$record soaked a tree with changes in its code")
+        elif ! commit="$(record_field "$record" commit)" ||
+            ! git -C "$ROOT" merge-base --is-ancestor "$commit" HEAD 2>/dev/null; then
+            reasons+=("$record soaked ${commit:-no commit}, which is not in HEAD's history")
+        else
+            changed="$(git -C "$ROOT" diff --name-only "$commit" HEAD -- "${CODE_INPUTS[@]}")"
+            [[ -z "$changed" ]] && return 0
+            reasons+=("$record soaked $commit, and $(head -1 <<<"$changed") changed since")
+        fi
+    done
+    die "docs/soak/$VERSION has no committed passing soak of this commit's code: run scripts/release-soak.sh and" \
+        "commit its record (ADR-0118)${reasons[*]:+; $(IFS=';'; echo "${reasons[*]}")}"
 }
 
 archive() {
