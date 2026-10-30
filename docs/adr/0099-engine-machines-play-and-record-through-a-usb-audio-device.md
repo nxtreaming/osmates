@@ -18,6 +18,9 @@
   - [ADR-0103](0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md) point 7: the `xhci` target takes Isoch TRBs,
     with OSMates Audio on port 9 and the scheduler's wakes, and `usb-audio` fuzzes the device and the machine's sound
     behind it.
+  Decision 1 is amended by
+  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): sound keeps
+  port 9, of ten; the relative mouse is on port 10.
 - Date: 2026-10-28
 - Evidence: `USBAudioDeviceTests`, `IsochronousScheduleTests`, `IsochronousSchedulerTests` (the thread's name and
   QoS, its start, its early wake for an earlier target only, its 50 ms rechecks while the guest's counter stands

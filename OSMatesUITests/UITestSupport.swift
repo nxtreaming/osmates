@@ -276,6 +276,125 @@ enum UITestSupport {
         Thread.sleep(forTimeInterval: 0.3)
     }
 
+    // MARK: - The person's pointer at the HID level (ADR-0113)
+
+    // A modifier's change as a keyboard sends it: a flags change, with what stays down.
+    static func postModifier(_ code: CGKeyCode, isDown: Bool, flags: CGEventFlags) {
+        let event = CGEvent(
+            keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: code, keyDown: isDown)
+        event?.type = .flagsChanged
+        event?.flags = flags
+        event?.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.05)
+    }
+
+    static func postControl(isDown: Bool) {
+        postModifier(0x3B, isDown: isDown, flags: isDown ? .maskControl : [])
+    }
+
+    static func postClick(at point: CGPoint, flags: CGEventFlags = [], button: CGMouseButton = .left) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        let types: [CGEventType] = button == .left ? [.leftMouseDown, .leftMouseUp] : [.rightMouseDown, .rightMouseUp]
+        for type in types {
+            let event = CGEvent(
+                mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: button)
+            event?.flags = flags
+            event?.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        Thread.sleep(forTimeInterval: 0.3)
+    }
+
+    // A trackpad's continuous scroll at `point`, points down for negative `points`, with its phases (began 1, changed
+    // 2, ended 4), then the momentum that follows the fingers (begin 1, continue 2, end 3).
+    static func postScroll(at point: CGPoint, points: [Int32], momentum: [Int32]) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        let phases: [(Int32, Int64, Int64)] =
+            points.enumerated().map { index, points in
+                (points, index == 0 ? 1 : 2, 0)
+            } + [(0, 4, 0)]
+            + momentum.enumerated().map { index, points in
+                (points, 0, index == 0 ? 1 : 2)
+            } + [(0, 0, 3)]
+        for (points, phase, momentumPhase) in phases {
+            let event = CGEvent(
+                scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: points, wheel2: 0, wheel3: 0)
+            event?.location = point
+            event?.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            event?.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+            event?.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentumPhase)
+            event?.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.016)
+        }
+        Thread.sleep(forTimeInterval: 0.3)
+    }
+
+    // A mouse wheel's lines, down for negative `lines`.
+    static func postWheel(at point: CGPoint, lines: Int32) {
+        let event = CGEvent(
+            scrollWheelEvent2Source: CGEventSource(stateID: .hidSystemState), units: .line, wheelCount: 1,
+            wheel1: lines, wheel2: 0, wheel3: 0)
+        event?.location = point
+        event?.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.3)
+    }
+
+    // A move with its deltas, which a held pointer's events carry while their location stands still.
+    static func postMove(deltaX: Int64, deltaY: Int64, at point: CGPoint) {
+        let event = CGEvent(
+            mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: .mouseMoved,
+            mouseCursorPosition: point, mouseButton: .left)
+        event?.setIntegerValueField(.mouseEventDeltaX, value: deltaX)
+        event?.setIntegerValueField(.mouseEventDeltaY, value: deltaY)
+        event?.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.05)
+    }
+
+    // Where the Mac's pointer is, in the screen space XCUIElement frames use.
+    static var pointerLocation: CGPoint? {
+        CGEvent(source: nil)?.location
+    }
+
+    // A clone of the stopped Windows machine `source`, started, signed in and with the input recorder in its desktop;
+    // returns the recorder's job. The test deletes the clone.
+    static func windowsClone(of source: String, named name: String) throws -> String {
+        try osmates("vm", "clone", source, name)
+        try osmates("vm", "start", name, "--wait", "agent")
+        try signIn(name)
+        let script = FileManager.default.temporaryDirectory.appending(path: "\(name)-recorder.ps1")
+        try Data(WindowsInputRecorder.script.utf8).write(to: script)
+        defer { try? FileManager.default.removeItem(at: script) }
+        try osmates("vm", "copy", script.path, "\(name):\(WindowsInputRecorder.path)")
+        let started = try osmates(
+            "vm", "exec", "--detach", name, "--desktop", "--", "powershell.exe", "-NoProfile", "-STA",
+            "-ExecutionPolicy", "Bypass", "-File", WindowsInputRecorder.path, "-Log", WindowsInputRecorder.log)
+        let job = try XCTUnwrap(started.firstMatch(of: /job-[0-9a-f]+/).map { String($0.output) }, started)
+        XCTAssertTrue(
+            waitUntil(timeout: 60) {
+                (try? osmates(
+                    "vm", "exec", name, "--desktop", "--", "powershell.exe", "-NoProfile", "-Command",
+                    "@(Get-Process powershell | ? MainWindowTitle -eq '\(WindowsInputRecorder.title)').Count"))?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) == "1"
+            }, "the recorder's window")
+        return job
+    }
+
+    // A sign-in sent before the login screen is up is lost, so it is tried six times, as the Windows suite tries it.
+    static func signIn(_ name: String) throws {
+        var last = ""
+        for _ in 1...6 {
+            do { last = try osmates("vm", "sign-in", name) } catch { last = "\(error)" }
+            if last.split(whereSeparator: \.isNewline).contains(where: { $0.hasPrefix("Verified") }) { return }
+            Thread.sleep(forTimeInterval: 10)
+        }
+        throw CommandFailure(command: "osmates vm sign-in \(name)", reason: last)
+    }
+
+    static func recordedInput(in name: String) -> [String] {
+        ((try? osmates("vm", "exec", name, "--", "cmd.exe", "/c", "type \(WindowsInputRecorder.log)")) ?? "")
+            .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
     // The process of the frontmost app window at a point on the screen.
     static func process(atTopOf point: CGPoint) -> pid_t? {
         let windows =

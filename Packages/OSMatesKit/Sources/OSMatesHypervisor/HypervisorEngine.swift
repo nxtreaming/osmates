@@ -265,9 +265,10 @@ public struct HypervisorEngine: VirtualMachineEngine {
             let (dropFiles, dragOut) = (isWindows ? dropFiles : nil, isWindows ? dragOut : nil)
             await MainActor.run {
                 let view = FramebufferView(
-                    display: display, input: { [weak machine] in machine?.windowInput($0) }, dropFiles: dropFiles,
-                    dragOut: dragOut)
-                presentDisplay(view, spec) { [weak machine] in machine?.windowInput($0.action) }
+                    display: display, input: { [weak machine] in machine?.windowInput($0) },
+                    wheelResolution: { [weak machine] in machine?.wheelResolution(ofMouse: $0) ?? .whole },
+                    guestCursor: { [weak machine] in machine?.guestCursor() }, dropFiles: dropFiles, dragOut: dragOut)
+                presentDisplay(view, spec) { [weak machine] in machine?.windowInput(.action($0.action)) }
             }
         }
         return machine

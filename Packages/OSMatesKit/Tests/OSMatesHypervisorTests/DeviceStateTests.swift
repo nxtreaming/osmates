@@ -389,7 +389,9 @@ extension XHCITests {
         let newInput = USBInput()
         let restored = XHCIController(
             memory: memory,
-            devices: [newInput.keyboard, newInput.tablet, loopback, nil, nil, nil, nil, nil, isochronous],
+            devices: [
+                newInput.keyboard, newInput.tablet, loopback, nil, nil, nil, nil, nil, isochronous, newInput.mouse,
+            ],
             interruptLine: { _ in },
             sendMessage: { _, _ in }, guestClock: { clock.now.withLock { $0 } },
             after: { delay, work in checks.waiting.withLock { $0.append((delay, work)) } })
@@ -414,7 +416,9 @@ extension XHCITests {
         let newInput = USBInput()
         let restored = XHCIController(
             memory: memory,
-            devices: [newInput.keyboard, newInput.tablet, loopback, nil, nil, nil, nil, nil, isochronous],
+            devices: [
+                newInput.keyboard, newInput.tablet, loopback, nil, nil, nil, nil, nil, isochronous, newInput.mouse,
+            ],
             interruptLine: { _ in },
             sendMessage: { _, _ in }, guestClock: { clock.now.withLock { $0 } },
             after: { delay, work in checks.waiting.withLock { $0.append((delay, work)) } },
@@ -566,7 +570,7 @@ extension USBInputTests {
         input.keyboard.send(USBInput.keyboardReport(modifiers: 2, keys: [0x04]))
         _ = input.keyboard.transferIn(endpoint: 1, length: 8)
         input.tablet.send(USBInput.tabletReport(DisplayPoint(x: 5, y: 5), width: 10, height: 10, buttons: 1))
-        _ = input.tablet.transferIn(endpoint: 1, length: 7)
+        _ = input.tablet.transferIn(endpoint: 1, length: 8)
         let restored = USBInput()
         try restored.keyboard.restore(input.keyboard.capture())
         try restored.tablet.restore(input.tablet.capture())
@@ -574,7 +578,7 @@ extension USBInputTests {
         #expect(
             restored.keyboard.transferIn(endpoint: 1, length: 8) == .completed(USBInput.keyboardReport(modifiers: 0)))
         let released = USBInput.tabletReport(DisplayPoint(x: 5, y: 5), width: 10, height: 10, buttons: 0)
-        #expect(restored.tablet.transferIn(endpoint: 1, length: 7) == .completed(released))
+        #expect(restored.tablet.transferIn(endpoint: 1, length: 8) == .completed(released))
     }
 
     @Test func refusesReportsOfAnotherLength() throws {

@@ -409,11 +409,11 @@
                   "type": "string"
                 },
                 "scroll_x": {
-                  "description": "Pixels to scroll right.",
+                  "description": "Pixels to scroll right, 100 a wheel notch; a guest that scrolls by parts of a notch gets the part.",
                   "type": "number"
                 },
                 "scroll_y": {
-                  "description": "Pixels to scroll down.",
+                  "description": "Pixels to scroll down, 100 a wheel notch; a guest that scrolls by parts of a notch gets the part.",
                   "type": "number"
                 },
                 "seconds": {

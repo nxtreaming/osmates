@@ -154,6 +154,7 @@ The tools cover machines, snapshots, programs, files, workspaces and the clipboa
 - An error result says what failed and what to do, in its text and as `error.message`. Its `error` lists `actions`: the calls that may fix it, with the arguments the agent gives itself as `needs`. One marked `destructive` discards something, such as saved memory, so agents run it only when you asked.
 - A macOS machine's `vm_start` and `vm_run` wait while two macOS machines run, and the job's progress says for which. `queue: false` refuses instead.
 - One call types for at most 30 seconds.
+- A scroll of whole notches turns the wheel a detent each. On OSMates' own engine, a part of a notch, or of 100 pixels, scrolls that part in a guest that scrolls by parts.
 - Agents sign in with the password in your Keychain, through `vm_sign_in`. It never appears in a tool result.
 - Keys and buttons a session holds go up when its `osmates mcp` ends, even when it's killed. An action that's still on its way when it's killed is dropped.
 - `vm_create` also makes a Linux machine from an arm64 disk image: an https URL with its `checksum`, or a file on your Mac. `user_data` takes cloud-init user-data.

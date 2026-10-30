@@ -341,6 +341,13 @@ refused sets a Debug `osmatesd`'s `TestRoomToRun` and removes it. `OSMATES_UITES
 Windows machine, such as the Windows base, adds `testSuspendsAndResumesAWindowsClone`, which clones it, suspends and
 resumes the clone from the menu and deletes it
 ([ADR-0111](docs/adr/0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md)).
+`PointerUITests` post keys, clicks, trackpad scrolls and moves as the hardware does, which needs the test runner
+trusted for Accessibility: `VirtualizationPointerUITests` on the Linux test guest, and `EnginePointerUITests` on a clone
+of the machine `OSMATES_UITEST_WINDOWS_MACHINE` names, signed in with the Windows suite's input recorder, which they
+delete after. If `testCapturePointerSendsRelativeMotion` sees no relative motion, `log stream --level debug --predicate
+'subsystem == "com.osmates.OSMates" AND category == "input"'` shows whether the posted moves reached the view as
+"held move" lines; posted moves may lose their deltas while the pointer is held, and a hand check with a real mouse
+then stands in ([ADR-0113](docs/adr/0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md)).
 `DiagnosticsUITests` save Help > Collect Diagnostics…'s archive through the save panel and run `osmates diagnostics`
 beside it: in Debug builds both read their report folders from `OSMATES_TEST_DIAGNOSTIC_REPORTS`, which the tests point
 at a copy of the anonymized reports in `Packages/OSMatesKit/Tests/OSMatesDomainTests/Fixtures/Diagnostics`, as

@@ -30,6 +30,7 @@ import Testing
         let devices: [(any USBDevice, [UInt8])] = [
             (USBHIDDevice(.keyboard), [0x09, 0x12, 0x01, 0x00]),
             (USBHIDDevice(.tablet), [0x09, 0x12, 0x02, 0x00]),
+            (USBHIDDevice(.mouse), [0x09, 0x12, 0x06, 0x00]),
             (
                 USBMassStorage(drive: try OpticalDrive(image: image, serial: "0123456789AB"), serial: "0123456789AB"),
                 [0x09, 0x12, 0x03, 0x00]
@@ -48,10 +49,19 @@ import Testing
         }
         let ids = [
             DeviceIdentifiers.keyboard, DeviceIdentifiers.tablet, DeviceIdentifiers.opticalDrive,
-            DeviceIdentifiers.serialPort, DeviceIdentifiers.audio,
+            DeviceIdentifiers.serialPort, DeviceIdentifiers.audio, DeviceIdentifiers.mouse,
         ]
-        #expect(Set(ids).count == 5)
+        #expect(Set(ids).count == 6)
         #expect(DeviceIdentifiers.audioProduct == "OSMates Audio")
+    }
+
+    // pid.codes' test range, apart from the ID the device-ids step gives a clone's serial port (ADR-0113).
+    @Test func theMouseIsATestID() throws {
+        #expect(DeviceIdentifiers.mouse == USBDeviceID(vendor: 0x1209, product: 0x0006))
+        #expect(DeviceIdentifiers.mouse != USBDeviceID("1209:000f"))
+        let descriptor = try #require(Self.deviceDescriptor(of: USBHIDDevice(.mouse)))
+        #expect(Self.string(descriptor[15], of: USBHIDDevice(.mouse)) == "OSMates USB Mouse")
+        #expect(Self.string(descriptor[16], of: USBHIDDevice(.mouse)) == "3")
     }
 
     // What the guest agent finds its port by (ADR-0040): the port's product string, which the bootstrap holds. The

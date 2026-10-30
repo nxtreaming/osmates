@@ -48,12 +48,22 @@ extension InputAction {
     }
 
     // How long osmatesd waits for a worker to perform the actions: their keyboard budget, 45 s for each paste, which
-    // waits for the agent and its clipboard, a second for each other action, the pointer's approach, and 30 s more
-    // (ADR-0071).
+    // waits for the agent and its clipboard, a second for each other action, the pointer's approach, a key interval
+    // for each wheel report, and 30 s more (ADR-0071, ADR-0113).
     public static func answerBound(_ actions: [InputAction]) -> Duration {
         let pastes = actions.filter { if case .paste = $0 { true } else { false } }.count
         return .seconds(30) + keyboardBudget(of: actions) + .seconds(45) * pastes + .seconds(1)
-            * (actions.count - pastes) + approach(of: actions)
+            * (actions.count - pastes) + approach(of: actions) + keyInterval * wheelReports(of: actions)
+    }
+
+    // The wheel reports a request can make at the finest unit, one a notch of each scroll's larger axis, rounded up.
+    // They are not paced and the 30 s do not count them, as a drag's moves (ADR-0066).
+    public static func wheelReports(of actions: [InputAction]) -> Int {
+        actions.reduce(0) { count, action in
+            guard case .scroll(_, let deltaX, let deltaY, _) = action else { return count }
+            let notches = max(abs(deltaX), abs(deltaY))
+            return count + (notches.isFinite ? Int(min(notches, maximumNotches).rounded(.up)) : 0)
+        }
     }
 
     // While a person watches the machine's window, an agent's pointer action waits for the agent's pointer to reach

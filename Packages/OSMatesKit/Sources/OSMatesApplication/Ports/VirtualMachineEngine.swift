@@ -13,9 +13,10 @@ public protocol RunningMachine: Sendable {
     // Finishes when the machine has stopped.
     var events: AsyncStream<MachineEvent> { get }
     // The person's pointer on the machine's window, at pixels of what the display showed, in the order it moved, for
-    // the runner to send as any caller's input (ADR-0043). Finishes when the machine has stopped; an engine whose view
-    // takes the person's input itself has none.
-    var windowInputs: AsyncStream<InputAction> { get }
+    // the runner to send as any caller's input (ADR-0043), with the held pointer's relative mouse and the trackpad's
+    // pinch (ADR-0113). Finishes when the machine has stopped; an engine whose view takes the person's input itself
+    // has none.
+    var windowInputs: AsyncStream<WindowInput> { get }
     var isRunning: Bool { get async }
     // A number that grows as the guest writes to its disks: the bytes on the engine, the disk images' changes on
     // Virtualization.framework; nil where unknown (ADR-0071).
@@ -63,6 +64,8 @@ public protocol RunningMachine: Sendable {
     // pointer actions run only in its epoch while the display is not resizing, as the read whose size scales the points
     // shows (ADR-0108).
     func perform(_ actions: [InputAction], shown frame: FrameID?) async throws
+    // The window's relative mouse and pinch, which only the engine's window makes.
+    func perform(_ pointer: WindowPointer) async throws
     // Every key, modifier and button the machine's keyboard and pointer hold goes up in the guest, without waiting
     // behind input that has yet to reach it.
     func releaseHeldInput() async
@@ -96,6 +99,48 @@ public protocol RunningMachine: Sendable {
 extension RunningMachine {
     public func perform(_ actions: [InputAction]) async throws {
         try await perform(actions, shown: nil)
+    }
+}
+
+// What the person's use of the machine's window sends; agents' input is never one of these (ADR-0113).
+public enum WindowInput: Hashable, Sendable {
+    case action(InputAction)
+    case pointer(WindowPointer)
+}
+
+// What only the engine's window makes, which no input action carries.
+public enum WindowPointer: Hashable, Sendable {
+    // While the window holds the pointer.
+    case mouse(MouseReport)
+    // A pinch's step: Control and the vertical wheel at a pixel, positive notches down; `ends` lets its Control up.
+    case zoom(at: DisplayPoint, notches: Double, ends: Bool)
+}
+
+// A report of the relative mouse: motion in guest pixels, positive right and down, the buttons down after it, and
+// the wheel's notches as a scroll's, positive right and down (ADR-0113).
+public struct MouseReport: Hashable, Sendable {
+    public var deltaX: Int
+    public var deltaY: Int
+    public var buttons: Set<MouseButton>
+    public var wheelX: Double
+    public var wheelY: Double
+
+    public init(
+        deltaX: Int = 0, deltaY: Int = 0, buttons: Set<MouseButton> = [], wheelX: Double = 0, wheelY: Double = 0
+    ) {
+        self.deltaX = deltaX
+        self.deltaY = deltaY
+        self.buttons = buttons
+        self.wheelX = wheelX
+        self.wheelY = wheelY
+    }
+
+    public var moves: Bool {
+        deltaX != 0 || deltaY != 0
+    }
+
+    public var turnsTheWheel: Bool {
+        wheelX != 0 || wheelY != 0
     }
 }
 

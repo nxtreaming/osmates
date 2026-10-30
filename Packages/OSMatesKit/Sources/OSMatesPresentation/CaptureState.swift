@@ -1,17 +1,24 @@
 import Foundation
 
 // Only the person's release takes the focus off the display, so capture returns after a focus loss (ADR-0048). A window
-// opened in the background opens released and takes no keys until the person comes to it (ADR-0074).
+// opened in the background opens released and takes no keys until the person comes to it (ADR-0074). Any release ends
+// Capture Pointer's request, and only the person asks again (ADR-0113).
 public struct CaptureState: Hashable, Sendable {
     public enum Change: Hashable, Sendable {
         case none
         case captured(showsNotice: Bool)
         case released
+        // The keyboard is captured too.
+        case pointerHeld(showsNotice: Bool)
+        // The keyboard stays captured.
+        case pointerReleased
     }
 
     public enum MenuItem: Hashable, Sendable {
         case captureKeyboard
         case releaseKeyboard
+        case capturePointer
+        case releasePointer
     }
 
     public private(set) var displayHasFocus = false
@@ -20,12 +27,15 @@ public struct CaptureState: Hashable, Sendable {
     // The person came to the window: they asked for it, or pressed a button in it while it was key.
     public private(set) var isAttended: Bool
     private var noticeIsDue = true
+    public private(set) var pointerIsWanted = false
+    private var pointerNoticeIsDue = false
     // While an agent drives, the window says how to take control instead, and the capture notice waits for the first
-    // capture after the person took it (ADR-0085).
-    public var isWatching = false {
+    // capture after the person took it (ADR-0085). An agent that starts to drive ends the pointer's hold.
+    public private(set) var isWatching = false {
         didSet {
             if isWatching {
                 noticeIsDue = true
+                pointerIsWanted = false
             }
         }
     }
@@ -40,6 +50,15 @@ public struct CaptureState: Hashable, Sendable {
 
     public var menuItem: MenuItem {
         isCaptured ? .releaseKeyboard : .captureKeyboard
+    }
+
+    // Not while an agent drives: Capture Pointer then takes control first, and the hold starts once watching ends.
+    public var holdsPointer: Bool {
+        isCaptured && pointerIsWanted && !isWatching
+    }
+
+    public var pointerMenuItem: MenuItem {
+        holdsPointer ? .releasePointer : .capturePointer
     }
 
     // Capture Keyboard has something to do.
@@ -61,6 +80,7 @@ public struct CaptureState: Hashable, Sendable {
         update {
             $0.displayHasFocus = displayHasFocus
             $0.isAttended = $0.isAttended || displayHasFocus
+            $0.pointerIsWanted = $0.pointerIsWanted && displayHasFocus
         }
     }
 
@@ -83,20 +103,52 @@ public struct CaptureState: Hashable, Sendable {
     }
 
     public mutating func keyChanged(windowIsKey: Bool) -> Change {
-        update { $0.windowIsKey = windowIsKey }
+        update {
+            $0.windowIsKey = windowIsKey
+            $0.pointerIsWanted = $0.pointerIsWanted && windowIsKey
+        }
     }
 
     public mutating func machineChanged(takesInput: Bool) -> Change {
-        update { $0.machineTakesInput = takesInput }
+        update {
+            $0.machineTakesInput = takesInput
+            $0.pointerIsWanted = $0.pointerIsWanted && takesInput
+        }
     }
 
     // The chord or the menu; the window moves the focus to the display's area.
     public mutating func personReleases() -> Change {
-        let change = update { $0.displayHasFocus = false }
+        let change = update {
+            $0.displayHasFocus = false
+            $0.pointerIsWanted = false
+        }
         if change == .released {
             noticeIsDue = true
         }
         return change
+    }
+
+    // Machine > Capture Pointer or ⌃⌘P; the window gives the display the focus.
+    public mutating func personCapturesPointer() -> Change {
+        update {
+            $0.pointerIsWanted = true
+            $0.pointerNoticeIsDue = true
+            $0.isAttended = true
+        }
+    }
+
+    // Machine > Release Pointer, or a hold the view could not begin: the keyboard stays captured.
+    public mutating func personReleasesPointer() -> Change {
+        update { $0.pointerIsWanted = false }
+    }
+
+    public mutating func watchingBegan() -> Change {
+        update { $0.isWatching = true }
+    }
+
+    // The person took the machine from an agent: a hold they asked for meanwhile starts now.
+    public mutating func watchingEnded() -> Change {
+        update { $0.isWatching = false }
     }
 
     // Whether a click into the display of the key window captures; the click that makes the window key only does that,
@@ -106,15 +158,20 @@ public struct CaptureState: Hashable, Sendable {
     }
 
     private mutating func update(_ body: (inout CaptureState) -> Void) -> Change {
-        let before = isCaptured
+        let before = (captured: isCaptured, holds: holdsPointer)
         body(&self)
-        switch (before, isCaptured) {
-        case (false, true):
+        switch (before.captured, isCaptured, before.holds, holdsPointer) {
+        case (_, true, false, true):
+            defer { (pointerNoticeIsDue, noticeIsDue) = (false, false) }
+            return .pointerHeld(showsNotice: pointerNoticeIsDue)
+        case (false, true, _, _):
             guard !isWatching else { return .captured(showsNotice: false) }
             defer { noticeIsDue = false }
             return .captured(showsNotice: noticeIsDue)
-        case (true, false):
+        case (true, false, _, _):
             return .released
+        case (true, true, true, false):
+            return .pointerReleased
         default:
             return .none
         }

@@ -125,26 +125,59 @@ extension XHCITests {
 
     // MARK: - Ports, IST and MFINDEX
 
-    @Test func reportsNinePortsAndIST() {
-        #expect(register(0x04) >> 24 == 9)
-        #expect(register(0x28) == 0x0901)
+    @Test func reportsTenPortsAndIST() {
+        #expect(register(0x04) >> 24 == 10)
+        #expect(register(0x28) == 0x0A01)
         #expect(register(0x4C0) & 1 == 1, "the sound device on port 9")
         #expect(register(0x4C0) >> 10 & 0xF == 3, "at high speed")
+        #expect(register(0x4D0) & 1 == 1, "the mouse on port 10")
+        #expect(register(0x4D0) >> 10 & 0xF == 1, "at full speed")
         #expect(register(0x08) & 0xF == 0b1010, "IST of two frames")
     }
 
-    @Test func keepsDiscsOnPortsFourToEight() throws {
+    @Test func keepsDiscsOnPortsFourToEightAndTheMouseOnTen() throws {
         let discs: [any USBDevice] = (0..<5).map { _ in Loopback() }
         let ports = try XHCIController.ports(
-            fixed: [input.keyboard, input.tablet, loopback], discs: discs, sound: isochronous)
-        #expect(ports.count == 9)
+            fixed: [input.keyboard, input.tablet, loopback], discs: discs, trailing: [isochronous, input.mouse])
+        #expect(ports.count == XHCIController.builtInPortCount)
         for (index, disc) in discs.enumerated() {
             #expect(ports[3 + index].map { $0 === disc } == true)
         }
         #expect(ports[8].map { $0 === isochronous } == true)
+        #expect(ports[9].map { $0 === input.mouse } == true)
         #expect(throws: (any Error).self) {
             try XHCIController.ports(
-                fixed: [input.keyboard, input.tablet, loopback], discs: discs + [Loopback()], sound: isochronous)
+                fixed: [input.keyboard, input.tablet, loopback], discs: discs + [Loopback()],
+                trailing: [isochronous, input.mouse])
+        }
+    }
+
+    @Test func trailingDevicesTakePortsNineAndTen() throws {
+        let ports = try XHCIController.ports(
+            fixed: [input.keyboard, input.tablet, loopback], discs: [Loopback()], trailing: [isochronous, input.mouse])
+        #expect(ports.count == 10)
+        #expect(ports[3] != nil && ports[4...7].allSatisfy { $0 == nil })
+        #expect(ports[8].map { $0 === isochronous } == true && ports[9].map { $0 === input.mouse } == true)
+    }
+
+    // A save from the nine ports before the mouse, or with the mouse elsewhere, is another machine's.
+    @Test func savedStateOfAnotherPortCountIsRefused() throws {
+        start()
+        guard case .xhci(let state) = try controller.capture() else { throw XHCITestFailure.notAController }
+        var nine = state
+        nine.ports.removeLast()
+        nine.suspendedAt.removeLast()
+        nine.owners.removeLast()
+        nine.devices.removeLast()
+        var moved = state
+        moved.devices.swapAt(8, 9)
+        for saved in [nine, moved] {
+            let restored = XHCIController(
+                memory: memory,
+                devices: [input.keyboard, input.tablet, loopback, nil, nil, nil, nil, nil, isochronous, input.mouse],
+                interruptLine: { _ in }, sendMessage: { _, _ in }, guestClock: { [clock] in clock.now.withLock { $0 } },
+                after: { _, _ in }, isochronousThread: false)
+            #expect(throws: (any Error).self) { try restored.restore(.xhci(saved)) }
         }
     }
 
@@ -220,7 +253,8 @@ extension XHCITests {
         guard case .xhci(let state) = saved else { throw XHCITestFailure.notAController }
         #expect(state.started == .seconds(100))
         let restored = XHCIController(
-            memory: memory, devices: [input.keyboard, input.tablet, loopback, nil, nil, nil, nil, nil, isochronous],
+            memory: memory,
+            devices: [input.keyboard, input.tablet, loopback, nil, nil, nil, nil, nil, isochronous, input.mouse],
             interruptLine: { _ in }, sendMessage: { _, _ in }, guestClock: { [clock] in clock.now.withLock { $0 } },
             after: { _, _ in }, isochronousThread: false)
         try restored.restore(saved)
@@ -367,7 +401,8 @@ extension XHCITests {
             state.slots[slotIndex].endpoints.firstIndex { $0.number == Int(Self.isochronousOutDCI) })
         state.slots[slotIndex].endpoints[endpointIndex].isochronous?.judged.append(.missed)
         let restored = XHCIController(
-            memory: memory, devices: [input.keyboard, input.tablet, loopback, nil, nil, nil, nil, nil, isochronous],
+            memory: memory,
+            devices: [input.keyboard, input.tablet, loopback, nil, nil, nil, nil, nil, isochronous, input.mouse],
             interruptLine: { _ in }, sendMessage: { _, _ in }, guestClock: { [clock] in clock.now.withLock { $0 } },
             after: { _, _ in }, isochronousThread: false)
         #expect(throws: (any Error).self) { try restored.restore(.xhci(state)) }
@@ -390,7 +425,8 @@ extension XHCITests {
         controller.quiesce()
         let saved = try controller.capture()
         let restored = XHCIController(
-            memory: memory, devices: [input.keyboard, input.tablet, loopback, nil, nil, nil, nil, nil, isochronous],
+            memory: memory,
+            devices: [input.keyboard, input.tablet, loopback, nil, nil, nil, nil, nil, isochronous, input.mouse],
             interruptLine: { _ in }, sendMessage: { _, _ in }, guestClock: { [clock] in clock.now.withLock { $0 } },
             after: { _, _ in }, isochronousThread: false)
         try restored.restore(saved)
@@ -667,7 +703,8 @@ extension XHCITests {
         let endpoint = state.slots.first?.endpoints.first { $0.number == Int(Self.isochronousOutDCI) }
         #expect(endpoint?.isochronous?.judged.count == 2)
         let restored = XHCIController(
-            memory: memory, devices: [input.keyboard, input.tablet, loopback, nil, nil, nil, nil, nil, isochronous],
+            memory: memory,
+            devices: [input.keyboard, input.tablet, loopback, nil, nil, nil, nil, nil, isochronous, input.mouse],
             interruptLine: { _ in }, sendMessage: { _, _ in }, guestClock: { [clock] in clock.now.withLock { $0 } },
             after: { _, _ in }, isochronousThread: false)
         try restored.restore(saved)

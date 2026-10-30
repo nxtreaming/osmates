@@ -24,8 +24,8 @@ import Testing
                 if case .completed(let report) = input.keyboard.transferIn(endpoint: 1, length: 8) {
                     taken.withLock { $0.append(report[0] == 0 ? "shift up" : "shift down") }
                 }
-                if case .completed(let report) = input.tablet.transferIn(endpoint: 1, length: 7) {
-                    taken.withLock { $0.append(report[0] == 0 ? "pointer" : "button down") }
+                if case .completed(let report) = input.tablet.transferIn(endpoint: 1, length: 8) {
+                    taken.withLock { $0.append(report[1] == 0 ? "pointer" : "button down") }
                 }
                 usleep(1000)
             }
@@ -75,8 +75,8 @@ import Testing
                     let name = report == USBInput.keyboardReport(modifiers: 0) ? "keys up" : "keys down"
                     taken.withLock { $0.append(name) }
                 }
-                if case .completed(let report) = input.tablet.transferIn(endpoint: 1, length: 7) {
-                    taken.withLock { $0.append(report[0] == 0 ? "pointer" : "button down") }
+                if case .completed(let report) = input.tablet.transferIn(endpoint: 1, length: 8) {
+                    taken.withLock { $0.append(report[1] == 0 ? "pointer" : "button down") }
                 }
                 usleep(1000)
             }
@@ -120,7 +120,7 @@ import Testing
 
         #expect(waited >= .milliseconds(200) && waited < .seconds(5), "\(waited)")
         #expect(
-            input.tablet.transferIn(endpoint: 1, length: 7)
+            input.tablet.transferIn(endpoint: 1, length: 8)
                 == .completed(USBInput.tabletReport(DisplayPoint(x: 10, y: 10), width: 800, height: 600, buttons: 0)))
     }
 
@@ -457,7 +457,7 @@ import Testing
 
     func tabletReports() -> [Data] {
         var taken: [Data] = []
-        while case .completed(let report) = input.tablet.transferIn(endpoint: 1, length: 7) {
+        while case .completed(let report) = input.tablet.transferIn(endpoint: 1, length: 8) {
             taken.append(report)
         }
         return taken

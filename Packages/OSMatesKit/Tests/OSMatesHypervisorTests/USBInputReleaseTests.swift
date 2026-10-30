@@ -33,15 +33,66 @@ extension USBInputTests {
         input.releaseAll()
 
         var last: Data?
-        while case .completed(let report) = input.tablet.transferIn(endpoint: 1, length: 7) {
+        while case .completed(let report) = input.tablet.transferIn(endpoint: 1, length: 8) {
             last = report
         }
-        #expect(last?.first == 0, "the button is up")
-        #expect(
-            last.map { Array($0.dropFirst().prefix(4)) }
-                == Array(
-                    USBInput.tabletReport(DisplayPoint(x: 400, y: 300), width: 800, height: 600, buttons: 0).dropFirst()
-                        .prefix(4)))
+        #expect(last == USBInput.tabletReport(DisplayPoint(x: 400, y: 300), width: 800, height: 600, buttons: 0))
+    }
+
+    // The report keeps its ID first, and the button, wheel and pan bytes after it are 0; X and Y stay (ADR-0113).
+    @Test(.timeLimit(.minutes(1))) func releaseAllLetsTheTabletsButtonsGoWithItsReportID() {
+        let input = USBInput()
+        Self.configure(input, armed: false)
+        input.tablet.send(
+            USBInput.tabletReport(DisplayPoint(x: 400, y: 300), width: 800, height: 600, buttons: 3, wheel: 2, pan: 1))
+
+        input.releaseAll()
+
+        let reports = Self.drain(input.tablet)
+        #expect(reports == [USBInput.tabletReport(DisplayPoint(x: 400, y: 300), width: 800, height: 600, buttons: 0)])
+        #expect(reports.first?.first == USBInput.PointerReport.id)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func releaseAllLetsTheMousesButtonsGo() {
+        let input = USBInput()
+        Self.configureAll(input)
+        input.mouse.send(USBInput.mouseReport(buttons: 1, deltaX: 30, deltaY: 4))
+
+        input.releaseAll()
+
+        #expect(Self.drain(input.mouse) == [USBInput.mouseReport(buttons: 0)], "no motion goes with it")
+    }
+
+    // A restored tablet and mouse with nothing down send nothing; with a button down, one release each.
+    @Test(.timeLimit(.minutes(1))) func releaseAfterRestoreReadsTheReportAfterItsID() throws {
+        let input = USBInput()
+        Self.configureAll(input)
+        input.tablet.send(USBInput.tabletReport(DisplayPoint(x: 5, y: 5), width: 10, height: 10, buttons: 0))
+        _ = Self.drain(input.tablet)
+        let quiet = USBInput()
+        try quiet.tablet.restore(input.tablet.capture())
+        try quiet.mouse.restore(input.mouse.capture())
+        quiet.releaseAfterRestore()
+        #expect(quiet.tablet.backlog.waiting == 0 && quiet.mouse.backlog.waiting == 0)
+
+        input.mouse.send(USBInput.mouseReport(buttons: 2, deltaX: 9))
+        _ = Self.drain(input.mouse)
+        let held = USBInput()
+        try held.mouse.restore(input.mouse.capture())
+        held.releaseAfterRestore()
+        #expect(Self.drain(held.mouse) == [USBInput.mouseReport(buttons: 0)])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func releaseAllEndsAPinch() async throws {
+        let input = USBInput()
+        Self.configureAll(input)
+        try await input.zoom(at: DisplayPoint(x: 5, y: 5), notches: -1, ends: false, width: 800, height: 600)
+
+        input.releaseAll()
+        _ = Self.drain(input.keyboard)
+        try await input.zoom(at: DisplayPoint(x: 5, y: 5), notches: 0, ends: true, width: 800, height: 600)
+
+        #expect(Self.drain(input.keyboard).isEmpty, "the pinch's end after a release lets nothing up")
     }
 
     // A takeover during typing: the key down the guest had yet to read never reaches it.

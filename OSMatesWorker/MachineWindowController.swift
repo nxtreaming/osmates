@@ -180,6 +180,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         updateSubtitle()
         capture?.machineChanged(takesInput: model.commands.takesInput)
         capture?.pasteIsTheMacs = report.clipboard?.sharing.carriesToGuest ?? false
+        capture?.capturesPointer = model.traits.capturesPointer
+        container?.offersCapturePointer = model.traits.capturesPointer
         capture?.style = model.shortcuts
         if let clipboard = report.clipboard {
             toolbarDelegate.clipboardItem?.show(clipboard)
@@ -356,13 +358,14 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     private func captureChanged(_ change: CaptureState.Change) {
         let policy = applySystemShortcuts()
         switch change {
-        case .captured(let showsNotice):
+        case .captured(let showsNotice), .pointerHeld(let showsNotice):
             if showsNotice {
                 notice.show(
                     over: displayArea, releasesWithChord: !NSWorkspace.shared.isVoiceOverEnabled,
-                    staysWithMac: MachineText.staysWithMac(policy.staysWithMac))
+                    staysWithMac: MachineText.staysWithMac(policy.staysWithMac),
+                    holdsPointer: capture?.state.holdsPointer ?? false)
             }
-        case .released:
+        case .released, .pointerReleased:
             notice.hide()
         case .none:
             break
@@ -742,6 +745,21 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
+    // While an agent drives, the person takes control first, as a click does; the hold starts once watching ends
+    // (ADR-0085, ADR-0113).
+    @objc func togglePointerCapture(_ sender: Any?) {
+        guard let capture else { return }
+        if capture.state.holdsPointer {
+            capture.releasePointer()
+            return
+        }
+        if capture.isWatching {
+            let model = model
+            Task { await model.takeControl() }
+        }
+        capture.capturePointer()
+    }
+
     // Inside the person's paste, the one read of the pasteboard macOS allows without asking (ADR-0045).
     @objc func paste(_ sender: Any?) {
         let read = pasteboard.readForPaste()
@@ -824,6 +842,10 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             let state = capture?.state ?? CaptureState()
             menuItem?.title = MachineText.captureItem(state.menuItem)
             return container != nil && (state.isCaptured || state.canCapture)
+        case #selector(togglePointerCapture(_:)):
+            let state = capture?.state ?? CaptureState()
+            menuItem?.title = MachineText.captureItem(state.pointerMenuItem)
+            return container != nil && model.traits.capturesPointer && (state.holdsPointer || state.machineTakesInput)
         case #selector(paste(_:)):
             return model.report.clipboard.map { $0.sharing.carriesToGuest && $0.channel.isReady } ?? false
         case #selector(takeControl(_:)):

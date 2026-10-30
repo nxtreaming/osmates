@@ -14,8 +14,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // The stored properties are set before vCPU 0 first powers on and read-only after it; `running` guards the rest.
     public let events: AsyncStream<MachineEvent>
     private let continuation: AsyncStream<MachineEvent>.Continuation
-    public let windowInputs: AsyncStream<InputAction>
-    private let windowInputContinuation: AsyncStream<InputAction>.Continuation
+    public let windowInputs: AsyncStream<WindowInput>
+    private let windowInputContinuation: AsyncStream<WindowInput>.Continuation
     private let spec: VirtualMachineSpec
     // What the machine's saved state records and a restore needs to be the same (ADR-0093 point 12).
     private let engineRevision: String?
@@ -111,7 +111,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         let faults = ConsoleFaults { continuation.yield(.guestKernelFault($0)) }
         self.faults = faults
         consoleLog = try spec.serialConsoleLog.map { log in try consoleLogs.open(log, lines: faults.read) }
-        (windowInputs, windowInputContinuation) = AsyncStream.makeStream(of: InputAction.self)
+        (windowInputs, windowInputContinuation) = AsyncStream.makeStream(of: WindowInput.self)
         let guestRAM = try GuestRAM(base: MemoryMap.ram, size: spec.memorySize)
         self.guestRAM = guestRAM
         let ram = guestRAM.memory
@@ -220,7 +220,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
         let ports = try XHCIController.ports(
             fixed: [input.keyboard, input.tablet, serialPort], discs: try opticalDrives(),
-            sound: USBAudioDevice(sound: sound))
+            trailing: [USBAudioDevice(sound: sound), input.mouse])
         // A remote wakeup waits by the guest's counter, which a hold stops (ADR-0059).
         let usb = XHCIController(
             memory: ram, devices: ports,
@@ -764,6 +764,17 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         try await input.perform(actions, width: size.width, height: size.height)
     }
 
+    // At the display's size, which the zoom's point is in.
+    public func perform(_ windowPointer: WindowPointer) async throws {
+        switch windowPointer {
+        case .mouse(let report):
+            try await input.perform(report)
+        case .zoom(let point, let notches, let ends):
+            let size = display.map { $0.current(fallback: specSize) }.map { ($0.width, $0.height) } ?? specSize
+            try await input.zoom(at: point, notches: notches, ends: ends, width: size.0, height: size.1)
+        }
+    }
+
     public func releaseHeldInput() async {
         input.releaseAll()
     }
@@ -804,8 +815,18 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         return result
     }
 
-    func windowInput(_ action: InputAction) {
-        windowInputContinuation.yield(action)
+    func windowInput(_ windowInput: WindowInput) {
+        windowInputContinuation.yield(windowInput)
+    }
+
+    func wheelResolution(ofMouse: Bool) -> USBInput.WheelResolution {
+        input.wheelResolution(ofMouse: ofMouse)
+    }
+
+    // Where the guest's cursor points while its GPU's scanout shows it (ADR-0113).
+    func guestCursor() -> DisplayPoint? {
+        guard display?.shownFramebuffer?.isGPU == true, let pointer = gpu?.pointer else { return nil }
+        return DisplayPoint(x: pointer.x, y: pointer.y)
     }
 
     // The GPU's scanout took a size of the engine's rule; Windows put its pointer somewhere of its own choosing.

@@ -80,7 +80,16 @@
     "Capture or release the keyboard" : {
 
     },
+    "Capture Pointer" : {
+
+    },
+    "Choose Machine > Capture Pointer (⌃⌘P) for games that read the mouse." : {
+
+    },
     "Choose Machine > Release Keyboard to release the keyboard" : {
+
+    },
+    "Choose Machine > Release Pointer to release the pointer" : {
 
     },
     "Click in the window to type in “%@”." : {
@@ -237,7 +246,13 @@
     "Its saved memory is discarded, with what was open in it. You can’t undo this." : {
 
     },
+    "Keep the mouse still and press ⌃⌥ to release the pointer and keyboard" : {
+
+    },
     "Keyboard" : {
+
+    },
+    "Keyboard and pointer captured" : {
 
     },
     "Keyboard Shortcuts" : {
@@ -457,6 +472,9 @@
 
     },
     "Release Keyboard" : {
+
+    },
+    "Release Pointer" : {
 
     },
     "Resume" : {

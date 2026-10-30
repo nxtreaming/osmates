@@ -160,7 +160,7 @@ import Testing
             checks.waiting.withLock { $0.append((delay, work)) }
         }
         let devices: [(any USBDevice)?] = [
-            input.keyboard, input.tablet, loopback, fourth, nil, nil, nil, nil, isochronous,
+            input.keyboard, input.tablet, loopback, fourth, nil, nil, nil, nil, isochronous, input.mouse,
         ]
         connected = devices.indices.filter { devices[$0] != nil }.map { UInt64($0 + 1) }
         controller = XHCIController(
@@ -426,7 +426,7 @@ import Testing
     @Test func describesItselfAndItsPorts() {
         #expect(controller.readBAR(0, at: 0, width: 1) == 0x40)
         #expect(controller.readBAR(0, at: 2, width: 2) == 0x0100)
-        // The Supported Protocol capability names USB 2.0 for ports 1 to 9.
+        // The Supported Protocol capability names USB 2.0 for ports 1 to 10.
         #expect(register(0x20) == 0x0200_0002)
 
         let keyboard = register(0x440)
@@ -673,10 +673,11 @@ import Testing
         #expect(register(0x58) & 1 << 3 == 0)
     }
 
+    // Report 1: the ID, then the buttons, X and Y, the wheel and the pan (ADR-0113).
     @Test(.timeLimit(.minutes(1))) func turnsActionsIntoReports() async throws {
         #expect(
             USBInput.tabletReport(DisplayPoint(x: 399, y: 0), width: 800, height: 600, buttons: 1)
-                == Data([1, 0xEB, 0x3F, 0x1B, 0x00, 0, 0]))
+                == Data([1, 1, 0xEB, 0x3F, 0x1B, 0x00, 0, 0]))
         await #expect(throws: InputError.self) {
             try await input.perform([.move(to: DisplayPoint(x: 800, y: 0))], width: 800, height: 600)
         }
@@ -872,7 +873,7 @@ import Testing
     @Test(.timeLimit(.minutes(1)))
     func setsResumeWithoutAnEventWhileHalted() async throws {
         _ = try configuredHID(port: 1, armed: true)
-        for port in [1, 2, 3, 9] {
+        for port in [1, 2, 3, 9, 10] {
             set(portRegister(port), 0x7F << 17 | 1 << 9)
         }
         link(port: 1, 3)
@@ -1136,8 +1137,9 @@ import Testing
         let steps = (path.count - 1) * USBInput.dragSteps
         let (reports, times) = try readReports(steps + 3, slot: slot, port: 2, buffers: buffers)
 
-        #expect(reports.map { $0[$0.startIndex] } == [0] + Array(repeating: 1, count: steps + 1) + [0])
-        let xs = reports.map { Int($0[$0.startIndex + 1]) | Int($0[$0.startIndex + 2]) << 8 }
+        let (buttons, x) = (USBInput.PointerReport.buttons, USBInput.PointerReport.x)
+        #expect(reports.map { $0[$0.startIndex + buttons] } == [0] + Array(repeating: 1, count: steps + 1) + [0])
+        let xs = reports.map { Int($0[$0.startIndex + x]) | Int($0[$0.startIndex + x + 1]) << 8 }
         #expect(xs == xs.sorted() && Set(xs).count == steps + 1)
         #expect(Self.oneInterval(apart: times))
     }

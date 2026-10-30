@@ -21,6 +21,10 @@ final class InputCapture {
     private var goneBefore: Set<Key> = []
     // A menu's tracking and a window drag, whose own event loops take releases.
     private var tracking: [any NSObjectProtocol] = []
+    // Whether the view holds the pointer for the relative mouse (ADR-0113).
+    private var pointerHeld = false
+    // A Control-click made the right button's, its drags and release too until the release (ADR-0113).
+    private var secondaryPress = false
 
     var changed: ((CaptureState.Change) -> Void)?
     // Agents' input never comes through here (ADR-0077 point 9).
@@ -79,25 +83,28 @@ final class InputCapture {
 
     var isWatching: Bool { shared.isWatching }
 
+    // An agent that starts to drive ends the pointer's hold first (ADR-0113).
     func watchAgent() {
         guard !shared.isWatching else { return }
+        apply(state.watchingBegan())
         var lifted = router.watch()
         lifted.buttons += shared.watchingBegan().filter { !lifted.buttons.contains($0) }
         input.release(lifted)
-        state.isWatching = true
         input.watch(true, in: container)
     }
 
-    // The modifiers the person holds go down in the guest, so their next key has them.
+    // The modifiers the person holds go down in the guest, so their next key has them; a hold the person asked for
+    // meanwhile starts.
     func stopWatchingAgent() {
         guard shared.isWatching else { return }
         let held = router.takeOver(stillDown: MacKeyEvent.modifierKeys(of: NSEvent.modifierFlags))
         shared.watchingEnded()
-        state.isWatching = false
+        let change = state.watchingEnded()
         input.watch(false, in: container)
         if state.isCaptured, !held.isEmpty {
             _ = input.deliver(held.map { .key(.down($0), nil) }, pointer: nil)
         }
+        apply(change)
     }
 
     // MARK: - What capture follows
@@ -105,6 +112,12 @@ final class InputCapture {
     var pasteIsTheMacs: Bool {
         get { router.pasteIsTheMacs }
         set { router.pasteIsTheMacs = newValue }
+    }
+
+    // ⌃⌘P reaches Machine > Capture Pointer while the keyboard is captured.
+    var capturesPointer: Bool {
+        get { router.capturePointerIsTheMacs }
+        set { router.capturePointerIsTheMacs = newValue }
     }
 
     // A change applies at the next Command press.
@@ -151,20 +164,56 @@ final class InputCapture {
         apply(change)
     }
 
+    // Machine > Capture Pointer and ⌃⌘P: the keyboard is captured too.
+    func capturePointer() {
+        guard let window else { return }
+        let change = state.personCapturesPointer()
+        window.makeKeyAndOrderFront(nil)
+        _ = window.makeFirstResponder(container.displayView)
+        apply(change)
+    }
+
+    // Machine > Release Pointer: the keyboard stays captured.
+    func releasePointer() {
+        apply(state.personReleasesPointer())
+    }
+
     private func apply(_ change: CaptureState.Change) {
+        var change = change
+        if !followPointer(), case .pointerHeld = change {
+            change = .captured(showsNotice: false)
+        }
         container.isCaptured = state.isCaptured
         switch change {
-        case .captured:
+        case .captured, .pointerHeld:
             startWatchingModifiers()
         case .released:
             stopWatchingModifiers()
             input.release(router.captureEnded())
-        case .none:
+        case .pointerReleased, .none:
             break
         }
         if change != .none {
             changed?(change)
         }
+    }
+
+    // The view holds the pointer as the state says; a hold the view cannot begin, without a display, ends the request
+    // and returns false.
+    private func followPointer() -> Bool {
+        let wanted = state.holdsPointer
+        var began = true
+        if wanted != pointerHeld {
+            began = input.holdPointer(wanted) || !wanted
+            if began {
+                pointerHeld = wanted
+            } else {
+                _ = state.personReleasesPointer()
+            }
+        }
+        router.pointerIsHeld = pointerHeld
+        container.holdsPointer = pointerHeld
+        return began
     }
 
     // MARK: - Events
@@ -203,6 +252,17 @@ final class InputCapture {
             }
             guard event.window === window else { return event }
             let redelivered = input.isRedelivered(event)
+            if pointerHeld, Self.mouseEvents.contains(event.type) {
+                guard container.showsDisplay(at: event.locationInWindow) else {
+                    input.recentrePointer()
+                    return nil
+                }
+                if Self.motionEvents.contains(event.type) {
+                    _ = input.deliver(router.route(.motion, event).steps, pointer: nil)
+                }
+            }
+            let secondaryClick = redelivered ? nil : secondary(event, in: window)
+            let event = secondaryClick?.event ?? event
             guard let routed = pointerEvent(event, in: window) else { return event }
             switch shared.route(routed, redelivered: redelivered) {
             case .drop:
@@ -223,7 +283,7 @@ final class InputCapture {
                 if counts {
                     personUsed?()
                 }
-                return redelivered ? event : passed(event, routed)
+                return redelivered ? event : passed(event, routed, secondaryClick: secondaryClick?.pressModifiers)
             }
         }
     }
@@ -235,8 +295,8 @@ final class InputCapture {
         personUsed?()
     }
 
-    // The routing from before agents drove (ADR-0048).
-    private func passed(_ event: NSEvent, _ routed: SharedControl.Event) -> NSEvent? {
+    // The routing from before agents drove (ADR-0048). `secondaryClick`, a Control-click's own modifier keys.
+    private func passed(_ event: NSEvent, _ routed: SharedControl.Event, secondaryClick: Set<Key>?) -> NSEvent? {
         switch routed {
         case .press(_, overDisplay: false, _), .scroll(overDisplay: false, _, _, _, _):
             return event
@@ -244,7 +304,10 @@ final class InputCapture {
             if state.clickCaptures {
                 _ = window?.makeFirstResponder(container.displayView)
             }
-            return pointer(event, .pointer(ButtonRelease.button(of: event)))
+            if let modifiers = secondaryClick {
+                return pointer(event, .secondaryClick, macModifiers: modifiers)
+            }
+            return pointer(event, .pointer(MacButtonEvent.button(of: event)))
         case .scroll:
             return pointer(event, .pointer(nil))
         case .release(let button):
@@ -265,11 +328,11 @@ final class InputCapture {
         case .mouseMoved:
             return .move(overDisplay: overDisplay)
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
-            return .press(ButtonRelease.button(of: event), overDisplay: overDisplay, windowIsKey: window.isKeyWindow)
+            return .press(MacButtonEvent.button(of: event), overDisplay: overDisplay, windowIsKey: window.isKeyWindow)
         case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
-            return .drag(ButtonRelease.button(of: event))
+            return .drag(MacButtonEvent.button(of: event))
         case .leftMouseUp, .rightMouseUp, .otherMouseUp:
-            return .release(ButtonRelease.button(of: event))
+            return .release(MacButtonEvent.button(of: event))
         case .scrollWheel:
             return .scroll(
                 overDisplay: overDisplay, phase: Self.phase(event.phase), momentum: Self.phase(event.momentumPhase),
@@ -291,16 +354,50 @@ final class InputCapture {
         return .none
     }
 
-    private func pointer(_ event: NSEvent, _ routed: KeyRouter<NSEvent>.Event) -> NSEvent? {
+    private func pointer(
+        _ event: NSEvent, _ routed: KeyRouter<NSEvent>.Event, macModifiers: Set<Key>? = nil
+    ) -> NSEvent? {
         guard state.isCaptured else { return input.passes(event) }
-        let outcome = router.route(routed, event, macModifiers: MacKeyEvent(event).modifierKeys)
+        let outcome = router.route(routed, event, macModifiers: macModifiers ?? MacKeyEvent(event).modifierKeys)
         return input.deliver(outcome.steps, pointer: event)
     }
+
+    // In Mac Style a Control-click over the display of the key window, captured or capturing, is the right button's:
+    // its press, drags and release go to AppKit as the right button's, without Control, and the press carries its own
+    // modifier keys, Control among them (ADR-0113).
+    private func secondary(_ event: NSEvent, in window: NSWindow) -> (event: NSEvent, pressModifiers: Set<Key>?)? {
+        switch event.type {
+        case .leftMouseDown:
+            secondaryPress = false
+            let modifiers = MacKeyEvent(event).modifierKeys
+            guard window.isKeyWindow, state.isCaptured || state.clickCaptures,
+                container.showsDisplay(at: event.locationInWindow), router.isSecondaryClick(eventModifiers: modifiers),
+                let right = MacButtonEvent.secondary(of: event)
+            else { return nil }
+            secondaryPress = true
+            return (right, modifiers)
+        case .leftMouseDragged where secondaryPress:
+            return MacButtonEvent.secondary(of: event).map { ($0, nil) }
+        case .leftMouseUp where secondaryPress:
+            secondaryPress = false
+            return MacButtonEvent.secondary(of: event).map { ($0, nil) }
+        default:
+            return nil
+        }
+    }
+
+    private static let mouseEvents: Set<NSEvent.EventType> = [
+        .mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp,
+        .rightMouseDragged, .otherMouseDown, .otherMouseUp, .otherMouseDragged, .scrollWheel,
+    ]
+    private static let motionEvents: Set<NSEvent.EventType> = [
+        .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+    ]
 
     private static func routed(_ key: MacKeyEvent) -> KeyRouter<NSEvent>.Event {
         guard let named = key.key else { return .unnamed }
         switch key.event.type {
-        case .keyDown: return .keyDown(named, isRepeat: key.event.isARepeat, characters: key.event.characters)
+        case .keyDown: return .keyDown(named, isRepeat: key.event.isARepeat, characters: key.commandCharacters)
         case .keyUp: return .keyUp(named)
         default: return named.modifier != nil || named == .capsLock ? .modifier(named, isDown: key.isDown) : .unnamed
         }

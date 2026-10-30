@@ -134,6 +134,9 @@
   Point 15 is amended by [ADR-0111](0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md): the
   worker records a `suspendable` event when it can or cannot suspend the machine now, and osmatesd lists it as the
   status's `canSuspend`.
+  Point 9 is amended by
+  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): a HID device
+  saves its feature reports, the xHCI its ten ports and virtio-gpu its cursor's hot spot.
 - Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26; part 4 2026-10-27
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which

@@ -1,4 +1,5 @@
 import AppKit
+import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 import Testing
@@ -9,7 +10,7 @@ import Testing
 // ends; a key event AppKit hands the view itself goes nowhere (ADR-0054).
 @Suite struct FramebufferKeyTests {
     final class Handed: Sendable {
-        let actions = Mutex<[InputAction]>([])
+        let actions = Mutex<[WindowInput]>([])
     }
 
     @Test @MainActor func takesNoKeysItself() {

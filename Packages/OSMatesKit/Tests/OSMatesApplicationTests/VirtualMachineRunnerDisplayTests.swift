@@ -404,10 +404,10 @@ import Testing
         for _ in 0..<3 {
             machine.windowInput(.scroll(at: point, deltaX: 0, deltaY: -1, modifiers: []))
         }
-        let waiting =
+        let waiting: [InputAction] =
             [.move(to: DisplayPoint(x: 79, y: 799))] + click
             + [.scroll(at: point, deltaX: 0, deltaY: -3, modifiers: [])]
-        try await eventually { await runner.windowInputs == waiting }
+        try await eventually { await runner.windowInputs == waiting.map(WindowInput.action) }
         release.finish()
         await paste.value
 

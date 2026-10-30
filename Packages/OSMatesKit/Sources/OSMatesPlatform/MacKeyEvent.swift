@@ -29,6 +29,13 @@ public struct MacKeyEvent {
         MacKeyCodes.key(for: event.keyCode, kind: kind)
     }
 
+    // What the layout types for the key with Command alone, which key equivalents match: with Control down,
+    // `characters` is a control character.
+    public var commandCharacters: String? {
+        guard event.type == .keyDown || event.type == .keyUp else { return nil }
+        return event.characters(byApplyingModifiers: .command)
+    }
+
     // A flags change's key is down after it. Hardware events tell the left key from the right one; an event without
     // that says only whether a key of the kind is down.
     public var isDown: Bool {

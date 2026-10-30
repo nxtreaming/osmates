@@ -24,6 +24,9 @@
   Point 6 is amended by [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): OSMates' own
   folders, `~/Library/Application Support/OSMates` and `~/Library/Caches/OSMates`, are protected besides the library,
   the image cache and the ssh configuration's folder.
+  Point 11 is amended by
+  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): the person's
+  wheel turns by parts of a notch in the guest's unit, momentum included, and a pinch is Ctrl and the vertical wheel.
 - Date: 2026-10-11
 - Evidence: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`,
   `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`,

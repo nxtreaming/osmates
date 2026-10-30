@@ -20,6 +20,9 @@
   The silence monitor is amended by
   [ADR-0110](0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md): a hold ends a silence, so a
   guest still silent with a still screen 30 seconds after a hold is reported unresponsive again.
+  Point 14 is amended by
+  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): input's bound
+  adds a key interval, 10 ms, for each wheel report a request can make.
 - Date: 2026-10-22
 - Evidence: the agent's tests (`a_repeated_start_answers_without_starting`, `a_first_start_refuses_an_id_in_use`,
   `a_repeated_start_never_spawns`, `a_repeated_start_waits_for_the_first`,

@@ -8,6 +8,9 @@
   the disc on a thread of its own and answer NAK until the bytes are in. Point 2 is amended by
   [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): the root hub has nine ports, sound on
   port 9; discs keep ports 4 to 8.
+  Point 2 is amended by
+  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): discs keep
+  ports 4 to 8 and sound port 9, of ten; the relative mouse is on port 10.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.HypervisorEngine` (EDK2 reads a UDF disc), `OpticalDriveTests`, `USBMassStorageTests`,
   `XHCITests`; Windows 11 Setup installing unattended from its ISO image with the answer file on a second disc;

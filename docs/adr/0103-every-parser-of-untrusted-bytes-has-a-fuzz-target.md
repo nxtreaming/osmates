@@ -24,6 +24,11 @@
 
   Point 7 is amended by [ADR-0107](0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md): `cast-text`, in
   `DomainFuzzTests`, fuzzes a recording's casts on their way to the app.
+
+  Point 7 is amended by
+  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): `usb-hid` picks
+  the keyboard, the tablet or the mouse and has seeds for feature reports, and `xhci`'s machine has the mouse on port
+  10.
 - Date: 2026-10-28
 - Evidence:
   - Xcode 27.1 (27A9275): its toolchain's `usr/lib/clang/21.0.0/lib/darwin` has no `libclang_rt.fuzzer_osx.a`, and

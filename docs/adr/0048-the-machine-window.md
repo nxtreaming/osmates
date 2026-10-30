@@ -76,6 +76,10 @@
   Point 13 is amended by [ADR-0111](0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md): Resume
   lifts the pauses `PauseReason.personCanLift` names, the person's and the Mac's sleep (ADR-0109), and the menu bar
   extra pauses and resumes too.
+  Points 5, 6, 8 and 19 and "Confining the pointer" are amended by
+  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): Machine >
+  Capture Pointer holds the Mac's pointer for a relative mouse on engine windows of Windows and Linux, ⌃⌘P reaches the
+  menus while the keyboard is captured, the chord releases both, and mouse motion spoils it while the pointer is held.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

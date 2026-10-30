@@ -106,12 +106,12 @@ extension CaptureStateTests {
     @Test func noCaptureNoticeWhileWatching() {
         var state = CaptureState()
         _ = state.machineChanged(takesInput: true)
-        state.isWatching = true
+        #expect(state.watchingBegan() == .none)
 
         #expect(state.keyChanged(windowIsKey: true) == .none)
         #expect(state.focusChanged(displayHasFocus: true) == .captured(showsNotice: false))
         _ = state.personReleases()
-        state.isWatching = false
+        #expect(state.watchingEnded() == .none)
         #expect(state.focusChanged(displayHasFocus: true) == .captured(showsNotice: true), "due after the takeover")
     }
 }

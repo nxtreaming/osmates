@@ -132,6 +132,8 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         var shape: Resource?
         var x: Int
         var y: Int
+        var hotX = 0
+        var hotY = 0
     }
 
     private enum Command {
@@ -483,7 +485,8 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         return Response.noData
     }
 
-    // The cursor is a 64 by 64 resource the guest filled before (5.7.6.6); resource 0 hides it.
+    // The cursor is a 64 by 64 resource the guest filled before (5.7.6.6); resource 0 hides it. Only UPDATE_CURSOR
+    // carries the hot spot, at 44 and 48, as Linux sends it.
     private func updateCursor(_ request: Data, shape: Bool) {
         let x = Int(Int32(bitPattern: request.le(UInt32.self, at: 28)))
         let y = Int(Int32(bitPattern: request.le(UInt32.self, at: 32)))
@@ -497,8 +500,23 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         let shape = resources[id].map {
             Resource(format: $0.format, width: $0.width, height: $0.height, pixels: $0.pixels)
         }
-        cursor = shape.flatMap(Self.cursorImage).map { Cursor(image: $0, shape: shape, x: x, y: y) }
+        cursor = shape.flatMap(Self.cursorImage).map {
+            Cursor(
+                image: $0, shape: shape, x: x, y: y, hotX: Int(request.le(UInt32.self, at: 44)),
+                hotY: Int(request.le(UInt32.self, at: 48)))
+        }
         frames += 1
+    }
+
+    // Where the guest's cursor points on the scanout, its position plus the hot spot, kept on the scanout; nil while
+    // the guest hides it, as games do, or has no scanout. Capture Pointer's end shows the Mac's pointer there
+    // (ADR-0113).
+    var pointer: (x: Int, y: Int)? {
+        deviceLock.withLock {
+            guard let scanout, let cursor, cursor.image != nil else { return nil }
+            let (width, height) = (scanout.rectangle.width, scanout.rectangle.height)
+            return (min(max(cursor.x + cursor.hotX, 0), width - 1), min(max(cursor.y + cursor.hotY, 0), height - 1))
+        }
     }
 
     private static func cursorImage(_ shape: Resource) -> CGImage? {
@@ -538,6 +556,8 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         var shape: SavedResource?
         var x: Int
         var y: Int
+        var hotX: Int
+        var hotY: Int
     }
 
     // The resources with their pixels and backing, the scanout, the cursor, and the size the host prefers with the
@@ -587,7 +607,10 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
                             height: $0.rectangle.height)
                     },
                     scanoutDrawn: scanoutDrawn,
-                    cursor: cursor.map { SavedCursor(shape: $0.shape.map { saved(0, $0) }, x: $0.x, y: $0.y) },
+                    cursor: cursor.map {
+                        SavedCursor(
+                            shape: $0.shape.map { saved(0, $0) }, x: $0.x, y: $0.y, hotX: $0.hotX, hotY: $0.hotY)
+                    },
                     frames: frames))
         }
     }
@@ -636,8 +659,15 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
             shownScanout = (id, area)
         }
         let restoredCursor = try saved.cursor.map { cursor in
+            let position = Int(Int32.min)...Int(Int32.max)
+            let hotSpot = 0...Int(UInt32.max)
+            guard position.contains(cursor.x), position.contains(cursor.y), hotSpot.contains(cursor.hotX),
+                hotSpot.contains(cursor.hotY)
+            else { throw DeviceState.invalid(name, "has a cursor this device cannot have") }
             let shape = try cursor.shape.map(resource)
-            return Cursor(image: shape.flatMap(Self.cursorImage), shape: shape, x: cursor.x, y: cursor.y)
+            return Cursor(
+                image: shape.flatMap(Self.cursorImage), shape: shape, x: cursor.x, y: cursor.y, hotX: cursor.hotX,
+                hotY: cursor.hotY)
         }
         try deviceLock.withLock {
             try restoreTransport(saved.transport, device: name)

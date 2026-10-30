@@ -248,7 +248,7 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | Split virtqueues | `OSMatesHypervisor/Virtqueue.swift` | the guest | worker, vCPU and device queues | the machine | `virtqueue` |
 | xHCI registers, rings, contexts and TRBs | `OSMatesHypervisor/XHCI.swift` | the guest | worker, vCPU | the machine | `xhci` |
 | xHCI isochronous TDs and the doorbell's judging | `OSMatesHypervisor/XHCI.swift`, `IsochronousSchedule.swift` | the guest | worker, vCPU and `xHCI isochronous` | the machine | `xhci` |
-| USB keyboard and tablet requests | `OSMatesHypervisor/USBHID.swift` | the guest | worker, vCPU | the machine | `usb-hid` |
+| USB keyboard, tablet and mouse requests, feature reports among them | `OSMatesHypervisor/USBHID.swift` | the guest | worker, vCPU | the machine | `usb-hid` |
 | USB serial port requests and bulk data | `OSMatesHypervisor/USBSerialPort.swift` | the guest | worker, vCPU and the port's threads | the machine | `usb-serial` |
 | Bulk-Only Transport and SCSI commands | `OSMatesHypervisor/USBMassStorage.swift`, `OpticalDrive.swift` | the guest | worker, vCPU and the drive's reader | the machine | `usb-storage` |
 | USB Audio Class 2 requests, alternate settings and isochronous packets | `OSMatesHypervisor/USBAudio.swift`, `MachineSound.swift`, `SoundRate.swift` | the guest | worker, vCPU and `xHCI isochronous` | the machine | `usb-audio` |
@@ -256,7 +256,7 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | NVMe registers, queues and commands | `OSMatesHypervisor/NVMe.swift`, `NVMeQueues.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-commands` |
 | The virtio PCI transport: configuration space, BAR, common configuration, MSI-X table | `OSMatesHypervisor/VirtioPCI.swift`, `PCI.swift` | the guest | worker, vCPU | the machine | `virtio-pci` |
 | virtio-net: sent chains and their headers, control commands, frames from the network into receive buffers, the checksum and segmentation offloads | `OSMatesHypervisor/VirtioNet.swift`, `EthernetFrames.swift` | the guest, the network | worker, vCPU and virtio-net's queues | the machine | `virtio-net` |
-| virtio-gpu control and cursor requests, resources and their backing | `OSMatesHypervisor/VirtioGPU.swift` | the guest | worker, virtio-gpu's queue | the machine | `virtio-gpu` |
+| virtio-gpu control and cursor requests, resources and their backing; the cursor's hot spot, kept on the scanout, places the Mac's pointer once at Capture Pointer's end | `OSMatesHypervisor/VirtioGPU.swift` | the guest | worker, virtio-gpu's queue | the machine | `virtio-gpu` |
 | FUSE requests of virtio-fs | `OSMatesFUSE/FUSEServer.swift`, `FUSEProtocol.swift` | the guest | worker, virtio-fs's queue | the machine | `virtio-fs` |
 | PL011, PL031, flash, the generic event device, the battery's registers, the TPM's physical presence region, the PCI host's ECAM and memory window | `OSMatesHypervisor/PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`, `PowerSupply.swift`, `PhysicalPresence.swift`, `PCI.swift` | the guest | worker, vCPU | the machine | `mmio` |
 | fw_cfg's registers and DMA, ramfb's mode, the generation counter's address | `OSMatesHypervisor/FirmwareConfiguration.swift`, `Ramfb.swift`, `GenerationCounter.swift` | the guest | worker, vCPU | the machine | `fw-cfg` |

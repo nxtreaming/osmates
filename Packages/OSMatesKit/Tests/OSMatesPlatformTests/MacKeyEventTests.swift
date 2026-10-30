@@ -41,6 +41,16 @@ import Testing
         #expect(MacKeyEvent.modifierKeys(of: []) == [])
     }
 
+    // Key equivalents match what the layout types with Command alone: with Control down AppKit gives a control
+    // character (ADR-0113).
+    @Test func commandCharactersDoNotDependOnControl() throws {
+        let control = try Self.event(code: 0x23, keyboardType: 40, flags: .maskControl)
+        let plain = try Self.event(code: 0x23, keyboardType: 40)
+
+        #expect(control.event.characters == "\u{10}")
+        #expect(control.commandCharacters != nil && control.commandCharacters == plain.commandCharacters)
+    }
+
     @Test func tellsAModifiersPressFromItsRelease() throws {
         let flags = CGEventFlags(rawValue: CGEventFlags.maskShift.rawValue | UInt64(NX_DEVICERSHIFTKEYMASK))
         let made = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 0x38, keyDown: true))

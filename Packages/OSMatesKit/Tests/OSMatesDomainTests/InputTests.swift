@@ -355,4 +355,24 @@ import Testing
         #expect(InputAction.typingDuration(of: [.type(Self.worst)]) == InputAction.maximumTypingDuration)
         #expect(throws: InputError.self) { try InputAction.validateTyping([.type(Self.worst + "A")]) }
     }
+
+    // One wheel report a notch of a scroll's larger axis, rounded up, a key interval each (ADR-0113).
+    @Test func theAnswerBoundCountsWheelReports() {
+        let click = InputAction.click(at: Self.point, button: .left, count: 1, modifiers: [])
+        func scroll(_ x: Double, _ y: Double) -> InputAction {
+            .scroll(at: Self.point, deltaX: x, deltaY: y, modifiers: [])
+        }
+        #expect(InputAction.answerBound([scroll(0, 1000)]) == InputAction.answerBound([click]) + .seconds(10))
+        #expect(InputAction.wheelReports(of: [scroll(0.5, 2.5)]) == 3)
+        #expect(InputAction.answerBound([scroll(0.5, 2.5)]) == InputAction.answerBound([click]) + .milliseconds(30))
+        #expect(InputAction.wheelReports(of: [scroll(-4, 1), click, scroll(0, -0.01)]) == 5)
+        #expect(InputAction.wheelReports(of: [click, .type("a")]) == 0)
+    }
+
+    // The 30 s count key changes only, as a drag's moves are not counted.
+    @Test func validateTypingIgnoresWheelReports() throws {
+        let scroll = InputAction.scroll(at: Self.point, deltaX: 0, deltaY: 1000, modifiers: [])
+        try InputAction.validateTyping([scroll, scroll, scroll, .type(String(repeating: "a", count: 1300))])
+        #expect(InputAction.typingDuration(of: [scroll]) == .zero)
+    }
 }

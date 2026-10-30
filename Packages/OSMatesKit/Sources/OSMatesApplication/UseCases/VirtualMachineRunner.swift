@@ -238,9 +238,11 @@ public actor VirtualMachineRunner {
     // What callers' actions left down and who holds each: a caller's end lets go of what only it holds, a pause and
     // the end of osmatesd's session what any caller but the window holds (ADR-0054, ADR-0074).
     var heldByCallers = CallersHeldInput()
-    // The person's input on the machine's window that waits for the input turn, oldest first (ADR-0043).
-    private(set) var windowInputs: [InputAction] = []
+    // The person's input on the machine's window that waits for the input turn, oldest first (ADR-0043), and the
+    // relative mouse's buttons last sent (ADR-0113).
+    private(set) var windowInputs: [WindowInput] = []
     private var isSendingWindowInput = false
+    private var mouseButtons: Set<MouseButton> = []
     private var isApplyingChange = false
     private var changeWaiters: [CheckedContinuation<Void, Never>] = []
     private var isChangingLifecycle = false
@@ -2386,8 +2388,8 @@ extension VirtualMachineRunner: MachineControl {
     }
 
     private func readWindowInputs(from machine: any RunningMachine) async {
-        for await action in machine.windowInputs {
-            windowInput(action)
+        for await input in machine.windowInputs {
+            windowInput(input)
         }
     }
 
@@ -2396,50 +2398,86 @@ extension VirtualMachineRunner: MachineControl {
     // row as one. A point the display left behind as it changed size is dropped.
     // A paused guest takes none of it, and no error says so; a release still goes, so that nothing stays pressed once
     // the guest runs again, a button's where the pointer was before the pause, so that a drag ends there (ADR-0046).
-    private func windowInput(_ action: InputAction) {
-        var action = action
-        if pauseReason != nil {
-            switch action {
-            case .keyUp:
-                break
-            case .buttonUp(let button, let point):
-                let seen = windowInputs.last(where: { !$0.points.isEmpty })?.points.last ?? pointer
-                action = .buttonUp(button, at: seen ?? point)
-            default:
-                return
-            }
-        }
-        switch (windowInputs.last, action) {
-        case (.move?, .move):
-            windowInputs[windowInputs.count - 1] = action
+    // The held pointer's mouse reports in a row with the same buttons merge, and a pinch's steps in a row merge; while
+    // paused only a mouse report that lets buttons go and a pinch's end go, without motion, wheel or notches
+    // (ADR-0113).
+    private func windowInput(_ input: WindowInput) {
+        guard let input = pauseReason == nil ? input : whilePaused(input) else { return }
+        switch (windowInputs.last, input) {
+        case (.action(.move)?, .action(.move)):
+            windowInputs[windowInputs.count - 1] = input
         case (
-            .scroll(_, let waitingX, let waitingY, let waitingModifiers)?,
-            .scroll(let point, let x, let y, let modifiers)
+            .action(.scroll(_, let waitingX, let waitingY, let waitingModifiers))?,
+            .action(.scroll(let point, let x, let y, let modifiers))
         )
         where waitingModifiers == modifiers:
-            windowInputs[windowInputs.count - 1] = .scroll(
-                at: point, deltaX: waitingX + x, deltaY: waitingY + y, modifiers: modifiers)
+            windowInputs[windowInputs.count - 1] = .action(
+                .scroll(at: point, deltaX: waitingX + x, deltaY: waitingY + y, modifiers: modifiers))
+        case (.pointer(.mouse(let waiting))?, .pointer(.mouse(let report))) where waiting.buttons == report.buttons:
+            windowInputs[windowInputs.count - 1] = .pointer(
+                .mouse(
+                    MouseReport(
+                        deltaX: waiting.deltaX + report.deltaX, deltaY: waiting.deltaY + report.deltaY,
+                        buttons: report.buttons, wheelX: waiting.wheelX + report.wheelX,
+                        wheelY: waiting.wheelY + report.wheelY)))
+        case (.pointer(.zoom(_, let waiting, false))?, .pointer(.zoom(let point, let notches, let ends))):
+            windowInputs[windowInputs.count - 1] = .pointer(.zoom(at: point, notches: waiting + notches, ends: ends))
         default:
-            windowInputs.append(action)
+            windowInputs.append(input)
         }
         guard !isSendingWindowInput else { return }
         isSendingWindowInput = true
         Task { await sendWindowInputs() }
     }
 
+    private func whilePaused(_ input: WindowInput) -> WindowInput? {
+        switch input {
+        case .action(.keyUp):
+            return input
+        case .action(.buttonUp(let button, let point)):
+            let seen = windowInputs.last(where: { !$0.points.isEmpty })?.points.last ?? pointer
+            return .action(.buttonUp(button, at: seen ?? point))
+        case .pointer(.mouse(let report)):
+            let before = windowInputs.compactMap(\.mouseButtons).last ?? mouseButtons
+            guard !report.moves, !report.turnsTheWheel, report.buttons.isSubset(of: before),
+                report.buttons != before
+            else { return nil }
+            return input
+        case .pointer(.zoom(let point, _, true)):
+            return .pointer(.zoom(at: point, notches: 0, ends: true))
+        default:
+            return nil
+        }
+    }
+
     private func sendWindowInputs() async {
         while !windowInputs.isEmpty {
             await withInputTurn {
-                let actions = windowInputs
+                let inputs = windowInputs
                 windowInputs = []
-                for action in actions {
-                    let action = await fitted(action)
-                    heldByCallers.note(action, by: .window)
-                    try? await send([action])
+                for input in inputs {
+                    switch input {
+                    case .action(let action):
+                        let action = await fitted(action)
+                        heldByCallers.note(action, by: .window)
+                        try? await send([action])
+                    case .pointer(.mouse(let report)):
+                        mouseButtons = report.buttons
+                        try? await performWindowPointer(.mouse(report))
+                        if report.moves {
+                            pointer = nil
+                        }
+                    case .pointer(let windowPointer):
+                        try? await performWindowPointer(windowPointer)
+                    }
                 }
             }
         }
         isSendingWindowInput = false
+    }
+
+    private func performWindowPointer(_ windowPointer: WindowPointer) async throws {
+        try await withRunningMachine { machine in try await machine.perform(windowPointer) }
     }
 
     // The view has let the button go, so the guest's goes up too, at the display's edge if the display shrank while
@@ -3114,5 +3152,15 @@ extension VirtualMachineRunner: MachineControl {
         } catch {
             throw ServiceError.controlFailed(String(describing: error))
         }
+    }
+}
+
+extension WindowInput {
+    fileprivate var points: [DisplayPoint] {
+        if case .action(let action) = self { action.points } else { [] }
+    }
+
+    fileprivate var mouseButtons: Set<MouseButton>? {
+        if case .pointer(.mouse(let report)) = self { report.buttons } else { nil }
     }
 }

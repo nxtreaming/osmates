@@ -2723,7 +2723,7 @@
                 "valueName": "frame"
               },
               {
-                "abstract": "Notches to scroll down; negative scrolls up.",
+                "abstract": "Notches to scroll down, parts of one included; negative scrolls up.",
                 "defaultValue": "0.0",
                 "isOptional": true,
                 "isRepeating": false,
@@ -2743,7 +2743,7 @@
                 "valueName": "dy"
               },
               {
-                "abstract": "Notches to scroll right; negative scrolls left.",
+                "abstract": "Notches to scroll right, parts of one included; negative scrolls left.",
                 "defaultValue": "0.0",
                 "isOptional": true,
                 "isRepeating": false,

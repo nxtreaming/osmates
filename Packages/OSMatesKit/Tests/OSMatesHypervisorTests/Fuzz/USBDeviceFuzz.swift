@@ -5,14 +5,19 @@ import OSMatesTesting
 @testable import OSMatesHypervisor
 
 // OSMates' own USB devices, straight, with what a guest's driver sends their control and bulk endpoints: the
-// keyboard and tablet, the serial port the Windows agent opens, and the DVD drive over Bulk-Only and SCSI.
+// keyboard, the tablet and the mouse with their reports by type and ID, the serial port the Windows agent opens, and
+// the DVD drive over Bulk-Only and SCSI.
 enum USBDeviceFuzz {
     enum Operation: Int, CaseIterable {
         case control, transferIn, transferOut, reset, suspend, host, command
     }
 
+    static let hidProfiles: [(name: String, profile: USBHIDDevice.Profile)] = [
+        ("keyboard", .keyboard), ("tablet", .tablet), ("mouse", .mouse),
+    ]
+
     static let hid = target(name: "usb-hid", seeds: hidSeeds) { input in
-        let device = USBHIDDevice(input.flag() ? .keyboard : .tablet, notice: { _ in })
+        let device = USBHIDDevice(hidProfiles[input.choice(hidProfiles.count)].profile, notice: { _ in })
         device.connect {}
         run(device, &input) { input in
             let report = Data(input.bytes(upTo: 16))
@@ -164,15 +169,20 @@ enum USBDeviceFuzz {
     }
 
     static var hidSeeds: [FuzzSeed] {
-        [true, false].map { keyboard in
+        let reports: [[UInt8]] = [
+            [0, 0, 0x04, 0, 0, 0, 0, 0], [1, 0, 0xEB, 0x3F, 0x1B, 0x00, 0xE2, 0x3C],
+            [1, 1, 0x05, 0, 0xFE, 0xFF, 0x88, 0],
+        ]
+        var seeds = hidProfiles.indices.map { index in
+            let keyboard = index == 0
             var hid = Program()
-            hid.program.flag(keyboard)
+            hid.program.choice(index, of: hidProfiles.count)
             hid.describe(configurationLength: 34)
             hid.control(USBSetup(requestType: 0x81, request: 0x06, value: 0x2200, length: 255))
             hid.control(USBSetup(requestType: 0x21, request: 0x0A))
             hid.control(USBSetup(requestType: 0x21, request: 0x0B, value: 1))
             hid.operation(.host)
-            hid.program.bytes(keyboard ? [0, 0, 0x04, 0, 0, 0, 0, 0] : [1, 0xEB, 0x3F, 0x1B, 0x00, 0, 0])
+            hid.program.bytes(reports[index])
             hid.program.flag(true)
             hid.transferIn(1, 8)
             if keyboard { hid.control(USBSetup(requestType: 0x21, request: 0x09, value: 0x0200, length: 1), [0b10]) }
@@ -180,15 +190,34 @@ enum USBDeviceFuzz {
             hid.operation(.suspend)
             hid.program.flag(true)
             hid.operation(.host)
-            hid.program.bytes([0, 0, 0, 0, 0, 0, 0, 0])
+            hid.program.bytes([reports[index][0]] + [0, 0, 0, 0, 0, 0, 0])
             hid.program.flag(true)
             hid.operation(.suspend)
             hid.program.flag(false)
             hid.transferIn(1, 8)
-            hid.control(USBSetup(requestType: 0xA1, request: 0x01, value: 0x0100, length: 8))
+            hid.control(USBSetup(requestType: 0xA1, request: 0x01, value: keyboard ? 0x0100 : 0x0101, length: 8))
             hid.control(USBSetup(requestType: 0x80, request: 0x00, length: 2))
-            return FuzzSeed(keyboard ? "keyboard" : "tablet", hid.program.bytes)
+            return FuzzSeed(hidProfiles[index].name, hid.program.bytes)
         }
+        // GET_REPORT and SET_REPORT of every type, with known and unknown IDs and lengths, as USBHIDDeviceTests send
+        // them (ADR-0113).
+        var features = Program()
+        features.program.choice(1, of: hidProfiles.count)
+        features.describe(configurationLength: 34)
+        for (value, data) in [
+            (UInt16(0x0302), [UInt8(2), 5]), (0x0302, [2]), (0x0302, [2, 5, 0]), (0x0302, [5, 5]), (0x0303, [3, 5]),
+            (0x0200, [1]), (0x0101, [1, 0, 0, 0, 0, 0, 0, 0]),
+        ] {
+            features.control(
+                USBSetup(requestType: 0x21, request: 0x09, value: value, length: UInt16(data.count)), data)
+        }
+        for value: UInt16 in [0x0302, 0x0303, 0x0300, 0x0101, 0x0102, 0x0100, 0x0200, 0x0401] {
+            features.control(USBSetup(requestType: 0xA1, request: 0x01, value: value, length: 8))
+        }
+        features.operation(.reset)
+        features.control(USBSetup(requestType: 0xA1, request: 0x01, value: 0x0302, length: 2))
+        seeds.append(FuzzSeed("feature-reports", features.program.bytes))
+        return seeds
     }
 
     static var serialSeeds: [FuzzSeed] {

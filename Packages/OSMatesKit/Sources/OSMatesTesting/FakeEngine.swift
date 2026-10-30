@@ -170,7 +170,7 @@ public final class FakeMachine: RunningMachine {
     public let spec: VirtualMachineSpec
     public let sharedNetwork: NetworkLease?
     public let events: AsyncStream<MachineEvent>
-    public let windowInputs: AsyncStream<InputAction>
+    public let windowInputs: AsyncStream<WindowInput>
     public let guest = FakeGuestAgent()
     // Listens once the set-up's command was typed; its installer brings `guest` up unless `installerResult` fails.
     public let setUpGuest: FakeGuestAgent
@@ -186,6 +186,7 @@ public final class FakeMachine: RunningMachine {
         var failsStopRequests = false
         var reconnections: [NetworkLease?] = []
         var performed: [InputAction] = []
+        var performedWindowPointers: [WindowPointer] = []
         var restoredFrom: URL?
         var restoredDisplay: DisplaySpec?
         var restoreFailure: (any Error)?
@@ -270,7 +271,7 @@ public final class FakeMachine: RunningMachine {
     }
 
     private let continuation: AsyncStream<MachineEvent>.Continuation
-    private let windowInputContinuation: AsyncStream<InputAction>.Continuation
+    private let windowInputContinuation: AsyncStream<WindowInput>.Continuation
     private let state: Mutex<State>
 
     init(spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, epoch: DisplayEpoch) {
@@ -288,7 +289,7 @@ public final class FakeMachine: RunningMachine {
             return result
         }
         (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
-        (windowInputs, windowInputContinuation) = AsyncStream.makeStream(of: InputAction.self)
+        (windowInputs, windowInputContinuation) = AsyncStream.makeStream(of: WindowInput.self)
         guest.whenPoweredOff = { [weak self] eventDelay in self?.powerOff(eventAfter: eventDelay) }
     }
 
@@ -302,6 +303,10 @@ public final class FakeMachine: RunningMachine {
 
     public var performed: [InputAction] {
         state.withLock { $0.performed }
+    }
+
+    public var performedWindowPointers: [WindowPointer] {
+        state.withLock { $0.performedWindowPointers }
     }
 
     public func ignoreStopRequests() {
@@ -333,8 +338,16 @@ public final class FakeMachine: RunningMachine {
         continuation.yield(event)
     }
 
+    public func windowInput(_ input: WindowInput) {
+        windowInputContinuation.yield(input)
+    }
+
     public func windowInput(_ action: InputAction) {
-        windowInputContinuation.yield(action)
+        windowInput(.action(action))
+    }
+
+    public func windowInput(_ pointer: WindowPointer) {
+        windowInput(.pointer(pointer))
     }
 
     public var isRunning: Bool {
@@ -977,6 +990,24 @@ public final class FakeMachine: RunningMachine {
         }
         await pass(\.inputHold)
         state.withLock { $0.frame.number += 1 }
+    }
+
+    // As the engine: the relative mouse's motion leaves the tablet's point unknown.
+    public func perform(_ pointer: WindowPointer) async throws {
+        guard spec.display != nil else { throw FakeMachineError.noDisplay }
+        let order = state.withLock { state in
+            state.performedWindowPointers.append(pointer)
+            if case .mouse(let report) = pointer, report.moves {
+                state.pointer = nil
+            }
+            return state.order
+        }
+        switch pointer {
+        case .mouse: order?.append("perform mouse")
+        case .zoom: order?.append("perform zoom")
+        }
+        await Task.yield()
+        await pass(\.inputHold)
     }
 
     public func releaseHeldInput() async {
