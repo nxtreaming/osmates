@@ -53,9 +53,10 @@
   `IntegrationTests.Recording.keepsRecordingsAwayFromAgents` checks it on a guest.
   `MachineSettingsUITests.testRecordingPane` is compiled and run by the person. To come, in the group run after the
   merge, one guest at a time: `IntegrationTests.Recording` on a library Debian 13 machine with the console cursor's
-  blink off, and the Windows suite's `recording` step on a clone of `winbase-dd8add0` with the caret's blink off, each
-  checking one step per tool call with its JSON-RPC id and an image, the agent's screenshot against the trail's SHA-256,
-  no file holding the typed text and a Shift press that changes nothing showing the newest screen; with each step's
+  blink off, the lockup detectors off and kernel messages kept off the console (`dmesg -n 1`), and the Windows suite's
+  `recording` step on a clone of `winbase-dd8add0` with the caret's blink off, each checking one step per tool call
+  with its JSON-RPC id and an image, the agent's screenshot against the trail's SHA-256, no file holding the typed text
+  and a Shift press that changes nothing showing the newest screen; with each step's
   added latency, a 100 ms hold's length, the lease screen's time, the bytes a screen and a step take, each recording's
   size and the export's time.
   Part 2: `HEVCVideoWriterRulesTests` (`refusesWithoutTheHardwareEncoder`, `findsTheHardwareHEVCEncoder`,

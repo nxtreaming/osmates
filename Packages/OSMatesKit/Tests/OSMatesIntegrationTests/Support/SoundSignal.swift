@@ -4,14 +4,15 @@ import Foundation
 enum SoundSignal {
     static let rate = 48_000.0
 
-    // A sine at `peak` dBFS, `channels` interleaved.
+    // A sinusoid at `peak` dBFS, `channels` interleaved.
     static func tone(frequency: Double, peak: Double, seconds: Double, channels: Int = 1) -> [Int16] {
         tone(frequency: frequency, amplitude: 32768 * pow(10, peak / 20), seconds: seconds, channels: channels)
     }
 
+    // A cosine, so that its first frame is loud and `sounding` counts every frame.
     static func tone(frequency: Double, amplitude: Double, seconds: Double, channels: Int = 1) -> [Int16] {
         (0..<Int(seconds * rate)).flatMap { index in
-            let sample = Int16(clamping: Int((amplitude * sin(2 * .pi * frequency * Double(index) / rate)).rounded()))
+            let sample = Int16(clamping: Int((amplitude * cos(2 * .pi * frequency * Double(index) / rate)).rounded()))
             return Array(repeating: sample, count: channels)
         }
     }
@@ -93,6 +94,29 @@ enum SoundSignal {
     static func peak(_ samples: [Int16]) -> Double {
         let loudest = samples.map { abs(Int($0)) }.max() ?? 0
         return loudest == 0 ? -.infinity : 20 * log10(Double(loudest) / 32768)
+    }
+
+    // What locates samples that should not be there: how many are not zero, the most common gaps between them and
+    // their most common values, then the loudest sample's place, also within a 1 ms packet of 48 frames, and the RMS.
+    static func summary(_ samples: [Int16]) -> String {
+        func common<T: Hashable & Comparable>(_ values: [T]) -> String {
+            Dictionary(values.map { ($0, 1) }, uniquingKeysWith: +).sorted { ($1.value, $0.key) < ($0.value, $1.key) }
+                .prefix(5).map { "\($0.key) x\($0.value)" }.joined(separator: ", ")
+        }
+        let nonzero = samples.indices.filter { samples[$0] != 0 }
+        var words = ["\(samples.count) samples, \(nonzero.count) not zero"]
+        if !nonzero.isEmpty {
+            let gaps = zip(nonzero.dropFirst(), nonzero).map { $0 - $1 }
+            words.append("the first at \(nonzero.prefix(8).map(String.init).joined(separator: " "))")
+            words.append("gaps \(common(gaps))")
+            words.append("values \(common(nonzero.map { samples[$0] }))")
+        }
+        if let loudest = samples.indices.max(by: { abs(Int(samples[$0])) < abs(Int(samples[$1])) }) {
+            words.append(
+                "the loudest \(samples[loudest]) at \(loudest) (\(loudest % 48) of 48), peak \(peak(samples)) dBFS, "
+                    + "RMS \(rms(samples)) dBFS")
+        }
+        return words.joined(separator: "; ")
     }
 
     static func rms(_ samples: [Int16]) -> Double {

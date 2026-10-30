@@ -561,6 +561,61 @@ import Testing
         #expect(manifest.leftOut.contains { $0.what == "osmatesd.json's jobs" && $0.why == Self.ranOut })
     }
 
+    // Group run 6: logd's 9 MB report was named as left out, as if one of OSMates' were missing. A resource report is
+    // read up to its first MiB, which decides whose it is (ADR-0100 point 5).
+    @Test func readsTheFirstMiBOfALargeResourceReport() async throws {
+        _ = try await world()
+        let fixture = try String(
+            contentsOf: Self.fixtures.appending(
+                path: "system/OSMatesWorker_2026-10-25-093533_Example-Mac.cpu_resource.diag"), encoding: .utf8)
+        func large(_ report: String) -> String {
+            var text = report
+            while text.utf8.count < 5 << 20 {
+                text += "\n  12 ???  frame of a long heaviest stack"
+            }
+            return text
+        }
+        let foreign = fixture.replacingOccurrences(of: "com.osmates.OSMates.Worker", with: "com.apple.logd")
+            .replacingOccurrences(of: "OSMatesWorker", with: "logd")
+        reports.add(
+            "logd_2026-10-28-211408_Example-Mac.diag", in: .system, modified: Self.date - 600, text: large(foreign))
+        let own = fixture.replacingOccurrences(of: "2026-10-25 09:32:55.022", with: "2026-10-28 13:00:00.000")
+        reports.add(
+            "OSMatesWorker_2026-10-28-130300_Example-Mac.cpu_resource.diag", in: .system, modified: Self.date - 300,
+            text: large(own))
+
+        let (zip, manifest) = try await collect(try request())
+        #expect(manifest.leftOut.isEmpty, "\(manifest.leftOut)")
+        let path = "reports/resource-OSMatesWorker-2026-10-28-130000.txt"
+        let kept = try #require(zip.text(path), "\(zip.entries.map(\.name))")
+        #expect(kept.utf8.count <= (1 << 20) + 64)
+        #expect(kept.contains("long heaviest stack\n[cut: the report goes on past 1 MiB]"), "\(kept.suffix(200))")
+        #expect(manifest.entries.first { $0.path == path }?.cut == "cut to its first MiB")
+        #expect(zip.entries.allSatisfy { !$0.name.contains("logd") })
+    }
+
+    // A crash or panic report parses as a whole: one over 4 MiB is named as left out, never cut (ADR-0100 point 5).
+    @Test func leavesOutACrashOrPanicReportOver4MiB() async throws {
+        _ = try await world()
+        for (folder, name, fixture) in [
+            ("user", "OSMatesWorker-2026-10-28-120000.ips", "OSMatesWorker-2026-10-27-221501.ips"),
+            ("system", "panic-full-2026-10-28-120000.0002.panic", "panic-full-2026-10-26-231329.0002.panic"),
+        ] {
+            let text = try String(contentsOf: Self.fixtures.appending(path: "\(folder)/\(fixture)"), encoding: .utf8)
+            reports.add(
+                name, in: DiagnosticReportFile.Folder(rawValue: folder) ?? .user, modified: Self.date - 60,
+                text: text + String(repeating: " ", count: DiagnosticsCollector.Cap.report))
+        }
+
+        let (zip, manifest) = try await collect(try request())
+        let changed = DiagnosticsJSON.timestamp(Self.date - 60)
+        #expect(
+            manifest.leftOut.map(\.what) == ["a crash report changed \(changed)", "a panic report changed \(changed)"])
+        #expect(manifest.leftOut.allSatisfy { $0.why.contains("File too large") }, "\(manifest.leftOut)")
+        let kept = zip.entries.map(\.name).filter { $0.contains("/reports/") }
+        #expect(kept.count == Self.reportsOldestFirst.count, "\(kept)")
+    }
+
     @Test func readsOnlyReportFilesAndTheConsolesEnd() async throws {
         let (dev, idle) = try await world()
         let (zip, _) = try await collect(try request())

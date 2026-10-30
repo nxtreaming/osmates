@@ -625,6 +625,18 @@ extension XHCITests {
         #expect(memory.read(Self.packets + 0x200, count: 4) == Data([0, 0, 0x30, 0]))
     }
 
+    // A stream's start names its first TD's TRBs and the flags that decide how a short IN packet is reported.
+    @Test func namesAStreamsFirstTD() throws {
+        start()
+        let slot = try configureIsochronous()
+        isochronous.declare([0x01, 0x81, 0x82])
+        queueIsochronous(isochronousInRing, length: 98, isp: true)
+        ring(slot: slot, Self.isochronousInDCI)
+        let line = try #require(notices.lines.withLock { $0 }.first { $0.contains("starts a stream") })
+        #expect(line.contains("endpoint 5 starts a stream with SIA"), "\(line)")
+        #expect(line.hasSuffix("microframes ahead; its first TD: isoch 98 IOC ISP"), "\(line)")
+    }
+
     // Stop Endpoint before a TD's time: Stopped - Length Invalid at the dequeue pointer, and the TD waits on the ring.
     @Test func stopsAnIsochronousEndpoint() throws {
         start()

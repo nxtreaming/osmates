@@ -990,6 +990,21 @@ extension VirtualMachineSupervisorTests {
         #expect(await store.clones.last?.files != nil)
     }
 
+    // `vm stop` returns at once: a clone right after it finds the source stopping, and says so, not that it starts.
+    @Test func refusesToCloneAStoppingMachineAsStopping() async throws {
+        let supervisor = makeSupervisor()
+        let source = try await libraryMachine(supervisor)
+        try await run(source, in: supervisor)
+        try await supervisor.stop(source.id)
+
+        await #expect(throws: ServiceError.machineStopping(source.id)) {
+            try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+        }
+        #expect(ServiceError.machineStopping(source.id).description.contains("is stopping"))
+        #expect(control.snapshots.isEmpty)
+        #expect(await store.clones.isEmpty)
+    }
+
     // Each hold of a running machine costs it a pause, so a name the clone cannot have is refused before one.
     @Test func refusesARunningClonesNameBeforeHoldingTheSource() async throws {
         let supervisor = makeSupervisor()

@@ -317,9 +317,9 @@ import Testing
     // A display's video from a second before the session to a minute after it, where the app finds it.
     func video(_ data: Data, sha256: String? = nil, ends: Bool = true) throws -> Date {
         let id = try id
-        let start = try opened(id)
+        let line = RecordingIndexLine.video(at: try opened(id), file: "video-1.mp4")
         var index = try #require(store.data(RecordingFiles.index, of: id))
-        index += try RecordingIndexLine.video(at: start, file: "video-1.mp4").line
+        index += try line.line
         if ends {
             index += try RecordingIndexLine.videoEnd(
                 at: Date.now.addingTimeInterval(60), file: "video-1.mp4", end: .closed, summary: nil,
@@ -329,7 +329,8 @@ import Testing
         store.setData(index, of: RecordingFiles.index, of: id)
         let folder = try publish()
         files[file: folder.appending(path: "video-1.mp4").path(percentEncoded: false)] = data
-        return start
+        // The start as the index holds it, in whole milliseconds, which the app reads.
+        return try #require(line.date)
     }
 
     func opened(_ id: RecordingID) throws -> Date {

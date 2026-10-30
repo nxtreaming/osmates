@@ -479,6 +479,7 @@ public actor VirtualMachineSupervisor {
         }
         // The stop of an ephemeral machine with a workspace runs its diff in the guest first (ADR-0082).
         let takesDiff = record.status.state == .stopping && takingDiffs[id] != nil
+        if record.status.state == .stopping, !takesDiff { throw ServiceError.machineStopping(id) }
         guard record.status.state == .running || record.status.state == .paused || takesDiff,
             let control = record.control
         else {

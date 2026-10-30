@@ -67,6 +67,23 @@ import Testing
         #expect(try reports.read(panic, limit: 4 << 20).contains("panicString"))
     }
 
+    @Test func readsTheHeadOfAFileOfAnySize() throws {
+        let system = root.appending(path: "system")
+        try FileManager.default.createDirectory(at: system, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root.appending(path: "user"), withIntermediateDirectories: true)
+        try Data(repeating: UInt8(ascii: "a"), count: 5 << 20).write(to: system.appending(path: "large.diag"))
+        try Data("small\n".utf8).write(to: system.appending(path: "small.diag"))
+        let reports = FileDiagnosticReports(testFolder: root)
+        let files = reports.list(changedSince: .distantPast).files
+        let large = try #require(files.first { $0.name == "large.diag" })
+        let small = try #require(files.first { $0.name == "small.diag" })
+
+        let head = try reports.head(large, limit: 1 << 20)
+        #expect(head.text.utf8.count == 1 << 20 && head.goesOn)
+        #expect(try reports.head(small, limit: 1 << 20) == DiagnosticReportHead(text: "small\n", goesOn: false))
+        #expect(throws: DiagnosticReportsError.self) { try reports.read(large, limit: 4 << 20) }
+    }
+
     // The deterministic proof of panic reports: the real adapter and the collector over the panic's fixture.
     @Test func putsThePanicAndTheMemoryReportIn() async throws {
         try copyFixtures()

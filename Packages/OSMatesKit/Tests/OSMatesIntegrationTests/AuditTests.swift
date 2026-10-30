@@ -67,10 +67,19 @@ extension IntegrationTests {
             ids.append(("vm_write_file", session.lastID))
             _ = try session.call("type_text", ["vm": name, "text": "typed-\(marker)"])
             ids.append(("type_text", session.lastID))
-            let pushed = try session.call(
-                "vm_push", ["vm": name, "host_path": file.path, "guest_path": "/tmp/pushed.txt", "wait_seconds": 120])
+            // A tool waits at most 30 s and longer work follows with job_status, as an agent's does.
+            var pushed = try session.call(
+                "vm_push", ["vm": name, "host_path": file.path, "guest_path": "/tmp/pushed.txt", "wait_seconds": 30])
             #expect(pushed["isError"] == nil, "\(text(pushed))")
             ids.append(("vm_push", session.lastID))
+            for _ in 0..<10 {
+                guard let state = pushed["structuredContent"] as? [String: Any], state["state"] as? String == "running",
+                    let job = state["job"] as? String
+                else { break }
+                pushed = try session.call("job_status", ["job": job, "wait_seconds": 30])
+            }
+            #expect(
+                (pushed["structuredContent"] as? [String: Any])?["state"] as? String != "running", "\(text(pushed))")
             _ = try session.call("vm_stop", ["vm": name, "wait_seconds": 120])
             ids.append(("vm_stop", session.lastID))
             session.close()
@@ -242,10 +251,12 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10))) func namesAChangedOrDeletedLine() async throws {
             let environment = try #require(environment)
             let runner = IntegrationEnvironment.runner
+            // New machines take lifecycle only, and an ad hoc runner 24 hours at most: a grant, its replacement and
+            // the revocation are three changes.
             let changes = {
-                for scope in ["observe", "input"] {
-                    try environment.run(
-                        environment.cli, "agents", "allow", runner, "--new-machines", "--scope", scope, "--for", "24h")
+                for replacing in [[], ["--replace"]] {
+                    try IntegrationEnvironment.run(
+                        environment.cli, ["agents", "allow", runner, "--new-machines", "--for", "24h"] + replacing)
                 }
                 try environment.run(environment.cli, "agents", "revoke", runner, "--new-machines")
             }

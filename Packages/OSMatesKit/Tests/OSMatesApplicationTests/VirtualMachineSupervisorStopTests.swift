@@ -232,7 +232,7 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.report(.running, detail: nil, for: spec.id)
 
         try await supervisor.stop(spec.id)
-        await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await supervisor.screenshot(of: spec.id) }
+        await #expect(throws: ServiceError.machineStopping(spec.id)) { try await supervisor.screenshot(of: spec.id) }
         try await supervisor.report(
             .stopping, detail: "Windows is installing updates",
             shutdownWait: ShutdownWait(work: .installingUpdates, since: .now), for: spec.id)

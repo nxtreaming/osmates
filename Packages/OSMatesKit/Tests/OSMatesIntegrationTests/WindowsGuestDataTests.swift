@@ -69,9 +69,19 @@ extension IntegrationTests.Windows {
                 "vm": name, "path": "C:\\Users\\Public\\bom.txt", "content": bom.base64EncodedString(),
                 "encoding": "base64",
             ])
-        let file = try scan("vm_read_file", ["vm": name, "path": "C:\\Users\\Public\\bom.txt"])
-        let content = (file["structuredContent"] as? [String: Any])?["content"] as? [String: Any]
-        #expect((content?["guest_data"] as? String)?.hasPrefix("\u{FEFF}") == true, "\(String(describing: content))")
+        // JSONSerialization drops a U+FEFF that starts a string, so the line is decoded as a client's JSONDecoder
+        // reads it too.
+        let line = try session.raw(
+            "tools/call",
+            [
+                "name": "vm_read_file", "arguments": ["vm": name, "path": "C:\\Users\\Public\\bom.txt"],
+                "_meta": MCPSession.meta,
+            ])
+        let file = try #require(
+            (try JSONSerialization.jsonObject(with: line) as? [String: Any])?["result"] as? [String: Any])
+        problems += GuestMarkupScan.problems(inResult: file).map { "vm_read_file: \($0)" }
+        let read = try JSONDecoder().decode(ReadFileResponse.self, from: line).result.structuredContent.content
+        #expect(read.guestData.hasPrefix("\u{FEFF}Tiếng"), "\(String(decoding: line, as: UTF8.self))")
 
         var elements: [String: Any] = [:]
         #expect(
@@ -86,4 +96,25 @@ extension IntegrationTests.Windows {
         #expect(problems.isEmpty, "\(problems)")
         #expect(try MCPSession.result(in: try session.raw("tools/list", [:])) == listed)
     }
+}
+
+// The part of a vm_read_file response that holds the file's text.
+private struct ReadFileResponse: Decodable {
+    struct Result: Decodable {
+        var structuredContent: Structured
+    }
+
+    struct Structured: Decodable {
+        var content: Content
+    }
+
+    struct Content: Decodable {
+        var guestData: String
+
+        enum CodingKeys: String, CodingKey {
+            case guestData = "guest_data"
+        }
+    }
+
+    var result: Result
 }

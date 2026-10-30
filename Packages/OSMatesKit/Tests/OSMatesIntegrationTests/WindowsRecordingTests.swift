@@ -22,6 +22,33 @@ extension IntegrationTests.Windows {
         """
     }
 
+    // Notepad's document in a listing of the whole screen, whichever window has the focus: what screen_elements gives
+    // of the window whose app is Notepad.exe, up to the next window (WindowsAccessibilityTests reads it the same way).
+    static func notepadDocument(in listing: [String: Any]) -> [String: Any]? {
+        let elements =
+            ((listing["structuredContent"] as? [String: Any])?["elements"] as? [String: Any])?["guest_data"]
+            as? [[String: Any]] ?? []
+        let isWindow = { (element: [String: Any]) in element["depth"] as? Int == 0 }
+        guard
+            let start = elements.firstIndex(where: {
+                isWindow($0) && ($0["app"] as? String)?.caseInsensitiveCompare("Notepad.exe") == .orderedSame
+            })
+        else { return nil }
+        let end = elements[(start + 1)...].firstIndex(where: isWindow) ?? elements.endIndex
+        return elements[(start + 1)..<end].first { $0["role"] as? String == "document" }
+    }
+
+    // What a listing without Notepad's document said: its text, whether it was an error, and how far the walk got.
+    static func describe(_ listing: [String: Any]?) -> String {
+        guard let listing else { return "no listing" }
+        let structured = listing["structuredContent"] as? [String: Any]
+        let counts = ["truncated", "walked", "listed"].map { key in
+            "\(key) \(structured?[key].map { "\($0)" } ?? "none")"
+        }
+        return "isError \(listing["isError"] as? Bool ?? false), \(counts.joined(separator: ", ")): "
+            + MCPSession.text(of: listing)
+    }
+
     func recordsTheSession(_ run: WindowsRun) async throws {
         let (environment, name) = (run.environment, run.name)
         defer {
@@ -61,16 +88,15 @@ extension IntegrationTests.Windows {
                 "vm": name, "desktop": true,
                 "argv": ["explorer.exe", "shell:AppsFolder\\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"],
             ], as: "notepad")
+        // The whole screen: the steps before may leave another window in front, as Start or the search box.
         var document: [String: Any]?
+        var last: [String: Any]?
         #expect(
             try await environment.eventually(timeout: .seconds(30)) {
-                let listing = try session.call("screen_elements", ["vm": name])
-                let elements =
-                    ((listing["structuredContent"] as? [String: Any])?["elements"] as? [String: Any])?["guest_data"]
-                    as? [[String: Any]] ?? []
-                document = elements.first { $0["role"] as? String == "document" }
+                last = try session.call("screen_elements", ["vm": name, "scope": "screen"])
+                document = last.flatMap(Self.notepadDocument(in:))
                 return document != nil
-            }, "Notepad's document")
+            }, "Notepad's document: \(Self.describe(last))")
         let ref = try #require(document?["ref"] as? String)
         _ = try call("element_action", ["vm": name, "ref": ref, "action": "focus"])
         // A typed key's call time with recording off and on, for the ADR's Evidence.
@@ -91,12 +117,10 @@ extension IntegrationTests.Windows {
                 + "\(IntegrationTests.Recording.percentile(on, 50)) p95 \(IntegrationTests.Recording.percentile(on, 95))"
         )
         // The tree is read before the typing, so it holds no typed text.
-        let listing = try call("screen_elements", ["vm": name])
+        let listing = try call("screen_elements", ["vm": name, "scope": "screen"])
         let elementsID = session.lastID
-        let elements =
-            ((listing["structuredContent"] as? [String: Any])?["elements"] as? [String: Any])?["guest_data"]
-            as? [[String: Any]] ?? []
-        let again = try #require(elements.first { $0["role"] as? String == "document" }?["ref"] as? String)
+        let again = try #require(
+            Self.notepadDocument(in: listing)?["ref"] as? String, "Notepad's document: \(Self.describe(listing))")
         _ = try call("element_action", ["vm": name, "ref": again, "action": "focus"])
         let marker = IntegrationTests.Recording.marker()
         _ = try call("type_text", ["vm": name, "text": "typed-\(marker)"])

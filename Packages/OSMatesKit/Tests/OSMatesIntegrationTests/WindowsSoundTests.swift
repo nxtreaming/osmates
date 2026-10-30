@@ -99,16 +99,19 @@ extension IntegrationTests.Windows {
             try data.write(to: local)
             try environment.run(environment.cli, "vm", "copy", local.path, "\(name):\(Self.soundFolder)\\")
         }
-        // MCI starts with a few silent buffers.
-        func copiedBack(_ path: String) throws -> [Int16] {
+        // MCI starts with a few silent buffers. Each recording's summary locates samples a recording with the
+        // microphone off should not have.
+        func copiedBack(_ path: String, as label: String) throws -> [Int16] {
             let local = folder.appending(path: "recording-\(UUID().uuidString.prefix(6)).wav")
             try environment.run(environment.cli, "vm", "copy", "\(name):\(path)", local.path)
-            return Array(SoundSignal.waveSamples(try Data(contentsOf: local)).dropFirst(4800))
+            let samples = Array(SoundSignal.waveSamples(try Data(contentsOf: local)).dropFirst(4800))
+            print("Recording, \(label): \(SoundSignal.summary(samples))")
+            return samples
         }
-        func recorded(milliseconds: Int) throws -> [Int16] {
+        func recorded(milliseconds: Int, as label: String) throws -> [Int16] {
             let path = "\(Self.soundFolder)\\recording.wav"
             _ = try desktop(Self.recording(milliseconds: milliseconds, into: path))
-            return try copiedBack(path)
+            return try copiedBack(path, as: label)
         }
         func output() throws -> [Int16] {
             SoundSignal.samples((try? Data(contentsOf: folder.appending(path: "output.raw"))) ?? Data())
@@ -151,17 +154,23 @@ extension IntegrationTests.Windows {
         try HostLoad.during { try playsTheTone("loaded Mac") }
 
         // (3) to (5): off records zeros, on records the Mac's side, off again zeros.
-        #expect(try recorded(milliseconds: 2000).allSatisfy { $0 == 0 }, "the microphone is off")
+        #expect(try recorded(milliseconds: 2000, as: "off").allSatisfy { $0 == 0 }, "the microphone is off")
         let microphoneOn = try environment.lastEvent(of: name)
         try environment.run(environment.cli, "vm", "set", name, "--microphone")
-        let heard = try recorded(milliseconds: 2000)
+        let heard = try recorded(milliseconds: 2000, as: "on")
         print("Recorded \(SoundSignal.frequency(of: heard)) Hz at \(SoundSignal.peak(heard)) dBFS")
         #expect(abs(SoundSignal.frequency(of: heard) - 440) <= 1)
         #expect(abs(SoundSignal.peak(heard) + 12) <= 1)
         // Live while Windows recorded; idle 2 s after, which the copy back can take.
         #expect(try environment.event("the microphone is live", of: name, after: microphoneOn) != nil)
         try environment.run(environment.cli, "vm", "set", name, "--no-microphone")
-        #expect(try recorded(milliseconds: 2000).allSatisfy { $0 == 0 }, "the microphone is off again")
+        #expect(try recorded(milliseconds: 2000, as: "off again").allSatisfy { $0 == 0 }, "the microphone is off again")
+        // Each stream's first TD as Windows wrote it: its flags decide how a short IN packet's length reaches the
+        // driver.
+        let streams = try environment.run(
+            environment.cli, "vm", "logs", name, "--source", "worker", "--bytes", "\(1 << 20)"
+        ).split(separator: "\n").filter { $0.contains("starts a stream") }
+        print("xHCI streams:\n\(streams.joined(separator: "\n"))")
 
         // (6) Suspended while Windows plays, it plays on after the resume.
         try copy(
@@ -217,7 +226,9 @@ extension IntegrationTests.Windows {
         #expect(latency.osmates <= .milliseconds(25), "\(latency)")
         #expect((playing.output?.underruns ?? 0) <= 2)
         #expect(playing.missedServices == 0)
-        #expect(try recorded(milliseconds: 2000).allSatisfy { $0 == 0 }, "the microphone is off")
+        #expect(
+            try recorded(milliseconds: 2000, as: "off while the Mac plays").allSatisfy { $0 == 0 },
+            "the microphone is off")
         #expect(
             try await environment.eventually(timeout: untilDeadline(), every: .milliseconds(250)) {
                 try sound().output?.device == nil
@@ -272,7 +283,7 @@ extension IntegrationTests.Windows {
         var real: [Int16] = []
         #expect(
             try await environment.eventually(timeout: .seconds(30)) {
-                guard let copied = try? copiedBack(path) else { return false }
+                guard let copied = try? copiedBack(path, as: "the Mac's input") else { return false }
                 real = copied
                 return true
             }, "the recording ends")

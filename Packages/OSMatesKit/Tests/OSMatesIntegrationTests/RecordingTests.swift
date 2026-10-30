@@ -23,8 +23,12 @@ extension IntegrationTests {
                 "--display", "1280x800")
             try IntegrationEnvironment.run(
                 environment.cli, ["vm", "start", name] + (window ? [] : ["--no-window"]) + ["--wait", "agent"])
-            // A console cursor blinks every 200 ms, so its display is never still (ADR-0071 point 5).
-            _ = try environment.guestOutput(name, "/bin/sh", "-c", "echo 0 > /sys/class/graphics/fbcon/cursor_blink")
+            // A console cursor blinks every 200 ms, so its display is never still (ADR-0071 point 5). The stall and
+            // lockup warnings a busy Mac brings would change it too: the lockup detectors are off (their warnings are
+            // emergencies), and other messages stay off the console. A panic still shows.
+            _ = try environment.guestOutput(
+                name, "/bin/sh", "-c",
+                "echo 0 > /sys/class/graphics/fbcon/cursor_blink && echo 0 > /proc/sys/kernel/watchdog && dmesg -n 1")
             if recording {
                 try environment.run(environment.cli, "vm", "set", name, "--record", "on")
             }
@@ -63,7 +67,11 @@ extension IntegrationTests {
 
             let recording = try #require(
                 try await environment.recording(of: name) { $0.closed != nil }, "a closed recording of \(name)")
-            #expect(recording.client == IntegrationEnvironment.runner, "\(recording)")
+            // The client's name from its signature, as osmatesd names it, not its path.
+            let runner = AgentClient(
+                signature: try SystemCodeIdentity(processes: SystemProcessMonitor())
+                    .signature(ofExecutable: IntegrationEnvironment.runner))
+            #expect(recording.client == runner.name, "\(recording)")
             let folder = try environment.export(recording.id)
             defer { try? FileManager.default.removeItem(at: folder) }
             let document = try IntegrationEnvironment.trajectory(in: folder)
@@ -102,7 +110,11 @@ extension IntegrationTests {
 
             // A Shift press changes nothing on the console: its step shows the newest screen, marked unchanged.
             let shiftStep = try #require(agentSteps.first { $0.toolCalls?.first?.toolCallID == "\(shiftID)" })
-            #expect(shiftStep.extra?.osmates.unchanged == true && shiftStep.extra?.osmates.frames == nil)
+            let frames =
+                "the Shift step's frames \(String(describing: shiftStep.extra?.osmates.frames)) and images "
+                + "\(shiftStep.images), the capture's frames \(String(describing: captureStep.extra?.osmates.frames)) "
+                + "and images \(captureStep.images)"
+            #expect(shiftStep.extra?.osmates.unchanged == true && shiftStep.extra?.osmates.frames == nil, "\(frames)")
             let typeStep = try #require(agentSteps.first { $0.toolCalls?.first?.toolCallID == "\(typeID)" })
             let typeFrame = try #require(typeStep.extra?.osmates.frames?.last, "type_text's after screen")
             #expect(captureStep.extra?.osmates.frames?.contains(typeFrame) == false)
@@ -213,7 +225,8 @@ extension IntegrationTests {
             let environment = try #require(environment)
             let name = try machine("rec-source", recording: false, in: environment)
             defer { environment.remove(name) }
-            try environment.run(environment.cli, "vm", "stop", name)
+            // `vm stop` returns at once, and a stopping machine is not cloned.
+            try await environment.stopsAndWaits(name)
             let clone = "\(name)-sbx"
             try environment.run(environment.cli, "vm", "clone", name, clone, "--preset", "agent-sandbox")
             defer { environment.remove(clone) }
@@ -265,17 +278,19 @@ extension IntegrationTests {
             }
             let key: [String: Any] = ["vm": name, "actions": [["action": "type", "text": "x"]]]
             let off = try MCPSession(environment: environment, machine: name)
+            let shiftHold: [String: Any] = [
+                "vm": name, "actions": [["action": "hold_key", "text": "shift", "duration": 0.1]],
+            ]
             let leaseOff = try timed(off, "input_actions", key)
             let typedOff = try (0..<50).map { _ in try timed(off, "input_actions", key) }
+            let holdOff = try timed(off, "input_actions", shiftHold)
             off.close()
             try await Task.sleep(for: .seconds(1))
             try environment.run(environment.cli, "vm", "set", name, "--record", "on")
             let on = try MCPSession(environment: environment, machine: name)
             let leaseOn = try timed(on, "input_actions", key)
             let typedOn = try (0..<50).map { _ in try timed(on, "input_actions", key) }
-            let hold = try timed(
-                on, "input_actions",
-                ["vm": name, "actions": [["action": "hold_key", "text": "shift", "duration": 0.1]]])
+            let holdOn = try timed(on, "input_actions", shiftHold)
             on.close()
 
             let recording = try #require(try await environment.recording(of: name) { $0.closed != nil })
@@ -290,10 +305,13 @@ extension IntegrationTests {
                 "SF-08 measure (Debian, cursor blink off): typed key off p50 \(Self.percentile(typedOff, 50)) "
                     + "p95 \(Self.percentile(typedOff, 95)), on p50 \(Self.percentile(typedOn, 50)) "
                     + "p95 \(Self.percentile(typedOn, 95)); lease's first change off \(leaseOff), on \(leaseOn); "
-                    + "100 ms hold \(hold); \(images.count) screens, \(imageBytes / max(images.count, 1)) bytes a screen, "
+                    + "100 ms hold off \(holdOff), on \(holdOn); \(images.count) screens, "
+                    + "\(imageBytes / max(images.count, 1)) bytes a screen, "
                     + "\(recording.bytes / UInt64(max(steps, 1))) bytes a step, recording \(recording.bytes) bytes; "
                     + "export \(export)")
-            #expect(hold < .seconds(1), "a 100 ms hold took \(hold)")
+            // A hold that changes nothing waits up to a second for the screen either way: what recording adds is
+            // the difference.
+            #expect(holdOn < holdOff + .seconds(2), "a 100 ms hold took \(holdOff) off and \(holdOn) on")
             #expect(Self.percentile(typedOn, 95) < Self.percentile(typedOff, 95) + .seconds(2), "bounded by 2 s")
         }
 

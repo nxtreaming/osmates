@@ -386,7 +386,7 @@ extension IntegrationTests {
             if wizard.rootPassword {
                 try #require(
                     try await environment.eventually(timeout: .seconds(30), every: .seconds(2)) {
-                        try environment.screenText(of: name).contains("Password:")
+                        try asksForThePassword(name, in: environment)
                     }, "no password prompt: \((try? environment.screenText(of: name)) ?? "no screen text")")
                 try environment.run(environment.cli, "vm", "type", name, Self.rootPassword)
                 try environment.run(environment.cli, "vm", "key", name, "return")
@@ -402,6 +402,17 @@ extension IntegrationTests {
         }
 
         static let rootPassword = "Nocloud-Root-7429"
+
+        // A line below the last login line that starts with "Pass" and has a colon: Vision reads the console's
+        // "Password:" as "Passuord:" too.
+        func asksForThePassword(_ name: String, in environment: IntegrationEnvironment) throws -> Bool {
+            let lines = try environment.screenLines(of: name)
+            guard let login = lines.filter({ $0.text.contains("login:") }).map(\.y).max() else { return false }
+            return lines.contains { line in
+                let text = line.text.trimmingCharacters(in: .whitespaces).lowercased()
+                return line.y > login && text.hasPrefix("pass") && text.contains(":")
+            }
+        }
 
         // Return skips a question, but an empty root password locks root, so root gets one at that question and its
         // confirmation. An answered question stays on screen, hence the 15 s.
