@@ -108,7 +108,8 @@
     status of a push that carries the Mac's uncommitted, untracked and ignored files (point 6). The repository now runs
     no automatic maintenance, the guest's status is read before the Mac's and compared by line count and SHA-256, and
     the step compares the guest's status with the Mac's; `replaysTheMacsChangesToAWatcher` deletes in a subfolder and
-    records the root's case as a known issue.
+    records the root's case as a known issue. This passed L2 twice and the `workspace` step with Git for Windows in
+    group run 6 (2026-10-29, main `8da8bfb`).
 
 ## Context
 

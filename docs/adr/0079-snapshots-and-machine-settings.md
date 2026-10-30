@@ -147,8 +147,9 @@
   Point 2's amendment of 2026-10-28: `VirtualMachineSupervisorTests` (`aRevertStartsTheMachineAgainWithItsRunsWindow`,
   `aDiskRevertStartsARunWithoutItsNetworkWithoutIt`, `aMemoryRevertOfAStoppedMachineOpensItsWindow`,
   `aRevertAfterARejoinKeepsTheRunsWindow`, `bootsTheDiskWithItsNetworkWhenSavedMemoryDoesNotLoad`). A library Debian
-  machine started with `--no-window`, and with `--no-network`, reverted while it runs, is checked in the group run on
-  main.
+  machine started with `--no-window`, and with `--no-network`, reverted while it runs, passed L1 of
+  group run 6 (2026-10-29, main `8da8bfb`): no window after the disk, memory and post-restart reverts, `lo` only
+  after the `--no-network` run's disk revert.
 
 ## Context
 

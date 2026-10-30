@@ -256,7 +256,9 @@
     issue when it had none. That left open the engine's TPM over a CRB, or an image whose kernel has `tpm_tis`, for
     the engine's TPM tests. [ADR-0105](0105-the-engines-tpm-is-a-crb-except-for-windows.md) answers it: a machine
     whose guest is not Windows gets a CRB, which `tpm_crb` binds, and the test fails again without `tpm0` or with
-    PCRs 0 and 7 unmeasured.
+    PCRs 0 and 7 unmeasured. Group run 6 (2026-10-29, main `8da8bfb`): `suspendsAMachineFromASpecFile`,
+    `suspendsAndResumesADebianMachine`, `suspendsAndResumesLinuxWritingToItsDisk` (with `tpm_crb`, no known issue)
+    and `suspendsLinuxOnTheEngineInARow` passed; the five saves wrote 1496 to 1500 MiB.
   - Part 4: `MemoryImageTests` (`writesWholeMebibytesAndLeavesBlocksWithoutDataAsHoles`,
     `writesUntouchedPagesAsZerosWithoutTouchingThem`, `readsBackEveryByte`, `leavesHolesAsZeros`,
     `writesARunOfBlocksInFewCalls`, `finishesShortWrites`, `failsCleanlyWhenAWriteFails`), also under the Thread
