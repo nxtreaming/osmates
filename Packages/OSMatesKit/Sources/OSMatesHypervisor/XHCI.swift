@@ -1681,6 +1681,21 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
         return (device, endpoint)
     }
 
+    // Each TRB's kind, its length but an Event Data TRB's, and the flags that decide its Transfer Events, as software
+    // wrote them: how a short IN packet reaches the driver depends on them (4.10.1.1).
+    static func shape(of trbs: [(UInt64, TRB)]) -> String {
+        trbs.map { _, trb in
+            var words = [trb.kind.map { "\($0)" } ?? "type \(trb.control >> 10 & 0x3F)"]
+            if trb.kind != .eventData { words.append("\(trb.length)") }
+            for (flag, name) in [
+                (TRB.interruptOnCompletion, "IOC"), (TRB.interruptOnShort, "ISP"), (TRB.blockEventInterrupt, "BEI"),
+            ] where trb.control & flag != 0 {
+                words.append(name)
+            }
+            return words.joined(separator: " ")
+        }.joined(separator: ", ")
+    }
+
     // An Isoch TRB, then Normal and Event Data TRBs (4.11.2.3).
     private static func isIsochronousTD(_ trbs: [(UInt64, TRB)]) -> Bool {
         trbs.first?.1.kind == .isoch && trbs.dropFirst().allSatisfy { $0.1.kind == .normal || $0.1.kind == .eventData }
@@ -1720,7 +1735,7 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
                         let kind = first.control & TRB.startASAP != 0 ? "SIA" : "Frame ID"
                         logLink(
                             "xHCI slot \(id) endpoint \(number) starts a stream with \(kind), \(target - now) "
-                                + "microframes ahead")
+                                + "microframes ahead; its first TD: \(Self.shape(of: td.trbs))")
                     }
                 }
             }
