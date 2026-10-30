@@ -27,7 +27,7 @@ import Testing
 
     func model(announce: @escaping @MainActor (UpdateModel.Problem) -> Void = { _ in }) -> UpdateModel {
         let transition = UpdateTransition(
-            service: service, app: app, agent: agent, lock: FakeBundleLock(),
+            service: service, app: app, agent: agent, loginJob: FakeLaunchAgentControl(), lock: FakeBundleLock(),
             lockFile: URL(filePath: "/tmp/finish-update.lock"), processIdentifier: 300, isIdle: { true },
             timing: UpdateTransition.Timing(
                 poll: .milliseconds(10), registerRetry: (.milliseconds(10), .milliseconds(100)),

@@ -51,7 +51,8 @@ import Testing
         -> ServiceRegistration
     {
         ServiceRegistration(
-            control: control, isOnReadOnlyVolume: readOnly, build: "build-1", openLoginItems: {}, whenRegistered: {})
+            control: control, loginJob: FakeLaunchAgentControl(status: .notRegistered), isOnReadOnlyVolume: readOnly,
+            build: "build-1", openLoginItems: {}, whenRegistered: {})
     }
 
     func welcome(

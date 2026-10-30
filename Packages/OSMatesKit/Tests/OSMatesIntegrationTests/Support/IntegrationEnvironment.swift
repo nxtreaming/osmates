@@ -681,6 +681,7 @@ extension IntegrationEnvironment {
     }
 
     func registerDaemon() throws {
+        try refuseMachinesStartingAtLogin()
         try run(appExecutable, "--register-daemon")
     }
 

@@ -23,16 +23,19 @@ import XPC
         path.reduce(fixture) { object, key in object[key] as? [String: Any] ?? [:] }
     }
 
-    // The LaunchAgent's property list as the app carries it, from the repository.
-    static var launchAgentPlist: [String: Any] {
+    // A LaunchAgent's property list as the app carries it, from the repository.
+    static func plist(_ name: String) -> [String: Any] {
         let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appending(path: "OSMatesDaemon/com.osmates.OSMates.Daemon.plist")
+            .appending(path: "OSMatesDaemon/\(name)")
         guard let data = try? Data(contentsOf: file),
             let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
         else { return [:] }
         return plist
     }
+
+    static var launchAgentPlist: [String: Any] { plist(UpdateBootstrap.launchAgentPlist) }
+    static var loginAgentPlist: [String: Any] { plist(UpdateBootstrap.loginAgentPlist) }
 
     @Test func theNamesMatchTheFixture() throws {
         let agent = Self.section("launchAgent")
@@ -52,7 +55,30 @@ import XPC
         #expect(Self.launchAgentPlist["BundleProgram"] as? String == UpdateBootstrap.bundleProgram)
         let listed = try #require(Self.launchAgentPlist["MachServices"] as? [String: Bool])
         #expect(Set(listed.keys) == Set(services.values))
+        #expect(listed.count == 4)
         #expect(Self.section("envelope") as? [String: String] == ["build": "build", "bootstrap": "bootstrap"])
+    }
+
+    // ADR-0123 point 3: launchd runs the login job each time it loads it, and never runs osmatesd at a load, so a start
+    // on demand or after a crash runs no login job.
+    @Test func theLoginJobRunsAtLoadAndOsmatesdDoesNot() throws {
+        let login = Self.section("loginAgent")
+        #expect(login["plist"] as? String == UpdateBootstrap.loginAgentPlist)
+        #expect(login["label"] as? String == UpdateBootstrap.loginLabel)
+        #expect(login["bundleProgram"] as? String == UpdateBootstrap.bundleProgram)
+        let plist = Self.loginAgentPlist
+        #expect(plist["Label"] as? String == UpdateBootstrap.loginLabel)
+        #expect(plist["BundleProgram"] as? String == UpdateBootstrap.bundleProgram)
+        #expect(plist["ProgramArguments"] as? [String] == login["programArguments"] as? [String])
+        #expect(plist["ProgramArguments"] as? [String] == ["osmatesd", LoginJob.argument])
+        #expect(plist["RunAtLoad"] as? Bool == true)
+        #expect(plist["ProcessType"] as? String == "Background")
+        #expect(plist["AssociatedBundleIdentifiers"] as? [String] == [UpdateBootstrap.appIdentifier])
+        #expect(plist["MachServices"] == nil && plist["KeepAlive"] == nil)
+        let daemon = Self.launchAgentPlist
+        #expect(daemon["RunAtLoad"] == nil && daemon["KeepAlive"] == nil)
+        #expect(PeerRole.login.machServiceName == UpdateBootstrap.loginService)
+        #expect(PeerRole.login.signingIdentifier == UpdateBootstrap.daemonIdentifier)
     }
 
     static let identity = ServiceIdentity(

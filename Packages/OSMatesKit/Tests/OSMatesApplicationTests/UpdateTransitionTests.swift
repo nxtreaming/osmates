@@ -14,6 +14,7 @@ import Testing
 
     let app = FakeInstalledApp(own: .build(FakeInstalledApp.b))
     let agent = FakeLaunchAgentControl(registeredBuild: FakeInstalledApp.a.signature)
+    let loginJob = FakeLaunchAgentControl()
     let lock = FakeBundleLock()
     let service: FakeUpdateService
     let idle = Locked(true)
@@ -32,7 +33,7 @@ import Testing
 
     func transition(identityWait: Duration = .seconds(5), registerWithin: Duration = .seconds(30)) -> UpdateTransition {
         UpdateTransition(
-            service: service, app: app, agent: agent, lock: lock,
+            service: service, app: app, agent: agent, loginJob: loginJob, lock: lock,
             lockFile: URL(filePath: "/Users/dat/Library/Application Support/OSMates/finish-update.lock"),
             processIdentifier: 300, isIdle: { [idle] in idle.withLock { $0 } },
             timing: UpdateTransition.Timing(
@@ -258,6 +259,7 @@ import Testing
 
         #expect(try await transition().finish(choices: [:]) { _ in } == .needsApproval)
         #expect(agent.registeredBuild == Self.a.signature, "nothing registered yet")
+        #expect(loginJob.calls == ["unregister", "register"], "the login job waits for approval with it")
     }
 
     @Test func reRegistersARegistrationOfAnotherBuildWhenIdle() async throws {
@@ -266,6 +268,58 @@ import Testing
         #expect(await transition().check() == .current)
         #expect(agent.calls == ["unregister", "register"])
         #expect(agent.registeredBuild == Self.b.signature)
+    }
+
+    // ADR-0123 point 7: the check registers a login job that is missing while osmatesd's agent is enabled, and nothing
+    // else.
+    @Test func registersAMissingLoginJob() async throws {
+        service.set(identity: Self.identity(Self.b, phase: .serving))
+        agent.recordRegistration(by: Self.b.signature)
+        loginJob.set(.notRegistered)
+
+        #expect(await transition().check() == .current)
+        #expect(loginJob.calls == ["register"] && agent.calls.isEmpty)
+        #expect(loginJob.registeredBuild == nil, "the login job records no build")
+
+        loginJob.set(.notRegistered)
+        agent.set(.requiresApproval)
+        #expect(await transition().check() == .current)
+        #expect(loginJob.calls == ["register"], "nothing while osmatesd's agent waits for the person")
+    }
+
+    // An update unregisters and registers both agents, osmatesd's first; the login job's failure fails nothing
+    // (ADR-0123 point 7, rl-distribution Q4).
+    @Test func anUpdateRegistersBothAgentsAgain() async throws {
+        drainsAndRestarts()
+        let (agent, order) = (agent, Locked<[String]>([]))
+        loginJob.onRegister { order.withLock { $0 = agent.calls } }
+
+        #expect(try await transition().finish(choices: [:]) { _ in } == .current)
+        #expect(agent.calls == ["unregister", "register"] && loginJob.calls == ["unregister", "register"])
+        #expect(order.withLock { $0 } == ["unregister", "register"], "the login job after osmatesd's")
+        #expect(agent.registeredBuild == Self.b.signature)
+
+        let again = UpdateTransitionTests()
+        again.service.set(identity: Self.identity(Self.b, phase: .serving))
+        again.loginJob.answer(.failed("launchd refused it"))
+        #expect(await again.transition().check() == .current, "registered again when idle, its login job failing")
+        #expect(again.agent.calls == ["unregister", "register"])
+        #expect(again.loginJob.calls == ["unregister", "register"])
+        #expect(again.agent.registeredBuild == Self.b.signature)
+
+        let failing = UpdateTransitionTests()
+        failing.drainsAndRestarts()
+        failing.loginJob.answer(.failed("launchd refused it"))
+        #expect(
+            try await failing.transition().finish(choices: [:]) { _ in } == .current, "a finish, its login job failing")
+        #expect(failing.loginJob.calls == ["unregister", "register"])
+        #expect(failing.agent.registeredBuild == Self.b.signature)
+
+        let waiting = UpdateTransitionTests()
+        waiting.service.set(identity: Self.identity(Self.b, phase: .serving))
+        waiting.agent.requireApproval()
+        #expect(await waiting.transition().check() == .needsApproval)
+        #expect(waiting.loginJob.calls == ["unregister", "register"], "the check's register-again waits with it")
     }
 
     @Test func leavesTheRegistrationWhileThisBuildRunsSomething() async throws {

@@ -21,6 +21,7 @@ FIO_MSI       := $(TEST_TOOLS)/fio-3.43-x64.msi
 ALSA_DEBS     := $(TEST_TOOLS)/alsa
 WINDOWS_UPDATE := $(TEST_TOOLS)/windows-update/KB5127648
 ATTACHMENTS   := .cache/integration-attachments
+LIBRARY       := $(HOME)/Library/Application Support/OSMates/Machines
 # CI has no signing identity and passes CODE_SIGNING_ALLOWED=NO instead.
 XCODEBUILD_FLAGS ?= -allowProvisioningUpdates
 
@@ -224,12 +225,20 @@ macos-base-locked: build
 ## OSMATES_UITEST_AGENT_MACHINE names a running Windows machine with Notepad for the agent's takeover (ADR-0085),
 ## OSMATES_UITEST_MACOS_MACHINE a stopped macOS machine, such as the macOS base, that a library test clones (ADR-0112),
 ## and OSMATES_UITEST_WINDOWS_MACHINE a stopped Windows machine, such as the Windows base, that the menu bar extra's test
-## clones and suspends (ADR-0111) and the engine's pointer tests clone (ADR-0113).
+## clones and suspends (ADR-0111) and the engine's pointer tests clone (ADR-0113). Registering runs the login job, which
+## in a login session that had no login run yet starts the library's machines set to start at login, so the run refuses
+## while one is (ADR-0123).
 uitest-locked: build
 	@if automationmodetool | grep -q "requires user authentication"; then \
 		echo "Automation Mode asks for authentication, which hangs the test runner. Once, as an administrator:"; \
 		echo "  sudo automationmodetool enable-automationmode-without-authentication"; \
 		echo "and allow Xcode Helper under System Settings > Privacy & Security > Device Control and Data Access."; \
+		exit 1; fi
+	@names=$$(for config in "$(LIBRARY)"/*.osmate/config.json; do \
+		[ -f "$$config" ] && [ "$$(plutil -extract startsAtLogin raw -o - "$$config" 2>/dev/null)" = true ] && \
+		plutil -extract name raw -o - "$$config"; done | paste -sd , - | sed 's/,/, /g'); \
+		if [ -n "$$names" ]; then \
+		echo "$$names start at login, and registering osmatesd here can start them. Turn Start at Login off for this run."; \
 		exit 1; fi
 	"$(APP)/Contents/MacOS/OSMates" --register-daemon
 	launchctl kickstart -k gui/$$(id -u)/com.osmates.OSMates.Daemon

@@ -145,12 +145,26 @@ extension IntegrationTests {
             let earlier = swap.current
             try UpdateSwap.writeMarker(name, value: "before", in: earlier)
             try await earlier.stopsAndWaits(name)
+            // ADR-0123: set while it is stopped; the update registers the login job again, and its run in this login
+            // session starts nothing.
+            try earlier.run(earlier.cli, "vm", "set", name, "--start-at-login")
+            defer { _ = try? swap.serving().run(swap.serving().cli, "vm", "set", name, "--no-start-at-login") }
             let (earlierAgent, nextAgent) = (try environment.appAgent(for: .linux), try swap.next.appAgent(for: .linux))
 
             let swapped = try swap.swap()
             let finished = try swap.finish()
             #expect(finished.worked, "\(finished.errors)")
             let next = swap.current
+            let login = try #require(environment.loginJob, "the update registered the login job again")
+            #expect(login.parentBundleVersion == swap.nextVersion, "registered from B: \(login)")
+            #expect(login.programIdentifier?.hasPrefix("Contents/Helpers/osmatesd") == true, "\(login)")
+            #expect(login.runs >= 1 && login.lastExit == "0", "\(login)")
+            #expect(
+                try await environment.eventually(timeout: .seconds(15)) {
+                    try environment.loginLog(since: swapped).contains("already ran in this login session")
+                })
+            try await Task.sleep(for: .seconds(20))
+            #expect(try next.info(of: name).status.state == .stopped, "an update starts no machine")
             #expect(try UpdateSwap.beforeUpdateSnapshots(of: name, to: swap.nextVersion, in: next).isEmpty)
             let starting = ContinuousClock.now
             try next.run(next.cli, "vm", "start", name, "--no-window", "--wait", "agent")

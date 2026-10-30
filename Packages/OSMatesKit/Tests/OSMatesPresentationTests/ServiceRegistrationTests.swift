@@ -14,13 +14,14 @@ import Testing
     }
 
     let app = App()
+    let loginJob = FakeLaunchAgentControl(status: .notRegistered)
 
     func registration(
         _ control: FakeLaunchAgentControl, readOnly: Bool = false, build: String? = "build-1",
         within: Duration = .seconds(5)
     ) -> ServiceRegistration {
         ServiceRegistration(
-            control: control, isOnReadOnlyVolume: readOnly, build: build,
+            control: control, loginJob: loginJob, isOnReadOnlyVolume: readOnly, build: build,
             openLoginItems: { [app] in app.openedLoginItems += 1 }, whenRegistered: { [app] in app.reloads += 1 },
             registerRetry: (.milliseconds(10), within))
     }
@@ -149,6 +150,59 @@ import Testing
         await registration.register()
         #expect(registration.problem == nil && registration.isEnabled && !registration.offersTryAgain)
         #expect(app.reloads == 1)
+    }
+
+    // ADR-0123 point 7: the login job follows each registration of osmatesd's agent that was made or waits for approval,
+    // records no build, and goes with Unregister; its failure leaves osmatesd's status alone.
+    @Test func registersTheLoginJobWithOsmatesd() async {
+        let control = FakeLaunchAgentControl(status: .notRegistered)
+        let order = Locked<[String]>([])
+        loginJob.onRegister { order.withLock { $0 = control.calls } }
+        let registration = registration(control)
+        #expect(!registration.loginItemMissing)
+
+        await registration.register()
+
+        #expect(control.calls == ["register"] && loginJob.calls == ["register"])
+        #expect(order.withLock { $0 } == ["register"], "after osmatesd's")
+        #expect(loginJob.registeredBuild == nil && control.registeredBuild == "build-1")
+        #expect(registration.loginStatus == .enabled && !registration.loginItemMissing)
+
+        await registration.unregister()
+        #expect(control.calls.last == "unregister" && loginJob.calls.last == "unregister")
+        #expect(registration.status == .notRegistered && registration.loginStatus == .notRegistered)
+
+        for failure: LaunchAgentError in [.readOnlyVolume, .missingFromApp, .failed("no")] {
+            let before = loginJob.calls
+            control.answer(failure)
+            await registration.register()
+            #expect(loginJob.calls == before, "no login job after \(failure)")
+        }
+
+        control.requireApproval()
+        await registration.register()
+        #expect(loginJob.calls.last == "register", "a registration waiting for approval takes it too")
+        #expect(registration.problem == .waitingForApproval)
+
+        let enabled = FakeLaunchAgentControl(status: .enabled, registeredBuild: "build-1")
+        let other = ServiceRegistrationTests()
+        other.loginJob.answer(.failed("launchd refused it"))
+        let alone = other.registration(enabled)
+        await alone.register()
+        #expect(alone.loginFailure == .failed("launchd refused it"))
+        #expect(alone.loginProblem?.description == "macOS didn't register OSMates' login item: launchd refused it")
+        #expect(alone.isEnabled && alone.failure == nil && alone.problem == nil)
+        #expect(alone.loginItemMissing, "osmatesd runs, and no login starts a machine")
+        await alone.registerLoginJob()
+        #expect(alone.loginFailure == nil && alone.loginProblem == nil && !alone.loginItemMissing)
+
+        other.loginJob.set(.notRegistered)
+        other.loginJob.answer(.missingFromApp)
+        await alone.registerLoginJob()
+        #expect(alone.loginProblem?.suggestion == "Download OSMates again.")
+        other.loginJob.set(.enabled)
+        alone.refresh()
+        #expect(alone.loginFailure == nil && alone.loginProblem == nil, "enabled in Login Items meanwhile")
     }
 
     // Register in Settings and the library, after the person's Unregister.

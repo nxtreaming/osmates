@@ -251,6 +251,11 @@ import Testing
         #expect(retention.rotates(file: started, size: 64 << 20, now: started))
     }
 
+    @Test func recordsStartsAtLogin() {
+        #expect(AuditDetail.settingChange(.startsAtLogin(true)) == ["startsAtLogin": true])
+        #expect(AuditDetail.settingChange(.startsAtLogin(false)) == ["startsAtLogin": false])
+    }
+
     @Test func recordsKeepsMacAwake() {
         #expect(AuditDetail.settingChange(.keepsMacAwake(true)) == ["keepsMacAwake": true])
         #expect(AuditDetail.settingChange(.keepsMacAwake(false)) == ["keepsMacAwake": false])

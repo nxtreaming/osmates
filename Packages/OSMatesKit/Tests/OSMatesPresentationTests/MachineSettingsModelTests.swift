@@ -52,12 +52,13 @@ import Testing
         try await supervisor.report(.running, detail: nil, for: machine.id)
     }
 
-    func model(_ machine: MachineConfiguration, pane: MachineSettingsPane? = nil) async throws
-        -> MachineSettingsModel
-    {
+    func model(
+        _ machine: MachineConfiguration, pane: MachineSettingsPane? = nil, registration: ServiceRegistration? = nil
+    ) async throws -> MachineSettingsModel {
         let model = MachineSettingsModel(
             machine: machine.id, service: service, jobs: jobs, memory: memory, requestedPane: pane,
-            timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)))
+            timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)),
+            registration: registration)
         #expect(await model.load())
         return model
     }
@@ -378,6 +379,56 @@ import Testing
         await model.setKeepsMacAwake(false)
         #expect(control.appliedChanges.last == .keepsMacAwake(false), "the worker takes it at once")
         #expect(try await library.machine(named: machine.name).keepsMacAwake == nil)
+    }
+
+    // Recorded only, at any time; a temporary machine and one with an owner cannot have it; the pane says when the
+    // login item is missing, registers it and says why a Register failed (ADR-0123 point 2, ADR-0104).
+    @Test func setsStartsAtLoginAndSaysWhenTheLoginItemIsMissing() async throws {
+        let machine = try await machine()
+        let daemon = FakeLaunchAgentControl(status: .enabled)
+        let loginJob = FakeLaunchAgentControl(status: .notRegistered)
+        let registration = ServiceRegistration(
+            control: daemon, loginJob: loginJob, isOnReadOnlyVolume: false, build: "build-1", openLoginItems: {},
+            whenRegistered: {})
+        let model = try await model(machine, pane: .power, registration: registration)
+        #expect(!model.startsAtLogin && model.canStartAtLogin && model.startAtLoginRefusal == nil)
+
+        await model.setStartsAtLogin(true)
+        #expect(model.startsAtLogin && model.error(of: .startsAtLogin) == nil)
+        #expect(try await library.machine(named: machine.name).startsAtLogin == true)
+        #expect(model.loginItemMissing && model.loginItemProblem == nil)
+        loginJob.answer(.failed("launchd refused it"))
+        await model.registerLoginJob()
+        #expect(model.loginItemMissing)
+        #expect(model.loginItemProblem?.description == "macOS didn't register OSMates' login item: launchd refused it")
+        await model.registerLoginJob()
+        #expect(loginJob.calls == ["register", "register"] && !model.loginItemMissing && model.loginItemProblem == nil)
+        loginJob.set(.notRegistered)
+        model.refreshLoginItem()
+        #expect(model.loginItemMissing, "read again as the pane shows")
+        daemon.set(.requiresApproval)
+        model.refreshLoginItem()
+        #expect(!model.loginItemMissing, "osmatesd itself waits for the person")
+
+        try await run(machine)
+        await model.setStartsAtLogin(false)
+        #expect(!model.startsAtLogin && control.appliedChanges.isEmpty, "a running worker takes nothing")
+        #expect(try await library.machine(named: machine.name).startsAtLogin == nil)
+
+        for (name, refusal) in [("temp", StartAtLogin.temporaryRefusal), ("owned", StartAtLogin.ownedRefusal)] {
+            var other = try await self.machine(name)
+            if name == "temp" {
+                other.isEphemeral = true
+            } else {
+                other.owner = MachineOwner(processIdentifier: 4242, startedAt: Date(timeIntervalSince1970: 4242))
+            }
+            try await store.update(other)
+            let refused = try await self.model(other, pane: .power)
+            #expect(!refused.canStartAtLogin && refused.startAtLoginRefusal == refusal)
+            await refused.setStartsAtLogin(true)
+            #expect(refused.error(of: .startsAtLogin) as? ServiceError == .invalidInput(refusal))
+            #expect(try await library.machine(named: name).startsAtLogin == nil)
+        }
     }
 
     @Test func restoresTheLastPanePerMachine() async throws {

@@ -7,14 +7,22 @@
     "machServices": {
       "app": "com.osmates.OSMates.Daemon.app",
       "commandLine": "com.osmates.OSMates.Daemon.cli",
-      "worker": "com.osmates.OSMates.Daemon.worker"
+      "worker": "com.osmates.OSMates.Daemon.worker",
+      "login": "com.osmates.OSMates.Daemon.login"
     },
     "signingIdentifiers": {
       "app": "com.osmates.OSMates",
       "commandLine": "com.osmates.OSMates.CLI",
       "worker": "com.osmates.OSMates.Worker",
+      "login": "com.osmates.OSMates.Daemon",
       "daemon": "com.osmates.OSMates.Daemon"
     }
+  },
+  "loginAgent": {
+    "plist": "com.osmates.OSMates.Login.plist",
+    "label": "com.osmates.OSMates.Login",
+    "bundleProgram": "Contents/Helpers/osmatesd",
+    "programArguments": ["osmatesd", "--login"]
   },
   "envelope": {
     "build": "build",

@@ -211,6 +211,29 @@ final class MachineSettingsUITests: XCTestCase {
         XCTAssertTrue(window.staticTexts["settings.keepingAwake"].waitForExistence(timeout: 30))
     }
 
+    // DV-12: the Power pane's Start at Login reaches the machine and `vm info`, and its footer says what a restart and
+    // FileVault do (ADR-0123).
+    @MainActor
+    func testPowerPaneStartsAtLogin() throws {
+        let (name, window) = try settingsWindow()
+        window.outlines.cells["Power"].click()
+        let toggle = window.descendants(matching: .any)["settings.startAtLogin"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        let footer = window.staticTexts["settings.startAtLoginFooter"]
+        XCTAssertTrue(
+            (footer.value as? String ?? footer.label).contains("With FileVault on, macOS can’t log in by itself"))
+
+        toggle.click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.startsAtLogin == true })
+        XCTAssertTrue(
+            try UITestSupport.osmates("vm", "info", name).contains(
+                "Starts without a window when the person logs in to the Mac"))
+        toggle.click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.startsAtLogin == nil })
+    }
+
     @MainActor
     func testASmallerSizeIsNotOffered() throws {
         let (name, window) = try settingsWindow()
