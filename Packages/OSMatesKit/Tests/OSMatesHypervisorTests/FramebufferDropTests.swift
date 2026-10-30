@@ -9,8 +9,8 @@ import UniformTypeIdentifiers
 @testable import OSMatesHypervisor
 
 // The pixel of the display under a drop or the person's pointer on its window, where the frame shows letterboxed and
-// the view's y grows upwards, the wheel's notches from the Mac's scrolling, the promise of a file dragged off it, and
-// the engine handing the person's input to the runner (ADR-0043).
+// the view's y grows upwards, the promise of a file dragged off it, and the engine handing the person's input to the
+// runner (ADR-0043).
 @Suite struct FramebufferDropTests {
     @MainActor final class Presented {
         var view: FramebufferView?
@@ -51,15 +51,15 @@ import UniformTypeIdentifiers
         // The router's keys and the view's pointer, in the order the window sent them.
         keys(.down(.control))
         for action in actions.dropFirst().dropLast() {
-            view.input(action)
+            view.input(.action(action))
         }
         keys(.up(.control))
 
-        var handed: [InputAction] = []
-        for await action in machine.windowInputs.prefix(actions.count) {
-            handed.append(action)
+        var handed: [WindowInput] = []
+        for await input in machine.windowInputs.prefix(actions.count) {
+            handed.append(input)
         }
-        #expect(handed == actions)
+        #expect(handed == actions.map(WindowInput.action))
     }
 
     // A receiver of the promise in another app has AppKit ask for the queue to write the file from on a queue of File
@@ -141,20 +141,5 @@ import UniformTypeIdentifiers
         let frame = FramebufferView.frame(of: 1600, 1000, in: CGRect(x: 0, y: 0, width: 1000, height: 1000))
         #expect(frame == CGRect(x: 0, y: 187.5, width: 1000, height: 625))
         #expect(FramebufferView.frame(of: 0, 1000, in: CGRect(x: 0, y: 0, width: 10, height: 10)) == nil)
-    }
-
-    // A mouse wheel's line is a notch; a trackpad's points make one every 40, the rest waiting for the next scroll.
-    // AppKit's deltas move the content: up is positive, and turns the wheel up, which is negative.
-    @Test func turnsScrollingIntoNotches() {
-        var wheel = ScrollNotches()
-        #expect(wheel.add(deltaX: 0, deltaY: 1, isPrecise: false) == (0, -1), "a line up")
-        #expect(wheel.add(deltaX: 0, deltaY: -3, isPrecise: false) == (0, 3), "three lines down")
-        #expect(wheel.add(deltaX: 0, deltaY: 0.4, isPrecise: false) == (0, 0))
-        #expect(wheel.add(deltaX: 0, deltaY: 0.7, isPrecise: false) == (0, -1), "parts of a line add up")
-
-        var trackpad = ScrollNotches()
-        #expect(trackpad.add(deltaX: 0, deltaY: -25, isPrecise: true) == (0, 0))
-        #expect(trackpad.add(deltaX: 0, deltaY: -25, isPrecise: true) == (0, 1))
-        #expect(trackpad.add(deltaX: 90, deltaY: 0, isPrecise: true) == (-2, 0), "to the left")
     }
 }

@@ -25,7 +25,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
 
     nonisolated let events: AsyncStream<MachineEvent>
     // VZVirtualMachineView hands the person's input to the guest itself.
-    nonisolated let windowInputs = AsyncStream<InputAction> { $0.finish() }
+    nonisolated let windowInputs = AsyncStream<WindowInput> { $0.finish() }
 
     private let virtualMachine: VZVirtualMachine
     private let eventContinuation: AsyncStream<MachineEvent>.Continuation
@@ -790,6 +790,10 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         try await InputSynthesizer(
             view: displayView, display: display, state: input, keyboard: keyboard, pointer: pointer
         ).perform(actions)
+    }
+
+    func perform(_ pointer: WindowPointer) async throws {
+        throw VirtualizationError.inputFailed("the window's mouse and pinch go to engine machines only")
     }
 
     func releaseHeldInput() async {

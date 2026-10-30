@@ -1,13 +1,19 @@
 import AppKit
+import OSMatesApplication
 import OSMatesDomain
 import QuartzCore
 import UniformTypeIdentifiers
+import os
 
 // Draws only when something new waits, and not at all while nobody sees it (FX-07, ADR-0048).
 @MainActor
 final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDelegate, HypervisorDisplayView {
     private let display: MachineDisplay
-    let input: @Sendable (InputAction) -> Void
+    let input: @Sendable (WindowInput) -> Void
+    // The tablet's wheel resolution, or with true the mouse's.
+    private let wheelResolution: @Sendable (_ ofMouse: Bool) -> USBInput.WheelResolution
+    private let guestCursor: @Sendable () -> DisplayPoint?
+    private let macPointer: MacPointer
     private let dropFiles: HypervisorEngine.DropHandler?
     nonisolated private let dragOut: HypervisorEngine.DragOut?
     private var link: CADisplayLink?
@@ -16,9 +22,21 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     private var shownFrame: FrameID?
     private var shownFramebuffer: (width: Int, height: Int, isGPU: Bool)?
     private var occlusion: (any NSObjectProtocol)?
-    // The person's buttons down in the guest, the wheel's part of a notch, and the drag off the view.
+    private var windowObservers: [any NSObjectProtocol] = []
+    // The person's buttons down in the guest, the wheel's part of a unit, and the drag off the view.
     private var pressed: Set<MouseButton> = []
-    private var scrolled = ScrollNotches()
+    private var scrolled = ScrollAccumulator()
+    // Where a pinch that sent a step is, until its end goes.
+    private var pinching: DisplayPoint?
+    // Capture Pointer: where the Mac's pointer was, the mouse's buttons down, and the motion's part of a pixel.
+    private(set) var holdsPointer = false
+    private var heldFrom: CGPoint?
+    private var heldButtons: Set<MouseButton> = []
+    private var heldMotion = (x: 0.0, y: 0.0)
+    // macOS adds a warp's distance to the next move's deltas: where the view last warped the pointer, and the distance
+    // not yet taken off, in points with y down.
+    private var warpedTo: CGPoint?
+    private var warpedBy = (x: 0.0, y: 0.0)
     private var leaving = Leaving.inside
     private var lastDrag: NSEvent?
     // Each drag off the view asks anew; an answer to one before is let go.
@@ -30,11 +48,16 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     init(
-        display: MachineDisplay, input: @escaping @Sendable (InputAction) -> Void,
+        display: MachineDisplay, input: @escaping @Sendable (WindowInput) -> Void,
+        wheelResolution: @escaping @Sendable (_ ofMouse: Bool) -> USBInput.WheelResolution = { _ in .whole },
+        guestCursor: @escaping @Sendable () -> DisplayPoint? = { nil }, macPointer: MacPointer = .system,
         dropFiles: HypervisorEngine.DropHandler? = nil, dragOut: HypervisorEngine.DragOut? = nil
     ) {
         self.display = display
         self.input = input
+        self.wheelResolution = wheelResolution
+        self.guestCursor = guestCursor
+        self.macPointer = macPointer
         self.dropFiles = dropFiles
         self.dragOut = dragOut
         super.init(frame: .zero)
@@ -59,7 +82,11 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         super.viewDidMoveToWindow()
         occlusion.map(NotificationCenter.default.removeObserver)
         occlusion = nil
+        windowObservers.forEach(NotificationCenter.default.removeObserver)
+        windowObservers = []
         guard let window else {
+            endPinch()
+            _ = holdPointer(false)
             display.onChange(nil)
             link?.invalidate()
             link = nil
@@ -79,7 +106,32 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.followVisibility() }
         }
+        observeGeometry(of: window)
         followVisibility()
+    }
+
+    // A pinch ends when the window resigns key; the held pointer goes back to the image's centre whenever the image
+    // moves on screen.
+    private func observeGeometry(of window: NSWindow) {
+        let center = NotificationCenter.default
+        windowObservers = [
+            center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) {
+                [weak self] _ in
+                MainActor.assumeIsolated { self?.endPinch() }
+            }
+        ]
+        let moves: [(Notification.Name, AnyObject?)] = [
+            (NSWindow.didMoveNotification, window), (NSWindow.didResizeNotification, window),
+            (NSWindow.didChangeScreenNotification, window), (NSWindow.didChangeBackingPropertiesNotification, window),
+            (NSWindow.didEnterFullScreenNotification, window), (NSWindow.didExitFullScreenNotification, window),
+            (NSApplication.didChangeScreenParametersNotification, nil),
+        ]
+        for (name, object) in moves {
+            windowObservers.append(
+                center.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.recentrePointer() }
+                })
+        }
     }
 
     private func followVisibility() {
@@ -138,17 +190,24 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     // Which framebuffer shows, and its size, for the pointer's pixels and the hidden cursor.
-    private func followFramebuffer() {
+    func followFramebuffer() {
         guard let shown = display.shownFramebuffer else { return }
         schedule.showsGPU = shown.isGPU
         guard shownFramebuffer.map({ $0 != shown }) ?? true else { return }
         shownFramebuffer = shown
         window?.invalidateCursorRects(for: self)
+        recentrePointer()
     }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         window?.invalidateCursorRects(for: self)
+        recentrePointer()
+    }
+
+    override func setFrameOrigin(_ newOrigin: NSPoint) {
+        super.setFrameOrigin(newOrigin)
+        recentrePointer()
     }
 
     // MARK: - The person's keys
@@ -180,8 +239,9 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         image: NSImage(size: NSSize(width: 1, height: 1), flipped: false) { _ in true }, hotSpot: .zero)
 
     override func mouseMoved(with event: NSEvent) {
+        guard !holdsPointer else { return heldMove(event) }
         guard let point = pixel(of: event) else { return }
-        input(.move(to: point))
+        input(.action(.move(to: point)))
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -225,17 +285,62 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     override func scrollWheel(with event: NSEvent) {
+        scroll(
+            deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY, isPrecise: event.hasPreciseScrollingDeltas,
+            phase: event.phase, at: pixel(of: event))
+    }
+
+    // A trackpad's momentum goes too, so the Mac's inertia reaches the guest as more wheel events.
+    func scroll(deltaX: Double, deltaY: Double, isPrecise: Bool, phase: NSEvent.Phase, at point: DisplayPoint?) {
         let notches = scrolled.add(
-            deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY,
-            isPrecise: event.hasPreciseScrollingDeltas)
-        guard notches.x != 0 || notches.y != 0, let point = pixel(of: event) else { return }
-        input(.scroll(at: point, deltaX: Double(notches.x), deltaY: Double(notches.y), modifiers: []))
+            deltaX: deltaX, deltaY: deltaY, isPrecise: isPrecise, beginsGesture: Self.begins(phase),
+            pixelsPerPoint: pixelsPerPoint, scale: display.scale, resolution: wheelResolution(holdsPointer))
+        guard notches.x != 0 || notches.y != 0 else { return }
+        if holdsPointer {
+            input(.pointer(.mouse(MouseReport(buttons: heldButtons, wheelX: notches.x, wheelY: notches.y))))
+            return
+        }
+        guard let point else { return }
+        input(.action(.scroll(at: point, deltaX: notches.x, deltaY: notches.y, modifiers: [])))
+    }
+
+    override func magnify(with event: NSEvent) {
+        pinch(magnification: event.magnification, phase: event.phase, at: nearestPixel(of: event))
+    }
+
+    // A pinch is Control and the vertical wheel at its first point; rotation and smart zoom go nowhere.
+    func pinch(magnification: Double, phase: NSEvent.Phase, at point: DisplayPoint?) {
+        guard !holdsPointer else { return }
+        let notches = scrolled.zoom(
+            magnification: magnification, beginsGesture: Self.begins(phase), resolution: wheelResolution(false))
+        let ends = phase.contains(.ended) || phase.contains(.cancelled)
+        if notches != 0, let point = pinching ?? point {
+            pinching = ends ? nil : point
+            input(.pointer(.zoom(at: point, notches: notches, ends: ends)))
+        } else if ends {
+            endPinch()
+        }
+    }
+
+    private func endPinch() {
+        guard let point = pinching else { return }
+        pinching = nil
+        input(.pointer(.zoom(at: point, notches: 0, ends: true)))
+    }
+
+    private static func begins(_ phase: NSEvent.Phase) -> Bool {
+        phase.contains(.began) || phase.contains(.mayBegin)
     }
 
     private func press(_ button: MouseButton, _ event: NSEvent) {
+        guard !holdsPointer else {
+            heldButtons.insert(button)
+            input(.pointer(.mouse(MouseReport(buttons: heldButtons))))
+            return
+        }
         guard let point = pixel(of: event) else { return }
         pressed.insert(button)
-        input(.buttonDown(button, at: point))
+        input(.action(.buttonDown(button, at: point)))
     }
 
     // Wherever it comes up, at the display's edge off the frame.
@@ -243,14 +348,19 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         if button == .left {
             leaving = .inside
         }
+        if heldButtons.remove(button) != nil {
+            input(.pointer(.mouse(MouseReport(buttons: heldButtons))))
+            return
+        }
         guard pressed.remove(button) != nil, let point = nearestPixel(of: event) else { return }
-        input(.buttonUp(button, at: point))
+        input(.action(.buttonUp(button, at: point)))
     }
 
     // Off the view, a drag of the left button asks the guest once for its files.
     private func drag(_ event: NSEvent) {
+        guard !holdsPointer else { return heldMove(event) }
         guard !pressed.isEmpty, let point = nearestPixel(of: event) else { return }
-        input(.move(to: point))
+        input(.action(.move(to: point)))
         lastDrag = event
         guard pressed.contains(.left), leaving == .inside, dragOut != nil,
             !bounds.contains(convert(event.locationInWindow, from: nil))
@@ -273,6 +383,12 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
             at: convert(event.locationInWindow, from: nil), in: bounds, width: size.width, height: size.height)
     }
 
+    // Guest pixels per point of the view, as the image is shown.
+    private var pixelsPerPoint: Double {
+        guard let size = display.size, let frame = Self.frame(of: size.width, size.height, in: bounds) else { return 1 }
+        return Double(size.width) / frame.width
+    }
+
     // NSEvent's numbers: 2 is the middle button, 3 and 4 the side ones.
     private static func button(_ number: Int) -> MouseButton? {
         switch number {
@@ -281,6 +397,100 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         case 4: .forward
         default: nil
         }
+    }
+
+    // MARK: - Capture Pointer (ADR-0113)
+
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "input")
+
+    func holdPointer(_ holds: Bool) -> Bool {
+        guard holds != holdsPointer else { return true }
+        guard holds else {
+            releasePointer()
+            return true
+        }
+        guard window != nil, let centre = imageCentre() else { return false }
+        endPinch()
+        heldFrom = macPointer.location()
+        heldMotion = (0, 0)
+        (warpedTo, warpedBy) = (heldFrom, (0, 0))
+        holdsPointer = true
+        warp(to: centre)
+        macPointer.associate(false)
+        macPointer.hide()
+        return true
+    }
+
+    // The Mac's pointer comes back where the guest's cursor is, when the guest shows one, else where it was.
+    private func releasePointer() {
+        holdsPointer = false
+        if !heldButtons.isEmpty {
+            heldButtons = []
+            input(.pointer(.mouse(MouseReport())))
+        }
+        // Associating after the warp keeps macOS from holding the pointer still for a moment after it.
+        if let back = guestCursor().flatMap(quartzPoint(of:)) ?? heldFrom ?? imageCentre() {
+            macPointer.warp(back)
+        }
+        macPointer.associate(true)
+        macPointer.unhide()
+        (heldFrom, warpedTo, warpedBy) = (nil, nil, (0, 0))
+    }
+
+    func recentrePointer() {
+        guard holdsPointer, let centre = imageCentre() else { return }
+        warp(to: centre)
+    }
+
+    private func warp(to point: CGPoint) {
+        if let from = warpedTo {
+            warpedBy.x += point.x - from.x
+            warpedBy.y += point.y - from.y
+        }
+        warpedTo = point
+        macPointer.warp(point)
+    }
+
+    // AppKit's deltas are points, positive right and down, as the mouse's motion, with the view's warps in them.
+    private func heldMove(_ event: NSEvent) {
+        Self.logger.debug("held move \(event.deltaX, privacy: .public) \(event.deltaY, privacy: .public)")
+        let ratio = pixelsPerPoint
+        heldMotion.x += (Double(event.deltaX) - warpedBy.x) * ratio
+        heldMotion.y += (Double(event.deltaY) - warpedBy.y) * ratio
+        warpedBy = (0, 0)
+        let (x, y) = (heldMotion.x.rounded(.towardZero), heldMotion.y.rounded(.towardZero))
+        heldMotion.x -= x
+        heldMotion.y -= y
+        guard x != 0 || y != 0 else { return }
+        input(.pointer(.mouse(MouseReport(deltaX: Int(x), deltaY: Int(y), buttons: heldButtons))))
+    }
+
+    private func imageCentre() -> CGPoint? {
+        guard let size = display.size, let frame = Self.frame(of: size.width, size.height, in: bounds) else {
+            return nil
+        }
+        return quartzPoint(CGPoint(x: frame.midX, y: frame.midY))
+    }
+
+    // The middle of the guest's pixel on screen.
+    private func quartzPoint(of pixel: DisplayPoint) -> CGPoint? {
+        guard let size = display.size, let frame = Self.frame(of: size.width, size.height, in: bounds) else {
+            return nil
+        }
+        let x = min(max(pixel.x, 0), size.width - 1)
+        let y = min(max(pixel.y, 0), size.height - 1)
+        let scale = frame.width / CGFloat(size.width)
+        return quartzPoint(
+            CGPoint(
+                x: frame.minX + (CGFloat(x) + 0.5) * scale,
+                y: frame.minY + (CGFloat(size.height - y) - 0.5) * scale))
+    }
+
+    // A point of the view in the global display space.
+    private func quartzPoint(_ point: CGPoint) -> CGPoint? {
+        guard let window, let height = macPointer.primaryScreenHeight() else { return nil }
+        let screen = window.convertPoint(toScreen: convert(point, to: nil))
+        return CGPoint(x: screen.x, y: height - screen.y)
     }
 
     // MARK: - Files dragged off the view
@@ -295,7 +505,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
             return
         }
         pressed.remove(.left)
-        input(.buttonUp(.left, at: point))
+        input(.action(.buttonUp(.left, at: point)))
         leaving = .dragging
         let location = convert(event.locationInWindow, from: nil)
         let items = files.enumerated().map { index, file in draggingItem(file, at: location, index: index) }
@@ -375,13 +585,13 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     }
 
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        guard guestPoint(of: sender) != nil, !files(of: sender).isEmpty else { return [] }
+        guard !holdsPointer, guestPoint(of: sender) != nil, !files(of: sender).isEmpty else { return [] }
         return .copy
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         let files = files(of: sender)
-        guard let dropFiles, let point = guestPoint(of: sender), !files.isEmpty else { return false }
+        guard !holdsPointer, let dropFiles, let point = guestPoint(of: sender), !files.isEmpty else { return false }
         dropFiles(files, point)
         return true
     }
@@ -439,23 +649,5 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     private static func seconds(_ duration: Duration) -> TimeInterval {
         let (seconds, attoseconds) = duration.components
         return max(0, Double(seconds) + Double(attoseconds) / 1e18)
-    }
-}
-
-// The wheel's whole notches from the Mac's scrolling: a mouse wheel's line is a notch, and a trackpad's points make
-// one every `pointsPerNotch`. AppKit's deltas move the content, so the wheel turns the other way.
-struct ScrollNotches {
-    static let pointsPerNotch = 40.0
-    private var x = 0.0
-    private var y = 0.0
-
-    mutating func add(deltaX: Double, deltaY: Double, isPrecise: Bool) -> (x: Int, y: Int) {
-        let scale = isPrecise ? 1 / Self.pointsPerNotch : 1
-        x -= deltaX * scale
-        y -= deltaY * scale
-        let notches = (x: Int(x.rounded(.towardZero)), y: Int(y.rounded(.towardZero)))
-        x -= Double(notches.x)
-        y -= Double(notches.y)
-        return notches
     }
 }
