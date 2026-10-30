@@ -72,25 +72,41 @@ struct ConfigurationFile: Hashable, Sendable {
     enum Format: Hashable, Sendable {
         case json
         case toml
+        case yaml
     }
 
     let url: URL
     let format: Format
     let path: [String]
     let shape: EntryShape
+    // The mode of the file's own folder when the write makes it.
+    let directoryMode: Int?
+    // The folder of the Hermes profile the file is in, when Hermes would refuse to start in it.
+    let missingProfile: URL?
 
     static func json(_ url: URL, at parent: String..., shape: EntryShape = .plain) -> ConfigurationFile {
-        ConfigurationFile(url: url, format: .json, path: parent + ["osmates"], shape: shape)
+        ConfigurationFile(
+            url: url, format: .json, path: parent + ["osmates"], shape: shape, directoryMode: nil, missingProfile: nil)
     }
 
     static func toml(_ url: URL) -> ConfigurationFile {
-        ConfigurationFile(url: url, format: .toml, path: ["mcp_servers", "osmates"], shape: .plain)
+        ConfigurationFile(
+            url: url, format: .toml, path: ["mcp_servers", "osmates"], shape: .plain, directoryMode: nil,
+            missingProfile: nil)
+    }
+
+    // Hermes Agent makes its home 0700.
+    static func yaml(_ url: URL, missingProfile: URL?) -> ConfigurationFile {
+        ConfigurationFile(
+            url: url, format: .yaml, path: ["mcp_servers", "osmates"], shape: .hermes, directoryMode: 0o700,
+            missingProfile: missingProfile)
     }
 
     func document(_ text: String) -> any ConfigurationDocument {
         switch format {
         case .json: JSONCDocument(text)
         case .toml: TOMLDocument(text)
+        case .yaml: YAMLDocument(text)
         }
     }
 }
@@ -102,6 +118,12 @@ enum EntryShape: Hashable, Sendable {
     case zed
     case cline
     case openCode
+    case hermes
+
+    // An install sets only the entry's own values and keeps the person's other members of it.
+    var keepsOtherMembers: Bool {
+        self == .hermes
+    }
 
     func entry(for command: ServerCommand) -> ConfigValue {
         let path = ConfigValue.string(command.path)
@@ -122,6 +144,29 @@ enum EntryShape: Hashable, Sendable {
                 ("type", .string("local")),
                 ("command", .array(([command.path] + command.arguments).map(ConfigValue.string))),
             ])
+        // Elicitation off: Hermes declines every URL question, which would end each call that waits for the person.
+        case .hermes:
+            .object([
+                ("command", path), ("args", arguments), ("enabled", .bool(true)),
+                ("elicitation", .object([("enabled", .bool(false))])),
+            ])
+        }
+    }
+
+    // Hermes reads `enabled` as tools/mcp_tool_common.py `mcp_server_enabled` does.
+    func isTurnedOff(_ entry: ConfigValue) -> Bool {
+        switch self {
+        case .hermes:
+            switch entry["enabled"] {
+            case .bool(let enabled)?: !enabled
+            case .number(let enabled)?: enabled == 0
+            case .string(let enabled)?:
+                ["false", "0", "no", "off"].contains(
+                    enabled.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+            default: false
+            }
+        case .cline: entry["disabled"] == .bool(true)
+        default: false
         }
     }
 
@@ -220,6 +265,125 @@ extension MCPClient {
                     .toml(xcode.appending(path: "codex/config.toml")),
                 ],
                 markers: [xcode]),
+            MCPClient(
+                id: "hermes", name: "Hermes Agent", nextStep: .newSession,
+                files: [hermesConfiguration(home: home, environment: environment)],
+                locatedBy: ["HERMES_HOME", "HERMES_DATA_DIR_SUFFIX"]),
         ]
+    }
+
+    // The file a bare `hermes` reads, as hermes_cli/main.py `_apply_profile_override` finds it.
+    private static func hermesConfiguration(home: URL, environment: [String: String]) -> ConfigurationFile {
+        let native = home.appending(path: ".hermes" + (environment["HERMES_DATA_DIR_SUFFIX"] ?? ""))
+        let variable = (environment["HERMES_HOME"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let hermesHome = variable.isEmpty ? nil : URL(filePath: expandingHermesHome(variable, home, environment))
+        let root = hermesHome.map { hermesRoot(of: $0, native: native) } ?? native
+        let profiles = (hermesHome ?? native).appending(path: "profiles")
+        let folder =
+            if let hermesHome, hermesHome.deletingLastPathComponent().lastPathComponent == "profiles" {
+                hermesHome
+            } else if let name = activeProfile(in: root), name != "default", isLiveProfile(name, in: profiles) {
+                profiles.appending(path: name)
+            } else {
+                hermesHome ?? native
+            }
+        return .yaml(folder.appending(path: "config.yaml"), missingProfile: missingProfile(folder, root: root))
+    }
+
+    // hermes_constants.py `_hermes_root_of`.
+    private static func hermesRoot(of hermesHome: URL, native: URL) -> URL {
+        if resolved(hermesHome).starts(with: resolved(native)) { return native }
+        let parent = hermesHome.deletingLastPathComponent()
+        return parent.lastPathComponent == "profiles" ? parent.deletingLastPathComponent() : hermesHome
+    }
+
+    // What hermes_constants.py `assert_named_profile_home_live` refuses.
+    private static func missingProfile(_ folder: URL, root: URL) -> URL? {
+        guard let profile = namedProfile(holding: folder, root: root) else { return nil }
+        let tombstone = profile.deletingLastPathComponent().appending(path: ".deleted/" + profile.lastPathComponent)
+        let manager = FileManager.default
+        return manager.fileExists(atPath: tombstone.path) || !manager.fileExists(atPath: profile.path) ? profile : nil
+    }
+
+    // hermes_constants.py `named_profile_home`: the `<root>/profiles/<name>` that is or holds the folder.
+    private static func namedProfile(holding folder: URL, root: URL) -> URL? {
+        var candidate = folder.standardizedFileURL
+        while candidate.pathComponents.count > 1 {
+            let profiles = candidate.deletingLastPathComponent()
+            if profiles.lastPathComponent == "profiles", !candidate.lastPathComponent.hasPrefix("."),
+                isHermesProfiles(profiles, root: root)
+            {
+                return candidate
+            }
+            if candidate.lastPathComponent == ".hermes" { return nil }
+            candidate.deleteLastPathComponent()
+        }
+        return nil
+    }
+
+    // hermes_constants.py `_is_hermes_profiles_root`.
+    private static func isHermesProfiles(_ profiles: URL, root: URL) -> Bool {
+        let parent = profiles.deletingLastPathComponent()
+        if parent.lastPathComponent == ".hermes" { return true }
+        var isFolder: ObjCBool = false
+        if FileManager.default.fileExists(atPath: profiles.appending(path: ".deleted").path, isDirectory: &isFolder),
+            isFolder.boolValue
+        {
+            return true
+        }
+        if ["config.yaml", ".env", "state.db"].contains(where: {
+            FileManager.default.fileExists(atPath: parent.appending(path: $0).path)
+        }) {
+            return true
+        }
+        return resolved(parent) == resolved(root)
+    }
+
+    // `$NAME` and `${NAME}` from the environment, left as written when unset, then a leading `~`.
+    private static func expandingHermesHome(_ value: String, _ home: URL, _ environment: [String: String]) -> String {
+        let expanded = value.replacing(/\$(?:([A-Za-z0-9_]+)|\{([^}]*)\})/) { match in
+            environment[String(match.output.1 ?? match.output.2 ?? "")] ?? String(match.output.0)
+        }
+        guard expanded == "~" || expanded.hasPrefix("~/") else { return expanded }
+        let base = home.path(percentEncoded: false)
+        return (base.hasSuffix("/") ? String(base.dropLast()) : base) + expanded.dropFirst()
+    }
+
+    // The name `hermes profile use` keeps, read as Hermes reads it, when it can name a profile.
+    private static func activeProfile(in root: URL) -> String? {
+        guard let data = try? Data(contentsOf: root.appending(path: "active_profile")),
+            let text = String(validating: data, as: UTF8.self)
+        else { return nil }
+        let name = text.trimmingPrefix("\u{FEFF}").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return name.wholeMatch(of: /[a-z0-9][a-z0-9_-]{0,63}/) == nil ? nil : name
+    }
+
+    // A folder that holds a file Hermes marks a profile with, and that no tombstone in `profiles/.deleted` names.
+    private static func isLiveProfile(_ name: String, in profiles: URL) -> Bool {
+        let folder = profiles.appending(path: name)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue,
+            !FileManager.default.fileExists(atPath: profiles.appending(path: ".deleted").appending(path: name).path)
+        else { return false }
+        return ["config.yaml", ".env", "SOUL.md", "profile.yaml", "auth.json", "state.db"].contains { marker in
+            let attributes = try? FileManager.default.attributesOfItem(atPath: folder.appending(path: marker).path)
+            let type = attributes?[.type] as? FileAttributeType
+            return type == .typeRegular || type == .typeSymbolicLink
+        }
+    }
+
+    // The path with the links of its existing part resolved, as Python's `Path.resolve()`.
+    private static func resolved(_ url: URL) -> [String] {
+        var existing = url.standardizedFileURL
+        var rest: [String] = []
+        while existing.pathComponents.count > 1 {
+            if let real = realpath(existing.path(percentEncoded: false), nil) {
+                defer { free(real) }
+                return URL(filePath: String(cString: real)).pathComponents + rest
+            }
+            rest.insert(existing.lastPathComponent, at: 0)
+            existing.deleteLastPathComponent()
+        }
+        return url.standardizedFileURL.pathComponents
     }
 }

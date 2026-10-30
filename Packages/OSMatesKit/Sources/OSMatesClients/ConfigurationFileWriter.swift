@@ -3,7 +3,7 @@ import Foundation
 // Writes a planned change over the file it was planned from, or the target of its symlink: nothing when the file
 // changed since the plan, a backup of what was there first, and a temporary file with the file's mode renamed over it.
 struct ConfigurationFileWriter {
-    // For a file or a folder the change makes.
+    // For a file the change makes, and the mode of its own folder when the change makes it.
     var fileMode = 0o600
     var directoryMode: Int?
 
@@ -28,8 +28,10 @@ struct ConfigurationFileWriter {
         }
         let directory = target.deletingLastPathComponent()
         if !manager.fileExists(atPath: directory.path) {
+            // Folders above the file's own follow the umask, as `mkdir -p` makes them.
+            try manager.createDirectory(at: directory.deletingLastPathComponent(), withIntermediateDirectories: true)
             try manager.createDirectory(
-                at: directory, withIntermediateDirectories: true,
+                at: directory, withIntermediateDirectories: false,
                 attributes: directoryMode.map { [.posixPermissions: $0] })
         }
         let temporary = directory.appending(path: ".\(target.lastPathComponent).osmates-\(UUID().uuidString)")

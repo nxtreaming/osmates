@@ -86,6 +86,36 @@ enum ConfigValue: Sendable {
         }
     }
 
+    // `key:` with a non-empty object's members below it, one `unit` deeper, and any other value on the key's line.
+    func yaml(key: String, at indentation: String, unit: String) -> String {
+        guard case .object(let members) = self, !members.isEmpty else {
+            return indentation + key + ": " + yamlInline + "\n"
+        }
+        return indentation + key + ":\n"
+            + members.map { $0.value.yaml(key: $0.key, at: indentation + unit, unit: unit) }.joined()
+    }
+
+    private var yamlInline: String {
+        switch self {
+        case .string(let value):
+            yamlQuoted(value)
+        case .number(let value):
+            "\(value)"
+        case .bool(let value):
+            value ? "true" : "false"
+        case .array(let items):
+            "[" + items.map(\.yamlInline).joined(separator: ", ") + "]"
+        case .object(let members):
+            "{" + members.map { $0.key + ": " + $0.value.yamlInline }.joined(separator: ", ") + "}"
+        }
+    }
+
+    // Each value of an object that is not itself a non-empty object, with the keys that reach it.
+    var leaves: [(path: [String], value: ConfigValue)] {
+        guard case .object(let members) = self, !members.isEmpty else { return [([], self)] }
+        return members.flatMap { member in member.value.leaves.map { ([member.key] + $0.path, $0.value) } }
+    }
+
     static func nested(_ value: ConfigValue, under path: some Collection<String>) -> ConfigValue {
         path.reversed().reduce(value) { .object([(key: $1, value: $0)]) }
     }
@@ -114,8 +144,8 @@ extension ConfigValue: Equatable {
     }
 }
 
-// The escapes JSON strings and TOML basic strings share.
-private func quoted(_ value: String) -> String {
+// The escapes JSON strings, TOML basic strings and YAML double-quoted strings share.
+private func quoted(_ value: String, escaping escaped: (Unicode.Scalar) -> Bool = { _ in false }) -> String {
     var result = "\""
     for scalar in value.unicodeScalars {
         switch scalar {
@@ -126,9 +156,15 @@ private func quoted(_ value: String) -> String {
         case "\t": result += "\\t"
         case "\u{8}": result += "\\b"
         case "\u{C}": result += "\\f"
-        case _ where scalar.value < 0x20 || scalar.value == 0x7F: result += String(format: "\\u%04X", scalar.value)
+        case _ where scalar.value < 0x20 || scalar.value == 0x7F || escaped(scalar):
+            result += String(format: "\\u%04X", scalar.value)
         default: result.unicodeScalars.append(scalar)
         }
     }
     return result + "\""
+}
+
+// YAML 1.1 forbids these characters or reads them as line breaks (5.1, 5.2, 5.4).
+private func yamlQuoted(_ value: String) -> String {
+    quoted(value) { (0x80...0x9F).contains($0.value) || [0x2028, 0x2029, 0xFEFF, 0xFFFE, 0xFFFF].contains($0.value) }
 }
