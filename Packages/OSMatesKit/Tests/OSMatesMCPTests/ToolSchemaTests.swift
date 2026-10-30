@@ -9,12 +9,21 @@ import Testing
 // - Claude Code drops every tool of a server when one outputSchema's root is not an object;
 // - Gemini wants one string type on every node, and enum only on strings;
 // - Codex keeps a schema whole only under 5,000 bytes, and names must fit ^[a-zA-Z0-9_-]{1,64}$;
-// - Claude Code cuts descriptions at 2,048 characters.
+// - Claude Code cuts the instructions and a description it loads up front at 4,096 characters;
+// - OpenAI's Chat Completions refuses a function description over 1,024 characters, and VS Code cuts a parameter's
+//   there;
+// - Codex budgets its Agent Plugins' MCP tools at 8,000 bytes a tool and 64,000 in all, and asks servers to keep the
+//   instructions' first 512 characters self-contained (ADR-0120).
+// Characters are UTF-16 code units, as those clients count them.
 enum ToolSchemaRules {
     static let types: Set<String> = ["object", "array", "string", "number", "integer", "boolean"]
     static let forbidden = ["anyOf", "oneOf", "allOf", "not", "const", "if", "then", "else", "$ref", "$defs"]
     static let maximumSize = 5000
-    static let maximumDescription = 2048
+    static let maximumDescription = 1024
+    static let maximumInstructions = 4096
+    static let maximumOpening = 512
+    static let maximumTool = 8000
+    static let maximumListing = 64_000
 
     static func violations(of tool: MCPTool) -> [String] {
         var found: [String] = []
@@ -23,8 +32,8 @@ enum ToolSchemaRules {
         {
             found.append("the name \(tool.name) does not fit ^[a-zA-Z0-9_-]{1,64}$")
         }
-        if tool.description.isEmpty || tool.description.count > maximumDescription {
-            found.append("the description has \(tool.description.count) characters")
+        if tool.description.isEmpty || tool.description.utf16.count > maximumDescription {
+            found.append("the description has \(tool.description.utf16.count) characters")
         }
         found += root(tool.inputSchema, "inputSchema")
         if let output = tool.outputSchema {
@@ -48,6 +57,9 @@ enum ToolSchemaRules {
         var found: [String] = []
         guard let type = members["type"]?.stringValue, types.contains(type) else {
             return ["\(path) has no single type"]
+        }
+        if let text = members["description"]?.stringValue, text.utf16.count > maximumDescription {
+            found.append("\(path) has a description of \(text.utf16.count) characters")
         }
         for keyword in forbidden where members[keyword] != nil {
             found.append("\(path) uses \(keyword)")
@@ -116,11 +128,14 @@ enum ToolSchemaRules {
         }
     }
 
-    // Each tool's operations are what a profile lists it by and what osmatesd holds its session to (ADR-0077).
+    // Each tool's operations are what a profile lists it by and what osmatesd holds its session to; one kind a tool,
+    // two for vm_run (ADR-0077, ADR-0120).
     @Test func everyToolDeclaresItsOperations() {
         let names = Set(VirtualMachineToolbox.allTools.map(\.name))
         #expect(Set(VirtualMachineToolbox.operations.keys) == names)
         #expect(VirtualMachineToolbox.operations.values.allSatisfy { !$0.isEmpty })
+        #expect(VirtualMachineToolbox.operations.filter { $0.value.count > 1 }.keys.sorted() == ["vm_run"])
+        #expect(VirtualMachineToolbox.operations["vm_run"] == [.run, .copy])
     }
 
     @Test func theControlToolsAreThere() throws {
@@ -181,7 +196,19 @@ enum ToolSchemaRules {
     }
 
     @Test func theInstructionsFitInClaudeCode() {
-        #expect(VirtualMachineToolbox.instructions.count <= ToolSchemaRules.maximumDescription)
+        #expect(VirtualMachineToolbox.instructions.utf16.count <= ToolSchemaRules.maximumInstructions)
+    }
+
+    // The first sentence says what the server does and when to use it, within the 512 characters Codex asks servers to
+    // keep self-contained (ADR-0120).
+    @Test func theInstructionsOpenWithWhatAndWhen() throws {
+        let instructions = VirtualMachineToolbox.instructions
+        let end = try #require(instructions.firstRange(of: ". "))
+        let opening = instructions[..<end.lowerBound]
+
+        #expect(opening.utf16.count <= ToolSchemaRules.maximumOpening)
+        #expect(opening.hasPrefix("OSMates runs "))
+        #expect(opening.contains(" use it when "))
     }
 
     // The model learns once where the guest's words are (ADR-0102).
@@ -200,18 +227,42 @@ enum ToolSchemaRules {
 
     @Test func theRulesCatchWhatClientsReject() {
         let bad = MCPTool(
-            name: "bad tool", title: "", description: "",
+            name: "bad tool", title: "", description: String(repeating: "a", count: 1025),
             inputSchema: [
                 "type": "object", "anyOf": [],
                 "properties": [
                     "a": ["type": ["string", "null"]], "b": ["type": "boolean", "enum": [true]], "c": ["type": "array"],
                     "d": ["type": "object", "additionalProperties": ["type": "string"], "properties": [:]],
+                    "e": ["type": "string", "description": .string(String(repeating: "a", count: 1025))],
                 ],
             ],
             outputSchema: ["oneOf": []], annotations: [:])
 
         let violations = ToolSchemaRules.violations(of: bad)
 
-        #expect(violations.count == 9, "\(violations)")
+        #expect(violations.count == 10, "\(violations)")
+        #expect(violations.contains("the description has 1025 characters"))
+        #expect(violations.contains("inputSchema.e has a description of 1025 characters"))
+    }
+
+    // 513 emoji are 513 Characters and 1,026 UTF-16 code units, which the clients count (ADR-0120).
+    @Test func theRulesHoldDescriptionsTo1024CodeUnits() {
+        func tool(_ description: String, parameter: String = "p") -> MCPTool {
+            MCPTool(
+                name: "ok", title: "", description: description,
+                inputSchema: [
+                    "type": "object", "properties": ["p": ["type": "string", "description": .string(parameter)]],
+                ],
+                annotations: [:])
+        }
+        let longest = String(repeating: "a", count: 1024)
+        let wide = String(repeating: "\u{1F600}", count: 513)
+
+        #expect(ToolSchemaRules.violations(of: tool(longest, parameter: longest)) == [])
+        #expect(ToolSchemaRules.violations(of: tool("")) == ["the description has 0 characters"])
+        #expect(
+            ToolSchemaRules.violations(of: tool(wide, parameter: wide)) == [
+                "the description has 1026 characters", "inputSchema.p has a description of 1026 characters",
+            ])
     }
 }
