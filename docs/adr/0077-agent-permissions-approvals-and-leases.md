@@ -77,6 +77,8 @@
   OSMates is active and the library shows, not minimized; a question that comes while OSMates is active without the
   library in front opens the library with its sheet, and a notification's click opens the question's link in this copy
   of the app.
+  Point 5 is amended by [ADR-0120](0120-the-tool-list-has-a-size-budget-that-ci-holds.md): each MCP tool declares one
+  kind of operation, `vm_run` two (run and copy), and tools are not merged into one that takes an `action`.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

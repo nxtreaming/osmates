@@ -544,6 +544,9 @@ that a module never shadows an Apple framework of the same name.
   `cargo test` and `scripts/test-appcast.sh`, which checks a release's version against appcast files
   ([ADR-0083](adr/0083-notarized-releases-and-sparkle-updates.md)). In Xcode, the `OSMates` scheme runs the same Swift tests through `UnitTests.xctestplan`, which
   `make build-tests` builds ([ADR-0038](adr/0038-xcode-test-plan.md)).
+  The unit tests hold MCP's `tools/list` to 8,000 bytes a tool and 64,000 a listing, every description to 1,024
+  UTF-16 code units and the instructions to 4,096, and print each profile's total as a notice that CI shows
+  ([ADR-0120](adr/0120-the-tool-list-has-a-size-budget-that-ci-holds.md)).
   Every parser of untrusted bytes has a fuzz target and a row in the [threat model](threat-model.md): `make test`
   replays each target's corpus and runs a fixed count of seeded mutations in a second `swift test` after the unit
   tests, and `make fuzz` runs the targets for longer, driven by libFuzzer under AddressSanitizer

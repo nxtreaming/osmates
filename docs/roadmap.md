@@ -213,11 +213,13 @@
   - Từ S lên M theo thiết kế, 4 ngày.
 - [ ] **AG-22** (P2, S) `osmates mcp install hermes` cho Hermes Agent (cấu hình `mcp_servers`): hiện diff, có backup, có gỡ như AG-16.
   - Xong khi: test của AG-16 cho cài, diff, backup và gỡ pass với file cấu hình `mcp_servers` của Hermes; contract test của AG-18 chạy với Hermes ở chế độ không tương tác, hoặc ghi lý do nếu nó không có chế độ đó.
-- [ ] **AG-23** (P2, S) Ngân sách kích thước `tools/list` trong CI, cạnh lint của AG-11: trần cho tổng byte và cho mỗi tool, cho client nạp mọi tool lúc đầu (Codex, Gemini CLI, VS Code).
-  - Claude Code chỉ nạp tên tool và server instructions lúc đầu (trần 4.096 ký tự); mô tả tool nạp khi tìm (trần 16.384).
-  - Server instructions mở đầu bằng một câu nói server làm gì và khi nào dùng.
-  - Giữ mỗi thao tác một tool để profile (AG-20) và scope (SF-01) lọc theo tên.
-  - Xong khi: CI in tổng hiện tại và fail khi một PR vượt trần, khi server instructions quá 4.096 ký tự hay khi một mô tả tool quá 16.384.
+- [ ] **AG-23** (P2, S) Ngân sách kích thước `tools/list` trong CI, cạnh lint của AG-11 ([ADR-0120](adr/0120-the-tool-list-has-a-size-budget-that-ci-holds.md)): trần cho tổng byte và cho mỗi tool, cho client nạp mọi tool lúc đầu (Gemini CLI luôn nạp; Codex với model không có tool search; VS Code khi endpoint không có tool search; Claude Code khi tắt tool search).
+  - Đo kết quả `tools/list` như transport ghi, dạng lớn hơn trong 2026-07-28 và 2025-11-25, cho từng profile. Mỗi tool tối đa 8.000 byte, mỗi danh sách tối đa 64.000: con số Codex dùng cho tool MCP của Agent Plugins, ở đây làm mốc (mục `config.toml` của OSMates không chịu giới hạn đó).
+  - Claude Code chỉ nạp tên tool và server instructions lúc đầu (trần 4.096 ký tự); mô tả tool nạp khi tìm có trần 16.384, nạp lúc đầu thì 4.096. Chat Completions của OpenAI từ chối cả request khi mô tả function quá 1.024 ký tự, VS Code cắt mô tả tham số ở 1.024: lint giữ mọi mô tả (của tool và của node trong schema) trong 1.024 code unit UTF-16, instructions trong 4.096 (trước là 2.048). `input_actions`, `screen_elements` và `vm_info` chuyển phần thừa sang mô tả tham số.
+  - Server instructions mở đầu bằng một câu nói server làm gì và khi nào dùng, trong 512 ký tự đầu (Codex khuyên vậy).
+  - Mỗi tool khai một `AgentOperation.Kind` (`vm_run`: run và copy) và không gộp tool thành một tool nhận `action`, để profile (AG-20) và allow list của client lọc theo tên; scope của SF-01 do osmatesd xét theo từng call (ADR-0077).
+  - Xong khi: bước Unit tests của CI in thành notice tổng hiện tại của từng profile cùng tool lớn nhất, và fail khi một PR vượt trần, khi server instructions quá 4.096 ký tự hay khi một mô tả quá 1.024 (nên cũng fail khi quá 16.384); trần đặt 50.000 thì test fail với dòng `::error` nêu profile và số byte. Lúc làm, GitHub Actions chưa chạy được nên phần này chạy ở máy; lần chạy CI đầu trên main khi Actions chạy lại xác nhận notice trên CI.
+  - Đã làm: `make test` in `full: 53332 of 64000 bytes, 39 tools; largest input_actions 5482 of 8000`, operator 44.129 byte cho 35 tool, read-only 14.547 cho 13; mô tả dài nhất là của `vm_info`, 1.000 code unit, instructions 1.944. Ở máy, trần 50.000 làm `toolsListFitsItsBudget` fail với `full tools/list is 53332 bytes` và dòng `::error`; trần tool 5.000, một mô tả 1.025 và câu mở đầu thiếu "use it when" cũng fail. ADR-0120 thành accepted sau lần chạy CI đầu trên main.
 
 ### M2. Windows dùng hằng ngày
 

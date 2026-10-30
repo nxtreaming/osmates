@@ -44,6 +44,10 @@
   `ClientRegistrar`, which looks for `claude` on the PATH, then in `~/.local/bin`, `/opt/homebrew/bin` and
   `/usr/local/bin`, runs it with its own folder first on the PATH and HOME set to the home it planned for, and ends it
   after 60 seconds; a client's next step is typed; no tool reads the trail or a recording, and the count stays 39.
+  Point 7 is amended by [ADR-0120](0120-the-tool-list-has-a-size-budget-that-ci-holds.md): a description, of a tool or
+  of a node in its schema, is at most 1,024 UTF-16 code units, and the instructions at most 4,096, opening with what
+  the server does and when to use it; `tools/list` keeps within 8,000 bytes a tool and 64,000 in all; the tool count
+  stays 39.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests` (with `everyToolWithAnImageTakesItsSizeAndFormat`), `MCPServerTests`,
   `MCPApprovalTests` (`refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`),
