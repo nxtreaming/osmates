@@ -20,7 +20,8 @@ extension IntegrationTests.HypervisorEngine {
         let microphone = SoundSignal.tone(frequency: 440, peak: -12, seconds: 3)
         try SoundSignal.raw(microphone).write(to: folder.appending(path: "input.raw"))
         let defaults = URL(filePath: "/usr/bin/defaults")
-        // The guest plays 2 s of 1 kHz at -6.02 dBFS, shows its stream, then records 2 s again and again.
+        // The guest plays 2 s of 1 kHz at -6.02 dBFS, a cosine whose first frame `sounding` counts too, shows its
+        // stream, then records 2 s again and again.
         let probe = #"""
             systemctl mask --runtime --now serial-getty@ttyAMA0.service
             say() { printf '%s\n' "$*" > /dev/ttyAMA0; }
@@ -37,7 +38,7 @@ extension IntegrationTests.HypervisorEngine {
             with wave.open('/tmp/tone.wav', 'wb') as w:
                 w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
                 w.writeframes(b''.join(struct.pack('<hh', s, s) for s in
-                    (round(16384 * math.sin(2 * math.pi * 1000 * i / 48000)) for i in range(96000))))
+                    (round(16384 * math.cos(2 * math.pi * 1000 * i / 48000)) for i in range(96000))))
             PY
             ( sleep 1; cat /proc/asound/card$card/stream0 > /tmp/stream0.txt ) &
             aplay -q -D hw:$card,0 --period-size=480 --buffer-size=1920 /tmp/tone.wav
@@ -108,11 +109,13 @@ extension IntegrationTests.HypervisorEngine {
         #expect(abs((Double(measured.1) ?? 0) - 440) <= 1, "\(first)")
         #expect(abs((Double(measured.2) ?? 0) + 12) <= 0.5, "\(first)")
 
-        let before = recordings().count
+        // Counted once the change applies: the recording then under way may hold the tone, every later one is zeros.
         try environment.run(environment.cli, "vm", "set", spec.name, "--no-microphone")
+        let before = recordings().count
         #expect(
-            try await environment.eventually(timeout: .seconds(60)) {
-                recordings().dropFirst(before + 1).contains { $0.contains("zeros=1") }
-            }, "\(recordings())")
+            try await environment.eventually(timeout: .seconds(60)) { recordings().count >= before + 3 },
+            "\(recordings())")
+        let off = recordings().dropFirst(before + 1)
+        #expect(!off.isEmpty && off.allSatisfy { $0.contains("zeros=1") }, "\(recordings())")
     }
 }

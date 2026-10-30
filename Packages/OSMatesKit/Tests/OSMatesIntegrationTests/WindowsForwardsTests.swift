@@ -104,7 +104,15 @@ extension IntegrationTests.Windows {
         #expect(try LoopbackClient("127.0.0.1", port: 18007).echo(Data("v6".utf8)) == Data("v6".utf8))
         let took = ContinuousClock.now - started
         #expect(took < .seconds(1), "a service on ::1 alone answered after \(took)")
-        #expect(try LoopbackClient("127.0.0.1", port: 18008).ending() == ECONNRESET)
+        // How the Mac's read ended tells the host's side from the agent's: 0 is the end (FIN), ECONNRESET (54) the
+        // reset a refusal sends, EAGAIN (35) the client's timeout with neither.
+        let refusing = ContinuousClock.now
+        let ending = try LoopbackClient("127.0.0.1", port: 18008).ending()
+        print(
+            "Mac port 18008 to a closed guest port: the read ended with \(ending) "
+                + "(\(ending == 0 ? "the end" : String(cString: strerror(ending)))) after \(ContinuousClock.now - refusing)"
+        )
+        #expect(ending == ECONNRESET)
         #expect(
             try await environment.eventually(timeout: .seconds(30)) {
                 try environment.run(environment.cli, "vm", "events", name).contains(

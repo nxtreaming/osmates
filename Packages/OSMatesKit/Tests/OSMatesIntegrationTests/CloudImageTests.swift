@@ -183,8 +183,12 @@ extension IntegrationTests {
             }
             print("\(name) was failed \(ContinuousClock.now - asked) after the command that crashed its kernel")
             #expect(failed, "\(environment.console(of: spec).suffix(2000))")
+            // The detail is OSMates' own words; the kernel's message stays in the console log (ADR-0102).
             let detail = try environment.status(of: spec)?.detail ?? ""
-            #expect(detail.contains("sysrq triggered crash"), "\(detail)")
+            #expect(detail.contains("kernel panicked"), "\(detail)")
+            #expect(
+                environment.console(of: spec).contains("sysrq triggered crash"),
+                "\(environment.console(of: spec).suffix(2000))")
             #expect(try environment.event("the guest's kernel panicked", of: name, after: mark) != nil)
         }
 

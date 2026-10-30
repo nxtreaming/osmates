@@ -262,7 +262,9 @@ extension IntegrationTests {
             for name in ["a.bin", "b.bin"] {
                 try Data(random).write(to: contents.appending(path: name))
             }
+            let original = random[0x10_0005..<0x10_0009]
             random[0x10_0005] ^= 0xFF
+            let changed = random[0x10_0005..<0x10_0009]
             try Data(random).write(to: contents.appending(path: "c.bin"))
             try environment.run(
                 URL(filePath: "/usr/bin/hdiutil"), "makehybrid", "-quiet", "-ov", "-udf", "-udf-volume-name", "OSMATES",
@@ -294,8 +296,17 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(180)) {
                     Self.text(of: environment.console(of: spec)).contains("[difference(s) encountered]")
                 }, "\(Self.text(of: environment.console(of: spec)).suffix(1000))")
+            // The shell's comp counts bytes from 1 (ShellPkg's Comp.c), so byte 0x100005 is at 00100006, followed by
+            // the next three of each file.
             let compared = Self.text(of: environment.console(of: spec))
-            #expect(compared.contains("00100005:"), "the changed byte's offset: \(compared.suffix(1000))")
+            let lines = compared.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            for (file, bytes) in [("File1: fs0:\\a.bin", original), ("File2: fs0:\\c.bin", changed)] {
+                let expected = "00100006: " + bytes.map { String(format: "%02X", $0) }.joined(separator: " ") + " "
+                let shown = lines.lastIndex(of: file).flatMap { $0 + 1 < lines.count ? lines[$0 + 1] : nil }
+                #expect(
+                    shown?.hasPrefix(expected) == true,
+                    "\(file): \(shown ?? "no line"), not \(expected): \(compared.suffix(1000))")
+            }
         }
 
         // The firmware's driver of the virtio GPU takes no display event, so a new size waits for an OS driver's start
