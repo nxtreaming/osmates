@@ -6,8 +6,8 @@ import OSMatesDomain
 // case breaks `kind(of:)` until it has a kind, and the kind breaks `sample(of:)` until it has a sample.
 public enum ServiceErrorSamples {
     public enum Kind: CaseIterable, Sendable {
-        case invalidSpecification, alreadyRunning, unknownMachine, workerNotReady, machinePaused, notPausedByPerson
-        case notPaused, machineSuspended, cannotSuspend, suspensionUnreadable, networkUnavailable
+        case invalidSpecification, alreadyRunning, unknownMachine, workerNotReady, machineStopping, machinePaused
+        case notPausedByPerson, notPaused, machineSuspended, cannotSuspend, suspensionUnreadable, networkUnavailable
         case previousWorkerRunning, launchFailed, installationFailed, displayUnavailable, invalidInput, controlFailed
         case unknownImage, noSuchMachine, machineExists, machineRunning, imageUnavailable, storageFailed
         case noSuchSnapshot, snapshotFailed, memoryNotSaved, invalidGuestRequest, guestAgentUnavailable
@@ -65,6 +65,7 @@ public enum ServiceErrorSamples {
         case .alreadyRunning: .alreadyRunning
         case .unknownMachine: .unknownMachine
         case .workerNotReady: .workerNotReady
+        case .machineStopping: .machineStopping
         case .machinePaused: .machinePaused
         case .notPausedByPerson: .notPausedByPerson
         case .notPaused: .notPaused
@@ -187,6 +188,7 @@ public enum ServiceErrorSamples {
         case .alreadyRunning: .alreadyRunning(id)
         case .unknownMachine: .unknownMachine(id)
         case .workerNotReady: .workerNotReady(id)
+        case .machineStopping: .machineStopping(id)
         case .machinePaused:
             .machinePaused(
                 id, PauseReason.volumeLow(path: "/Volumes/Data", resumesAt: 20 << 30).description,

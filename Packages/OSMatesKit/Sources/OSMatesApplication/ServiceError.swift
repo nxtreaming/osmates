@@ -7,6 +7,7 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case alreadyRunning(VirtualMachineID)
     case unknownMachine(VirtualMachineID)
     case workerNotReady(VirtualMachineID)
+    case machineStopping(VirtualMachineID)
     // The guest is held, for the reason given, and answers nothing until it resumes.
     case machinePaused(VirtualMachineID, String, reason: PauseReason? = nil)
     // Resume lifts only the person's pause; the host holds the guest for the reason given (ADR-0048).
@@ -392,6 +393,8 @@ extension ServiceError: CustomStringConvertible {
             Self.said("There is no virtual machine \(id).")
         case .workerNotReady(let id):
             Self.waits("Virtual machine \(id) is still starting.", "Try again in a moment.")
+        case .machineStopping(let id):
+            Self.said("Virtual machine \(id) is stopping.")
         case .machinePaused(let id, let detail, let reason):
             Self.waits("Virtual machine \(id) is paused: \(Self.ending(detail)).", Self.whilePaused(reason))
         case .notPausedByPerson(let id, let reason):
