@@ -35,6 +35,29 @@ guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else
 // it starts nothing and answers restarting (ADR-0093 points 1 and 5).
 let application = AppSignature.launchPath(executable: executable)
 let installed = AppSignature(launchPath: application)
+
+// The login job, which launchd runs each time it loads it: once per login session it asks osmatesd to start the
+// machines set to start at login, and only when one is (ADR-0123 point 5).
+if CommandLine.arguments.dropFirst() == [LoginJob.argument] {
+    let loginLogger = Logger(subsystem: "com.osmates.OSMates", category: "login")
+    guard installed.own != .replaced else {
+        loginLogger.notice("osmatesd's bundle was replaced; the login job starts nothing")
+        exit(EXIT_SUCCESS)
+    }
+    Task {
+        let store = FileMachineStore(sshConfiguration: SSHConfigEditor.defaultIncludedFile)
+        let connection = DaemonConnection.login(build: installed.own.signature)
+        let outcome = await LoginJob.run(
+            sessions: SystemLoginSessions(), machines: { try await store.machines() },
+            ask: { try await connection.startAtLogin() })
+        // launchctl names the program inside the app only; the path says which build launchd ran.
+        loginLogger.notice(
+            "\(outcome.description, privacy: .public) (\(executable.path(percentEncoded: false), privacy: .public))")
+        exit(outcome.exitCode)
+    }
+    dispatchMain()
+}
+
 let gate = UpdateGate(check: { await installed.isReplaced() })
 if installed.own == .replaced {
     logger.notice("osmatesd's bundle was replaced before it started; it answers restarting")
@@ -208,7 +231,7 @@ if installed.own != .replaced {
 // Downloads an earlier osmatesd left go on by themselves; an installation goes on once its worker rejoins. The backup
 // setting and what an earlier osmatesd left to delete go first (ADR-0053, ADR-0124). Then the machines an update marked
 // come back (ADR-0093).
-Task {
+let startup = Task {
     guard installed.own != .replaced else { return }
     do {
         try await library.applyBackupSettingAtStart()
@@ -220,6 +243,9 @@ Task {
     await jobs.resumeCreations()
     await update.bringBack()
 }
+// The machines set to start at login, after the start above, when the login job asks (ADR-0123 point 8).
+let loginStarts = LoginStarts(
+    supervisor: supervisor, library: library, host: host, gate: gate, afterStartup: { await startup.value })
 Task { await automaticSnapshots.run() }
 // ssh reads OSMates' file before its ProxyCommand asks osmatesd anything.
 Task {
@@ -258,6 +284,10 @@ do {
             access.commandLineClient(pid, signedAs: UpdateBootstrap.commandLineIdentifier).map {
                 AuditActor(commandLine: $0.process, client: $0.client)
             }
+        },
+        startAtLogin: {
+            logger.notice("The login job asked for the machines set to start at login")
+            await loginStarts.request()
         },
         exit: closeAndExit
     )

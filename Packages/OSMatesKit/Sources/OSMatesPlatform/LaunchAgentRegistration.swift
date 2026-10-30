@@ -2,23 +2,33 @@ import Foundation
 import OSMatesApplication
 import ServiceManagement
 
-// osmatesd's LaunchAgent. Only the app uses it: SMAppService looks the property list up in the caller's bundle. The app
-// records the build that registered it, which an update registers again (ADR-0093 point 9).
+// One of the app's LaunchAgents: osmatesd's or the login job's. Only the app uses it: SMAppService looks the property
+// list up in the caller's bundle. For osmatesd's the app records the build that registered it, which an update
+// registers again (ADR-0093 point 9); the login job's records none (ADR-0123 point 7).
 public struct LaunchAgentRegistration: LaunchAgentControl {
-    static let registeredBuildKey = "RegisteredDaemonBuild"
+    public static let daemonBuildKey = "RegisteredDaemonBuild"
     // Where SMAppService.agent(plistName:) looks for the property list in the app's bundle.
     static let agentsFolder = "Contents/Library/LaunchAgents"
 
     private let plistName: String
     private let bundleURL: URL
+    private let buildKey: String?
+    // Nil is the app's standard defaults.
+    private let defaultsSuite: String?
 
-    public init(plistName: String) {
-        self.init(plistName: plistName, bundleURL: Bundle.main.bundleURL)
+    public init(plistName: String, buildKey: String?) {
+        self.init(plistName: plistName, bundleURL: Bundle.main.bundleURL, buildKey: buildKey)
     }
 
-    init(plistName: String, bundleURL: URL) {
+    init(plistName: String, bundleURL: URL, buildKey: String? = nil, defaultsSuite: String? = nil) {
         self.plistName = plistName
         self.bundleURL = bundleURL
+        self.buildKey = buildKey
+        self.defaultsSuite = defaultsSuite
+    }
+
+    private var defaults: UserDefaults {
+        defaultsSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
     }
 
     private var service: SMAppService {
@@ -92,11 +102,13 @@ public struct LaunchAgentRegistration: LaunchAgentControl {
     }
 
     public var registeredBuild: String? {
-        UserDefaults.standard.string(forKey: Self.registeredBuildKey)
+        buildKey.flatMap(defaults.string(forKey:))
     }
 
     public func recordRegistration(by build: String) {
-        UserDefaults.standard.set(build, forKey: Self.registeredBuildKey)
+        if let buildKey {
+            defaults.set(build, forKey: buildKey)
+        }
     }
 
     public func unregister() async throws {

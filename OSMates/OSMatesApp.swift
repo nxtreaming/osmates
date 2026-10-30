@@ -13,7 +13,10 @@ import SwiftUI
 
 @main
 struct OSMatesApp: App {
-    static let launchAgent = LaunchAgentRegistration(plistName: UpdateBootstrap.launchAgentPlist)
+    static let launchAgent = LaunchAgentRegistration(
+        plistName: UpdateBootstrap.launchAgentPlist, buildKey: LaunchAgentRegistration.daemonBuildKey)
+    // Registered after osmatesd's each time; it records no build (ADR-0123 point 7).
+    static let loginAgent = LaunchAgentRegistration(plistName: UpdateBootstrap.loginAgentPlist, buildKey: nil)
     static let libraryWindow = "library"
     // This app's build, which every message to osmatesd carries (ADR-0093).
     static let installed = AppSignature(launchPath: Bundle.main.bundleURL)
@@ -62,7 +65,8 @@ struct OSMatesApp: App {
         _library = State(initialValue: library)
         notifications.notices.library = library
         let registration = ServiceRegistration(
-            control: Self.launchAgent, isOnReadOnlyVolume: Self.launchAgent.isOnReadOnlyVolume,
+            control: Self.launchAgent, loginJob: Self.loginAgent,
+            isOnReadOnlyVolume: Self.launchAgent.isOnReadOnlyVolume,
             build: Self.installed.own.build?.signature, openLoginItems: { Self.launchAgent.openLoginItemsSettings() },
             whenRegistered: { await library.load() })
         _registration = State(initialValue: registration)
@@ -169,7 +173,7 @@ struct OSMatesApp: App {
         #endif
         return UpdateTransition(
             service: XPCUpdateService(connection: .app(build: build, retryingLookup: true)), app: installed,
-            agent: launchAgent, lock: FileBundleLock(),
+            agent: launchAgent, loginJob: loginAgent, lock: FileBundleLock(),
             lockFile: UpdateTransition.lockFile(in: .applicationSupportDirectory), processIdentifier: getpid(),
             isIdle: {
                 // A failed listing is not idle: registering again ends osmatesd.
@@ -306,6 +310,7 @@ struct OSMatesApp: App {
             if let machine {
                 MachineSettingsWindow(machine: machine)
                     .environment(requests)
+                    .environment(registration)
                     .environment(\.daemon, daemon)
             }
         }

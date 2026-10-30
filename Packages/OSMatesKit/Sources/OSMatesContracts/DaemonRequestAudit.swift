@@ -20,7 +20,7 @@ extension DaemonRequest {
             .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards, .cloneMachine,
             .startMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot, .editSnapshot,
             .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
-            .answerApproval, .grant, .revoke, .setMachineBackups:
+            .answerApproval, .grant, .revoke, .setMachineBackups, .startAtLogin:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -104,7 +104,7 @@ extension DaemonRequest {
             .inspectDiskImage, .offeredChecksum, .storageEstimate, .job, .jobOutput, .cancelJob, .listJobs,
             .openAgentSession, .machineAccess, .approvals, .answerApproval, .waitForApproval, .permissions,
             .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog,
-            .notices, .handleNotice, .setMachineBackups:
+            .notices, .handleNotice, .setMachineBackups, .startAtLogin:
             nil
         }
     }
@@ -170,7 +170,7 @@ extension DaemonRequest {
             .checkIn, .rejoin, .report, .reportProgress, .reportStep, .record, .openAgentSession, .machineAccess,
             .releaseControl, .undoAgentSession, .approvals, .waitForApproval, .permissions, .bringBackStatus,
             .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog, .status, .notices,
-            .handleNotice:
+            .handleNotice, .startAtLogin:
             [:]
         }
     }

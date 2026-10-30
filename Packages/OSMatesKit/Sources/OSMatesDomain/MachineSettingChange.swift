@@ -3,8 +3,8 @@ import Foundation
 // osmatesd checks it, the running machine's worker applies it, and then osmatesd records it (ADR-0045). Hardware and
 // the network change only while the machine is stopped, the snapshot policy and recording at any time (ADR-0079,
 // ADR-0101), forwards while it runs too (ADR-0084), and an engine machine's processor name while it is stopped
-// (ADR-0096); an engine machine's mute and microphone while it runs too (ADR-0099), and whether a machine keeps the
-// Mac awake on either engine (ADR-0109).
+// (ADR-0096); an engine machine's mute and microphone while it runs too (ADR-0099), whether a machine keeps the Mac
+// awake on either engine (ADR-0109), and whether it starts at login at any time (ADR-0123).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
     case clipboard(ClipboardSharing)
     // Adds a share, or replaces the one of its name, as its Read Only flag does (ADR-0043).
@@ -24,6 +24,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     case mute(Bool)
     case microphone(Bool)
     case keepsMacAwake(Bool)
+    case startsAtLogin(Bool)
 
     public enum Timing: String, Codable, Hashable, Sendable {
         // The running machine's worker applies it first.
@@ -38,7 +39,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         switch self {
         case .clipboard, .share, .unshare, .shortcuts, .forward, .unforward, .mute, .microphone, .keepsMacAwake: .live
         case .cpuCount, .memorySize, .network, .processorName: .whileStopped
-        case .snapshotPolicy, .recording: .anyTime
+        case .snapshotPolicy, .recording, .startsAtLogin: .anyTime
         }
     }
 
@@ -74,7 +75,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             guard (spec.forwards ?? []).contains(where: { $0.key == key }) else {
                 throw PortForwardError.noSuchForward(key, machine: spec.name)
             }
-        case .recording, .keepsMacAwake:
+        case .recording, .keepsMacAwake, .startsAtLogin:
             break
         case .mute, .microphone:
             guard spec.boot.engine == .hypervisor else { throw SoundError.notOnThisEngine }
@@ -95,6 +96,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .recording(let setting): configuration.recording = setting == .off ? nil : setting
         case .mute, .microphone: configuration.sound = applied(to: configuration.sound)
         case .keepsMacAwake(let on): configuration.keepsMacAwake = on ? true : nil
+        case .startsAtLogin(let on): configuration.startsAtLogin = on ? true : nil
         }
     }
 
@@ -107,7 +109,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .forward, .unforward: spec.forwards = Self.recorded(applied(to: spec.forwards ?? []))
         case .mute, .microphone: spec.sound = applied(to: spec.sound)
         case .keepsMacAwake(let on): spec.keepsMacAwake = on ? true : nil
-        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording: break
+        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin: break
         }
     }
 
@@ -176,6 +178,7 @@ extension MachineSettingChange: CustomStringConvertible {
         case .mute(let on): "mute \(on ? "on" : "off")"
         case .microphone(let on): "microphone \(on ? "on" : "off")"
         case .keepsMacAwake(let on): "keep the Mac awake \(on ? "on" : "off")"
+        case .startsAtLogin(let on): "start at login \(on ? "on" : "off")"
         }
     }
 }

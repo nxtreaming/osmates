@@ -167,6 +167,14 @@ extension VirtualMachineCommand {
                 wakes. The display still turns off. Clones and osmates run keep it; machines agents make or clone \
                 don't.
 
+                --start-at-login starts the machine without a window when you log in to the Mac, and resumes it when \
+                it was suspended; --no-start-at-login, the default, leaves it stopped or suspended at a login. After \
+                the Mac restarts, it starts once someone logs in; with FileVault on, macOS can't log in by itself, so \
+                after a power loss the Mac waits at its login screen until someone does. Machines start one at a time, \
+                by name; a second one that would leave the Mac less than 4 GiB of memory, a third macOS machine and \
+                one that fails to start twice don't, and OSMates notifies you. Clones don't keep it; temporary \
+                machines and machines a program owns can't have it.
+
                 --processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows \
                 reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when \
                 the machine was made.
@@ -243,6 +251,9 @@ extension VirtualMachineCommand {
             help: "Keep the Mac from sleeping on its own while the machine runs; its lid still sleeps the Mac.")
         var keepAwake: Bool?
 
+        @Flag(inversion: .prefixedNo, help: "Start the machine without a window when you log in to the Mac.")
+        var startAtLogin: Bool?
+
         @OptionGroup var output: OutputOptions
 
         func validate() throws {
@@ -250,7 +261,7 @@ extension VirtualMachineCommand {
                 clipboard != nil || shortcuts != nil || !share.isEmpty || !unshare.isEmpty || cpus != nil
                     || memory != nil || network != nil || processorName != nil || !forward.isEmpty
                     || !unforward.isEmpty || disk != nil || record != nil || mute != nil || microphone != nil
-                    || keepAwake != nil
+                    || keepAwake != nil || startAtLogin != nil
             else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --forward.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
             guard !noEvents || !share.isEmpty else { throw ValidationError("--no-events goes with --share.") }
@@ -273,6 +284,7 @@ extension VirtualMachineCommand {
                     mute.map { MachineSettingChange.mute($0) },
                     microphone.map { MachineSettingChange.microphone($0) },
                     keepAwake.map { MachineSettingChange.keepsMacAwake($0) },
+                    startAtLogin.map { MachineSettingChange.startsAtLogin($0) },
                 ].compactMap(\.self)
             let service = makeService()
             var info: MachineInfo?
@@ -343,6 +355,10 @@ extension VirtualMachineCommand {
             if keepAwake != nil {
                 let keeps = info.configuration.map { $0.keepsMacAwake == true } ?? (keepAwake == true)
                 lines.append(VirtualMachineToolbox.describe(keepsMacAwake: keeps))
+            }
+            if startAtLogin != nil {
+                let starts = info.configuration.map { $0.startsAtLogin == true } ?? (startAtLogin == true)
+                lines.append(VirtualMachineToolbox.describe(startsAtLogin: starts))
             }
             print(lines.isEmpty ? "Changed \(machine)." : lines.joined(separator: "\n"))
         }

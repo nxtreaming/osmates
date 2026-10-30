@@ -11,7 +11,7 @@ public final class MachineSettingsModel {
     // Where an error shows: under its control, or for a share under its row.
     public enum Field: Hashable, Sendable {
         case processors, memory, processorName, display, network, clipboard, policy, recording, mute, microphone
-        case keepsMacAwake
+        case keepsMacAwake, startsAtLogin
         case share(String)
         case newShare
     }
@@ -90,6 +90,8 @@ public final class MachineSettingsModel {
 
     private let service: any VirtualMachineService
     private let recordings: (any RecordingService)?
+    // osmatesd's LaunchAgent and the login job, which Start at Login needs (ADR-0123 point 2).
+    private let registration: ServiceRegistration?
     private let memory: MachineSettingsMemory
     private let timing: Timing
     private var lastSequence: UInt64?
@@ -100,13 +102,15 @@ public final class MachineSettingsModel {
     public init(
         machine: VirtualMachineID, service: any VirtualMachineService, jobs: any JobService,
         memory: MachineSettingsMemory, requestedPane: MachineSettingsPane? = nil, timing: Timing = Timing(),
-        recordings: (any RecordingService)? = nil, access: (any AgentAccessService)? = nil
+        recordings: (any RecordingService)? = nil, access: (any AgentAccessService)? = nil,
+        registration: ServiceRegistration? = nil
     ) {
         self.machine = machine
         agents = access.map { PermissionsModel(access: $0) }
         storage = DiskGrowthModel(machine: machine, jobs: jobs)
         self.service = service
         self.recordings = recordings
+        self.registration = registration
         self.memory = memory
         self.timing = timing
         pane = requestedPane ?? memory.lastPane(of: machine) ?? .hardware
@@ -453,6 +457,46 @@ public final class MachineSettingsModel {
 
     public func setKeepsMacAwake(_ on: Bool) async {
         await change(.keepsMacAwake(on), field: .keepsMacAwake)
+    }
+
+    // MARK: - Start at Login (ADR-0123)
+
+    public var startsAtLogin: Bool {
+        configuration?.startsAtLogin ?? false
+    }
+
+    public var canStartAtLogin: Bool {
+        configuration != nil && startAtLoginRefusal == nil
+    }
+
+    // A temporary machine and one with an owner process end with their run.
+    public var startAtLoginRefusal: String? {
+        guard let configuration else { return nil }
+        if configuration.isEphemeral { return StartAtLogin.temporaryRefusal }
+        if configuration.owner != nil { return StartAtLogin.ownedRefusal }
+        return nil
+    }
+
+    public func setStartsAtLogin(_ on: Bool) async {
+        await change(.startsAtLogin(on), field: .startsAtLogin)
+    }
+
+    // Read when the pane shows: the person may change Login Items meanwhile.
+    public var loginItemMissing: Bool {
+        registration?.loginItemMissing ?? false
+    }
+
+    // Why the pane's last Register did not take.
+    public var loginItemProblem: Explanation? {
+        registration?.loginProblem
+    }
+
+    public func refreshLoginItem() {
+        registration?.refresh()
+    }
+
+    public func registerLoginJob() async {
+        await registration?.registerLoginJob()
     }
 
     // MARK: - Recording (ADR-0101)

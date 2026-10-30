@@ -204,6 +204,7 @@ public enum AuditDetail {
         case .mute(let on): ["mute": AuditValue(on)]
         case .microphone(let on): ["microphone": AuditValue(on)]
         case .keepsMacAwake(let on): ["keepsMacAwake": AuditValue(on)]
+        case .startsAtLogin(let on): ["startsAtLogin": AuditValue(on)]
         }
     }
 

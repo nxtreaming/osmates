@@ -1013,6 +1013,15 @@ public actor MachineLibrary {
         guard var current = try await machines().first(where: { $0.id == machine.id }) else {
             throw ServiceError.noSuchMachine(machine.name)
         }
+        // Neither outlives its run, so neither has a login to start at (ADR-0123 point 1).
+        if case .startsAtLogin(true) = change {
+            if current.isEphemeral {
+                throw ServiceError.invalidInput(StartAtLogin.temporaryRefusal)
+            }
+            if current.owner != nil {
+                throw ServiceError.invalidInput(StartAtLogin.ownedRefusal)
+            }
+        }
         change.apply(to: &current)
         do {
             try current.validate()
@@ -1073,6 +1082,8 @@ public actor MachineLibrary {
         // The person's clones and throwaway runs keep it, so a CI runner's base can carry it; agents' never get it
         // (ADR-0109).
         clone.keepsMacAwake = creator == nil ? source.keepsMacAwake : nil
+        // Starting at login is the person's choice for one machine (ADR-0123 point 1).
+        clone.startsAtLogin = nil
         // A workspace belongs to the machine it was pushed to (ADR-0082).
         clone.workspace = nil
         clone.id = VirtualMachineID()

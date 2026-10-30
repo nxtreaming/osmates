@@ -7,6 +7,7 @@ import SwiftUI
 // busy it is (ADR-0076).
 struct MachineDetailView: View {
     @Environment(LibraryModel.self) private var model
+    @Environment(WindowRequests.self) private var requests
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
     let item: LibraryEntry
@@ -163,6 +164,17 @@ struct MachineDetailView: View {
                                 openWindow(id: SnapshotsWindow.id, value: item.id)
                             }
                             .buttonStyle(.link)
+                        }
+                    }
+                    // A temporary machine and one with an owner process end with their run (ADR-0123).
+                    if !machine.isEphemeral, machine.owner == nil {
+                        LabeledContent("Start at Login") {
+                            Button(machine.startsAtLogin == true ? "On" : "Off") {
+                                requests.requestPane(.power, of: item.id)
+                                openWindow(id: MachineSettingsWindow.id, value: item.id)
+                            }
+                            .buttonStyle(.link)
+                            .accessibilityIdentifier("library.startAtLogin")
                         }
                     }
                 } else {

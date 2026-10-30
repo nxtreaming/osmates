@@ -59,6 +59,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var sound: SoundSettings?
     // Its worker keeps the Mac from idle sleep while it runs; absent is off (ADR-0109).
     public var keepsMacAwake: Bool?
+    // osmatesd starts it without a window when the person logs in to the Mac; absent is off (ADR-0123).
+    public var startsAtLogin: Bool?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -93,7 +95,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         lastBuild: AppBuild? = nil,
         recording: RecordingSetting? = nil,
         sound: SoundSettings? = nil,
-        keepsMacAwake: Bool? = nil
+        keepsMacAwake: Bool? = nil,
+        startsAtLogin: Bool? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -131,6 +134,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.recording = recording
         self.sound = sound
         self.keepsMacAwake = keepsMacAwake
+        self.startsAtLogin = startsAtLogin
         self.processor = processor ?? ProcessorModel.standard(for: engine)
     }
 

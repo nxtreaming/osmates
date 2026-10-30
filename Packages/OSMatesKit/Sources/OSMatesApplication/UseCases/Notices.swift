@@ -125,7 +125,7 @@ public actor Notices: MachineEventSink, NoticeService {
         case .deleted:
             creations[id] = nil
             disarm(id)
-            for notice in [NoticeID.ready(id), .creation(id), .hang(id)] {
+            for notice in [NoticeID.ready(id), .creation(id), .hang(id), .login(id)] {
                 withdraw(notice)
             }
         case .guestUnresponsive:
@@ -136,6 +136,9 @@ public actor Notices: MachineEventSink, NoticeService {
         case .state(let state, _):
             if state == .starting {
                 withdraw(.ready(id))
+            }
+            if state == .running {
+                withdraw(.login(id))
             }
             // A change of the running detail, as a snapshot or a lost network shows, keeps the wait.
             if state != .running {
@@ -148,6 +151,9 @@ public actor Notices: MachineEventSink, NoticeService {
                 states[id] = state
                 await readMachines()
             }
+        // The round reads a machine's state before it announces, so the machine may run by now.
+        case .notStartedAtLogin(let explanation) where states[id] != .running && states[id] != .paused:
+            publish(.login(id), .notStartedAtLogin(machine: id, name: event.name, explanation: explanation))
         case .workspaceDiffTaken(let path, let changes, let returnPaths, true):
             publish(
                 .diff(event.sequence, startedAt: startedAt),

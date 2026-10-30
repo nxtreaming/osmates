@@ -41,6 +41,8 @@ public final class DaemonListener: Sendable {
     public typealias CommandLineClient = @Sendable (Int32) async -> AuditActor?
     // osmatesd's own entries since a date, at most `limit` bytes (ADR-0100 point 17).
     public typealias DaemonLogReader = @Sendable (Date, Int) throws -> String
+    // Takes the login job's request and returns before the machines start (ADR-0123 point 6).
+    public typealias LoginStart = @Sendable () async -> Void
 
     private let restart: Restart
 
@@ -59,6 +61,7 @@ public final class DaemonListener: Sendable {
         notices: (any NoticeService)? = nil,
         daemonLog: @escaping DaemonLogReader,
         commandLineClient: @escaping CommandLineClient,
+        startAtLogin: LoginStart? = nil,
         exit: @escaping @Sendable () -> Void
     ) throws {
         let restart = Restart(exit: exit)
@@ -67,7 +70,7 @@ public final class DaemonListener: Sendable {
             person: person, coordinator: coordinator, openAgentSession: openAgentSession, networkObject: networkObject,
             build: build, host: host, restart: restart, audit: audit, auditing: auditing,
             commandLineClient: commandLineClient, recording: recording, recordings: recordings, notices: notices,
-            daemonLog: daemonLog)
+            daemonLog: daemonLog, startAtLogin: startAtLogin)
         do {
             let listeners = try PeerRole.allCases.map { role in
                 try XPCListener(
@@ -214,6 +217,7 @@ struct Router: Sendable {
     // The person's notices, which only the app follows (ADR-0110).
     var notices: (any NoticeService)? = nil
     var daemonLog: DaemonListener.DaemonLogReader? = nil
+    var startAtLogin: DaemonListener.LoginStart? = nil
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
 
@@ -358,6 +362,7 @@ struct Router: Sendable {
         switch caller {
         case .app: return AuditActor(kind: .app)
         case .worker: return AuditActor(kind: .window)
+        case .login: return AuditActor(kind: .osmatesd, session: "login")
         case .agent:
             return peer.agent.withLock { $0 }?.session.map(AuditActor.init(agent:)) ?? AuditActor(kind: .agent)
         case .person:
@@ -608,6 +613,12 @@ struct Router: Sendable {
                 }
                 guard let daemonLog else { throw ServiceError.invalidInput("This osmatesd serves no log of its own.") }
                 return (.log(try daemonLog(since, limit)), nil)
+            case .startAtLogin:
+                guard let startAtLogin else {
+                    throw ServiceError.invalidInput("This osmatesd starts no machine at login.")
+                }
+                await startAtLogin()
+                return (.done, nil)
             }
         } catch let error as ServiceError {
             return (.failure(error), nil)

@@ -6,6 +6,8 @@ import Synchronization
 public final class FakeWorkerLauncher: WorkerLauncher {
     private struct State {
         var launched: [VirtualMachineID] = []
+        var priorities: [TaskPriority] = []
+        var launchedAt: [ContinuousClock.Instant] = []
         var terminated: [Int32] = []
         var forceTerminated: [Int32] = []
         var killed: [Int32] = []
@@ -29,6 +31,15 @@ public final class FakeWorkerLauncher: WorkerLauncher {
 
     public var terminated: [Int32] {
         state.withLock { $0.terminated }
+    }
+
+    // The priority of the task each launch ran in, as a start at login runs (ADR-0123 point 8).
+    public var launchPriorities: [TaskPriority] {
+        state.withLock { $0.priorities }
+    }
+
+    public var launchInstants: [ContinuousClock.Instant] {
+        state.withLock { $0.launchedAt }
     }
 
     public var forceTerminated: [Int32] {
@@ -69,9 +80,12 @@ public final class FakeWorkerLauncher: WorkerLauncher {
     }
 
     public func launch(_ id: VirtualMachineID) async throws -> Int32 {
-        try state.withLock { state in
+        let priority = Task.currentPriority
+        return try state.withLock { state in
             if let failure = state.failure { throw failure }
             state.launched.append(id)
+            state.priorities.append(priority)
+            state.launchedAt.append(.now)
             state.exited.remove(state.nextWorker)
             return state.nextWorker
         }

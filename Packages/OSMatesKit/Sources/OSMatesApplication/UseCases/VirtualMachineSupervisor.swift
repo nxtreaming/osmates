@@ -4828,6 +4828,17 @@ extension VirtualMachineSupervisor {
         return await library.holder(of: machine.id) != nil
     }
 
+    // The configured memory of what runs or starts in this osmatesd's workers, installations included, and in workers of
+    // another build, which a start at login weighs (ADR-0123 point 9).
+    public func memoryInUse() async -> UInt64 {
+        reapExitedWorkers()
+        await pruneForeign()
+        let own = records.filter { !$0.value.status.state.isFinal && foreign[$0.key] == nil }.map(
+            \.value.spec.memorySize)
+        let others = foreign.values.filter { !$0.worker.state.isFinal }.map(\.worker.memory)
+        return (own + others).reduce(0, +)
+    }
+
     // Runs anywhere: none of this osmatesd's workers, and no other process, holds a library machine (ADR-0093 point 7).
     public func anyMachineRuns() async -> Bool {
         reapExitedWorkers()

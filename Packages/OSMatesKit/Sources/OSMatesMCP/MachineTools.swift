@@ -162,6 +162,9 @@ extension VirtualMachineToolbox {
             }
             lines.append(HostText(host: describe(machine.recording ?? .off)))
             lines.append(HostText(host: describe(keepsMacAwake: machine.keepsMacAwake == true)))
+            if machine.startsAtLogin == true {
+                lines.append(HostText(host: describe(startsAtLogin: true)))
+            }
         }
         if let display = info.display {
             let scale = (info.status.display ?? info.configuration?.display).map { " at scale \($0.scale)" } ?? ""
@@ -222,6 +225,13 @@ extension VirtualMachineToolbox {
             ? "Keeps the Mac awake while it runs; closing a laptop's lid, the Apple menu's Sleep and a low battery "
                 + "still sleep the Mac."
             : "Lets the Mac sleep; the machine pauses while it sleeps."
+    }
+
+    // `vm info` and `vm_info` say it only when it is on; `vm set` says either (ADR-0123).
+    public static func describe(startsAtLogin: Bool) -> String {
+        startsAtLogin
+            ? "Starts without a window when the person logs in to the Mac, and resumes if it was suspended."
+            : "Doesn't start at login."
     }
 
     // The settings, then what the Mac does with each stream, while the machine runs (ADR-0099).

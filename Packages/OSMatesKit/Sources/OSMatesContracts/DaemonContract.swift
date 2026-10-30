@@ -9,11 +9,12 @@ public enum DaemonContract {
 }
 
 // One Mach service for each of OSMates' programs, which takes only that program's signature, so that osmatesd knows
-// who sends each request (ADR-0077 point 1).
+// who sends each request (ADR-0077 point 1). The login job is osmatesd's own program (ADR-0123 point 6).
 public enum PeerRole: String, Codable, Hashable, Sendable, CaseIterable {
     case app
     case commandLine
     case worker
+    case login
 
     // MachServices in OSMatesDaemon/com.osmates.OSMates.Daemon.plist; part of the bootstrap (ADR-0093 point 4).
     public var machServiceName: String {
@@ -21,6 +22,7 @@ public enum PeerRole: String, Codable, Hashable, Sendable, CaseIterable {
         case .app: UpdateBootstrap.appService
         case .commandLine: UpdateBootstrap.commandLineService
         case .worker: UpdateBootstrap.workerService
+        case .login: UpdateBootstrap.loginService
         }
     }
 
@@ -29,6 +31,7 @@ public enum PeerRole: String, Codable, Hashable, Sendable, CaseIterable {
         case .app: UpdateBootstrap.appIdentifier
         case .commandLine: UpdateBootstrap.commandLineIdentifier
         case .worker: UpdateBootstrap.workerIdentifier
+        case .login: UpdateBootstrap.daemonIdentifier
         }
     }
 }
@@ -39,12 +42,14 @@ public enum DaemonCaller: String, Hashable, Sendable, CaseIterable {
     case person
     case worker
     case agent
+    case login
 
     public init(_ role: PeerRole) {
         switch role {
         case .app: self = .app
         case .commandLine: self = .person
         case .worker: self = .worker
+        case .login: self = .login
         }
     }
 }
@@ -153,6 +158,9 @@ public enum DaemonRequest: Codable, Sendable {
     case notices(after: UInt64?, wait: Duration, delivering: Bool)
     case handleNotice(NoticeID, sequence: UInt64)
 
+    // The login job's one request, answered once osmatesd took it (ADR-0123 point 6).
+    case startAtLogin
+
     // A client sends it again when its session was cut before the reply (ADR-0093 point 15).
     public var isReadOnly: Bool {
         switch self {
@@ -174,6 +182,8 @@ public enum DaemonRequest: Codable, Sendable {
             [.worker]
         case .approvals, .answerApproval, .notices, .handleNotice:
             [.app]
+        case .startAtLogin:
+            [.login]
         case .permissions, .grant, .revoke, .sshEndpoint, .openGuestStream, .editSnapshot, .bringBackStatus,
             .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog, .setMachineBackups:
             [.app, .person]
@@ -193,7 +203,7 @@ public enum DaemonRequest: Codable, Sendable {
             .cloneMachine, .startMachine,
             .deleteMachine, .createSnapshot, .listSnapshots, .revertSnapshot, .deleteSnapshot, .snapshotScreen,
             .resourceLimits, .log, .events, .changeForwards, .startJob, .job, .jobOutput, .cancelJob, .listJobs:
-            Set(DaemonCaller.allCases)
+            [.app, .person, .worker, .agent]
         }
     }
 }
