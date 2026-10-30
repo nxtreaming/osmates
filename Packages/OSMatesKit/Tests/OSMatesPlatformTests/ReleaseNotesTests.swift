@@ -13,16 +13,17 @@ import Testing
         var error: String
     }
 
-    // Sourced, release.sh only defines its steps; the script runs one of them, in `root` instead of the repository
-    // when one is given.
+    // Sourced, release.sh, or another script, only defines its steps; the script runs one of them, in `root` instead of
+    // the repository when one is given.
     static func release(
-        _ script: String, in folder: URL, root: URL? = nil, environment: [String: String] = [:]
+        _ script: String, in folder: URL, root: URL? = nil, environment: [String: String] = [:],
+        sourcing file: String = "scripts/release.sh"
     ) throws -> Outcome {
         let process = Process()
         process.executableURL = URL(filePath: "/bin/bash")
         process.arguments = [
             "-c", "source \"$1\"; OUT=\"$2\"; ROOT=\"${3:-$ROOT}\"; \(script)", "release",
-            repository.appending(path: "scripts/release.sh").path, folder.path, root?.path ?? "",
+            repository.appending(path: file).path, folder.path, root?.path ?? "",
         ]
         process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
         let error = Pipe()
@@ -238,6 +239,257 @@ import Testing
         #expect(url.absoluteString.hasPrefix("https://osmates.com/docs/"))
         let source = Self.repository.appending(path: "docs/guide/\(url.lastPathComponent).md")
         #expect(FileManager.default.fileExists(atPath: source.path), "\(source.path)")
+    }
+
+    // A scratch repository with code, notes and known issues committed, for release.sh's soak gate (ADR-0118). Git reads
+    // no configuration of the person's.
+    struct Repository {
+        static let environment = [
+            "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "Soak",
+            "GIT_AUTHOR_EMAIL": "soak@example.com", "GIT_COMMITTER_NAME": "Soak",
+            "GIT_COMMITTER_EMAIL": "soak@example.com",
+        ]
+
+        let folder: URL
+        var root: URL { folder.appending(path: "root") }
+
+        init() throws {
+            folder = try ReleaseNotesTests.folder()
+            try git("init", "-q", "-b", "main")
+            try write("Packages/OSMatesKit/Package.swift", "// one\n")
+            try write("scripts/build.sh", "true\n")
+            try write("docs/releases/9.8.7.md", "## Fixed\n\n- A thing.\n")
+            try write("docs/guide/known-issues.md", "# Known issues\n")
+            try commit("The code")
+        }
+
+        func remove() {
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        @discardableResult
+        func git(_ arguments: String...) throws -> String {
+            let process = Process()
+            process.executableURL = URL(filePath: "/usr/bin/git")
+            process.arguments = ["-C", root.path] + arguments
+            process.environment = ProcessInfo.processInfo.environment.merging(Self.environment) { $1 }
+            let output = Pipe()
+            process.standardOutput = output
+            process.standardError = output
+            try process.run()
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            try #require(process.terminationStatus == 0, "git \(arguments.joined(separator: " ")): \(text)")
+            return text
+        }
+
+        func write(_ path: String, _ text: String) throws {
+            let url = root.appending(path: path)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+        }
+
+        @discardableResult
+        func commit(_ message: String) throws -> String {
+            try git("add", "-A")
+            try git("commit", "-q", "-m", message)
+            return try git("rev-parse", "HEAD")
+        }
+
+        // What scripts/release-soak.sh record copies to docs/soak, as the soak's record.json has these fields.
+        func record(
+            of commit: String, result: String = "passed", partial: Bool = false, build: String = "release",
+            clean: Bool = true
+        ) throws {
+            try write(
+                "docs/soak/9.8.7/apple-m4-pro.json",
+                """
+                {
+                  "build" : "\(build)",
+                  "clean" : \(clean),
+                  "commit" : "\(commit)",
+                  "partial" : \(partial),
+                  "result" : "\(result)",
+                  "version" : "9.8.7"
+                }
+                """)
+        }
+
+        func soakPassed() throws -> Outcome {
+            try ReleaseNotesTests.release(
+                "VERSION=9.8.7; soak_passed", in: folder, root: root, environment: Self.environment)
+        }
+    }
+
+    static let noSoak = "docs/soak/9.8.7 has no committed passing soak of this commit's code"
+
+    @Test func refusesAReleaseWithoutASoak() throws {
+        let repository = try Repository()
+        defer { repository.remove() }
+
+        let outcome = try repository.soakPassed()
+
+        #expect(outcome.status == 1 && outcome.error.contains(Self.noSoak), "\(outcome.error)")
+        #expect(outcome.error.contains("scripts/release-soak.sh") && outcome.error.contains("ADR-0118"))
+    }
+
+    @Test func refusesAnUncommittedSoak() throws {
+        let repository = try Repository()
+        defer { repository.remove() }
+        try repository.record(of: try repository.git("rev-parse", "HEAD"))
+
+        let outcome = try repository.soakPassed()
+
+        #expect(outcome.status == 1 && outcome.error.contains(Self.noSoak), "\(outcome.error)")
+        #expect(outcome.error.contains("apple-m4-pro.json is not committed"), "\(outcome.error)")
+    }
+
+    @Test(arguments: [
+        ("failed", false, "release", true, "did not pass"), ("passed", true, "release", true, "partial"),
+        ("passed", false, "installed", true, "installed app"),
+        ("passed", false, "release", false, "a tree with changes in its code"),
+    ])
+    func refusesAFailedOrPartialSoak(result: String, partial: Bool, build: String, clean: Bool, reason: String)
+        throws
+    {
+        let repository = try Repository()
+        defer { repository.remove() }
+        try repository.record(
+            of: try repository.git("rev-parse", "HEAD"), result: result, partial: partial, build: build, clean: clean)
+        try repository.commit("Its record")
+
+        let outcome = try repository.soakPassed()
+
+        #expect(outcome.status == 1 && outcome.error.contains(Self.noSoak), "\(outcome.error)")
+        #expect(outcome.error.contains(reason), "\(outcome.error)")
+    }
+
+    @Test(arguments: ["Packages/OSMatesKit/Sources/A.swift", "scripts/build.sh"])
+    func refusesASoakOfOtherCode(changed path: String) throws {
+        let repository = try Repository()
+        defer { repository.remove() }
+        let soaked = try repository.git("rev-parse", "HEAD")
+        try repository.write(path, "// changed after the soak\n")
+        try repository.record(of: soaked)
+        try repository.commit("A change and the record")
+
+        let outcome = try repository.soakPassed()
+
+        #expect(outcome.status == 1 && outcome.error.contains(Self.noSoak), "\(outcome.error)")
+        #expect(outcome.error.contains("\(path) changed since"), "\(outcome.error)")
+    }
+
+    @Test func refusesASoakOfAnotherHistory() throws {
+        let repository = try Repository()
+        defer { repository.remove() }
+        try repository.git("switch", "-q", "-c", "elsewhere")
+        try repository.write("Packages/OSMatesKit/Package.swift", "// elsewhere\n")
+        let elsewhere = try repository.commit("Another line of code")
+        try repository.git("switch", "-q", "main")
+        let unknown = String(repeating: "ab", count: 20)
+        for commit in [elsewhere, unknown] {
+            try repository.record(of: commit)
+            try repository.commit("A record of \(commit)")
+
+            let outcome = try repository.soakPassed()
+
+            #expect(outcome.status == 1 && outcome.error.contains(Self.noSoak), "\(outcome.error)")
+            #expect(outcome.error.contains("soaked \(commit), which is not in HEAD's history"), "\(outcome.error)")
+        }
+    }
+
+    @Test func acceptsTheSoakedCommitAndItsRecord() throws {
+        let repository = try Repository()
+        defer { repository.remove() }
+        let soaked = try repository.git("rev-parse", "HEAD")
+
+        // Before its commit, the record is known to git once it is added.
+        try repository.record(of: soaked)
+        try repository.git("add", "docs/soak")
+        #expect(try repository.soakPassed().status == 0)
+
+        try repository.commit("The record")
+        let committed = try repository.soakPassed()
+        #expect(committed.status == 0, "\(committed.error)")
+
+        // The release's pull request merged into main, which moved on in documents only.
+        try repository.git("branch", "release")
+        try repository.git("reset", "-q", "--hard", soaked)
+        try repository.write("docs/notes.md", "elsewhere\n")
+        try repository.commit("A document")
+        try repository.git("merge", "-q", "--no-ff", "-m", "Merge the release", "release")
+        let merged = try repository.soakPassed()
+        #expect(merged.status == 0, "\(merged.error)")
+    }
+
+    @Test func acceptsNotesWrittenAfterTheSoak() throws {
+        let repository = try Repository()
+        defer { repository.remove() }
+        try repository.record(of: try repository.git("rev-parse", "HEAD"))
+        try repository.write("docs/releases/9.8.7.md", "## Fixed\n\n- A thing.\n- Another.\n")
+        try repository.write("docs/guide/known-issues.md", "# Known issues\n\n## Setup\n\nNo workaround yet.\n")
+        try repository.commit("The record, the notes and a known issue")
+
+        let outcome = try repository.soakPassed()
+
+        #expect(outcome.status == 0, "\(outcome.error)")
+    }
+
+    // A soak's record.json in a run folder, and scripts/release-soak.sh record of it, sourced, in a scratch root whose
+    // MARKETING_VERSION is 9.8.7.
+    static func recordsASoak(
+        result: String = "passed", partial: Bool = false, clean: Bool = true, version: String = "9.8.7",
+        chip: String = "apple-m4-pro"
+    ) throws -> (outcome: Outcome, record: Data, target: Data?) {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let root = folder.appending(path: "root")
+        for name in ["Configs", "run"] {
+            try FileManager.default.createDirectory(
+                at: folder.appending(path: name == "run" ? name : "root/\(name)"), withIntermediateDirectories: true)
+        }
+        try Data("MARKETING_VERSION = 9.8.7\n".utf8).write(to: root.appending(path: "Configs/Shared.xcconfig"))
+        let record = Data(
+            """
+            {
+              "chip" : "Apple M4 Pro",
+              "chipSlug" : "\(chip)",
+              "clean" : \(clean),
+              "partial" : \(partial),
+              "result" : "\(result)",
+              "version" : "\(version)"
+            }
+            """.utf8)
+        try record.write(to: folder.appending(path: "run/record.json"))
+        let outcome = try release(
+            "record \"$OUT/run\"", in: folder, root: root, sourcing: "scripts/release-soak.sh")
+        return (outcome, record, try? Data(contentsOf: root.appending(path: "docs/soak/9.8.7/\(chip).json")))
+    }
+
+    @Test func recordsAPassedSoak() throws {
+        let (outcome, record, target) = try Self.recordsASoak()
+
+        #expect(outcome.status == 0, "\(outcome.error)")
+        #expect(target == record)
+    }
+
+    @Test(arguments: [
+        ("failed", false, true, "9.8.7", "apple-m4-pro", "the soak did not pass"),
+        ("passed", true, true, "9.8.7", "apple-m4-pro", "some phases only"),
+        ("passed", false, false, "9.8.7", "apple-m4-pro", "had changes in its code"),
+        ("passed", false, true, "9.8.6", "apple-m4-pro", "the record is of OSMates 9.8.6"),
+        ("passed", false, true, "9.8.7", "../../../x", "is no file name"),
+    ])
+    func refusesToRecordASoak(
+        result: String, partial: Bool, clean: Bool, version: String, chip: String, reason: String
+    ) throws {
+        let (outcome, _, target) = try Self.recordsASoak(
+            result: result, partial: partial, clean: clean, version: version, chip: chip)
+
+        #expect(outcome.status == 1 && outcome.error.contains(reason), "\(outcome.error)")
+        #expect(target == nil)
     }
 
     @Test func refusesASignedWindowsAgent() throws {
