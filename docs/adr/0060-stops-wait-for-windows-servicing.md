@@ -52,6 +52,9 @@
   Point 2 is amended by [ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md): a hold for
   the Mac's sleep reads no screen and does not turn the machine off, the guest is asked once the Mac is awake, and the
   grace's end moves out by the hold.
+  [ADR-0118](0118-every-release-passes-a-nights-soak-of-windows-on-the-engine.md) has the release soak install the
+  pinned cumulative update too, and a release refresh the pin before its soak when Microsoft has a newer one for the
+  base's version.
 - Date: 2026-10-18
 - Evidence: `WindowsScreenTests`, `GuestRestartsTests`, `ShutdownWaitTests`, `DeadlineTests`,
   `TextRecognitionDeadlineTests`, `TerminationSignalTests`, `NVMeTests.countsTheBytesOfWritesThatWentThrough`,

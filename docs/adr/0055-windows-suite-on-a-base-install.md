@@ -76,6 +76,11 @@
   Point 1 is amended by
   [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): the `wheel`
   step comes after `click`, 68 steps.
+  Point 10 is amended by [ADR-0118](0118-every-release-passes-a-nights-soak-of-windows-on-the-engine.md):
+  `IntegrationTests.ReleaseSoak`, which `make soak` runs, is another suite, on a base's clone of its own with 6 GiB,
+  outside the step table; the update helpers `servicing-stop` uses move into `WindowsServicing` and `vm exec --detach`
+  into `IntegrationEnvironment.detach`; and `IntegrationEnvironment.eventually`, `WindowsRun.showsTheDesktop` and
+  `WindowsLibrary.devices` count the suspending clock.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `comparesDevicesWithoutSerials`,

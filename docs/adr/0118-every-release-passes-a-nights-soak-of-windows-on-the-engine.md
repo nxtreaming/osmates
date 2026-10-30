@@ -1,0 +1,201 @@
+# ADR-0118: Every release passes a night's soak of Windows on the engine before it is built
+
+- Status: proposed. Roadmap WE-14. Accepted once a full `scripts/release-soak.sh` passes on this Mac with the Release
+  build of the final tree, a run killed in a cold boot resumes that cycle, and a bugcheck from the keyboard fails its
+  cycle with 0xE2, in a group run on main.
+  - Adds `IntegrationTests.ReleaseSoak` to the other suites of point 10 of
+    [ADR-0055](0055-windows-suite-on-a-base-install.md), on a base's clone of its own with 6 GiB, outside the step
+    table; moves the update helpers its `servicing-stop` uses into `WindowsServicing` and its `vm exec --detach` into
+    `IntegrationEnvironment.detach`; and has `IntegrationEnvironment.eventually`, `WindowsRun.showsTheDesktop` and
+    `WindowsLibrary.devices` count the suspending clock.
+  - Uses the cumulative update [ADR-0060](0060-stops-wait-for-windows-servicing.md) pins, which a release refreshes
+    before its soak when Microsoft has a newer one for the base's version.
+  - Adds a check to the preflight of [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): `make release`, beta
+    or not, refuses a version without a committed, passing soak record of its code.
+- Date: 2026-10-30
+- Evidence: `ReleaseSoakPlanTests` (`ordersThePhases`, `selectsPhases`, `signsInOnSchedule`, `plansDaemonRestarts`,
+  `resumesWhereItStopped`, `abandonsARunAskedForAnotherSoak`, `keepsATreeDirtyOnceItWas`, `judgesTheConsole`,
+  `judgesTheWorker`, `judgesAHardEvent`, `judgesServiceStops`, `judgesOtherErrors`, `judgesTheAgentsCrash`,
+  `readsEventsByRecordID`, `putsTheFirstListFirst`, `judgesTheClock`, `passesAGoodBoot`, `judgesTheMarker`,
+  `keepsTheMarkerThroughAMove`, `judgesTheDisplayNetworkAndDevices`, `picksTheImage`, `readsSetupCodes`,
+  `readsTheUpgradesEnd`, `judgesTheAudit`, `measuresSleep`, `summarizesTimes`, `recordsOnlyAFullCleanPass`,
+  `encodesTheRecordStably`, `slugsTheChip`, `decodesAProbe`), `WaitingTests` (`countsTheGivenClock`,
+  `ignoresTimeTheClockDoesNotCount`, `returnsAtTheFirstTrue`), `ReleaseNotesTests` (`refusesAReleaseWithoutASoak`,
+  `refusesAnUncommittedSoak`, `refusesAFailedOrPartialSoak`, `refusesASoakOfOtherCode`, `refusesASoakOfAnotherHistory`,
+  `acceptsTheSoakedCommitAndItsRecord`, `acceptsNotesWrittenAfterTheSoak`, `recordsAPassedSoak`,
+  `refusesToRecordASoak`); `IntegrationTests.ReleaseSoak.soaksWindows`. The probe and the measurements below
+  come with the group run.
+
+## Context
+
+A Windows machine on the engine restarts, starts cold and takes updates all its life. The Windows suite checks each of
+these once: `restarts` restarts Windows 20 times as fast as the agent answers, from the ISO only, and checks the boot
+manager and the agent; `servicing-stop` stages a cumulative update to time a stop over it. Nothing checks a hundred
+boots in a row, the clock, the network, the disk's data and the event log after each, nor a feature update. Nothing
+ties a release to such a run: `make release` checks notes, version, a clean tree and credentials.
+
+What Windows gives a test to work with:
+
+- Windows 11 26H2 (26300) is the newest version for existing devices. 24H2 and 25H2 reach it through a one-restart
+  enablement package that only Windows Update and WSUS carry (KB5121794). 26H1 is for new devices only.
+- A full feature update is Windows Setup's in-place upgrade: Downlevel, SafeOS in Windows PE, First boot and Second
+  boot, a reboot between each. `setup.exe /auto upgrade` runs it from media and keeps apps and data; `/compat scanonly`
+  says first whether it would run (0xC1900210) or why not. Microsoft documents `/Auto` as an upgrade to a newer
+  version, and documents reinstalling the same Windows from its media while keeping files and apps. With several
+  images and `/Quiet`, Setup needs `/ImageIndex`.
+- Cumulative updates are in the Microsoft Update Catalog; DISM stages one offline, as `servicing-stop` does.
+- Windows RE starts by itself after two reboots in a row within two minutes of boot completion. On the engine, with
+  Windows RE on, two restarts and two forced stops within 2 minutes of boot completion each booted Windows
+  ([ADR-0060](0060-stops-wait-for-windows-servicing.md)'s evidence), and `restarts` runs 20 back to back.
+- Kernel-Power 41 marks a start after an unclean stop, with the stop code when a bugcheck caused it. stornvme 129,
+  disk 51 and 153, Display 4101 and WHEA-Logger's corrected errors are warnings, not errors.
+- The agent's `power/off` asks for a full shutdown (no `SHUTDOWN_HYBRID`), so every `vm stop` and `vm start` is a cold
+  boot of Windows.
+- Setup's exit codes are 32-bit values above 0x7FFFFFFF, which an Int32 exit code shows negative.
+
+The owner has one Mac, an M4 Pro Mac mini with 24 GiB, which runs one guest at a time and is in use by day.
+Hypervisor.framework's limits, the processor features and the caches Windows sees follow the chip
+([ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md)). No CI runner can start the
+engine's guests.
+
+## Decision
+
+1. **What soaks.** Windows on the engine. Linux on the engine starts only from spec files and has no guest agent there;
+   `IntegrationTests.HypervisorEngine` keeps covering it. Guests on Virtualization.framework do not join.
+2. **The build and the machine.** `make soak` builds the tree's Release configuration; `SOAK_APP` names an installed
+   release instead, whose version must be the tree's. The machine is a throwaway clone `it-soak-<run>` of the Windows
+   base ([ADR-0055](0055-windows-suite-on-a-base-install.md) base mode) with 6 GiB, which leaves a 24 GiB Mac in use by
+   day room beside its one guest, the base's processors and 64 GiB disk, clipboard off and automatic updates off as in
+   the suite. Every start is `--no-window`. `vm set --keep-awake` is on
+   ([ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md)), and the test process holds its own
+   activity that keeps the Mac from idle sleep, since the worker's lapses between a stop and the next start. No other
+   machine runs. The Mac needs 16 GiB and 60 GB free beside the base, the ISO and the update, and the update's pin must
+   be newer than the clone's Windows before the first cycle.
+3. **Phases.** 50 restarts, 10 cold boots, the feature update, 50 restarts, the cumulative update, 10 cold boots, end
+   checks. Each update is followed by boots of the updated system.
+4. **A restart** is `shutdown.exe /r /t 0` through the agent once the previous boot's checks are done. A new Boot
+   Manager line shows on the worker's console within 120 s, the agent answers within 300 s, the login screen shows
+   within 300 s, the worker is the same and a `restarted` event follows. A Windows RE screen fails the cycle. Every
+   10th restart signs in to the desktop first; a sign-in whose three attempts all fail fails the cycle, and a failed
+   attempt a retry fixes is noted as FX-14.
+5. **A cold boot** is `vm stop`, stopped within 28 s unless Windows reports servicing, the worker gone within 30 s, and
+   `vm start --no-window --wait agent` on a new worker, whose new console shows Boot Manager, with the same bounds.
+   Every 5th signs in.
+6. **After every boot** one probe through the agent and the host's reads check: a new LastBootUpTime; the
+   `PCI\VEN_1AF4&DEV_1050` controller bound and a screenshot, after a Shift key, of the guest's mode that is not one
+   colour; the `PCI\VEN_1AF4&DEV_1041` adapter up with the machine's MAC, a DHCP IPv4 lease, a default route and 16 MiB
+   fetched from a server the soak opens for that probe on the gateway's address; a 64 MiB file written with
+   write-through before the boot still at its SHA-256, the next one written beside it and moved into its place once
+   the checkpoint names it; the clock within 2 s of the Mac, half the exec's round trip
+   allowed; no present device with a problem code; the same SMBIOS UUID; the event log (point 7); bugchecks (point 8);
+   osmatesd not restarted on its own; no crash report of OSMates' processes; the worker's keep-awake assertion.
+7. **Events,** read by EventRecordID per log, from the oldest record when a log was cleared; a probe that read from
+   elsewhere fails. At any level: Kernel-Power
+   41, EventLog 6008, BugCheck 1001, any WHEA-Logger event, disk 7, 51, 153, stornvme 11, 129, Ntfs 55, 137, volmgr 46,
+   161, Display 4101, Service Control Manager 7031 and 7034 for OSMates Agent, VirtioFsSvc and WinFsp.Launcher, and
+   Application Error 1000, Application Hang 1002 and Windows Error Reporting 1001 naming osmates-agent.exe or
+   virtiofs.exe. These fail at any count. Any other Error or Critical event of the System log fails unless
+   `ReleaseSoakPlan.knownErrors` lists its provider, id and, for a service, its name, with the reason it is Windows'
+   own; the list starts empty and each entry is a reviewed change. During an update only the first list fails. Of
+   System warnings, the probe reads the first list's only, and it puts that list's kinds first. Outside an update,
+   more than 50 kinds of events since the last probe fail the cycle, since the rest went unread; during one they are
+   noted.
+8. **Bugchecks.** A `stopCodeShown` event, a Kernel-Power 41 with a stop code, a BugCheck 1001 or a new dump fails the
+   cycle with the code; the minidumps are copied out. A machine OSMates turned off as a restart loop ends the run.
+9. **Feature update.** The base's ISO is copied into the guest and mounted; the image of the EditionID the clone runs,
+   read before the upgrade, is passed as `/imageindex`. `/compat scanonly` must answer 0xC1900210. `setup.exe /auto
+   upgrade /quiet /eula accept /dynamicupdate disable` then runs with `/PostOOBE` and `/PostRollback` scripts that leave
+   a marker each, within 180 minutes. A detached PowerShell writes Setup's exit code as 8 hex digits, which the soak
+   reads unsigned. After it: the upgrade's marker and no rollback's, a new InstallDate, `Windows.old`, the same build,
+   edition and devices, the file of point 6 intact, Secure Boot on, the TPM ready, the agent at the build's version. A
+   rollback or a timeout copies Setup's logs out. A scan that answers 0xC1900200 (not eligible) or 0xC1900204 (the
+   upgrade that keeps apps is not offered) is recorded as refused with Windows' compat data, and the phase ends; the
+   other phases still gate.
+10. **Cumulative update.** The pinned update is staged with DISM, as `servicing-stop` stages it, then Windows
+    restarts; within 60 minutes the build is the pin's and no restart is pending.
+11. **End.** `chkdsk C: /scan` and `DISM /Online /Cleanup-Image /CheckHealth` find nothing; the devices are those of
+    the first read; `osmates audit verify` finds nothing it did not find at the run's start, and the clone's trail has
+    a `restarted` record per restart counted
+    ([ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md)); `osmates diagnostics` of the
+    clone ([ADR-0100](0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md)) is kept with
+    the run. The clone is deleted, or kept stopped after a failure with `OSMATES_KEEP_FAILED_MACHINES=1`.
+12. **osmatesd** is restarted on purpose at restart 25 of each restart phase and cold boot 5 of each cold phase; the
+    machine keeps its worker and its agent answers within 60 s.
+13. **Sleep and load.** `IntegrationEnvironment.eventually`, through `Waiting`, and the deadlines of
+    `WindowsRun.showsTheDesktop` and `WindowsLibrary.devices` count the suspending clock, as do the soak's own pauses,
+    so a sleep of the Mac holds the soak's deadlines as it holds the machine. Each cycle
+    records the time the Mac slept, the load, swap, free space and thermal state. Times are reported per phase and do
+    not gate. Free space under 10 GB, or the machine held for the volume's room
+    ([ADR-0046](0046-hypervisor-disk-io.md)), interrupts the run as the host's, not as a failure.
+14. **Checkpoints.** At each cycle's start and end, and after every step of an update, the run writes its checkpoint
+    in `.build/soak/<run>`, with the Mac's boot session (`kern.bootsessionuuid`). The next `make soak` of the same
+    commit, phases, build, app and ISO in the same boot of the Mac takes the clone back and redoes the cycle that was
+    cut, by a killed process or by the test's time limit, which cancels the run without finishing it; an update in
+    flight is waited for again with its full bound, the machine started without a wait for its agent. A run of another
+    commit or request, one the Mac restarted under, or one whose clone or its base is gone, is abandoned: its report
+    names any panic report since its last checkpoint, its clone is deleted and a new run starts. A record so always
+    comes from one boot of the Mac, and a tree with uncommitted changes in its code inputs at any start makes it no
+    clean one.
+15. **Failures.** A failed check is recorded and the soak goes on while the agent answers; a boot whose agent does not
+    answer after one forced stop and start ends the run, and the cycles left are counted as not run. Diagnostics, dumps
+    and logs of the first 5 failing cycles are kept in the run folder. A failed run never becomes a release record.
+16. **Output.** `report.json` with every cycle, and `record.json`: version, commit, build, result, partial, clean tree,
+    chip and its file name, model, memory, macOS, Hypervisor.framework's limits, base, ISO, Windows builds, times,
+    counts, peak load and each resume with its cause, and no account, Mac or path name.
+17. **Release gate.** `scripts/release-soak.sh record` puts a passed, full record of a clean tree in
+    `docs/soak/<version>/<chip>.json`. `scripts/release.sh` refuses a version, beta or not, unless one of its committed
+    records passed, was a Release build of a clean tree, and names an ancestor of the release whose code inputs are the
+    release's; notes, known issues and records may change after the soak. Nothing skips it, fix releases included. From
+    the soak's start until the release's pull request merges, nothing that changes code merges into main.
+18. **Other chips.** `scripts/release-soak.sh --app <OSMates.app>` runs the same soak on a published release on any
+    Apple silicon Mac with macOS 27, Xcode 27.1, autoconf, automake, libtool, 16 GB of memory and 60 GB free beside a
+    base, about 110 GB with the base's install, from the repository at that release's tag. Its record says `installed`,
+    documents the chip and never gates. A chip without a record for a version is not said to be soaked for it.
+19. **Selection.** `OSMATES_SOAK_ONLY`, or `scripts/release-soak.sh --only`, runs some phases or fewer cycles, such as
+    `restarts-1:3,cold-boots-1:2`; such a run is partial and never a record.
+
+## Consequences
+
+- A release costs one night of the Mac's single guest lane, about 4 to 6 hours, and holds code merges until it is
+  tagged; group runs wait.
+- A failed soak blocks the release until a fix is soaked in full.
+- The feature update runs every phase a version change runs, without changing the version, until a newer Windows
+  exists for the base.
+- If Windows Setup refuses the upgrade on OSMates, the soak says so in every record and no release claims a feature
+  update.
+- Releases are soaked on the owner's chip. Other chips are claimed only through their records, which need the
+  repository to be public.
+- The pin of the cumulative update is refreshed before a soak when Microsoft has a newer one for the base's version.
+- The run needs 60 GB free for the night and leaves nothing behind but its folder.
+- Records are public: chip, model, macOS build, counts and times.
+- `eventually`, `showsTheDesktop`, the Windows device read and every wait built on them count the suspending clock;
+  on an awake Mac both clocks agree. Other deadline loops of the integration tests still count the continuous one.
+
+## Not chosen
+
+- Steps in the Windows suite's table: no checkpoint, a thrown step ends the run, and a night outlasts any group run.
+- Restarts spaced 2 minutes after boot completion: the engine's own evidence shows quick restarts boot Windows, and
+  the spacing would cost about 2 hours a night.
+- Windows Update for either update: what it offers depends on the date, the rollout and the network.
+- The 26H2 enablement package or an older base: no 24H2 or 25H2 Arm64 media is offered, and the package comes only
+  through Windows Update or WSUS.
+- Anything that lets Setup past its checks or gives the guest another processor: a bypass
+  ([ADR-0002](0002-public-apis-only.md)).
+- A real sleep of the Mac inside the run: no scheduled wake without root, and the Mac is the owner's only one.
+- Resuming across a restart of the Mac: the guest lost power and the Mac's state is unknown.
+- CI: no runner starts the engine's guests. The Debug build: not what ships.
+- A JUnit report: roadmap DV-05's.
+- Gating on times: one Mac at varying load.
+
+## Probe
+
+To come before the night run, on a throwaway clone of the base: the scan's code and compat data, C:'s free space, the
+full upgrade's result, minutes, restarts and the room it took on C: and on the Mac. `ReleaseSoakPlan.diskSize` stays
+64 GiB unless the scan answers 0xC190020E.
+
+## Measurements
+
+To come from the night run: each phase's p50, p95 and max to the agent, the feature update's minutes, restarts and
+disk growth, the cumulative update's, the awake hours, the time slept, the peak load and the lowest free space, and
+`ReleaseSoakPlan.minimumFreeBytes` set from them. An update's growth is the change in the clone's disk's private size
+(`ATTR_CMNEXT_PRIVATESIZE`), so blocks it shares with the base count once they are overwritten.
