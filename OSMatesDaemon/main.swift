@@ -291,6 +291,12 @@ do {
         },
         exit: closeAndExit
     )
+    if let reason = listener.loginUnserved {
+        // A build replaced in place runs under the job definition it was registered with until it is registered again.
+        logger.error(
+            "osmatesd serves no login job: its job definition lacks com.osmates.OSMates.Daemon.login. \(reason, privacy: .public)"
+        )
+    }
     logger.info("osmatesd is listening on its programs' Mach services")
     withExtendedLifetime((listener, termination)) {
         dispatchMain()

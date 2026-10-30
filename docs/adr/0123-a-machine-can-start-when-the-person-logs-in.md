@@ -122,7 +122,10 @@
    no other caller may send it, and the requests open to every program name the app, the person, the worker and the
    agent. The request carries nothing, is answered once the round below took it, and is recorded as a call and a
    result of the actor `osmatesd` with the session `login`. osmatesd's child processes hold the same signature; each
-   already runs as the person, so the service gives them nothing new.
+   already runs as the person, so the service gives them nothing new. An osmatesd that launchd runs under a job
+   definition registered before this service, as a build replaced in place, cannot activate it: it logs that and
+   serves the app, the command line and the worker, and a login job's request goes unanswered until osmatesd is
+   registered again.
 7. **Registration.** The app registers the login job right after osmatesd's LaunchAgent, when that registration
    succeeded or waits for approval, on the first run, at Register and Try Again, and with `--register-daemon`, which
    also does it when osmatesd's was already registered and still exits with osmatesd's status. Unregister and
