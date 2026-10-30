@@ -137,6 +137,8 @@
   Point 9 is amended by
   [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): a HID device
   saves its feature reports, the xHCI its ten ports and virtio-gpu its cursor's hot spot.
+  Point 18 is amended by [ADR-0123](0123-a-machine-can-start-when-the-person-logs-in.md): a suspended machine whose
+  Start at Login is on resumes at the next login.
 - Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26; part 4 2026-10-27
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which

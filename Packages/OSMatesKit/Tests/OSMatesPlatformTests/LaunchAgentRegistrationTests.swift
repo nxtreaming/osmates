@@ -58,6 +58,26 @@ import Testing
         #expect(LaunchAgentRegistration.error(registering: missing, then: .notRegistered) == .missingFromApp)
     }
 
+    // ADR-0123 point 7: only osmatesd's registration records the build that made it; the login job's records none.
+    @Test func onlyOsmatesdsRegistrationRecordsTheBuild() throws {
+        let suite = "com.osmates.tests.registration.\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let app = URL(filePath: "/Applications/OSMates.app")
+        let daemon = LaunchAgentRegistration(
+            plistName: "com.osmates.OSMates.Daemon.plist", bundleURL: app,
+            buildKey: LaunchAgentRegistration.daemonBuildKey, defaultsSuite: suite)
+        let login = LaunchAgentRegistration(
+            plistName: "com.osmates.OSMates.Login.plist", bundleURL: app, buildKey: nil, defaultsSuite: suite)
+
+        login.recordRegistration(by: "build-login")
+        #expect(login.registeredBuild == nil && daemon.registeredBuild == nil)
+        daemon.recordRegistration(by: "build-1")
+        #expect(daemon.registeredBuild == "build-1" && login.registeredBuild == nil)
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        #expect(defaults.string(forKey: "RegisteredDaemonBuild") == "build-1")
+        #expect(defaults.dictionaryRepresentation().values.contains { $0 as? String == "build-login" } == false)
+    }
+
     // The bundle is read before SMAppService, which this test must never reach.
     @Test func aBundleWithoutThePropertyListSaysToDownloadAgain() throws {
         let plist = "com.osmates.OSMates.Daemon.plist"

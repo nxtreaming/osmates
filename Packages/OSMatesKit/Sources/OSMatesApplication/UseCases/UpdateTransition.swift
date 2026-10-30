@@ -58,6 +58,8 @@ public actor UpdateTransition {
     private let service: any UpdateService
     private let app: any InstalledApp
     private let agent: any LaunchAgentControl
+    // The login job, registered again after osmatesd's agent each time (ADR-0123 point 7).
+    private let loginJob: any LaunchAgentControl
     private let lock: any BundleLock
     private let lockFile: URL
     private let processIdentifier: Int32
@@ -66,13 +68,14 @@ public actor UpdateTransition {
     private let timing: Timing
 
     public init(
-        service: any UpdateService, app: any InstalledApp, agent: any LaunchAgentControl, lock: any BundleLock,
-        lockFile: URL, processIdentifier: Int32, isIdle: @escaping @Sendable () async -> Bool,
-        timing: Timing = Timing()
+        service: any UpdateService, app: any InstalledApp, agent: any LaunchAgentControl,
+        loginJob: any LaunchAgentControl, lock: any BundleLock, lockFile: URL, processIdentifier: Int32,
+        isIdle: @escaping @Sendable () async -> Bool, timing: Timing = Timing()
     ) {
         self.service = service
         self.app = app
         self.agent = agent
+        self.loginJob = loginJob
         self.lock = lock
         self.lockFile = lockFile
         self.processIdentifier = processIdentifier
@@ -107,6 +110,9 @@ public actor UpdateTransition {
             if agent.registeredBuild != own.signature, await isIdle() {
                 return await registerAgain(own)
             }
+            if agent.status == .enabled, loginJob.status == .notRegistered {
+                await registerLoginJob()
+            }
             return .current
         }
         if app.isOnReadOnlyVolume {
@@ -126,14 +132,23 @@ public actor UpdateTransition {
     private func registerAgain(_ own: AppBuild) async -> UpdateSituation {
         do {
             try await agent.unregister()
+            try? await loginJob.unregister()
             try await agent.register(recording: nil, retrying: timing.registerRetry)
             agent.recordRegistration(by: own.signature)
+            await registerLoginJob()
             return .current
         } catch LaunchAgentError.requiresApproval {
+            await registerLoginJob()
             return .needsApproval
         } catch {
             return .failed(Self.reason(error))
         }
+    }
+
+    // After osmatesd's agent, made or waiting for approval. Its failure fails nothing: the next check registers it
+    // again. Its run at the registration finds this login session recorded and starts nothing (ADR-0123 points 4 and 7).
+    private func registerLoginJob() async {
+        try? await loginJob.register(recording: nil, retrying: timing.registerRetry)
     }
 
     // With the choices by item id; the others take their default. One finish at a time.
@@ -189,14 +204,17 @@ public actor UpdateTransition {
             return try await followBringBack(progress)
         }
         try await agent.unregister()
+        try? await loginJob.unregister()
         do {
             try await agent.register(recording: nil, retrying: timing.registerRetry)
         } catch LaunchAgentError.requiresApproval {
+            await registerLoginJob()
             await progress(.needsApproval)
             return .needsApproval
         }
         try await waitForIdentity(of: own)
         agent.recordRegistration(by: own.signature)
+        await registerLoginJob()
         return try await followBringBack(progress)
     }
 

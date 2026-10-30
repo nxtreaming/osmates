@@ -2551,7 +2551,7 @@ extension VirtualMachineRunner: MachineControl {
             try await applySound(change, to: current.spec)
         case .keepsMacAwake:
             break
-        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording:
+        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin:
             throw ServiceError.invalidInput("A running machine does not take \(change); osmatesd records it.")
         }
         if var spec = assignment?.spec {

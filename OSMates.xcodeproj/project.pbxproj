@@ -166,6 +166,7 @@
 			buildPhase = 0C0000000000000000000025 /* Embed LaunchAgents */;
 			membershipExceptions = (
 				com.osmates.OSMates.Daemon.plist,
+				com.osmates.OSMates.Login.plist,
 			);
 		};
 /* End PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */

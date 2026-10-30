@@ -14,6 +14,8 @@
   supervisor stops a machine through the worker's session.
   Point 2 is amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): an
   `osmatesd` whose bundle was replaced launches no worker, and exits once nothing it runs holds the update.
+  Point 2 is amended by [ADR-0123](0123-a-machine-can-start-when-the-person-logs-in.md): the app registers a second
+  LaunchAgent, the login job, which runs `osmatesd --login` once per login session and serves nothing.
 - Date: 2026-10-06
 
 ## Context

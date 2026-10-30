@@ -588,6 +588,36 @@ import Testing
                 == .diffTaken(machine: id, name: "sbx", path: "/d/sbx-2.patch", changes: 3, returnPaths: 0))
     }
 
+    // ADR-0123 point 10: a machine left out at login is told until it runs or is deleted, and not once it runs.
+    @Test func noticesAMachineThatDidNotStartAtLoginUntilItRuns() async throws {
+        let (dev, ci) = (VirtualMachineID(), VirtualMachineID())
+        let explanation = StartAtLogin.memoryRefusal(name: "dev", running: 16 << 30, host: 24 << 30)
+        let (notices, running) = makeNotices()
+        defer { running.cancel() }
+
+        note(notices, .notStartedAtLogin(explanation), dev, "dev")
+        note(notices, .notStartedAtLogin(Explanation(problem: "ci failed.")), ci, "ci")
+        try await settle(notices)
+        #expect(seen.map(\.id) == [.login(dev), .login(ci)])
+        #expect(seen.first?.subject == .notStartedAtLogin(machine: dev, name: "dev", explanation: explanation))
+        try await eventually { presenter.openings.count == 1 }
+
+        note(notices, .state(.starting, detail: nil), dev, "dev")
+        try await settle(notices)
+        #expect(try await current(notices).filter { !$0.isWithdrawn }.map(\.id) == [.login(dev), .login(ci)])
+        note(notices, .state(.running, detail: nil), dev, "dev")
+        note(notices, .deleted, ci, "ci")
+        try await settle(notices)
+        #expect(try await current(notices).allSatisfy(\.isWithdrawn))
+
+        // Announced after the machine's running report, as when the round read it still starting.
+        let before = seen.count
+        note(notices, .notStartedAtLogin(Explanation(problem: "dev is still starting.")), dev, "dev")
+        try await settle(notices)
+        #expect(seen.count == before, "nothing published")
+        #expect(try await current(notices).allSatisfy(\.isWithdrawn))
+    }
+
     // Event sequences start again with each osmatesd, and a delivered diff stays in Notification Center.
     @Test func diffsOfTwoOsmatesdRunsAtTheSameSequenceDiffer() async throws {
         let id = VirtualMachineID()

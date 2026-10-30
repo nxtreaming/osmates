@@ -277,7 +277,7 @@ import Testing
     // An agent changes forwards through its gate; only the person's ssh opens a stream to a guest (ADR-0084).
     @Test func forwardsAreEveryonesAndGuestStreamsThePersons() {
         let change = DaemonRequest.changeForwards(machine: "dev", add: [], remove: [])
-        #expect(change.allowedCallers == Set(DaemonCaller.allCases))
+        #expect(change.allowedCallers == [.app, .person, .worker, .agent])
         #expect(DaemonRequest.openGuestStream(machine: "dev", port: 22).allowedCallers == [.app, .person])
     }
 
@@ -293,6 +293,41 @@ import Testing
         }
         #expect(denial.reason == .personOnly)
         #expect(Self.refusal(await send(request, from: peer(.commandLine))) != nil)
+    }
+
+    // ADR-0123 point 6: the login job's service takes osmatesd's own signature, and its one request no other caller
+    // may send; it reaches nothing else.
+    @Test func theLoginServiceTakesOnlyOsmatesdAndOneRequest() async throws {
+        #expect(PeerRole.login.machServiceName == "com.osmates.OSMates.Daemon.login")
+        #expect(PeerRole.login.signingIdentifier == DaemonContract.daemonIdentifier)
+        #expect(DaemonCaller(.login) == .login && peer(.login).caller == .login)
+        #expect(DaemonRequest.startAtLogin.allowedCallers == [.login])
+        #expect(!DaemonRequest.startAtLogin.isReadOnly)
+        for request in DaemonRequestAuditTests.everything {
+            let isStartAtLogin = if case .startAtLogin = request { true } else { false }
+            #expect(request.allowedCallers.contains(.login) == isStartAtLogin, "\(request)")
+        }
+
+        let asked = Locked(0)
+        var router = router
+        router.startAtLogin = { asked.withLock { $0 += 1 } }
+        let login = peer(.login)
+        let reply = await router.respond(to: .success((.startAtLogin, nil)), from: login, isFirst: login.receive()).0
+        guard case .done = reply else {
+            Issue.record("The login job's request is answered: \(reply)")
+            return
+        }
+        #expect(asked.withLock { $0 } == 1)
+        let status = await router.respond(to: .success((.status, nil)), from: login, isFirst: login.receive()).0
+        #expect(Self.refusal(status) == .invalidInput("osmatesd does not take status from the login."))
+        for role in [PeerRole.app, .commandLine, .worker] {
+            let other = peer(role)
+            let refused = await router.respond(
+                to: .success((.startAtLogin, nil)), from: other, isFirst: other.receive()
+            ).0
+            #expect(Self.refusal(refused) != nil, "\(role)")
+        }
+        #expect(asked.withLock { $0 } == 1)
     }
 
     // ADR-0093 points 7 and 14: only the app drains, and only a worker announces a machine of another build.

@@ -13,6 +13,7 @@ struct MachineSettingsWindow: View {
     let machine: VirtualMachineID
     @Environment(\.daemon) private var daemon
     @Environment(WindowRequests.self) private var requests
+    @Environment(ServiceRegistration.self) private var registration
     @Environment(\.dismissWindow) private var dismissWindow
     @State private var model: MachineSettingsModel?
 
@@ -31,7 +32,8 @@ struct MachineSettingsWindow: View {
             guard let daemon else { return }
             let model = MachineSettingsModel(
                 machine: machine, service: daemon.service, jobs: daemon.jobs, memory: MachineSettingsMemory(),
-                requestedPane: requests.takePane(of: machine), recordings: daemon.recordings, access: daemon.access)
+                requestedPane: requests.takePane(of: machine), recordings: daemon.recordings, access: daemon.access,
+                registration: registration)
             self.model = model
             await model.run()
             if model.isGone {

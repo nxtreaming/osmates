@@ -12,6 +12,8 @@
     an explanation with its nondestructive actions only;
   - the silence monitor of [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): a hold ends a silence, so a
     guest still silent after it is reported unresponsive again.
+  Point 4 is amended by [ADR-0123](0123-a-machine-can-start-when-the-person-logs-in.md): a machine left out of the
+  person's login, or not running after a second try, is notified, `login-<id>`, until it runs or is deleted.
 - Date: 2026-10-29
 - Evidence: `NoticeTests`, `HostRoomTests.warnsUnderFourteenAndClearsAtSixteen`, `NoticesTests`, `NoticeModelTests`,
   `SupervisorNoticeSourceTests`, `VirtualMachineRunnerTests.recordsUnresponsiveAgainAfterAHold`,

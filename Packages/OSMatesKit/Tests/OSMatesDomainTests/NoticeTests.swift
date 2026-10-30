@@ -142,6 +142,24 @@ import Testing
         #expect(NoticeAction(ready.actions[0]) == .start)
     }
 
+    // ADR-0123 point 10: a machine left out at login, by its explanation, with its nondestructive actions.
+    @Test func aMachineThatDidNotStartAtLogin() {
+        let explanation = Explanation(
+            problem: "dev cannot start.", suggestion: "Start it later.",
+            actions: [.startFromDisk(machine: "dev"), .start(machine: "dev", withoutNetwork: false, queue: false)])
+        let login = notice(
+            .notStartedAtLogin(machine: Self.machine, name: "dev", explanation: explanation), id: .login(Self.machine))
+        #expect(NoticeID.login(Self.machine).rawValue == "login-\(Self.machine)")
+        #expect(login.isWithdrawable && !login.makesSound)
+        #expect(login.thread == "machine-\(Self.machine)" && login.machine == Self.machine)
+        #expect(login.title == "dev Did Not Start at Login")
+        #expect(login.body == "dev cannot start. Start it later.")
+        #expect(login.actions == [.start(machine: "dev", withoutNetwork: false, queue: false)])
+        #expect(login.category == "notice.start" && Notice.categories.contains(login.category))
+        let deleting = Explanation(problem: "p", actions: [.delete(name: "dev")])
+        #expect(notice(.notStartedAtLogin(machine: Self.machine, name: "dev", explanation: deleting)).actions.isEmpty)
+    }
+
     @Test func onlyTheVolumeMakesASound() {
         #expect(notice(.roomRunningLow(volume: "V", free: 1), id: .room).makesSound)
         #expect(notice(.pausedForRoom(volume: "V", names: ["a"], full: true, resumesAt: nil), id: .room).makesSound)
@@ -171,6 +189,10 @@ import Testing
         .roomRunningLow(volume: "V", free: 9),
         .pausedForRoom(volume: "V", names: ["a", "b"], full: false, resumesAt: 6),
         .diffTaken(machine: machine, name: "s", path: "/p", changes: 2, returnPaths: 1),
+        .notStartedAtLogin(
+            machine: machine, name: "d",
+            explanation: Explanation(problem: "p", actions: [.start(machine: "d", withoutNetwork: false, queue: false)])
+        ),
     ])
     func roundTrips(_ subject: NoticeSubject) throws {
         let notice = Notice(

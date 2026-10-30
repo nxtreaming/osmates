@@ -27,6 +27,8 @@ public actor DaemonConnection {
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
     // An app that finishes an update meets an unregistered LaunchAgent for a moment (ADR-0093 point 9).
     static let lookupRetry = (every: Duration.milliseconds(500), within: Duration.seconds(10))
+    // launchd says nothing of the order in which it loads two agents at a login (ADR-0123 point 5).
+    static let loginLookupRetry = (every: Duration.seconds(1), within: Duration.seconds(30))
     // osmatesd that answered restarting ends with this session; the next one starts.
     static let restartPause = Duration.milliseconds(500)
 
@@ -81,6 +83,18 @@ public actor DaemonConnection {
 
     public static func worker(build: String) -> DaemonConnection {
         DaemonConnection(role: .worker, build: build)
+    }
+
+    // The login job's, whose one request asks osmatesd to start the machines set to start at login.
+    public static func login(build: String) -> DaemonConnection {
+        DaemonConnection(
+            machServiceName: PeerRole.login.machServiceName, build: build, retryingLookup: true,
+            lookupRetry: loginLookupRetry)
+    }
+
+    public func startAtLogin() async throws {
+        let reply = try await send(.startAtLogin).reply
+        guard case .done = reply else { throw XPCTransportError.unexpectedReply("startAtLogin") }
     }
 
     // `osmates mcp`'s: each session opens as its agent session first.

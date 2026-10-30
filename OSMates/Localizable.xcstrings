@@ -1352,6 +1352,9 @@
     "It reached a day or 10,000 calls, and the next recording went on." : {
 
     },
+    "It starts without a window, or continues where it was suspended. After the Mac restarts, it starts once someone logs in. With FileVault on, macOS can’t log in by itself, so after a power loss the Mac waits at its login screen until someone does." : {
+
+    },
     "It takes several minutes." : {
 
     },
@@ -1736,6 +1739,9 @@
     "OK" : {
 
     },
+    "On" : {
+
+    },
     "On new machines it may only create, clone and run throwaway machines." : {
 
     },
@@ -1898,6 +1904,9 @@
 
     },
     "Open in VS Code" : {
+
+    },
+    "OSMates’ login item isn’t registered, so this machine won’t start at login." : {
 
     },
     "OSMates’ logs" : {
@@ -2477,10 +2486,16 @@
     "Start" : {
 
     },
+    "Start at Login" : {
+
+    },
     "Start From Disk" : {
 
     },
     "Start From Disk…" : {
+
+    },
+    "Start this machine when you log in" : {
 
     },
     "Start Without Network" : {

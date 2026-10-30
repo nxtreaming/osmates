@@ -117,6 +117,25 @@ final class LibraryUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Guest CPU"].waitForExistence(timeout: 6))
     }
 
+    // DV-12: the detail says whether the machine starts at login, and its link opens Machine Settings at Power
+    // (ADR-0123).
+    @MainActor
+    func testDetailShowsStartAtLogin() throws {
+        let name = try machine()
+        defer { _ = try? UITestSupport.osmates("vm", "set", name, "--no-start-at-login") }
+        select(name)
+        let row = app.buttons["library.startAtLogin"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertEqual(row.label, "Off")
+
+        try UITestSupport.osmates("vm", "set", name, "--start-at-login")
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { row.label == "On" })
+        row.click()
+        let window = app.windows.containing(.any, identifier: "settings.startAtLogin").firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        XCTAssertTrue(window.descendants(matching: .any)["settings.startAtLoginFooter"].exists)
+    }
+
     // The detail names the agent that uses the machine; its Take Control pauses the agent and brings the machine's
     // window forward, and Resume Agent gives it back (ADR-0085).
     @MainActor

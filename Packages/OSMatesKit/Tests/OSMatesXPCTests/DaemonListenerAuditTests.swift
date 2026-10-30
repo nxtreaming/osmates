@@ -105,6 +105,28 @@ import Testing
         #expect(outcome == .ok && entries.count == 2)
     }
 
+    // The login job's request is osmatesd's own, in the session `login`, and names no machine (ADR-0123 point 6).
+    @Test func recordsTheLoginAsOsmatesds() async throws {
+        var router = router()
+        router.startAtLogin = {}
+        let reply = await send(.startAtLogin, from: peer(.login), router: router)
+        guard case .done = reply else {
+            Issue.record("\(reply)")
+            return
+        }
+        let entries = recorder.entries
+        guard case .call(let call, let by, nil, let ticket)? = entries.first,
+            case .result(ticket?, let outcome, _)? = entries.last
+        else {
+            Issue.record("\(entries)")
+            return
+        }
+        #expect(call.op == "startAtLogin" && call.machine == nil && call.detail.isEmpty)
+        #expect(by == AuditActor(kind: .osmatesd, session: "login"))
+        #expect(outcome == .ok && entries.count == 2)
+        #expect(lookups.withLock { $0 } == 0, "no command line is looked up")
+    }
+
     @Test func refusesAnAgentItCannotRecordWithoutReachingTheService() async throws {
         try await machine()
         let peer = try await agentPeer()

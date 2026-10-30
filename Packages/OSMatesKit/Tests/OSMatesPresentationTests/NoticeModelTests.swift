@@ -136,16 +136,20 @@ import Testing
         try await until { center.posted == [other.id] }
     }
 
-    // No window says them: a banner even with OSMates in front.
+    // No window says them: a banner even with OSMates in front, and for a machine left out at login (ADR-0123
+    // point 10).
     @Test func postsRoomAndDiffsAlways() async throws {
         looks.appIsActive = true
         looks.frontmost = 77
         let model = makeModel()
         let running = Task { await model.run() }
         defer { running.cancel() }
+        let login = Self.notice(
+            6, .notStartedAtLogin(machine: Self.machine, name: "dev", explanation: Explanation(problem: "No room.")),
+            id: .login(Self.machine))
 
-        await service.add([Self.room, Self.diff])
-        try await until { center.posted == [.room, Self.diffID] }
+        await service.add([Self.room, Self.diff, login])
+        try await until { center.posted == [.room, Self.diffID, .login(Self.machine)] }
     }
 
     @Test func aSkippedNoticeIsNeverPostedLater() async throws {

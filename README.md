@@ -43,10 +43,11 @@ make release VERSION=0.2.0   # a notarized release of this commit, with its appc
 make publish VERSION=0.2.0   # uploads that release to downloads.osmates.com
 ```
 
-`make integration` registers the `osmatesd` LaunchAgent for the duration of the run and unregisters it
-afterwards. The first run downloads Alpine Linux into `.cache/` to build the test guest. `make uitest` does the
-same for the UI tests, which use your library with machines of their own. One such run goes at a time for your user
-account; a second one says which checkout holds it and waits.
+`make integration` registers the `osmatesd` LaunchAgent and its login job for the duration of the run and unregisters
+them afterwards. The first run downloads Alpine Linux into `.cache/` to build the test guest. `make uitest` does the
+same for the UI tests, which use your library with machines of their own. Both refuse to run while a machine in your
+library starts at login. One such run goes at a time for your user account; a second one says which checkout holds it
+and waits.
 
 In Xcode, Product > Test on the `OSMates` scheme runs the Swift unit tests through `UnitTests.xctestplan`, and so do
 the test tools of Xcode's MCP server. Run `make libtpms` once first, and again after `scripts/build-libtpms.sh`
@@ -67,7 +68,7 @@ APP=.build/xcode/Build/Products/Debug/OSMates.app
 | `OSMates/` | the app: the library, its welcome, the creator, Settings, and each machine's Snapshots and Settings windows |
 | `OSMatesUITests/` | the app's UI tests |
 | `OSMatesWorker/` | the worker app; one instance runs one VM |
-| `OSMatesDaemon/` | `osmatesd`, the per-user LaunchAgent |
+| `OSMatesDaemon/` | `osmatesd`, the per-user LaunchAgent, and the login job's property list |
 | `OSMatesCLI/` | `osmates`, the command-line tool |
 | `OSMatesSBOMTool/` | `osmates-sbom`, the build tool that writes the app's SPDX document and a release's |
 | `Packages/OSMatesKit/` | shared modules (domain, use cases, adapters) and their tests |

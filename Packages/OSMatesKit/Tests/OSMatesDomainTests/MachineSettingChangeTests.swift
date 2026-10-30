@@ -262,4 +262,25 @@ import Testing
         MachineSettingChange.keepsMacAwake(false).apply(to: &machine)
         #expect(machine.keepsMacAwake == nil, "off is absent")
     }
+
+    // Only recorded, at any time: a running machine goes on as it is, and no worker takes it (ADR-0123 point 1).
+    @Test(arguments: [GuestOperatingSystem.windows, .linux, .macOS])
+    func startsAtLoginIsRecordedOnly(system: GuestOperatingSystem) throws {
+        var machine = Self.machine(system)
+        var spec = Self.spec(of: machine)
+        let before = spec
+        let on = MachineSettingChange.startsAtLogin(true)
+
+        try on.validate(for: spec)
+        on.apply(to: &machine)
+        on.apply(to: &spec)
+
+        #expect(on.timing == .anyTime)
+        #expect(machine.startsAtLogin == true && spec == before)
+        #expect(on.description == "start at login on")
+        let off = MachineSettingChange.startsAtLogin(false)
+        off.apply(to: &machine)
+        #expect(machine.startsAtLogin == nil, "off is absent")
+        #expect(off.description == "start at login off")
+    }
 }

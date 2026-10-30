@@ -380,4 +380,19 @@ extension MachineConfigurationTests {
         machine.keepsMacAwake = true
         #expect(try MachineConfiguration.decode(try machine.encoded()).keepsMacAwake == true)
     }
+
+    // ADR-0123 point 1: off by default, and nothing writes it until it is set.
+    @Test func anAbsentStartsAtLoginIsOff() throws {
+        var machine = configuration()
+        #expect(machine.startsAtLogin == nil)
+        let object = try #require(JSONSerialization.jsonObject(with: try machine.encoded()) as? [String: Any])
+        #expect(object["startsAtLogin"] == nil)
+        var decoded = object
+        decoded["startsAtLogin"] = nil
+        let data = try JSONSerialization.data(withJSONObject: decoded)
+        #expect(try MachineConfiguration.decode(data).startsAtLogin == nil)
+
+        machine.startsAtLogin = true
+        #expect(try MachineConfiguration.decode(try machine.encoded()).startsAtLogin == true)
+    }
 }

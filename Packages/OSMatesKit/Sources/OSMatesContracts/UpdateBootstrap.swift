@@ -2,7 +2,7 @@ import Foundation
 
 // What every build keeps from the first release on; Fixtures/update-bootstrap.json holds it (ADR-0093 point 4).
 public enum UpdateBootstrap {
-    // The LaunchAgent and each program's service and signing identifier.
+    // The LaunchAgents and each program's service and signing identifier.
     public static let launchAgentPlist = "com.osmates.OSMates.Daemon.plist"
     public static let launchAgentFolder = "Contents/Library/LaunchAgents"
     public static let label = "com.osmates.OSMates.Daemon"
@@ -10,10 +10,15 @@ public enum UpdateBootstrap {
     public static let appService = "com.osmates.OSMates.Daemon.app"
     public static let commandLineService = "com.osmates.OSMates.Daemon.cli"
     public static let workerService = "com.osmates.OSMates.Daemon.worker"
+    // The login job's: it takes only osmatesd's own signing identifier (ADR-0123 point 6).
+    public static let loginService = "com.osmates.OSMates.Daemon.login"
     public static let appIdentifier = "com.osmates.OSMates"
     public static let commandLineIdentifier = "com.osmates.OSMates.CLI"
     public static let workerIdentifier = "com.osmates.OSMates.Worker"
     public static let daemonIdentifier = "com.osmates.OSMates.Daemon"
+    // The login job: osmatesd's program with `--login`, run each time launchd loads it (ADR-0123 point 3).
+    public static let loginAgentPlist = "com.osmates.OSMates.Login.plist"
+    public static let loginLabel = "com.osmates.OSMates.Login"
 
     // The envelope: every message carries `build`; one with `bootstrap` is read whatever its build.
     public static let buildKey = "build"

@@ -2,7 +2,8 @@ import Foundation
 import Testing
 
 // Registers `osmatesd` for the suite, if it is not registered already, and unregisters it afterwards, once no other
-// run holds the integration lock. macOS may show a "Background Items Added" notification.
+// run holds the integration lock. macOS may show a "Background Items Added" notification. A library machine set to
+// start at login refuses the run, since a registration runs the login job (ADR-0123).
 struct RegisteredDaemonTrait: SuiteTrait, TestScoping {
     func provideScope(
         for test: Test,
@@ -14,6 +15,7 @@ struct RegisteredDaemonTrait: SuiteTrait, TestScoping {
             return
         }
         try await IntegrationLock.acquire()
+        try environment.refuseMachinesStartingAtLogin()
         let wasRegistered = environment.isDaemonRegistered
         if !wasRegistered {
             try environment.registerDaemon()

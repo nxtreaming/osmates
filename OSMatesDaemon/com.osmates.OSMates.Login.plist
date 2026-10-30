@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+    The login job. launchd runs it each time it loads it, at each login and at each registration, and it acts
+    once per login session; part of the update's bootstrap (ADR-0123).
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.osmates.OSMates.Login</string>
+    <key>BundleProgram</key>
+    <string>Contents/Helpers/osmatesd</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>osmatesd</string>
+        <string>--login</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>AssociatedBundleIdentifiers</key>
+    <array>
+        <string>com.osmates.OSMates</string>
+    </array>
+    <key>ProcessType</key>
+    <string>Background</string>
+</dict>
+</plist>

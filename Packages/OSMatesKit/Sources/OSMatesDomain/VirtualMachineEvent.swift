@@ -97,6 +97,8 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case soundUnavailable(reason: String)
         // The worker's answer to whether it can save the machine now changed, or it rejoined (ADR-0111).
         case suspendable(Bool)
+        // osmatesd left the machine out of the person's login, or it did not run after a second try (ADR-0123).
+        case notStartedAtLogin(Explanation)
     }
 
     public var sequence: UInt64
@@ -149,6 +151,7 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .workspaceForgotten(let reason): "its workspace was forgotten: \(guest: reason)"
         case .stopCodeShown(let code): "Windows' screen showed \(code) before it restarted"
         case .guestKernelFault(let fault): fault.text
+        case .notStartedAtLogin(let explanation): "not started at login: \(explanation)"
         default: HostText(host: description)
         }
     }
@@ -158,7 +161,7 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .state(let state, let detail): detail.map { "\(state.rawValue): \($0)" } ?? state.rawValue
         case .agentConnected, .agentUpdating, .agentUpdateFailed, .signedIn, .partitionGrown, .partitionGrowthWaits,
             .partitionGrowthFailed, .clockChanged, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayOff,
-            .workspaceKept, .workspaceForgotten, .stopCodeShown, .guestKernelFault:
+            .workspaceKept, .workspaceForgotten, .stopCodeShown, .guestKernelFault, .notStartedAtLogin:
             text.description
         case .agentLost: "the guest agent stopped answering"
         case .guestUnresponsive: "the guest is not responding"
@@ -343,6 +346,8 @@ extension VirtualMachineEvent.Kind {
         case .guestKernelFault(let fault): ("guestKernelFault", ["fault": AuditValue(fault.description)])
         case .microphone(let state): ("microphone", ["state": AuditValue(state.rawValue)])
         case .suspendable(let can): ("suspendable", ["can": AuditValue(can)])
+        case .notStartedAtLogin(let explanation):
+            ("notStartedAtLogin", ["reason": AuditValue(explanation.description)])
         case .controlStarted(let holder): ("controlStarted", ["holder": AuditValue(holder)])
         case .controlPaused(let holder): ("controlPaused", ["holder": AuditValue(holder)])
         case .controlResumed(let holder): ("controlResumed", ["holder": AuditValue(holder)])

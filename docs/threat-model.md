@@ -34,6 +34,7 @@ document against the fuzz corpus.
 | `osmatesd` | the person | hardened runtime, `com.apple.security.virtualization`; no App Sandbox | signatures and checksum lists of downloads, the agent's workspace stream, a macOS disk's GPT, a guest's SSH host keys | requests and jobs in flight and their handles ([ADR-0031](adr/0031-jobs.md) point 9); machines go on and their workers rejoin ([ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md)); downloads resume | the person's account |
 | `osmatesd --unpack-image` | the person | as `osmatesd`; no sandbox ([ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)) | a downloaded or handed disk image: qcow2, tar, xz, raw, and its EFI boot files | one creation | the person's account |
 | `osmatesd --latest-restore-image` | the person | as `osmatesd` | Apple's restore image catalog, read by Virtualization.framework ([ADR-0068](adr/0068-the-newest-restore-image-is-looked-up-in-a-process-of-its-own.md)) | one lookup | the person's account |
+| `osmatesd --login`, the login job | the person | as `osmatesd` | no guest bytes: its own session record and the library's `config.json` files, which `osmatesd` wrote ([ADR-0123](adr/0123-a-machine-can-start-when-the-person-logs-in.md)) | that login's start of the machines set to start at login | the person's account |
 | `OSMatesWorker.app` | the person | hardened runtime, `com.apple.security.hypervisor`, `com.apple.security.virtualization` and `com.apple.security.device.audio-input`; no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; FUSE requests; an MCP client's clipboard PNG | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement |
 | `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
 | `osmates`, `osmates mcp` | the person | hardened runtime | an MCP client's messages and user-data; the person's own commands | that command, or that agent's session | the person's account |
@@ -185,8 +186,12 @@ document against the fuzz corpus.
 
 ### Other local users and processes
 
-- What crosses: `osmates://` links any app may open, license files any app may hand the app, and connections to
-  port forwards on loopback. XPC to `osmatesd` takes only OSMates' signed programs.
+- What crosses: `osmates://` links any app may open, license files any app may hand the app, and connections to port
+  forwards on loopback. XPC to `osmatesd` takes only OSMates' signed programs. The login job's service takes
+  `osmatesd`'s own signature, which its children `--unpack-image`, `--latest-restore-image` and `--login` also hold, and
+  one request without input, `startAtLogin`, that only that service may send; each of them already runs as the person
+  and could run the command line, so the service gives them nothing new
+  ([ADR-0123](adr/0123-a-machine-can-start-when-the-person-logs-in.md) point 6).
 - Entry points: `OSMatesContracts/AppLink.swift`, `OSMatesDomain/Approval.swift` (`ApprovalID.init?(url:)`),
   `OSMatesPresentation/UpdateModel.swift` (`UpdateModel.isLink`), `OSMatesLicensing/SignedLicenseVerifier.swift`,
   `OSMatesPlatform/LoopbackListeners.swift`.

@@ -15,6 +15,8 @@
   - Adds to point 7 of [ADR-0095](0095-companies-pay-per-user-for-official-builds-and-a-license-file-locks-nothing.md):
     the welcome links the terms of service, the same for everyone and saying nothing about a license, and the License
     pane says that OSMates sends nothing about a license.
+  Point 2 is amended by [ADR-0123](0123-a-machine-can-start-when-the-person-logs-in.md): each registration of osmatesd
+  that succeeded or waits for approval registers the login job after it, and Unregister removes both.
 - Date: 2026-10-29
 - Evidence: `LaunchAgentRegistrationTests`, `BackgroundServiceProblemTests`, `ServiceRegistrationTests`,
   `WelcomeModelTests`, `WelcomePreferenceTests`, the first machine's tests in `LibraryModelTests`

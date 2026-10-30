@@ -11,6 +11,7 @@ import Testing
             .suspensionDiscarded, .controlStarted(holder: "claude"), .controlEnded(holder: "claude", reason: .released),
             .personTookControl, .keptCloneUnseen, .workspacePushed(folder: "/Users/dat/p", guestPath: "/home/p"),
             .workspaceKept(reason: "stopped"), .workspaceForgotten(reason: "deleted"), .networkChanged(.connected),
+            .notStartedAtLogin(Explanation(problem: "p")),
         ]
         for kind in audited {
             #expect(kind.audited != nil, "\(kind)")
@@ -43,5 +44,24 @@ import Testing
         #expect(VirtualMachineEvent.Kind.suspendable(false).description == "the machine cannot be suspended now")
         let audited = VirtualMachineEvent.Kind.suspendable(false).audited
         #expect(audited?.op == "suspendable" && audited?.detail["can"] == AuditValue(false))
+    }
+
+    // ADR-0123 point 10: a machine left out of the person's login, with why, which the audit trail keeps.
+    @Test func saysWhyAMachineDidNotStartAtLogin() throws {
+        let explanation = Explanation(
+            problem: "Starting dev at login would leave the Mac less than 4 GiB of memory.",
+            suggestion: "Start it later.",
+            actions: [.start(machine: "dev", withoutNetwork: false, queue: false)], kind: .temporary)
+        let event = VirtualMachineEvent(
+            sequence: 4, machine: VirtualMachineID(), name: "dev", date: Date(timeIntervalSince1970: 1_790_000_000),
+            kind: .notStartedAtLogin(explanation))
+        #expect(try JSONDecoder().decode(VirtualMachineEvent.self, from: JSONEncoder().encode(event)) == event)
+        #expect(
+            event.kind.description
+                == "not started at login: Starting dev at login would leave the Mac less than 4 GiB of memory. "
+                + "Start it later.")
+        let audited = event.kind.audited
+        #expect(audited?.op == "notStartedAtLogin")
+        #expect(audited?.detail["reason"] == AuditValue(explanation.description))
     }
 }

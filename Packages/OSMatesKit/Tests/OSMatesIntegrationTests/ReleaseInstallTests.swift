@@ -54,6 +54,7 @@ extension IntegrationTests {
                 try await passesGatekeeper(dmg, in: guest)
                 try await registersFromApplications(in: guest)
                 try await launchesAWorker(in: guest)
+                try await startsAMachineAtARealLogin(in: guest)
                 try await anotherAccountRegistersItsOwnService(in: guest)
             }
         }
@@ -490,6 +491,29 @@ extension IntegrationTests {
                 "The worker of the quarantined copy: \(status?.state.rawValue ?? "nothing"), \(status?.detail ?? "")")
         }
 
+        // ADR-0123: a real logout and login at the guest's login window. launchd runs the login job in the new session,
+        // which asks osmatesd to start worker-check; the guest runs no machines, so the start and its retry fail and
+        // osmatesd tells the person.
+        func startsAMachineAtARealLogin(in guest: Guest) async throws {
+            let cli = "\(Self.installed)/Contents/Helpers/osmates"
+            try guest.asUser("\(cli) vm set worker-check --start-at-login >/dev/null")
+            try guest.root("pkill -x OSMates; pkill -x Terminal; true")
+            try guest.asUser("open -a Finder")
+            try await guest.screen.key("alt+shift+cmd+q", to: "Finder")
+            try await guest.screen.signsIn(as: Self.user, password: Self.password)
+
+            let job = try await guest.loginJobRanOnce()
+            #expect(try guest.runsOsmatesd(), "the login job started osmatesd")
+            var events = ""
+            #expect(
+                try await guest.environment.eventually(timeout: .seconds(150), every: .seconds(5)) {
+                    events = try guest.asUser("\(cli) vm events worker-check 2>&1 || true")
+                    // Events live in osmatesd's memory, so the new osmatesd's list holds only this login's start.
+                    return events.contains("starting") && events.contains("not started at login")
+                }, "worker-check's events after the login: \(events)")
+            print("The login job at a real login: \(job).")
+        }
+
         func anotherAccountRegistersItsOwnService(in guest: Guest) async throws {
             try guest.root(
                 "sysadminctl -addUser \(Self.otherUser) -fullName '\(Self.otherName)' -password \(Self.otherPassword)"
@@ -524,6 +548,15 @@ extension IntegrationTests {
             print(
                 "Another account opened the copy in Applications\(asked ? " after Gatekeeper asked again" : ""):"
                     + " \(status).")
+
+            // Its next login runs the login job, which starts no osmatesd: no machine of the account starts at login.
+            try other.root("pkill -x OSMates; true")
+            try other.asUser("open -a Finder")
+            try await other.screen.key("alt+shift+cmd+q", to: "Finder")
+            try await other.screen.signsIn(as: Self.otherName, password: Self.otherPassword)
+            _ = try await other.loginJobRanOnce()
+            try await Task.sleep(for: .seconds(20))
+            #expect(try !other.runsOsmatesd(), "\(Self.otherUser)'s login started osmatesd")
         }
 
         // The machine through its agent: as root, or in an account's session for what reaches its window server.
@@ -621,6 +654,25 @@ extension IntegrationTests {
                 try asUser(
                     "launchctl print gui/\(uid)/com.osmates.OSMates.Daemon >/dev/null 2>&1 && echo yes || echo no")
                     == "yes"
+            }
+
+            // In the session's launchd domain, which a login makes new (ADR-0123).
+            func loginJobRanOnce() async throws -> String {
+                var job = ""
+                #expect(
+                    try await environment.eventually(timeout: .seconds(120), every: .seconds(2)) {
+                        job = try asUser("launchctl print gui/\(uid)/com.osmates.OSMates.Login 2>&1 || true")
+                        return job.contains("runs = 1") && job.contains("last exit code = 0")
+                    }, "\(user)'s login job at the login: \(job)")
+                return job.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { $0.hasPrefix("runs = ") || $0.hasPrefix("last exit code = ") }.joined(separator: ", ")
+            }
+
+            // Without a request, which would start it.
+            func runsOsmatesd() throws -> Bool {
+                try asUser(
+                    "launchctl print gui/\(uid)/com.osmates.OSMates.Daemon 2>/dev/null | grep -cE '^[[:space:]]+pid = ' "
+                        + "|| true") != "0"
             }
 
             func recordedBuild() throws -> String? {
