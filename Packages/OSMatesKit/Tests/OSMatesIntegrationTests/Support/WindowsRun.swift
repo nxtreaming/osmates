@@ -121,12 +121,14 @@ final class WindowsRun {
     private(set) var madeHere = false
     private(set) var eventsBefore: UInt64 = 0
     private(set) var step: Plan.Step?
+    // Every start of the run's machine opens no window, as the release soak's (ADR-0118).
+    var windowless = false
     private var madeStamp: WindowsBaseManifest.FileStamp?
     private var cloneSeconds: Double?
     private var hardwareChecked = false
     private var automaticUpdatesOff = false
     private var hardware: String?
-    private var notes: [String] = []
+    private(set) var notes: [String] = []
     let decoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -315,7 +317,7 @@ final class WindowsRun {
             print("Windows: restarting \(name), whose worker started before this build.")
             try environment.run(environment.cli, "vm", "stop", name)
             try await waitUntilStopped()
-            try await startsAlone(name, "--wait", "agent")
+            try await startsAlone(name, windowOptions + ["--wait", "agent"])
         }
     }
 
@@ -449,7 +451,7 @@ final class WindowsRun {
     // A clone the run made that cannot start says which base it is a clone of.
     func start() async throws {
         do {
-            try await startsAlone(name)
+            try await startsAlone(name, windowOptions)
         } catch let failure as CommandFailure where madeHere && base != nil {
             throw CommandFailure(
                 command: failure.command, output: "cannot start a clone of \(base?.name ?? ""): \(failure.output)")
@@ -470,9 +472,15 @@ final class WindowsRun {
     }
 
     func startsAlone(_ starting: String, _ options: String...) async throws {
+        try await startsAlone(starting, options)
+    }
+
+    func startsAlone(_ starting: String, _ options: [String]) async throws {
         try await keepsOneGuest(starting: starting)
         try IntegrationEnvironment.run(environment.cli, ["vm", "start", starting] + options)
     }
+
+    var windowOptions: [String] { windowless ? ["--no-window"] : [] }
 
     func leavesOneGuest(after finished: String) async throws {
         let (running, _) = try await machinesInTheWay(of: name, during: nil)
@@ -510,21 +518,21 @@ final class WindowsRun {
     // The user's desktop is on the screen: signed in at the login or the locked screen, and the display woken, which
     // the power plan turns off after 5 minutes without input.
     func showsTheDesktop(within limit: Duration = .seconds(300)) async throws {
-        let deadline = ContinuousClock.now + limit
+        let deadline = SuspendingClock.now + limit
         var signedIn = false
         var signIns = 0
-        var woken = ContinuousClock.now
-        while ContinuousClock.now < deadline {
+        var woken = SuspendingClock.now
+        while SuspendingClock.now < deadline {
             if (try? environment.screenText(of: name).contains("Search")) == true { return }
             let screen = (try? environment.run(environment.cli, "vm", "info", name)) ?? ""
             if !signedIn, screen.contains("Screen: the login screen shows") || screen.contains("screen is locked") {
                 signIns += 1
                 signedIn = try signsIn(attempt: signIns)
-            } else if screen.contains(" is signed in"), ContinuousClock.now - woken > .seconds(20) {
+            } else if screen.contains(" is signed in"), SuspendingClock.now - woken > .seconds(20) {
                 _ = try? environment.run(environment.cli, "vm", "key", name, "shift")
-                woken = ContinuousClock.now
+                woken = SuspendingClock.now
             }
-            try await Task.sleep(for: .seconds(2))
+            try await Task.sleep(for: .seconds(2), clock: .suspending)
         }
         let screen = (try? environment.screenText(of: name)) ?? ""
         throw CommandFailure(

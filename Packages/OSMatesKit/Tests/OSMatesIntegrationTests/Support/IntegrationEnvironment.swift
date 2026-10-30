@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesClients
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 struct IntegrationEnvironment: Sendable {
@@ -429,6 +430,12 @@ extension IntegrationEnvironment {
         return try JSONDecoder().decode(GuestCommandResult.self, from: Data(output.utf8))
     }
 
+    // The job's id.
+    func detach(_ machine: String, _ arguments: [String], options: [String] = []) throws -> String {
+        let started = try Self.run(cli, ["vm", "exec", "--detach", machine] + options + ["--"] + arguments)
+        return try #require(started.firstMatch(of: /job-[0-9a-f]+/).map { String($0.output) }, "\(started)")
+    }
+
     // nil when the command succeeds.
     func failure(_ arguments: [String]) -> String? {
         do {
@@ -734,15 +741,11 @@ extension IntegrationEnvironment {
         try run(appExecutable, "--unregister-daemon")
     }
 
+    // A wait holds while the Mac sleeps, as the machine does (ADR-0109).
     func eventually(
         timeout: Duration = .seconds(30), every interval: Duration = .seconds(1), _ condition: () throws -> Bool
     ) async throws -> Bool {
-        let deadline = ContinuousClock.now + timeout
-        while ContinuousClock.now < deadline {
-            if (try? condition()) == true { return true }
-            try await Task.sleep(for: interval)
-        }
-        return try condition()
+        try await Waiting.until(on: SuspendingClock(), timeout: timeout, every: interval, condition)
     }
 
     var isDaemonRegistered: Bool {
