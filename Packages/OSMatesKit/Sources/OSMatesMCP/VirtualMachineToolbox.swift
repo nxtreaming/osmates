@@ -5,7 +5,9 @@ import OSMatesDomain
 // Tool descriptions and the instructions are constants, so tools/list depends on the profile alone (ADR-0102).
 public struct VirtualMachineToolbox: MCPToolbox {
     public static let instructions = """
-        OSMates runs macOS, Linux and Windows virtual machines on this Mac. Find machines with vm_list and vm_info. \
+        OSMates runs macOS, Linux and Windows virtual machines on this Mac: use it when a task needs a machine to run \
+        commands in, to test or build something away from the Mac, to try a risky change, or to use a desktop app by \
+        its screen. Find machines with vm_list and vm_info. \
         Long operations (vm_create, vm_start, vm_exec, vm_push, vm_pull, vm_run, snapshots with memory, vm_revert) \
         answer within wait_seconds or return a job: follow it with job_status, read its output with job_output, stop \
         it with job_cancel. Job ids, frame ids and names stay valid across calls and restarts of this server. \
