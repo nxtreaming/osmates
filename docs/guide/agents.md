@@ -17,9 +17,11 @@ osmates mcp uninstall claude-code
 
 `osmates mcp install` prints the change before it makes it. `--dry-run` prints it and stops.
 
-It knows these clients: Claude Code, Claude Desktop, Codex, Gemini CLI, Antigravity, Grok Build, Cursor, VS Code, Devin, Cline, Zed, OpenCode and Xcode. `osmates mcp clients` lists them, with the files each one uses on your Mac and the profile each has. `--json` prints the same as JSON.
+It knows these clients: Claude Code, Claude Desktop, Codex, Gemini CLI, Antigravity, Grok Build, Cursor, VS Code, Devin, Cline, Zed, OpenCode, Xcode and Hermes Agent. `osmates mcp clients` lists them, with the files each one uses on your Mac and the profile each has. `--json` prints the same as JSON.
 
 A client that keeps its settings in a file gets the change there. It keeps the old file as `<file>.osmates-backup`. Claude Code is registered through its own `claude` command instead, with no backup.
+
+For Hermes Agent, that's the `config.yaml` of the profile you picked with `hermes profile use`, or the one in `HERMES_HOME` if you set it. For another profile, run `HERMES_HOME=~/.hermes/profiles/<name> osmates mcp install hermes`. The profile has to exist already; `hermes profile create <name>` makes it. OSMates changes only its own values in the `osmates` entry, so the tools you picked with `hermes mcp configure` stay.
 
 Claude Code can also take the plugin in `plugins/osmates`, which adds a skill:
 
@@ -42,7 +44,7 @@ claude plugin install osmates@osmates
 
 ## Allow an agent
 
-An agent can do nothing with a machine until you allow it. The first time it needs something, OSMates asks you on your Mac. The sheet names the agent's program by its signature.
+An agent can do nothing with a machine until you allow it. The first time it needs something, OSMates asks you on your Mac. The sheet names the agent's program by its signature. Hermes Agent shows as the Python it runs on.
 
 These ask each time:
 

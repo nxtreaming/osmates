@@ -1,11 +1,13 @@
+import CryptoKit
 import Foundation
+import OSMatesClients
 import OSMatesDomain
 import Testing
 
-// AG-01, AG-18: real MCP clients, headless, against a machine that shows the test pattern. A client passes when its
-// model reads the yellow square's colour and place from screen_capture's image alone, which Codex drops when a result
-// also has structured content (openai/codex#10334). They call models, so they run only for the clients
-// OSMATES_CONTRACT_CLIENTS names, such as "claude,codex,gemini,cursor"; `make contract` runs them.
+// AG-01, AG-18, AG-22: real MCP clients, headless, against a machine that shows the test pattern. A client passes when
+// its model reads the yellow square's colour and place from screen_capture's image alone, which Codex drops when a
+// result also has structured content (openai/codex#10334). They call models, so they run only for the clients
+// OSMATES_CONTRACT_CLIENTS names, such as "claude,codex,gemini,cursor,hermes"; `make contract` runs them.
 extension IntegrationTests {
     @Suite struct ClientContract {
         static let clients = Set(
@@ -159,6 +161,152 @@ extension IntegrationTests {
                 ], in: directory)
 
             check(try result(of: output))
+        }
+
+        // Hermes otherwise borrows and refreshes Claude Code's and Codex's logins, whose refresh tokens are single-use.
+        func hermesHome(_ name: String) throws -> URL {
+            let environment = try #require(environment)
+            let home = environment.workDirectory.appending(path: name, directoryHint: .isDirectory)
+            try? FileManager.default.removeItem(at: home)
+            try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+            var configuration = "auth:\n  adopt_external_logins: false\n"
+            let settings = [
+                ("default", "OSMATES_CONTRACT_HERMES_MODEL"), ("provider", "OSMATES_CONTRACT_HERMES_PROVIDER"),
+            ]
+            let model = settings.compactMap { key, name in
+                IntegrationEnvironment.setting(name).map { value in
+                    let escaped = value.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"")
+                    return "  \(key): \"\(escaped)\"\n"
+                }
+            }
+            if !model.isEmpty {
+                configuration += "model:\n" + model.joined()
+            }
+            let file = home.appending(path: "config.yaml")
+            try Data(configuration.utf8).write(to: file)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            return home
+        }
+
+        // Its own state folder keeps the home's gateway off the host lock of the person's Hermes.
+        func inHermesHome(_ home: URL, _ program: String, _ arguments: [String]) throws
+            -> IntegrationEnvironment.Finished
+        {
+            try IntegrationEnvironment.finished(
+                URL(filePath: "/usr/bin/env"),
+                ["HERMES_HOME=\(home.path)", "XDG_STATE_HOME=\(home.path)/state", program] + arguments, in: home)
+        }
+
+        // OSMates knows Hermes by the Python its launcher runs (hermes_cli/_launchers.py).
+        func hermesPython() throws -> String {
+            let launcher = try program("hermes")
+            let text = try String(contentsOf: launcher, encoding: .utf8)
+            let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            let shebang = try #require(lines.first.flatMap { $0.hasPrefix("#!") ? $0.dropFirst(2) : nil })
+            let interpreter = firstWord(of: shebang.trimmingCharacters(in: .whitespaces))
+            guard interpreter.hasSuffix("/sh") else { return interpreter }
+            let exec = try #require(lines.first { $0.hasPrefix("exec ") })
+            return firstWord(of: exec.dropFirst(5).trimmingCharacters(in: .whitespaces))
+        }
+
+        func firstWord(of text: String) -> String {
+            guard let quote = text.first, quote == "\"" || quote == "'" else {
+                return String(text.prefix { !$0.isWhitespace })
+            }
+            return String(text.dropFirst().prefix { $0 != quote })
+        }
+
+        // The SHA-256 and date of Claude Code's and Codex's credentials, which no Hermes run may read or refresh.
+        func loginFiles() throws -> [String: String] {
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            var files: [String: String] = [:]
+            for path in [".codex/auth.json", ".claude/.credentials.json"] {
+                let file = home.appending(path: path)
+                guard FileManager.default.fileExists(atPath: file.path) else { continue }
+                let modified = try FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date
+                files[path] = "\(SHA256.hash(data: try Data(contentsOf: file))) \(modified ?? .distantPast)"
+            }
+            return files
+        }
+
+        @Test(.enabled(if: clients.contains("hermes")), .timeLimit(.minutes(10)))
+        func hermesReadsTheEntry() throws {
+            let environment = try #require(environment)
+            let logins = try loginFiles()
+            let home = try hermesHome("contract-hermes-entry")
+            defer {
+                try? FileManager.default.removeItem(at: home)
+                #expect((try? loginFiles()) == logins)
+            }
+            let hermes = try program("hermes").path
+            let osmates = environment.cli.path
+
+            let install = try inHermesHome(home, osmates, ["mcp", "install", "hermes"])
+            #expect(install.worked, "\(install.output)\(install.errors)")
+            let test = try inHermesHome(home, hermes, ["mcp", "test", "osmates"])
+            #expect(test.status == 0, "\(test.output)\(test.errors)")
+            #expect(test.output.contains("screen_capture"), "\(test.output)")
+            let again = try inHermesHome(home, osmates, ["mcp", "install", "hermes"])
+            #expect(again.output.contains("already registered"), "\(again.output)\(again.errors)")
+            let uninstall = try inHermesHome(home, osmates, ["mcp", "uninstall", "hermes"])
+            #expect(uninstall.worked, "\(uninstall.output)\(uninstall.errors)")
+            let gone = try inHermesHome(home, hermes, ["mcp", "test", "osmates"])
+            #expect(gone.status == 3, "\(gone.output)\(gone.errors)")
+        }
+
+        // No `auth.json`: a refresh would spend the person's own token.
+        @Test(.enabled(if: clients.contains("hermes")), .timeLimit(.minutes(10)))
+        func hermesSeesTheScreen() async throws {
+            let environment = try #require(environment)
+            let logins = try loginFiles()
+            let spec = try await startMachine("contract-hermes", in: environment)
+            defer { environment.stop(spec) }
+            try environment.allowAgents(on: spec.name, scopes: [.observe], client: try hermesPython())
+            let home = try hermesHome("contract-hermes")
+            let hermes = try program("hermes").path
+            defer {
+                stopGateway(of: home, hermes: hermes)
+                try? FileManager.default.removeItem(at: home)
+                #expect((try? loginFiles()) == logins)
+            }
+            let install = try inHermesHome(home, environment.cli.path, ["mcp", "install", "hermes"])
+            #expect(install.worked, "\(install.output)\(install.errors)")
+            let registrar = ClientRegistrar(
+                home: FileManager.default.homeDirectoryForCurrentUser, environment: ProcessInfo.processInfo.environment)
+            let ownFile = try #require(registrar.client(withID: "hermes")?.configurationFiles.first)
+            try FileManager.default.createSymbolicLink(
+                at: home.appending(path: ".env"),
+                withDestinationURL: ownFile.deletingLastPathComponent().appending(path: ".env"))
+
+            let chat = try inHermesHome(
+                home, hermes,
+                [
+                    "chat", "--oneshot", "--ignore-rules", "--toolsets", "mcp-osmates", "--format", "stream-json",
+                    "-q", Self.prompt(spec.name),
+                ])
+
+            let events = chat.output.split(whereSeparator: \.isNewline).compactMap {
+                try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]
+            }
+            #expect(
+                events.contains {
+                    $0["type"] as? String == "tool_use" && $0["name"] as? String == "mcp__osmates__screen_capture"
+                },
+                "\(chat.output)\(chat.errors)")
+            let result = try #require(events.last { $0["type"] as? String == "result" }, "\(chat.output)\(chat.errors)")
+            check(try #require(result["text"] as? String))
+        }
+
+        func stopGateway(of home: URL, hermes: String) {
+            let record = (try? Data(contentsOf: home.appending(path: "gateway.pid")))
+                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            _ = try? inHermesHome(home, hermes, ["gateway", "stop", "--yes"])
+            guard let pid = (record?["pid"] as? NSNumber)?.int32Value else { return }
+            let deadline = ContinuousClock.now + .seconds(30)
+            while kill(pid, 0) == 0 || errno != ESRCH, ContinuousClock.now < deadline {
+                usleep(200_000)
+            }
+            #expect(kill(pid, 0) == -1 && errno == ESRCH, "the gateway \(pid) still runs")
         }
     }
 }

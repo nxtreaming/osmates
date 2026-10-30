@@ -394,8 +394,12 @@ run them from an administrator account. `ArchiveScan` unpacks every archive they
 with `file --mime-type` and looks for images with markers of its own, apart from the writer's
 ([ADR-0100](docs/adr/0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md)).
 
-`make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor` by default), each through its
-own command-line tool, which must be installed and signed in. The first `screen_text` or `vm text` of a new build
+`make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor,hermes` by default), each through
+its own command-line tool, which must be installed and signed in. Hermes Agent runs in a throwaway `HERMES_HOME` with
+its own `XDG_STATE_HOME`, whose `config.yaml` stops Hermes from using your Claude Code and Codex logins before
+`osmates mcp install hermes` adds the entry. Your Hermes `.env` is linked in, never its `auth.json`, so it needs a
+provider key there and a model that reads images; `OSMATES_CONTRACT_HERMES_MODEL` and
+`OSMATES_CONTRACT_HERMES_PROVIDER` pick them. The first `screen_text` or `vm text` of a new build
 takes minutes, while the system prepares Vision's text model for the binary. A worker readies Vision in the background
 when a Windows machine starts, for the screens it reads during a stop and after a restart
 ([ADR-0060](docs/adr/0060-stops-wait-for-windows-servicing.md)). Vision reads no text in a virtual Mac,

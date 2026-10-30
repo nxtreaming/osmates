@@ -6,7 +6,7 @@ import Testing
     static let osmates = "/Applications/OSMates.app/Contents/Helpers/osmates"
     static let ids = [
         "claude-code", "claude-desktop", "codex", "gemini", "antigravity", "grok", "cursor", "vscode", "devin", "cline",
-        "zed", "opencode", "xcode",
+        "zed", "opencode", "xcode", "hermes",
     ]
 
     static func home() throws -> URL {

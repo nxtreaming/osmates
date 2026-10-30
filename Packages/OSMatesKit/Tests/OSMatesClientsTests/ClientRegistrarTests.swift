@@ -44,6 +44,38 @@ import Testing
         ("codex", ".codex/config.toml"), ("grok", ".grok/config.toml"),
         ("xcode", "Library/Developer/Xcode/CodingAssistant/codex/config.toml"),
     ]
+    // As Hermes Agent writes its config.yaml, with another server's token.
+    static let hermesConfiguration = """
+        _config_version: 52
+        model:
+          default: anthropic/claude-sonnet-4.5
+          provider: openrouter
+        toolsets:
+          - hermes-cli
+        system_prompt: |
+          You are Hermes.
+        mcp_servers:
+          github:
+            command: npx
+            args:
+              - -y
+              - '@modelcontextprotocol/server-github'
+            env:
+              GITHUB_PERSONAL_ACCESS_TOKEN: ghp_secret
+            enabled: true
+        terminal:
+          backend: local
+
+        """
+    static let hermesEntry = """
+          osmates:
+            command: "\(path)"
+            args: ["mcp"]
+            enabled: true
+            elicitation:
+              enabled: false
+
+        """
 
     let home: URL
     let osmates = ServerCommand(path: path, arguments: ["mcp"])
@@ -134,6 +166,374 @@ import Testing
         #expect(try files("codex", ["CODEX_HOME": ""]) == [file(".codex/config.toml").path])
         #expect(try files("claude-code", ["CLAUDE_CONFIG_DIR": "/cc"]) == ["/cc/.claude.json"])
         #expect(try files("claude-code", [:]) == [file(".claude.json").path])
+        #expect(try files("hermes", ["HERMES_HOME": "/h"]) == ["/h/config.yaml"])
+        #expect(try files("hermes", ["HERMES_HOME": " "]) == [file(".hermes/config.yaml").path])
+        #expect(try files("hermes", ["HERMES_DATA_DIR_SUFFIX": "-canary"]) == [file(".hermes-canary/config.yaml").path])
+    }
+
+    @Test func writesHermesEntry() async throws {
+        try await install("hermes", ServerCommand(path: Self.path, arguments: ["mcp", "--profile", "read-only"]))
+
+        #expect(
+            try read(".hermes/config.yaml") == """
+                mcp_servers:
+                  osmates:
+                    command: "\(Self.path)"
+                    args: ["mcp", "--profile", "read-only"]
+                    enabled: true
+                    elicitation:
+                      enabled: false
+
+                """)
+        #expect(try mode(of: ".hermes/config.yaml") == 0o600)
+        #expect(try mode(of: ".hermes") == 0o700)
+        let registration = try registrar().status(of: client("hermes")).registrations.first
+        #expect(registration?.file == file(".hermes/config.yaml"))
+        #expect(registration?.command == ServerCommand(path: Self.path, arguments: ["mcp", "--profile", "read-only"]))
+
+        let moved = registrar(["HERMES_HOME": "~/work/agents/hermes"])
+        try await moved.apply(moved.plan(installing: osmates, in: client("hermes", moved)))
+        try FileManager.default.createDirectory(at: file("made"), withIntermediateDirectories: false)
+        #expect(try mode(of: "work/agents/hermes") == 0o700)
+        #expect(try mode(of: "work/agents") == mode(of: "made"))
+        #expect(try mode(of: "work") == mode(of: "made"))
+    }
+
+    // The config.yaml a bare `hermes` reads: HERMES_HOME's, the live profile `hermes profile use` picked, or the root's.
+    @Test func findsHermesConfiguration() throws {
+        func located(_ environment: [String: String] = [:]) throws -> String? {
+            try client("hermes", registrar(environment)).configurationFiles.first?.path
+        }
+        let folder = home.path
+        let root = file(".hermes/config.yaml").path
+        #expect(try located() == root)
+        #expect(try located(["HERMES_HOME": "\(folder)/h"]) == "\(folder)/h/config.yaml")
+        #expect(try located(["HERMES_HOME": "$X/h", "X": folder]) == "\(folder)/h/config.yaml")
+        #expect(try located(["HERMES_HOME": "${X}/h", "X": folder]) == "\(folder)/h/config.yaml")
+        #expect(try located(["HERMES_HOME": "\(folder)/$UNSET/h"]) == "\(folder)/$UNSET/h/config.yaml")
+        #expect(try located(["HERMES_HOME": "~/h"]) == file("h/config.yaml").path)
+        #expect(try located(["HERMES_HOME": "\(folder)/r/profiles/work"]) == "\(folder)/r/profiles/work/config.yaml")
+        #expect(try located(["HERMES_DATA_DIR_SUFFIX": "-canary"]) == file(".hermes-canary/config.yaml").path)
+
+        try write("\u{FEFF}Work\n", to: ".hermes/active_profile")
+        try write("", to: ".hermes/profiles/work/.env")
+        #expect(try located() == file(".hermes/profiles/work/config.yaml").path)
+        try FileManager.default.removeItem(at: file(".hermes/profiles/work/.env"))
+        #expect(try located() == root)
+        try FileManager.default.createSymbolicLink(
+            at: file(".hermes/profiles/work/auth.json"), withDestinationURL: file("missing.json"))
+        #expect(try located() == file(".hermes/profiles/work/config.yaml").path)
+        try write("deleted\n", to: ".hermes/profiles/.deleted/work")
+        #expect(try located() == root)
+        for name in ["default", "../x", "Work!"] {
+            try write(name, to: ".hermes/active_profile")
+            try write("", to: ".hermes/profiles/\(name.lowercased())/config.yaml")
+            #expect(try located() == root, "\(name)")
+        }
+
+        try write("work", to: "r/active_profile")
+        try write("", to: "r/profiles/work/SOUL.md")
+        #expect(try located(["HERMES_HOME": "\(folder)/r"]) == "\(folder)/r/profiles/work/config.yaml")
+        try write("work", to: ".hermes/active_profile")
+        try write("other", to: ".hermes/sub/active_profile")
+        try write("", to: ".hermes/sub/profiles/work/state.db")
+        try write("", to: ".hermes/sub/profiles/other/state.db")
+        #expect(try located(["HERMES_HOME": "~/.hermes/sub"]) == file(".hermes/sub/profiles/work/config.yaml").path)
+        try FileManager.default.createSymbolicLink(at: file("link"), withDestinationURL: file(".hermes"))
+        #expect(try located(["HERMES_HOME": "~/link/sub"]) == file("link/sub/profiles/work/config.yaml").path)
+        try write("other", to: ".hermes2/sub/active_profile")
+        try write("", to: ".hermes2/sub/profiles/other/state.db")
+        #expect(try located(["HERMES_HOME": "~/.hermes2/sub"]) == file(".hermes2/sub/profiles/other/config.yaml").path)
+        #expect(try client("hermes").locatedBy == ["HERMES_HOME", "HERMES_DATA_DIR_SUFFIX"])
+    }
+
+    // Hermes refuses a named profile with no folder or with a tombstone, and a config.yaml there would make it live.
+    @Test func refusesAHermesProfileThatIsMissing() async throws {
+        func refused(_ home: String) throws -> String? {
+            let registrar = registrar(["HERMES_HOME": home])
+            let hermes = try client("hermes", registrar)
+            let error = #expect(throws: ClientError.self) { try registrar.plan(installing: osmates, in: hermes) }
+            guard case .missingProfile(let folder)? = error else { return nil }
+            return folder.path
+        }
+        #expect(try refused("~/.hermes/profiles/typo") == file(".hermes/profiles/typo").path)
+        #expect(try refused("~/r/profiles/work") == file("r/profiles/work").path)
+        try write("", to: ".hermes/profiles/gone/.env")
+        try write("deleted\n", to: ".hermes/profiles/.deleted/gone")
+        #expect(try refused("~/.hermes/profiles/gone") == file(".hermes/profiles/gone").path)
+        #expect(try refused("~/.hermes/profiles/gone/sub") == file(".hermes/profiles/gone").path)
+        #expect(!FileManager.default.fileExists(atPath: file(".hermes/profiles/typo").path))
+        #expect(
+            ClientError.missingProfile(file(".hermes/profiles/typo")).description
+                == "Hermes Agent has no profile at \(file(".hermes/profiles/typo").path), so nothing was written. "
+                + "Make it with: hermes profile create typo")
+        let typo = registrar(["HERMES_HOME": "~/.hermes/profiles/typo"])
+        #expect(try typo.plan(uninstallingFrom: client("hermes", typo)).isEmpty)
+
+        try FileManager.default.createDirectory(at: file(".hermes/profiles/work"), withIntermediateDirectories: true)
+        let work = registrar(["HERMES_HOME": "~/.hermes/profiles/work"])
+        let plan = try work.plan(installing: osmates, in: client("hermes", work))
+        #expect(plan.changes.map(\.file.path) == [file(".hermes/profiles/work/config.yaml").path])
+        // No file marks `n` as a Hermes home, so this `profiles` is any folder's.
+        let other = registrar(["HERMES_HOME": "~/n/profiles/work/sub"])
+        try await other.apply(other.plan(installing: osmates, in: client("hermes", other)))
+        #expect(try read("n/profiles/work/sub/config.yaml") == "mcp_servers:\n" + Self.hermesEntry)
+    }
+
+    // The app keeps one registrar, so the profile `hermes profile use` picks later is the one it plans for.
+    @Test func clientsFollowTheDisk() throws {
+        let registrar = registrar()
+        #expect(try client("hermes", registrar).configurationFiles.map(\.path) == [file(".hermes/config.yaml").path])
+        try write("model:\n  default: x\n", to: ".hermes/profiles/work/config.yaml")
+        try write("work\n", to: ".hermes/active_profile")
+
+        let plan = try registrar.plan(installing: osmates, in: client("hermes", registrar))
+
+        #expect(plan.changes.map(\.file.path) == [file(".hermes/profiles/work/config.yaml").path])
+    }
+
+    @Test func showsOnlyTheHermesEntryInTheDiff() throws {
+        try write(Self.hermesConfiguration, to: ".hermes/config.yaml", mode: 0o600)
+
+        let change = try #require(try registrar().plan(installing: osmates, in: client("hermes")).changes.first)
+
+        #expect(change.before == nil)
+        #expect(change.after == Self.hermesEntry)
+        #expect(change.diff == Self.hermesEntry.split(separator: "\n").map { "+" + $0 }.joined(separator: "\n"))
+        #expect(change.lines.map(\.text) == Self.hermesEntry.split(separator: "\n").map(String.init))
+        #expect(!change.diff.contains("ghp_secret"))
+        #expect(change.backup == file(".hermes/config.yaml.osmates-backup"))
+    }
+
+    @Test func backsUpHermesConfigurationAndRestoresIt() async throws {
+        let original = Self.hermesConfiguration
+        try write(original, to: ".hermes/config.yaml", mode: 0o600)
+
+        try await install("hermes")
+
+        let installed = try read(".hermes/config.yaml")
+        #expect(installed == original.replacing("    enabled: true\n", with: "    enabled: true\n" + Self.hermesEntry))
+        #expect(try read(".hermes/config.yaml.osmates-backup") == original)
+        #expect(try mode(of: ".hermes/config.yaml.osmates-backup") == 0o600)
+        #expect(try mode(of: ".hermes/config.yaml") == 0o600)
+
+        let operatorProfile = ServerCommand(path: Self.path, arguments: ["mcp", "--profile", "operator"])
+        let change = try #require(try registrar().plan(installing: operatorProfile, in: client("hermes")).changes.first)
+        #expect(
+            change.lines.filter { $0.kind != .unchanged }.map(\.text) == [
+                #"    args: ["mcp"]"#, #"    args: ["mcp", "--profile", "operator"]"#,
+            ])
+        try await install("hermes", operatorProfile)
+        #expect(try read(".hermes/config.yaml.osmates-backup") == installed)
+
+        let registrar = registrar()
+        try await registrar.apply(registrar.plan(uninstallingFrom: client("hermes", registrar)))
+        #expect(try read(".hermes/config.yaml") == original)
+        #expect(try mode(of: ".hermes/config.yaml") == 0o600)
+        #expect(try registrar.plan(uninstallingFrom: client("hermes", registrar)).isEmpty)
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: file(".hermes").path)
+        #expect(leftovers.sorted() == ["config.yaml", "config.yaml.osmates-backup"])
+    }
+
+    // `hermes mcp configure` keeps the tools a person picked in the entry, beside the four values osmates sets.
+    @Test func keepsHermesSettingsOnTheEntry() async throws {
+        let text = """
+            mcp_servers:
+              osmates:
+                command: \(Self.path)
+                args: [mcp]
+                enabled: false
+                tools:
+                  include:
+                    - screen_capture
+                # Calls take at most this long.
+                timeout: 120
+                trust: untrusted
+
+            """
+        try write(text, to: ".hermes/config.yaml", mode: 0o600)
+
+        let change = try #require(try registrar().plan(installing: osmates, in: client("hermes")).changes.first)
+
+        let differing = change.lines.filter { $0.kind != .unchanged }
+        #expect(differing.map(\.kind) == [.removed, .added, .added, .added])
+        #expect(
+            differing.map(\.text) == [
+                "    enabled: false", "    enabled: true", "    elicitation:", "      enabled: false",
+            ])
+        try await install("hermes")
+        #expect(
+            try read(".hermes/config.yaml")
+                == text.replacing("enabled: false", with: "enabled: true")
+                .replacing("trust: untrusted\n", with: "trust: untrusted\n    elicitation:\n      enabled: false\n"))
+        #expect(try registrar().plan(installing: osmates, in: client("hermes")).isEmpty)
+
+        let operatorProfile = ServerCommand(path: Self.path, arguments: ["mcp", "--profile", "operator"])
+        let profile = try #require(
+            try registrar().plan(installing: operatorProfile, in: client("hermes")).changes.first)
+        #expect(profile.lines.filter { $0.kind != .unchanged }.map(\.text).allSatisfy { $0.hasPrefix("    args: ") })
+
+        let registrar = registrar()
+        try await registrar.apply(registrar.plan(uninstallingFrom: client("hermes", registrar)))
+        #expect(try read(".hermes/config.yaml") == "")
+    }
+
+    @Test func replacesAHermesEntryItCannotRead() throws {
+        let text = "mcp_servers:\n  osmates:\n    command: /old/osmates\n    description: |\n      Drives machines.\n"
+        try write(text, to: ".hermes/config.yaml")
+
+        let change = try #require(try registrar().plan(installing: osmates, in: client("hermes")).changes.first)
+
+        #expect(
+            change.lines.filter { $0.kind == .removed }.map(\.text) == [
+                "    command: /old/osmates", "    description: |", "      Drives machines.",
+            ])
+        #expect(change.after == Self.hermesEntry)
+    }
+
+    // An `osmates` that is no mapping is replaced whole, and the anchor another server defines stays.
+    @Test(arguments: [
+        "  osmates: *ref\n", "  osmates: /old/osmates\n", "  osmates: [mcp]\n", "  osmates:\n  - mcp\n",
+        "  osmates: !!map\n    command: x\n",
+    ])
+    func replacesAHermesEntryThatIsNoMapping(_ entry: String) async throws {
+        let servers = "mcp_servers:\n  github: &ref\n    command: npx\n"
+        try write(servers + entry + "terminal: y\n", to: ".hermes/config.yaml")
+
+        let change = try #require(try registrar().plan(installing: osmates, in: client("hermes")).changes.first)
+
+        #expect(change.before == entry)
+        #expect(change.after == Self.hermesEntry)
+        try await install("hermes")
+        #expect(try read(".hermes/config.yaml") == servers + Self.hermesEntry + "terminal: y\n")
+    }
+
+    // Hermes loads no server whose `enabled` reads as off, so the app and `osmates mcp clients` offer to connect it.
+    @Test(arguments: ["false", "off", "0", "'No'"])
+    func turnedOffHermesEntryIsNotRegistered(_ enabled: String) throws {
+        let entry = Self.hermesEntry.replacing("    enabled: true\n", with: "    enabled: \(enabled)\n")
+        try write("mcp_servers:\n" + entry, to: ".hermes/config.yaml")
+
+        #expect(try registrar().status(of: client("hermes")).registrations.isEmpty)
+        let change = try #require(try registrar().plan(installing: osmates, in: client("hermes")).changes.first)
+        #expect(
+            change.lines.filter { $0.kind != .unchanged }.map(\.text) == [
+                "    enabled: \(enabled)", "    enabled: true",
+            ])
+    }
+
+    @Test func turnedOffClineEntryIsNotRegistered() throws {
+        let path = ".cline/data/settings/cline_mcp_settings.json"
+        let entry = #"{"transport": {"type": "stdio", "command": "\#(Self.path)", "args": ["mcp"]}, "disabled": true}"#
+        try write(#"{"mcpServers": {"osmates": \#(entry)}}"#, to: path)
+
+        #expect(try registrar().status(of: client("cline")).registrations.isEmpty)
+        try write(#"{"mcpServers": {"osmates": \#(entry.replacing("true", with: "false"))}}"#, to: path)
+        #expect(try registrar().status(of: client("cline")).registrations.map(\.command) == [osmates])
+    }
+
+    // As `hermes mcp add` writes it: Hermes loads it, so it is registered, and an install adds only the elicitation.
+    @Test func registersAHermesEntryWithoutElicitation() throws {
+        try write(
+            """
+            mcp_servers:
+              osmates:
+                command: \(Self.path)
+                args:
+                - mcp
+                - --profile
+                - operator
+                enabled: true
+
+            """, to: ".hermes/config.yaml")
+
+        let operatorProfile = ServerCommand(path: Self.path, arguments: ["mcp", "--profile", "operator"])
+        #expect(try registrar().status(of: client("hermes")).registrations.map(\.command) == [operatorProfile])
+        let change = try #require(
+            try registrar().plan(installing: operatorProfile, in: client("hermes")).changes.first)
+        #expect(
+            change.lines.filter { $0.kind != .unchanged }.map(\.text) == ["    elicitation:", "      enabled: false"])
+    }
+
+    // Only `enabled` of the person's own `elicitation` changes; an inline one is refused, as only a block is edited.
+    @Test func setsElicitationInThePersonsMapping() async throws {
+        let text = """
+            mcp_servers:
+              osmates:
+                command: "\(Self.path)"
+                args: ["mcp"]
+                enabled: true
+                elicitation:
+                  enabled: true
+                  timeout: 60
+
+            """
+        try write(text, to: ".hermes/config.yaml")
+
+        let change = try #require(try registrar().plan(installing: osmates, in: client("hermes")).changes.first)
+        #expect(
+            change.lines.filter { $0.kind != .unchanged }.map(\.text) == [
+                "      enabled: true", "      enabled: false",
+            ])
+        try await install("hermes")
+        #expect(
+            try read(".hermes/config.yaml") == text.replacing("      enabled: true\n", with: "      enabled: false\n"))
+        #expect(try registrar().plan(installing: osmates, in: client("hermes")).isEmpty)
+
+        let inline = text.replacing(
+            "    elicitation:\n      enabled: true\n      timeout: 60\n",
+            with: "    elicitation: {enabled: true, timeout: 60}\n")
+        try write(inline, to: ".hermes/config.yaml")
+        #expect(
+            throws: ClientError.malformedFile(
+                file(".hermes/config.yaml"), "line 6: elicitation is an inline mapping, not an indented block.")
+        ) { try registrar().plan(installing: osmates, in: client("hermes")) }
+    }
+
+    // ruamel writes a list it made as a block, at offset 2.
+    @Test func readsHermesOwnRewrite() throws {
+        try write(
+            """
+            mcp_servers:
+              osmates:
+                command: \(Self.path)
+                args:
+                  - mcp
+                enabled: true
+                elicitation:
+                  enabled: false
+
+            """, to: ".hermes/config.yaml")
+
+        #expect(try registrar().plan(installing: osmates, in: client("hermes")).isEmpty)
+        let readOnly = ServerCommand(path: Self.path, arguments: ["mcp", "--profile", "read-only"])
+        let change = try #require(try registrar().plan(installing: readOnly, in: client("hermes")).changes.first)
+        #expect(
+            change.lines.filter { $0.kind != .unchanged }.map(\.text) == [
+                "    args:", "      - mcp", #"    args: ["mcp", "--profile", "read-only"]"#,
+            ])
+    }
+
+    @Test func refusesHermesFilesItCannotEdit() async throws {
+        let configuration = file(".hermes/config.yaml")
+        let inline = "mcp_servers: {github: {command: npx}}\n"
+        try write(inline, to: ".hermes/config.yaml")
+        let refusal = ClientError.malformedFile(
+            configuration, "line 1: mcp_servers is an inline mapping, not an indented block.")
+
+        #expect(throws: refusal) { try registrar().status(of: client("hermes")) }
+        #expect(throws: refusal) { try registrar().plan(installing: osmates, in: client("hermes")) }
+        #expect(throws: refusal) { try registrar().plan(uninstallingFrom: client("hermes")) }
+        #expect(try read(".hermes/config.yaml") == inline)
+
+        try write("mcp_servers:\n  osmates: {command: x, args: [mcp]}\n", to: ".hermes/config.yaml")
+        #expect(
+            throws: ClientError.malformedFile(
+                configuration, "line 2: osmates is an inline mapping, not an indented block.")
+        ) { try registrar().plan(installing: osmates, in: client("hermes")) }
+        let registrar = registrar()
+        try await registrar.apply(registrar.plan(uninstallingFrom: client("hermes", registrar)))
+        #expect(try read(".hermes/config.yaml") == "")
     }
 
     // Claude Code keeps .claude.json in CLAUDE_CONFIG_DIR, with what ~/.claude holds.

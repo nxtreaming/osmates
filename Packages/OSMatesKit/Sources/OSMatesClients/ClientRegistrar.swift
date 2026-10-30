@@ -14,7 +14,6 @@ public struct ClientRegistrar: Sendable {
     public static let commandLimit = Duration.seconds(60)
 
     let home: URL
-    public let clients: [MCPClient]
     private let environment: [String: String]
     private let searchFolders: [URL]
     private let run: Runner
@@ -26,12 +25,16 @@ public struct ClientRegistrar: Sendable {
     ) {
         self.home = home
         self.environment = environment
-        clients = MCPClient.catalog(home: home, environment: environment)
         self.searchFolders =
             searchFolders
             ?? (environment["PATH"] ?? "").split(separator: ":").map { URL(filePath: String($0)) }
             + Self.installerFolders(home: home)
         self.run = run
+    }
+
+    // Read each time, as the files a client uses can move while the app runs, such as with `hermes profile use`.
+    public var clients: [MCPClient] {
+        MCPClient.catalog(home: home, environment: environment)
     }
 
     public func client(withID id: String) -> MCPClient? {
@@ -53,8 +56,9 @@ public struct ClientRegistrar: Sendable {
             let document = file.document(try text(of: contents(of: file.url), in: file.url))
             try parsing(file.url) {
                 guard try document.entryText(at: file.path) != nil else { return }
-                let command = try document.entry(at: file.path).flatMap(file.shape.command(in:))
-                registrations.append(Registration(file: file.url, command: command))
+                let entry = try document.entry(at: file.path)
+                guard entry.map(file.shape.isTurnedOff) != true else { return }
+                registrations.append(Registration(file: file.url, command: entry.flatMap(file.shape.command(in:))))
             }
         }
         return ClientStatus(client: client, isInstalled: isInstalled, registrations: registrations)
@@ -240,13 +244,27 @@ public struct ClientRegistrar: Sendable {
     }
 
     private func change(to entry: ConfigValue?, in file: ConfigurationFile) throws -> ConfigurationChange? {
+        if entry != nil, let profile = file.missingProfile {
+            throw ClientError.missingProfile(profile)
+        }
         let original = try contents(of: file.url)
         var document = file.document(try text(of: original, in: file.url))
         return try parsing(file.url) {
             let before = try document.entryText(at: file.path)
             if let entry {
-                guard try document.entry(at: file.path) != entry else { return nil }
-                try document.setEntry(entry, at: file.path)
+                let current = try document.entry(at: file.path)
+                if file.shape.keepsOtherMembers, case .object = current {
+                    let differing = entry.leaves.filter { leaf in
+                        leaf.path.reduce(current) { $0?[$1] } != leaf.value
+                    }
+                    guard !differing.isEmpty else { return nil }
+                    for leaf in differing {
+                        try document.setEntry(leaf.value, at: file.path + leaf.path)
+                    }
+                } else {
+                    guard current != entry else { return nil }
+                    try document.setEntry(entry, at: file.path)
+                }
             } else {
                 guard before != nil else { return nil }
                 try document.removeEntry(at: file.path)
@@ -254,12 +272,12 @@ public struct ClientRegistrar: Sendable {
             return ConfigurationChange(
                 file: file.url, before: before, after: try document.entryText(at: file.path),
                 backup: original.map { _ in URL(filePath: file.url.path + ".osmates-backup") }, original: original,
-                updated: Data(document.text.utf8))
+                updated: Data(document.text.utf8), directoryMode: file.directoryMode)
         }
     }
 
     private func write(_ change: ConfigurationChange) throws {
-        try ConfigurationFileWriter().apply(change)
+        try ConfigurationFileWriter(directoryMode: change.directoryMode).apply(change)
     }
 
     private func contents(of file: URL) throws -> Data? {

@@ -41,10 +41,12 @@ public struct ConfigurationChange: Sendable {
     let updated: Data?
     // The file goes: what is removed was all of it, and osmates made it.
     public let deletesFile: Bool
+    // The mode of the file's own folder when the write makes it.
+    let directoryMode: Int?
 
     init(
         file: URL, before: String?, after: String?, backup: URL?, original: Data?, updated: Data?,
-        deletesFile: Bool = false
+        deletesFile: Bool = false, directoryMode: Int? = nil
     ) {
         self.file = file
         self.before = before
@@ -53,6 +55,7 @@ public struct ConfigurationChange: Sendable {
         self.original = original
         self.updated = updated
         self.deletesFile = deletesFile
+        self.directoryMode = directoryMode
     }
 
     public var diff: String {

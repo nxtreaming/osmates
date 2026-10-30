@@ -48,6 +48,10 @@
   of a node in its schema, is at most 1,024 UTF-16 code units, and the instructions at most 4,096, opening with what
   the server does and when to use it; `tools/list` keeps within 8,000 bytes a tool and 64,000 in all; the tool count
   stays 39.
+  Points 11 and 13 are amended by
+  [ADR-0121](0121-hermes-agent-is-registered-in-the-config-yaml-it-reads.md): Hermes Agent's `config.yaml` is edited
+  as block YAML, 14 clients, an entry its client turned off is no registration, and Hermes' contract tests run with
+  the others.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests` (with `everyToolWithAnImageTakesItsSizeAndFormat`), `MCPServerTests`,
   `MCPApprovalTests` (`refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`),
