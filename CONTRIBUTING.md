@@ -385,6 +385,14 @@ only at an otherwise idle Mac. `make contract` allows each client by its program
 `IntegrationTests.Audit` reads OSMates' audit trail and checks copies of its files in a temporary folder; it never
 changes the trail, and it restarts `osmatesd` twice to close two files
 ([ADR-0098](docs/adr/0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md)).
+`IntegrationTests.LibrarySpace` compares what `vm list`, `vm info` and `snapshot list` count with `du`. While your
+backups are off, it switches them on with `osmates backups include` for the seconds its checks take, once
+`tmutil status` shows no backup running, then off again; so does `BackupsUITests` through Settings. With backups on,
+both leave the setting alone, since switching it would clear an exclusion you set on one bundle.
+`IntegrationTests.Leftovers` stops `osmatesd` and a clone's worker with `SIGSTOP`, ends the clone's owner, kills
+`osmatesd`, plants a cut clone and a folder of another name in the library's folder, and a staged snapshot and a 1 GiB
+half-saved suspension in its own machine's bundle; each test deletes what it made
+([ADR-0124](docs/adr/0124-a-listing-opens-no-disk-space-is-counted-as-du-counts-it-and-machine-bundles-stay-out-of-backups.md)).
 `IntegrationTests.Recording` turns recording on only for the machines it makes and exports into a temporary folder;
 the recordings stay in `~/Library/Application Support/OSMates/Recordings` until they are pruned (14 days or the
 10 GiB cap)
