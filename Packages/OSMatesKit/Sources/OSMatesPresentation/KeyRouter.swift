@@ -2,13 +2,14 @@ import Foundation
 import OSMatesDomain
 
 // Command waits for the next event, which decides what it is in the guest: so ⌘V can stay the Mac's paste, ⌘Tab leaves
-// no lone Windows key, and Mac Style makes ⌘C Ctrl+C (ADR-0048, ADR-0054). Agents' input never comes here. While an
-// agent drives the machine the router watches: it routes as before for itself, but nothing reaches the guest, and the
-// first key that would have takes the machine from the agent (ADR-0085).
+// no lone Windows key, and Mac Style makes ⌘C Ctrl+C (ADR-0048, ADR-0054). In Mac Style a lone Control waits too, so
+// that Control-click is the Mac's secondary click (ADR-0113). Agents' input never comes here. While an agent drives the
+// machine the router watches: it routes as before for itself, but nothing reaches the guest, and the first key that
+// would have takes the machine from the agent (ADR-0085).
 public struct KeyRouter<Token> {
     public enum Event: Hashable, Sendable {
-        // `characters`, what the Mac's layout types for the key with the modifiers down: its key equivalents match by
-        // them, so on AZERTY ⌘A, the key in Q's place, quits.
+        // `characters`, what the Mac's layout types for the key with Command alone: its key equivalents match by them,
+        // so on AZERTY ⌘A, the key in Q's place, quits, and ⌃⌘P is found with Control down.
         case keyDown(Key, isRepeat: Bool, characters: String?)
         case keyUp(Key)
         // A modifier or Caps Lock changed, and whether its key is now down.
@@ -17,6 +18,10 @@ public struct KeyRouter<Token> {
         case unnamed
         // A button went down over the display, or the wheel turned there (nil).
         case pointer(MouseButton?)
+        // A left press that `isSecondaryClick` made the right button's.
+        case secondaryClick
+        // The held pointer's mouse moved.
+        case motion
     }
 
     public enum Step {
@@ -51,6 +56,11 @@ public struct KeyRouter<Token> {
     public var system: GuestOperatingSystem?
     // ⌘V is Edit > Paste while the machine's clipboard carries to the guest (ADR-0045).
     public var pasteIsTheMacs: Bool
+    // ⌃⌘P is Machine > Capture Pointer, on windows that offer it (ADR-0113).
+    public var capturePointerIsTheMacs = false
+    // While the window holds the pointer for the relative mouse, Control goes at once and mouse motion spoils the
+    // chord, so a game's Ctrl and Alt while the player looks around do not release.
+    public var pointerIsHeld = false
     // False while VoiceOver runs.
     public var watchesReleaseChord: Bool
     public private(set) var isWatching = false
@@ -62,8 +72,11 @@ public struct KeyRouter<Token> {
     private var role: Set<Key> = []
     // The style Command went down under; a change applies at its next press.
     private var commandStyle: ShortcutProfile?
-    // ⌘V went to the menus, so Command's release taps nothing.
-    private var commandTookPaste = false
+    // ⌘V or ⌃⌘P went to the menus, so Command's release taps nothing.
+    private var commandWentToMenus = false
+    // A lone Control in Mac Style, which the next event decides: a left press makes it the secondary click, `isUsed`,
+    // and anything else sends it first.
+    private var waitingControl: (key: Key, token: Token?, isUsed: Bool)?
     private var personModifiers: Set<Key> = []
     private var guestKeys: Set<Key> = []
     // Keys the guest got while Command was down: AppKit may not deliver their release.
@@ -94,14 +107,27 @@ public struct KeyRouter<Token> {
 
     // Whether a modifier of the person's is down here or in the guest, which a release elsewhere can leave behind.
     public var holdsModifiers: Bool {
-        !commands.isEmpty || !guestModifiers.isEmpty
+        !commands.isEmpty || !guestModifiers.isEmpty || waitingControl != nil
+    }
+
+    // A left press is the right button's: Control waits, or the press carries Control alone while the router has no
+    // Control, as the click that captures the keyboard does; and no other modifier is down or waits.
+    public func isSecondaryClick(eventModifiers: Set<Key>) -> Bool {
+        controlWaits && commands.isEmpty && guestModifiers.isEmpty && !eventModifiers.isEmpty
+            && eventModifiers.allSatisfy { $0.modifier == .control }
+    }
+
+    // Windows and Linux in Mac Style, while the pointer is not held; a macOS guest has no style.
+    private var controlWaits: Bool {
+        style == .mac && !pointerIsHeld
     }
 
     // `macModifiers`, the modifier keys the Mac had down at the event, lets go of those whose release went to another
     // event loop, such as the Dock's app switcher, a menu or a window drag; nil when the event does not tell.
     public mutating func route(_ event: Event, _ token: Token, macModifiers: Set<Key>? = nil) -> Outcome {
         var steps = macModifiers.map { sync(to: $0, except: event) } ?? []
-        if let option = heldOption, !isControlRelease(event) {
+        // The held pointer's motion keeps Option for Control's release, so Alt still goes up after Ctrl.
+        if let option = heldOption, !isControlRelease(event), event != .motion {
             heldOption = nil
             steps += release(option.key, option.token)
         }
@@ -131,8 +157,9 @@ public struct KeyRouter<Token> {
     // The person took the machine. The modifiers the Mac still has down go down in the guest, which the window sends,
     // so that their next key has them and their release passes; the keys they pressed meanwhile go nowhere, their
     // releases included, and Command, where it is the router's to decide, starts afresh.
+    // In Mac Style a lone Control still down waits, so that the click that took the machine leaves the next secondary.
     public mutating func takeOver(stillDown macModifiers: Set<Key>) -> [Key] {
-        let held = macModifiers.filter { key in
+        var held = macModifiers.filter { key in
             guard let modifier = key.modifier else { return false }
             return modifier != .command || style == nil
         }.sorted(by: Self.order)
@@ -140,13 +167,19 @@ public struct KeyRouter<Token> {
         _ = captureEnded()
         isWatching = false
         dropsRelease = pressed
+        // State without sides names both Controls.
+        if controlWaits, let control = held.first, held.allSatisfy({ $0.modifier == .control }) {
+            waitingControl = (control, nil, false)
+            held = []
+        }
         personModifiers = Set(held)
         return held
     }
 
     // The modifiers `sync` would let go of.
     public func modifiersGone(from macModifiers: Set<Key>) -> Set<Key> {
-        Set(commands.map(\.key)).union(personModifiers).subtracting(macModifiers)
+        Set(commands.map(\.key)).union(personModifiers).union(waitingControl.map { [$0.key] } ?? [])
+            .subtracting(macModifiers)
     }
 
     // A button's release, which AppKit dispatches to the view as it is.
@@ -173,7 +206,8 @@ public struct KeyRouter<Token> {
         isDecided = false
         role = []
         commandStyle = nil
-        commandTookPaste = false
+        commandWentToMenus = false
+        waitingControl = nil
         personModifiers = []
         guestKeys = []
         pressedWithCommand = []
@@ -234,7 +268,7 @@ public struct KeyRouter<Token> {
         case .modifier(.capsLock, _):
             chord.interrupt()
             // Each change of the Caps Lock flag is a press of the key.
-            return Outcome([.key(.down(.capsLock), token), .key(.up(.capsLock), nil)])
+            return Outcome(sendWaitingControl() + [.key(.down(.capsLock), token), .key(.up(.capsLock), nil)])
         case .modifier(let key, let isDown) where key.modifier == .command && style != nil:
             return Outcome(isDown ? commandDown(key, token) : commandUp(key, token))
         case .modifier(let key, let isDown):
@@ -244,11 +278,21 @@ public struct KeyRouter<Token> {
             return Outcome([.pass(token)])
         case .pointer(let button):
             chord.interrupt()
-            let steps = decide(byKey: nil, characters: nil, token: nil).steps
+            let steps = sendWaitingControl() + decide(byKey: nil, characters: nil, token: nil).steps
             if let button {
                 buttons.insert(button)
             }
             return Outcome(steps + [.pointer])
+        case .secondaryClick:
+            chord.interrupt()
+            waitingControl?.isUsed = true
+            buttons.insert(.right)
+            return Outcome([.pointer])
+        case .motion:
+            if pointerIsHeld {
+                chord.interrupt()
+            }
+            return Outcome()
         }
     }
 
@@ -256,9 +300,19 @@ public struct KeyRouter<Token> {
 
     private mutating func keyDown(_ key: Key, isRepeat: Bool, characters: String?, _ token: Token) -> [Step] {
         chord.interrupt()
-        if pasteIsTheMacs, Self.types(characters, "v"), !commands.isEmpty, !isDecided, personModifiers.isEmpty {
+        let commandWaits = !commands.isEmpty && !isDecided
+        let goesToTheMenus =
+            if pasteIsTheMacs, Self.types(characters, "v") {
+                commandWaits && personModifiers.isEmpty && waitingControl == nil
+            } else if capturePointerIsTheMacs, Self.types(characters, "p") {
+                commandWaits && isControlAlone
+            } else {
+                false
+            }
+        if goesToTheMenus {
             if isRepeat { return [] }
-            commandTookPaste = true
+            commandWentToMenus = true
+            waitingControl?.isUsed = true
             dropsRelease.insert(key)
             return [.menus(token)]
         }
@@ -266,13 +320,22 @@ public struct KeyRouter<Token> {
         guard !isRepeat else { return [] }
         // A ⌘V or a chord's key whose release never came: this press and its release are the guest's.
         dropsRelease.remove(key)
+        let control = sendWaitingControl()
         let decision = decide(byKey: key, characters: characters, token: token)
-        guard !decision.tookTheKey else { return decision.steps }
+        guard !decision.tookTheKey else { return control + decision.steps }
         guestKeys.insert(key)
         if isAnyDownInGuest(.command) || !commands.isEmpty {
             pressedWithCommand.insert(key)
         }
-        return decision.steps + [.key(.down(key), token)]
+        return control + decision.steps + [.key(.down(key), token)]
+    }
+
+    // Control and no other modifier of the person's: waiting in Mac Style, in the guest in PC Style.
+    private var isControlAlone: Bool {
+        if waitingControl != nil {
+            return personModifiers.isEmpty
+        }
+        return !personModifiers.isEmpty && personModifiers.allSatisfy { $0.modifier == .control }
     }
 
     private mutating func keyUp(_ key: Key, _ token: Token) -> [Step] {
@@ -289,7 +352,7 @@ public struct KeyRouter<Token> {
         guard !commands.contains(where: { $0.key == key }) else { return [] }
         if commands.isEmpty {
             commandStyle = style
-            commandTookPaste = false
+            commandWentToMenus = false
             isDecided = false
         }
         commands.append((key, token))
@@ -302,7 +365,7 @@ public struct KeyRouter<Token> {
         guard let index = commands.firstIndex(where: { $0.key == key }) else { return [] }
         var steps: [Step] = []
         // A lone tap, as Windows opens Start and GNOME the overview on. Mac Style sends nothing for it.
-        if !isDecided, commandStyle == .pc, !commandTookPaste {
+        if !isDecided, commandStyle == .pc, !commandWentToMenus {
             steps += decide(byKey: nil, characters: nil, token: nil).steps
         }
         commands.remove(at: index)
@@ -334,26 +397,28 @@ public struct KeyRouter<Token> {
         }
         isDecided = false
         commandStyle = nil
-        commandTookPaste = false
+        commandWentToMenus = false
         return steps
     }
 
     // What an undecided Command becomes, from the key that follows it or a click or scroll (nil); Mac Style sends
     // Space and Q whole, and they take Command back to undecided.
+    // A Control that waits beside Command goes first.
     private mutating func decide(byKey key: Key?, characters: String?, token: Token?) -> (
         steps: [Step], tookTheKey: Bool
     ) {
         guard !commands.isEmpty, !isDecided else { return ([], false) }
+        let control = sendWaitingControl()
         switch commandStyle {
         case .pc:
             isDecided = true
-            return (commands.flatMap { press($0.key, $0.token, into: \.role) }, false)
+            return (control + commands.flatMap { press($0.key, $0.token, into: \.role) }, false)
         case .mac:
             let others = personModifiers
             switch key {
             case .tab where others.isSubset(of: [.shift, .rightShift]):
                 isDecided = true
-                return (press(.option, nil, into: \.role), false)
+                return (control + press(.option, nil, into: \.role), false)
             case .space where others.isEmpty:
                 dropsRelease.insert(.space)
                 return ([.key(.down(.command), nil), .key(.up(.command), nil)], true)
@@ -365,23 +430,43 @@ public struct KeyRouter<Token> {
                 )
             default:
                 isDecided = true
-                return (press(.control, nil, into: \.role), false)
+                return (control + press(.control, nil, into: \.role), false)
             }
         case nil:
-            return ([], false)
+            return (control, false)
         }
+    }
+
+    // The waiting Control goes to the guest before the event that decides it.
+    private mutating func sendWaitingControl() -> [Step] {
+        guard let waiting = waitingControl else { return [] }
+        waitingControl = nil
+        return press(waiting.key, waiting.token, into: \.personModifiers)
     }
 
     // MARK: - Shift, Control and Option
 
+    // A lone Control in Mac Style waits, a waiting Command apart; Shift, Option or another Control send it first. The
+    // chord sees the press when it happens.
     private mutating func modifierDown(_ key: Key, _ token: Token) -> [Step] {
-        guard let modifier = key.modifier else { return [] }
+        guard let modifier = key.modifier, waitingControl?.key != key else { return [] }
         let othersDown = !commands.isEmpty || personModifiers.contains { !Chord.isChordKey($0) }
         chord.down(key, modifier, othersDown: othersDown)
-        return press(key, token, into: \.personModifiers)
+        if modifier == .control, controlWaits, waitingControl == nil, guestModifiers.isEmpty {
+            waitingControl = (key, token, false)
+            return []
+        }
+        return sendWaitingControl() + press(key, token, into: \.personModifiers)
     }
 
+    // A waiting Control let go unused is a tap; used by a secondary click or ⌃⌘P, nothing.
     private mutating func modifierUp(_ key: Key, _ token: Token) -> Outcome {
+        if let waiting = waitingControl, waiting.key == key {
+            waitingControl = nil
+            let releases = chord.up(key) && watchesReleaseChord
+            let steps: [Step] = waiting.isUsed ? [] : [.key(.down(key), waiting.token), .key(.up(key), token)]
+            return Outcome(steps, releasesKeyboard: releases)
+        }
         guard let modifier = key.modifier, personModifiers.contains(key) else { return Outcome() }
         if modifier == .option, chord.isWhole, isAnyDownInGuest(.control) {
             _ = chord.up(key)
@@ -426,6 +511,11 @@ public struct KeyRouter<Token> {
         }
         for key in personModifiers.sorted(by: Self.order) where !macModifiers.contains(key) && key != own {
             steps += release(key, nil, from: \.personModifiers)
+            chord = Chord()
+        }
+        // A waiting Control gone from the Mac never reached the guest.
+        if let waiting = waitingControl, !macModifiers.contains(waiting.key), waiting.key != own {
+            waitingControl = nil
             chord = Chord()
         }
         if let option = heldOption, !macModifiers.contains(option.key), !isAnyDownInGuest(.control) {

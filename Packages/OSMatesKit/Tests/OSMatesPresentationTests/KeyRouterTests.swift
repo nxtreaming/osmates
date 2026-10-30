@@ -68,7 +68,7 @@ import Testing
             describe(outcome.steps)
         }
 
-        private func describe(_ steps: [KeyRouter<String>.Step]) -> [String] {
+        func describe(_ steps: [KeyRouter<String>.Step]) -> [String] {
             steps.map { step in
                 switch step {
                 case .key(let transition, let token?):
@@ -401,11 +401,12 @@ import Testing
         #expect(keys.down(.tab) == ["(option↓)", "tab↓"])
     }
 
+    // A lone Control waits for the next event in Mac Style, and goes before it (ADR-0113).
     @Test func commandSpaceWithControlIsControlSpace() {
         let keys = Router(style: .mac)
-        #expect(keys.down(.control) == ["control↓"])
+        #expect(keys.down(.control) == [])
         _ = keys.down(.command)
-        #expect(keys.down(.space) == ["space↓"], "Control is down already")
+        #expect(keys.down(.space) == ["control↓", "space↓"], "Control is down")
         #expect(keys.up(.space) == ["space↑"])
         #expect(keys.up(.command) == [], "the person still holds Control")
         #expect(keys.up(.control) == ["control↑"])
