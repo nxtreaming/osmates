@@ -60,6 +60,12 @@ struct MachineDetailView: View {
                     LabeledContent("CPUs", value: machine.cpuCount.formatted())
                     LabeledContent("Memory", value: CreationText.size(machine.memorySize))
                     LabeledContent("Disk", value: disk(machine))
+                    if let space = info?.space {
+                        LabeledContent("Total on This Mac", value: CreationText.bytes(space.bundle.allocated))
+                            .help(
+                                "The machine’s bundle: its disk, snapshots, saved memory and firmware. Blocks a snapshot shares with the disk count in both; the Snapshots window says what deleting one frees."
+                            )
+                    }
                     if let compaction = item.compaction {
                         LabeledContent("Compacting") {
                             HStack {
@@ -153,7 +159,7 @@ struct MachineDetailView: View {
                     }
                     if let snapshots = info?.snapshots, !snapshots.isEmpty {
                         LabeledContent("Snapshots") {
-                            Button(snapshots.count.formatted()) {
+                            Button(snapshotCount(snapshots.count)) {
                                 openWindow(id: SnapshotsWindow.id, value: item.id)
                             }
                             .buttonStyle(.link)
@@ -171,6 +177,12 @@ struct MachineDetailView: View {
 
     private var info: MachineInfo? {
         model.selectedInfo.flatMap { $0.status.id == item.id ? $0 : nil }
+    }
+
+    // "3 (3.1 GB)", once the snapshots' part was counted (ADR-0124).
+    private func snapshotCount(_ count: Int) -> String {
+        guard let space = info?.space else { return count.formatted() }
+        return String(localized: "\(count.formatted()) (\(CreationText.bytes(space.snapshotsTotal.allocated)))")
     }
 
     // As Finder's Get Info puts a file's size beside what it takes.

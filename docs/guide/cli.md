@@ -81,6 +81,18 @@ osmates vm delete dev
 
 The command line opens the file `--iso`, `--ipsw` or `--image` names, and hands it to `osmatesd`. [Linux machines](linux.md#make-one-from-any-disk-image) has `--image` with a file or a URL, and `--user-data`.
 
+`vm list` gives each machine's disk size, what its bundle takes on your Mac and its snapshots' part. `vm info` adds what the disk itself takes. They count as `du` does, so a snapshot's blocks it shares with the disk count in both. `--json` gives the bytes.
+
+## Back up machines
+
+```sh
+osmates backups include
+osmates backups exclude
+osmates status
+```
+
+Machines stay out of Time Machine until you include them. `backups include` puts every machine's bundle back in, and `backups exclude` leaves them all out again. `status` says which is set. Snapshots stay on this Mac and don't replace a backup.
+
 ## Watch a machine
 
 ```sh

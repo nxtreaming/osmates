@@ -34,6 +34,14 @@ public struct FileBundleLock: BundleLock {
         }
     }
 
+    // No process holds it, without waiting for a holder's name: a shared lock taken and let go at once.
+    public static func isFree(at file: URL) -> Bool {
+        let descriptor = open(file.path, O_RDONLY | O_CLOEXEC | O_SHLOCK | O_NONBLOCK)
+        guard descriptor >= 0 else { return errno == ENOENT }
+        close(descriptor)
+        return true
+    }
+
     public func holder(at file: URL) async -> WorkerLock? {
         let deadline = ContinuousClock.now + Self.retry
         while true {

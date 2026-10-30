@@ -182,12 +182,19 @@ public struct SnapshotDetails: Codable, Hashable, Sendable, Identifiable {
     public var reclaimableBytes: UInt64?
     public var savedStateBytes: UInt64?
     public var hasScreen: Bool
+    // What its folder's files take, blocks they share with the disk included; nil when it could not be read
+    // (ADR-0124).
+    public var space: SpaceUsage?
 
-    public init(record: SnapshotRecord, reclaimableBytes: UInt64?, savedStateBytes: UInt64? = nil, hasScreen: Bool) {
+    public init(
+        record: SnapshotRecord, reclaimableBytes: UInt64?, savedStateBytes: UInt64? = nil, hasScreen: Bool,
+        space: SpaceUsage? = nil
+    ) {
         self.record = record
         self.reclaimableBytes = reclaimableBytes
         self.savedStateBytes = savedStateBytes
         self.hasScreen = hasScreen
+        self.space = space
     }
 
     public var id: UUID { record.id }

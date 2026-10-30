@@ -266,6 +266,12 @@ struct SnapshotRow: View {
                         Label("Kept", systemImage: "pin.fill")
                             .font(.caption)
                     }
+                    if let files = SnapshotText.files(details) {
+                        Text(files)
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                            .help(SnapshotText.filesHelp)
+                    }
                     if let frees = SnapshotText.frees(details) {
                         Text(frees)
                             .font(.caption)

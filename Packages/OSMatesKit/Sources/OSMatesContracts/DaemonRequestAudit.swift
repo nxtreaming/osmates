@@ -20,7 +20,7 @@ extension DaemonRequest {
             .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards, .cloneMachine,
             .startMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot, .editSnapshot,
             .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
-            .answerApproval, .grant, .revoke:
+            .answerApproval, .grant, .revoke, .setMachineBackups:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -84,7 +84,7 @@ extension DaemonRequest {
             .reportProgress(_, let id), .reportStep(_, _, let id), .record(_, let id):
             AuditMachine(id: id)
         case .rejoin(let assignment, _, _): AuditMachine(id: assignment.spec.id, name: assignment.spec.name)
-        case .suspendMachine(let name), .info(let name), .changeSetting(_, let name), .remountShares(let name),
+        case .suspendMachine(let name), .info(let name, _), .changeSetting(_, let name), .remountShares(let name),
             .resizeDisplay(let name, _, _, _), .signIn(let name, _), .setPassword(_, let name),
             .sshEndpoint(let name, _, _), .openGuestStream(let name, _), .changeForwards(let name, _, _),
             .startMachine(let name, _), .deleteMachine(let name), .createSnapshot(let name, _, _),
@@ -104,7 +104,7 @@ extension DaemonRequest {
             .inspectDiskImage, .offeredChecksum, .storageEstimate, .job, .jobOutput, .cancelJob, .listJobs,
             .openAgentSession, .machineAccess, .approvals, .answerApproval, .waitForApproval, .permissions,
             .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog,
-            .notices, .handleNotice:
+            .notices, .handleNotice, .setMachineBackups:
             nil
         }
     }
@@ -147,6 +147,7 @@ extension DaemonRequest {
         case .log(let source, _, let limit): ["source": AuditValue(source.rawValue), "limit": AuditValue(limit)]
         case .startJob(let request, _): AuditDetail.job(request)
         case .cancelJob(let id): ["job": AuditValue(id.description)]
+        case .setMachineBackups(let included): ["included": AuditValue(included)]
         case .acquireControl(_, let minutes, _): minutes.map { ["minutes": AuditValue($0)] } ?? [:]
         case .personControl(let change, _): ["change": AuditValue(change.rawValue)]
         case .answerApproval(let id, let answer): AuditDetail.answer(id, answer)

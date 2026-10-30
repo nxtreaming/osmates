@@ -11,6 +11,11 @@ public actor MachineLibrary {
     private let secrets: any SecretStore
     private let hostNetwork: any HostNetwork
     private let bundleLock: any BundleLock
+    // Whether machine bundles go into backups, osmatesd's setting (ADR-0124).
+    private let settings: any LibrarySettings
+    // A switch waits for the switch before it and for staging bundles under way, and a staging bundle for a switch.
+    private var backupSwitch: Task<Void, Never>?
+    private var bundlesStaging: [UUID: Task<Void, Never>] = [:]
     private let defaultUser: String
     // The Mac user's ID, which new Linux machines' accounts get, so that they own the Mac user's files in a share
     // (ADR-0082).
@@ -48,6 +53,7 @@ public actor MachineLibrary {
         secrets: any SecretStore,
         hostNetwork: any HostNetwork,
         bundleLock: any BundleLock,
+        settings: any LibrarySettings,
         catalog: [GuestImage] = GuestImage.catalog,
         host: HostCapacity,
         defaultUser: String,
@@ -76,6 +82,7 @@ public actor MachineLibrary {
         self.secrets = secrets
         self.hostNetwork = hostNetwork
         self.bundleLock = bundleLock
+        self.settings = settings
         self.catalog = catalog
         templates = MachineTemplate.catalog(images: catalog)
         self.host = host
@@ -260,7 +267,11 @@ public actor MachineLibrary {
         let creation = MachineCreation(
             request: request, phase: file == nil ? .download : .copy,
             installationFile: info.map { InstallationFileRecord(name: $0.name, size: $0.size) })
-        try await storing { try await store.beginCreation(creation) }
+        try await storing {
+            try await stagingBundle { outOfBackups in
+                try await store.beginCreation(creation, outOfBackups: outOfBackups)
+            }
+        }
         do {
             if let userData = request.userData {
                 try await store.writeUserData(userData, for: creation.id)
@@ -1038,7 +1049,8 @@ public actor MachineLibrary {
     public func clone(
         _ source: MachineConfiguration, files: SnapshotFiles?, snapshot: SnapshotRecord?, as name: String,
         isEphemeral: Bool,
-        owner: MachineOwner?, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil, creator: String? = nil,
+        owner: MachineOwner?, ownedByRun: Bool = false, clipboard: ClipboardSharing? = nil,
+        shares: [SharedFolder]? = nil, creator: String? = nil,
         preset: MachinePreset? = nil, recording: RecordingSetting? = nil, muted: Bool? = nil,
         staging: (@Sendable () async throws -> Void)? = nil
     ) async throws -> MachineConfiguration {
@@ -1070,6 +1082,7 @@ public actor MachineLibrary {
         // A throwaway clone takes no automatic snapshots; another keeps its source's policy (ADR-0079).
         clone.snapshotPolicy = isEphemeral ? .none : source.snapshotPolicy
         clone.owner = owner
+        clone.ownedByRun = ownedByRun ? true : nil
         // A Mac port serves one machine at a time (ADR-0084).
         clone.forwards = nil
         clone.origin = MachineOrigin(machine: source.id, name: source.name, snapshot: snapshot?.name)
@@ -1099,7 +1112,11 @@ public actor MachineLibrary {
         try await staging?()
         // A clone is a new instance: the person's user-data, which its source ran, stays behind (ADR-0090).
         try await storing {
-            _ = try await store.clone(clone, from: source.id, files: files, seed: seed(for: clone, userData: nil))
+            try await stagingBundle { outOfBackups in
+                _ = try await store.clone(
+                    clone, from: source.id, files: files, seed: seed(for: clone, userData: nil),
+                    outOfBackups: outOfBackups)
+            }
         }
         if let password = try password(of: source) {
             try mapStorageErrors { try secrets.store(password, for: clone.id.description) }
@@ -1427,6 +1444,65 @@ public actor MachineLibrary {
         var usage = await store.diskUsage(of: machine.id)
         usage?.volumeAvailable = try? await store.libraryVolume().available
         return usage
+    }
+
+    public func space(of machine: MachineConfiguration) async -> MachineSpace? {
+        await store.space(of: machine.id)
+    }
+
+    // MARK: - Backups (ADR-0124)
+
+    public nonisolated var backsUpMachines: Bool { settings.backsUpMachines }
+
+    // Documents' operations can clear the exclusion (CFURL.h), so each start sets it again while backups are off. With
+    // them on, an exclusion the person set on one bundle stays. Every bundle is tried before the first failure throws.
+    public func applyBackupSettingAtStart() async throws {
+        try await storing {
+            try await switchingBackups { [store, settings] in
+                guard !settings.backsUpMachines else { return }
+                try await store.keepBundles(outOfBackups: true)
+            }
+        }
+    }
+
+    // Every bundle, the person's own exclusions included.
+    public func setMachineBackups(included: Bool) async throws {
+        try await storing {
+            try await switchingBackups { [store, settings] in
+                settings.setBacksUpMachines(included)
+                try await store.keepBundles(outOfBackups: !included)
+            }
+        }
+    }
+
+    private func switchingBackups(_ operation: @escaping @Sendable () async throws -> Void) async throws {
+        let previous = backupSwitch
+        let staging = Array(bundlesStaging.values)
+        let switching = Task {
+            await previous?.value
+            for bundle in staging { await bundle.value }
+            try await operation()
+        }
+        backupSwitch = Task { _ = await switching.result }
+        try await switching.value
+    }
+
+    // `operation` makes a staging bundle out of backups or not, as the setting is once no switch runs.
+    private func stagingBundle<Result: Sendable>(
+        _ operation: (_ outOfBackups: Bool) async throws -> Result
+    ) async throws -> Result {
+        while let switching = backupSwitch {
+            await switching.value
+            if backupSwitch == switching { break }
+        }
+        let key = UUID()
+        let (staged, end) = AsyncStream<Never>.makeStream()
+        bundlesStaging[key] = Task { for await _ in staged {} }
+        defer {
+            end.finish()
+            bundlesStaging[key] = nil
+        }
+        return try await operation(!settings.backsUpMachines)
     }
 
     public func layout(of machine: MachineConfiguration) async throws -> DiskLayout {

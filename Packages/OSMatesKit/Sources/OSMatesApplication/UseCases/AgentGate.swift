@@ -122,10 +122,10 @@ extension AgentGate: VirtualMachineService {
         try await supervisor.virtualMachines()
     }
 
-    public func info(of machine: String) async throws -> MachineInfo {
+    public func info(of machine: String, includingSpace: Bool) async throws -> MachineInfo {
         let facts = try await lookUp(machine)
         try await authorize(.observe(facts), facts)
-        var info = try await supervisor.info(of: machine)
+        var info = try await supervisor.info(of: machine, includingSpace: includingSpace)
         info.access = try await access.machineAccess(for: session, on: [facts]).first
         // An agent learns no name of the Mac's sound devices, through any tool or resource (ADR-0099 point 13).
         info.sound = info.sound?.withoutMacDevices
@@ -242,8 +242,13 @@ extension AgentGate: VirtualMachineService {
         try await supervisor.latestRestoreImage()
     }
 
-    public func library() async throws -> LibraryListing {
-        try await supervisor.library()
+    public func library(includingSpace: Bool) async throws -> LibraryListing {
+        try await supervisor.library(includingSpace: includingSpace)
+    }
+
+    // Settings stay the person's (ADR-0124 point 7).
+    public func setMachineBackups(included: Bool) async throws {
+        throw Self.personOnly("Changing backups")
     }
 
     public func thumbnail(of machine: VirtualMachineID) async throws -> MachineThumbnail? {

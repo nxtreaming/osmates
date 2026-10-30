@@ -267,6 +267,9 @@ public actor VirtualMachineSupervisor {
     // Runs' throwaway clones whose run ended while the person had them, kept until they give control back, close the
     // window or the lease ends without it shown, or the clone stops; their workers hand them a restart (ADR-0085).
     private var keptForThePerson: Set<VirtualMachineID> = []
+    // Owned machines whose owner ended while no record of them was here, as while osmatesd was away: acted on once
+    // their worker rejoins, or a worker of another build shows them (ADR-0124 point 9).
+    private var ownerGone: Set<VirtualMachineID> = []
     // Linux machines whose wait for the agent ended without it in this osmatesd's run, and those whose first agent
     // answer waits for their settings turn to be recorded (ADR-0090).
     private var agentWaitsEnded: Set<VirtualMachineID> = []
@@ -600,22 +603,32 @@ public actor VirtualMachineSupervisor {
         }
     }
 
+    // A throwaway run's clone goes as its run's end has it; any other ephemeral machine stops with its workspace's diff
+    // taken (ADR-0124 point 9).
     private func ownerExited(_ id: VirtualMachineID) async {
-        guard isActive(id) else { return await removeIfEphemeral(id) }
+        guard isActive(id) else {
+            if records[id] == nil {
+                ownerGone.insert(id)
+                if let held = foreign[id], !held.worker.state.isFinal {
+                    endOwnedForeign(id)
+                }
+            }
+            return await removeIfEphemeral(id)
+        }
         guard records[id]?.status.workerProcessIdentifier != nil else {
             // A machine still starting has no worker to stop yet; it is stopped when its worker checks in.
             records[id]?.isOrphaned = true
             return
         }
-        if await isEphemeral(id) {
-            _ = try? await stop(id, force: false, workspace: .take)
+        if let machine = await library.machine(id: id), machine.isEphemeral {
+            if machine.ownedByRun == true {
+                try? await discardRunClone(id, workspace: .take)
+            } else {
+                _ = try? await stop(id, force: false, workspace: .take)
+            }
             return
         }
         try? await requestStop(id)
-    }
-
-    private func isEphemeral(_ id: VirtualMachineID) async -> Bool {
-        (try? await library.machines().first { $0.id == id })?.isEphemeral ?? false
     }
 
     // One whose workspace's diff was not taken stays until `workspace diff` or a delete (ADR-0082). One being reverted
@@ -665,6 +678,7 @@ public actor VirtualMachineSupervisor {
         try await library.delete(machine)
         records[machine.id] = nil
         thumbnails[machine.id] = nil
+        ownerGone.remove(machine.id)
         forgetLayout(of: machine.id)
         if let lease = leases.end(machine.id, because: .machineDeleted) {
             append(
@@ -702,7 +716,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             version: identity.version,
             sharedNetworks: await networks.networks(),
             host: library.host,
-            build: build
+            build: build,
+            backsUpMachines: library.backsUpMachines
         )
     }
 
@@ -1130,7 +1145,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return status
     }
 
-    public func info(of name: String) async throws -> MachineInfo {
+    public func info(of name: String, includingSpace: Bool) async throws -> MachineInfo {
         await pruneForeign()
         let (configuration, record) = try await lookUp(name)
         let listed: VirtualMachineStatus? =
@@ -1146,6 +1161,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             info.disk?.layout = layouts[configuration.id]
             info.compaction = compacting[configuration.id]
             info.diskGrowth = growing[configuration.id]
+            if includingSpace {
+                info.space = await library.space(of: configuration)
+            }
             if layouts[configuration.id] == nil, !isActive(configuration.id), !isBusy(configuration.id) {
                 countLayout(of: configuration)
             }
@@ -2114,7 +2132,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // The library's machines with the names ssh reaches them by, machines from spec files, and creations, with a
     // worker that installs a system shown as its creation.
-    public func library() async throws -> LibraryListing {
+    // A machine whose space cannot be read is listed without it (ADR-0124 point 4).
+    public func library(includingSpace: Bool) async throws -> LibraryListing {
         await pruneForeign()
         let creations = try await creations()
         let creating = Set(creations.map(\.id))
@@ -2126,7 +2145,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             machines.append(
                 ListedMachine(
                     status: await status(of: configuration), configuration: configuration,
-                    compaction: compacting[configuration.id], ssh: ssh[configuration.id]))
+                    compaction: compacting[configuration.id], ssh: ssh[configuration.id],
+                    space: includingSpace ? await library.space(of: configuration) : nil))
         }
         machines += records.values.filter { !known.contains($0.status.id) && !creating.contains($0.status.id) }
             .map { ListedMachine(status: $0.status) }
@@ -2636,12 +2656,22 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
+        try await cloneMachine(request, ownedByRun: false)
+    }
+
+    // A throwaway run's clone is owned by this osmatesd, whose end is the run's end; nothing watches it here, as the
+    // run ends it (ADR-0124 point 9). No client can ask for that.
+    func cloneMachine(_ request: CloneRequest, ownedByRun: Bool) async throws -> MachineConfiguration {
         let request = request.applyingPreset
         let source = try await library.machine(named: request.source)
         try refuseWhileBusy(source.id, name: source.name)
         try await refuseHeldElsewhere(source)
         var owner: MachineOwner?
-        if let process = request.ownerProcess {
+        if ownedByRun {
+            owner =
+                processes.owner(identity.processIdentifier)
+                ?? MachineOwner(processIdentifier: identity.processIdentifier, startedAt: identity.startedAt)
+        } else if let process = request.ownerProcess {
             guard let found = processes.owner(process) else {
                 throw ServiceError.invalidSpecification("Process \(process), the clone's owner, is not running.")
             }
@@ -2655,7 +2685,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             clone = try await namingCreations {
                 try await library.clone(
                     source, files: library.snapshotFiles(snapshot, of: source), snapshot: snapshot,
-                    as: request.name, isEphemeral: request.isEphemeral, owner: owner, clipboard: request.clipboard,
+                    as: request.name, isEphemeral: request.isEphemeral, owner: owner, ownedByRun: ownedByRun,
+                    clipboard: request.clipboard,
                     shares: request.shares, creator: request.creator,
                     preset: request.preset, recording: request.recording, muted: request.muted)
             }
@@ -2669,7 +2700,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 clone = try await namingCreations {
                     try await library.clone(
                         source, files: files, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
-                        owner: owner, clipboard: request.clipboard, shares: request.shares, creator: request.creator,
+                        owner: owner, ownedByRun: ownedByRun, clipboard: request.clipboard, shares: request.shares,
+                        creator: request.creator,
                         preset: request.preset, recording: request.recording, muted: request.muted,
                         staging: { _ = try await control.snapshot(into: files.url, includingMemory: false) })
                 }
@@ -2682,11 +2714,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             clone = try await namingCreations {
                 try await library.clone(
                     source, files: nil, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
-                    owner: owner, clipboard: request.clipboard, shares: request.shares, creator: request.creator,
+                    owner: owner, ownedByRun: ownedByRun, clipboard: request.clipboard, shares: request.shares,
+                    creator: request.creator,
                     preset: request.preset, recording: request.recording, muted: request.muted)
             }
         }
-        if let owner {
+        if let owner, !ownedByRun {
             watch(owner, of: clone.id)
         }
         countLayout(of: clone)
@@ -2723,6 +2756,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.alreadyRunning(machine.id)
         }
         try await refuseHeldElsewhere(machine)
+        // A run of this osmatesd's: no worker of an earlier one rejoins it.
+        ownerGone.remove(machine.id)
         try await gate.allowLaunch()
         try await library.checkRoom(.start, for: machine)
         try refuseWhileBusy(machine.id, name: machine.name)
@@ -2907,6 +2942,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.alreadyRunning(machine.id)
         }
         try await library.refreshSeed(of: machine)
+    }
+
+    public func setMachineBackups(included: Bool) async throws {
+        try await library.setMachineBackups(included: included)
     }
 
     public func deleteMachine(named name: String) async throws {
@@ -3560,12 +3599,19 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // Up to a second of APFS's metadata on a Windows disk, so never on a request's path; a throwaway clone's disk is
-    // gone before anyone asks.
+    // gone before anyone asks. Never while a worker of any build holds the machine, which the task checks, as the
+    // lock's holder can take a second to read (ADR-0124 point 3).
     private func countLayout(of machine: MachineConfiguration) {
         guard !machine.isEphemeral, layoutCounts[machine.id] == nil else { return }
         let count = UUID()
         layoutCounts[machine.id] = count
         Task {
+            if await runs(machine) {
+                if layoutCounts[machine.id] == count {
+                    layoutCounts[machine.id] = nil
+                }
+                return
+            }
             let layout = try? await library.layout(of: machine)
             guard layoutCounts[machine.id] == count else { return }
             layoutCounts[machine.id] = nil
@@ -3849,9 +3895,27 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             append(.state(state, detail: nil), for: spec.id, name: spec.name)
         }
         await adoptControl(of: assignment)
+        if assignment.installation == nil {
+            await rejoinedWithoutItsOwner(assignment)
+        }
         // A network ends with the process that created it (ADR-0008), so a restarted supervisor makes a new one; the
         // machine stays when it cannot, and the next rejoin tries again (ADR-0078).
         return try await withControl(leaseNetworkKeepingTheMachine(of: spec))
+    }
+
+    // A run's clone the person held when its osmatesd ended is kept for them, as its run ended then (ADR-0085 point
+    // 15), while their hold outlives the restart: only then does the worker hear it is kept. An owner that ended before
+    // the worker rejoined is acted on once, now (ADR-0124 point 9).
+    private func rejoinedWithoutItsOwner(_ assignment: MachineAssignment) async {
+        let id = assignment.spec.id
+        if assignment.control?.isPaused == true, await library.machine(id: id)?.ownedByRun == true,
+            personsHold(on: id) != nil
+        {
+            keptForThePerson.insert(id)
+        }
+        if ownerGone.remove(id) != nil {
+            Task { await ownerExited(id) }
+        }
     }
 
     private static func checkProcess(_ worker: Int32) throws {
@@ -4551,6 +4615,8 @@ extension VirtualMachineSupervisor {
     public func discardRunClone(_ id: VirtualMachineID, workspace: WorkspaceAtStop) async throws {
         reapExitedWorkers()
         expireLeases()
+        // Its worker handed the mark back to this osmatesd (ADR-0124 point 9).
+        if keptForThePerson.contains(id) { return }
         if personsHold(on: id) != nil {
             if workspace != .take, let clone = try? await library.machines().first(where: { $0.id == id }),
                 clone.workspace != nil
@@ -4618,6 +4684,7 @@ extension VirtualMachineSupervisor {
 
     // A worker of another build keeps its machine until `end` or its own quit; none of this osmatesd's requests reach
     // it but those.
+    // One whose owner ended while osmatesd was away is asked to shut down, once (ADR-0124 point 9).
     public func announce(_ worker: ForeignWorker, control: any ForeignControl) {
         let before = foreign[worker.machine]?.worker.state
         foreign[worker.machine] = ForeignMachine(worker: worker, control: control, seen: .now)
@@ -4625,19 +4692,29 @@ extension VirtualMachineSupervisor {
             append(
                 .state(worker.state, detail: Self.foreignDetail(worker)), for: worker.machine, name: worker.name)
         }
+        if !worker.state.isFinal, ownerGone.contains(worker.machine) {
+            endOwnedForeign(worker.machine)
+        }
+    }
+
+    private func endOwnedForeign(_ id: VirtualMachineID) {
+        ownerGone.remove(id)
+        Task { _ = try? await endForeign(id, .shutDown) }
     }
 
     private static func foreignDetail(_ worker: ForeignWorker) -> String {
         "It runs in a worker of OSMates \(worker.build) (process \(worker.pid)); suspend or stop it to finish the update."
     }
 
-    // Once its lock is free and it said it ended, or said nothing for `foreignAnnouncementLimit`.
+    // Once its lock is free and it said it ended, or said nothing for `foreignAnnouncementLimit`; an ephemeral machine
+    // goes then, as at its stop here (ADR-0124 point 9).
     private func pruneForeign() async {
         for (id, held) in foreign {
             let isQuiet = ContinuousClock.now - held.seen > Self.foreignAnnouncementLimit
             guard held.worker.state.isFinal || isQuiet, await library.holder(of: id) == nil else { continue }
             if foreign[id]?.seen == held.seen {
                 foreign[id] = nil
+                Task { await removeIfEphemeral(id) }
             }
         }
     }

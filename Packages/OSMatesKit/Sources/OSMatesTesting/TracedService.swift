@@ -77,7 +77,9 @@ public final class TracedService: VirtualMachineService {
     public func virtualMachines() async throws -> [VirtualMachineStatus] {
         try await current("virtualMachines").virtualMachines()
     }
-    public func info(of machine: String) async throws -> MachineInfo { try await current("info").info(of: machine) }
+    public func info(of machine: String, includingSpace: Bool) async throws -> MachineInfo {
+        try await current("info").info(of: machine, includingSpace: includingSpace)
+    }
     public func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo {
         try await current("change").change(change, of: machine)
     }
@@ -133,7 +135,9 @@ public final class TracedService: VirtualMachineService {
     public func latestRestoreImage() async throws -> RestoreImage {
         try await current("latestRestoreImage").latestRestoreImage()
     }
-    public func library() async throws -> LibraryListing { try await current("library").library() }
+    public func library(includingSpace: Bool) async throws -> LibraryListing {
+        try await current("library").library(includingSpace: includingSpace)
+    }
     public func thumbnail(of machine: VirtualMachineID) async throws -> MachineThumbnail? {
         try await current("thumbnail").thumbnail(of: machine)
     }
@@ -160,6 +164,10 @@ public final class TracedService: VirtualMachineService {
     }
     public func deleteMachine(named name: String) async throws {
         try await current("deleteMachine").deleteMachine(named: name)
+    }
+
+    public func setMachineBackups(included: Bool) async throws {
+        try await current("setMachineBackups").setMachineBackups(included: included)
     }
     public func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
         -> SnapshotRecord

@@ -143,7 +143,8 @@ public final class LibraryModel {
     }
     // What osmatesd and the guest agent know of the selected machine: its addresses, agent and snapshots. Asked for
     // while the window shows, again when its state changes or an event names it, and while it runs with the
-    // thumbnails, since no event says that the guest got an address.
+    // thumbnails, since no event says that the guest got an address. The poll keeps the space the others counted
+    // (ADR-0124).
     public private(set) var selectedInfo: MachineInfo?
     // While the library's scene is active, thumbnails of running machines are asked for. The scene stays active while
     // another app is in use.
@@ -164,6 +165,8 @@ public final class LibraryModel {
     public private(set) var hasVSCode = false
     // Why the include could not be added or removed, for Settings.
     public private(set) var sshSettingsFailure: (any Error)?
+    // Why osmatesd did not change the backup setting, for Settings (ADR-0124).
+    public private(set) var backupsFailure: (any Error)?
     public var sshSetupRequest: SSHSetupRequest?
     // The machine a terminal or VS Code is being opened for, while osmatesd sets ssh up.
     public private(set) var pendingSSH: VirtualMachineID?
@@ -198,6 +201,8 @@ public final class LibraryModel {
     private var startedOnceCreated: Set<VirtualMachineID> = []
     private var thumbnailsShown: [VirtualMachineID: LibraryEntry.State] = [:]
     private var infoRequest: Task<Void, Never>?
+    // A request that counts the space is left to answer by the poll, which would replace it with one that does not.
+    private var infoRequestCountsSpace = false
     // Compactions the listing named or that started from here, with their progress, while their jobs run. Each job is
     // followed once, and the failure of one started here is reported.
     private var compactions: [VirtualMachineID: LibraryEntry.Compaction] = [:]
@@ -483,8 +488,8 @@ public final class LibraryModel {
         while !Task.isCancelled {
             if isShown, isActive {
                 await refreshThumbnails()
-                if selectedItem?.state == .running {
-                    refreshSelectedInfo()
+                if selectedItem?.state == .running, !infoRequestCountsSpace {
+                    refreshSelectedInfo(includingSpace: false)
                 }
             }
             try? await Task.sleep(for: timing.thumbnailPoll)
@@ -493,11 +498,19 @@ public final class LibraryModel {
 
     // A newer request replaces an older one, whose answer could show the guest as it was. An answer that does not
     // come keeps what shows.
-    private func refreshSelectedInfo() {
+    private func refreshSelectedInfo(includingSpace: Bool = true) {
         infoRequest?.cancel()
+        infoRequestCountsSpace = false
         guard isShown, let item = selectedItem, !item.isCreation else { return }
+        infoRequestCountsSpace = includingSpace
         infoRequest = Task {
-            guard let info = await info(of: item), !Task.isCancelled else { return }
+            let answer = try? await service.info(of: item.id.description, includingSpace: includingSpace)
+            guard !Task.isCancelled else { return }
+            infoRequestCountsSpace = false
+            guard var info = answer else { return }
+            if !includingSpace, selectedInfo?.status.id == info.status.id {
+                info.space = selectedInfo?.space
+            }
             selectedInfo = info
             let networks = ssh.macNetworks()
             selectedSSHAddress = info.agent?.guest.flatMap {
@@ -938,6 +951,27 @@ public final class LibraryModel {
 
     public func report(_ action: Action, machine: String?, error: any Error) {
         failure = Failure(action: action, machine: machine, error: error)
+    }
+
+    // MARK: - Backups (ADR-0124)
+
+    // osmatesd's setting, as its status said; off until it answers.
+    public var backsUpMachines: Bool { status?.backsUpMachines ?? false }
+
+    // The setting can change from the command line. A status of another osmatesd waits for the next load.
+    public func refreshStatus() async {
+        guard let current = try? await service.status(), current.startedAt == status?.startedAt else { return }
+        status = current
+    }
+
+    public func setBacksUpMachines(_ on: Bool) async {
+        do {
+            try await service.setMachineBackups(included: on)
+            backupsFailure = nil
+        } catch {
+            backupsFailure = error
+        }
+        await refreshStatus()
     }
 
     // MARK: - SSH (ADR-0056)

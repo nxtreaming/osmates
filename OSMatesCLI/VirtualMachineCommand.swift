@@ -118,12 +118,16 @@ struct VirtualMachineCommand: AsyncParsableCommand {
 
     struct List: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "List virtual machines, and the machines being created with their progress or why they stopped.")
+            abstract: "List virtual machines, and the machines being created with their progress or why they stopped.",
+            discussion: """
+                A library machine's line gives its disk's size, what its bundle takes on the Mac as du counts it, and \
+                its snapshots' part of that.
+                """)
 
         @OptionGroup var output: OutputOptions
 
         func run() async throws {
-            let listing = try await makeService().library()
+            let listing = try await makeService().library(includingSpace: true)
             if output.json {
                 try output.printJSON(listing)
                 return
@@ -143,7 +147,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                     }
                 let compaction = machine.compaction.map { "  (compacting its disk, job \($0))" } ?? ""
                 let control = status.control.map { "  (\($0.summary))" } ?? ""
-                print("\(status.id)  \(state)  \(status.name)\(reason)\(compaction)\(control)")
+                let space = Self.space(of: machine).map { "  \($0)" } ?? ""
+                print("\(status.id)  \(state)  \(status.name)\(space)\(reason)\(compaction)\(control)")
             }
             for creation in listing.creations {
                 switch creation.state {
@@ -155,14 +160,24 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 }
             }
         }
+
+        // "64 GiB disk, 12.4 GiB on the Mac, snapshots 3.1 GiB" (ADR-0124).
+        static func space(of machine: ListedMachine) -> String? {
+            guard let configuration = machine.configuration, let space = machine.space else { return nil }
+            let snapshots =
+                space.snapshots.isEmpty
+                ? "" : ", snapshots \(VirtualMachineToolbox.gibibytes(space.snapshotsTotal.allocated)) GiB"
+            return "\(configuration.diskSize >> 30) GiB disk, "
+                + "\(VirtualMachineToolbox.gibibytes(space.bundle.allocated)) GiB on the Mac\(snapshots)"
+        }
     }
 
     struct Info: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract:
                 "Describe a machine: its state, system, guest agent, addresses, whether macOS lets the agent use "
-                + "accessibility features, screen, snapshots, the space its disk takes and how busy an engine "
-                + "machine is.")
+                + "accessibility features, screen, snapshots, the space its disk, its bundle and each snapshot take "
+                + "and how busy an engine machine is.")
 
         @Argument(help: "The machine's name or identifier.")
         var machine: String
@@ -170,7 +185,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         @OptionGroup var output: OutputOptions
 
         func run() async throws {
-            let info = try await makeService().info(of: machine)
+            let info = try await makeService().info(of: machine, includingSpace: true)
             if output.json {
                 try output.printJSON(info)
                 return

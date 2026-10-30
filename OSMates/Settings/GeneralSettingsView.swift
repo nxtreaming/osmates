@@ -40,6 +40,7 @@ struct GeneralSettingsView: View {
             }
             MenuBarSettingsSection()
             QuitSettingsSection()
+            BackupsSettingsSection()
             SSHSettingsSection()
         }
         .formStyle(.grouped)
@@ -98,6 +99,32 @@ private struct QuitSettingsSection: View {
         case .suspend: String(localized: "Suspend")
         case .shutDown: String(localized: "Shut Down")
         }
+    }
+}
+
+// osmatesd's setting for every machine bundle, which the command line changes too (ADR-0124).
+private struct BackupsSettingsSection: View {
+    @Environment(LibraryModel.self) private var library
+
+    var body: some View {
+        Section("Backups") {
+            Toggle(
+                isOn: Binding(
+                    get: { library.backsUpMachines }, set: { on in Task { await library.setBacksUpMachines(on) } })
+            ) {
+                Text("Back up machines with Time Machine")
+                Text(
+                    "Off: machine bundles stay out of Time Machine. Their disks are large and change while machines run. Snapshots stay on this Mac and do not replace a backup. On includes every machine."
+                )
+            }
+            .disabled(library.status == nil)
+            .accessibilityIdentifier("settings.backUpMachines")
+            if let failure = library.backupsFailure {
+                Label(Explanation(failure).description, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+            }
+        }
+        .task { await library.refreshStatus() }
     }
 }
 

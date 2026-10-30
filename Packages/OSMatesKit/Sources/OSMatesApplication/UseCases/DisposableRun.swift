@@ -3,8 +3,8 @@ import OSMatesDomain
 
 // One command in a throwaway clone (ADR-0033): clone, start, sign in for the desktop (ADR-0041), push a workspace,
 // copy in, run, copy out, take the workspace's diff (ADR-0082), and delete the clone whatever happens, once the person
-// no longer has it (ADR-0085). The clone is ephemeral, so even a daemon that dies halfway deletes it once its worker
-// stops, but for a workspace whose diff was not taken, which keeps it.
+// no longer has it (ADR-0085). The run's osmatesd owns the clone, so one that dies halfway has its successor stop and
+// delete it unless the person has it, and keep it while its workspace's diff was not taken (ADR-0124).
 public struct DisposableRun: Sendable {
     public typealias Output = @Sendable (GuestOutputStream, Data) async throws -> Void
 
@@ -29,7 +29,8 @@ public struct DisposableRun: Sendable {
         let clone = try await service.cloneMachine(
             CloneRequest(
                 source: request.source, snapshot: request.snapshot, name: name, isEphemeral: true, clipboard: .off,
-                shares: [], muted: true))
+                shares: [], muted: true),
+            ownedByRun: true)
         do {
             let result = try await run(request, in: clone, progress: progress, output: output)
             await discard(clone, workspace: .taken, progress: progress)

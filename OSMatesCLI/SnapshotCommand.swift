@@ -54,7 +54,8 @@ struct SnapshotCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "List a machine's snapshots, oldest first.",
             discussion: """
-                Each line gives the snapshot's identifier, its name, what it holds, when and why it was taken, what \
+                Each line gives the snapshot's identifier, its name, what it holds, when and why it was taken, its \
+                disk's size, what its files take on the Mac, blocks they share with the machine's disk included, what \
                 deleting it frees at least, whether it is kept from automatic deletion, and whether it keeps the screen.
                 """)
 

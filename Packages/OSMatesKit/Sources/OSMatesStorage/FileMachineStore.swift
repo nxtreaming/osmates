@@ -179,7 +179,7 @@ public struct FileMachineStore: MachineStore {
     // which a new instance does not run again (ADR-0090).
     public func clone(
         _ configuration: MachineConfiguration, from source: VirtualMachineID, files: SnapshotFiles?,
-        seed: CloudInitSeed?
+        seed: CloudInitSeed?, outOfBackups: Bool
     ) async throws -> MachineBundle {
         let original = bundle(for: source)
         let bundle = bundle(for: configuration.id)
@@ -187,6 +187,9 @@ public struct FileMachineStore: MachineStore {
         do {
             try? trash.discard(staging.url)
             try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: true)
+            if outOfBackups {
+                try Self.setExcludedFromBackup(true, staging.url)
+            }
             let copies: [(URL, URL)] = [
                 (files?.rootDisk ?? original.rootDisk, staging.rootDisk),
                 (files?.variableStore ?? original.variableStore, staging.variableStore),
@@ -224,7 +227,7 @@ public struct FileMachineStore: MachineStore {
         MachineBundle(url: library.appending(path: ".\(id).creating", directoryHint: .isDirectory))
     }
 
-    public func beginCreation(_ creation: MachineCreation) async throws {
+    public func beginCreation(_ creation: MachineCreation, outOfBackups: Bool) async throws {
         let staging = stagingBundle(for: creation.id)
         guard !exists(bundle(for: creation.id).url) else {
             throw StorageError.bundleExists(bundle(for: creation.id).url.path)
@@ -232,6 +235,10 @@ public struct FileMachineStore: MachineStore {
         do {
             try? FileManager.default.removeItem(at: staging.url)
             try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: true)
+            // The rename into the library keeps the folder, and the exclusion with it (ADR-0124 point 6).
+            if outOfBackups {
+                try Self.setExcludedFromBackup(true, staging.url)
+            }
             try creation.encoded().write(to: staging.creationRecord, options: .atomic)
         } catch {
             try? FileManager.default.removeItem(at: staging.url)
@@ -773,7 +780,8 @@ public struct FileMachineStore: MachineStore {
         return SnapshotDetails(
             record: record, reclaimableBytes: includingReclaimableBytes ? PrivateSize.ofFiles(in: files.url) : nil,
             savedStateBytes: stateSizes.isEmpty ? nil : stateSizes.reduce(0, +),
-            hasScreen: FileManager.default.fileExists(atPath: files.screen.path))
+            hasScreen: FileManager.default.fileExists(atPath: files.screen.path),
+            space: BundleSpace.measureSnapshot(files.url))
     }
 
     public func discardStagedSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async {
@@ -898,6 +906,10 @@ public struct FileMachineStore: MachineStore {
         return DiskUsage(size: UInt64(max(status.st_size, 0)), allocated: UInt64(max(status.st_blocks, 0)) * 512)
     }
 
+    public func space(of id: VirtualMachineID) async -> MachineSpace? {
+        BundleSpace.measure(bundle(for: id).url)
+    }
+
     public func layout(of id: VirtualMachineID) async throws -> DiskLayout {
         let disk = bundle(for: id).rootDisk
         guard exists(disk) else { throw StorageError.noBundle(id) }
@@ -988,25 +1000,138 @@ public struct FileMachineStore: MachineStore {
         try? trash.discard(growing)
     }
 
-    // What an earlier osmatesd left: the trash's items, and a revert's, a compaction's or a growth's copy.
-    public func reclaim() async {
+    // What an earlier osmatesd left: the trash's items, and, born before `startedAt` so that nothing this osmatesd
+    // stages goes, a revert's, a compaction's or a growth's copy, a clone cut before it joined, a snapshot or a running
+    // machine's clone cut while staged, and a suspension cut while saved by a worker that has gone (ADR-0124 point 8).
+    public func reclaim(leftBefore startedAt: Date) async {
         trash.resume()
         let entries = (try? FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil)) ?? []
-        let bundles = entries.filter {
-            $0.pathExtension == MachineBundle.pathExtension || $0.pathExtension == "creating"
+        for entry in entries where entry.lastPathComponent.hasPrefix(".") && entry.pathExtension == "creating" {
+            guard stagedMachine(entry) != nil else {
+                Self.logger.debug("Leaving \(entry.path, privacy: .public): not a name OSMates makes")
+                continue
+            }
+            guard !exists(MachineBundle(url: entry).creationRecord) else { continue }
+            takeUp(entry, bornBefore: startedAt)
         }
-        for bundle in bundles {
+        let bundles = entries.filter {
+            $0.pathExtension == MachineBundle.pathExtension || stagedMachine($0) != nil
+        }
+        for url in bundles {
             let files =
-                (try? FileManager.default.contentsOfDirectory(at: bundle, includingPropertiesForKeys: nil)) ?? []
+                (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
             for file in files where file.lastPathComponent.hasPrefix(".") {
                 guard ["incoming", "compacting", "growing"].contains(file.pathExtension) else { continue }
-                do {
-                    try trash.discard(file)
-                } catch {
-                    Self.logger.error(
-                        "Leaving \(file.path, privacy: .public): \(String(describing: error), privacy: .public)")
+                takeUp(file, bornBefore: startedAt)
+            }
+            let bundle = MachineBundle(url: url)
+            if url.pathExtension == MachineBundle.pathExtension || exists(bundle.creationRecord) {
+                for staged in Self.stagedSnapshots(in: bundle) {
+                    takeUp(staged, bornBefore: startedAt)
                 }
             }
+            let saving = bundle.suspension.staged.url
+            if url.pathExtension == MachineBundle.pathExtension, exists(saving),
+                FileBundleLock.isFree(at: bundle.workerLock)
+            {
+                takeUp(saving, bornBefore: startedAt)
+            }
+        }
+    }
+
+    // `.<identifier>.creating`, a creation's or a clone's staging bundle, named as OSMates names it.
+    private func stagedMachine(_ entry: URL) -> VirtualMachineID? {
+        let name = entry.lastPathComponent
+        guard name.hasPrefix("."), entry.pathExtension == "creating",
+            let id = VirtualMachineID(String(name.dropFirst().dropLast(".creating".count))),
+            stagingBundle(for: id).url.lastPathComponent == name
+        else { return nil }
+        return id
+    }
+
+    // `snapshots/.<uuid>.creating`; another name there is not OSMates'.
+    private static func stagedSnapshots(in bundle: MachineBundle) -> [URL] {
+        let entries =
+            (try? FileManager.default.contentsOfDirectory(at: bundle.snapshots, includingPropertiesForKeys: nil)) ?? []
+        return entries.filter { entry in
+            let name = entry.lastPathComponent
+            guard name.hasPrefix("."), entry.pathExtension == "creating",
+                let id = UUID(uuidString: String(name.dropFirst().dropLast(".creating".count)))
+            else {
+                if name.hasPrefix(".") {
+                    logger.debug("Leaving \(entry.path, privacy: .public): not a name OSMates makes")
+                }
+                return false
+            }
+            return entry.lastPathComponent == bundle.stagedSnapshot(id).url.lastPathComponent
+        }
+    }
+
+    private func takeUp(_ item: URL, bornBefore startedAt: Date) {
+        var status = stat()
+        guard lstat(item.path, &status) == 0 else { return }
+        let born = Date(
+            timeIntervalSince1970: TimeInterval(status.st_birthtimespec.tv_sec)
+                + TimeInterval(status.st_birthtimespec.tv_nsec) / 1_000_000_000)
+        guard born < startedAt else {
+            Self.logger.debug("Leaving \(item.path, privacy: .public): this osmatesd made it")
+            return
+        }
+        Self.logger.notice("Taking up \(item.path, privacy: .public), which an earlier osmatesd left")
+        do {
+            try trash.discard(item)
+        } catch {
+            Self.logger.error("Leaving \(item.path, privacy: .public): \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    // MARK: - Backups (ADR-0124)
+
+    public func keepBundles(outOfBackups excluded: Bool) async throws {
+        let entries = (try? FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil)) ?? []
+        try keepBundles(entries, outOfBackups: excluded)
+    }
+
+    // The bundles and staging bundles among a listing's entries. One that went since is fine; a staging bundle that
+    // joined the library is tried at its new name. Each is tried before the first failure throws.
+    func keepBundles(_ entries: [URL], outOfBackups excluded: Bool) throws {
+        var failure: (any Error)?
+        for entry in entries {
+            let committed: URL?
+            if entry.pathExtension == MachineBundle.pathExtension {
+                committed = nil
+            } else if let id = stagedMachine(entry) {
+                committed = bundle(for: id).url
+            } else {
+                continue
+            }
+            do {
+                try Self.setExcludedFromBackup(excluded, entry)
+            } catch  where !exists(entry) {
+                guard let committed else { continue }
+                do {
+                    try Self.setExcludedFromBackup(excluded, committed)
+                } catch  where !exists(committed) {
+                    continue
+                } catch {
+                    failure = failure ?? error
+                }
+            } catch {
+                failure = failure ?? error
+            }
+        }
+        if let failure { throw failure }
+    }
+
+    // A new URL: one keeps the values it read until its run loop turns, and osmatesd's never does.
+    static func setExcludedFromBackup(_ excluded: Bool, _ folder: URL) throws {
+        var url = URL(filePath: folder.path, directoryHint: .isDirectory)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = excluded
+        do {
+            try url.setResourceValues(values)
+        } catch {
+            throw StorageError.writeFailed(folder.path, error.localizedDescription)
         }
     }
 }

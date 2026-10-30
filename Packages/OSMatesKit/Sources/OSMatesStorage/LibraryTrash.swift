@@ -38,7 +38,10 @@ public final class LibraryTrash: Sendable {
         guard DiskImageFile.exists(item) else { return }
         let trashed = folder.appending(path: UUID().uuidString)
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            if !DiskImageFile.exists(folder) {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                keepOutOfBackups()
+            }
         } catch {
             throw StorageError.writeFailed(folder.path, error.localizedDescription)
         }
@@ -50,9 +53,20 @@ public final class LibraryTrash: Sendable {
 
     // Removes what an earlier osmatesd, or a worker that ended first, left in the trash.
     public func resume() {
+        keepOutOfBackups()
         let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         for item in items {
             schedule(item, was: item.path)
+        }
+    }
+
+    // Whatever the backup setting: what waits here is deleted (ADR-0124 point 6). A failure costs a backup copy only.
+    private func keepOutOfBackups() {
+        guard DiskImageFile.exists(folder) else { return }
+        do {
+            try FileMachineStore.setExcludedFromBackup(true, folder)
+        } catch {
+            Self.logger.error("The trash stays in backups: \(String(describing: error), privacy: .public)")
         }
     }
 

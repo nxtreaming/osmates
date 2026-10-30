@@ -63,8 +63,10 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         }
     }
 
-    public func info(of machine: String) async throws -> MachineInfo {
-        try await send(.info(machine: machine), "info") { if case .info(let info) = $0 { info } else { nil } }
+    public func info(of machine: String, includingSpace: Bool) async throws -> MachineInfo {
+        try await send(.info(machine: machine, includingSpace: includingSpace), "info") {
+            if case .info(let info) = $0 { info } else { nil }
+        }
     }
 
     public func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo {
@@ -165,8 +167,10 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         }
     }
 
-    public func library() async throws -> LibraryListing {
-        try await send(.library, "library") { if case .library(let listing) = $0 { listing } else { nil } }
+    public func library(includingSpace: Bool) async throws -> LibraryListing {
+        try await send(.library(includingSpace: includingSpace), "library") {
+            if case .library(let listing) = $0 { listing } else { nil }
+        }
     }
 
     public func thumbnail(of machine: VirtualMachineID) async throws -> MachineThumbnail? {
@@ -218,6 +222,10 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
 
     public func deleteMachine(named name: String) async throws {
         try await perform(.deleteMachine(named: name), "deleteMachine")
+    }
+
+    public func setMachineBackups(included: Bool) async throws {
+        try await perform(.setMachineBackups(included: included), "setMachineBackups")
     }
 
     public func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
