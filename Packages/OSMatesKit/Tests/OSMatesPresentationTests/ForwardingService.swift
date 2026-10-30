@@ -49,6 +49,28 @@ final class ForwardingService: VirtualMachineService {
         inspections.withLock { $0.waiting.popLast() }?.resume()
     }
 
+    private let spaceRequests = Mutex<(holds: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
+
+    // Requests that count a machine's space wait until they are released, as a bundle with many files keeps them.
+    func holdSpaceRequests() {
+        spaceRequests.withLock { $0.holds = true }
+    }
+
+    var heldSpaceRequests: Int {
+        spaceRequests.withLock { $0.waiting.count }
+    }
+
+    func releaseSpaceRequests() {
+        let waiting = spaceRequests.withLock { state in
+            state.holds = false
+            defer { state.waiting = [] }
+            return state.waiting
+        }
+        for continuation in waiting {
+            continuation.resume()
+        }
+    }
+
     private let windowShows = Mutex<(holds: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
     private let refusesShows = Mutex(false)
 
@@ -104,7 +126,18 @@ final class ForwardingService: VirtualMachineService {
     func virtualMachines() async throws -> [VirtualMachineStatus] {
         try await current("virtualMachines").virtualMachines()
     }
-    func info(of machine: String) async throws -> MachineInfo { try await current("info").info(of: machine) }
+    // Each counts as `info`, and one that asks for the space as `infoWithSpace` too (ADR-0124).
+    func info(of machine: String, includingSpace: Bool) async throws -> MachineInfo {
+        if includingSpace {
+            state.withLock { $0.calls["infoWithSpace", default: 0] += 1 }
+            if spaceRequests.withLock({ $0.holds }) {
+                await withCheckedContinuation { continuation in
+                    spaceRequests.withLock { $0.waiting.append(continuation) }
+                }
+            }
+        }
+        return try await current("info").info(of: machine, includingSpace: includingSpace)
+    }
     func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo {
         try await current("change").change(change, of: machine)
     }
@@ -171,7 +204,12 @@ final class ForwardingService: VirtualMachineService {
     func latestRestoreImage() async throws -> RestoreImage {
         try await current("latestRestoreImage").latestRestoreImage()
     }
-    func library() async throws -> LibraryListing { try await current("library").library() }
+    func library(includingSpace: Bool) async throws -> LibraryListing {
+        if includingSpace {
+            state.withLock { $0.calls["libraryWithSpace", default: 0] += 1 }
+        }
+        return try await current("library").library(includingSpace: includingSpace)
+    }
     func thumbnail(of machine: VirtualMachineID) async throws -> MachineThumbnail? {
         try await current("thumbnail").thumbnail(of: machine)
     }
@@ -212,6 +250,10 @@ final class ForwardingService: VirtualMachineService {
     }
     func deleteMachine(named name: String) async throws {
         try await current("deleteMachine").deleteMachine(named: name)
+    }
+
+    func setMachineBackups(included: Bool) async throws {
+        try await current("setMachineBackups").setMachineBackups(included: included)
     }
     func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
         -> SnapshotRecord

@@ -10,13 +10,14 @@ import Testing
     let launcher = FakeWorkerLauncher()
     let store = FakeMachineStore()
     let control = FakeMachineControl(guest: FakeGuestAgent { _ in GuestCommandResult(exitCode: 0) })
+    let processes = FakeProcessMonitor()
     let supervisor: VirtualMachineSupervisor
     let jobs: JobQueue
 
     init() {
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: launcher, library: .fake(store: store),
-            hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(), processIdentifier: 1, version: "1",
+            hostNetwork: FakeHostNetwork(), processes: processes, processIdentifier: 1, version: "1",
             timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(10)))
         jobs = JobQueue(
             service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem(), startTimeout: .seconds(1))
@@ -111,5 +112,25 @@ import Testing
         try await supervisor.report(.stopped, detail: nil, for: mac1)
         try await Task.sleep(for: .milliseconds(300))
         #expect(!launcher.launched.contains(id), "the line hands nothing to it")
+    }
+
+    // The osmatesd that runs it owns a run's clone, so its successor ends the clone; nothing watches that owner here
+    // (ADR-0124 point 9).
+    @Test func aRunsCloneIsOwnedByOsmatesd() async throws {
+        let base = MachineConfiguration(
+            name: "base", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
+            network: .nat(macAddress: MACAddress.randomLocallyAdministered()), account: GuestAccount(user: "ana"))
+        try await store.update(base)
+
+        _ = try await jobs.startJob(.run(RunRequest(source: "base", process: GuestProcessRequest(["true"]))))
+
+        var clone: MachineConfiguration?
+        try await eventually {
+            clone = try await self.clone()
+            return clone != nil
+        }
+        #expect(clone?.owner?.processIdentifier == 1)
+        #expect(clone?.ownedByRun == true)
+        #expect(processes.watches(of: 1) == 0)
     }
 }

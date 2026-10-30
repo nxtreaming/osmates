@@ -53,7 +53,7 @@ extension DaemonListenerAuditTests {
         try await machine()
         let recording = FakeSessionRecording()
         let router = router(recording: recording)
-        _ = await send(.info(machine: "dev"), from: peer(.app), router: router)
+        _ = await send(.info(machine: "dev", includingSpace: false), from: peer(.app), router: router)
         _ = await send(
             .createSnapshot(machine: "dev", name: "a", includingMemory: false), from: peer(.commandLine),
             process: 600, router: router)

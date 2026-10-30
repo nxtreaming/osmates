@@ -21,8 +21,10 @@ import Testing
         _ = try await harness.supervisor.editSnapshot("clean", of: "dev", SnapshotEdit(isKept: true))
         await store.setReclaimable(3 << 30, of: snapshot.id)
 
-        let line = text(try await harness.callTool("vm_snapshots", ["vm": "dev"]))
+        let lines = text(try await harness.callTool("vm_snapshots", ["vm": "dev"])).split(separator: "\n")
+        let line = try #require(lines.last)
 
+        #expect(lines.count == 2)
         #expect(line.hasPrefix("\(snapshot.id) clean (disk, "))
         #expect(line.contains("taken by hand") && line.contains("kept"))
         #expect(!line.contains("frees"), "\(line)")
@@ -39,7 +41,41 @@ import Testing
             SnapshotDetails(record: record, reclaimableBytes: 3 << 30, hasScreen: true)
         ).description
 
-        #expect(line.contains("frees about \((3 << 30 as UInt64).formatted(.byteCount(style: .file)))"), "\(line)")
+        #expect(line.hasSuffix(", 8 GiB disk, frees about 3.0 GiB)"), "\(line)")
+    }
+
+    // In GiB, as `vm info` gives the disk, and what deleting frees in the same unit (ADR-0124 point 5).
+    @Test func snapshotsSayWhatEachSnapshotsFilesTake() async throws {
+        let record = SnapshotRecord(
+            name: "clean", includesMemory: false,
+            hardware: MachineHardware(cpuCount: 2, memorySize: 2 << 30, diskSize: 64 << 30, display: nil), isKept: true)
+        let details = SnapshotDetails(
+            record: record, reclaimableBytes: 1_288_490_189, hasScreen: true,
+            space: SpaceUsage(logical: 64 << 30, allocated: 3_328_599_655))
+
+        let line = VirtualMachineToolbox.describe(details).description
+
+        #expect(line.hasSuffix(", 64 GiB disk, files 3.1 GiB, frees about 1.2 GiB, kept)"), "\(line)")
+
+        let store = FakeMachineStore()
+        let harness = Harness(store: store)
+        let machine = try await harness.supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        let snapshot = try await harness.supervisor.createSnapshot(of: "dev", named: "warm", includingMemory: false)
+        await store.setSpace(
+            MachineSpace(
+                bundle: SpaceUsage(logical: 9 << 30, allocated: 5 << 30),
+                snapshots: [SnapshotSpace(id: snapshot.id, usage: SpaceUsage(logical: 8 << 30, allocated: 2 << 30))]),
+            of: machine.id)
+        await store.setReclaimable(1 << 30, of: snapshot.id)
+
+        let lines = text(try await harness.callTool("vm_snapshots", ["vm": "dev"])).split(separator: "\n")
+
+        #expect(
+            lines.first
+                == "A snapshot's files count blocks it shares with the machine's disk, so deleting one frees less.")
+        #expect(lines.last?.hasSuffix(", 8 GiB disk, files 2.0 GiB)") == true, "\(lines)")
+        #expect(lines.allSatisfy { !$0.contains("frees about") })
     }
 
     // ADR-0094: the versions on either side of the update.

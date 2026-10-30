@@ -164,6 +164,18 @@ import Testing
         }
     }
 
+    // Only the app and the person's command line change backups (ADR-0124 point 7).
+    @Test func anAgentCannotChangeBackups() async throws {
+        let request = DaemonRequest.setMachineBackups(included: true)
+        #expect(request.allowedCallers == [.app, .person] && !request.isReadOnly)
+
+        guard case .notPermitted(let denial)? = Self.refusal(await send(request, from: await agentPeer())) else {
+            Issue.record("An agent's session changed backups.")
+            return
+        }
+        #expect(denial.reason == .personOnly)
+    }
+
     // What diagnostics ask that agents never reach (ADR-0100 point 16).
     @Test func osmatesdsOwnLogIsAReadForTheAppAndThePerson() {
         let request = DaemonRequest.daemonLog(since: .now, limit: 1024)

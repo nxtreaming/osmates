@@ -10,12 +10,13 @@ import Testing
     let restoreImages = FakeRestoreImageCatalog()
     let hostNetwork = FakeHostNetwork([IPv4Address("192.168.50.1")!])
     let secrets = FakeSecretStore()
+    let settings = FakeLibrarySettings()
     let library: MachineLibrary
 
     init() {
         library = .fake(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
-            defaultUser: "dat")
+            defaultUser: "dat", settings: settings)
     }
 
     func request(_ name: String = "dev", image: String = "debian-13", user: String? = nil) -> MachineRequest {
