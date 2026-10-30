@@ -77,6 +77,9 @@
   Point 9 is amended by
   [ADR-0124](0124-a-listing-opens-no-disk-space-is-counted-as-du-counts-it-and-machine-bundles-stay-out-of-backups.md):
   `vm_snapshots` gives what each snapshot's files take, and `snapshot list` gives what deleting one frees in GiB.
+  Points 6, 8 and 9 are amended by [ADR-0123](0123-a-machine-can-start-when-the-person-logs-in.md):
+  `MachineSettingChange` gains `startsAtLogin`, recorded at any time; the Power pane gains Start at Login; `vm set`
+  gains `--[no-]start-at-login`.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

@@ -79,6 +79,9 @@
   of the app.
   Point 5 is amended by [ADR-0120](0120-the-tool-list-has-a-size-budget-that-ci-holds.md): each MCP tool declares one
   kind of operation, `vm_run` two (run and copy), and tools are not merged into one that takes an `action`.
+  Point 1 is amended by [ADR-0123](0123-a-machine-can-start-when-the-person-logs-in.md): `osmatesd` listens on a fourth
+  Mach service, `com.osmates.OSMates.Daemon.login`, which takes only its own signing identifier and one request, and the
+  requests open to every program name the four callers they take.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

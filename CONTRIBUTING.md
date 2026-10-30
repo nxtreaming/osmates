@@ -104,9 +104,14 @@ pages it never wrote untouched ([ADR-0097](docs/adr/0097-the-engines-guest-memor
 ([ADR-0018](docs/adr/0018-hypervisor-engine.md)). The probe imports the engine for testing, so it builds in Debug only.
 `make integration`, `make windows-base`, `make macos-base`, `make contract` and `make uitest` share your `osmatesd`, its
 LaunchAgent and your library, so one runs at a time per user, its build included: a second says which checkout and
-process hold the lock and waits ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md)). A test process you
-start without make, such as `swift test --filter IntegrationTests/DisplayControl` with the variables `make integration`
-sets, takes the same lock. A test ends its machines with `vm stop --force` and fails when one does not end stopped.
+process hold the lock and waits ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md)). Each registration of
+`osmatesd` runs its login job, which in a login session that had no login run yet starts the machines set to start at
+login, so the integration suites and `make uitest` refuse to register while a library machine has Start at Login on;
+turn it off for the run ([ADR-0123](docs/adr/0123-a-machine-can-start-when-the-person-logs-in.md)).
+`IntegrationTests.StartAtLogin` has launchd run the login job with `launchctl kickstart` after it removes the session
+record, which stands in for a new login. A test process you start without make, such as `swift test --filter
+IntegrationTests/DisplayControl` with the variables `make integration` sets, takes the same lock. A test ends its
+machines with `vm stop --force` and fails when one does not end stopped.
 Tests run one guest at a time ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md) point 11): a test stops a
 machine before it starts another, such as its clone or a throwaway run of it; the Windows suite's own rule is below. A
 test whose check needs two guests running at once has the trait `.requiresTwoGuests` with its reason and runs only with

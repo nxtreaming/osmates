@@ -43,6 +43,10 @@
   [ADR-0124](0124-a-listing-opens-no-disk-space-is-counted-as-du-counts-it-and-machine-bundles-stay-out-of-backups.md):
   `osmatesd` also sends `end(.shutDown)` to a worker of another build that runs a machine whose owner ended while
   `osmatesd` was away, and deletes such an ephemeral machine once that worker lets it go.
+  Points 4, 8 and 9 are amended by [ADR-0123](0123-a-machine-can-start-when-the-person-logs-in.md): the login job's
+  property list and the service `com.osmates.OSMates.Daemon.login` join the bootstrap; a finish and the check's
+  register-again unregister and register the login job after osmatesd's LaunchAgent, its failure failing nothing; the
+  check registers a login job that is missing while osmatesd's LaunchAgent is enabled.
 - Date: 2026-10-27
 - Evidence: `AppBuildTests`, `AppSignatureTests` (`OSMatesSignatureProbe` run from `Contents/Helpers` of an ad hoc
   signed bundle, which is swapped with `renamex_np(RENAME_SWAP)` for another build and for a copy of the same build and

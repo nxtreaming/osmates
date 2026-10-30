@@ -122,6 +122,18 @@ Running machines pause when your Mac goes to sleep and continue when it wakes, w
 
 To keep your Mac from going to sleep on its own while a machine runs, as for a server or a CI runner, turn on Prevent automatic sleeping while this machine runs in the machine's Power pane, or run `osmates vm set dev --keep-awake`. Closing the lid, choosing Sleep from the Apple menu or a low battery still puts the Mac to sleep, and the display still turns off. Clones of the machine and `osmates run` keep the setting.
 
+## Start a machine when you log in
+
+To have a machine start each time you log in to your Mac, as for a server or a CI runner, turn on Start this machine when you log in in its Power pane, or run `osmates vm set runner --start-at-login`. The library's details show Start at Login, On or Off, which opens the Power pane.
+
+- It starts without a window, with its Dock icon. A machine that was suspended when you logged out continues where it was; one that was shut down starts up.
+- After your Mac restarts, it starts once someone logs in. With FileVault on, macOS can't log in by itself, so after a power loss the Mac waits at its login screen until someone does. A Mac without FileVault that logs in automatically (System Settings > Users & Groups) and starts up after a power failure (`sudo pmset -a autorestart 1`) brings its machines back by itself.
+- It happens once per login: an update, or registering the background service again later in the same login, doesn't start a machine you shut down.
+- Machines start one at a time, by name. A second one that would leave your Mac less than 4 GiB of memory doesn't start, nor a third macOS machine, nor one that fails to start twice; OSMates [notifies you](#notifications), with Start where it helps.
+- Clones don't keep the setting. Temporary machines, and machines a program made that stop when it exits, can't have it. Agents can't change it.
+
+If the background service runs but its login item isn't registered, the Power pane says so and offers Register, and says why if Register fails.
+
 ## Quit a machine
 
 Quitting a machine turns it off, so OSMates asks first: Suspend, Shut Down or Cancel. Quit with ⌘Q in the machine's window once you've released the keyboard, or from its Dock icon. Shut Down can close the guest's apps without saving. Closing the window doesn't quit, and the machine keeps running.
@@ -142,7 +154,7 @@ Machine Settings… has these panes:
 - Storage: the disk's size, while the machine is shut down;
 - Display, any time;
 - Sound: a Windows machine's mute and microphone, and where it plays, any time;
-- Power: whether the machine keeps the Mac awake while it runs, any time ([When the Mac sleeps](#when-the-mac-sleeps));
+- Power: whether the machine keeps the Mac awake while it runs ([When the Mac sleeps](#when-the-mac-sleeps)), and whether it starts when you log in ([Start a machine when you log in](#start-a-machine-when-you-log-in)), any time;
 - Network, while the machine is shut down;
 - Sharing: shared folders, and a Windows machine's clipboard, any time;
 - Snapshots: how many to keep, and hourly or daily ones;
@@ -169,9 +181,10 @@ OSMates tells you about what happens while you're not looking:
 - A creation you started stopped after 2 minutes or more, with Resume or Open Download Page when they help.
 - A machine is not responding: its guest agent hasn't answered for about 2 minutes and its screen hasn't changed. Click to see its window. Machines an agent created don't notify; the agent reads their events.
 - The volume that holds your machines has less than 14 GiB free, with a sound, and machines that paused for room.
+- A machine set to start when you log in didn't start, and why, until it runs.
 - An agent asks for permission, a workspace's diff was taken as a machine stopped, or an update needs you.
 
-Each one shows at most once every 30 minutes. A creation's notification doesn't show while you're using OSMates, nor a machine's that isn't responding while its window is in front: you can see them already. Room and diffs always show.
+Each one shows at most once every 30 minutes. A creation's notification doesn't show while you're using OSMates, nor a machine's that isn't responding while its window is in front: you can see them already. Room, diffs and machines that didn't start at login always show.
 
 When OSMates isn't open, the background service may open it hidden to post a notification, at most once every 10 minutes. Its icon shows in the Dock, without a window.
 
