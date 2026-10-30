@@ -105,6 +105,8 @@ let hostNetwork = SystemHostNetwork()
     let roomToRun: @Sendable () -> UInt64 = { HostRoom.toRun }
     let libraryFree: @Sendable () -> UInt64? = { nil }
 #endif
+// What an earlier osmatesd left is what was born before this one started; what this one stages is not (ADR-0124).
+let startedAt = Date.now
 let store = FileMachineStore(
     sshConfiguration: sshConfiguration, guestAgent: guestAgents[.linux], windowsGuestAgent: guestAgents[.windows],
     windowsDrivers: windowsDrivers)
@@ -115,6 +117,7 @@ let library = MachineLibrary(
     secrets: KeychainSecretStore(),
     hostNetwork: hostNetwork,
     bundleLock: FileBundleLock(),
+    settings: DefaultsLibrarySettings(),
     host: host,
     defaultUser: GuestUserName.suggested(from: NSUserName()),
     sshCommand: executable.deletingLastPathComponent().appending(path: "osmates"),
@@ -148,6 +151,7 @@ let supervisor = VirtualMachineSupervisor(
     access: access,
     processIdentifier: getpid(),
     version: version,
+    startedAt: startedAt,
     // The Mac's git reads a workspace's repository; the diffs no output names go beside the library (ADR-0082).
     workspaceTools: WorkspaceSync.Tools(
         git: SystemGit(), host: HostFiles(),
@@ -201,11 +205,17 @@ if installed.own != .replaced {
         await notices.run()
     }
 }
-// Downloads an earlier osmatesd left go on by themselves; an installation goes on once its worker rejoins. What an
-// earlier osmatesd left to delete goes first (ADR-0053). Then the machines an update marked come back (ADR-0093).
+// Downloads an earlier osmatesd left go on by themselves; an installation goes on once its worker rejoins. The backup
+// setting and what an earlier osmatesd left to delete go first (ADR-0053, ADR-0124). Then the machines an update marked
+// come back (ADR-0093).
 Task {
     guard installed.own != .replaced else { return }
-    await store.reclaim()
+    do {
+        try await library.applyBackupSettingAtStart()
+    } catch {
+        logger.error("Some machine bundles stay in backups: \(String(describing: error), privacy: .public)")
+    }
+    await store.reclaim(leftBefore: startedAt)
     await supervisor.resume()
     await jobs.resumeCreations()
     await update.bringBack()

@@ -22,6 +22,11 @@
   Virtualization.framework. `disk-clone-boot` and `disk-desktop-run` still do on the engine in every Windows run: they
   are the exception [ADR-0055](0055-windows-suite-on-a-base-install.md) point 11 names for the Windows suite, while
   outside it a check that needs two guests at once runs only on request.
+  Its leftovers at start and its layout count are amended by
+  [ADR-0124](0124-a-listing-opens-no-disk-space-is-counted-as-du-counts-it-and-machine-bundles-stay-out-of-backups.md):
+  a start also takes up a cut clone's staging bundle, staged snapshots and a half-saved suspension, takes up a revert's,
+  a compaction's or a growth's copy only when born before that start, and no layout is counted while a worker of any
+  build holds the machine.
 - Date: 2026-10-14
 - Evidence: `DiskImageFileTests`, `FileMachineStoreTests`; `LibraryTrashTests`, `MachineHoldsTests`, `PausedTimeTests`
   and `DiskImageCopierTests`, also under Thread Sanitizer with `NVMeTests` and `BlockStorageTests`;

@@ -242,13 +242,16 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var agentNeverAnswered: Bool
     // An engine machine's: the worker's while it runs, its settings while it is stopped (ADR-0099).
     public var sound: SoundStatus?
+    // What a library machine's bundle and snapshots take, only when the description asked (ADR-0124).
+    public var space: MachineSpace?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
         agent: GuestAgentStatus? = nil, snapshots: [SnapshotRecord] = [], clipboard: ClipboardStatus? = nil,
         shares: [ShareStatus]? = nil, disk: DiskUsage? = nil, compaction: JobID? = nil, diskGrowth: JobID? = nil,
         access: MachineAccess? = nil, control: MachineLease? = nil, activity: MachineActivity? = nil,
-        forwards: [ForwardStatus]? = nil, agentNeverAnswered: Bool = false, sound: SoundStatus? = nil
+        forwards: [ForwardStatus]? = nil, agentNeverAnswered: Bool = false, sound: SoundStatus? = nil,
+        space: MachineSpace? = nil
     ) {
         self.status = status
         self.configuration = configuration
@@ -266,6 +269,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.forwards = forwards
         self.agentNeverAnswered = agentNeverAnswered
         self.sound = sound
+        self.space = space
     }
 
     // The latest snapshot of an agent's session, which Undo Agent Session reverts to.

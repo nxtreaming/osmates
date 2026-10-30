@@ -74,6 +74,9 @@
   Points 6, 8 and 9 are amended by [ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md):
   `MachineSettingChange` gains `keepsMacAwake`, live on either engine; the Settings window gains a Power pane; `vm set`
   gains `--[no-]keep-awake`.
+  Point 9 is amended by
+  [ADR-0124](0124-a-listing-opens-no-disk-space-is-counted-as-du-counts-it-and-machine-bundles-stay-out-of-backups.md):
+  `vm_snapshots` gives what each snapshot's files take, and `snapshot list` gives what deleting one frees in GiB.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

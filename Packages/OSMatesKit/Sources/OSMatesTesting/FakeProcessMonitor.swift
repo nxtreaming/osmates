@@ -12,7 +12,9 @@ public final class FakeProcessMonitor: ProcessMonitor {
 
     public static let defaultStart = Date(timeIntervalSince1970: 1000)
 
-    private let state = Mutex<(processes: [Int32: Process], watchers: [Int32: [@Sendable () -> Void]])>(([:], [:]))
+    private let state = Mutex<
+        (processes: [Int32: Process], watchers: [Int32: [@Sendable () -> Void]], watches: [Int32: Int])
+    >(([:], [:], [:]))
 
     public init(running: Set<Int32> = []) {
         state.withLock { state in
@@ -40,8 +42,13 @@ public final class FakeProcessMonitor: ProcessMonitor {
         return owner(parent)
     }
 
+    public func watches(of processIdentifier: Int32) -> Int {
+        state.withLock { $0.watches[processIdentifier] ?? 0 }
+    }
+
     public func watch(_ owner: MachineOwner, exited: @escaping @Sendable () -> Void) {
         let running = state.withLock { state in
+            state.watches[owner.processIdentifier, default: 0] += 1
             state.watchers[owner.processIdentifier, default: []].append(exited)
             return state.processes[owner.processIdentifier].map {
                 MachineOwner(processIdentifier: owner.processIdentifier, startedAt: $0.startedAt) == owner

@@ -17,7 +17,8 @@ public protocol VirtualMachineService: Sendable {
     func pause(_ id: VirtualMachineID) async throws
     func resume(_ id: VirtualMachineID) async throws
     func virtualMachines() async throws -> [VirtualMachineStatus]
-    func info(of machine: String) async throws -> MachineInfo
+    // What its bundle and snapshots take only when asked, as that walks the bundle (ADR-0124).
+    func info(of machine: String, includingSpace: Bool) async throws -> MachineInfo
     // Applied to the running machine first, then recorded; a machine from a spec file changes while it runs only.
     func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo
     // The guest mounts its shares again, for content it keeps stale (ADR-0082).
@@ -58,7 +59,8 @@ public protocol VirtualMachineService: Sendable {
     func templates() async throws -> [MachineTemplate]
     // The newest macOS this Mac runs, from Apple.
     func latestRestoreImage() async throws -> RestoreImage
-    func library() async throws -> LibraryListing
+    // What each machine's bundle and snapshots take only when asked (ADR-0124).
+    func library(includingSpace: Bool) async throws -> LibraryListing
     // Nil for a machine without a display, or with no picture yet.
     func thumbnail(of machine: VirtualMachineID) async throws -> MachineThumbnail?
     // What osmatesd sees of a file handed over for the template, before a creation copies it.
@@ -76,6 +78,8 @@ public protocol VirtualMachineService: Sendable {
     func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus
     // Deletes a machine, or a creation, which stops first.
     func deleteMachine(named name: String) async throws
+    // The person's setting: every machine bundle goes into Time Machine backups, or none does (ADR-0124).
+    func setMachineBackups(included: Bool) async throws
 
     // Memory can be included only while the machine runs, or from its suspension (ADR-0064). A name another snapshot
     // has is refused (ADR-0079).
@@ -123,6 +127,14 @@ public protocol JobService: Sendable {
 }
 
 extension VirtualMachineService {
+    public func info(of machine: String) async throws -> MachineInfo {
+        try await info(of: machine, includingSpace: false)
+    }
+
+    public func library() async throws -> LibraryListing {
+        try await library(includingSpace: false)
+    }
+
     public func perform(_ actions: [InputAction], on id: VirtualMachineID) async throws {
         try await perform(actions, on: id, frame: nil)
     }
@@ -164,10 +176,12 @@ public struct ServiceStatus: Codable, Hashable, Sendable {
     public var host: HostCapacity
     // The build osmatesd runs; nil where nothing read it, as in tests (ADR-0093).
     public var build: AppBuild?
+    // Machine bundles go into Time Machine backups; off by default (ADR-0124).
+    public var backsUpMachines: Bool
 
     public init(
         processIdentifier: Int32, startedAt: Date, version: String, sharedNetworks: [NetworkSpec], host: HostCapacity,
-        build: AppBuild? = nil
+        build: AppBuild? = nil, backsUpMachines: Bool = false
     ) {
         self.processIdentifier = processIdentifier
         self.startedAt = startedAt
@@ -175,5 +189,6 @@ public struct ServiceStatus: Codable, Hashable, Sendable {
         self.sharedNetworks = sharedNetworks
         self.host = host
         self.build = build
+        self.backsUpMachines = backsUpMachines
     }
 }

@@ -202,3 +202,13 @@ OSMates notifies you once the volume has less than about 14 GiB free while a mac
 `vm start`, `vm clone`, `snapshot create` and `osmates run` refuse while the library's volume has less than 6 GiB free. They say how much to free, and on which volume. A copy or a download that fills the volume says so, and Resume goes on once there's room.
 
 Space Windows frees goes back to your Mac. NTFS trims as it deletes, and Optimize Drives retrims each week. `vm info` and the library show what the disk takes. Your Mac gets the space back once no snapshot or clone holds those blocks. A disk on an ExFAT or FAT volume can't give space back.
+
+## See what machines take
+
+A machine's details show its disk's size, what the disk takes on your Mac, and Total on This Mac: its whole bundle, with its snapshots, saved memory and firmware. The Snapshots row gives their part of it. These figures add up as Finder and `du` count them, so blocks a snapshot or a clone shares with the disk count in both. Deleting a snapshot frees what the Snapshots window says, not its whole figure.
+
+## Back up machines with Time Machine
+
+Machines stay out of Time Machine until you turn Back up machines with Time Machine on in Settings > General > Backups. Their disks are large and change while machines run. Turning it on includes every machine, even one you left out with `tmutil addexclusion`; folders you exclude in Time Machine's settings stay excluded. Backups made before keep their copies.
+
+Snapshots stay on this Mac, so they don't replace a backup. Time Machine's local snapshots of the volume can still hold blocks a running machine rewrote, as purgeable space, until macOS removes them.

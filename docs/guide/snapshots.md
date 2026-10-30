@@ -23,7 +23,9 @@ A Linux machine with a display saves its memory only while its guest drives the 
 
 ## Use the Snapshots window
 
-Machine > Show Snapshots lists a machine's snapshots, newest first. Each shows the screen when it was taken, what it holds, why it was taken and what deleting it frees. Its commands are Take Snapshot…, Revert…, Rename, Keep, Quick Look (Space) and Delete….
+Machine > Show Snapshots lists a machine's snapshots, newest first. Each shows the screen when it was taken, what it holds, why it was taken, what its files take and what deleting it frees. Its commands are Take Snapshot…, Revert…, Rename, Keep, Quick Look (Space) and Delete….
+
+A snapshot's files count the blocks it shares with the machine's disk, as Finder and `du` do, so deleting it frees less than that. `snapshot list` gives each snapshot's disk size, what its files take and what deleting it frees, in GiB.
 
 After an agent's session, Undo Session… there takes back everything since the session's snapshot, in one step. The machine as it was is kept too.
 

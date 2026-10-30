@@ -11,6 +11,16 @@
         }
       }
     },
+    "%@ (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ (%2$@)"
+          }
+        }
+      }
+    },
     "%@ (deleted)" : {
 
     },
@@ -629,7 +639,13 @@
     "Back" : {
 
     },
+    "Back up machines with Time Machine" : {
+
+    },
     "Background Service" : {
+
+    },
+    "Backups" : {
 
     },
     "Before %@’s session, %@ to %@" : {
@@ -1083,6 +1099,9 @@
 
     },
     "File" : {
+
+    },
+    "Files: %@" : {
 
     },
     "Find" : {
@@ -1709,6 +1728,9 @@
 
     },
     "Off, the guest records silence and macOS doesn’t ask. On, macOS asks once for OSMates, and the guest hears the Mac’s microphone only while it records and no agent drives the machine. Every machine and clone starts with it off." : {
+
+    },
+    "Off: machine bundles stay out of Time Machine. Their disks are large and change while machines run. Snapshots stay on this Mac and do not replace a backup. On includes every machine." : {
 
     },
     "OK" : {
@@ -2713,6 +2735,9 @@
     "The machine was deleted." : {
 
     },
+    "The machine’s bundle: its disk, snapshots, saved memory and firmware. Blocks a snapshot shares with the disk count in both; the Snapshots window says what deleting one frees." : {
+
+    },
     "The Mac’s microphone did not start" : {
 
     },
@@ -2891,6 +2916,9 @@
 
     },
     "Tools" : {
+
+    },
+    "Total on This Mac" : {
 
     },
     "Tree" : {
@@ -3100,6 +3128,9 @@
 
     },
     "What the agent may do did not change" : {
+
+    },
+    "What the snapshot’s files take on this Mac, blocks they share with the machine’s disk included." : {
 
     },
     "When you quit a machine" : {

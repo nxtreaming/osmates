@@ -22,6 +22,60 @@ import XPC
         #expect(decoded.attachment == nil)
     }
 
+    // Sizes asked for and given, the backup setting and a run's clone's mark (ADR-0124).
+    @Test func roundTripsBackupsAndSpace() throws {
+        func roundTrip<Message: Codable>(_ message: Message) throws -> Message {
+            try MessageEnvelope.decode(Message.self, from: MessageEnvelope.encode(message)).body
+        }
+        guard case .library(includingSpace: true) = try roundTrip(DaemonRequest.library(includingSpace: true)),
+            case .info(machine: "dev", includingSpace: true) = try roundTrip(
+                DaemonRequest.info(machine: "dev", includingSpace: true)),
+            case .setMachineBackups(included: true) = try roundTrip(DaemonRequest.setMachineBackups(included: true))
+        else {
+            Issue.record("A request changed on its way.")
+            return
+        }
+        let snapshot = UUID()
+        let space = MachineSpace(
+            bundle: SpaceUsage(logical: 70 << 30, allocated: 14 << 30),
+            snapshots: [SnapshotSpace(id: snapshot, usage: SpaceUsage(logical: 64 << 30, allocated: 3 << 30))])
+        let machine = MachineConfiguration(
+            name: "dev-run", cpuCount: 2, memorySize: 2 << 30, diskSize: 64 << 30,
+            network: .nat(macAddress: MACAddress.randomLocallyAdministered()), account: GuestAccount(user: "dat"),
+            isEphemeral: true, owner: MachineOwner(processIdentifier: 77, startedAt: .now), ownedByRun: true)
+        let status = VirtualMachineStatus(id: machine.id, name: machine.name, state: .stopped)
+        let listing = LibraryListing(machines: [ListedMachine(status: status, configuration: machine, space: space)])
+        guard case .library(let listed) = try roundTrip(DaemonReply.library(listing)) else {
+            throw XPCTransportError.malformedMessage("")
+        }
+        #expect(listed == listing && listed.machines.first?.configuration?.ownedByRun == true)
+        let info = MachineInfo(status: status, configuration: machine, space: space)
+        guard case .info(let described) = try roundTrip(DaemonReply.info(info)) else {
+            throw XPCTransportError.malformedMessage("")
+        }
+        #expect(described.space == space)
+        let details = SnapshotDetails(
+            record: SnapshotRecord(
+                name: "clean", includesMemory: false,
+                hardware: MachineHardware(
+                    cpuCount: 2, memorySize: 2 << 30, diskSize: 64 << 30, display: nil)),
+            reclaimableBytes: 1 << 30, hasScreen: false, space: space.snapshot(snapshot))
+        guard case .snapshots(let listedDetails) = try roundTrip(DaemonReply.snapshots([details])) else {
+            throw XPCTransportError.malformedMessage("")
+        }
+        #expect(listedDetails == [details])
+        let service = ServiceStatus(
+            processIdentifier: 1, startedAt: .now, version: "1", sharedNetworks: [],
+            host: HostCapacity(
+                processorCount: 8, memorySize: 16 << 30,
+                virtualization: EngineLimits(cpuCounts: 1...8, memorySizes: (1 << 30)...(16 << 30))),
+            backsUpMachines: true)
+        guard case .status(let decoded) = try roundTrip(DaemonReply.status(service)) else {
+            throw XPCTransportError.malformedMessage("")
+        }
+        #expect(decoded.backsUpMachines)
+    }
+
     @Test func carriesTheAttachmentUnchanged() throws {
         let object = xpc_string_create("serialised network")
         let spec = VirtualMachineSpec(

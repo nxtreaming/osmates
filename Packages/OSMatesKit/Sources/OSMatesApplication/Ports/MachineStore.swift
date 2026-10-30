@@ -14,16 +14,17 @@ public protocol MachineStore: Sendable {
     func volumeIdentifier(of id: VirtualMachineID) async throws -> String?
     func update(_ configuration: MachineConfiguration) async throws
     // A new machine with the files of another, as they are in its bundle or in `files`, a snapshot of it. The clone
-    // gets no machine identifier, so the engine makes a new one on its first start.
+    // gets no machine identifier, so the engine makes a new one on its first start. `outOfBackups` sets the backup
+    // exclusion on its staging bundle, which the bundle keeps in the library (ADR-0124).
     func clone(
         _ configuration: MachineConfiguration, from source: VirtualMachineID, files: SnapshotFiles?,
-        seed: CloudInitSeed?
+        seed: CloudInitSeed?, outOfBackups: Bool
     ) async throws -> MachineBundle
 
     // A new machine is made in a staging bundle that holds its creation's record, and appears in the library once
     // it is whole (ADR-0047).
     func stagingBundle(for id: VirtualMachineID) -> MachineBundle
-    func beginCreation(_ creation: MachineCreation) async throws
+    func beginCreation(_ creation: MachineCreation, outOfBackups: Bool) async throws
     func updateCreation(_ creation: MachineCreation) async throws
     func creations() async throws -> [MachineCreation]
     // A Linux machine's root disk, cloned from the base image and grown, with its seed and configuration.
@@ -97,6 +98,12 @@ public protocol MachineStore: Sendable {
 
     // What the root disk takes, from one stat; nil when it is missing.
     func diskUsage(of id: VirtualMachineID) async -> DiskUsage?
+    // What the bundle and each snapshot in it take, from a walk that opens no file; nil when an entry cannot be read
+    // (ADR-0124).
+    func space(of id: VirtualMachineID) async -> MachineSpace?
+    // Sets or clears the backup exclusion of every bundle and staging bundle; a bundle that went meanwhile is no
+    // failure (ADR-0124).
+    func keepBundles(outOfBackups excluded: Bool) async throws
     func layout(of id: VirtualMachineID) async throws -> DiskLayout
     // Copies the root disk's 1 MiB units with data in order and puts the copy in its place; returns the bytes copied,
     // which `progress` reports as it goes. A cancelled one keeps the disk as it was (ADR-0053).

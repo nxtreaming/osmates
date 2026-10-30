@@ -81,9 +81,14 @@ public actor FakeMachineStore: MachineStore {
 
     public func clone(
         _ configuration: MachineConfiguration, from source: VirtualMachineID, files: SnapshotFiles?,
-        seed: CloudInitSeed?
+        seed: CloudInitSeed?, outOfBackups: Bool
     ) async throws -> MachineBundle {
+        if heldClones != nil {
+            await withCheckedContinuation { heldClones?.append($0) }
+        }
         if let failure { throw failure }
+        stagedOutOfBackups[configuration.id] = outOfBackups
+        backupEvents.append(.staged(configuration.id, outOfBackups: outOfBackups))
         configurations[configuration.id] = configuration
         seeds[configuration.id] = seed
         clones.append((configuration.id, source, files))
@@ -121,8 +126,10 @@ public actor FakeMachineStore: MachineStore {
         MachineBundle(url: library.appending(path: ".\(id).creating", directoryHint: .isDirectory))
     }
 
-    public func beginCreation(_ creation: MachineCreation) async throws {
+    public func beginCreation(_ creation: MachineCreation, outOfBackups: Bool) async throws {
         if let failure { throw failure }
+        stagedOutOfBackups[creation.id] = outOfBackups
+        backupEvents.append(.staged(creation.id, outOfBackups: outOfBackups))
         records[creation.id] = creation
     }
 
@@ -498,7 +505,7 @@ public actor FakeMachineStore: MachineStore {
         }
         return SnapshotDetails(
             record: record, reclaimableBytes: includingReclaimableBytes ? reclaimable[record.id] : nil,
-            hasScreen: screens[record.id] != nil)
+            hasScreen: screens[record.id] != nil, space: spaces[id]?.snapshot(record.id))
     }
 
     public func discardStagedSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async {
@@ -664,6 +671,71 @@ public actor FakeMachineStore: MachineStore {
 
     public func diskUsage(of id: VirtualMachineID) async -> DiskUsage? {
         diskUsages[id]
+    }
+
+    // MARK: - Space and backups (ADR-0124)
+
+    public private(set) var spaces: [VirtualMachineID: MachineSpace] = [:]
+    public private(set) var spaceReads = 0
+    // Whether each staging bundle was made out of backups, and each switch of every bundle.
+    public private(set) var stagedOutOfBackups: [VirtualMachineID: Bool] = [:]
+    public private(set) var backupSwitches: [Bool] = []
+    public private(set) var backupFailure: (any Error)?
+
+    public enum BackupEvent: Equatable, Sendable {
+        case staged(VirtualMachineID, outOfBackups: Bool)
+        case switched(outOfBackups: Bool)
+    }
+
+    public private(set) var backupEvents: [BackupEvent] = []
+    private var heldClones: [CheckedContinuation<Void, Never>]?
+    private var heldBackupSwitches: [CheckedContinuation<Void, Never>]?
+
+    // Clones wait before they stage anything, and switches before they change any bundle, until released.
+    public func holdClones() {
+        heldClones = heldClones ?? []
+    }
+
+    public func releaseClones() {
+        let held = heldClones ?? []
+        heldClones = nil
+        for clone in held { clone.resume() }
+    }
+
+    public var heldCloneCount: Int { heldClones?.count ?? 0 }
+
+    public func holdBackupSwitches() {
+        heldBackupSwitches = heldBackupSwitches ?? []
+    }
+
+    public func releaseBackupSwitches() {
+        let held = heldBackupSwitches ?? []
+        heldBackupSwitches = nil
+        for backupSwitch in held { backupSwitch.resume() }
+    }
+
+    public var heldBackupSwitchCount: Int { heldBackupSwitches?.count ?? 0 }
+
+    public func setSpace(_ space: MachineSpace?, of id: VirtualMachineID) {
+        spaces[id] = space
+    }
+
+    public func failBackupSwitches(with error: (any Error)?) {
+        backupFailure = error
+    }
+
+    public func space(of id: VirtualMachineID) async -> MachineSpace? {
+        spaceReads += 1
+        return spaces[id]
+    }
+
+    public func keepBundles(outOfBackups excluded: Bool) async throws {
+        if heldBackupSwitches != nil {
+            await withCheckedContinuation { heldBackupSwitches?.append($0) }
+        }
+        backupSwitches.append(excluded)
+        backupEvents.append(.switched(outOfBackups: excluded))
+        if let backupFailure { throw backupFailure }
     }
 
     public func layout(of id: VirtualMachineID) async throws -> DiskLayout {
@@ -1259,11 +1331,13 @@ extension MachineLibrary {
         defaultUser: String = "dat",
         personSSH: FakePersonSSHConfiguration = FakePersonSSHConfiguration(),
         macName: String = "dats-mac", bundleLock: FakeBundleLock = FakeBundleLock(), appBuild: AppBuild? = nil,
-        hostBuild: String? = nil, gate: UpdateGate = UpdateGate(), protecting: [URL] = []
+        hostBuild: String? = nil, gate: UpdateGate = UpdateGate(), protecting: [URL] = [],
+        settings: FakeLibrarySettings = FakeLibrarySettings()
     ) -> MachineLibrary {
         MachineLibrary(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
-            bundleLock: bundleLock, host: host, defaultUser: defaultUser, sshCommand: FakeSSHKeys.command,
+            bundleLock: bundleLock, settings: settings, host: host, defaultUser: defaultUser,
+            sshCommand: FakeSSHKeys.command,
             personSSH: personSSH, macName: macName, hostBuild: hostBuild, appBuild: appBuild, gate: gate,
             protecting: protecting)
     }

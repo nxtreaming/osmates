@@ -33,6 +33,10 @@
   Points 3, 5 and 7 are amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md): a clone
   keeps its source's recording setting, which only a preset sets otherwise, and the recording of an ephemeral machine
   or a throwaway run outlives it.
+  Points 5 to 7 are amended by
+  [ADR-0124](0124-a-listing-opens-no-disk-space-is-counted-as-du-counts-it-and-machine-bundles-stay-out-of-backups.md):
+  an owner that ended while `osmatesd` was away stops its machine once its worker rejoins or a worker of another build
+  shows it, and a throwaway run's clone is owned by the `osmatesd` that runs it.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

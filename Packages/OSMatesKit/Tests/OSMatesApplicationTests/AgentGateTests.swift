@@ -400,6 +400,19 @@ import Testing
             template: "debian-13", diskSize: 8 << 30, file: nil, imageURL: nil, image: nil)
     }
 
+    // Backups are the person's setting (ADR-0124 point 7).
+    @Test func refusesChangingBackups() async throws {
+        let gate = world.gate(try await world.session())
+
+        do {
+            try await gate.setMachineBackups(included: true)
+            Issue.record("The agent changed backups.")
+        } catch ServiceError.notPermitted(let denial) {
+            #expect(denial.reason == .personOnly && denial.operation == "Changing backups")
+        }
+        #expect(try await world.supervisor.status().backsUpMachines == false)
+    }
+
     // The snapshot a session began with is the person's way back, whatever the agent names it by.
     @Test func aSessionsSnapshotIsNotTheAgentsToDelete() async throws {
         let machine = try await world.machine()

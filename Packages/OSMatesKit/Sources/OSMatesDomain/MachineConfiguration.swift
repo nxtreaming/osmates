@@ -19,6 +19,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     // Deleted once it stops (ADR-0033).
     public var isEphemeral: Bool
     public var owner: MachineOwner?
+    // A throwaway run's clone, whose owner is the osmatesd that runs it: that owner's end is the run's end
+    // (ADR-0124). Absent is an owner that asked for the clone.
+    public var ownedByRun: Bool?
     public var origin: MachineOrigin?
     public var clipboard: ClipboardSharing
     // Folders of the Mac the guest sees (ADR-0043, ADR-0082).
@@ -71,6 +74,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         createdAt: Date = .now,
         isEphemeral: Bool = false,
         owner: MachineOwner? = nil,
+        ownedByRun: Bool? = nil,
         origin: MachineOrigin? = nil,
         clipboard: ClipboardSharing = .off,
         shares: [SharedFolder] = [],
@@ -106,6 +110,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.createdAt = Date(timeIntervalSince1970: createdAt.timeIntervalSince1970.rounded(.down))
         self.isEphemeral = isEphemeral
         self.owner = owner
+        self.ownedByRun = ownedByRun
         self.origin = origin
         self.clipboard = clipboard
         self.shares = shares

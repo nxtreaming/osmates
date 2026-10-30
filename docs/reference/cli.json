@@ -26,7 +26,7 @@
     "shouldDisplay": true,
     "subcommands": [
       {
-        "abstract": "Show whether osmatesd is running, the build it runs and the shared networks it owns, and what an update of OSMates waits for.",
+        "abstract": "Show whether osmatesd is running, the build it runs, the shared networks it owns, whether Time Machine backs up machines, and what an update of OSMates waits for.",
         "arguments": [
           {
             "abstract": "Print machine-readable JSON.",
@@ -707,6 +707,7 @@
               }
             ],
             "commandName": "list",
+            "discussion": "A library machine's line gives its disk's size, what its bundle takes on the Mac as du counts it, and its snapshots' part of that.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -714,7 +715,7 @@
             ]
           },
           {
-            "abstract": "Describe a machine: its state, system, guest agent, addresses, whether macOS lets the agent use accessibility features, screen, snapshots, the space its disk takes and how busy an engine machine is.",
+            "abstract": "Describe a machine: its state, system, guest agent, addresses, whether macOS lets the agent use accessibility features, screen, snapshots, the space its disk, its bundle and each snapshot take and how busy an engine machine is.",
             "arguments": [
               {
                 "abstract": "The machine's name or identifier.",
@@ -3308,7 +3309,7 @@
               }
             ],
             "commandName": "list",
-            "discussion": "Each line gives the snapshot's identifier, its name, what it holds, when and why it was taken, what deleting it frees at least, whether it is kept from automatic deletion, and whether it keeps the screen.",
+            "discussion": "Each line gives the snapshot's identifier, its name, what it holds, when and why it was taken, its disk's size, what its files take on the Mac, blocks they share with the machine's disk included, what deleting it frees at least, whether it is kept from automatic deletion, and whether it keeps the screen.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -5466,6 +5467,40 @@
         "commandName": "diagnostics",
         "discussion": "Gathers the same archive as Help > Collect Diagnostics… in the app: OSMates' logs, crash, resource, panic and memory reports of OSMates' processes, versions, the machines and, for the machine you name while it runs, its guest agent's log. Names of your account, Mac, machines, folders and public addresses are replaced unless you pass --keep-personal-details; secrets always are. It never holds an image, a disk, memory, clipboard, typed text or the license file, and stays under 20 MiB. Agent activity from the audit trail goes in only with --audit.",
         "shouldDisplay": true,
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "Put machines in Time Machine backups, or leave them out.",
+        "arguments": [],
+        "commandName": "backups",
+        "discussion": "Machines are left out by default: their disks are large and change while they run. The setting holds for every machine, those made later included, and `osmates status` shows it. Snapshots stay on this Mac and do not replace a backup.",
+        "shouldDisplay": true,
+        "subcommands": [
+          {
+            "abstract": "Back up every machine with Time Machine.",
+            "arguments": [],
+            "commandName": "include",
+            "discussion": "Each backup then copies every machine's whole bundle: its disk, snapshots and saved memory, and a running machine's disk as it is mid-write. An exclusion you set on a machine's bundle with tmutil addexclusion goes too; folders you exclude in Time Machine's settings stay excluded.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "backups"
+            ]
+          },
+          {
+            "abstract": "Leave every machine out of Time Machine backups.",
+            "arguments": [],
+            "commandName": "exclude",
+            "discussion": "Backups made before keep their copies of machines.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "backups"
+            ]
+          }
+        ],
         "superCommands": [
           "osmates"
         ]

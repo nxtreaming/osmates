@@ -39,6 +39,10 @@
   Points 8 and 17 are amended by [ADR-0111](0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md): the
   update's checks follow the app, not the library window; the call to finish is posted unless the library is in front,
   and its click opens the library with the update's sheet through `osmates://update`.
+  Point 14 is amended by
+  [ADR-0124](0124-a-listing-opens-no-disk-space-is-counted-as-du-counts-it-and-machine-bundles-stay-out-of-backups.md):
+  `osmatesd` also sends `end(.shutDown)` to a worker of another build that runs a machine whose owner ended while
+  `osmatesd` was away, and deletes such an ephemeral machine once that worker lets it go.
 - Date: 2026-10-27
 - Evidence: `AppBuildTests`, `AppSignatureTests` (`OSMatesSignatureProbe` run from `Contents/Helpers` of an ad hoc
   signed bundle, which is swapped with `renamex_np(RENAME_SWAP)` for another build and for a copy of the same build and

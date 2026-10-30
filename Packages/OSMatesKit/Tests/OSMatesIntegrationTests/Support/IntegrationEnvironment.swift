@@ -748,6 +748,11 @@ extension IntegrationEnvironment {
         (try? run(URL(filePath: "/bin/launchctl"), "print", "gui/\(getuid())/\(Self.daemonLabel)")) != nil
     }
 
+    // osmatesd stops without ending, so that nothing watches its machines' owners until `killDaemon()` (ADR-0124).
+    func pauseDaemon() throws {
+        try run(URL(filePath: "/bin/launchctl"), "kill", "SIGSTOP", "gui/\(getuid())/\(Self.daemonLabel)")
+    }
+
     // launchd starts the next daemon for the check, which a build elsewhere that LaunchServices knows could own.
     func killDaemon() throws {
         try run(URL(filePath: "/bin/launchctl"), "kill", "SIGKILL", "gui/\(getuid())/\(Self.daemonLabel)")

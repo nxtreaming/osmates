@@ -8,15 +8,18 @@ public struct ListedMachine: Codable, Hashable, Sendable, Identifiable {
     public var compaction: JobID?
     // The names OSMates' ssh_config serves for a library machine (ADR-0056).
     public var ssh: SSHNames?
+    // What its bundle and snapshots take, only when the listing asked; nil also when it could not be read (ADR-0124).
+    public var space: MachineSpace?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, compaction: JobID? = nil,
-        ssh: SSHNames? = nil
+        ssh: SSHNames? = nil, space: MachineSpace? = nil
     ) {
         self.status = status
         self.configuration = configuration
         self.compaction = compaction
         self.ssh = ssh
+        self.space = space
     }
 
     public var id: VirtualMachineID { status.id }

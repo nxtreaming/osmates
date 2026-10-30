@@ -60,7 +60,8 @@ public enum DaemonRequest: Codable, Sendable {
     case pause(VirtualMachineID)
     case resume(VirtualMachineID)
     case listVirtualMachines
-    case info(machine: String)
+    // What the bundle and snapshots take only when asked (ADR-0124).
+    case info(machine: String, includingSpace: Bool)
     case changeSetting(MachineSettingChange, machine: String)
     case remountShares(machine: String)
     case screenshot(VirtualMachineID)
@@ -80,7 +81,7 @@ public enum DaemonRequest: Codable, Sendable {
     case changeForwards(machine: String, add: [PortForward], remove: [PortForward.Key])
     case listTemplates
     case latestRestoreImage
-    case library
+    case library(includingSpace: Bool)
     case thumbnail(VirtualMachineID)
     // The file travels as the message's attachment, a descriptor; `name` is the one it shows the person (ADR-0047).
     case inspectInstallationFile(template: String, name: String)
@@ -92,6 +93,8 @@ public enum DaemonRequest: Codable, Sendable {
     case cloneMachine(CloneRequest)
     case startMachine(named: String, options: StartOptions)
     case deleteMachine(named: String)
+    // The person's backup setting, for every machine bundle (ADR-0124).
+    case setMachineBackups(included: Bool)
     case createSnapshot(machine: String, name: String?, includingMemory: Bool)
     case listSnapshots(machine: String, includingReclaimableBytes: Bool)
     case revertSnapshot(machine: String, snapshot: String)
@@ -172,7 +175,7 @@ public enum DaemonRequest: Codable, Sendable {
         case .approvals, .answerApproval, .notices, .handleNotice:
             [.app]
         case .permissions, .grant, .revoke, .sshEndpoint, .openGuestStream, .editSnapshot, .bringBackStatus,
-            .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog:
+            .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog, .setMachineBackups:
             [.app, .person]
         case .openAgentSession:
             [.person]

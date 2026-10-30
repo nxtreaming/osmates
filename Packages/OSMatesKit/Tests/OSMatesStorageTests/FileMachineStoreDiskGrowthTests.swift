@@ -228,7 +228,7 @@ extension FileMachineStoreTests {
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
         try Data(repeating: 3, count: 8192).write(to: bundle.url.appending(path: ".disk.img.growing"))
 
-        await store.reclaim()
+        await store.reclaim(leftBefore: try await startedAfter())
         await store.trash.settle()
 
         #expect(try dotFiles(in: bundle).isEmpty)

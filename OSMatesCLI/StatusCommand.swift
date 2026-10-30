@@ -7,8 +7,8 @@ import OSMatesXPC
 struct StatusCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "status",
-        abstract: "Show whether osmatesd is running, the build it runs and the shared networks it owns, and what an "
-            + "update of OSMates waits for."
+        abstract: "Show whether osmatesd is running, the build it runs, the shared networks it owns, whether Time "
+            + "Machine backs up machines, and what an update of OSMates waits for."
     )
 
     @OptionGroup var output: OutputOptions
@@ -43,6 +43,9 @@ struct StatusCommand: AsyncParsableCommand {
                 status.sharedNetworks.isEmpty ? "none" : status.sharedNetworks.map(\.name).joined(separator: ", ")
             print("osmatesd \(identity.build), pid \(status.processIdentifier), since \(status.startedAt.formatted())")
             print("Shared networks: \(networks)")
+            print(
+                status.backsUpMachines
+                    ? "Time Machine: machines are backed up." : "Time Machine: machines are left out.")
         } else {
             print(
                 "osmatesd \(identity.build) of \(identity.application), pid \(identity.processIdentifier), "

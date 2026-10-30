@@ -434,8 +434,8 @@ struct Router: Sendable {
                 return (.done, nil)
             case .listVirtualMachines:
                 return (.virtualMachines(try await service.virtualMachines()), nil)
-            case .info(let machine):
-                return (.info(try await service.info(of: machine)), nil)
+            case .info(let machine, let includingSpace):
+                return (.info(try await service.info(of: machine, includingSpace: includingSpace)), nil)
             case .changeSetting(let change, let machine):
                 return (.info(try await service.change(change, of: machine)), nil)
             case .remountShares(let machine):
@@ -477,8 +477,8 @@ struct Router: Sendable {
                 return (.templates(try await service.templates()), nil)
             case .latestRestoreImage:
                 return (.restoreImage(try await service.latestRestoreImage()), nil)
-            case .library:
-                return (.library(try await service.library()), nil)
+            case .library(let includingSpace):
+                return (.library(try await service.library(includingSpace: includingSpace)), nil)
             case .thumbnail(let id):
                 return (.thumbnail(try await service.thumbnail(of: id)), nil)
             case .inspectInstallationFile(let template, _):
@@ -499,6 +499,9 @@ struct Router: Sendable {
                 return (.virtualMachine(try await service.startMachine(named: name, options: options)), nil)
             case .deleteMachine(let name):
                 try await service.deleteMachine(named: name)
+                return (.done, nil)
+            case .setMachineBackups(let included):
+                try await service.setMachineBackups(included: included)
                 return (.done, nil)
             case .createSnapshot(let machine, let name, let includingMemory):
                 let snapshot = try await service.createSnapshot(

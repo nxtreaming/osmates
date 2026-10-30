@@ -45,12 +45,21 @@ enum SnapshotText {
         details.reclaimableBytes.map { String(localized: "Frees about \(CreationText.bytes($0))") }
     }
 
+    // What its files take, blocks shared with the machine's disk included (ADR-0124).
+    static func files(_ details: SnapshotDetails) -> String? {
+        details.space.map { String(localized: "Files: \(CreationText.bytes($0.allocated))") }
+    }
+
+    static let filesHelp = String(
+        localized: "What the snapshot’s files take on this Mac, blocks they share with the machine’s disk included.")
+
     // One label for VoiceOver, as the row reads.
     static func accessibilityLabel(_ details: SnapshotDetails) -> String {
         let snapshot = details.record
         return [
             snapshot.name, snapshot.createdAt.formatted(.relative(presentation: .named)), contents(details),
-            snapshot.caveat, origin(snapshot), snapshot.isKept ? String(localized: "Kept") : nil, frees(details),
+            snapshot.caveat, origin(snapshot), snapshot.isKept ? String(localized: "Kept") : nil, files(details),
+            frees(details),
         ].compactMap(\.self).joined(separator: ", ")
     }
 

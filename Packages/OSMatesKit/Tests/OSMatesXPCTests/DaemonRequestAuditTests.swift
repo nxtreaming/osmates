@@ -26,7 +26,8 @@ import Testing
     // One of each request, and of each guest request.
     static let samples: [DaemonRequest] = [
         .status, .start(spec), .stop(id, force: false, workspace: .take, discardingMemory: false),
-        .suspendMachine(named: "dev"), .pause(id), .resume(id), .listVirtualMachines, .info(machine: "dev"),
+        .suspendMachine(named: "dev"), .pause(id), .resume(id), .listVirtualMachines,
+        .info(machine: "dev", includingSpace: false),
         .changeSetting(.clipboard(.off), machine: "dev"), .remountShares(machine: "dev"), .screenshot(id),
         .displayState(id),
         .waitForDisplay(
@@ -36,7 +37,7 @@ import Testing
         .waitForGuestAgent(id, wait: .seconds(1)), .signIn(machine: "dev", assumingLocked: false),
         .setPassword("pw-7f3a", machine: "dev"), .sshEndpoint(machine: "dev", user: nil, renewHostKey: false),
         .openGuestStream(machine: "dev", port: 22), .changeForwards(machine: "dev", add: [], remove: []),
-        .listTemplates, .latestRestoreImage, .library, .thumbnail(id),
+        .listTemplates, .latestRestoreImage, .library(includingSpace: false), .thumbnail(id),
         .inspectInstallationFile(template: "windows-11", name: "x.iso"), .inspectDiskImage(name: "x.img"),
         .offeredChecksum(URL(filePath: "/x")),
         .storageEstimate(template: "debian-13", diskSize: 1, file: nil, imageURL: nil, image: nil),
@@ -64,6 +65,7 @@ import Testing
         .verifyAudit, .recordings(machine: nil), .recordingIndex(RecordingIndexQuery(id: RecordingID())),
         .daemonLog(since: Date(timeIntervalSince1970: 0), limit: 1024),
         .notices(after: nil, wait: .zero, delivering: true), .handleNotice(.room, sequence: 1),
+        .setMachineBackups(included: true),
     ]
 
     static let guests: [GuestRequest] = [
@@ -87,7 +89,7 @@ import Testing
             .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards, .cloneMachine,
             .startMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot, .editSnapshot,
             .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
-            .answerApproval, .grant, .revoke:
+            .answerApproval, .grant, .revoke, .setMachineBackups:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -115,7 +117,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 74, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 75, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 18)
     }
 
@@ -240,6 +242,16 @@ import Testing
             #expect(request.allowedCallers == [.app, .person])
             #expect(request.isReadOnly)
         }
+    }
+
+    // The person's backup setting is a change the trail records, with what it was set to (ADR-0124 point 7).
+    @Test func recordsAChangeOfBackups() throws {
+        let request = DaemonRequest.setMachineBackups(included: true)
+        #expect(request.allowedCallers == [.app, .person])
+        #expect(!request.isReadOnly)
+        let call = try #require(request.auditCall(by: .person))
+        #expect(call.op == "setMachineBackups" && call.machine == nil)
+        #expect(call.detail == ["included": AuditValue(true)])
     }
 
     // osmatesd's own log for diagnostics: a read the trail does not record, for no caller (ADR-0100 point 17).

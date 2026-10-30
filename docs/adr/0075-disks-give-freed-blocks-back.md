@@ -6,6 +6,9 @@
   blocks as writes do. Adds to the NVMe state that part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves.
   Adds the `trim` step after `disk` to point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md), 51 steps in
   all. Shows the `DiskUsage` that [ADR-0053](0053-disk-image-copies-take-the-clone-work.md) brought to `MachineInfo`.
+  Point 6 is amended by
+  [ADR-0124](0124-a-listing-opens-no-disk-space-is-counted-as-du-counts-it-and-machine-bundles-stay-out-of-backups.md):
+  `vm list`, the bundle and each snapshot get sizes.
 - Date: 2026-10-24
 - Evidence: `NVMeTests` (`identifiesDeallocationAndWriteZeroes`, `offersNoDeallocationOnAVolumeWithoutHoles`,
   `deallocatesWholeBlocksOfTheVolume`, `mergesRangesBeforeRounding`, `deallocatesTheTailOfTheNamespace`,

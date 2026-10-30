@@ -32,6 +32,9 @@
   [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): Machine >
   Capture Pointer takes control too, and the pointer is held once watching ends; at step 5, in Mac Style a lone Control
   the person still holds waits for their next event instead of going down in the guest.
+  Point 15 is amended by
+  [ADR-0124](0124-a-listing-opens-no-disk-space-is-counted-as-du-counts-it-and-machine-bundles-stay-out-of-backups.md):
+  a run's clone the person held when its `osmatesd` ended is kept for them while their hold outlives the restart.
 - Date: 2026-10-26
 - Evidence: `SharedControlTests`, `KeyRouterTests` (`watchingDeliversNothing`, `theFirstKeyForTheGuestTakesControl`,
   `aCommandTapTakesControlOnWindowsAndLinux`, `modifiersAloneAndTheReleaseChordDoNotTakeControl`,

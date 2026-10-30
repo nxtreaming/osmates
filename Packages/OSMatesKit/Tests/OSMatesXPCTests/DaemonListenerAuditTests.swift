@@ -148,7 +148,7 @@ import Testing
         let peer = try await agentPeer()
         let list = try #require(AuditToolCall(name: "vm_list", call: "5"))
         _ = await send(.listVirtualMachines, from: peer, tool: list)
-        _ = await send(.library, from: peer, tool: list)
+        _ = await send(.library(includingSpace: false), from: peer, tool: list)
         let wait = try #require(AuditToolCall(name: "job_status", call: "6"))
         _ = await send(.job(JobID(), wait: .zero), from: peer, tool: wait)
         _ = await send(.job(JobID(), wait: .zero), from: peer, tool: wait)
@@ -170,7 +170,7 @@ import Testing
     @Test func namesTheCommandLinesClient() async throws {
         try await machine()
         let reader = peer(.commandLine)
-        _ = await send(.info(machine: "dev"), from: reader, process: 601)
+        _ = await send(.info(machine: "dev", includingSpace: false), from: reader, process: 601)
         _ = await send(.listVirtualMachines, from: reader, process: 601)
         #expect(lookups.value == 0 && recorder.entries.isEmpty, "the person's reads ask nothing")
 

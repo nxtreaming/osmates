@@ -54,6 +54,24 @@ import Testing
         #expect(try await condition())
     }
 
+    // A row's files line: what the snapshot's folder takes, beside what deleting it frees (ADR-0124).
+    @Test func aRowSaysWhatItsFilesTake() async throws {
+        let machine = try await machine()
+        let snapshot = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+        let files = SpaceUsage(logical: 8 << 30, allocated: 2 << 30)
+        await store.setSpace(
+            MachineSpace(
+                bundle: SpaceUsage(logical: 9 << 30, allocated: 4 << 30),
+                snapshots: [SnapshotSpace(id: snapshot.id, usage: files)]),
+            of: machine.id)
+        await store.setReclaimable(1 << 30, of: snapshot.id)
+
+        let model = try await model(machine)
+
+        #expect(model.snapshots.first?.space == files)
+        #expect(model.snapshots.first?.reclaimableBytes == 1 << 30)
+    }
+
     @Test func listsNewestFirstWithOrigins() async throws {
         let machine = try await machine()
         _ = try await supervisor.createSnapshot(of: "dev", named: "first", includingMemory: false)

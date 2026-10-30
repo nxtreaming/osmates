@@ -50,13 +50,14 @@ extension VirtualMachineToolbox {
         }
     }
 
+    // vm_info says what the bundle and snapshots take; the info resource does not count them (ADR-0124).
     func machineInfo(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
-        try Self.infoResult(try await agentInfo(of: try Self.string(arguments, "vm")))
+        try Self.infoResult(try await agentInfo(of: try Self.string(arguments, "vm"), includingSpace: true))
     }
 
     // An agent learns no name of the Mac's sound devices, from vm_info or the info resource (ADR-0099 point 13).
-    func agentInfo(of name: String) async throws -> MachineInfo {
-        var info = try await service.info(of: name)
+    func agentInfo(of name: String, includingSpace: Bool = false) async throws -> MachineInfo {
+        var info = try await service.info(of: name, includingSpace: includingSpace)
         info.sound = info.sound?.withoutMacDevices
         return info
     }
@@ -111,9 +112,13 @@ extension VirtualMachineToolbox {
                         + "\(machine.account.user)" + (machine.source.map { ", from \($0.location ?? $0.image)" } ?? "")
                         + "."))
             if let disk = info.disk {
-                // String(format:), so that every Mac writes a point.
-                let allocated = String(format: "%.1f", Double(disk.allocated) / Double(1 << 30))
-                lines.append("Its disk takes \(host: allocated) of \(disk.size >> 30) GiB on the Mac.")
+                lines.append("Its disk takes \(host: gibibytes(disk.allocated)) of \(disk.size >> 30) GiB on the Mac.")
+            }
+            if let space = info.space {
+                let snapshots =
+                    space.snapshots.isEmpty ? "" : ", snapshots \(gibibytes(space.snapshotsTotal.allocated)) GiB of it"
+                lines.append(
+                    HostText(host: "Its bundle takes \(gibibytes(space.bundle.allocated)) GiB on the Mac\(snapshots)."))
             }
             if let job = info.diskGrowth {
                 lines.append("Its disk is growing (job \(job)); wait for it or cancel it.")
@@ -147,7 +152,9 @@ extension VirtualMachineToolbox {
             if let workspace = machine.workspace {
                 lines.append(describe(workspace, of: machine.name))
             }
-            if let owner = machine.owner {
+            if machine.ownedByRun == true {
+                lines.append("It goes when its run ends.")
+            } else if let owner = machine.owner {
                 lines.append("It stops when host process \(owner.processIdentifier) exits.")
             }
             if let shortcuts = ShortcutProfile.effective(machine.shortcuts, for: machine.operatingSystem) {
@@ -192,7 +199,8 @@ extension VirtualMachineToolbox {
         }
         lines.append(
             info.snapshots.isEmpty
-                ? "No snapshots." : "Snapshots: \(host: info.snapshots.map(\.name).joined(separator: ", "))."
+                ? "No snapshots."
+                : "Snapshots: \(host: info.snapshots.map { describe($0, files: info.space?.snapshot($0.id)) }.joined(separator: ", "))."
         )
         if let access = info.access {
             lines.append("You may: \(host: access.summary).")
@@ -791,7 +799,7 @@ extension VirtualMachineToolbox {
         let name = try Self.string(arguments, "vm")
         // What deleting each frees takes a file system call per file, past the bound a listing has (ADR-0079).
         let snapshots = try await service.snapshots(of: name, includingReclaimableBytes: false)
-        let lines = snapshots.map(Self.describe)
+        let lines = snapshots.isEmpty ? [] : [Self.sharedBlocks] + snapshots.map(Self.describe)
         var budget = GuestMarkup.Budget()
         let listed = try GuestData.json(snapshots, marking: GuestFields.under("*.record", GuestFields.snapshot))
         return MCPToolResult(
@@ -865,14 +873,34 @@ extension VirtualMachineToolbox {
     }
 }
 
-// Snapshots as tools word them (ADR-0079).
+// Snapshots as tools word them (ADR-0079), with sizes in GiB (ADR-0124).
 extension VirtualMachineToolbox {
+    static let sharedBlocks =
+        "A snapshot's files count blocks it shares with the machine's disk, so deleting one frees less."
+
+    // String(format:), so that every Mac writes a point.
+    public static func gibibytes(_ bytes: UInt64) -> String {
+        String(format: "%.1f", Double(bytes) / Double(1 << 30))
+    }
+
+    // As `vm info` and `vm_info` name it: "before-update (64 GiB disk, files 3.1 GiB)".
+    static func describe(_ snapshot: SnapshotRecord, files: SpaceUsage?) -> String {
+        let sizes =
+            ["\(snapshot.hardware.diskSize >> 30) GiB disk"]
+            + (files.map { ["files \(gibibytes($0.allocated)) GiB"] } ?? [])
+        return "\(snapshot.name) (\(sizes.joined(separator: ", ")))"
+    }
+
     // Its identifier first, as a name several automatic snapshots share does not tell them apart.
     public static func describe(_ details: SnapshotDetails) -> String {
         let snapshot = details.record
         var parts = [snapshot.contents, snapshot.createdAt.formatted(.iso8601), origin(of: snapshot)]
+        parts.append("\(snapshot.hardware.diskSize >> 30) GiB disk")
+        if let files = details.space {
+            parts.append("files \(gibibytes(files.allocated)) GiB")
+        }
         if let bytes = details.reclaimableBytes {
-            parts.append("frees about \(bytes.formatted(.byteCount(style: .file)))")
+            parts.append("frees about \(gibibytes(bytes)) GiB")
         }
         if snapshot.isKept {
             parts.append("kept")
