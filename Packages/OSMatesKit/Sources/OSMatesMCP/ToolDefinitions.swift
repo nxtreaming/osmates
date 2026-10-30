@@ -90,15 +90,15 @@ extension VirtualMachineToolbox {
             description: """
                 Describes a machine: its state, system, resources, origin, display and frame, its guest agent with \
                 the guest's system and addresses and, in macOS, whether OSMates Agent may use accessibility \
-                features, who is signed in at its screen and any prompt there, its clipboard, \
-                the folders of the Mac it shares with the drive the guest sees them under, the ports of this Mac it \
-                forwards to the guest, its snapshots, the space its disk takes on the Mac, and whether its guest has \
-                yet to grow its system volume to fill a grown disk. It says when the machine's disk image is in so \
-                many pieces on the Mac that snapshots and clones hold it longer. For a machine on the \
-                Hypervisor.framework engine, sound gives whether the Mac mutes it, the microphone's state and macOS's \
-                answer, and while it runs the frames each stream took, the peak and the latency, without naming the \
-                Mac's devices. For a running machine on that engine that is not paused, activity gives how busy the \
-                guest kept its CPUs over the last 5 seconds, and the CPU and power its process takes on the Mac.
+                features, who is signed in at its screen and any prompt there, its clipboard, the folders of the Mac \
+                it shares with the drive the guest sees them under, the ports of this Mac it forwards to the guest, \
+                its snapshots, the space its disk takes on the Mac, whether its guest has yet to grow its system \
+                volume to fill a grown disk, and whether its disk image is in so many pieces on the Mac that \
+                snapshots and clones hold it longer. On the Hypervisor.framework engine, sound gives whether the Mac \
+                mutes it, the microphone's state and macOS's answer, and while it runs the frames each stream took, \
+                the peak and the latency, without naming the Mac's devices; while it runs and is not paused, activity \
+                gives how busy the guest kept its CPUs over the last 5 seconds, and the CPU and power its process \
+                takes on the Mac.
                 """,
             inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
         MCPTool(
@@ -645,27 +645,24 @@ extension VirtualMachineToolbox {
             description: """
                 Performs keyboard and pointer actions in order, stops at the first that fails, and says whether the \
                 screen changed. Pass the frame_id of the screenshot you took coordinates from; without it the call \
-                holds to the display it finds first. It takes the actions of Anthropic's computer toolset (key with \
-                repeat, type, \
-                mouse_move, left_click and the other clicks with modifier text, left_click_drag, left_mouse_down and \
-                up, scroll, hold_key, wait, cursor_position, screenshot, zoom), OpenAI's computer tool (click with \
-                button, double_click, drag with path, move, scroll with scroll_x and scroll_y, keypress with keys, \
-                type, wait) and Gemini's computer use (click, mouse_down and up, type with press_enter, \
-                drag_and_drop, press_key, key_down and up, hotkey, scroll with direction and magnitude_in_pixels, \
-                take_screenshot, and click_at, hover_at, type_text_at, key_combination, scroll_at, scroll_document, \
-                wait_5_seconds). Key names follow xdotool, browsers and those tools: Return, ENTER, ctrl, CMD, super, \
-                Page_Up, ARROWLEFT, and the W3C codes of keys a US keyboard lacks: IntlBackslash, IntlYen, IntlRo, \
-                Lang1, Lang2. Keys go as named, whatever keyboard shortcuts the machine's window uses for a person. \
-                Text is typed on a US layout; type_text pastes other text. A call types at most 30 seconds of keys, \
-                counted at the keyboard's pace, and 27 when it also moves the pointer. Keys and buttons a \
-                session holds go up when the session ends. While a person watches the machine's window, each pointer \
-                action waits up to about half a second for your pointer to reach its target, and a click, scroll or \
-                key of the person there pauses this session.
+                holds to the display it finds first. Actions take the names and arguments of Anthropic's, OpenAI's \
+                and Gemini's computer tools; action lists the names. Key names follow xdotool, browsers and those \
+                tools: Return, ENTER, ctrl, CMD, super, Page_Up, ARROWLEFT, and the W3C codes of keys a US keyboard \
+                lacks: IntlBackslash, IntlYen, IntlRo, Lang1, Lang2. Keys go as named, whatever keyboard shortcuts \
+                the machine's window uses for a person. Text is typed on a US layout; type_text pastes other text. \
+                Keys and buttons a session holds go up when the session ends. While a person watches the machine's \
+                window, each pointer action waits up to about half a second for your pointer to reach its target, \
+                and a click, scroll or key of the person there pauses this session.
                 """,
             inputSchema: object(
                 [
                     "vm": vm,
-                    "actions": ["type": "array", "minItems": 1, "items": actionSchema],
+                    "actions": [
+                        "type": "array", "minItems": 1, "items": actionSchema,
+                        "description": .string(
+                            "A call types at most 30 seconds of keys, counted at the keyboard's pace, and 27 when it "
+                                + "also moves the pointer."),
+                    ],
                     "frame_id": string(
                         "The frame_id of the screenshot the coordinates come from, such as 5e0c9b21-1287. A pointer "
                             + "action is refused once the display has shown another size, or the machine started "
@@ -701,19 +698,22 @@ extension VirtualMachineToolbox {
             description: """
                 Lists the controls of a guest's windows, through UI Automation in Windows and AX in macOS, one line \
                 per element indented by depth: its role, name, value, ref, box [x0, y0, x1, y1] in coordinate_space, \
-                states and actions. scope focused (default) reads the window with the focus and its menus and \
-                popups, screen every window front to back, element the subtree of a ref. Each read gives new refs, \
-                which act with element_action until their element changes or goes, the guest agent connects again, \
-                10 minutes pass with no element request, or 4096 newer refs push them out; boxes go to input_actions \
-                as they are. A window out of reach (elevated in Windows, another user's in macOS) shows as denied \
-                and a hung one as unresponsive, without their controls; a User Account Control prompt or a locked \
-                screen fails the call. macOS asks a person once to allow OSMates Agent, and clones of the machine \
-                keep it; until then the call fails saying so while macOS shows its request on the machine's screen, \
-                which you leave to the person: do not click or type into it. Linux guests do not have it yet.
+                states and actions. Each read gives new refs, which act with element_action until their element \
+                changes or goes, the guest agent connects again, 10 minutes pass with no element request, or 4096 \
+                newer refs push them out; boxes go to input_actions as they are. A window out of reach (elevated in \
+                Windows, another user's in macOS) shows as denied and a hung one as unresponsive, without their \
+                controls; a User Account Control prompt or a locked screen fails the call. macOS asks a person once \
+                to allow OSMates Agent, and clones of the machine keep it; until then the call fails saying so while \
+                macOS shows its request on the machine's screen, which you leave to the person: do not click or type \
+                into it. Linux guests do not have it yet.
                 """,
             inputSchema: object(
                 [
-                    "vm": vm, "scope": string("Default focused.", ["focused", "screen", "element"]),
+                    "vm": vm,
+                    "scope": string(
+                        "focused (default): the window with the focus and its menus and popups. screen: every window "
+                            + "front to back. element: the subtree of ref.",
+                        ["focused", "screen", "element"]),
                     "ref": string("With scope element: the ref whose subtree to read."),
                     "max_depth": integer("Default 30.", 1...100),
                     "max_elements": integer("Every element read counts, also unlisted ones; default 500.", 1...2000),
@@ -786,7 +786,12 @@ extension VirtualMachineToolbox {
 
     private static let actionSchema: JSONValue = object(
         [
-            "action": string("What to do.", InputVocabulary.actions),
+            "action": string(
+                "What to do, by the name Anthropic's computer toolset, OpenAI's computer tool or Gemini's computer use "
+                    + "gives it, with that tool's arguments: key with repeat, clicks with modifier text, click with "
+                    + "button, drag with path, scroll with scroll_x and scroll_y or with direction and "
+                    + "magnitude_in_pixels, keypress with keys, type with press_enter.",
+                InputVocabulary.actions),
             "text": string("Text to type, keys to press (ctrl+c), or modifiers held during a click or scroll."),
             "coordinate": point, "start_coordinate": point,
             "x": ["type": "number"], "y": ["type": "number"],

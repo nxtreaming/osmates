@@ -7,7 +7,7 @@ import OSMatesTesting
 import Testing
 
 // What a client lists depends on the profile alone, whatever a guest says (ADR-0102): MCP 2026-07-28 asks it of
-// tools/list. The sizes and digests printed here are the ADR's evidence.
+// tools/list. The sizes and digests printed here are the ADR's evidence, and tools/list keeps to ADR-0120's budget.
 @Suite(.timeLimit(.minutes(1))) struct MCPStaticSurfaceTests {
     static let methods: [(String, [String: JSONValue])] = [
         ("server/discover", [:]), ("tools/list", [:]), ("resources/templates/list", [:]),
@@ -68,6 +68,32 @@ import Testing
             #expect(!text.localizedCaseInsensitiveContains(HostileGuest.canary), "\(method)")
             let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
             print("ADR-0102 \(profile.rawValue) \(method): \(bytes.count) bytes, SHA-256 \(digest)")
+        }
+    }
+
+    // The larger of the two largest forms a client gets; CI shows the line as an annotation (ADR-0120).
+    @Test(arguments: AgentProfile.allCases)
+    func toolsListFitsItsBudget(_ profile: AgentProfile) async throws {
+        let modern = Harness(profile: profile, instructions: VirtualMachineToolbox.instructions)
+        let legacy = Harness(profile: profile, instructions: VirtualMachineToolbox.instructions)
+        try await legacy.initializeLegacy("2025-11-25")
+        let forms = [
+            try Self.line(try await modern.modern(1, "tools/list")),
+            try Self.line(try await legacy.request(2, "tools/list")),
+        ]
+        let total = forms.map(\.count).max() ?? 0
+        let tools = try #require(try JSONDecoder().decode(JSONValue.self, from: forms[1])["tools"]?.arrayValue)
+        let sizes = tools.map { ($0["name"]?.stringValue ?? "", StdioTransport.encoded($0)?.count ?? 0) }
+        let largest = try #require(sizes.max { $0.1 < $1.1 })
+
+        let fits = total <= ToolSchemaRules.maximumListing && largest.1 <= ToolSchemaRules.maximumTool
+        print(
+            "::\(fits ? "notice" : "error") title=tools/list budget::\(profile.rawValue): \(total) of "
+                + "\(ToolSchemaRules.maximumListing) bytes, \(sizes.count) tools; largest \(largest.0) \(largest.1) of "
+                + "\(ToolSchemaRules.maximumTool)")
+        #expect(total <= ToolSchemaRules.maximumListing, "\(profile.rawValue) tools/list is \(total) bytes")
+        for (name, bytes) in sizes {
+            #expect(bytes <= ToolSchemaRules.maximumTool, "\(name) is \(bytes) bytes")
         }
     }
 
