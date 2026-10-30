@@ -1278,6 +1278,7 @@ extension IntegrationTests {
                 "shares-reads": { try await checksTheShareReads($0.name, in: $0.environment) },
                 "share-events": { try await replaysTheMacsChanges($0) },
                 "click": { try await showsAClick($0) },
+                "wheel": { try await turnsTheWheelByParts($0) },
                 "keyboard-wake": { try await wakesTheKeyboardAndTablet($0) },
                 "typing": { try await typesIntoNotepad($0) },
                 "throughput": { try streams($0) },
@@ -1669,6 +1670,7 @@ extension IntegrationTests {
                 "PCI\\VEN_1AF4&DEV_1041&SUBSYS_11011AF4&REV_01|netkvm|0",
                 "PCI\\VEN_1AF4&DEV_105A&SUBSYS_11011AF4&REV_01|VirtioFsDrv|0",
                 "USB\\VID_1209&PID_0001|HidUsb|0", "USB\\VID_1209&PID_0002|HidUsb|0",
+                "USB\\VID_1209&PID_0006|HidUsb|0",
                 "USB\\VID_1209&PID_0005|usbccgp|0", "USB\\VID_1209&PID_0005&MI_00|usbser|0",
                 "USB\\VID_1209&PID_0004|usbccgp|0", "USB\\VID_1209&PID_0004&MI_00|usbaudio2|0",
                 "DISPLAY\\OSM0001|monitor|0",
@@ -2798,140 +2800,71 @@ extension IntegrationTests {
             Issue.record("\(failure); \(detail)")
         }
 
-        // FX-23: a window of the step's own that writes each key it gets and where each move of the pointer over it
-        // lands on its screen, with the screen's size; beside it, on a thread of their own, low-level keyboard and mouse
-        // hooks write each input event Windows takes, where it puts the pointer in physical pixels and its flags. Windows
-        // makes WM_MOUSEMOVE without input too, which the hooks tell apart (ADR-0074). All of them add their lines to one
-        // list, and every 100 ms a timer appends the new ones to the file outside the list's lock, so that a hook returns
-        // at once: Windows removes one that takes longer than LowLevelHooksTimeout. The file only grows, and only while
-        // input comes, so a read between inputs sees it whole.
-        static let inputLog = "C:\\Users\\Public\\osmates-fx23-input.txt"
-        static let inputRecorderPath = "C:\\Users\\Public\\osmates-fx23-input.ps1"
-        static let inputRecorder = """
-            param([string]$Log)
-            Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
-            using System;
-            using System.Collections.Generic;
-            using System.IO;
-            using System.Runtime.InteropServices;
-            using System.Threading;
-            using System.Windows.Forms;
+        static let inputLog = WindowsInputRecorder.log
+        static let inputRecorderPath = WindowsInputRecorder.path
+        static let inputRecorder = WindowsInputRecorder.script
 
-            public class InputRecorder : Form
-            {
-                delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
+        // The recorder's window, maximized in the signed-in session; returns its job.
+        func startInputRecorder(_ name: String, in environment: IntegrationEnvironment) async throws -> String {
+            _ = try? environment.exec(name, ["cmd.exe", "/c", "del /q \(Self.inputLog)"])
+            let script = environment.workDirectory.appending(path: "\(name)-fx23-input.ps1")
+            try Data(Self.inputRecorder.utf8).write(to: script)
+            defer { try? FileManager.default.removeItem(at: script) }
+            try environment.run(environment.cli, "vm", "copy", script.path, "\(name):\(Self.inputRecorderPath)")
+            let recorder = try detach(
+                name, ["--desktop"],
+                [
+                    "powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File",
+                    Self.inputRecorderPath,
+                    "-Log", Self.inputLog,
+                ], in: environment)
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try environment.guestOutput(
+                        name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
+                        "@(Get-Process powershell | ? MainWindowTitle -eq 'FX-23').Count") == "1"
+                }, "the window that records input")
+            return recorder
+        }
 
-                [StructLayout(LayoutKind.Sequential)]
-                struct KeyboardHook
-                {
-                    public uint VirtualKey, ScanCode, Flags, Time;
-                    public IntPtr Extra;
+        // WE-09 (ADR-0113): Windows sets the tablet's Resolution Multiplier, so `vm scroll` reaches applications in
+        // parts of a WHEEL_DELTA, and each whole notch is one message of 120; the hooks see none injected. Both HID mice,
+        // the tablet and the relative mouse, are working.
+        func turnsTheWheelByParts(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            let recorder = try await startInputRecorder(name, in: environment)
+            defer { _ = try? environment.run(environment.cli, "job", "cancel", recorder) }
+            let described = try environment.run(environment.cli, "vm", "info", name)
+            let shown = try #require(described.firstMatch(of: /Display (\d+) x (\d+)/), "\(described)")
+            let centre = [String(try #require(Int(shown.output.1)) / 2), String(try #require(Int(shown.output.2)) / 2)]
+            for (arguments, expected) in [
+                (["--dy", "0.25"], ["020A -30"]), (["--dx", "0.5"], ["020E 60"]), (["--dy", "1"], ["020A -120"]),
+                (["--dy", "3"], ["020A -120", "020A -120", "020A -120"]),
+            ] {
+                let before = try recordedInput(in: name, environment).count
+                try IntegrationEnvironment.run(environment.cli, ["vm", "scroll", name] + centre + arguments)
+                var wheels: [RecordedInput.Wheel] = []
+                _ = try await environment.eventually(timeout: .seconds(5)) {
+                    wheels = try recordedInput(in: name, environment, after: before).compactMap(\.wheel)
+                    return wheels.count >= expected.count
                 }
-
-                [StructLayout(LayoutKind.Sequential)]
-                struct MouseHook
-                {
-                    public int X, Y;
-                    public uint Data, Flags, Time;
-                    public IntPtr Extra;
-                }
-
-                [StructLayout(LayoutKind.Sequential)]
-                struct Message
-                {
-                    public IntPtr Window;
-                    public uint Id;
-                    public IntPtr WParam, LParam;
-                    public uint Time;
-                    public int X, Y;
-                }
-
-                [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int id, HookProc proc, IntPtr module, uint thread);
-                [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
-                [DllImport("user32.dll")] static extern int GetMessage(out Message message, IntPtr window, uint first, uint last);
-                [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string name);
-
-                static readonly List<string> lines = new List<string>();
-                static HookProc keyboard, mouse;
-                readonly string log;
-                int written;
-
-                public InputRecorder(string log)
-                {
-                    this.log = log;
-                    File.WriteAllText(log, "");
-                    Text = "FX-23";
-                    TopMost = true;
-                    WindowState = FormWindowState.Maximized;
-                    KeyPreview = true;
-                    var screen = Screen.PrimaryScreen.Bounds;
-                    KeyDown += (s, e) => Add("key " + e.KeyCode);
-                    MouseMove += (s, e) =>
-                    {
-                        var point = PointToScreen(e.Location);
-                        Add(string.Format("move {0} {1} of {2} {3}", point.X, point.Y, screen.Width, screen.Height));
-                    };
-                    var hooks = new Thread(() =>
-                    {
-                        keyboard = Keyboard;
-                        mouse = Mouse;
-                        SetWindowsHookEx(13, keyboard, GetModuleHandle(null), 0);
-                        SetWindowsHookEx(14, mouse, GetModuleHandle(null), 0);
-                        Message message;
-                        while (GetMessage(out message, IntPtr.Zero, 0, 0) > 0) { }
-                    });
-                    hooks.IsBackground = true;
-                    hooks.Start();
-                    var timer = new System.Windows.Forms.Timer { Interval = 100 };
-                    timer.Tick += (s, e) => Append();
-                    timer.Start();
-                }
-
-                void Append()
-                {
-                    string[] fresh;
-                    lock (lines) fresh = lines.GetRange(written, lines.Count - written).ToArray();
-                    if (fresh.Length == 0) return;
-                    try
-                    {
-                        File.AppendAllLines(log, fresh);
-                        written += fresh.Length;
-                    }
-                    catch (IOException) { }
-                }
-
-                static void Add(string line)
-                {
-                    lock (lines) lines.Add(line);
-                }
-
-                static IntPtr Keyboard(int code, IntPtr wParam, IntPtr lParam)
-                {
-                    if (code >= 0)
-                    {
-                        var key = (KeyboardHook)Marshal.PtrToStructure(lParam, typeof(KeyboardHook));
-                        Add(string.Format(
-                            "hook key {0:X2} {1} {2:X2}", key.VirtualKey, (key.Flags & 0x80) != 0 ? "up" : "down", key.Flags));
-                    }
-                    return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
-                }
-
-                static IntPtr Mouse(int code, IntPtr wParam, IntPtr lParam)
-                {
-                    if (code >= 0)
-                    {
-                        var point = (MouseHook)Marshal.PtrToStructure(lParam, typeof(MouseHook));
-                        var message = wParam.ToInt32();
-                        Add(message == 0x200
-                            ? string.Format("hook move {0} {1} {2:X}", point.X, point.Y, point.Flags)
-                            : string.Format("hook button {0:X4} {1:X}", message, point.Flags));
-                    }
-                    return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
-                }
+                try await Task.sleep(for: .milliseconds(500))
+                wheels = try recordedInput(in: name, environment, after: before).compactMap(\.wheel)
+                #expect(wheels.map(\.message) == expected, "\(arguments): \(wheels)")
+                let injected = wheels.filter(\.isInjected)
+                #expect(injected.isEmpty, "\(arguments): \(wheels)")
             }
-            '@
-            [System.Windows.Forms.Application]::Run((New-Object InputRecorder -ArgumentList $Log))
-            """
+            let mice = try environment.guestOutput(
+                name, "powershell.exe", "-NoProfile", "-Command",
+                "Get-PnpDevice -Class Mouse -PresentOnly | % { \"$($_.Status)|$($_.InstanceId)\" }")
+            for product in ["0002", "0006"] {
+                #expect(
+                    mice.split(whereSeparator: \.isNewline).contains {
+                        $0.hasPrefix("OK|HID\\VID_1209&PID_\(product)")
+                    },
+                    "\(product): \(mice)")
+            }
+        }
 
         // The USB keyboard's and tablet's instance IDs, found by the names the devices give, and what Windows keeps of
         // their power: the Device Parameters values and DEVPKEY_Device_PowerData's most recent state and capabilities
@@ -2998,7 +2931,6 @@ extension IntegrationTests {
         // link lines and Windows' power data are notes.
         func wakesTheKeyboardAndTablet(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
-            _ = try? environment.exec(name, ["cmd.exe", "/c", "del /q \(Self.inputLog)"])
             let devices = try inputDevices(of: name, in: environment)
             try #require(devices.count == 2, "\(devices)")
             // Windows' default, which a run of the step that stopped part way can have left on.
@@ -3007,27 +2939,11 @@ extension IntegrationTests {
                 run.note("it set SelectiveSuspendEnabled 0 first: \(changed.map { "\($0.name) \($0.power)" })")
                 try setSelectiveSuspend(0, of: changed, in: name, environment)
             }
-            let script = environment.workDirectory.appending(path: "\(name)-fx23-input.ps1")
-            try Data(Self.inputRecorder.utf8).write(to: script)
-            defer { try? FileManager.default.removeItem(at: script) }
-            try environment.run(environment.cli, "vm", "copy", script.path, "\(name):\(Self.inputRecorderPath)")
-            let recorder = try detach(
-                name, ["--desktop"],
-                [
-                    "powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File",
-                    Self.inputRecorderPath,
-                    "-Log", Self.inputLog,
-                ], in: environment)
+            let recorder = try await startInputRecorder(name, in: environment)
             defer {
                 _ = try? environment.run(environment.cli, "job", "cancel", recorder)
                 try? setSelectiveSuspend(0, of: devices, in: name, environment)
             }
-            #expect(
-                try await environment.eventually(timeout: .seconds(30)) {
-                    try environment.guestOutput(
-                        name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
-                        "@(Get-Process powershell | ? MainWindowTitle -eq 'FX-23').Count") == "1"
-                }, "the window that records input")
             let described = try environment.run(environment.cli, "vm", "info", name)
             let shown = try #require(described.firstMatch(of: /Display (\d+) x (\d+)/), "\(described)")
             let display = (width: try #require(Double(shown.output.1)), height: try #require(Double(shown.output.2)))

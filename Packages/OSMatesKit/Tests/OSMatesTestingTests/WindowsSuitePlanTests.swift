@@ -127,7 +127,7 @@ struct WindowsSuitePlanTests {
                 "agent-silence", "agent-down", "stops", "diagnostics", "restarts", "power-supply", "secure-boot",
                 "display", "sound", "pause", "activity", "host-sleep", "desktop-programs", "desktop-run", "paste",
                 "audit", "recording", "clipboard", "elements", "guest-data", "shares", "shares-reads", "share-events",
-                "click",
+                "click", "wheel",
                 "keyboard-wake", "typing", "throughput", "disk", "trim", "disk-fragment", "disk-snapshot",
                 "disk-clone", "disk-clone-boot", "disk-clone-delete",
                 "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker", "disk-grow",
@@ -142,7 +142,10 @@ struct WindowsSuitePlanTests {
         // The recording drives Notepad after the trail's step (ADR-0101).
         #expect(try step("recording").needs == [.desktop])
         #expect(try step("stops").needs == [.desktop])
-        #expect(try step("diagnostics").needs == [.agent] && steps.count == 67)
+        #expect(try step("diagnostics").needs == [.agent] && steps.count == 68)
+        // WE-09: the wheel's parts of a notch after the click (ADR-0113).
+        #expect(try step("wheel").needs == [.desktop])
+        #expect(steps.map(\.id).firstIndex(of: "wheel") == steps.map(\.id).firstIndex(of: "click").map { $0 + 1 })
         // WE-08: the Mac's sleep after the activity meter's step (ADR-0109).
         let ids = steps.map(\.id)
         #expect(try step("host-sleep").needs == [.agent])

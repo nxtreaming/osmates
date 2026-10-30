@@ -5,8 +5,10 @@ import os
 // An xHCI 1.2 controller with USB 2.0 root hub ports and one interrupter; section numbers are the specification's.
 final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     // `state`, `stopped`, `checks` and `linkLines` are guarded by `registers`.
-    // The keyboard 1, the tablet 2, the serial port 3, discs 4 to 8 and sound 9 (ADR-0099).
-    static let portCount = 9
+    // The ports of OSMates' own devices: the keyboard 1, the tablet 2, the serial port 3, discs 4 to 8, sound 9
+    // (ADR-0099) and the mouse 10 (ADR-0113).
+    static let builtInPortCount = 10
+    static let portCount = builtInPortCount
     static let slotCount = 16
     private static let operational: UInt64 = 0x40
     private static let ports: UInt64 = 0x440
@@ -85,14 +87,15 @@ final class XHCIController: PCIFunction, StatefulDevice, @unchecked Sendable {
     }
 
     // The keyboard, the tablet and the serial port, then discs from port 4, where Windows Setup's boot option looks for
-    // the first (ADR-0051), and sound on the last (ADR-0099).
-    static func ports(fixed: [any USBDevice], discs: [any USBDevice], sound: any USBDevice) throws
+    // the first (ADR-0051), and the trailing devices up to port builtInPortCount: sound on port 9 (ADR-0099) and the
+    // mouse on port 10 (ADR-0113).
+    static func ports(fixed: [any USBDevice], discs: [any USBDevice], trailing: [any USBDevice]) throws
         -> [(any USBDevice)?]
     {
-        let room = portCount - fixed.count - 1
+        let room = builtInPortCount - fixed.count - trailing.count
         guard discs.count <= room else { throw HypervisorError.unsupported("more than \(room) optical discs") }
         let empty = [(any USBDevice)?](repeating: nil, count: room - discs.count)
-        return fixed.map { Optional($0) } + discs.map { Optional($0) } + empty + [sound]
+        return fixed.map { Optional($0) } + discs.map { Optional($0) } + empty + trailing.map { Optional($0) }
     }
 
     override func resetDevice() {

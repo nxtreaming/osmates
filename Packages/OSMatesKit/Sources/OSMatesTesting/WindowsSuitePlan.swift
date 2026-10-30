@@ -112,6 +112,8 @@ public enum WindowsSuitePlan {
         // DV-02: a Mac edit reaches a watcher in Windows within a second, and keeps its time (ADR-0082).
         Step("share-events", needs: [.agent]),
         Step("click", needs: [.desktop]),
+        // WE-09: the tablet's wheel in parts of a notch, through WH_MOUSE_LL (ADR-0113).
+        Step("wheel", needs: [.desktop]),
         Step("keyboard-wake", needs: [.desktop]),
         Step("typing", needs: [.desktop]),
         Step("throughput", needs: [.agent]),

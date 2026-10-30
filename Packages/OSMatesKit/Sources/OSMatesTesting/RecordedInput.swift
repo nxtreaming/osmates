@@ -33,6 +33,60 @@ public enum RecordedInput: Hashable, Sendable, CustomStringConvertible {
         if case .move = self { true } else { false }
     }
 
+    // WM_MOUSEWHEEL (020A) or WM_MOUSEHWHEEL (020E), the high word of mouseData signed, and the hook's flags, whose
+    // bits 0 and 1 say the event was injected (ADR-0113).
+    public struct Wheel: Hashable, Sendable, CustomStringConvertible {
+        public var message: String
+        public var isInjected: Bool
+
+        public init(message: String, isInjected: Bool) {
+            self.message = message
+            self.isInjected = isInjected
+        }
+
+        public var description: String {
+            message + (isInjected ? " injected" : "")
+        }
+    }
+
+    // A Raw Input line: the device's name, usFlags, whose bit 0 is MOUSE_MOVE_ABSOLUTE, the motion, usButtonFlags, and
+    // where GetCursorPos put the pointer on a screen of `width` by `height` (ADR-0113).
+    public struct RawMouse: Sendable {
+        public var device: String
+        public var isRelative: Bool
+        public var deltaX: Int
+        public var deltaY: Int
+        public var buttonFlags: Int
+        public var cursor: (x: Int, y: Int, width: Int, height: Int)
+
+        public init?(_ line: String) {
+            guard
+                let raw = line.wholeMatch(
+                    of: /raw (\S+) ([0-9A-F]+) (-?\d+) (-?\d+) ([0-9A-F]+) cursor (-?\d+) (-?\d+) of (\d+) (\d+)/)?
+                    .output,
+                let flags = Int(raw.2, radix: 16), let deltaX = Int(raw.3), let deltaY = Int(raw.4),
+                let buttons = Int(raw.5, radix: 16), let x = Int(raw.6), let y = Int(raw.7), let width = Int(raw.8),
+                let height = Int(raw.9)
+            else { return nil }
+            device = String(raw.1)
+            isRelative = flags & 1 == 0
+            (self.deltaX, self.deltaY, buttonFlags) = (deltaX, deltaY, buttons)
+            cursor = (x, y, width, height)
+        }
+
+        // The relative mouse's or the tablet's, by their USB IDs in the device's name.
+        public func isFrom(product: String) -> Bool {
+            device.uppercased().contains("VID_1209&PID_\(product)")
+        }
+    }
+
+    public var wheel: Wheel? {
+        guard let line = hookLine, let wheel = line.wholeMatch(of: /hook wheel (020[AE]) (-?\d+) ([0-9A-F]+)/)?.output,
+            let flags = Int(wheel.3, radix: 16)
+        else { return nil }
+        return Wheel(message: "\(wheel.1) \(wheel.2)", isInjected: flags & 0x3 != 0)
+    }
+
     public var description: String {
         switch self {
         case .hook(let line): line

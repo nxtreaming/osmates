@@ -44,7 +44,7 @@ import Testing
     }
 
     @Test func declaresRemoteWakeup() throws {
-        for profile in [USBHIDDevice.Profile.keyboard, .tablet] {
+        for profile in [USBHIDDevice.Profile.keyboard, .tablet, .mouse] {
             let descriptor = try #require(
                 USBHIDDevice(profile).control(
                     USBSetup(requestType: 0x80, request: 0x06, value: 0x0200, length: 255), data: Data()))
@@ -122,13 +122,13 @@ import Testing
             tablet.send(move)
         }
 
-        let current = tablet.control(USBSetup(requestType: 0xA1, request: 0x01, value: 0x0100, length: 7), data: Data())
+        let current = tablet.control(USBSetup(requestType: 0xA1, request: 0x01, value: 0x0101, length: 8), data: Data())
 
         #expect(current == moves[1])
         for move in moves {
-            #expect(tablet.transferIn(endpoint: 1, length: 7) == .completed(move))
+            #expect(tablet.transferIn(endpoint: 1, length: 8) == .completed(move))
         }
-        #expect(tablet.transferIn(endpoint: 1, length: 7) == .pending)
+        #expect(tablet.transferIn(endpoint: 1, length: 8) == .pending)
     }
 
     @Test func saysOnceThatInputWaitsWithoutRemoteWakeup() {

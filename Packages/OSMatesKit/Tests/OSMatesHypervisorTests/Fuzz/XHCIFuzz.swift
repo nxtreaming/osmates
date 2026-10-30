@@ -8,7 +8,8 @@ import Synchronization
 // the device context base array, input and output contexts, transfer rings with Isoch TRBs among them, event ring
 // segments, doorbells, the devices' input and the guest's counter. Work the controller schedules, the isochronous
 // scheduler's wakes among it, runs on a scripted clock, and the DVD drive's reads end before the next operation, so an
-// input runs the same each time. OSMates Audio is on port 9, as in a machine, without a Mac (ADR-0099).
+// input runs the same each time. OSMates Audio is on port 9, as in a machine, without a Mac (ADR-0099), and the
+// relative mouse on port 10 (ADR-0113).
 enum XHCIFuzz {
     static let ramSize = 0x4_0000
     // Offsets in RAM where a driver keeps its structures.
@@ -76,6 +77,7 @@ enum XHCIFuzz {
         let clock = ScriptedClock()
         let keyboard = USBHIDDevice(.keyboard, notice: { _ in })
         let tablet = USBHIDDevice(.tablet, notice: { _ in })
+        let mouse = USBHIDDevice(.mouse, notice: { _ in })
         let reader = BlockIOThreads(name: "xhci fuzz", count: 1, bufferSize: USBMassStorage.readSize)
         let controller: XHCIController
         // Where the driver enqueues next on each ring, and where it reads the next event.
@@ -92,7 +94,7 @@ enum XHCIFuzz {
             let devices: [(any USBDevice)?] = [
                 keyboard, tablet, USBSerialPort(serial: "0123456789AB"),
                 USBMassStorage(drive: drive, serial: "0123456789AB", reader: reader), nil, nil, nil, nil,
-                USBAudioDevice(sound: sound),
+                USBAudioDevice(sound: sound), mouse,
             ]
             controller = XHCIController(
                 memory: ram.memory, devices: devices, interruptLine: { _ in }, sendMessage: { _, _ in },
@@ -582,8 +584,8 @@ enum XHCIFuzz {
         tablet.address(port: 2, slot: 1, speed: 1, packetSize: 8)
         tablet.control(slot: 1, USBSetup(requestType: 0x00, request: 0x09, value: 1))
         tablet.configure(slot: 1, [(3, 7, 8, 3)])
-        tablet.transfer(slot: 1, endpoint: 3, length: 7)
-        tablet.input(keyboard: false, [1, 0xEB, 0x3F, 0x1B, 0x00, 0, 0])
+        tablet.transfer(slot: 1, endpoint: 3, length: 8)
+        tablet.input(keyboard: false, [1, 0, 0xEB, 0x3F, 0x1B, 0x00, 0, 0])
         tablet.events()
         tablet.command(15, slot: 1, endpoint: 3)
         tablet.command(16, slot: 1, endpoint: 3, parameter: FuzzRAM.base + Machine.ring(slot: 1, endpoint: 3) | 1)

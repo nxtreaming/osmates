@@ -15,6 +15,12 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
         var reportLength: Int
         // The output report's, which SET_REPORT takes at most.
         var outputLength = 0
+        // The ID that leads each input report, nil for a device without report IDs.
+        var inputReportID: UInt8? = nil
+        // Each feature report's value at power-on and reset, its ID first.
+        var features: [UInt8: Data] = [:]
+        // Bytes of the input report that carry motion or a wheel: relative, so 0 in a report the guest asks for.
+        var relativeBytes: IndexSet = []
     }
 
     private struct State {
@@ -28,6 +34,7 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
         var lastTaken: ContinuousClock.Instant?
         var current: Data
         var output: Data = Data()
+        var features: [UInt8: Data]
         var suspended = false
         // Said that input waits for a guest that suspended the device without remote wakeup.
         var toldWaiting = false
@@ -51,7 +58,15 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
     init(_ profile: Profile, notice: (@Sendable (String) -> Void)? = nil) {
         self.profile = profile
         self.notice = notice ?? { Self.logger.notice("\($0, privacy: .public)") }
-        state = State(current: Data(count: profile.reportLength))
+        state = State(current: Self.idle(profile), features: profile.features)
+    }
+
+    private static func idle(_ profile: Profile) -> Data {
+        var report = Data(count: profile.reportLength)
+        if let id = profile.inputReportID, !report.isEmpty {
+            report[0] = id
+        }
+        return report
     }
 
     func connect(wake: @escaping @Sendable () -> Void) {
@@ -59,13 +74,13 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
     }
 
     func reset() {
-        lock.withLock { state = State(current: Data(count: profile.reportLength)) }
+        lock.withLock { state = State(current: Self.idle(profile), features: profile.features) }
     }
 
     // Queues an input report while the device is configured, as a device only reports then.
     func send(_ report: Data) {
         let (wake, line): ((@Sendable () -> Void)?, String?) = lock.withLock {
-            state.current = report
+            state.current = still(report)
             guard state.standard.configuration != 0 else { return (nil, nil) }
             guard state.reports.count < Self.queueLimit else {
                 defer { state.toldLost = true }
@@ -86,15 +101,29 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
     // state, so the last stands for those before it. Sent only when one waits or the state changes (ADR-0085).
     func replaceUnread(with report: Data) {
         let wake: (@Sendable () -> Void)? = lock.withLock {
-            guard state.standard.configuration != 0, !state.reports.isEmpty || state.current != report else {
-                state.current = report
+            guard state.standard.configuration != 0, !state.reports.isEmpty || state.current != still(report) else {
+                state.current = still(report)
                 return nil
             }
-            state.current = report
+            state.current = still(report)
             state.reports = [report]
             return self.wake
         }
         wake?()
+    }
+
+    // The report with its motion and wheel at 0, as the device stands between reports.
+    private func still(_ report: Data) -> Data {
+        var report = report
+        for index in profile.relativeBytes where index < report.count {
+            report[report.startIndex + index] = 0
+        }
+        return report
+    }
+
+    // The feature report of `id` as the guest last set it, ID first.
+    func feature(_ id: UInt8) -> Data? {
+        lock.withLock { state.features[id] }
     }
 
     var isRemoteWakeupEnabled: Bool {
@@ -141,6 +170,7 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
         var reports: [Data]
         var current: Data
         var output: Data
+        var features: [UInt8: Data]
         var suspended: Bool
         var wasRead: Bool
     }
@@ -150,8 +180,8 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
             .hid(
                 SavedState(
                     standard: state.standard.saved, idle: state.idle, reportProtocol: state.reportProtocol,
-                    reports: state.reports, current: state.current, output: state.output, suspended: state.suspended,
-                    wasRead: state.lastTaken != nil))
+                    reports: state.reports, current: state.current, output: state.output, features: state.features,
+                    suspended: state.suspended, wasRead: state.lastTaken != nil))
         }
     }
 
@@ -159,10 +189,14 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
         guard case .hid(let saved) = saved else { throw DeviceState.mismatch(profile.name, saved) }
         guard saved.reports.count <= Self.queueLimit, saved.reports.allSatisfy({ $0.count == profile.reportLength }),
             saved.current.count == profile.reportLength, saved.output.count <= profile.outputLength,
-            saved.reportProtocol == 1 || saved.reportProtocol == 0 && profile.bootProtocol != 0
+            saved.reportProtocol == 1 || saved.reportProtocol == 0 && profile.bootProtocol != 0,
+            Set(saved.features.keys) == Set(profile.features.keys),
+            saved.features.allSatisfy({ id, report in
+                report.count == profile.features[id]?.count && report.first == id
+            })
         else { throw DeviceState.invalid(profile.name, "has reports of another length or protocol") }
         try lock.withLock {
-            var restored = State(current: saved.current)
+            var restored = State(current: saved.current, features: saved.features)
             try restored.standard.restore(saved.standard, endpoints: [Self.reportEndpoint], device: profile.name)
             restored.idle = saved.idle
             restored.reportProtocol = saved.reportProtocol
@@ -220,11 +254,32 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
             case 0x22: return Data(profile.reportDescriptor)
             default: return nil
             }
-        // HID class requests (HID 1.11, 7.2).
-        case (0xA1, 0x01): return state.current
-        case (0x21, 0x09) where data.count <= profile.outputLength:
-            state.output = data
-            return Data()
+        // HID class requests (HID 1.11, 7.2); for reports, the high byte is the report type and the low byte the ID.
+        case (0xA1, 0x01):
+            let (type, id) = (setup.value >> 8, UInt8(setup.value & 0xFF))
+            switch type {
+            case 1 where id == profile.inputReportID ?? 0: return state.current
+            case 3:
+                let report = state.features[id]
+                Self.logger.debug(
+                    "\(self.profile.name, privacy: .public): feature get \(id) \(Self.hex(report), privacy: .public)")
+                return report
+            default: return nil
+            }
+        case (0x21, 0x09):
+            let (type, id) = (setup.value >> 8, UInt8(setup.value & 0xFF))
+            switch type {
+            case 2 where data.count <= profile.outputLength:
+                state.output = data
+                return Data()
+            case 3:
+                Self.logger.debug(
+                    "\(self.profile.name, privacy: .public): feature set \(id) \(Self.hex(data), privacy: .public)")
+                guard let stored = state.features[id], data.count == stored.count, data.first == id else { return nil }
+                state.features[id] = data
+                return Data()
+            default: return nil
+            }
         case (0xA1, 0x02): return Data([state.idle])
         case (0x21, 0x0A):
             state.idle = UInt8(setup.value >> 8)
@@ -236,6 +291,10 @@ final class USBHIDDevice: USBDevice, @unchecked Sendable {
         default:
             return nil
         }
+    }
+
+    private static func hex(_ data: Data?) -> String {
+        data.map { $0.map { String(format: "%02x", $0) }.joined(separator: " ") } ?? "none"
     }
 
     // MARK: - Descriptors

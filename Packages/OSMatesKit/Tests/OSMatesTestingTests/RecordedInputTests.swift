@@ -25,6 +25,27 @@ struct RecordedInputTests {
         #expect(RecordedInput("move 350 250") == nil)
     }
 
+    // WE-09: the hook's wheel lines, with WM_MOUSEWHEEL's signed delta (ADR-0113).
+    @Test func readsTheWheelsMessages() {
+        #expect(
+            RecordedInput("hook wheel 020A -30 0")?.wheel == RecordedInput.Wheel(message: "020A -30", isInjected: false)
+        )
+        #expect(RecordedInput("hook wheel 020E 60 1")?.wheel?.isInjected == true)
+        #expect(RecordedInput("hook move 700 500 0")?.wheel == nil)
+        #expect(RecordedInput("hook wheel 020A -30 0")?.isHookMove == false)
+    }
+
+    @Test func readsTheRawInputsMice() throws {
+        let line = #"raw \\?\HID#VID_1209&PID_0006#7&1a2b&0&0000#{378de44c} 0 10 -3 1 cursor 700 450 of 1440 900"#
+        let raw = try #require(RecordedInput.RawMouse(line))
+        #expect(raw.isRelative && raw.deltaX == 10 && raw.deltaY == -3 && raw.buttonFlags == 1)
+        #expect(raw.isFrom(product: "0006") && !raw.isFrom(product: "0002"))
+        #expect(raw.cursor == (700, 450, 1440, 900))
+        #expect(RecordedInput(line) == nil, "keyboard-wake's faults leave it out")
+        let absolute = try #require(RecordedInput.RawMouse("raw x 1 16384 16384 0 cursor 0 0 of 1440 900"))
+        #expect(!absolute.isRelative)
+    }
+
     @Test func anInputSeenOnceHasNoFault() {
         #expect(Self.faults(Self.once).isEmpty)
     }
