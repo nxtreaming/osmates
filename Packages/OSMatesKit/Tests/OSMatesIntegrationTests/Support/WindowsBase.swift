@@ -92,7 +92,7 @@ extension BaseLibrary where Manifest == WindowsBaseManifest {
     // Right after the first logon a device may still be installing, so the list counts once two reads 15 seconds
     // apart agree.
     static func devices(of name: String, in environment: IntegrationEnvironment) async throws -> [String] {
-        let deadline = ContinuousClock.now + .seconds(180)
+        let deadline = SuspendingClock.now + .seconds(180)
         var last: [String]?
         while true {
             let output = try? environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", inventory)
@@ -103,11 +103,11 @@ extension BaseLibrary where Manifest == WindowsBaseManifest {
             }
             if let lines, !lines.isEmpty, lines == last { return lines }
             last = lines ?? last
-            guard ContinuousClock.now + .seconds(15) < deadline else {
+            guard SuspendingClock.now + .seconds(15) < deadline else {
                 throw CommandFailure(
                     command: "Get-PnpDevice", output: "\(name)'s devices did not settle in 180 s: \(last ?? [])")
             }
-            try await Task.sleep(for: .seconds(15))
+            try await Task.sleep(for: .seconds(15), clock: .suspending)
         }
     }
 }
