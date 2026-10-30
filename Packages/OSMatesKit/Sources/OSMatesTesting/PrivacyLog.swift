@@ -19,7 +19,8 @@ public enum PrivacyLog {
     ]
 
     // The lines that show one of `processes` asking for one of `services`. Without `preflights`, only requests that can
-    // prompt count, not a read of the answer such as AVAudioApplication's `recordPermission`.
+    // prompt count, not a read of the answer such as AVAudioApplication's `recordPermission`. tccd logs a policy line
+    // of a request after its AUTHREQ_CTX, on the same thread, without the msgID.
     public static func requests(
         in log: String, by processes: [String] = osmatesdAndWorkers, for services: [String] = fileServices,
         preflights: Bool = true
@@ -30,18 +31,32 @@ public enum PrivacyLog {
                 line.contains("AUTHREQ_CTX:") && services.contains(where: line.contains)
                     && (preflights || line.contains("preflight=no")) ? messageID(of: line) : nil
             })
-        return lines.filter { line in
-            guard processes.contains(where: line.contains) else { return false }
-            if line.contains("AUTHREQ_ATTRIBUTION:") || line.contains("AUTHREQ_SUBJECT:") {
-                return messageID(of: line).map(asked.contains) ?? false
+        var found: [String] = []
+        var preflightOnThread: [String: Bool] = [:]
+        for line in lines {
+            if line.contains("AUTHREQ_CTX:"), let thread = thread(of: line) {
+                preflightOnThread[thread] = line.contains("preflight=yes")
             }
-            return services.contains(where: line.contains)
+            guard processes.contains(where: line.contains) else { continue }
+            if line.contains("AUTHREQ_ATTRIBUTION:") || line.contains("AUTHREQ_SUBJECT:") {
+                if messageID(of: line).map(asked.contains) == true { found.append(line) }
+            } else if services.contains(where: line.contains),
+                preflights || thread(of: line).flatMap({ preflightOnThread[$0] }) != true
+            {
+                found.append(line)
+            }
         }
+        return found
     }
 
     static func messageID(of line: String) -> String? {
         guard let start = line.range(of: "msgID=")?.upperBound else { return nil }
         return String(line[start...].prefix { $0 != "," && !$0.isWhitespace })
+    }
+
+    // The logging process and thread, as `tccd[59929:1e45b43]`.
+    static func thread(of line: String) -> String? {
+        line.firstMatch(of: /\S+\[[0-9]+:[0-9a-f]+\]/).map { String($0.output) }
     }
 
     // Once the canary resets the workers' decisions, a running machine's worker asks again for a share in a

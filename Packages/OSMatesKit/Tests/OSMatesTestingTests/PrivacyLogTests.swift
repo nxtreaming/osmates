@@ -72,6 +72,45 @@ struct PrivacyLogTests {
         #expect(PrivacyLog.requests(in: asked, for: ["kTCCServiceMicrophone"], preflights: false).count == 2)
     }
 
+    // Group run 6's W1 (w1-tcc-194709.txt): tccd's policy line names the worker and the service without a msgID, on the
+    // thread of the preflight before it; a forwarded preflight comes back on the first thread.
+    static let workerPath =
+        "/Applications/OSMates.app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker"
+
+    static func microphone(_ id: String, thread: String, preflight: Bool) -> String {
+        """
+        2026-10-29 19:47:09.772 Df tccd[59929:\(thread)] [com.apple.TCC:access] AUTHREQ_CTX: msgID=\(id), \
+        function=TCCAccessRequest, service=kTCCServiceMicrophone, preflight=\(preflight ? "yes" : "no"), query=1, \
+        client_dict=(null), daemon_dict=<private>
+        2026-10-29 19:47:09.787 E  tccd[59929:\(thread)] [com.apple.TCC:access] Prompting policy for hardened runtime; \
+        service: kTCCServiceMicrophone requires entitlement com.apple.security.device.audio-input but it is missing \
+        for requesting={TCCDProcess: identifier=com.osmates.OSMates.Worker, pid=77825, auid=501, euid=501, \
+        binary_path=\(workerPath)},
+        """
+    }
+
+    @Test func leavesOutThePolicyLineOfAPreflight() {
+        let log = [
+            Self.microphone("77825.3", thread: "1e45b43", preflight: true),
+            Self.microphone("77825.4", thread: "1e472fb", preflight: true),
+            """
+            2026-10-29 19:47:14.369 Df tccd[59922:1e45cbf] [com.apple.TCC:access] FORWARD: to=com.apple.tccd/501, \
+            request: {
+            \tservice="kTCCServiceMicrophone"
+            \tpreflight=true
+            \tTCCD_MSG_ID="797.2187"
+            }
+            """,
+            Self.microphone("797.2187", thread: "1e45b43", preflight: true),
+        ].joined(separator: "\n")
+
+        #expect(PrivacyLog.requests(in: log, for: ["kTCCServiceMicrophone"], preflights: false).isEmpty)
+        #expect(PrivacyLog.requests(in: log, for: ["kTCCServiceMicrophone"]).count == 3)
+        let asked = Self.microphone("77825.5", thread: "1e45b43", preflight: false)
+        #expect(
+            PrivacyLog.requests(in: log + "\n" + asked, for: ["kTCCServiceMicrophone"], preflights: false).count == 1)
+    }
+
     @Test func leavesOutOtherProcessesAndOtherServices() {
         let log = [
             Self.request(
