@@ -133,7 +133,7 @@ struct WindowsSuitePlanTests {
                 "disk-clone", "disk-clone-boot", "disk-clone-delete",
                 "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker", "disk-grow",
                 "keyboard-layouts", "typing-layouts", "lock-and-sign-out", "power-button", "snapshot-revert",
-                "memory-snapshot", "memory-snapshot-loop", "suspend", "settings-and-session", "clone",
+                "memory-snapshot", "memory-snapshot-loop", "guest-requests", "suspend", "settings-and-session", "clone",
                 "keyboard-bugcheck", "moved-bundle", "install-choices", "servicing-stop",
             ])
         #expect(steps.filter { $0.kind == .install }.map(\.id) == ["install"])
@@ -143,7 +143,7 @@ struct WindowsSuitePlanTests {
         // The recording drives Notepad after the trail's step (ADR-0101).
         #expect(try step("recording").needs == [.desktop])
         #expect(try step("stops").needs == [.desktop])
-        #expect(try step("diagnostics").needs == [.agent] && steps.count == 74)
+        #expect(try step("diagnostics").needs == [.agent] && steps.count == 75)
         // WE-09: the wheel's parts of a notch after the click (ADR-0113).
         #expect(try step("wheel").needs == [.desktop])
         #expect(steps.map(\.id).firstIndex(of: "wheel") == steps.map(\.id).firstIndex(of: "click").map { $0 + 1 })
