@@ -1278,7 +1278,9 @@ public final class FakeRestoreImageCatalog: RestoreImageCatalog {
         public var description: String
     }
 
-    private let state = Mutex<(file: Result<RestoreImage, any Error>?, loaded: [URL], asked: Int)>((nil, [], 0))
+    private let state = Mutex<
+        (file: Result<RestoreImage, any Error>?, loaded: [URL], asked: Int, refusal: String?)
+    >((nil, [], 0, nil))
     private let models = Mutex<(runs: Bool?, asked: [URL])>((true, []))
 
     public init() {}
@@ -1322,8 +1324,17 @@ public final class FakeRestoreImageCatalog: RestoreImageCatalog {
         state.withLock { $0.asked }
     }
 
+    // As when Apple cannot be reached.
+    public func refuseLatest(_ reason: String) {
+        state.withLock { $0.refusal = reason }
+    }
+
     public func latest() async throws -> RestoreImage {
-        state.withLock { $0.asked += 1 }
+        let refusal = state.withLock { state in
+            state.asked += 1
+            return state.refusal
+        }
+        if let refusal { throw Refused(description: refusal) }
         return Self.latest
     }
 

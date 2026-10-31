@@ -9,7 +9,7 @@ public struct StorageEstimate: Codable, Hashable, Sendable {
     public var download: UInt64
     // The copy of a handed installation file, which osmatesd reads through its descriptor.
     public var mediaCopy: UInt64
-    // The unpacked image and what the system writes while it installs or first boots.
+    // The unpacked image and the most an install or first boot holds at once.
     public var system: UInt64
     // The disk the machine sees; it takes space only as the guest writes to it.
     public var diskSize: UInt64
