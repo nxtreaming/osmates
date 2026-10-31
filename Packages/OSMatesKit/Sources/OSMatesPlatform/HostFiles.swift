@@ -5,11 +5,21 @@ import OSMatesDomain
 import Synchronization
 
 // The Mac's files for transfers (ADR-0032): plain files through file handles, folders as tar streams of the system's
-// bsdtar, without the AppleDouble files and extended attributes that only a Mac reads.
+// bsdtar. Both directions leave the AppleDouble files and extended attributes out (ADR-0129).
 public struct HostFiles: HostFileSystem {
     static let tar = URL(filePath: "/usr/bin/tar")
 
-    public init() {}
+    let quarantine: GuestFileQuarantine
+    let volumes: GuestCopyVolumes
+
+    public init() {
+        self.init(quarantine: .system)
+    }
+
+    init(quarantine: GuestFileQuarantine = .system, volumes: GuestCopyVolumes = .system) {
+        self.quarantine = quarantine
+        self.volumes = volumes
+    }
 
     public func item(at path: String) throws -> HostItem? {
         let url = URL(filePath: path)
@@ -76,35 +86,6 @@ public struct HostFiles: HostFileSystem {
     // In bsdtar's replacement, ~ is the match and a backslash escapes; & is itself, unlike in sed.
     static func replacement(_ text: String) -> String {
         text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "~", with: "\\~")
-    }
-
-    public func checkPlainItems(_ names: [String], in folder: String) throws {
-        for name in names {
-            let item = URL(filePath: folder).appending(path: name).path
-            guard try Self.checkPlain(item) == .typeDirectory else { continue }
-            guard let inside = FileManager.default.enumerator(atPath: item) else {
-                throw HostFileError.unreadable(item, "its contents cannot be listed")
-            }
-            while let path = inside.nextObject() as? String {
-                _ = try Self.checkPlain(URL(filePath: item).appending(path: path).path)
-            }
-        }
-    }
-
-    // The item itself, not what a link names.
-    private static func checkPlain(_ path: String) throws -> FileAttributeType? {
-        let attributes: [FileAttributeKey: Any]
-        do {
-            attributes = try FileManager.default.attributesOfItem(atPath: path)
-        } catch {
-            throw HostFileError.unreadable(path, error.localizedDescription)
-        }
-        let type = attributes[.type] as? FileAttributeType
-        let links = (attributes[.referenceCount] as? NSNumber)?.intValue ?? 1
-        guard type == .typeDirectory || (type == .typeRegular && links == 1) else {
-            throw HostFileError.notPlain(path)
-        }
-        return type
     }
 
     // The folder's names ignoring case, as SharePaths reads them. Below it, a name the guest gave in another case is
@@ -189,14 +170,6 @@ public struct HostFiles: HostFileSystem {
         return FileSink(
             handle: FileHandle(fileDescriptor: descriptor, closeOnDealloc: true),
             placing: PartialFile(folder: folder, partial: partial, name: name, path: path))
-    }
-
-    // tar unpacks in the folder opened along the path, and refuses links in what it unpacks.
-    public func extract(into folder: String) throws -> any HostByteSink {
-        let opened = try Self.openFolder(folder, creating: true)
-        let process = TarProcess(arguments: ["-x", "-f", "-"], in: opened, writesOutput: false)
-        try process.start()
-        return FileSink(handle: process.input, process: process)
     }
 }
 
@@ -344,7 +317,7 @@ public enum HostFileError: Error, CustomStringConvertible {
 }
 
 // Blocking reads and writes run on a queue of their own, away from Swift concurrency's threads.
-private final class BlockingIO: Sendable {
+final class BlockingIO: Sendable {
     private let queue = DispatchQueue(label: "com.osmates.OSMates.host-files")
 
     func run<Value: Sendable>(_ work: @escaping @Sendable () throws -> Value) async throws -> Value {
@@ -354,7 +327,7 @@ private final class BlockingIO: Sendable {
     }
 }
 
-private final class Hasher: Sendable {
+final class SHA256Stream: Sendable {
     private let state = Mutex(SHA256())
 
     func update(_ data: Data) {
@@ -370,7 +343,7 @@ private final class FileSource: HostByteSource {
     private let handle: FileHandle
     private let process: TarProcess?
     private let io = BlockingIO()
-    private let hasher = Hasher()
+    private let hasher = SHA256Stream()
 
     init(handle: FileHandle, process: TarProcess?) {
         self.handle = handle
@@ -398,15 +371,13 @@ private final class FileSource: HostByteSource {
 
 private final class FileSink: HostByteSink {
     private let handle: FileHandle
-    private let placing: PartialFile?
-    private let process: TarProcess?
+    private let placing: PartialFile
     private let io = BlockingIO()
-    private let hasher = Hasher()
+    private let hasher = SHA256Stream()
 
-    init(handle: FileHandle, placing: PartialFile? = nil, process: TarProcess? = nil) {
+    init(handle: FileHandle, placing: PartialFile) {
         self.handle = handle
         self.placing = placing
-        self.process = process
     }
 
     func write(_ data: Data) async throws {
@@ -417,21 +388,19 @@ private final class FileSink: HostByteSink {
     // The file appears under its own name only once it is complete.
     func finish() async throws -> String {
         try handle.close()
-        try await process?.waitForSuccess()
-        try placing?.place()
+        try await io.run { [placing] in try placing.place() }
         return hasher.hex
     }
 
     func cancel() async {
         try? handle.close()
-        process?.terminate()
-        placing?.discard()
+        placing.discard()
     }
 }
 
 // /usr/bin/tar through posix_spawn, which starts it in an open folder (POSIX.1-2024 posix_spawn_file_actions_addfchdir);
 // Process starts a program only in a folder named by its path.
-private final class TarProcess: Sendable {
+final class TarProcess: Sendable {
     private let arguments: [String]
     private let folder: FolderDescriptor?
     private let writesOutput: Bool
@@ -507,6 +476,8 @@ private final class TarProcess: Sendable {
             }?.resume()
         }
     }
+
+    var hasExited: Bool { status.withLock { $0 } != nil }
 
     func terminate() {
         guard status.withLock({ $0 }) == nil, let pid = child.withLock({ $0 }) else { return }

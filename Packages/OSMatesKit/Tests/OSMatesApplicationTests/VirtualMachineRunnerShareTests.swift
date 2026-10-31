@@ -244,6 +244,8 @@ extension VirtualMachineRunnerTests {
         let partial = URL(filePath: moved.from).deletingLastPathComponent().path
         #expect(partial.hasPrefix("/Users/dat/Downloads/.") && partial.hasSuffix(".partial"))
         #expect(files.removed == [partial], "the hidden folder goes")
+        #expect(files.fromGuest.map(\.path) == [partial])
+        #expect(files.fromGuest.map(\.unpacking) == [.items(["report.pdf"])])
         machine.finish(with: .stopped)
         await run.value
     }

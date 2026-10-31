@@ -127,8 +127,9 @@ public struct ClipboardFiles: Sendable {
         return names
     }
 
-    // Packs the files the guest's clipboard lists, as the user, and unpacks them into `folder` on the Mac. A file on
-    // the drive of one of `shares` is not copied: the Mac gets its path in the share's folder (ADR-0043).
+    // Packs the files the guest's clipboard lists, as the user, and unpacks them into `folder` on the Mac, quarantined;
+    // a name already in the folder is not replaced (ADR-0129). A file on the drive of one of `shares` is not copied:
+    // the Mac gets its path in the share's folder (ADR-0043).
     public func copyToMac(
         _ state: GuestClipboardState, into folder: String, shares: SharePaths? = nil, progress: Progress
     ) async throws -> ClipboardFileCopy {
@@ -163,13 +164,14 @@ public struct ClipboardFiles: Sendable {
     }
 
     // Packs the guest's files and folders as the user and unpacks them into `folder`, within the guest's own measure
-    // of them: `count` items of `bytes` bytes.
+    // of them: `count` items of `bytes` bytes. Only the listed names arrive, plain: a link would lead a program given
+    // the files out of the folder, to a file of the Mac's.
     private func unpack(_ paths: [String], count: Int, bytes: UInt64, into folder: String, progress: Progress)
         async throws -> ClipboardFileCopy
     {
         let arguments = try Self.packing(paths)
         let names = paths.map(GuestFile.lastComponent)
-        let sink = try host.extract(into: folder)
+        let sink = try host.extractFromGuest(into: folder, .items(names))
         let channel: any GuestProcessChannel
         do {
             channel = try await clipboard.startOnDesktop(arguments, takesInput: false)
@@ -183,12 +185,6 @@ public struct ClipboardFiles: Sendable {
             into: sink, from: channel, limit: limit, failure: "The guest could not pack the files"
         ) { received in
             await progress(bytes > 0 ? min(1, Double(received) / Double(bytes)) : nil)
-        }
-        // A link would lead a program given the files out of the folder, to a file of the Mac's.
-        do {
-            try host.checkPlainItems(names, in: folder)
-        } catch {
-            throw ServiceError.guestRequestFailed("The guest sent what is not only files and folders: \(error)")
         }
         return ClipboardFileCopy(paths: names.map { URL(filePath: folder).appending(path: $0).path }, bytes: received)
     }

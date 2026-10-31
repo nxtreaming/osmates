@@ -74,6 +74,9 @@ extension VirtualMachineToolbox {
                 "guest_path": string("An absolute path in the guest."),
             ], required: ["host_path", "guest_path"]),
     ]
+    private static let copiesOut: JSONValue = copies.merging([
+        "description": "Copied to the Mac afterwards; what arrives is quarantined, as a download is."
+    ])
 
     private static let machineTools: [MCPTool] = [
         MCPTool(
@@ -534,7 +537,8 @@ extension VirtualMachineToolbox {
             name: "vm_pull", title: "Copy from a virtual machine to the Mac",
             description: """
                 Copies a file or a folder from a running machine to this Mac, as a job with progress, and verifies a \
-                file by its SHA-256. A host_path that is a folder receives the item under its own name.
+                file by its SHA-256. A host_path that is a folder receives the item under its own name. What arrives \
+                is quarantined, as a download is.
                 """,
             inputSchema: object(
                 [
@@ -556,7 +560,7 @@ extension VirtualMachineToolbox {
             inputSchema: object(
                 commandProperties.merging([
                     "source": string("The machine to clone."), "snapshot": string("A snapshot of it to clone instead."),
-                    "copy_in": copies, "copy_out": copies, "queue": queue, "wait_seconds": waitSeconds,
+                    "copy_in": copies, "copy_out": copiesOut, "queue": queue, "wait_seconds": waitSeconds,
                     "workspace": object(
                         [
                             "host_path": string("A folder on this Mac, a git work tree's top or any other."),

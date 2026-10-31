@@ -281,6 +281,23 @@ final class Hook: Sendable {
         #expect(tar.runsOnDesktop)
     }
 
+    // Through the call that quarantines them, into a new folder of its own (ADR-0129).
+    @Test func filesFromTheGuestUnpackFromTheGuest() async throws {
+        let sync = await makeSync()
+        await sync.windowBecameKey()
+        try await settle()
+        guest.copyInGuest(ClipboardContent(files: ["C:\\Users\\dat\\Documents\\a.txt"]), fileBytes: 10)
+        try await settle()
+
+        await sync.windowResignedKey()
+
+        try await eventually { pasteboard.writes.count == 1 }
+        let copy = try #require(files.fromGuest.first)
+        #expect(files.fromGuest.count == 1)
+        #expect(copy.path.hasPrefix(folder + "/") && copy.unpacking == .items(["a.txt"]))
+        #expect(pasteboard.writes.first?.content.files == [copy.path + "/a.txt"])
+    }
+
     @Test func ignoresHostAndMacOrigins() async throws {
         let sync = await makeSync()
         await sync.windowBecameKey()

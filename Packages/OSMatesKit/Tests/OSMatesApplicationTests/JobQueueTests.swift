@@ -296,6 +296,7 @@ import Testing
         #expect(result.verification.status == .verified)
         #expect(control.guest[file: "/home/dat/notes.txt"] == Data("notes".utf8))
         #expect(status.progress?.fraction == 1)
+        #expect(host.fromGuest.isEmpty, "a copy into the guest is not one from it")
     }
 
     @Test func pushesAFolderThroughTheGuestsTar() async throws {
@@ -316,6 +317,7 @@ import Testing
         #expect(tar.arguments == ["tar", "-x", "-f", "-", "-C", "/home/dat", "--no-same-owner"])
         #expect(tar.user == "dat")
         #expect(tar.standardInput == Data("tar of /Users/dat/project as project".utf8))
+        #expect(host.fromGuest.isEmpty)
     }
 
     @Test func pullsAFileAndAFolder() async throws {
@@ -342,6 +344,28 @@ import Testing
         #expect(folder.state == .succeeded)
         #expect(host.extracted(into: "/Users/dat/logs") == Data("tar of the guest folder".utf8))
         #expect(control.guest.commands.last?.arguments == ["tar", "-c", "-f", "-", "-C", "/var/log", "."])
+        // Both through the calls that quarantine what a guest hands the Mac (ADR-0129).
+        #expect(host.fromGuest.map(\.path) == ["/Users/dat/out/syslog", "/Users/dat/logs"])
+        #expect(host.fromGuest.map(\.unpacking) == [nil, .tree])
+    }
+
+    // A volume that keeps no quarantine refuses what a guest hands it, and the job says why (ADR-0129).
+    @Test func aPullWhereNoQuarantineIsKeptFails() async throws {
+        _ = try await runningMachine()
+        control.guest[file: "/var/log/syslog"] = Data("log".utf8)
+        host.keepsNoQuarantine = true
+
+        let status = try await finished(
+            jobs.startJob(
+                .transfer(
+                    FileTransfer(
+                        machine: "dev", direction: .pull,
+                        paths: FileCopy(host: "/Volumes/stick/syslog", guest: "/var/log/syslog")))))
+
+        #expect(status.state == .failed)
+        let failure = String(describing: status.failure)
+        #expect(failure.contains("keeps no quarantine"), "\(failure)")
+        #expect(host[file: "/Volumes/stick/syslog"] == nil)
     }
 
     // MARK: - Disposable runs
@@ -378,6 +402,7 @@ import Testing
         #expect(run.copiedOut.first?.verification.status == .verified)
         #expect(control.guest[file: "/tmp/input.txt"] == Data("in".utf8))
         #expect(host[file: "/Users/dat/result.txt"] == Data("out".utf8))
+        #expect(host.fromGuest.map(\.path) == ["/Users/dat/result.txt"], "copied out through the quarantining call")
         #expect(try await output.read(.standardOutput, of: job.id, at: 0, length: 10) == Data("ran".utf8))
         // The clone is stopped and, being ephemeral, deleted once its worker says so and ends.
         #expect(control.stopCount > 0)

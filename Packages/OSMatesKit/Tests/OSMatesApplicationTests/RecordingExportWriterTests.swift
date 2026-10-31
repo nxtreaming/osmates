@@ -49,6 +49,7 @@ import Testing
         #expect(problems.contains { $0.hasPrefix("trees/3.json is missing from the recording") })
         #expect(files[file: "/out/images/a.png"] == png)
         #expect(files[file: "/out/casts/job.cast"] == Data("changed".utf8), "the rest is written")
+        #expect(files.fromGuest.isEmpty, "an export is OSMates' own files, not a guest's (ADR-0129)")
     }
 
     @Test func writesTheDocumentWithRelativePaths() async throws {

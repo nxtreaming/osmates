@@ -32,7 +32,7 @@ import Testing
 
         let from = try await channel(guest, ["tar", "-c", "-f", "-"])
         let received = try await GuestArchiveStream.receive(
-            into: try host.extract(into: "/out"), from: from, failure: "pack"
+            into: try host.extractFromGuest(into: "/out", .tree), from: from, failure: "pack"
         ) { _ in }
         #expect(received == 10)
         #expect(host.extracted(into: "/out") == Data("an archive".utf8))
@@ -45,7 +45,7 @@ import Testing
 
         await #expect {
             _ = try await GuestArchiveStream.receive(
-                into: try host.extract(into: "/out"), from: from, limit: 10, failure: "pack"
+                into: try host.extractFromGuest(into: "/out", .tree), from: from, limit: 10, failure: "pack"
             ) { _ in }
         } throws: { error in
             String(describing: error).contains("passed 10 bytes")
@@ -59,7 +59,8 @@ import Testing
 
         await #expect(throws: ServiceError.guestRequestFailed("The guest's tar could not pack: no such file")) {
             _ = try await GuestArchiveStream.receive(
-                into: try host.extract(into: "/out"), from: from, failure: "The guest's tar could not pack"
+                into: try host.extractFromGuest(into: "/out", .tree), from: from,
+                failure: "The guest's tar could not pack"
             ) { _ in }
         }
     }
@@ -84,7 +85,9 @@ import Testing
         guest.endless = ["tar"]
         let from = try await channel(guest, ["tar", "-c", "-f", "-"])
         let receiving = Task {
-            try await GuestArchiveStream.receive(into: try host.extract(into: "/out"), from: from, failure: "pack") {
+            try await GuestArchiveStream.receive(
+                into: try host.extractFromGuest(into: "/out", .tree), from: from, failure: "pack"
+            ) {
                 _ in
             }
         }
