@@ -60,6 +60,9 @@ public actor VirtualMachineSupervisor {
         var waitsForPlace = false
         // Windows shows its basic display after a fall back the worker recorded in this boot (ADR-0114).
         var displayFellBack = false
+        // The Mac's answer when a run with Rosetta started, and the guest's answer since (ADR-0134).
+        var rosettaAtStart: RosettaAvailability?
+        var rosettaGuest: RosettaGuest?
 
         // The pid it reported, or the one osmatesd launched.
         func isWorker(_ worker: Int32) -> Bool {
@@ -285,6 +288,8 @@ public actor VirtualMachineSupervisor {
     private var discardingUpdatesMemory: Set<VirtualMachineID> = []
     // The macOS of the last run whose guest network connected (ADR-0104).
     private let systems: (any HostSystemHistory)?
+    // VZLinuxRosettaDirectoryShare.availability, read at each start of a run with Rosetta (ADR-0134).
+    private let rosettaAvailability: @Sendable () -> RosettaAvailability
     // macOS machines past the framework's two wait in line (ADR-0104).
     private var macOSQueue = MacOSQueue()
     // A start or an installation that took a place, until its worker's record holds it.
@@ -320,9 +325,11 @@ public actor VirtualMachineSupervisor {
         build: AppBuild? = nil,
         gate: UpdateGate = UpdateGate(),
         audit: (any AuditRecorder)? = nil,
-        systems: (any HostSystemHistory)? = nil
+        systems: (any HostSystemHistory)? = nil,
+        rosettaAvailability: @escaping @Sendable () -> RosettaAvailability = { .installed }
     ) {
         self.systems = systems
+        self.rosettaAvailability = rosettaAvailability
         self.build = build
         self.gate = gate
         self.audit = audit
@@ -747,6 +754,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         _ spec: VirtualMachineSpec, installation: MachineAssignment.Installation?, lock: URL? = nil,
         opensWindow: Bool = true, startNote: String? = nil, afterUpdate: AfterUpdate? = nil, savedFirst: String? = nil
     ) async throws -> VirtualMachineStatus {
+        var spec = spec
+        var startNote = startNote
         try await gate.allowLaunch()
         do {
             try spec.validate()
@@ -769,11 +778,24 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
             try refuseWhileBusy(spec.id, name: spec.name)
         }
+        // A cold start goes without Rosetta on a Mac that lacks it; saved memory holds its share, so a suspension stays
+        // until the person starts it from its disk (ADR-0134).
+        let rosettaAtStart = spec.rosetta == true ? rosettaAvailability() : nil
+        if let rosettaAtStart, rosettaAtStart != .installed {
+            if spec.savedState == .suspension {
+                throw ServiceError.rosettaNeededBySavedMemory(machine: spec.name, availability: rosettaAtStart)
+            }
+            spec.rosetta = nil
+            startNote = [startNote, rosettaAtStart.startNote].compactMap(\.self).joined(separator: " ")
+        }
         let status = VirtualMachineStatus(id: spec.id, name: spec.name, state: .starting, display: spec.display)
         records[spec.id] = Record(
             spec: spec, status: status, lock: lock, installation: installation, opensWindow: opensWindow,
-            startNote: startNote, savedFirst: savedFirst, afterUpdate: afterUpdate)
+            startNote: startNote, savedFirst: savedFirst, afterUpdate: afterUpdate, rosettaAtStart: rosettaAtStart)
         append(.state(.starting, detail: nil), for: spec.id, name: spec.name)
+        if let rosettaAtStart, rosettaAtStart != .installed {
+            append(.rosettaUnavailable(rosettaAtStart), for: spec.id, name: spec.name)
+        }
         do {
             let worker = try await launcher.launch(spec.id)
             if worker > 0 {
@@ -1225,6 +1247,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if info.forwards == nil {
             info.forwards = Self.stopped(configuration?.forwards ?? record?.spec.forwards)
         }
+        info.rosetta = rosettaStatus(of: configuration, record, suspension: info.status.suspension)
         if let configuration {
             if info.agent?.identity != nil, configuration.firstAgentAnswer == nil {
                 // An answer this osmatesd did not hear, as while it restarted, counts as the first. A setting change
@@ -1241,6 +1264,25 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
         }
         return info
+    }
+
+    // A spec file's run asked for Rosetta whether or not it got it; the Mac's answer is the start's while it runs, and
+    // a resume has the share its memory was saved with (ADR-0134).
+    private func rosettaStatus(of configuration: MachineConfiguration?, _ record: Record?, suspension: Suspension?)
+        -> RosettaStatus?
+    {
+        let running = record.flatMap { $0.status.state.isFinal ? nil : $0 }
+        guard configuration?.takesRosetta ?? running?.spec.takesRosetta ?? false else { return nil }
+        let on =
+            configuration.map { $0.rosetta == true }
+            ?? (running?.spec.rosetta == true || running?.rosettaAtStart != nil)
+        guard let running else {
+            return RosettaStatus(
+                on: on, availability: rosettaAvailability(), saved: suspension.map { $0.rosetta == true })
+        }
+        return RosettaStatus(
+            on: on, availability: running.rosettaAtStart ?? rosettaAvailability(),
+            inThisRun: running.spec.rosetta == true, guest: running.rosettaGuest)
     }
 
     // config.json is read and written whole, as a setting change does in its turn.
@@ -1445,6 +1487,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.shortcutsNotOnThisGuest(error.description)
         } catch let error as SoundError {
             throw ServiceError.soundNotOnThisMachine(error.description)
+        } catch let error as RosettaError {
+            throw ServiceError.rosettaNotOnThisMachine(error.description)
         } catch let error as ResourceLimitsError {
             throw ServiceError.settingOutOfRange(error.description)
         } catch let error as ProcessorModelError {
@@ -2974,8 +3018,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             snapshotName: drivers.snapshot.name)
     }
 
-    // A suspended machine resumes as it was saved: its seed stays, and its network and tools share as the save had them
-    // (ADR-0064, ADR-0093 point 13).
+    // A suspended machine resumes as it was saved: its seed stays, and its network, tools share and Rosetta as the save
+    // had them (ADR-0064, ADR-0093 point 13, ADR-0134).
     private func start(
         _ machine: MachineConfiguration, _ plan: StartPlan, options: StartOptions, marked: AfterUpdate?,
         savedFirst: String?, drivers: WindowsDriverPass?
@@ -3002,6 +3046,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if spec.macGuestTools != nil {
                 spec.macGuestTools = suspension.macGuestTools ?? true
             }
+            spec.rosetta = suspension.rosetta
             return try await launch(
                 spec, installation: nil, lock: library.machineLock(of: machine.id), opensWindow: options.opensWindow,
                 startNote: "Resumed from memory saved \(suspension.savedAt.formatted(.iso8601)).", afterUpdate: marked,
@@ -3181,6 +3226,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             snapshot.withoutNetwork =
                 includingMemory && records[machine.id]?.spec.network == nil && machine.network != nil
             snapshot.macGuestTools = includingMemory ? records[machine.id]?.spec.macGuestTools : nil
+            snapshot.rosetta = includingMemory ? records[machine.id]?.spec.rosetta : nil
             do {
                 snapshot.isCrashConsistent = try await !control.snapshot(
                     into: library.stagedSnapshot(snapshot, of: machine), includingMemory: includingMemory)
@@ -3203,6 +3249,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     snapshot.hostBuild = suspension.hostBuild
                     snapshot.withoutNetwork = suspension.withoutNetwork && machine.network != nil
                     snapshot.macGuestTools = suspension.macGuestTools
+                    snapshot.rosetta = suspension.rosetta
                 } else {
                     // A record that cannot be read does not say whether the agent flushed the disks.
                     snapshot.isCrashConsistent = held.suspension?.flushed != true
@@ -3333,7 +3380,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         var spec = library.spec(for: reverted)
         let status: VirtualMachineStatus
         let lock = library.machineLock(of: machine.id)
-        if target.includesMemory {
+        // Memory with Rosetta's share does not restore without it: the reverted disk starts instead, as when memory
+        // does not load (ADR-0134).
+        if target.includesMemory, target.rosetta == true, rosettaAvailability() != .installed {
+            status = try await coldStart(
+                reverted, options: run ?? StartOptions(),
+                startNote:
+                    "Started from \(target.name)'s disk: its memory has Rosetta, which this Mac doesn't have now.")
+        } else if target.includesMemory {
             spec.savedState = .snapshot(library.savedState(of: target, of: machine))
             if target.withoutNetwork {
                 spec.network = nil
@@ -3342,6 +3396,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if spec.macGuestTools != nil {
                 spec.macGuestTools = target.macGuestTools ?? true
             }
+            spec.rosetta = target.rosetta
             status = try await launch(spec, installation: nil, lock: lock, opensWindow: run?.opensWindow ?? true)
         } else if let run {
             status = try await coldStart(reverted, options: run)
@@ -4325,6 +4380,11 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         }
         if case .suspendable(let can) = event, records[id]?.status.state.isFinal == false {
             records[id]?.status.canSuspend = can
+        }
+        switch event {
+        case .rosettaRegistered(let byGuest): records[id]?.rosettaGuest = .registered(byGuest: byGuest)
+        case .rosettaNotRegistered(let reason): records[id]?.rosettaGuest = .failed(reason: reason)
+        default: break
         }
     }
 }

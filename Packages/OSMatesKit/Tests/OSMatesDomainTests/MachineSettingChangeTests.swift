@@ -283,4 +283,36 @@ import Testing
         #expect(machine.startsAtLogin == nil, "off is absent")
         #expect(off.description == "start at login off")
     }
+
+    // It adds a device, so only a stopped machine takes it, and only a Linux guest of Virtualization.framework
+    // (ADR-0134 decision 1).
+    @Test func rosettaChangesWhileStopped() throws {
+        var machine = Self.machine(.linux)
+        var spec = Self.spec(of: machine)
+        let before = spec
+        let on = MachineSettingChange.rosetta(true)
+
+        try on.validate(for: spec)
+        on.apply(to: &machine)
+        on.apply(to: &spec)
+
+        #expect(on.timing == .whileStopped)
+        #expect(machine.rosetta == true && spec == before, "a running machine's spec never takes it")
+        #expect(Self.spec(of: machine).rosetta == true, "the next start has it")
+        #expect(on.description == "Rosetta on")
+        let off = MachineSettingChange.rosetta(false)
+        off.apply(to: &machine)
+        #expect(machine.rosetta == nil, "off is absent")
+        #expect(off.description == "Rosetta off")
+
+        for system in [GuestOperatingSystem.macOS, .windows] {
+            var other = Self.machine(system)
+            other.display = DisplaySpec(width: 1920, height: 1080)
+            #expect(throws: RosettaError.notOnThisMachine) { try on.validate(for: Self.spec(of: other)) }
+            #expect(throws: RosettaError.notOnThisMachine) { try off.validate(for: Self.spec(of: other)) }
+        }
+        var firmware = Self.spec(of: Self.machine(.windows))
+        firmware.guestSystem = .linux
+        #expect(throws: RosettaError.notOnThisMachine) { try on.validate(for: firmware) }
+    }
 }

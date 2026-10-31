@@ -109,6 +109,11 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var keyboardLayoutFailure = ServiceError.guestFeatureUnavailable("keyboard/layout is not available here.")
         var keyboardLayoutDelay = Duration.zero
         var keyboardLayoutRequests = 0
+        // rosetta/register: each request's `again`, and its answer (ADR-0134).
+        var rosettaRequests: [Bool] = []
+        var rosettaRefusal: ServiceError?
+        var rosettaByGuest = false
+        var rosettaDelay = Duration.zero
         var diskGrowthAnswers: [GuestDiskGrowth] = []
         var diskGrowthRefusal: ServiceError?
         var diskGrowths: [UInt64] = []
@@ -1379,6 +1384,43 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         return try state.withLock { state in
             guard let layout = state.keyboardLayout else { throw state.keyboardLayoutFailure }
             return layout
+        }
+    }
+
+    public var rosettaRequests: [Bool] {
+        state.withLock { $0.rosettaRequests }
+    }
+
+    // What rosetta/register throws, such as the guest's reason; nil registers.
+    public var rosettaRefusal: ServiceError? {
+        get { state.withLock { $0.rosettaRefusal } }
+        set { state.withLock { $0.rosettaRefusal = newValue } }
+    }
+
+    public var rosettaByGuest: Bool {
+        get { state.withLock { $0.rosettaByGuest } }
+        set { state.withLock { $0.rosettaByGuest = newValue } }
+    }
+
+    // How long the answer takes, as a guest whose virtio-fs mount is slow.
+    public var rosettaDelay: Duration {
+        get { state.withLock { $0.rosettaDelay } }
+        set { state.withLock { $0.rosettaDelay = newValue } }
+    }
+
+    public func registerRosetta(again: Bool) async throws -> Bool {
+        try await answer("rosetta/register")
+        let delay = state.withLock { state in
+            state.rosettaRequests.append(again)
+            return state.rosettaDelay
+        }
+        if delay > .zero {
+            try await Task.sleep(for: delay)
+        }
+        try checkConnected()
+        return try state.withLock { state in
+            if let refusal = state.rosettaRefusal { throw refusal }
+            return state.rosettaByGuest
         }
     }
 

@@ -129,10 +129,25 @@ let hostNetwork = SystemHostNetwork()
         let bytes = UserDefaults.standard.integer(forKey: "TestLibraryFree")
         return bytes > 0 ? UInt64(bytes) : nil
     }
+    // A Mac without Rosetta for Linux, which macOS 27 always has (ADR-0134).
+    let testRosetta: @Sendable () -> RosettaAvailability? = {
+        UserDefaults.standard.string(forKey: "TestRosettaAvailability").flatMap(RosettaAvailability.init(rawValue:))
+    }
 #else
     let roomToRun: @Sendable () -> UInt64 = { HostRoom.toRun }
     let libraryFree: @Sendable () -> UInt64? = { nil }
+    let testRosetta: @Sendable () -> RosettaAvailability? = { nil }
 #endif
+// Read at each start of a machine with Rosetta, as an install or a later macOS changes it (ADR-0134).
+let rosettaAvailability: @Sendable () -> RosettaAvailability = {
+    if let answer = testRosetta() { return answer }
+    return switch VZLinuxRosettaDirectoryShare.availability {
+    case .installed: .installed
+    case .notInstalled: .notInstalled
+    case .notSupported: .notSupported
+    @unknown default: .notSupported
+    }
+}
 // What an earlier osmatesd left is what was born before this one started; what this one stages is not (ADR-0124).
 let startedAt = Date.now
 let store = FileMachineStore(
@@ -190,7 +205,8 @@ let supervisor = VirtualMachineSupervisor(
     build: installed.own.build,
     gate: gate,
     audit: trail,
-    systems: DefaultsHostSystemHistory()
+    systems: DefaultsHostSystemHistory(),
+    rosettaAvailability: rosettaAvailability
 )
 let recorder = SessionRecorder(store: recordingStore, source: supervisor, audit: trail)
 // What the person is told: osmatesd decides, and only the app posts (ADR-0110).

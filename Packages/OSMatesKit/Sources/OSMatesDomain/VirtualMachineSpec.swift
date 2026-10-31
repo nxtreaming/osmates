@@ -46,6 +46,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var basicDisplay: Bool?
     // The app's Windows driver set the worker installs once the agent answers, after the snapshot named (ADR-0114).
     public var windowsDriverPass: WindowsDriverPass?
+    // Rosetta for Linux's share, for a Linux guest of Virtualization.framework; a spec file may leave it out, which is
+    // none (ADR-0134).
+    public var rosetta: Bool?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -73,7 +76,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         keepsMacAwake: Bool? = nil,
         guestKeyboard: String? = nil,
         basicDisplay: Bool? = nil,
-        windowsDriverPass: WindowsDriverPass? = nil
+        windowsDriverPass: WindowsDriverPass? = nil,
+        rosetta: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -101,6 +105,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.guestKeyboard = guestKeyboard
         self.basicDisplay = basicDisplay
         self.windowsDriverPass = windowsDriverPass
+        self.rosetta = rosetta
     }
 
     public func validate() throws {
@@ -178,6 +183,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         if sound != nil, boot.engine != .hypervisor {
             throw VirtualMachineSpecError.invalidSound(.notOnThisEngine)
         }
+        if rosetta == true, !takesRosetta {
+            throw VirtualMachineSpecError.invalidRosetta(.notOnThisMachine)
+        }
         try validateWindowsDisplayAndDrivers()
     }
 
@@ -196,6 +204,15 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     // A display that is not Windows' basic display (ADR-0114).
     public var hasVirtioGPU: Bool {
         display != nil && basicDisplay != true
+    }
+
+    // A kernel booted directly is Linux whether the spec names it or not.
+    public var takesRosetta: Bool {
+        switch boot {
+        case .linuxKernel: guestSystem == nil || guestSystem == .linux
+        case .uefi: guestSystem == .linux
+        case .macOS, .firmware: false
+        }
     }
 
     public static let minimumMemorySize: UInt64 = 128 * 1024 * 1024
@@ -451,6 +468,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case basicDisplayWithoutDisplay
     case driversNotHere
     case driversOnBasicDisplay
+    case invalidRosetta(RosettaError)
 }
 
 extension VirtualMachineSpecError: CustomStringConvertible {
@@ -501,6 +519,8 @@ extension VirtualMachineSpecError: CustomStringConvertible {
             "Only a Windows machine on OSMates' engine installs the app's Windows drivers."
         case .driversOnBasicDisplay:
             "A start on the basic display installs no drivers."
+        case .invalidRosetta(let error):
+            error.description
         }
     }
 }

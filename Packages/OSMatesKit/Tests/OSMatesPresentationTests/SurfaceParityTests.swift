@@ -22,6 +22,7 @@ import Testing
                     from: HostSystem(version: "27.0", build: "26A428"),
                     to: HostSystem(version: "27.0.1", build: "26A434")))),
         .hardwareModelUnsupported(machine: "mac3", installedOn: "27.2 (26C100)", runningOn: "27.0.1 (26A434)"),
+        .rosettaNeededBySavedMemory(machine: "dev", availability: .notInstalled),
     ]
 
     @Test(arguments: errors) func everySurfaceSaysTheSameWords(_ error: ServiceError) throws {

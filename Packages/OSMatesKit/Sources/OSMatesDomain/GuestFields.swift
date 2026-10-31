@@ -43,6 +43,7 @@ public enum GuestFields {
             "agent.session.user", "clipboard.channel.ready.user", "clipboard.channel.locked.user",
             "clipboard.channel.unavailable._0", "clipboard.channel.failed._0", "clipboard.lastCarry.leftOut.*.reason",
             "shares.*.problem", "shares.*.guestPath", "shares.*.unmounted", "shares.*.eventsOff",
+            "rosetta.guest.failed.reason",
         ] + under("agent.guest", guestInfo) + under("agent.readiness", readiness)
         + under("configuration", configuration) + under("snapshots.*", snapshot)
 
@@ -53,7 +54,7 @@ public enum GuestFields {
         "kind.sharesMounted.root", "kind.sharesNotMounted.reason", "kind.shareReplayOff.reason",
         "kind.workspaceKept.reason", "kind.workspaceForgotten.reason", "kind.stopCodeShown._0.name",
         "kind.guestKernelFault._0.message", "kind.windowsDriversInstalled._0.results.*.output",
-        "kind.windowsDriversNotInstalled.reason",
+        "kind.windowsDriversNotInstalled.reason", "kind.rosettaNotRegistered.reason",
     ]
 
     public static func under(_ prefix: GuestPath, _ paths: [GuestPath]) -> [GuestPath] {

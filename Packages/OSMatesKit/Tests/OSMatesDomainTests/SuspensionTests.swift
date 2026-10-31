@@ -15,6 +15,16 @@ import Testing
         #expect(decoded.savedAt == Date(timeIntervalSince1970: 1_790_000_100))
     }
 
+    // Its resume has the Rosetta share its run had, whatever the setting says by then (ADR-0134).
+    @Test func recordsRosetta() throws {
+        #expect(try Suspension.decode(suspension.encoded()).rosetta == nil, "absent is none")
+        var withRosetta = suspension
+        withRosetta.rosetta = true
+        let object = try #require(JSONSerialization.jsonObject(with: withRosetta.encoded()) as? [String: Any])
+        #expect(object["rosetta"] as? Bool == true)
+        #expect(try Suspension.decode(withRosetta.encoded()) == withRosetta)
+    }
+
     @Test func saysWhenItWasSavedWhatItTakesAndWhetherTheDisksWereFlushed() {
         let size = UInt64(5_200_000_000).formatted(.byteCount(style: .file))
         #expect(suspension.summary == "saved 2026-09-21T14:15:00Z, \(size), its disks flushed")

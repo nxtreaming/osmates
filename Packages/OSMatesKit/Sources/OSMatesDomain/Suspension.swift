@@ -14,10 +14,13 @@ public struct Suspension: Codable, Hashable, Sendable {
     public var withoutNetwork: Bool
     // Whether a macOS machine's run had the tools share, which its resume needs to have too; nil had it (ADR-0093).
     public var macGuestTools: Bool?
+    // Whether a Linux machine's run had Rosetta's share, which its resume has too whatever the setting says; nil had
+    // none (ADR-0134).
+    public var rosetta: Bool?
 
     public init(
         savedAt: Date, hostBuild: String?, bytes: UInt64, flushed: Bool, withoutNetwork: Bool = false,
-        macGuestTools: Bool? = nil
+        macGuestTools: Bool? = nil, rosetta: Bool? = nil
     ) {
         // suspension.json keeps whole seconds.
         self.savedAt = Date(timeIntervalSince1970: savedAt.timeIntervalSince1970.rounded(.down))
@@ -26,6 +29,7 @@ public struct Suspension: Codable, Hashable, Sendable {
         self.flushed = flushed
         self.withoutNetwork = withoutNetwork
         self.macGuestTools = macGuestTools
+        self.rosetta = rosetta
     }
 
     // "saved 2026-10-26T09:12:40Z, 5.2 GB, its disks flushed"

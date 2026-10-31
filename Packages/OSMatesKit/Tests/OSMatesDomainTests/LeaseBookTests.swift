@@ -220,6 +220,16 @@ import Testing
         #expect(decoded.session?.isLive == false)
     }
 
+    // A memory snapshot's revert has the Rosetta share its run had (ADR-0134).
+    @Test func recordsRosetta() throws {
+        var record = SnapshotRecord(
+            name: "memory", includesMemory: true,
+            hardware: MachineHardware(cpuCount: 2, memorySize: 4 << 30, diskSize: 32 << 30, display: nil))
+        #expect(try SnapshotRecord.decode(try record.encoded()).rosetta == nil, "absent is none")
+        record.rosetta = true
+        #expect(try SnapshotRecord.decode(try record.encoded()).rosetta == true)
+    }
+
     @Test func aSessionsNameFitsAHundredCharacters() throws {
         let date = try #require(
             Calendar(identifier: .gregorian).date(

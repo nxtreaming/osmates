@@ -46,6 +46,36 @@ import Testing
         #expect(audited?.op == "suspendable" && audited?.detail["can"] == AuditValue(false))
     }
 
+    // ADR-0134: a start without Rosetta names Apple's command only where it helps; the guest's reason is a guest piece,
+    // and none of them reaches the audit trail.
+    @Test func rosettaEvents() throws {
+        let notInstalled = VirtualMachineEvent.Kind.rosettaUnavailable(.notInstalled)
+        #expect(
+            notInstalled.description
+                == "started without Rosetta: Rosetta for Linux isn't installed on this Mac")
+        #expect(
+            VirtualMachineEvent.Kind.rosettaUnavailable(.notSupported).description
+                == "started without Rosetta: this Mac doesn't support Rosetta for Linux")
+        #expect(
+            VirtualMachineEvent.Kind.rosettaRegistered(byGuest: false).description
+                == "the guest runs x86_64 Linux programs through Rosetta")
+        #expect(
+            VirtualMachineEvent.Kind.rosettaRegistered(byGuest: true).description
+                == "the guest runs x86_64 Linux programs through its own entry for Rosetta")
+        let failed = VirtualMachineEvent.Kind.rosettaNotRegistered(reason: "no virtiofs")
+        #expect(failed.text.pieces == [.host("the guest did not set up Rosetta: "), .guest("no virtiofs")])
+        #expect(failed.description == "the guest did not set up Rosetta: no virtiofs")
+        for kind in [notInstalled, .rosettaRegistered(byGuest: false), failed] {
+            #expect(kind.audited == nil, "\(kind)")
+            let event = VirtualMachineEvent(
+                sequence: 5, machine: VirtualMachineID(), name: "dev", date: Date(timeIntervalSince1970: 1_790_000_000),
+                kind: kind)
+            #expect(try JSONDecoder().decode(VirtualMachineEvent.self, from: JSONEncoder().encode(event)) == event)
+        }
+        #expect(GuestFields.event.contains("kind.rosettaNotRegistered.reason"))
+        #expect(GuestFields.machineInfo.contains("rosetta.guest.failed.reason"))
+    }
+
     // ADR-0123 point 10: a machine left out of the person's login, with why, which the audit trail keeps.
     @Test func saysWhyAMachineDidNotStartAtLogin() throws {
         let explanation = Explanation(

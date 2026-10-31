@@ -141,6 +141,31 @@ public struct CloudInitSeed: Hashable, Sendable {
 
         """
 
+    // Registers Rosetta at each boot of a systemd guest from the one after the per-boot script enables it, before the
+    // guest's services and their containers start, and after systemd-binfmt, which drops every entry it did not
+    // register. Without the share it does nothing; an error exit goes to the journal, a timeout fails only the unit,
+    // and the boot goes on (ADR-0134).
+    static let rosettaUnitPath = "/etc/systemd/system/osmates-rosetta.service"
+
+    static let rosettaUnit = """
+        [Unit]
+        Description=OSMates Rosetta for x86_64 programs
+        DefaultDependencies=no
+        After=local-fs.target systemd-binfmt.service
+        Before=sysinit.target shutdown.target
+        Conflicts=shutdown.target
+
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        ExecStart=-\(agentPath) rosetta
+        TimeoutStartSec=10s
+
+        [Install]
+        WantedBy=sysinit.target
+
+        """
+
     // cloud-init runs per-boot scripts on every boot, including the first. The same script is on the seed as
     // `osmates-install`, which a person runs in a guest without cloud-init (ADR-0090).
     static let agentInstallScriptPath = "/var/lib/cloud/scripts/per-boot/osmates-agent"
@@ -211,8 +236,11 @@ public struct CloudInitSeed: Hashable, Sendable {
         if [ -d /run/systemd/system ]; then
             cat > \(agentUnitPath) << 'EOF'
         \(agentUnit)EOF
+            cat > \(rosettaUnitPath) << 'EOF'
+        \(rosettaUnit)EOF
             systemctl daemon-reload
             systemctl enable osmates-agent.service
+            systemctl enable osmates-rosetta.service
             if [ "$status" = changed ]; then
                 systemctl restart osmates-agent.service
             else

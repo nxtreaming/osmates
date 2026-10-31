@@ -25,6 +25,8 @@ public enum VirtualizationError: Error, Sendable, Equatable {
     // The framework did not save the memory of a machine that serves these shares.
     case saveRefusedWithShares([String], String)
     case realTimeClockUnavailable
+    // Rosetta for Linux was not available when the machine was made, though osmatesd found it at the start.
+    case rosettaUnavailable(String)
 }
 
 extension VirtualizationError: CustomStringConvertible {
@@ -77,6 +79,8 @@ extension VirtualizationError: CustomStringConvertible {
                 + "every machine."
         case .realTimeClockUnavailable:
             "Virtualization.framework keeps the machine's real-time clock, which OSMates does not set."
+        case .rosettaUnavailable(let reason):
+            "Rosetta for Linux is not available: \(reason)"
         }
     }
 }

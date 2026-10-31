@@ -4,7 +4,8 @@ import Foundation
 // the network change only while the machine is stopped, the snapshot policy and recording at any time (ADR-0079,
 // ADR-0101), forwards while it runs too (ADR-0084), and an engine machine's processor name while it is stopped
 // (ADR-0096); an engine machine's mute and microphone while it runs too (ADR-0099), whether a machine keeps the Mac
-// awake on either engine (ADR-0109), and whether it starts at login at any time (ADR-0123).
+// awake on either engine (ADR-0109), whether it starts at login at any time (ADR-0123), and a Linux machine's Rosetta
+// while it is stopped, as it adds a device (ADR-0134).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
     case clipboard(ClipboardSharing)
     // Adds a share, or replaces the one of its name, as its Read Only flag does (ADR-0043).
@@ -25,6 +26,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     case microphone(Bool)
     case keepsMacAwake(Bool)
     case startsAtLogin(Bool)
+    case rosetta(Bool)
 
     public enum Timing: String, Codable, Hashable, Sendable {
         // The running machine's worker applies it first.
@@ -38,7 +40,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     public var timing: Timing {
         switch self {
         case .clipboard, .share, .unshare, .shortcuts, .forward, .unforward, .mute, .microphone, .keepsMacAwake: .live
-        case .cpuCount, .memorySize, .network, .processorName: .whileStopped
+        case .cpuCount, .memorySize, .network, .processorName, .rosetta: .whileStopped
         case .snapshotPolicy, .recording, .startsAtLogin: .anyTime
         }
     }
@@ -79,6 +81,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             break
         case .mute, .microphone:
             guard spec.boot.engine == .hypervisor else { throw SoundError.notOnThisEngine }
+        case .rosetta:
+            guard spec.takesRosetta else { throw RosettaError.notOnThisMachine }
         }
     }
 
@@ -97,6 +101,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .mute, .microphone: configuration.sound = applied(to: configuration.sound)
         case .keepsMacAwake(let on): configuration.keepsMacAwake = on ? true : nil
         case .startsAtLogin(let on): configuration.startsAtLogin = on ? true : nil
+        case .rosetta(let on): configuration.rosetta = on ? true : nil
         }
     }
 
@@ -109,7 +114,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .forward, .unforward: spec.forwards = Self.recorded(applied(to: spec.forwards ?? []))
         case .mute, .microphone: spec.sound = applied(to: spec.sound)
         case .keepsMacAwake(let on): spec.keepsMacAwake = on ? true : nil
-        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin: break
+        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .rosetta:
+            break
         }
     }
 
@@ -179,6 +185,7 @@ extension MachineSettingChange: CustomStringConvertible {
         case .microphone(let on): "microphone \(on ? "on" : "off")"
         case .keepsMacAwake(let on): "keep the Mac awake \(on ? "on" : "off")"
         case .startsAtLogin(let on): "start at login \(on ? "on" : "off")"
+        case .rosetta(let on): "Rosetta \(on ? "on" : "off")"
         }
     }
 }

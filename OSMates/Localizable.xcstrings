@@ -1475,6 +1475,12 @@
         }
       }
     },
+    "Its saved memory has Rosetta, which isn’t installed on this Mac, so it starts only from its disk." : {
+
+    },
+    "Its saved memory has Rosetta, which this Mac doesn’t support, so it starts only from its disk." : {
+
+    },
     "Its saved memory is discarded, with what was open in it. You can’t undo this." : {
 
     },
@@ -1583,6 +1589,9 @@
 
     },
     "Linux grows its root file system to fill the disk at its next start." : {
+
+    },
+    "Linux programs built for Intel processors run through Rosetta. Programs that load libraries need their x86_64 libraries in the guest." : {
 
     },
     "Listening" : {
@@ -2339,6 +2348,9 @@
     "Revoke Everything…" : {
 
     },
+    "Rosetta for Linux isn’t installed on this Mac." : {
+
+    },
     "Run Linux, macOS and Windows machines on this Mac, for you and your AI agents." : {
 
     },
@@ -2355,6 +2367,9 @@
 
     },
     "Run programs as an administrator, “%@” or the system" : {
+
+    },
+    "Run x86_64 programs with Rosetta" : {
 
     },
     "Running" : {
@@ -2804,6 +2819,9 @@
     "The guest agent has never answered: the image may lack cloud-init, or systemd and OpenRC. Run this as root in the guest:" : {
 
     },
+    "The guest didn’t set up Rosetta: %@" : {
+
+    },
     "The gzip file cannot be read: %@." : {
 
     },
@@ -3011,6 +3029,9 @@
 
     },
     "This Mac already has a newer file for this license." : {
+
+    },
+    "This Mac doesn’t support Rosetta for Linux." : {
 
     },
     "This Mac gives a machine at most %@ of memory." : {

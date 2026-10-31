@@ -108,6 +108,11 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case windowsDriversInstalling(set: String, snapshot: String)
         case windowsDriversInstalled(WindowsDriverReport)
         case windowsDriversNotInstalled(reason: String, retries: Bool)
+        // A run of a machine with Rosetta started without it, and why; the guest registered it, once a run, or did not,
+        // once each new reason (ADR-0134).
+        case rosettaUnavailable(RosettaAvailability)
+        case rosettaRegistered(byGuest: Bool)
+        case rosettaNotRegistered(reason: String)
     }
 
     public var sequence: UInt64
@@ -164,6 +169,7 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .windowsDriversInstalled(let report): Self.text(of: report)
         case .windowsDriversNotInstalled(let reason, let retries):
             "Windows drivers not installed: \(guest: reason)" + (retries ? "; the next cold start tries again" : "")
+        case .rosettaNotRegistered(let reason): "the guest did not set up Rosetta: \(guest: reason)"
         default: HostText(host: description)
         }
     }
@@ -192,7 +198,7 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .agentConnected, .agentUpdating, .agentUpdateFailed, .signedIn, .partitionGrown, .partitionGrowthWaits,
             .partitionGrowthFailed, .clockChanged, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayOff,
             .workspaceKept, .workspaceForgotten, .stopCodeShown, .guestKernelFault, .notStartedAtLogin,
-            .windowsDriversInstalled, .windowsDriversNotInstalled:
+            .windowsDriversInstalled, .windowsDriversNotInstalled, .rosettaNotRegistered:
             text.description
         case .agentLost: "the guest agent stopped answering"
         case .guestUnresponsive: "the guest is not responding"
@@ -247,6 +253,12 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .displayRecovered: "the display shows the virtio GPU again"
         case .windowsDriversInstalling(let set, let snapshot):
             "installing Windows drivers \(set) after snapshot \"\(snapshot)\""
+        case .rosettaUnavailable(let availability):
+            "started without Rosetta" + (availability.reason.map { ": \($0)" } ?? "")
+        case .rosettaRegistered(let byGuest):
+            byGuest
+                ? "the guest runs x86_64 Linux programs through its own entry for Rosetta"
+                : "the guest runs x86_64 Linux programs through Rosetta"
         }
     }
 }
@@ -285,6 +297,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     // Why a running Windows machine shows its basic display: a run without the virtio GPU, or a fall back its worker
     // recorded in this boot (ADR-0114).
     public var basicDisplay: BasicDisplayCause?
+    // A Linux machine on Virtualization.framework's, whatever its setting (ADR-0134).
+    public var rosetta: RosettaStatus?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
@@ -292,7 +306,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         shares: [ShareStatus]? = nil, disk: DiskUsage? = nil, compaction: JobID? = nil, diskGrowth: JobID? = nil,
         access: MachineAccess? = nil, control: MachineLease? = nil, activity: MachineActivity? = nil,
         forwards: [ForwardStatus]? = nil, agentNeverAnswered: Bool = false, sound: SoundStatus? = nil,
-        space: MachineSpace? = nil, basicDisplay: BasicDisplayCause? = nil
+        space: MachineSpace? = nil, basicDisplay: BasicDisplayCause? = nil, rosetta: RosettaStatus? = nil
     ) {
         self.status = status
         self.configuration = configuration
@@ -312,6 +326,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.sound = sound
         self.space = space
         self.basicDisplay = basicDisplay
+        self.rosetta = rosetta
     }
 
     // The latest snapshot of an agent's session, which Undo Agent Session reverts to.
@@ -429,7 +444,8 @@ extension VirtualMachineEvent.Kind {
             .partitionGrowthWaits, .partitionGrowthFailed, .diskCounted, .snapshotsChanged, .settingsChanged,
             .automaticSnapshotFailed, .automaticSnapshotWithoutMemory, .retentionFailed, .clockChanged,
             .forwardUnavailable, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayCollapsed,
-            .shareReplayOff, .soundUnavailable, .displayFellBack, .displayRecovered, .windowsDriversNotInstalled:
+            .shareReplayOff, .soundUnavailable, .displayFellBack, .displayRecovered, .windowsDriversNotInstalled,
+            .rosettaUnavailable, .rosettaRegistered, .rosettaNotRegistered:
             nil
         }
     }

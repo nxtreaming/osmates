@@ -11,7 +11,7 @@ public final class MachineSettingsModel {
     // Where an error shows: under its control, or for a share under its row.
     public enum Field: Hashable, Sendable {
         case processors, memory, processorName, display, network, clipboard, policy, recording, mute, microphone
-        case keepsMacAwake, startsAtLogin
+        case keepsMacAwake, startsAtLogin, rosetta
         case share(String)
         case newShare
     }
@@ -204,7 +204,7 @@ public final class MachineSettingsModel {
         info?.status.state == .suspended
     }
 
-    // Processors, memory, the processor's name and the network change only while the machine is stopped.
+    // Processors, memory, the processor's name, the network and Rosetta change only while the machine is stopped.
     public var isHardwareEditable: Bool {
         configuration != nil && !isRunning && !isSuspended
     }
@@ -421,6 +421,43 @@ public final class MachineSettingsModel {
         guard let confirmation = keepConfirmation else { return }
         keepConfirmation = nil
         await change(.snapshotPolicy(confirmation.policy), field: .policy)
+    }
+
+    // MARK: - Rosetta (ADR-0134)
+
+    // What the Hardware pane adds under Rosetta's caption: the Mac lacks it, a suspension that has it cannot resume, or
+    // the guest did not set it up.
+    public enum RosettaNote: Hashable, Sendable {
+        case notInstalled
+        case notSupported
+        case savedMemoryNeedsIt(RosettaAvailability)
+        case guestFailed(reason: String)
+    }
+
+    public var hasRosetta: Bool {
+        configuration?.takesRosetta == true
+    }
+
+    public var rosetta: Bool {
+        configuration?.rosetta == true
+    }
+
+    public func setRosetta(_ on: Bool) async {
+        await change(.rosetta(on), field: .rosetta)
+    }
+
+    public var rosettaNote: RosettaNote? {
+        guard hasRosetta, let status = info?.rosetta else { return nil }
+        if status.saved == true, status.availability != .installed {
+            return .savedMemoryNeedsIt(status.availability)
+        }
+        switch status.availability {
+        case .notInstalled: return .notInstalled
+        case .notSupported: return .notSupported
+        case .installed: break
+        }
+        guard status.inThisRun == true, case .failed(let reason) = status.guest else { return nil }
+        return .guestFailed(reason: GuestText.escaped(reason))
     }
 
     // MARK: - Sound (ADR-0099)

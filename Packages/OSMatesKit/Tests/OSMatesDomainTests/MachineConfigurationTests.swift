@@ -427,4 +427,33 @@ extension MachineConfigurationTests {
         #expect(decoded.windowsDrivers == machine.windowsDrivers && decoded.windowsDriversUndone == "0123456789abcdef")
         #expect(decoded.windowsDrivers?.date == Date(timeIntervalSince1970: 1_793_000_000))
     }
+
+    // ADR-0134 decision 1: off for every new machine, and nothing writes it until it is set; the spec carries it.
+    @Test func rosettaIsOffWhenAbsent() throws {
+        var machine = configuration()
+        #expect(machine.rosetta == nil)
+        let object = try #require(JSONSerialization.jsonObject(with: try machine.encoded()) as? [String: Any])
+        #expect(object["rosetta"] == nil)
+        let bundle = MachineBundle(library: URL(filePath: "/M"), id: machine.id)
+        #expect(machine.spec(in: bundle).rosetta == nil)
+
+        machine.rosetta = true
+        #expect(try MachineConfiguration.decode(try machine.encoded()).rosetta == true)
+        #expect(machine.spec(in: bundle).rosetta == true)
+    }
+
+    @Test func onlyALinuxMachineTakesRosetta() throws {
+        var linux = configuration()
+        linux.rosetta = true
+        try linux.validate()
+        #expect(linux.takesRosetta)
+
+        for system in [GuestOperatingSystem.macOS, .windows] {
+            var machine = configuration(system: system)
+            machine.display = DisplaySpec(width: 1920, height: 1080)
+            #expect(!machine.takesRosetta)
+            machine.rosetta = true
+            #expect(throws: VirtualMachineSpecError.invalidRosetta(.notOnThisMachine)) { try machine.validate() }
+        }
+    }
 }

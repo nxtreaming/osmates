@@ -134,8 +134,9 @@ enum AgentFramesFuzz {
 // The client in the worker over a connection to an agent whose answers the input gives: its hello, then each
 // request's reply, message or bytes, until the input ends and the agent hangs up. A program of calls as the host makes
 // them for one feature: guest info, files, a process, the clipboard's text and image, an accessibility tree, a tunnel,
-// shares, a disk's growth, a network check, USB controllers, the session and a drag. Every call returns or throws
-// ServiceError, and the input ends once the connection closed and the agent's thread ended.
+// shares, a disk's growth, a network check, USB controllers, the session, a drag, the keyboard's layout and Rosetta's
+// registration, then again as after a restore. Every call returns or throws ServiceError, and the input ends once the
+// connection closed and the agent's thread ended.
 enum AgentRepliesFuzz {
     typealias Message = GuestAgentChannel.Message
 
@@ -147,7 +148,7 @@ enum AgentRepliesFuzz {
 
     enum Program: Int, CaseIterable {
         case hello, info, files, process, clipboard, tree, tunnel, shares, disk, network, controllers, session, drag
-        case keyboard
+        case keyboard, rosetta
     }
 
     // The guest's end, which answers each request with the next reply and hangs up once they run out, or once no
@@ -353,6 +354,11 @@ enum AgentRepliesFuzz {
             [Call(name: "drag/files") { _ = try await $0.takeDraggedFiles(at: DisplayPoint(x: 10, y: 20)) }]
         case .keyboard:
             [Call(name: "keyboard/layout") { _ = try await $0.keyboardLayout() }]
+        case .rosetta:
+            [
+                Call(name: "rosetta/register") { _ = try await $0.registerRosetta(again: false) },
+                Call(name: "rosetta/register again") { _ = try await $0.registerRosetta(again: true) },
+            ]
         }
     }
 
@@ -425,6 +431,17 @@ enum AgentRepliesFuzz {
             FuzzSeed(
                 "keyboard-layout",
                 program(.keyboard, [result(2, ["layout": "040C040C", "source": "foreground", "keys": keys])])),
+            FuzzSeed(
+                "rosetta",
+                program(
+                    .rosetta,
+                    [
+                        result(2, ["byGuest": false]),
+                        message([
+                            "jsonrpc": "2.0", "id": 3,
+                            "error": ["code": -32007, "message": "the guest turned off its binfmt_misc entry rosetta"],
+                        ]),
+                    ])),
             FuzzSeed(
                 "hello-older-version",
                 program(

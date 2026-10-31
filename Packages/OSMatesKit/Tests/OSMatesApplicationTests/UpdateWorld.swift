@@ -22,7 +22,10 @@ final class UpdateWorld: Sendable {
     let jobs: JobQueue
     private let calls = Locked<(exits: Int, exitedAt: ContinuousClock.Instant?)>((0, nil))
 
-    init(own: OwnBuild = .build(FakeInstalledApp.a)) {
+    init(
+        own: OwnBuild = .build(FakeInstalledApp.a),
+        rosettaAvailability: @escaping @Sendable () -> RosettaAvailability = { .installed }
+    ) {
         let app = FakeInstalledApp(own: own)
         self.app = app
         gate = UpdateGate(check: { await app.isReplaced() })
@@ -34,7 +37,7 @@ final class UpdateWorld: Sendable {
             networks: FakeNetworkProvider(), launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
             processes: processes, processIdentifier: 100, version: "0.2.0",
             timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(50), quickAnswer: .seconds(2)),
-            build: FakeInstalledApp.a, gate: gate)
+            build: FakeInstalledApp.a, gate: gate, rosettaAvailability: rosettaAvailability)
         jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: files, gate: gate)
         gate.nameHolders(running: supervisor, jobs: jobs)
     }
