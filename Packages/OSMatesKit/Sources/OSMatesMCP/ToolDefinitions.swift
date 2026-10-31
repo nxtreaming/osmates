@@ -127,7 +127,7 @@ extension VirtualMachineToolbox {
                 Linux disk image by https URL with checksum or by path, macos for the newest macOS this Mac runs or one \
                 from an IPSW file, or windows for Windows 11 from an ISO image. Resources left out take the image's \
                 defaults. The first machine from an image downloads it; \
-                macos downloads about 17 GB and installs for several minutes, then boots once to create the \
+                macos downloads tens of GB and installs for several minutes, then boots once to create the \
                 account and install the guest agent, and ends stopped; windows installs for about 20 minutes. It \
                 runs as a job: see wait_seconds. A creation that was interrupted, which vm_list shows, \
                 goes on with resume, or goes with vm_delete.

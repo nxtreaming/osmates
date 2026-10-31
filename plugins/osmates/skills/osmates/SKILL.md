@@ -50,7 +50,7 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
   grows its system volume at that start. Until it has, `vm_info` shows the growth and why it waits; `vm_events`
   says when the volume grew. A disk never shrinks; a snapshot keeps the size it was taken with, and `vm_revert` to
   it gives that size back.
-- `vm_create` makes a Linux machine from a cloud image in about a minute. `macos` downloads about 17 GB and ends
+- `vm_create` makes a Linux machine from a cloud image in about a minute. `macos` downloads tens of GB and ends
   with the guest agent installed, and `windows` needs the path of an ISO image the user has and installs for 20
   minutes; both need the account's password, so ask before creating those.
   A Linux machine also comes from an arm64 disk image by https URL with `checksum`, or by absolute path, which asks
