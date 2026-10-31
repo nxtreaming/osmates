@@ -420,7 +420,11 @@ public struct Verification: Codable, Hashable, Sendable, CustomStringConvertible
 
 extension StartOptions {
     fileprivate var leftOut: String {
-        let parts = [opensWindow ? nil : "its window", withoutNetwork ? "its network" : nil].compactMap(\.self)
-        return parts.isEmpty ? "" : " without " + parts.joined(separator: " and ")
+        let parts = [
+            opensWindow ? nil : "its window", withoutNetwork ? "its network" : nil,
+            basicDisplay ? "its virtio GPU" : nil,
+        ].compactMap(\.self)
+        let drivers = installsDrivers ? ", installing Windows drivers," : ""
+        return drivers + (parts.isEmpty ? "" : " without " + parts.joined(separator: " and "))
     }
 }

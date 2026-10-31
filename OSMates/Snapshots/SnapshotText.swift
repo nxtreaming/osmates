@@ -38,6 +38,8 @@ enum SnapshotText {
             return String(localized: "Scheduled snapshot")
         case .beforeUpdate(_, let to):
             return String(localized: "Saved before OSMates \(to.version) first started it")
+        case .beforeDrivers(let set, _):
+            return String(localized: "Saved before OSMates installed Windows drivers \(set)")
         }
     }
 

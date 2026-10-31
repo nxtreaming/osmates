@@ -57,6 +57,16 @@ public struct AgentGate: Sendable {
         }
     }
 
+    // A run without the virtio GPU and a driver install are the person's, from the command line (ADR-0114).
+    private static func refuseAgents(_ options: StartOptions) throws {
+        if options.basicDisplay {
+            throw personOnly("Starting a machine on its basic display")
+        }
+        if options.installsDrivers {
+            throw personOnly("Installing the app's Windows drivers")
+        }
+    }
+
     private static func personOnly(_ what: String) -> ServiceError {
         .notPermitted(PermissionDenial(operation: what, reason: .personOnly))
     }
@@ -305,6 +315,7 @@ extension AgentGate: VirtualMachineService {
     }
 
     public func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
+        try Self.refuseAgents(options)
         let facts = try await lookUp(name)
         try await authorize(.start(facts), facts)
         return try await supervisor.startMachine(named: name, options: options)
@@ -435,6 +446,9 @@ extension AgentGate: JobService {
         var facts: [String: MachineFacts] = [:]
         for name in Self.machines(of: request) {
             facts[name] = try await self.lookUp(name, countingSnapshots: deletes)
+        }
+        if case .startMachine(_, _, let options) = request {
+            try Self.refuseAgents(options)
         }
         var operations: [AgentOperation]
         do {

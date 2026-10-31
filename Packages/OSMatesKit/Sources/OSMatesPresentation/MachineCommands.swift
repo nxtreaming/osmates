@@ -53,6 +53,16 @@ public struct MachineTraits: Hashable, Sendable {
         engine == .hypervisor
     }
 
+    // Start's Option alternate starts a Windows machine on the engine once without its virtio GPU (ADR-0114).
+    public var hasBasicDisplayStart: Bool {
+        engine == .hypervisor && system == .windows
+    }
+
+    // A library machine's start only: a spec file's says itself whether it has the GPU.
+    public var canStartWithBasicDisplay: Bool {
+        hasBasicDisplayStart && origin == .library(isEphemeral: false)
+    }
+
     // The engine's Windows and Linux machines have the relative mouse; whether the window shows a display is the
     // window's (ADR-0113).
     public var capturesPointer: Bool {

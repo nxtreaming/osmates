@@ -52,7 +52,8 @@ public enum GuestFields {
         "kind.partitionGrowthFailed.reason", "kind.clockChanged._0.drifted.setError", "kind.forwardRefused.reason",
         "kind.sharesMounted.root", "kind.sharesNotMounted.reason", "kind.shareReplayOff.reason",
         "kind.workspaceKept.reason", "kind.workspaceForgotten.reason", "kind.stopCodeShown._0.name",
-        "kind.guestKernelFault._0.message",
+        "kind.guestKernelFault._0.message", "kind.windowsDriversInstalled._0.results.*.output",
+        "kind.windowsDriversNotInstalled.reason",
     ]
 
     public static func under(_ prefix: GuestPath, _ paths: [GuestPath]) -> [GuestPath] {

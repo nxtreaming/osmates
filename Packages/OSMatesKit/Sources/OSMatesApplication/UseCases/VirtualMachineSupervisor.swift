@@ -58,6 +58,8 @@ public actor VirtualMachineSupervisor {
         var startError: ServiceError?
         // The framework refused the installation or set-up boot the line handed a place to, which waits again.
         var waitsForPlace = false
+        // Windows shows its basic display after a fall back the worker recorded in this boot (ADR-0114).
+        var displayFellBack = false
 
         // The pid it reported, or the one osmatesd launched.
         func isWorker(_ worker: Int32) -> Bool {
@@ -722,8 +724,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         )
     }
 
-    // A machine from a spec file is refused past the framework's two macOS machines: no line takes it (ADR-0104).
+    // A machine from a spec file is refused past the framework's two macOS machines: no line takes it (ADR-0104). Only
+    // a library machine's start installs the app's Windows drivers, after its snapshot (ADR-0114).
     public func start(_ spec: VirtualMachineSpec) async throws -> VirtualMachineStatus {
+        if spec.windowsDriverPass != nil {
+            throw ServiceError.invalidInput(
+                "A spec file's machine installs no Windows drivers: a library machine's start does, after a snapshot.")
+        }
         guard spec.system == .macOS else { return try await launch(spec, installation: nil) }
         let holders = await macOSPlaceHolders(besides: spec.id)
         if holders.count >= MacOSSlots.count, !isActive(spec.id) {
@@ -1174,6 +1181,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             let quick = timing.quickAnswer
             if record.spec.display != nil {
                 info.display = try? await displayState(of: id, with: control)
+            }
+            if record.spec.basicDisplay == true {
+                info.basicDisplay = .startedWithoutGPU
+            } else if record.displayFellBack {
+                info.basicDisplay = .fellBack
             }
             do {
                 info.agent = try await answered(by: id, call: "the agent's status", within: quick) {
@@ -2776,6 +2788,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if isActive(machine.id) {
             throw ServiceError.alreadyRunning(machine.id)
         }
+        try Self.refuse(options, of: machine)
         try await library.checkHardware(of: machine)
         try await refuseHeldElsewhere(machine)
         // A run of this osmatesd's: no worker of an earlier one rejoins it.
@@ -2809,9 +2822,21 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             machine = try await library.machine(named: name)
             plan = try await startPlan(machine, options: options, marked: marked)
         }
+        var drivers = try await saveBeforeDrivers(machine, plan, options: options, savedFirst: savedFirst?.snapshot)
+        if let taken = drivers, taken.snapshot.id != savedFirst?.snapshot.id {
+            try refuseWhileBusy(machine.id, name: machine.name)
+            machine = try await library.machine(named: name)
+            plan = try await startPlan(machine, options: options, marked: marked)
+            // A revert that ended during the snapshot may have brought the set: the snapshot stays, the pass goes.
+            if !driversDue(machine, plan, options: options) {
+                drivers = nil
+            }
+        }
         // One not recorded saves the machine again at its next start.
         try? await library.recordBuild(of: machine.id)
-        let status = try await start(machine, plan, options: options, marked: marked, savedFirst: savedFirst)
+        let status = try await start(
+            machine, plan, options: options, marked: marked, savedFirst: savedFirst?.sentence,
+            drivers: drivers.map(Self.pass))
         if marked != nil {
             await library.removeAfterUpdate(of: machine)
         }
@@ -2839,6 +2864,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     "\(machine.name) is suspended with its network, and resumes with it unless its saved memory is "
                         + "discarded first.")
             }
+            if options.basicDisplay {
+                throw ServiceError.invalidInput(
+                    "\(machine.name) is suspended with its virtio GPU, and resumes with it unless its saved memory is "
+                        + "discarded first.")
+            }
+            if options.installsDrivers {
+                throw ServiceError.invalidInput(
+                    "\(machine.name) is suspended; its drivers install when it boots, after its saved memory is "
+                        + "discarded.")
+            }
             return .resume(suspension)
         case .unreadable(let reason) where marked?.action == .resume:
             return .discardUpdatesMemory(reason: reason)
@@ -2850,7 +2885,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // Disk-only, as the session's: memory only when the policy saves it and the start resumes a suspension, whose
     // memory is cloned. A snapshot that fails refuses the start, and the build stays unrecorded (ADR-0094).
     private func saveBeforeFirstStart(_ machine: MachineConfiguration, resuming plan: StartPlan) async throws
-        -> String?
+        -> (snapshot: SnapshotRecord, sentence: String)?
     {
         guard let build, let earlier = machine.buildBefore(build) else { return nil }
         var includingMemory = false
@@ -2869,18 +2904,86 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             append(.automaticSnapshotFailed(reason: refusal), for: machine.id, name: machine.name)
             throw ServiceError.snapshotFailed(refusal)
         }
-        return "Saved as snapshot \"\(snapshot.name)\" first."
+        return (snapshot, "Saved as snapshot \"\(snapshot.name)\" first.")
+    }
+
+    // The basic display and the drivers are a Windows machine's on the engine; a throwaway clone may run on the basic
+    // display, and installs nothing (ADR-0114).
+    private static func refuse(_ options: StartOptions, of machine: MachineConfiguration) throws {
+        guard options.basicDisplay || options.installsDrivers else { return }
+        if options.basicDisplay, options.installsDrivers {
+            throw ServiceError.invalidInput("A start on the basic display installs no drivers.")
+        }
+        guard machine.engine == .hypervisor, machine.operatingSystem == .windows else {
+            throw ServiceError.invalidInput(
+                options.basicDisplay
+                    ? "\(machine.name) runs on Virtualization.framework, which has no basic display to start on."
+                    : "\(machine.name) runs on Virtualization.framework; only a Windows machine on OSMates' engine "
+                        + "gets the app's Windows drivers.")
+        }
+        if options.installsDrivers, machine.isEphemeral {
+            throw ServiceError.invalidInput(
+                "\(machine.name) is a throwaway clone, which installs no drivers: it is deleted when it stops.")
+        }
+    }
+
+    // A library Windows machine on the engine that boots its disk with its virtio GPU, whose record names another set or
+    // none and that a revert did not take the set from, or whose start asks (ADR-0114).
+    private func driversDue(_ machine: MachineConfiguration, _ plan: StartPlan, options: StartOptions) -> Bool {
+        guard machine.engine == .hypervisor, machine.operatingSystem == .windows, !machine.isEphemeral else {
+            return false
+        }
+        if case .resume = plan { return false }
+        return WindowsDriverSet.current.isDue(
+            record: machine.windowsDrivers, undone: machine.windowsDriversUndone, forced: options.installsDrivers,
+            basicDisplay: options.basicDisplay)
+    }
+
+    // After ADR-0094's snapshot, which serves when the start took one. A snapshot that fails leaves an automatic start
+    // without the drivers, and refuses one that asked for them (ADR-0114).
+    private func saveBeforeDrivers(
+        _ machine: MachineConfiguration, _ plan: StartPlan, options: StartOptions, savedFirst: SnapshotRecord?
+    ) async throws -> (snapshot: SnapshotRecord, set: WindowsDriverSet)? {
+        guard driversDue(machine, plan, options: options) else { return nil }
+        let set = WindowsDriverSet.current
+        if let savedFirst {
+            return (savedFirst, set)
+        }
+        do {
+            let snapshot = try await takeSnapshot(
+                of: machine, origin: .beforeDrivers(set: set.name, at: .now), includingMemory: false)
+            return (snapshot, set)
+        } catch {
+            let reason = (error as? ServiceError)?.description ?? String(describing: error)
+            let failure =
+                "OSMates saves \(machine.name) before it installs Windows drivers \(set.name), and could not: \(reason)"
+            append(.automaticSnapshotFailed(reason: failure), for: machine.id, name: machine.name)
+            guard !options.installsDrivers else {
+                throw ServiceError.snapshotFailed("\(machine.name) did not start: \(failure)")
+            }
+            append(
+                .windowsDriversNotInstalled(reason: "the snapshot before them failed: \(reason)", retries: true),
+                for: machine.id, name: machine.name)
+            return nil
+        }
+    }
+
+    private static func pass(_ drivers: (snapshot: SnapshotRecord, set: WindowsDriverSet)) -> WindowsDriverPass {
+        WindowsDriverPass(
+            set: drivers.set.id, name: drivers.set.name, snapshot: drivers.snapshot.id,
+            snapshotName: drivers.snapshot.name)
     }
 
     // A suspended machine resumes as it was saved: its seed stays, and its network and tools share as the save had them
     // (ADR-0064, ADR-0093 point 13).
     private func start(
         _ machine: MachineConfiguration, _ plan: StartPlan, options: StartOptions, marked: AfterUpdate?,
-        savedFirst: String?
+        savedFirst: String?, drivers: WindowsDriverPass?
     ) async throws -> VirtualMachineStatus {
         switch plan {
         case .boot:
-            return try await coldStart(machine, options: options, marked: marked, savedFirst: savedFirst)
+            return try await coldStart(
+                machine, options: options, marked: marked, savedFirst: savedFirst, drivers: drivers)
         case .discardUpdatesMemory(let reason):
             try await library.discardSuspension(of: machine)
             noteSuspensionDiscarded(machine.id, name: machine.name)
@@ -2889,7 +2992,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 + "OSMates \(build?.version ?? identity.version): \(reason.hasSuffix(".") ? reason : reason + ".") "
                 + "The machine started from its disk instead."
             return try await coldStart(
-                machine, options: options, startNote: note, marked: marked, savedFirst: savedFirst)
+                machine, options: options, startNote: note, marked: marked, savedFirst: savedFirst, drivers: drivers)
         case .resume(let suspension):
             var spec = try await library.startSpec(for: machine)
             spec.savedState = .suspension
@@ -2907,16 +3010,21 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // A boot from the disk is a new run: a Linux machine's seed gets the current agent, and a macOS machine the tools
-    // share only after a run whose agent never answered (ADR-0093 point 13).
+    // share only after a run whose agent never answered (ADR-0093 point 13). A Windows machine may run on its basic
+    // display, and its worker installs the driver set a start's snapshot came before (ADR-0114).
     private func coldStart(
         _ machine: MachineConfiguration, options: StartOptions, startNote: String? = nil, marked: AfterUpdate? = nil,
-        savedFirst: String? = nil
+        savedFirst: String? = nil, drivers: WindowsDriverPass? = nil
     ) async throws -> VirtualMachineStatus {
         try await refreshSeed(of: machine)
         var spec = try await library.startSpec(for: machine)
         if options.withoutNetwork {
             spec.network = nil
         }
+        if options.basicDisplay {
+            spec.basicDisplay = true
+        }
+        spec.windowsDriverPass = drivers
         if machine.operatingSystem == .macOS, machine.agentAnsweredInLastRun != false {
             _ = try? await library.recordAgentAnsweredInLastRun(false, of: machine.id)
         }
@@ -3058,7 +3166,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         var snapshot = try await library.newSnapshot(
             named: snapshotName, origin: origin, hardware: hardware, includingMemory: includingMemory,
-            partitionGrowth: current.partitionGrowth)
+            partitionGrowth: current.partitionGrowth, windowsDrivers: current.windowsDrivers)
         var screen: Data?
         if isActive(machine.id) {
             // The worker takes a person's pause into the snapshot and refuses the host's hold (ADR-0048).
@@ -4170,9 +4278,23 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         }
     }
 
-    // A growth's outcome says whether a later start tries again, which only the machine's record knows (ADR-0088).
+    // A growth's outcome says whether a later start tries again, which only the machine's record knows (ADR-0088). A
+    // driver pass's end is recorded in the same turn, for the run's pass only (ADR-0114).
     public func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws {
         guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
+        if case .windowsDriversInstalled(let report) = event, let pass = record.spec.windowsDriverPass,
+            pass.set == report.set, pass.snapshot == report.snapshot
+        {
+            let turn = Turn(machine: id, kind: .settings)
+            await waitForTurn(turn)
+            try? await library.recordWindowsDrivers(WindowsDriverRecord(report), of: id)
+            endTurn(turn)
+        }
+        switch event {
+        case .displayFellBack: records[id]?.displayFellBack = true
+        case .displayRecovered, .restarted: records[id]?.displayFellBack = false
+        default: break
+        }
         if let outcome = PartitionGrowthOutcome(event), let expected = record.spec.partitionGrowth {
             // config.json is read and written whole, as a setting change does in its turn.
             let turn = Turn(machine: id, kind: .settings)

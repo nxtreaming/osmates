@@ -234,6 +234,38 @@ import Testing
         #expect(throws: VirtualMachineSpecError.writableOpticalDisc) { try machine.validate() }
     }
 
+    // ADR-0114: a Windows machine on the engine with a display, and never both in one start.
+    @Test func refusesTheBasicDisplayAndADriverPassOffTheEngineOrWindows() throws {
+        let pass = WindowsDriverPass(set: "0123456789abcdef", name: "set", snapshot: UUID(), snapshotName: "Before")
+        var linux = spec()
+        linux.basicDisplay = true
+        #expect(throws: VirtualMachineSpecError.basicDisplayNotHere) { try linux.validate() }
+        linux.basicDisplay = nil
+        linux.windowsDriverPass = pass
+        #expect(throws: VirtualMachineSpecError.driversNotHere) { try linux.validate() }
+
+        var windows = spec()
+        windows.guestSystem = .windows
+        windows.boot = .firmware(
+            FirmwareBoot(
+                code: URL(filePath: "/vm/firmware.fd"), variables: URL(filePath: "/vm/nvram.bin"),
+                processor: .standard))
+        windows.basicDisplay = true
+        #expect(throws: VirtualMachineSpecError.basicDisplayWithoutDisplay) { try windows.validate() }
+        windows.display = DisplaySpec(width: 1920, height: 1200)
+        try windows.validate()
+        #expect(!windows.hasVirtioGPU)
+        windows.windowsDriverPass = pass
+        #expect(throws: VirtualMachineSpecError.driversOnBasicDisplay) { try windows.validate() }
+        windows.basicDisplay = false
+        try windows.validate()
+        #expect(windows.hasVirtioGPU)
+        #expect(try JSONDecoder().decode(VirtualMachineSpec.self, from: JSONEncoder().encode(windows)) == windows)
+        windows.guestSystem = .linux
+        #expect(throws: VirtualMachineSpecError.driversNotHere) { try windows.validate() }
+        #expect(!String(decoding: try JSONEncoder().encode(spec()), as: UTF8.self).contains("basicDisplay"))
+    }
+
     @Test func roundTripsThroughJSON() throws {
         var original = spec()
         original.network = .vmnet(

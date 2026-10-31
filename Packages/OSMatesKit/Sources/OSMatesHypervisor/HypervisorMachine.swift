@@ -155,6 +155,26 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         ram.write(deviceTree, at: MemoryMap.ram)
         _ = cpus[0].powerOn(entry: MemoryMap.codeFlash, context: MemoryMap.ram, generation: 0)
         sound.announce()
+        watchDisplaySource()
+    }
+
+    // A Windows guest with its virtio GPU, whose display the engine checks twice a second watched or not (ADR-0114).
+    var checksDisplaySource: Bool {
+        spec.guestSystem == .windows && display != nil && spec.hasVirtioGPU
+    }
+
+    // Ends with the machine.
+    private func watchDisplaySource() {
+        guard checksDisplaySource else { return }
+        Task { [weak self] in
+            while true {
+                guard let self, self.running.withLock({ $0 }), let display = self.display else { return }
+                if let source = display.checkSource() {
+                    self.continuation.yield(.displaySourceChanged(source))
+                }
+                try? await Task.sleep(for: MachineDisplay.sampleInterval)
+            }
+        }
     }
 
     // Writes nothing into guest memory: a restore reads the saved image into memory nothing touched (ADR-0064).
@@ -243,17 +263,17 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             disks.append(controller)
             functions[slots.disk(index)] = controller
         }
-        if let display, let size = spec.display {
+        if let display, let size = spec.display, let slot = slots.gpu(of: spec) {
             let gpu = VirtioGPU(
                 memory: ram, width: size.width, height: size.height,
                 presented: { [weak display] width, height, isDrawn in
                     display?.gpuPresented(width: width, height: height, isDrawn: isDrawn)
                 },
                 changed: { [weak display] in display?.changed() },
-                interruptLine: interruptLine(forSlot: slots.display), sendMessage: sendMessage)
+                interruptLine: interruptLine(forSlot: slot), sendMessage: sendMessage)
             display.attach(gpu) { [weak self] width, height in self?.displayShows(width: width, height: height) }
             self.gpu = gpu
-            functions[slots.display] = gpu
+            functions[slot] = gpu
         }
         if let attachment = spec.network, let link = network?.link {
             let device = VirtioNet(
@@ -564,6 +584,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             gate.releaseSnapshot()
             display?.announceRestoredScanout()
             sound.announce()
+            watchDisplaySource()
             if notifies { genericEvents?.raise(.generation) }
             Self.logger.notice(
                 "Restored \(self.spec.name, privacy: .public) from memory saved \(state.savedAt.formatted(.iso8601), privacy: .public) on \(state.hostBuild, privacy: .public), \(read >> 20) MiB, the GIC through its \(path.rawValue, privacy: .public), in \((clock.now - started) / .seconds(1), format: .fixed(precision: 2), privacy: .public) s"
@@ -576,8 +597,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
     }
 
+    // Saved devices without the GPU would have to come back without it at every restore (ADR-0114).
     public var memorySaving: MemorySaving {
-        get async { .supported }
+        get async {
+            spec.basicDisplay == true
+                ? .unsupported("it runs on its basic display, without its virtio GPU") : .supported
+        }
     }
 
     // As a snapshot's save, without the disks' copies; the hold then stays, and the vCPUs end without running the
@@ -746,7 +771,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private func state(of shown: MachineDisplay.Shown) -> DisplayState {
         DisplayState(
             frame: shown.frame, width: shown.width, height: shown.height, pointer: input.pointer,
-            isResizing: shown.isResizing)
+            isResizing: shown.isResizing, source: shown.isGPU ? .gpu : .firmware)
     }
 
     // What the display shows before the firmware or the guest chose a mode.
@@ -785,7 +810,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     static let acknowledgementTimeout = Duration.seconds(1)
 
     public func resizeDisplay(to requested: DisplaySpec) async throws -> DisplayDeviceResult {
-        guard let gpu, let display else { throw HypervisorError.unsupported("resizing a machine without a display") }
+        guard let gpu, let display else {
+            throw HypervisorError.unsupported(
+                spec.basicDisplay == true
+                    ? "resizing the basic display, which keeps the firmware's size"
+                    : "resizing a machine without a display")
+        }
         do {
             try requested.validate(engine: .hypervisor, system: spec.guestSystem)
         } catch {
@@ -1054,5 +1084,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         else { throw HypervisorError.firmwareUnavailable(file.path, String(cString: strerror(errno))) }
         firmwareMappings.append((pointer, size))
         return pointer
+    }
+}
+
+extension PCISlots {
+    // A run on the basic display leaves the GPU's slot empty, and the other devices keep theirs (ADR-0114).
+    func gpu(of spec: VirtualMachineSpec) -> Int? {
+        spec.display != nil && spec.hasVirtioGPU ? display : nil
     }
 }

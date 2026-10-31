@@ -408,4 +408,23 @@ extension MachineConfigurationTests {
         machine.startsAtLogin = true
         #expect(try MachineConfiguration.decode(try machine.encoded()).startsAtLogin == true)
     }
+
+    // ADR-0114: nil is unknown, and nothing writes either key until it is set.
+    @Test func recordsTheWindowsDriverSetOnlyOnceSet() throws {
+        var machine = configuration(system: .windows)
+        let object = try #require(JSONSerialization.jsonObject(with: try machine.encoded()) as? [String: Any])
+        #expect(object["windowsDrivers"] == nil && object["windowsDriversUndone"] == nil)
+
+        machine.windowsDrivers = WindowsDriverRecord(
+            set: WindowsDriverSet.current.id, name: WindowsDriverSet.current.name,
+            date: Date(timeIntervalSince1970: 1_793_000_000.7), snapshot: UUID(), snapshotName: "Before",
+            results: [
+                WindowsDriverResult(item: .viogpudo, pnputil: 259, hasDevice: true),
+                WindowsDriverResult(msiexec: 1603),
+            ])
+        machine.windowsDriversUndone = "0123456789abcdef"
+        let decoded = try MachineConfiguration.decode(try machine.encoded())
+        #expect(decoded.windowsDrivers == machine.windowsDrivers && decoded.windowsDriversUndone == "0123456789abcdef")
+        #expect(decoded.windowsDrivers?.date == Date(timeIntervalSince1970: 1_793_000_000))
+    }
 }

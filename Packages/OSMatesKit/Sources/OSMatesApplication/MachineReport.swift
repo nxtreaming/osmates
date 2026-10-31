@@ -33,6 +33,11 @@ public struct MachineReport: Hashable, Sendable {
     public var otherBuild: String?
     // An engine machine's sound settings, microphone and Mac devices, without its counters (ADR-0099).
     public var sound: SoundReport?
+    // The engine's framebuffer once a fall back was recorded, a run without the virtio GPU, and the worker installing
+    // the app's Windows drivers (ADR-0114).
+    public var displaySource: DisplaySource?
+    public var isBasicDisplay: Bool
+    public var isInstallingDrivers: Bool
 
     public init(
         state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,
@@ -40,7 +45,8 @@ public struct MachineReport: Hashable, Sendable {
         shortcuts: ShortcutProfile? = nil, isTakingSnapshot: Bool = false, shutdownWait: ShutdownWait? = nil,
         isShutDownUnanswered: Bool = false, control: ControlState? = nil, network: GuestNetwork? = nil,
         startFailure: StartFailure? = nil, canSuspend: Bool = false, isSuspending: Bool = false,
-        otherBuild: String? = nil, sound: SoundReport? = nil
+        otherBuild: String? = nil, sound: SoundReport? = nil, displaySource: DisplaySource? = nil,
+        isBasicDisplay: Bool = false, isInstallingDrivers: Bool = false
     ) {
         self.state = state
         self.detail = detail
@@ -59,5 +65,13 @@ public struct MachineReport: Hashable, Sendable {
         self.isSuspending = isSuspending
         self.otherBuild = otherBuild
         self.sound = sound
+        self.displaySource = displaySource
+        self.isBasicDisplay = isBasicDisplay
+        self.isInstallingDrivers = isInstallingDrivers
+    }
+
+    // The window's subtitle says Basic Display while Windows draws on the firmware framebuffer (ADR-0114).
+    public var showsBasicDisplay: Bool {
+        isBasicDisplay || displaySource == .firmware
     }
 }

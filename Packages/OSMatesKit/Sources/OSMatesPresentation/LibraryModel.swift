@@ -535,6 +535,12 @@ public final class LibraryModel {
         await start(item, options: StartOptions())
     }
 
+    // Once without the virtio GPU, on Windows' basic display (ADR-0114).
+    public func startWithBasicDisplay(_ item: LibraryEntry) async {
+        guard item.canStartWithBasicDisplay else { return }
+        await start(item, options: StartOptions(basicDisplay: true))
+    }
+
     // A start that waits in line opens its window in the background, when its turn comes (ADR-0074, ADR-0104).
     private func start(_ item: LibraryEntry, options: StartOptions) async {
         guard item.canStart else { return }

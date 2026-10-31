@@ -617,6 +617,11 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         start()
     }
 
+    // Start's Option alternate: once without the virtio GPU (ADR-0114).
+    @objc func startMachineOnBasicDisplay(_ sender: Any?) {
+        start(basicDisplay: true)
+    }
+
     // Machine > Pause or Resume, beside Start; the toolbar and the Dock menu have one item for the three.
     @objc func pauseOrResume(_ sender: Any?) {
         switch model.commands.primary {
@@ -805,6 +810,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             return commands.canDoPrimary && !model.isStarting
         case #selector(startMachine(_:)):
             return commands.primary == .start && commands.canDoPrimary && !model.isStarting
+        case #selector(startMachineOnBasicDisplay(_:)):
+            return commands.primary == .start && commands.canDoPrimary && !model.isStarting
+                && model.report.state != .suspended && model.traits.canStartWithBasicDisplay
         case #selector(pauseOrResume(_:)):
             menuItem?.title = MachineText.primary(commands.primary == .resume ? .resume : .pause)
             return commands.primary != .start && commands.canDoPrimary
@@ -938,7 +946,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // Start, or a failure's action: a start once without its network (ADR-0078), one that waits in line, or one from
     // the disk (ADR-0104). A wait that Cancel Start ended says nothing.
-    private func start(_ action: RecoveryAction? = nil) {
+    private func start(_ action: RecoveryAction? = nil, basicDisplay: Bool = false) {
         guard stoppedView != nil, !model.isStarting else { return }
         machineWindow.saveFrame(usingName: "OSMates machine \(model.spec.id)")
         let model = model
@@ -949,7 +957,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
                     if let action {
                         try await model.perform(action, forThePerson: forThePerson)
                     } else {
-                        try await model.start(forThePerson: forThePerson)
+                        try await model.start(forThePerson: forThePerson, basicDisplay: basicDisplay)
                     }
                 if let worker { handOver(worker) }
             } catch is CancellationError {

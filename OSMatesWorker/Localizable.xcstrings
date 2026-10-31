@@ -59,6 +59,9 @@
     "Ask the guest to shut down" : {
 
     },
+    "Basic Display" : {
+
+    },
     "Both Ways" : {
 
     },
@@ -229,6 +232,9 @@
 
     },
     "Installing Updates, %lld%%" : {
+
+    },
+    "Installing Windows Drivers" : {
 
     },
     "It continues by itself once the Mac is awake." : {
@@ -541,6 +547,9 @@
 
     },
     "Start From Disk…" : {
+
+    },
+    "Start with Basic Display" : {
 
     },
     "Start Without Network" : {

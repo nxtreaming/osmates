@@ -27,7 +27,8 @@ extension VirtioGPU: PresentedDisplay {}
 // presented to it; and the ramfb again when its contents change while the GPU's driver has presented nothing for a
 // second, as when Windows stops with an error. While the driver replaces the scanout, for a new mode, until the guest
 // draws on the new one, the GPU's last frame stays for up to a second (ADR-0044). The display is in one epoch while it
-// shows one size, and a guest restart starts one too (ADR-0108).
+// shows one size, and a guest restart starts one too (ADR-0108). The GPU's first drawn frame in a boot is reported, then
+// the ramfb shown for `fallbackDelay` as Windows' basic display, and the GPU drawn again after it (ADR-0114).
 final class MachineDisplay: Sendable {
     let ramfb: Ramfb
     private let now: @Sendable () -> ContinuousClock.Instant
@@ -61,6 +62,10 @@ final class MachineDisplay: Sendable {
         var epoch: DisplayEpoch
         var noted: (width: Int, height: Int)?
         var epochStarts: UInt64 = 0
+        // The GPU drew in this boot, since when the ramfb shows, and the source last reported (ADR-0114).
+        var drewThisBoot = false
+        var firmwareSince: ContinuousClock.Instant?
+        var reported: DisplaySource?
     }
 
     private enum Source {
@@ -73,6 +78,13 @@ final class MachineDisplay: Sendable {
         case scanout
         // Nothing yet: the machine's own size stands in.
         case nothing
+
+        var isGPU: Bool {
+            switch self {
+            case .drawnScanout, .lastFrame, .scanout: true
+            case .ramfb, .nothing: false
+            }
+        }
     }
 
     private struct Decision {
@@ -88,11 +100,14 @@ final class MachineDisplay: Sendable {
         var width: Int
         var height: Int
         var isResizing: Bool
+        var isGPU = false
     }
 
     // How often the ramfb is sampled while the GPU is shown, and how long the GPU must have been quiet.
     static let sampleInterval = Duration.milliseconds(500)
     static let quietInterval = Duration.seconds(1)
+    // How long the ramfb shows before it is reported as a fall back.
+    static let fallbackDelay = Duration.seconds(2)
     // How often the ramfb's pixels are compared at most, and waits look at the frame count.
     static let frameInterval = Duration.milliseconds(10)
 
@@ -108,6 +123,8 @@ final class MachineDisplay: Sendable {
             let mode = self.ramfb.mode
             state.withLock { state in
                 state.showsGPU = false
+                // Only the firmware sets the ramfb up, which starts its display over: no fall back.
+                Self.forgetBoot(&state)
                 if let mode {
                     Self.note((mode.width, mode.height), in: &state)
                 }
@@ -150,10 +167,15 @@ final class MachineDisplay: Sendable {
             throw DeviceState.invalid("the display", "has a scale of \(saved.scale)")
         }
         try ramfb.restore(saved.ramfb)
+        let drew = state.withLock { $0.gpu }?.isDrawn ?? false
         state.withLock { state in
             state.showsGPU = saved.showsGPU
             state.scale = saved.scale
             state.presented = saved.showsGPU ? now() : nil
+            // What showed at the save was reported then.
+            state.drewThisBoot = drew
+            state.firmwareSince = nil
+            state.reported = drew ? (saved.showsGPU ? .gpu : .firmware) : nil
         }
     }
 
@@ -186,6 +208,9 @@ final class MachineDisplay: Sendable {
         takeSize(width: width, height: height, isDrawn: isDrawn) { state in
             state.showsGPU = true
             state.presented = time
+            if isDrawn {
+                state.drewThisBoot = true
+            }
         }
     }
 
@@ -220,6 +245,37 @@ final class MachineDisplay: Sendable {
             state.lastSize = nil
             state.lastImage = nil
             state.lostScanout = nil
+            Self.forgetBoot(&state)
+        }
+    }
+
+    private static func forgetBoot(_ state: inout State) {
+        state.drewThisBoot = false
+        state.firmwareSince = nil
+        state.reported = nil
+    }
+
+    // The engine checks whoever reads the display, so the ramfb rule runs here alone: it keeps no frame and notes no
+    // size, and epochs change only on reads. Nil until the GPU drew in this boot, and when nothing changed (ADR-0114).
+    func checkSource() -> DisplaySource? {
+        let time = now()
+        let gpu = state.withLock { $0.gpu }
+        let drawn = gpu?.drawnSize
+        let scanout = gpu?.size
+        return state.withLock { state in
+            guard state.drewThisBoot else { return nil }
+            sampleRamfb(&state, at: time)
+            guard state.showsGPU, drawn != nil || scanout != nil else {
+                let since = state.firmwareSince ?? time
+                state.firmwareSince = since
+                guard time - since >= Self.fallbackDelay, state.reported != .firmware else { return nil }
+                state.reported = .firmware
+                return .firmware
+            }
+            state.firmwareSince = nil
+            guard state.reported != .gpu, drawn != nil else { return nil }
+            state.reported = .gpu
+            return .gpu
         }
     }
 
@@ -334,7 +390,7 @@ final class MachineDisplay: Sendable {
 
     // The size of what it shows, and whether that is the GPU's scanout.
     var shownFramebuffer: (width: Int, height: Int, isGPU: Bool)? {
-        decide().map { ($0.width, $0.height, $0.source != .ramfb) }
+        decide().map { ($0.width, $0.height, $0.source.isGPU) }
     }
 
     // Every change to what the display shows: the GPU's frames and its cursor's moves, changes to the ramfb's pixels,
@@ -359,7 +415,8 @@ final class MachineDisplay: Sendable {
         let epoch = decision?.epoch ?? state.withLock { $0.epoch }
         return Shown(
             frame: FrameID(epoch: epoch, number: number()), width: decision?.width ?? fallback.width,
-            height: decision?.height ?? fallback.height, isResizing: decision?.isResizing ?? false)
+            height: decision?.height ?? fallback.height, isResizing: decision?.isResizing ?? false,
+            isGPU: decision?.source.isGPU ?? false)
     }
 
     // The frame is read between the decision and the image, so an image never names a later frame (ADR-0108).

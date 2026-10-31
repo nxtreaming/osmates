@@ -43,6 +43,10 @@ enum MachineText {
                 String(localized: "Did Not Shut Down")
             } else if report.isTakingSnapshot {
                 String(localized: "Taking Snapshot")
+            } else if report.isInstallingDrivers {
+                String(localized: "Installing Windows Drivers")
+            } else if report.showsBasicDisplay {
+                String(localized: "Basic Display")
             } else {
                 switch network {
                 case .noInternet?: String(localized: "No Internet Connection")

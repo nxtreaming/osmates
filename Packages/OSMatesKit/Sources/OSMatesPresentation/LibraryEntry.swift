@@ -94,6 +94,12 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         isStoppedInLibrary && compaction == nil
     }
 
+    // Start's Option alternate, for a stopped Windows machine on the engine; a suspended one resumes with its GPU
+    // (ADR-0114).
+    public var canStartWithBasicDisplay: Bool {
+        canStart && !isSuspended && system == .windows && hasDisplay
+    }
+
     private var isStoppedInLibrary: Bool {
         guard isInLibrary, !isCreation else { return false }
         switch state {

@@ -212,6 +212,9 @@ public enum MachineEvent: Sendable, Equatable {
     // start, for this reason (ADR-0099).
     case sound(SoundReport)
     case soundUnavailable(String)
+    // A Windows guest on the engine shows the firmware's framebuffer 2 seconds after its GPU drew in this boot, or the
+    // GPU again; the runner judges it once the agent answers (ADR-0114).
+    case displaySourceChanged(DisplaySource)
 }
 
 // What the display device made of a new size.

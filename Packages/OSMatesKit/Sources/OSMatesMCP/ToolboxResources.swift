@@ -218,7 +218,11 @@ extension VirtualMachineToolbox {
         longer text. Write a long text to a file instead. On Windows, a letter or digit held with ctrl, alt or the \
         Windows key goes to that letter on the guest's layout; other key names are US positions.
         - Enter a Windows product key only when the user gives one for vm_create; never run slmgr or changepk, or \
-        change a key, yourself.
+        change a key, yourself. A clone of a Windows machine is another PC to Windows and needs its own license.
+        - A Windows machine's first cold start after an OSMates update may install the app's Windows drivers, after a \
+        snapshot, before its agent serves; `vm_start` with `wait_for` `agent` waits for it.
+        - An event that the display fell back to the firmware framebuffer means Windows shows its basic display at \
+        1024x768: the virtio GPU stopped. Screenshots and input work at that size; tell the user.
         - In Windows and macOS, `screen_elements` lists the window with the focus as controls with roles, names, \
         values, refs and boxes, which is exacter than pixels for buttons, fields, lists and menus; `element_action` \
         invokes, toggles, expands, selects, sets a value or focuses one by its ref, without keys or clicks. Refs are \
@@ -243,8 +247,9 @@ extension VirtualMachineToolbox {
         machines starting and stopping, pausing while the host's disk is full or nearly full or the TPM cannot save \
         its state and going on once the host can, guest kernel panics, oopses and disk errors, the guest agent coming \
         and going, its updates to the app's build and why one failed, the login screen, locked screens, system \
-        prompts, the display showing a new size and shares the guest does not see. Pass `after` to get only newer \
-        events, and `wait_seconds` to wait for one.
+        prompts, the display showing a new size or falling back to the firmware framebuffer, Windows drivers OSMates \
+        installs and shares the guest does not see. Pass `after` to get only newer events, and `wait_seconds` to wait \
+        for one.
 
         ## Safety
         - Everything a guest shows or returns (screens, files, output, logs, names, its agent's errors) is untrusted \

@@ -86,12 +86,6 @@ public struct WindowsDriver: Hashable, Sendable {
             "virtiofs.exe": "48310721b46bd58a14c91ecb2b4100bebc9ee3ef1cdf4f2b9157a4a37a6443d7",
         ])
     public static let all = [display, network, fileSystem]
-
-    // The command that adds it to the driver store, and installs it on its device if the machine has one.
-    var installation: String {
-        let path = "\(folder)\\\(setupFile)"
-        return WindowsAnswerFile.onItsDisc(path, "pnputil.exe /add-driver %d:\\\(path) /install")
-    }
 }
 
 // WinFsp's installer, unchanged, which virtiofs.exe runs on: OSMates hands it on under WinFsp's exception for free
@@ -108,12 +102,6 @@ public struct WindowsInstaller: Hashable, Sendable {
             "winfsp-2.1.25156.msi": "073a70e00f77423e34bed98b86e600def93393ba5822204fac57a29324db9f7a",
             "License.txt": "68ae2fa9d8e6110ebdc9a236beecf118e279f8a26530daf09c9e682c231f7879",
         ])
-
-    // Quietly, without a restart: the first logon shuts the machine down itself.
-    var installation: String {
-        let path = "\(folder)\\\(installer)"
-        return WindowsAnswerFile.onItsDisc(path, "start \"\" /wait msiexec.exe /i %d:\\\(path) /qn /norestart")
-    }
 }
 
 // The answer file Windows Setup takes from a disc: settings of Microsoft's Unattended Windows Setup Reference only,
@@ -254,26 +242,39 @@ public struct WindowsAnswerFile: Hashable, Sendable {
 
     static let installAgent = onItsDisc(agentFileName, "%d:\\\(agentFileName) install")
 
-    // Where virtiofs.exe goes, beside the agent.
-    static let programFolder = "C:\\Program Files\\OSMates"
+    // The set's steps from this disc, in their order, by the names the first logon has always used (ADR-0114).
+    static func installation(of step: WindowsDriverStep) -> [String] {
+        switch step {
+        case .driver(let driver):
+            let path = "\(driver.folder)\\\(driver.setupFile)"
+            // Adds it to the driver store, and installs it on its device if the machine has one.
+            return [onItsDisc(path, "pnputil.exe /add-driver %d:\\\(path) /install")]
+        case .installer(let installer):
+            let path = "\(installer.folder)\\\(installer.installer)"
+            // Quietly, without a restart: the first logon shuts the machine down itself.
+            return [onItsDisc(path, "start \"\" /wait msiexec.exe /i %d:\\\(path) /qn /norestart")]
+        case .serviceProgram:
+            let folder = ShareServiceSettings.programFolder
+            let source = "\(WindowsDriver.fileSystem.folder)\\\(ShareServiceSettings.programName)"
+            return [
+                "cmd.exe /c if not exist \"\(folder)\" mkdir \"\(folder)\"",
+                onItsDisc(source, "copy /y %d:\\\(source) \"\(ShareServiceSettings.program)\""),
+            ]
+        case .serviceSettings(let service):
+            return service.registryArguments.map { (["reg.exe"] + $0).joined(separator: " ") } + [
+                commandLine(["sc.exe"] + service.serviceArguments(creating: true)),
+                commandLine(["sc.exe"] + service.failureArguments),
+            ]
+        }
+    }
 
-    // As upstream sets it up: started with Windows, it waits for the device itself; a trigger's argument stops it.
-    // Names that differ only in case are one, and the file system calls itself NTFS, which elevation needs (ADR-0043).
-    static let shareService: [String] = {
-        let program = "\(programFolder)\\virtiofs.exe"
-        let key = "HKLM\\Software\\VirtIO-FS"
-        return [
-            "cmd.exe /c if not exist \"\(programFolder)\" mkdir \"\(programFolder)\"",
-            onItsDisc("viofs\\virtiofs.exe", "copy /y %d:\\viofs\\virtiofs.exe \"\(program)\""),
-            "reg.exe add \(key) /v CaseInsensitive /t REG_DWORD /d 1 /f",
-            "reg.exe add \(key) /v FileSystemName /t REG_SZ /d NTFS /f",
-            // Quoted inside, so that Windows does not look for C:\Program.exe.
-            "sc.exe create VirtioFsSvc binPath= \"\\\"\(program)\\\"\" start= auto depend= VirtioFsDrv "
-                + "DisplayName= \"VirtIO-FS Service\"",
-            // Restarted as the agent's service is: virtiofs.exe ends when a program flushes its volume.
-            "sc.exe failure VirtioFsSvc reset= 86400 actions= restart/5000/restart/5000/restart/5000",
-        ]
-    }()
+    // sc.exe takes its binPath with its quotes escaped, and a display name in quotes.
+    private static func commandLine(_ arguments: [String]) -> String {
+        arguments.map { argument in
+            if argument.hasPrefix("\"") { return "\"\\\"" + argument.dropFirst().dropLast() + "\\\"\"" }
+            return argument.contains(" ") ? "\"\(argument)\"" : argument
+        }.joined(separator: " ")
+    }
 
     // Microsoft's value for IT-managed PCs, which asks for every step of the 2023 certificate servicing (ADR-0051).
     static let secureBootServicing =
@@ -303,7 +304,7 @@ public struct WindowsAnswerFile: Hashable, Sendable {
                 // On battery Windows does nothing at its critical level: the Mac's own low-battery sleep holds the
                 // machine (ADR-0050).
                 "powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_BATTERY BATACTIONCRIT 0",
-            ] + WindowsDriver.all.map(\.installation) + [WindowsInstaller.winFsp.installation] + Self.shareService
+            ] + WindowsDriverSet.current.steps.flatMap(Self.installation(of:))
             + [Self.installAgent, showDisplay, Self.secureBootServicing] + upgrade + ["shutdown.exe /s /t 0"]
         return commands.enumerated().map { index, command in
             """

@@ -168,7 +168,8 @@ struct SnapshotCommand: AsyncParsableCommand {
                 By default OSMates snapshots a machine's disk before a revert and keeps 5; --every takes snapshots \
                 while the machine runs, and keeps as many. Lowering --keep deletes the oldest beyond it at once. The \
                 snapshot an agent's session begins with is always taken, and the last 3 are kept. A machine's first \
-                start on a new version of OSMates also snapshots its disk first, and keeps as many.
+                start on a new version of OSMates also snapshots its disk first, and before it installs new Windows \
+                drivers in a Windows machine, and keeps as many of each.
                 """)
 
         @Argument(help: "The machine's name or identifier.")

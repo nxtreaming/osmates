@@ -295,6 +295,9 @@ extension VirtualMachineCommand {
             if let note = MacICloud.cloneNote(clone, forAgent: false) {
                 print(note)
             }
+            if clone.operatingSystem == .windows {
+                print(VirtualMachineToolbox.windowsCloneLicense)
+            }
             if let forwards, !forwards.isEmpty {
                 print(
                     "Forwards are not cloned: a Mac port serves one machine at a time. Give the clone its own with "

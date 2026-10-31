@@ -21,6 +21,22 @@ struct LibraryCommands: Commands {
     @FocusedValue(\.find) private var find
     @Environment(\.openWindow) private var openWindow
 
+    // A Windows machine's Start has Start with Basic Display while Option is down (ADR-0114).
+    @ViewBuilder private var startButton: some View {
+        let start = Button(selected?.isSuspended == true ? "Resume" : "Start") { act { await $0.start($1) } }
+            .keyboardShortcut("r")
+            .disabled(selected?.canStart != true)
+        if selected?.system == .windows {
+            start.modifierKeyAlternate(.option) {
+                Button("Start with Basic Display") { act { await $0.startWithBasicDisplay($1) } }
+                    .keyboardShortcut("r", modifiers: [.command, .option])
+                    .disabled(selected?.canStartWithBasicDisplay != true)
+            }
+        } else {
+            start
+        }
+    }
+
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Machine…") { library?.newMachine() }
@@ -33,9 +49,7 @@ struct LibraryCommands: Commands {
                 .disabled(find == nil)
         }
         CommandMenu("Machine") {
-            Button(selected?.isSuspended == true ? "Resume" : "Start") { act { await $0.start($1) } }
-                .keyboardShortcut("r")
-                .disabled(selected?.canStart != true)
+            startButton
             Button("Shut Down") { act { await $0.shutDown($1) } }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(selected?.canShutDown != true)

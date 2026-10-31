@@ -178,6 +178,22 @@ import Testing
         #expect(DaemonRequest.verifyAudit.caseName == "verifyAudit" && DaemonRequest.status.caseName == "status")
     }
 
+    // A start sent directly records what a start sent as a job does, but its readiness (ADR-0114).
+    @Test func recordsAStartsBasicDisplayAndDriversEitherWay() throws {
+        let options = StartOptions(opensWindow: false, basicDisplay: true, installsDrivers: true)
+        let direct = try #require(DaemonRequest.startMachine(named: "dev", options: options).auditCall(by: .person))
+        #expect(
+            direct.detail == [
+                "window": false, "network": true, "basicDisplay": true, "installsDrivers": true,
+            ])
+        let job = try #require(
+            DaemonRequest.startJob(.startMachine(name: "dev", readiness: .running, options: options), file: nil)
+                .auditCall(by: .person))
+        #expect(job.detail == direct.detail.merging(["readiness": "running"]) { _, new in new })
+        let plain = try #require(DaemonRequest.startMachine(named: "dev", options: StartOptions()).auditCall(by: .app))
+        #expect(plain.detail == ["window": true, "network": true])
+    }
+
     // A perform that names a frame keeps it, as the screenshot it came from keeps its own (ADR-0108).
     @Test func recordsTheFrameAnInputNames() throws {
         let frame = try #require(FrameID("5e0c9b21-1287"))

@@ -162,6 +162,9 @@ extension VirtualMachineToolbox {
                         host: "Cloned from \(origin.name)" + (origin.snapshot.map { " at snapshot \($0)" } ?? "") + ".")
                 )
             }
+            if machine.operatingSystem == .windows {
+                lines.append(HostText(host: describeDrivers(of: machine)))
+            }
             if let preset = machine.preset {
                 lines.append(HostText(host: describe(preset)))
             }
@@ -185,10 +188,17 @@ extension VirtualMachineToolbox {
                 lines.append(HostText(host: describe(startsAtLogin: true)))
             }
         }
+        if info.basicDisplay == .startedWithoutGPU {
+            lines.append("Basic display: this run has no virtio GPU.")
+        }
         if let display = info.display {
             let scale = (info.status.display ?? info.configuration?.display).map { " at scale \($0.scale)" } ?? ""
+            // The firmware framebuffer is Windows' basic display only after the GPU drew, or without one (ADR-0114).
+            let firmware =
+                display.source == .firmware && info.basicDisplay != nil
+                ? ", on the firmware framebuffer: Windows shows its basic display;" : ","
             lines.append(
-                "Display \(display.width) x \(display.height)\(host: scale), "
+                "Display \(display.width) x \(display.height)\(host: scale)\(host: firmware) "
                     + "frame_id \(host: display.frame.description)."
             )
         }
@@ -751,6 +761,9 @@ extension VirtualMachineToolbox {
                 "Forwards are not cloned: a Mac port serves one machine at a time. Give the clone its own with "
                     + "vm_forward.")
         }
+        if clone.operatingSystem == .windows {
+            notes.append(Self.windowsCloneLicense)
+        }
         return MCPToolResult(
             content: [
                 .text(
@@ -946,6 +959,30 @@ extension VirtualMachineToolbox {
         return "\(snapshot.id) \(snapshot.name) (" + parts.joined(separator: ", ") + ")"
     }
 
+    // The app's Windows driver set the guest got, and what a start installs next (ADR-0114).
+    public static func describeDrivers(of machine: MachineConfiguration) -> String {
+        let current = WindowsDriverSet.current
+        let pending =
+            machine.windowsDriversUndone == current.id
+            ? "this app's \(current.name) was undone by a revert and installs with "
+                + "`osmates vm start \(machine.name) --install-drivers`."
+            : "this app's \(current.name) installs at the next cold start, after a snapshot."
+        guard let record = machine.windowsDrivers else { return "Windows drivers: not recorded; " + pending }
+        let day = record.date.formatted(
+            Date.VerbatimFormatStyle(
+                format: "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits)", timeZone: .current,
+                calendar: Calendar(identifier: .gregorian)))
+        let line =
+            record.isSetup
+            ? "Windows drivers: \(record.name), since setup"
+            : "Windows drivers: \(record.name), installed \(day)"
+                + (record.snapshotName.map { " after snapshot \"\($0)\"" } ?? "") + ": \(record.results.spoken)"
+        return record.set == current.id ? line + "." : line + "; " + pending
+    }
+
+    // OSMates never activates Windows; a clone is another PC to it (ADR-0114).
+    public static let windowsCloneLicense = "Windows sees the clone as another PC, which needs a license of its own."
+
     public static func origin(of snapshot: SnapshotRecord) -> String {
         switch snapshot.origin {
         case .manual: "taken by hand"
@@ -955,6 +992,7 @@ extension VirtualMachineToolbox {
         case .beforeRevert(_, let client?): "before undoing \(client)'s session"
         case .schedule(let schedule): "\(schedule.rawValue) schedule"
         case .beforeUpdate(let from, let to): "before its first start on OSMates \(to.version), after \(from.version)"
+        case .beforeDrivers(let set, _): "before OSMates installed Windows drivers \(set)"
         }
     }
 }

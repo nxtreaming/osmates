@@ -210,6 +210,43 @@ import Testing
         #expect(to.isIdentical(to: AppBuild(version: "0.3.0", signature: "bbbb2222", engine: "e2")))
     }
 
+    // ADR-0114: by the set's name and the minute, within a snapshot name's length; its own kind for retention.
+    @Test func namesASnapshotBeforeWindowsDriversByTheSetAndTheMinute() throws {
+        let at = Date(timeIntervalSince1970: 1_793_000_000)
+        let origin = SnapshotOrigin.beforeDrivers(set: "virtio-win 0.1.302 and WinFsp 2.1", at: at)
+        let name = try #require(origin.automaticName)
+        #expect(name == SnapshotRecord.driversName(for: "virtio-win 0.1.302 and WinFsp 2.1", at: at))
+        #expect(name.hasPrefix("Before Windows drivers virtio-win 0.1.302 and WinFsp 2.1, 20"))
+        #expect(name.wholeMatch(of: /Before Windows drivers .+, \d{4}-\d{2}-\d{2} \d{2}:\d{2}/) != nil)
+        #expect(origin.kind == .beforeDrivers && origin.isAutomatic)
+        let long = SnapshotOrigin.beforeDrivers(set: String(repeating: "v", count: 200), at: at).automaticName
+        #expect(long?.count == 100 && long?.contains("…, ") == true)
+
+        let record = SnapshotRecord(
+            name: name, createdAt: at, includesMemory: false, origin: origin, hardware: SnapshotPolicyTests.hardware,
+            windowsDrivers: .setup(at: at))
+        #expect(try SnapshotRecord.decode(record.encoded()) == record)
+        let plain = SnapshotRecord(name: "x", includesMemory: false, hardware: SnapshotPolicyTests.hardware)
+        #expect(String(decoding: try plain.encoded(), as: UTF8.self).contains("windowsDrivers") == false)
+    }
+
+    @Test func prunesBeforeDriversSnapshotsBeyondKeepApartFromOtherKinds() {
+        var policy = SnapshotPolicy.standard
+        policy.keep = 1
+        let drivers = SnapshotOrigin.beforeDrivers(set: "set", at: .distantPast)
+        let update = SnapshotOrigin.beforeUpdate(
+            from: AppBuild(version: "0.2.0", signature: "aaaa1111"),
+            to: AppBuild(version: "0.3.0", signature: "bbbb2222"))
+        let snapshots = [
+            SnapshotPolicyTests.snapshot(drivers, minute: 1), SnapshotPolicyTests.snapshot(update, minute: 2),
+            SnapshotPolicyTests.snapshot(drivers, minute: 3),
+            SnapshotPolicyTests.snapshot(drivers, minute: 4, isKept: true),
+            SnapshotPolicyTests.snapshot(update, minute: 5),
+        ]
+        #expect(policy.prunable(snapshots, of: .beforeDrivers).map(\.name) == ["s1"])
+        #expect(policy.prunable(snapshots).map(\.name) == ["s2", "s1"])
+    }
+
     @Test func undoingASessionHasItsOwnName() {
         #expect(
             SnapshotOrigin.beforeRevert(target: "Before claude-code", undoing: "claude-code").automaticName

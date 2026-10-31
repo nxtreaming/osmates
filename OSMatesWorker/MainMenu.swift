@@ -86,6 +86,13 @@ enum MainMenu {
     private static func machineMenu(traits: MachineTraits, submenuDelegate: NSMenuDelegate) -> NSMenu {
         let menu = NSMenu(title: String(localized: "Machine"))
         add(String(localized: "Start"), #selector(MachineWindowController.startMachine(_:)), "r", to: menu)
+        // Shown in Start's place while Option is down (ADR-0114).
+        if traits.hasBasicDisplayStart {
+            add(
+                String(localized: "Start with Basic Display"),
+                #selector(MachineWindowController.startMachineOnBasicDisplay(_:)), "r", [.command, .option], to: menu)
+            menu.items.last?.isAlternate = true
+        }
         add(String(localized: "Pause"), #selector(MachineWindowController.pauseOrResume(_:)), to: menu)
         add(String(localized: "Suspend"), #selector(MachineWindowController.suspendMachine(_:)), to: menu)
         add(

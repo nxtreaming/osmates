@@ -21,11 +21,14 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
     // Whether a macOS machine's memory was saved from a run with the tools share, which its restore needs; nil had it
     // (ADR-0093 point 13).
     public var macGuestTools: Bool?
+    // The machine's Windows driver record, which a revert and a clone of it take (ADR-0114).
+    public var windowsDrivers: WindowsDriverRecord?
 
     public init(
         id: UUID = UUID(), name: String, createdAt: Date = .now, includesMemory: Bool, hostBuild: String? = nil,
         isCrashConsistent: Bool = false, origin: SnapshotOrigin = .manual, hardware: MachineHardware,
-        isKept: Bool = false, withoutNetwork: Bool = false, partitionGrowth: PartitionGrowth? = nil
+        isKept: Bool = false, withoutNetwork: Bool = false, partitionGrowth: PartitionGrowth? = nil,
+        windowsDrivers: WindowsDriverRecord? = nil
     ) {
         self.id = id
         self.name = name
@@ -39,6 +42,7 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
         self.isKept = isKept
         self.withoutNetwork = withoutNetwork
         self.partitionGrowth = partitionGrowth
+        self.windowsDrivers = windowsDrivers
     }
 
     // Taken as an agent's session began on the machine, which Undo Agent Session returns to (ADR-0077 point 10).
@@ -55,15 +59,24 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
 
     // Before claude-code, 2026-10-24 10:41
     public static func sessionName(for client: String, at date: Date) -> String {
+        named("Before ", GuestText.printable(client), at: date)
+    }
+
+    // Before Windows drivers virtio-win 0.1.302 and WinFsp 2.1, 2026-11-02 09:14 (ADR-0114)
+    public static func driversName(for set: String, at date: Date) -> String {
+        named("Before Windows drivers ", set, at: date)
+    }
+
+    // The name cut short to leave the minute within a snapshot name's length.
+    private static func named(_ prefix: String, _ name: String, at date: Date) -> String {
         let time = date.formatted(
             Date.VerbatimFormatStyle(
                 format:
                     "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
                 timeZone: .current, calendar: Calendar(identifier: .gregorian)))
         let suffix = ", \(time)"
-        let room = 100 - "Before ".count - suffix.count
-        let name = GuestText.printable(client)
-        return "Before " + (name.count > room ? String(name.prefix(room - 1)) + "…" : name) + suffix
+        let room = maximumNameLength - prefix.count - suffix.count
+        return prefix + (name.count > room ? String(name.prefix(room - 1)) + "…" : name) + suffix
     }
 
     // What it holds, in a few words.
@@ -115,9 +128,11 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
     case schedule(SnapshotSchedule)
     // Before the machine's first start on `to`'s version, after `from` last ran it (ADR-0094).
     case beforeUpdate(from: AppBuild, to: AppBuild)
+    // Before the start that installs the app's Windows driver set, named by the set's name (ADR-0114).
+    case beforeDrivers(set: String, at: Date)
 
     public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
-        case manual, agentSession, beforeRevert, schedule, beforeUpdate
+        case manual, agentSession, beforeRevert, schedule, beforeUpdate, beforeDrivers
     }
 
     public var kind: Kind {
@@ -127,6 +142,7 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
         case .beforeRevert: .beforeRevert
         case .schedule: .schedule
         case .beforeUpdate: .beforeUpdate
+        case .beforeDrivers: .beforeDrivers
         }
     }
 
@@ -150,6 +166,7 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
             case .schedule(.daily): "Daily snapshot"
             case .schedule(.never): "Scheduled snapshot"
             case .beforeUpdate(_, let to): "Before OSMates \(to.version)"
+            case .beforeDrivers(let set, let date): SnapshotRecord.driversName(for: set, at: date)
             }
         return name.map { String($0.prefix(SnapshotRecord.maximumNameLength)) }
     }

@@ -292,6 +292,7 @@ public actor JobQueue {
         _ name: String, readiness: MachineReadiness, options: StartOptions, progress: @escaping FileTransfers.Progress
     ) async throws -> JobResult {
         await progress(JobProgress(message: "Starting \(host: name)"))
+        let earlier = try? await service.events(after: nil, of: name, waiting: .zero).last?.sequence
         var status = try await service.startMachine(named: name, options: options)
         status = try await Self.waitWhileStarting(status, within: startTimeout, in: service) { status in
             await progress(JobProgress(message: status.macOSWait?.text ?? "Starting \(host: name)"))
@@ -302,6 +303,8 @@ public actor JobQueue {
         guard readiness == .agent else { return .started(status, guest: nil, readiness: nil) }
         let waiting: HostText = "Waiting for the guest agent of \(host: name)"
         await progress(JobProgress(message: waiting))
+        let drivers = Task { await Self.followDrivers(of: name, after: earlier, in: service, progress: progress) }
+        defer { drivers.cancel() }
         let guest: ReadyGuest
         do {
             guest = try await service.readyGuest(status.id, timeout: startTimeout) { silence in
@@ -312,6 +315,31 @@ public actor JobQueue {
             throw await service.agentWaitEnded(status.id, error)
         }
         return .started(status, guest: guest.info, readiness: guest.readiness)
+    }
+
+    // The agent serves once the app's Windows drivers are in, which the start's progress says (ADR-0114).
+    private static func followDrivers(
+        of name: String, after earlier: UInt64?, in service: VirtualMachineSupervisor,
+        progress: @escaping FileTransfers.Progress
+    ) async {
+        var after = earlier
+        while !Task.isCancelled {
+            guard let found = try? await service.events(after: after, of: name, waiting: .seconds(30)) else { return }
+            for event in found {
+                after = event.sequence
+                switch event.kind {
+                case .windowsDriversInstalling(let set, let snapshot):
+                    await progress(
+                        JobProgress(
+                            message: "Installing Windows drivers \(host: set) after snapshot \"\(host: snapshot)\""))
+                case .windowsDriversInstalled, .windowsDriversNotInstalled:
+                    await progress(JobProgress(message: event.kind.text))
+                    return
+                default:
+                    break
+                }
+            }
+        }
     }
 
     // A start the line puts back waits again without a limit; `lookUp` defaults to the listing.
