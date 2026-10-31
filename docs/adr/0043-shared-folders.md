@@ -27,6 +27,9 @@
   Point 11 is amended by
   [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): the person's
   wheel turns by parts of a notch in the guest's unit, momentum included, and a pinch is Ctrl and the vertical wheel.
+  Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md):
+  the driver pass stops `VirtioFsSvc`, updates `viofs` and `virtiofs.exe`, sets the service as the first logon does and
+  starts it again, each stop and start waited for.
 - Date: 2026-10-11
 - Evidence: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`,
   `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`,

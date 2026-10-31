@@ -13,6 +13,10 @@
   - point 5 of [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md): the
     notes end with "Earlier version";
   - point 7 of [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): no script deletes a published disk image.
+  Point 3 is amended by
+  [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a start that
+  saves the machine for a new version takes no second snapshot for the app's Windows drivers, whose pass names that
+  snapshot.
 - Date: 2026-10-28
 - Evidence: `SnapshotOriginTests`, `SnapshotPolicyTests`, `MachineConfigurationTests` (`buildBefore`),
   `AppBuildTests` (`isIdentical`), `MachineLibraryTests` (the build a creation, a clone, a start and a revert record),

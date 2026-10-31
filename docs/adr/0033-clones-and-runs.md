@@ -40,7 +40,10 @@
   Point 3 is amended by
   [ADR-0132](0132-a-macos-machine-starts-only-where-its-hardware-model-runs-and-says-when-icloud-may-ask-again.md):
   `vm clone` and `vm_clone` of a macOS machine that is not ephemeral say that iCloud in the clone may ask for the
-  Apple Account again.
+  Apple Account again; and by
+  [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a clone
+  keeps its source's driver record, one of a snapshot the snapshot's, and a Windows clone's result says it needs a
+  license of its own.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

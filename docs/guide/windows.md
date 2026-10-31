@@ -16,7 +16,7 @@ osmates vm start win
 - Setup installs OSMates' guest agent, which [isn't signed](windows-guest-agent.md).
 - The first start signs the account in.
 
-You need your own license: OSMates installs Windows without activating it.
+You need your own license: OSMates installs Windows without activating it. See [Activation](#activation).
 
 OSMates reads the ISO before it copies anything, through the file you handed it, in about a second. A file it can't install from is refused right away, with the reason and Microsoft's page: one with no UDF volume, no `install.wim` or `install.esd`, Windows split into several files, Windows for x64 PCs (Microsoft's Enterprise evaluation is x64 only), a build older than 26100, or no Windows 11 edition OSMates installs. Nothing is recorded, and the command exits 65. The creator shows the reason under the Installation File row. A file that passes and still can't start Setup is refused once it's copied, and the creation waits for another file: Choose the File and Resume…, or `osmates vm create win --resume --iso <file>`. A file handed again on resume is read again, and must hold the same edition in the same language.
 
@@ -116,6 +116,63 @@ After two failed starts, Windows goes to Windows RE, as a PC does. Windows RE wa
 With BitLocker on, Windows RE may ask for the drive's recovery key. While Windows still starts, `manage-bde -protectors -get C:` shows it. A key saved to a Microsoft account is at aka.ms/myrecoverykey.
 
 A machine whose TPM can't save its state pauses until it can, and refuses requests to the guest meanwhile. One whose TPM state was changed outside OSMates doesn't start. `vm info` names the file and the two ways out.
+
+## Get new drivers
+
+Windows' drivers for the virtio GPU, network and shared folders come from virtio-win, and the shares also need WinFsp. The app carries them, and Setup installs them. `osmates vm info win` names the set the machine has, and when it got it:
+
+```text
+Windows drivers: virtio-win 0.1.302 and WinFsp 2.1, since setup.
+```
+
+When an update of OSMates brings newer drivers, each Windows machine's next start from its disk installs them, once. A Windows machine made before this release has no record of its set and gets it the same way:
+
+1. OSMates saves the stopped machine's disk as the snapshot `Before Windows drivers <set>, <date and time>`. A start that saves the machine for the new version uses that snapshot instead.
+2. Windows starts, and once its guest agent answers, the agent installs the drivers. The display and the network go away for a moment, and shared folders stop until it's done. It takes about a minute.
+3. Then the guest agent serves: `vm start --wait agent`, `vm_start` and commands sent meanwhile wait for it. The window says Installing Windows Drivers while it runs.
+
+`vm events` says what each step did, and `vm info` keeps it. Revert to the snapshot to undo it. If the snapshot can't be taken, Windows starts without the new drivers and the next start tries again. A start that resumes saved memory installs nothing. Windows restarting during the install, as a new machine's first start does, gets one more try when its agent answers again.
+
+To install the drivers again, at the next start from the disk:
+
+```sh
+osmates vm start win --install-drivers
+```
+
+A revert to a snapshot from before a set leaves it out on purpose: `vm info` says so, and only `--install-drivers` brings it back. OSMates takes no snapshot before drivers Windows Update or you install. Its own set replaces older versions of its drivers and resets the shares' service.
+
+## When the display driver fails
+
+If the GPU's driver stops, Windows falls back to its basic display, which draws on the firmware's framebuffer at 1024x768. The window shows it, the window's subtitle says Basic Display, and `vm events` says the display fell back. Screenshots, input and `vm exec` keep working at that size.
+
+- If a driver update broke the display, revert to the snapshot taken before it.
+- To start a machine once without its virtio GPU, hold Option and choose Machine > Start with Basic Display, or:
+
+```sh
+osmates vm start win --basic-display
+```
+
+Windows then runs on its basic display, as a PC with its graphics card out. You can't resize it or suspend it, and it installs no drivers. The next normal start has the GPU and the machine's size again.
+
+## Activation
+
+OSMates never activates Windows and never runs `slmgr`. The editions that install as Pro get their own edition's published setup key at the first sign-in, which activates nothing. Windows activates itself with the key you give it, as on any PC: the one you pass at creation for Home, or the one you enter in Settings > System > Activation.
+
+Microsoft says a digital license "associates itself with your device's hardware", and that after significant hardware changes, "such as replacing your motherboard", the activation troubleshooter's "I changed hardware on this device recently" can reactivate Windows ([Reactivating Windows after a hardware change](https://support.microsoft.com/en-us/windows/reactivating-windows-after-a-hardware-change-2c0e962a-f04c-145b-6ead-fb3fc72b6665)). Microsoft doesn't publish which hardware counts. For Windows 11 on a Mac, Microsoft says "A unique license is required for each instance of Windows 11 Pro, either on hardware or in a virtual machine" and "Windows 11 Pro product keys are platform agnostic (x64 vs Arm)" ([Options for using Windows 11 with Mac computers](https://support.microsoft.com/en-us/windows/options-for-using-windows-11-with-mac-computers-with-apple-m1-m2-and-m3-chips-cd15fd62-9b34-4b78-b0bc-121baa3c568c)).
+
+What Windows sees when you change the machine:
+
+| Change | What Windows sees |
+|---|---|
+| Restart, shut down, start | Nothing changes. |
+| Revert to a snapshot | The disk, the firmware's settings and the TPM are the snapshot's. The hardware stays; the VM Generation ID changes. |
+| Move the machine on the same volume | Nothing changes. |
+| Move it to another volume | The VM Generation ID changes. |
+| Run it on another Mac | The processor's name, maker and ID stay; its caches and features follow that Mac. |
+| Change its CPUs or memory | The processor and memory Windows reads change. |
+| Clone it | A new machine ID, SMBIOS serial numbers, MAC address, disk IDs and VM Generation ID, with the source's disk and its serial number, TPM, computer name and KMS client machine ID. Windows sees another PC, which needs a license of its own. |
+
+`vm clone` of a Windows machine says so too. OSMates never changes a machine's ID, serial numbers, MAC address or processor after it's made. Whether an activated Windows stays activated after a revert, a move on the same volume or to another volume, on another Mac, with a retail or volume key, or at a KMS renewal hasn't been tested.
 
 ## Take snapshots
 

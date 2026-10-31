@@ -34,6 +34,8 @@
     the finish, the try ends as a tool's failure in reagentc's words, with the note that WinRE is off once the growth
     turned it off. Every other plan goes on as before: C: last extends, a disk that fills or that Windows does not see
     grown yet answers so, and the extend, create and format steps run.
+  Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a
+  start's partition growth comes after the driver pass, once the agent serves.
 - Date: 2026-10-26
 - Evidence:
   - Unit tests: `DiskGrowthTests`, `GUIDPartitionTableTests` (with the first 34 sectors and the backup header of

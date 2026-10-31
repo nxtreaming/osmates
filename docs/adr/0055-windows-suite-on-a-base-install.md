@@ -85,6 +85,11 @@
   [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
   the steps `typing-layouts` and `install-choices`, 70 in all, and a base that pins Pro, the ISO's language, en-US, the
   US keyboard and UTC.
+  Point 1 is amended by
+  [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): the steps
+  `windows-drivers` after `device-ids`, and `graphics`, `display-fallback` and `basic-display` after `display`, 74 in
+  all; `keyboard-bugcheck` and `servicing-stop` check that no fall back is reported, and `snapshot-revert`, `clone` and
+  `moved-bundle` read Windows' license row.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `comparesDevicesWithoutSerials`,

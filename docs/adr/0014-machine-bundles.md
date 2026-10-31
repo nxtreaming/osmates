@@ -25,6 +25,10 @@
   Point 2 is amended by [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md): an engine
   machine's `config.json` has `processor`, its maker, name, speed and MIDR_EL1, written when it is made, and a
   snapshot's hardware holds it.
+  Point 2 is amended by
+  [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md):
+  `config.json` has `windowsDrivers`, the app's Windows driver set the guest got, and `windowsDriversUndone`, a set a
+  revert took away.
 - Date: 2026-10-07
 - Evidence: the bundle layouts of four open-source tools on Virtualization.framework; probe [P1](../spikes/probes/p1); `IntegrationTests.CloudImages`, `OSMatesStorageTests`
 

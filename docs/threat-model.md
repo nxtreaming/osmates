@@ -230,6 +230,12 @@ document against the fuzz corpus.
   cannot find. During an update the Windows COM port is free between the old agent's stop and the new agent's open; a
   guest process that opens it first holds it, and the host treats whatever answers as untrusted
   ([ADR-0040](adr/0040-guest-agent-updates-itself.md)).
+- The Windows driver pass writes the app's driver files into `C:\Program Files\OSMates\Drivers\<set>`, where only
+  Administrators, SYSTEM and TrustedInstaller write, reads each back by SHA-256 before any tool runs, and runs
+  Microsoft's tools by their full path under `C:\Windows\System32` as LocalSystem with `SystemRoot`, `windir` and
+  `PATH` set to the system's folders, so that no folder a guest user can write is searched. What a failed tool wrote
+  reaches the host as the guest's words, its first KiB in the event and none in `config.json`; the pass adds no parser
+  ([ADR-0114](adr/0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md)).
 
 ### Guest text to people and models
 

@@ -40,7 +40,7 @@ A kept snapshot is never deleted automatically.
 
 ## Take snapshots by themselves
 
-OSMates snapshots a machine's disk before each revert by default, and always before its first start on a new version of OSMates, and keeps the last 5 of each. Add hourly or daily ones:
+OSMates snapshots a machine's disk before each revert by default, always before its first start on a new version of OSMates, and before it installs new Windows drivers in a Windows machine ([Get new drivers](windows.md#get-new-drivers)), and keeps the last 5 of each. Add hourly or daily ones:
 
 ```sh
 osmates snapshot auto dev --every daily --memory

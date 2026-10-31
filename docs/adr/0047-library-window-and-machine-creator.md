@@ -48,6 +48,8 @@
   Roadmap FX-46 amends point 9 and the last consequence in place (2026-10-31): macOS's estimated sizes are the
   largest measured, the install counted at the most it holds at once, and the CLI's help, `vm_create` and the
   plugin's skill give no fixed size for macOS's download.
+  Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md):
+  Start with Basic Display is the Machine menu's Start with Option, for a stopped Windows machine.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,
