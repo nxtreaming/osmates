@@ -57,7 +57,7 @@ SBOM_OUTPUT   ?= $(dir $(DMG))
 
 .PHONY: all build build-tests agent agent-variant update-variant libtpms test fuzz integration windows-base macos-base \
 	uitest contract soak format lint check clean integration-locked windows-base-locked macos-base-locked uitest-locked \
-	contract-locked soak-locked release publish sbom docs-reference
+	contract-locked soak-locked release publish sbom docs-reference cask-check
 
 all: build
 
@@ -120,6 +120,7 @@ test: $(LIBTPMS)
 	SWIFT_BACKTRACE=enable=yes swift test --package-path $(PACKAGE) --filter FuzzTests
 	cd $(AGENT) && cargo test --locked
 	scripts/test-appcast.sh
+	scripts/test-cask.sh
 
 ## Every fuzz target for FUZZ_SECONDS, driven by libFuzzer with coverage under AddressSanitizer, findings in
 ## .build/fuzz/findings; with OSMATES_FUZZ_REPLAY, that input alone (ADR-0103). A name in FUZZ_TARGETS needs its corpus
@@ -288,6 +289,10 @@ release: $(LIBTPMS)
 sbom: $(LIBTPMS)
 	@test -n "$(DMG)" || { echo "Set DMG to a disk image with OSMates.app, such as make sbom DMG=OSMates-0.2.0.dmg." >&2; exit 64; }
 	scripts/sbom.sh write "$(DMG)" "$(SBOM_OUTPUT)"
+
+## The Homebrew cask through brew style, brew audit and livecheck against a fixture appcast; needs Homebrew (ADR-0127).
+cask-check:
+	scripts/cask.sh check
 
 ## Uploads a release to downloads.osmates.com with the R2_* credentials in the environment (ADR-0083).
 publish:

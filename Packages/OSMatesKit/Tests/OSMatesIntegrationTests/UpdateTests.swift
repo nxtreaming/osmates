@@ -382,6 +382,41 @@ extension IntegrationTests {
             #expect(try swap.report().service.processIdentifier == daemon)
         }
 
+        // B's osmates from another path than A's osmatesd, before any swap: no guest (ADR-0127 point 6).
+        @Test(.timeLimit(.minutes(5)))
+        func anotherCopysCommandNamesBothCopies() async throws {
+            let swap = try UpdateSwap.prepare(try #require(environment))
+            defer { swap.restore() }
+            let other = IntegrationEnvironment(app: swap.staged, guest: swap.environment.guest)
+            let installed = swap.installed.path(percentEncoded: false)
+            let copies =
+                "osmates is OSMates \(swap.nextVersion) at \(swap.staged.path(percentEncoded: false)), and OSMates "
+                + "\(swap.earlierVersion) at \(installed) runs the service."
+            let command = "'\(installed)/Contents/Helpers/osmates'"
+
+            let list = try IntegrationEnvironment.finished(other.cli, ["vm", "list"])
+            #expect(list.status == 1, "\(list.status): \(list.errors)")
+            #expect(
+                list.errors.split(separator: "\n").map(String.init) == [
+                    "osmates: this " + copies, "Use the osmates of the copy that runs the service.",
+                    "To run this command with it: \(command) vm list",
+                ], "\(list.errors)")
+
+            let exec = try IntegrationEnvironment.finished(other.cli, ["vm", "exec", "it-none", "--", "true"])
+            #expect(exec.status == 125, "\(exec.status): \(exec.errors)")
+            #expect(
+                exec.errors.contains("To run this command with it: \(command) vm exec it-none -- true"),
+                "\(exec.errors)")
+
+            let session = try MCPLines(cli: other.cli)
+            defer { session.close() }
+            _ = try await session.initialize("2025-06-18")
+            let answered = MCPLines.text(of: try await session.call("vm_list", [:], modern: false))
+            #expect(answered.hasPrefix("This " + copies), "\(answered)")
+            #expect(answered.contains("To register this agent with it: \(command) mcp install <client>"), "\(answered)")
+            #expect(try swap.report().service.build.version == swap.earlierVersion, "A's osmatesd still serves")
+        }
+
         // A throwaway clone of a Windows base suspends under A with Notepad's text and a PowerShell process, and
         // resumes under B with both, its clock set and its agent replaced. Its processor stays as A saw it after B's
         // cold start, also when B is built with another `ProcessorModel.standard`, as CONTRIBUTING.md says (ADR-0096).

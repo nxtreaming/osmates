@@ -1,3 +1,4 @@
+import AppKit
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
@@ -42,6 +43,7 @@ struct GeneralSettingsView: View {
             QuitSettingsSection()
             BackupsSettingsSection()
             SSHSettingsSection()
+            CommandLineSettingsSection()
         }
         .formStyle(.grouped)
         .onAppear { registration.refresh() }
@@ -197,5 +199,145 @@ private struct SSHSettingsSection: View {
                 nil
             }
         }
+    }
+}
+
+// osmates by name in Terminal, through a link and the PATH lines (ADR-0127 point 4).
+private struct CommandLineSettingsSection: View {
+    @Environment(CommandLineModel.self) private var model
+
+    var body: some View {
+        Section("Command Line") {
+            switch model.shape {
+            case .homebrew(let link):
+                LabeledContent("osmates", value: link.path)
+                Text("From Homebrew. brew uninstall --cask osmates removes it with OSMates.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            case .byHand(let link):
+                LabeledContent("osmates", value: link.path)
+                Text("You made this link. Remove it with sudo rm \(link.path).")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            case .switches:
+                linkSwitch
+            }
+            if model.showsPathSwitch {
+                pathSwitch
+            } else if let shell = model.unsupportedShell, case .switches = model.shape {
+                Text(
+                    "Your login shell, \(shell), is not one OSMates edits. Add \(model.folder) to its PATH yourself."
+                )
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+            }
+            if let unreadable = model.shell.unreadable {
+                Label(unreadable, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+            }
+            if let hand = model.handLines {
+                handLines(hand)
+            } else if let failure = model.failure {
+                Label(failure.description, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+            }
+        }
+        .task { await model.refresh() }
+    }
+
+    private var linkSwitch: some View {
+        Group {
+            Toggle(isOn: Binding(get: { model.isLinked }, set: { on in Task { await model.setLinked(on) } })) {
+                Text("osmates in Terminal")
+                Text(linkWords)
+            }
+            .disabled(!model.canChangeLink)
+            .accessibilityIdentifier("settings.commandLine")
+            if model.asksForThePath {
+                Text("Turn on Add \(model.folder) to the PATH too, unless your shell already looks there.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var pathSwitch: some View {
+        Toggle(isOn: Binding(get: { model.isPathOn }, set: { on in Task { await model.setPathOn(on) } })) {
+            Text("Add \(model.folder) to the PATH")
+            Text(pathWords)
+        }
+        .disabled(!model.canChangePath)
+        .accessibilityIdentifier("settings.commandLinePath")
+    }
+
+    private func handLines(_ hand: CommandLineSetup.ReadOnlyFile) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(
+                "\(hand.file) can't be changed, so add these lines to it yourself:",
+                systemImage: "exclamationmark.triangle"
+            )
+            .foregroundStyle(.red)
+            Text(verbatim: hand.lines)
+                .font(.callout.monospaced())
+                .textSelection(.enabled)
+            HStack {
+                Spacer()
+                Button("Copy") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(hand.lines + "\n", forType: .string)
+                }
+                .accessibilityIdentifier("settings.commandLine.copy")
+            }
+        }
+    }
+
+    private var linkWords: String {
+        let link = model.personalLink
+        switch model.linkNote {
+        case .off:
+            return String(localized: "Links \(link) to this copy of OSMates. Updates keep the link working.")
+        case .on:
+            return String(localized: "\(link) runs this copy. If you move OSMates, open it once and it fixes the link.")
+        case .anotherCopy(let app, let version):
+            return String(
+                localized: "\(link) runs OSMates \(version) at \(app). Turn this on to use this copy.")
+        case .goneCopy(let app):
+            return String(
+                localized:
+                    "\(link) is for an OSMates that is no longer at \(app). Turn this on to use this copy.")
+        case .notOurs:
+            return String(localized: "\(link) is not a link OSMates made, so OSMates leaves it alone.")
+        case .readOnly:
+            return String(
+                localized:
+                    "OSMates is open from a disk image or a temporary copy, so it can't link osmates. Move OSMates to the Applications folder and open it from there."
+            )
+        case .serviceElsewhere(let version, let app):
+            return String(
+                localized: "OSMates \(version) at \(app) runs the service. Turn this on in that copy.")
+        }
+    }
+
+    private var pathWords: String {
+        let words =
+            switch model.shell.kind {
+            case .appends(let file, let backup):
+                String(
+                    localized:
+                        "Adds two lines to the end of \(file), after copying it to \(backup). Turn this off to remove exactly those lines."
+                )
+            case .makes(let file):
+                String(localized: "Makes \(file) with two lines. Turning this off removes the file.")
+            case .ownFile(let file):
+                String(localized: "Makes \(file).")
+            case .unsupported:
+                ""
+            }
+        let others = model.state.otherCommands
+        guard !others.isEmpty else { return words }
+        let names = others.formatted(.list(type: .and))
+        return words + " " + String(localized: "\(model.folder) also holds \(names).")
     }
 }

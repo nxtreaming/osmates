@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 import OSMatesDomain
 import OSMatesTesting
@@ -145,49 +144,21 @@ struct MacScreen {
         try vm("click", "\(line.x + line.width / 2)", "\(line.y + line.height / 2)")
     }
 
-    // The switch at the end of the row that `text` names, as a person clicks it: right of the text, along the middle
-    // of its line, the first run of grey wider than 20 pixels that is not the row's own colour. The screenshot goes
-    // with the test.
+    // The switch at the end of the row that `text` names, on or off, clicked in its middle. The screenshot goes with
+    // the test.
     func clickSwitch(inRowOf text: String) throws {
-        let line = try #require(try lines().first { $0.text == text }, "\(text) in \(textOrError())")
+        let line = try #require(MacSwitch.row(named: text, in: try lines()), "\(text) in \(textOrError())")
         let file = environment.workDirectory.appending(path: "\(machine)-switch.png")
         defer { try? FileManager.default.removeItem(at: file) }
         try vm("screenshot", "--output", file.path)
         let data = try Data(contentsOf: file)
         Attachment.record(data, named: "\(machine)-switch.png")
-        let image = try TestPattern.image(fromPNG: data)
-        let width = image.width
-        var pixels = [UInt8](repeating: 0, count: width * image.height * 4)
-        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
-        let context = try #require(
-            CGContext(
-                data: &pixels, width: width, height: image.height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: image.height))
-        let y = line.y + line.height / 2
-        func colour(_ x: Int) -> (Int, Int, Int) {
-            let index = (y * width + x) * 4
-            return (Int(pixels[index]), Int(pixels[index + 1]), Int(pixels[index + 2]))
+        let pixels = try #require(ScreenPixels(png: data), "the screenshot \(machine)-switch.png")
+        guard let point = MacSwitch.centre(inRowOf: line, in: pixels) else {
+            Issue.record("No switch right of \(text) at (\(line.x + line.width), \(line.y)) or below it")
+            return
         }
-        let row = colour(min(width - 1, line.x + line.width + 8))
-        func isSwitchGrey(_ x: Int) -> Bool {
-            let (red, green, blue) = colour(x)
-            let grey = max(red, green, blue) - min(red, green, blue) <= 10 && (120...245).contains(red)
-            return grey && abs(red - row.0) + abs(green - row.1) + abs(blue - row.2) > 12
-        }
-        var run: Int?
-        for x in (line.x + line.width + 8)...width {
-            if x < width, isSwitchGrey(x) {
-                run = run ?? x
-                continue
-            }
-            if let first = run, x - first > 20 {
-                try vm("click", "\((first + x - 1) / 2)", "\(y)")
-                return
-            }
-            run = nil
-        }
-        Issue.record("No switch right of \(text) at y \(y), the row's colour \(row)")
+        try vm("click", "\(point.x)", "\(point.y)")
     }
 
     // macOS asks for the account's password before a privacy setting changes; keys before the field shows are lost.

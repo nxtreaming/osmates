@@ -38,9 +38,7 @@ public struct SSHConfigEditor: Sendable {
 
     // ssh_config(5): Include takes `~`, tokens and environment variables; the path is double-quoted for its space.
     public var includeLine: String {
-        let homePath = home.standardizedFileURL.path
-        let path = includedFile.standardizedFileURL.path
-        let shown = path.hasPrefix(homePath + "/") ? "~" + path.dropFirst(homePath.count) : Substring(path)
+        let shown = DisplayPath.abbreviated(includedFile, home: home)
         let escaped = shown.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"").replacing("%", with: "%%")
         return "Include \"\(escaped)\""
     }
@@ -56,9 +54,9 @@ public struct SSHConfigEditor: Sendable {
 
     public func status() -> Status {
         do {
-            guard let text = try text(of: ConfigurationFileWriter.contents(of: file)) else { return .noFile }
-            let lines = Self.lines(text)
-            if Self.markedRange(in: lines, include: includeLine) != nil { return .installed }
+            guard let data = try ConfigurationFileWriter.contents(of: file) else { return .noFile }
+            let lines = try ConfigurationFileWriter.lines(ConfigurationFileWriter.text(of: data, file: file))
+            if markedRange(in: lines) != nil { return .installed }
             return personsInclude(in: lines) == nil ? .notInstalled : .installedByHand
         } catch {
             return .unreadable(String(describing: error))
@@ -67,14 +65,14 @@ public struct SSHConfigEditor: Sendable {
 
     // Nil when the include is in already, OSMates' or the person's.
     public func planInstall() throws -> ConfigurationChange? {
-        guard let original = try read() else {
+        guard let original = try ConfigurationFileWriter.read(file) else {
             return ConfigurationChange(
                 file: file, before: nil, after: createdLines, backup: nil, original: nil,
                 updated: Data("\(createdLines)\n".utf8))
         }
-        let text = try text(of: original) ?? ""
-        let lines = Self.lines(text)
-        guard Self.markedRange(in: lines, include: includeLine) == nil, personsInclude(in: lines) == nil else {
+        let text = try ConfigurationFileWriter.text(of: original, file: file)
+        let lines = ConfigurationFileWriter.lines(text)
+        guard markedRange(in: lines) == nil, personsInclude(in: lines) == nil else {
             return nil
         }
         let end = lines.first.map { $0.hasSuffix("\r") } == true ? "\r\n" : "\n"
@@ -87,16 +85,16 @@ public struct SSHConfigEditor: Sendable {
     // Nil when the include is not in. The lines go, with the blank line install put after them at the top; a file
     // install made and nothing else holds goes too. An include the person wrote is theirs to remove.
     public func planUninstall() throws -> ConfigurationChange? {
-        guard let original = try read(), let text = try text(of: original) else { return nil }
-        var lines = Self.lines(text)
-        guard let range = Self.markedRange(in: lines, include: includeLine) else {
+        guard let original = try ConfigurationFileWriter.read(file) else { return nil }
+        var lines = try ConfigurationFileWriter.lines(ConfigurationFileWriter.text(of: original, file: file))
+        guard let range = markedRange(in: lines) else {
             if let line = personsInclude(in: lines) { throw ClientError.addedByThePerson(file, line: line) }
             return nil
         }
-        let made = Self.trimmed(lines[range.lowerBound]) == Self.creatingMarker
-        let before = lines[range].map(Self.trimmed).joined(separator: "\n")
+        let made = ConfigurationFileWriter.trimmed(lines[range.lowerBound]) == Self.creatingMarker
+        let before = lines[range].map(ConfigurationFileWriter.trimmed).joined(separator: "\n")
         lines.removeSubrange(range)
-        if range.lowerBound == 0, lines.count > 1, Self.trimmed(lines[0]).isEmpty {
+        if range.lowerBound == 0, lines.count > 1, ConfigurationFileWriter.trimmed(lines[0]).isEmpty {
             lines.removeFirst()
         }
         let remaining = lines.joined(separator: "\n")
@@ -106,53 +104,16 @@ public struct SSHConfigEditor: Sendable {
             updated: deletes ? nil : Data(remaining.utf8), deletesFile: deletes)
     }
 
-    // A file that cannot be written, as one a configuration manager links from a read-only store, is the person's.
     public func apply(_ change: ConfigurationChange) throws {
-        let manager = FileManager.default
-        let target = change.file.resolvingSymlinksInPath()
-        let folder = target.deletingLastPathComponent()
-        let writable =
-            manager.fileExists(atPath: target.path)
-            ? manager.isWritableFile(atPath: target.path) && manager.isWritableFile(atPath: folder.path)
-            : !manager.fileExists(atPath: folder.path) || manager.isWritableFile(atPath: folder.path)
-        guard writable else {
-            let edit: ClientError.HandEdit = change.after == nil ? .remove(change.before ?? "") : .add(includeLine)
-            throw ClientError.readOnly(change.file, edit)
-        }
+        try ConfigurationFileWriter.checkWritable(
+            change, handEdit: change.after == nil ? .remove(change.before ?? "") : .add(includeLine))
         try ConfigurationFileWriter(fileMode: 0o600, directoryMode: 0o700).apply(change)
-    }
-
-    private func read() throws -> Data? {
-        do {
-            return try ConfigurationFileWriter.contents(of: file.resolvingSymlinksInPath())
-        } catch {
-            throw ClientError.malformedFile(file, error.localizedDescription)
-        }
-    }
-
-    private func text(of data: Data?) throws -> String? {
-        guard let data else { return nil }
-        guard let text = String(validating: data, as: UTF8.self) else {
-            throw ClientError.malformedFile(file, "it is not UTF-8 text.")
-        }
-        return text
-    }
-
-    // Lines without their LF, so that joining them with LF gives the text back byte for byte; a CR stays.
-    static func lines(_ text: String) -> [String] {
-        text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map {
-            String(Substring($0))
-        }
-    }
-
-    static func trimmed(_ line: String) -> String {
-        line.hasSuffix("\r") ? String(line.dropLast()) : line
     }
 
     // ssh reads an `Include` before the first `Host` or `Match` for every host.
     private func personsInclude(in lines: [String]) -> String? {
         let target = SSHUserConfiguration.canonical(includedFile)
-        for line in lines.map(Self.trimmed) {
+        for line in lines.map(ConfigurationFileWriter.trimmed) {
             guard let directive = SSHHostNames.directive(Substring(line)) else { continue }
             switch directive.keyword {
             case "host", "match":
@@ -169,11 +130,7 @@ public struct SSHConfigEditor: Sendable {
         return nil
     }
 
-    static func markedRange(in lines: [String], include: String) -> Range<Int>? {
-        guard lines.count > 1 else { return nil }
-        let index = (0..<lines.count - 1).first { index in
-            [marker, creatingMarker].contains(trimmed(lines[index])) && trimmed(lines[index + 1]) == include
-        }
-        return index.map { $0..<$0 + 2 }
+    private func markedRange(in lines: [String]) -> Range<Int>? {
+        ConfigurationFileWriter.markedRange(in: lines, markers: [Self.marker, Self.creatingMarker], line: includeLine)
     }
 }

@@ -1,9 +1,8 @@
 #if DEBUG
     import Foundation
 
-    // AgentAppsUITests' home for the clients' files: the registrar reads and writes there and looks for `claude` only in
-    // its .local/bin, so no test touches the person's own files (ADR-0107 point 2).
-    enum AgentsTestHome {
+    // The UI tests' home, so that no test touches the person's agents' files, link or PATH lines (ADR-0107, ADR-0127).
+    enum TestClientHome {
         static let key = "TestClientHome"
 
         static var folder: URL? {

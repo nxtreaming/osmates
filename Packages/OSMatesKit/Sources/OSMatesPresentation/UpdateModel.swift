@@ -47,6 +47,8 @@ public final class UpdateModel {
     }
 
     public private(set) var situation = UpdateSituation.current
+    // situation is the first check's from then on, not the default before it.
+    public private(set) var hasChecked = false
     public private(set) var rows: [Row] = []
     // The version installed, and the one osmatesd still runs.
     public private(set) var installedVersion: String?
@@ -75,6 +77,7 @@ public final class UpdateModel {
     public func check() async {
         guard !isFinishing else { return }
         show(await transition.check())
+        hasChecked = true
     }
 
     private func show(_ situation: UpdateSituation) {

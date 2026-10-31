@@ -8,6 +8,9 @@ public enum CommandLineRecovery {
     // sysexits(3): EX_DATAERR, the input data was incorrect; EX_TEMPFAIL, the request can be tried again later.
     public static let wrongInput: Int32 = 65
     public static let temporary: Int32 = 75
+    public static let failed: Int32 = 1
+    // As timeout(1): a command that runs a program fails itself with 125, apart from the program's status (ADR-0071).
+    public static let ownFailure: Int32 = 125
 
     public static func lines(for explanation: Explanation) -> [String] {
         ["osmates: \(explanation.problem)"] + [explanation.suggestion].compactMap(\.self)
@@ -47,7 +50,7 @@ public enum CommandLineRecovery {
         switch kind {
         case .temporary: temporary
         case .wrongInput: wrongInput
-        case .failed: 1
+        case .failed: failed
         }
     }
 

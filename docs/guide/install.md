@@ -30,17 +30,26 @@ Settings > General shows the background service and its version, with Register o
 
 ## Add the command line
 
-The `osmates` command lives inside the app. Add this alias to your shell's startup file:
+The `osmates` command lives inside the app. To run it by name in Terminal, open Settings > General and go to Command Line. It has two switches:
 
-```sh
-alias osmates=/Applications/OSMates.app/Contents/Helpers/osmates
-```
+- **osmates in Terminal** links `~/.local/bin/osmates` to this copy of OSMates. It needs no administrator password, and updates keep the link working.
+- **Add ~/.local/bin to the PATH** adds two lines to the end of your login shell's startup file, after copying an existing file to a backup beside it, or makes the file: `~/.zprofile` for zsh, the first of `~/.bash_profile`, `~/.bash_login` and `~/.profile` for bash, or a file of its own, `~/.config/fish/conf.d/osmates.fish`, for fish. Skip it if your shell already looks in `~/.local/bin`.
 
-Then check that it reaches the background service:
+Each switch removes exactly what it added. Turning off the link leaves the PATH lines, since other tools in `~/.local/bin` may use them. If OSMates can't change the file, Settings shows the lines to add yourself, with Copy. With another shell, with `ZDOTDIR` set for zsh, with `XDG_CONFIG_HOME` set for fish, or with a Terminal profile that runs a command or a shell that is not a login shell, which skips these files, add `~/.local/bin` to the PATH yourself.
+
+Open a new Terminal window, then check that it reaches the background service:
 
 ```sh
 osmates status
 ```
+
+To put `osmates` on the PATH of every account on this Mac instead, run this once as an administrator. While there is no `~/.local/bin/osmates`, Settings then shows the link you made instead of the switches:
+
+```sh
+sudo mkdir -p /usr/local/bin && sudo ln -sfn /Applications/OSMates.app/Contents/Helpers/osmates /usr/local/bin/osmates
+```
+
+If you move OSMates, Terminal says `command not found: osmates` until you open OSMates once. It points its link at the new place then.
 
 [The command line](cli.md) has the rest.
 
@@ -89,7 +98,7 @@ osmates status
 
 1. Delete the machines you don't want to keep, with Delete… in the library or `osmates vm delete`. Shut down the rest.
 2. Take back what OSMates added for your tools, if you used them: `osmates mcp uninstall <client>` for each agent, and `osmates ssh-config uninstall`.
-3. In Settings > General, choose Unregister.
+3. In Settings > General, turn off both switches under Command Line, and choose Unregister. Remove a link you made with `sudo` yourself: `sudo rm /usr/local/bin/osmates`.
 4. Quit OSMates and move it to the Trash.
 
 Machines you kept, agents' permissions, SSH keys and the audit trail stay in `~/Library/Application Support/OSMates`. Downloaded images stay in `~/Library/Caches/OSMates`. Delete both folders to remove them too. The audit trail's files are locked: run `chflags -R nouchg,nouappnd ~/Library/Application\ Support/OSMates/Audit` first.

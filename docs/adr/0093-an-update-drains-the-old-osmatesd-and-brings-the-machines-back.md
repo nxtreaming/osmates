@@ -47,6 +47,10 @@
   property list and the service `com.osmates.OSMates.Daemon.login` join the bootstrap; a finish and the check's
   register-again unregister and register the login job after osmatesd's LaunchAgent, its failure failing nothing; the
   check registers a login job that is missing while osmatesd's LaunchAgent is enabled.
+  Point 15 is amended by
+  [ADR-0127](0127-osmates-goes-on-the-path-through-a-link-and-a-homebrew-cask.md): a command of another copy of
+  OSMates than the one whose `osmatesd` runs names both copies and exits 1, or 125 from `vm exec` and `osmates run`;
+  the MCP handoff runs the resolved `osmates` of the copy it checked.
 - Date: 2026-10-27
 - Evidence: `AppBuildTests`, `AppSignatureTests` (`OSMatesSignatureProbe` run from `Contents/Helpers` of an ad hoc
   signed bundle, which is swapped with `renamex_np(RENAME_SWAP)` for another build and for a copy of the same build and

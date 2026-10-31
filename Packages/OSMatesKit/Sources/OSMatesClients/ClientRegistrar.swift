@@ -43,10 +43,7 @@ public struct ClientRegistrar: Sendable {
 
     // A path with `~` for the home it plans for, as the command line and the app show it.
     public func display(_ file: URL) -> String {
-        let base = home.standardizedFileURL.path(percentEncoded: false)
-        let path = file.standardizedFileURL.path(percentEncoded: false)
-        let prefix = base.hasSuffix("/") ? base : base + "/"
-        return path.hasPrefix(prefix) ? "~/" + path.dropFirst(prefix.count) : path
+        DisplayPath.abbreviated(file, home: home)
     }
 
     public func status(of client: MCPClient) throws -> ClientStatus {

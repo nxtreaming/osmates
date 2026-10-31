@@ -1,6 +1,7 @@
 import ArgumentParser
 import Darwin
 import Foundation
+import OSMatesClients
 import OSMatesDomain
 import OSMatesMCP
 import OSMatesPlatform
@@ -98,14 +99,13 @@ enum Handoff {
         if !resumed, let installed = AppSignature.build(ofApp: CommandBuild.launchPath), installed == daemon.build {
             return .handOver
         }
-        return .result(.failure(await CommandBuild.explain(daemon)))
+        return .result(.failure(await CommandBuild.explain(daemon, use: .agent).joined(separator: "\n")))
     }
 
     // Returns only when the exec failed, with why.
     @Sendable static func exec(_ handoff: MCPHandoff) async -> String {
-        guard let executable = Bundle.main.executableURL?.path(percentEncoded: false) else {
-            return "The session could not go to the updated OSMates: this process has no path."
-        }
+        // The app whose build outcome checked, never a link to it (ADR-0127 point 6).
+        let executable = CommandLineLink.command(ofApp: CommandBuild.launchPath).path(percentEncoded: false)
         let file = FileManager.default.temporaryDirectory.appending(path: "osmates-mcp-\(getpid())-\(UUID()).json")
         do {
             let data = try handoff.encoded()

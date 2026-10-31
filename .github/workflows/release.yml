@@ -189,8 +189,8 @@ jobs:
           make publish VERSION="$VERSION"
 
       # The dSYMs symbolicate crash reports of this build; the notary log, the appcast and the SBOM show what was
-      # published.
-      - name: Keep the dSYMs, the notary log, the appcast and the SBOM
+      # published. The tap job takes the Homebrew cask from here.
+      - name: Keep the dSYMs, the notary log, the appcast, the SBOM and the cask
         if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -200,6 +200,7 @@ jobs:
             .build/release/*/notary-log.json
             .build/release/*/feed/appcast.xml
             .build/release/*/feed/*.spdx.json
+            .build/release/*/osmates.rb
           if-no-files-found: ignore
 
       - name: Delete the keychain and the notary key
@@ -208,9 +209,56 @@ jobs:
           security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
           rm -f "$RUNNER_TEMP/notary.p8"
 
+  # A release on the default channel commits its cask to the Homebrew tap, once RL-14 set the tap up: the repository
+  # variable HOMEBREW_TAP names it, and TAP_DEPLOY_KEY is a deploy key with write access to that repository alone, which
+  # GITHUB_TOKEN cannot reach. The cask is checked against the published files first (ADR-0127 point 10).
+  tap:
+    name: Commit the cask to the Homebrew tap
+    needs: [check, release]
+    if: needs.release.result == 'success' && needs.check.outputs.channel == '' && vars.HOMEBREW_TAP != ''
+    # Homebrew on macOS 27, which the cask depends on.
+    runs-on: xcode-27
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-${{ needs.check.outputs.version }}
+          path: release
+
+      - name: Check the cask against the published release
+        run: scripts/cask.sh check --online "release/$VERSION/osmates.rb"
+
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.HOMEBREW_TAP }}
+          ssh-key: ${{ secrets.TAP_DEPLOY_KEY }}
+          path: tap
+
+      - name: Commit and push the cask
+        working-directory: tap
+        run: |
+          mkdir -p Casks
+          cp "../release/$VERSION/osmates.rb" Casks/osmates.rb
+          git add Casks/osmates.rb
+          if git diff --cached --quiet; then
+            echo "The tap has osmates $VERSION already."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "osmates $VERSION"
+          git push
+
   # Every release moves site, the beta channel's too. Moving a ref across a change to .github/workflows needs the
   # Workflows permission, through git push or the refs API alike, which GITHUB_TOKEN can't have: then the job fails and
-  # prints the push to run by hand. It is the only job that may write.
+  # prints the push to run by hand. It is the only job that may write to this repository.
   site:
     name: Move the branch site to the tag
     needs: [check, release]
