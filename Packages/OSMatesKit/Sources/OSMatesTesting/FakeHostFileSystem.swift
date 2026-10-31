@@ -10,6 +10,8 @@ public final class FakeHostFileSystem: HostFileSystem {
         var files: [String: Data] = [:]
         var folders: [String: HostItem] = [:]
         var extracted: [String: Data] = [:]
+        var fromGuest: [(path: String, unpacking: GuestUnpacking?)] = []
+        var keepsNoQuarantine = false
         var removed: [String] = []
         var opened: [String] = []
         var moved: [(from: String, to: String)] = []
@@ -56,7 +58,7 @@ public final class FakeHostFileSystem: HostFileSystem {
         state.withLock { $0.moved }
     }
 
-    // A name that what tar unpacks holds as a symbolic link, as a guest's archive may.
+    // A symbolic link in what tar unpacks, as a guest's archive may hold.
     public var unpackedLink: String? {
         get { state.withLock { $0.unpackedLink } }
         set { state.withLock { $0.unpackedLink = newValue } }
@@ -64,6 +66,20 @@ public final class FakeHostFileSystem: HostFileSystem {
 
     public func extracted(into folder: String) -> Data? {
         state.withLock { $0.extracted[folder] }
+    }
+
+    public var fromGuest: [(path: String, unpacking: GuestUnpacking?)] {
+        state.withLock { $0.fromGuest }
+    }
+
+    public var keepsNoQuarantine: Bool {
+        get { state.withLock { $0.keepsNoQuarantine } }
+        set { state.withLock { $0.keepsNoQuarantine = newValue } }
+    }
+
+    public struct KeepsNoQuarantine: Error, CustomStringConvertible {
+        public let path: String
+        public var description: String { "\(path) cannot be written: its volume keeps no quarantine" }
     }
 
     public func item(at path: String) throws -> HostItem? {
@@ -126,8 +142,28 @@ public final class FakeHostFileSystem: HostFileSystem {
         Sink { [weak self] data in self?[file: path] = data }
     }
 
-    public func extract(into folder: String) throws -> any HostByteSink {
-        Sink { [weak self] data in self?.state.withLock { $0.extracted[folder] = data } }
+    public func extractFromGuest(into folder: String, _ unpacking: GuestUnpacking) throws -> any HostByteSink {
+        state.withLock { $0.fromGuest.append((folder, unpacking)) }
+        return Sink { [weak self] data in
+            try self?.state.withLock { state in
+                if state.keepsNoQuarantine { throw KeepsNoQuarantine(path: folder) }
+                if case .items = unpacking, let link = state.unpackedLink {
+                    throw ServiceError.guestRequestFailed(
+                        "The guest sent what it did not list, or what is not only files and folders: \(link)")
+                }
+                state.extracted[folder] = data
+            }
+        }
+    }
+
+    public func createFileFromGuest(_ path: String) throws -> any HostByteSink {
+        state.withLock { $0.fromGuest.append((path, nil)) }
+        return Sink { [weak self] data in
+            try self?.state.withLock { state in
+                if state.keepsNoQuarantine { throw KeepsNoQuarantine(path: path) }
+                state.files[path] = data
+            }
+        }
     }
 
     // Files and folders it holds below the folder, through no link, named in any case as on the Mac's default volumes.
@@ -188,12 +224,6 @@ public final class FakeHostFileSystem: HostFileSystem {
 
     public func path(of file: HandedFile) -> String? {
         state.withLock { $0.handed[file.name] }
-    }
-
-    public func checkPlainItems(_ names: [String], in folder: String) throws {
-        if let link = unpackedLink {
-            throw ServiceError.controlFailed("\(folder)/\(link) is a symbolic link")
-        }
     }
 
     // A symbolic link that a workspace's copy takes as a link, with its target (ADR-0082).
@@ -343,9 +373,9 @@ public final class FakeHostFileSystem: HostFileSystem {
 
     private final class Sink: HostByteSink {
         private let written = Mutex(Data())
-        private let done: @Sendable (Data) -> Void
+        private let done: @Sendable (Data) throws -> Void
 
-        init(done: @escaping @Sendable (Data) -> Void) {
+        init(done: @escaping @Sendable (Data) throws -> Void) {
             self.done = done
         }
 
@@ -355,7 +385,7 @@ public final class FakeHostFileSystem: HostFileSystem {
 
         func finish() async throws -> String {
             let data = written.withLock { $0 }
-            done(data)
+            try done(data)
             return FakeHostFileSystem.sha256(data)
         }
 

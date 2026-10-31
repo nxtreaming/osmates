@@ -12,11 +12,11 @@ public protocol HostFileSystem: Sendable {
     // Replaces the file once every byte is written and `finish` succeeds; makes the folders it needs, refusing a link in
     // place of one.
     func createFile(_ path: String) throws -> any HostByteSink
-    // Unpacks a tar stream into a folder, which it creates with the folders it needs, as `createFile` does.
-    func extract(into folder: String) throws -> any HostByteSink
-    // Throws unless each of `names` in `folder` is a file or a folder, and so is everything such a folder holds: no
-    // symbolic link, file with another hard link, device, pipe or socket.
-    func checkPlainItems(_ names: [String], in folder: String) throws
+    // A guest's tar stream unpacked apart without its metadata, checked against `folder`, every item but a link
+    // quarantined, then moved in (ADR-0129). Makes the folders on the way, as `createFile` does.
+    func extractFromGuest(into folder: String, _ unpacking: GuestUnpacking) throws -> any HostByteSink
+    // As createFile, quarantined before it takes its name.
+    func createFileFromGuest(_ path: String) throws -> any HostByteSink
     // `path` with the names below `folder` as the folder holds them, when it is `folder`, or a file or a folder below
     // it that folders lead to: no symbolic link on the way, which would take a program given the path out of the
     // folder (ADR-0043). Nil otherwise.
@@ -46,6 +46,13 @@ public protocol HostFileSystem: Sendable {
     func makeFolder(_ path: String) throws
     // As lstat sees it; nil when nothing is there.
     func status(of path: String) -> HostItemStatus?
+}
+
+public enum GuestUnpacking: Hashable, Sendable {
+    // A pull: what the guest's tar makes, links kept, merged into a folder that is there, files and links replaced.
+    case tree
+    // The clipboard's files or a drag: exactly these names, only files and folders, none already in the folder.
+    case items([String])
 }
 
 public struct ResolvedHostPath: Hashable, Sendable {

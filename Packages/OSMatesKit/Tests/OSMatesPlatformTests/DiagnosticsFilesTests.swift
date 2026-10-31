@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesPlatform
@@ -24,6 +25,8 @@ import Testing
         let file = root.appending(path: "a.zip")
         try DiagnosticsFiles.createNew(at: file, contents: Data("one".utf8))
         #expect(try Data(contentsOf: file) == Data("one".utf8) && (try mode(file)) == 0o600)
+        // OSMates' own files, not a guest's: no quarantine (ADR-0129 point 2).
+        #expect(QuarantineReading.properties(of: file) == nil)
         #expect(throws: POSIXError.self) { try DiagnosticsFiles.createNew(at: file, contents: Data("two".utf8)) }
         let link = root.appending(path: "link.zip")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root.appending(path: "elsewhere"))
@@ -39,6 +42,7 @@ import Testing
         let fresh = root.appending(path: "c.zip")
         try DiagnosticsFiles.replace(at: fresh, contents: Data("first".utf8))
         #expect(try Data(contentsOf: fresh) == Data("first".utf8))
+        #expect(QuarantineReading.properties(of: file) == nil && QuarantineReading.properties(of: fresh) == nil)
     }
 
     @Test func leavesTheFileWhenTheWriteFails() throws {

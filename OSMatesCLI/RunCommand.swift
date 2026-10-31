@@ -38,7 +38,12 @@ struct RunCommand: AsyncParsableCommand {
 
     @Option(
         name: .customLong("copy-out"),
-        help: ArgumentHelp("Copy a file or folder out of the clone afterwards.", valueName: "guest:local"))
+        help: ArgumentHelp(
+            """
+            Copy a file or folder out of the clone afterwards. It arrives quarantined, as a download is: macOS checks \
+            an app or a script from it before it first opens, and xattr -dr com.apple.quarantine <path> removes that, \
+            after chmod -R u+rwX <path> where items are read-only.
+            """, valueName: "guest:local"))
     var copiesOut: [String] = []
 
     @Option(help: ArgumentHelp("A folder of the Mac to work on in the clone.", valueName: "local[:guest]"))

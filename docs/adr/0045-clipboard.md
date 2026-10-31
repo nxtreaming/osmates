@@ -20,6 +20,9 @@
   first.
   [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md) amends it: `vm_read_clipboard` shows 32
   KiB of text and the paths that fit, marked, and no structured content with an image.
+  Point 5 is amended by
+  [ADR-0129](0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md): the clipboard's copies to
+  the Mac are quarantined, take only the listed names and replace nothing.
 - Date: 2026-10-10
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `clipboard_methods_refuse_unknown_fields`,
   `every_method_refuses_unknown_fields`, `a_stage_fills_ranges_in_any_order`, `a_stage_stops_at_its_limit`,

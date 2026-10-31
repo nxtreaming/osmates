@@ -38,7 +38,7 @@ document against the fuzz corpus.
 | `OSMatesWorker.app` | the person | hardened runtime, `com.apple.security.hypervisor`, `com.apple.security.virtualization` and `com.apple.security.device.audio-input`; no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; FUSE requests; an MCP client's clipboard PNG | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement |
 | `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
 | `osmates`, `osmates mcp` | the person | hardened runtime | an MCP client's messages and user-data; the person's own commands | that command, or that agent's session | the person's account |
-| `bsdtar`, `ssh`, `diskutil`, `hdiutil` | the person | Apple's | a folder pull's tar, a guest's sshd, ASIF images and ISOs | that pull, session or image | the person's account |
+| `bsdtar`, `ssh`, `diskutil`, `hdiutil` | the person | Apple's | a guest's tar for pulls, clipboard files and drags, a guest's sshd, ASIF images and ISOs | that pull, session or image | the person's account |
 | `osmates-agent` | root, or LocalSystem in Windows | none in the guest | the host's frames, the session helper's frames, gitignore files, clipboard bitmaps, the host's tar for `archive extract` | its service manager starts it again and the host retries ([ADR-0016](adr/0016-guest-agent.md) point 4) | root or LocalSystem in that guest |
 | the session helper, OSMates Agent.app in macOS | the signed-in guest user | none in the guest | the agent's frames over a pipe or a socket only root writes | it starts again for the next request | that guest user |
 
@@ -115,17 +115,27 @@ document against the fuzz corpus.
   [ADR-0045](adr/0045-clipboard.md)), writes into shares, and applied workspace patches
   ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md)).
 - Entry points: `OSMatesDomain/GUIDPartitionTable.swift` through `FileMachineStore.growthPlan`;
-  `OSMatesPlatform/HostFiles.swift`, which extracts a pull with `/usr/bin/tar -x` without `-P`.
-- Process: `osmatesd`, a `bsdtar` child, and on the engine the worker's FUSE server.
+  `OSMatesPlatform/HostFilesFromGuest.swift`, which unpacks a guest's tar with `/usr/bin/tar -x` without `-P` in a
+  staging folder and moves it in, and `OSMatesPlatform/GuestFileQuarantine.swift`.
+- Process: `osmatesd` for pulls, `run --copy-out` and `vm clipboard read --files`, the worker for drags and the
+  window's clipboard, a `bsdtar` child of either, and on the engine the worker's FUSE server.
 - A crash costs `osmatesd`'s requests in flight, or one pull.
 - Code execution runs as the person, in `osmatesd`, `bsdtar` or the worker.
 - Controls: bsdtar refuses `..` and entries a link would move; a share serves only its folder
   ([ADR-0043](adr/0043-shared-folders.md)); no share holds or sits in OSMates' own folders, and an agent's paths on
   the Mac refuse them ([ADR-0098](adr/0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md) point
-  12).
-- Left: no file from a guest carries `com.apple.quarantine`, so an app or a script a guest made and the person opens
-  from a pull, the clipboard or a drag skips Gatekeeper (SF-13). Shares and workspace patches keep none on purpose: the
-  person shares that folder with the guest.
+  12). bsdtar takes no extended attribute, AppleDouble metadata, ACL or flag from the stream; a guest's files unpack in
+  the system's item replacement folder on the destination's volume, are checked and planned against the destination
+  through descriptors, and every item but a link is quarantined as a download before it takes its name; the
+  clipboard's and a drag's copies take only the listed names, plain, and replace nothing; the person's folders a copy
+  merges into keep their modes and get no mark, and only a pull replaces their files and links of the same name; a
+  copy to a volume without native extended attributes, or with a path past `PATH_MAX`, is refused before anything
+  moves, and its staging folder goes at any depth without recursion
+  ([ADR-0129](adr/0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md)).
+- Left: shares and the files `git apply` writes from a workspace patch carry no quarantine on purpose: the person
+  shares that folder, and OSMates applies no patch. Recording exports, diagnostics, screenshots and clipboard images are
+  OSMates' own files. Quarantine makes Gatekeeper judge an app or a script once; one the person allows, or whose
+  quarantine they remove, runs as them.
 
 ### Network to the worker
 
@@ -304,7 +314,7 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | PSCI calls, trapped system registers, data abort syndromes | `OSMatesHypervisor/VirtualCPU.swift` | the guest | worker, vCPU | the machine | none: a fixed decode that needs a vCPU; anything else fails the machine |
 | An MCP client's clipboard image | ImageIO, from `OSMatesGuestAgent/ClipboardPixels.swift` | an MCP client | worker | the machine | none: Apple's code |
 | xz, gzip and zlib streams | Compression's LZMA and zlib | downloads, handed images, user-data | unpacker, `osmates mcp` | one creation, or the session | none: Apple's code |
-| Folder pulls | `/usr/bin/tar`, from `OSMatesPlatform/HostFiles.swift` | the guest | `bsdtar` | the pull | none: Apple's code |
+| Folder pulls, clipboard files and drags | `/usr/bin/tar`, from `OSMatesPlatform/HostFilesFromGuest.swift` | the guest | `bsdtar`, a child of `osmatesd` or the worker | the pull | none: Apple's code |
 | SSH sessions | `/usr/bin/ssh` | the guest's sshd | `ssh` | the person's session | none: Apple's code |
 | ASIF images and ISOs | `diskutil`, `hdiutil` | the person, downloads | their own processes | that image | none: Apple's code |
 | The restore image catalog | Virtualization.framework | Apple's servers | `osmatesd --latest-restore-image` | one lookup | none: Apple's code |
@@ -365,7 +375,12 @@ Notices reach the app's service alone, never the command line or an agent's sess
 - A guest's network verdict after a wake of the Mac, true or false, can make its own network join again once per wake,
   a 2-second drop of its own link
   ([ADR-0109](adr/0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md)).
-- Files from a guest carry no quarantine (SF-13).
+- A guest writes files without quarantine into the folders the person shares with it
+  ([ADR-0129](adr/0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md)).
+- A guest with a share of a volume's root reaches that volume's item replacement folder, and by swapping a folder for a
+  link between the walk and the mark can make OSMates quarantine a file of the person's that it names; the mark goes by
+  path, as Foundation sets it, while modes and renames go through descriptors
+  ([ADR-0129](adr/0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md)).
 - The root or LocalSystem agent works on paths unprivileged guest users can write; a race between a check and a use
   there is not something fuzzing finds.
 - During an update the Windows COM port is free between the old agent's stop and the new agent's open; a guest

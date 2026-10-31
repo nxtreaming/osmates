@@ -1473,7 +1473,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Copies a file or a folder from a running machine to this Mac, as a job with progress, and verifies a file by its SHA-256. A host_path that is a folder receives the item under its own name.",
+      "description": "Copies a file or a folder from a running machine to this Mac, as a job with progress, and verifies a file by its SHA-256. A host_path that is a folder receives the item under its own name. What arrives is quarantined, as a download is.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1791,6 +1791,7 @@
             "type": "array"
           },
           "copy_out": {
+            "description": "Copied to the Mac afterwards; what arrives is quarantined, as a download is.",
             "items": {
               "additionalProperties": false,
               "properties": {

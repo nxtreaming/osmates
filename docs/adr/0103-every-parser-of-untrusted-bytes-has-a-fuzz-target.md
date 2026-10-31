@@ -13,6 +13,8 @@
   - Point 7 is amended by
     [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
     the targets `udf` and `wim-image-list` read the ISOs handed over.
+  - [ADR-0129](0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md) quarantines files from a guest,
+    which the consequences and Not chosen below leave to SF-13.
 
   Point 7 is amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): `xhci` takes
   Isoch TRBs, with OSMates Audio on port 9 and the isochronous scheduler's wakes on its clock, and `usb-audio` fuzzes

@@ -71,7 +71,7 @@ import Testing
         try FileManager.default.createSymbolicLink(atPath: allowed + "/sub", withDestinationPath: outside)
 
         #expect(throws: HostFileError.self) { try files.createFile(allowed + "/sub/new.txt") }
-        #expect(throws: HostFileError.self) { try files.extract(into: allowed + "/sub/unpacked") }
+        #expect(throws: HostFileError.self) { try files.extractFromGuest(into: allowed + "/sub/unpacked", .tree) }
         #expect(throws: HostFileError.self) { try files.createFile(allowed + "/sub/deeper/new.txt") }
         #expect(try FileManager.default.contentsOfDirectory(atPath: outside).isEmpty)
         try Data("secret".utf8).write(to: URL(filePath: outside + "/secret.txt"))

@@ -24,7 +24,13 @@ extension VirtualMachineCommand {
             @Option(help: "Save the image as a PNG file.")
             var image: String?
 
-            @Option(help: "Copy the files into this folder on the Mac.")
+            @Option(
+                help: """
+                    Copy the files into this folder on the Mac. A name already in it stops the copy. The files arrive \
+                    quarantined, as a download is: macOS checks an app or a script from them before it first opens, \
+                    and xattr -dr com.apple.quarantine <path> removes that, after chmod -R u+rwX <path> where items \
+                    are read-only.
+                    """)
             var files: String?
 
             func run() async throws {

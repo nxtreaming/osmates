@@ -20,6 +20,8 @@
   explanation's text, whose problem is `HostText`, so each case is worded once; an error result's structured content
   carries `error`, whose `message` marks the guest's words inline.
   The `tools/list` sizes and digests in the evidence are those after
+  [ADR-0129](0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md)'s sentence on `vm_pull` and
+  description of `vm_run`'s `copy_out`, both saying that what arrives is quarantined, after
   [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md)'s
   `vm_snapshots` sentence on the snapshot before new Windows drivers, after
   roadmap FX-46's amendment of [ADR-0047](0047-library-window-and-machine-creator.md), whose `vm_create` says macos
@@ -48,9 +50,9 @@
   (`cutsWhatGuestInfoNames`, `cutsAnAgentsErrorMessage`, `cutsAHellosErrorMessage`), `GuestAgentClientNetworkTests`;
   `IntegrationTests.GuestData` on a Debian 13 machine of the library and the Windows suite's `guest-data` step on a
   clone of `winbase-dd8add0`, both through `osmates mcp`. `tools/list` as a 2025-06-18 client gets it, which carries no
-  server version, is 54,020 bytes for the full profile (SHA-256
-  `b80b866472a194c72cdfd321e72db4316c9fb09253165b89046d97a5f1af49a6`), 44,070 for operator
-  (`d6f10fa687e1125d87ea4c493ea672079b7c9cc30736fb3a18206c22202de334`) and 14,449 for read-only
+  server version, is 54,160 bytes for the full profile (SHA-256
+  `1ce30928d2c474c38d749accb2aa44c4ae2c2a6b9f1327d853460ea6a3bf8e94`), 44,117 for operator
+  (`1bbb56992be49cb292902080c77fdf07e263358a9914c5e657d0fdd54204df7b`) and 14,449 for read-only
   (`c026b04bdc8cf7e549692d484ad99fed92a2ea41510491323a03491ac1914512`), the same bytes before and after the hostile
   guest. `MCPFuzzTests` with the `guest-data` target, whose seven seeds put a result together as the tools do, from a
   program's streams, a file's pages, the clipboard, the screen's lines, guest/info, a log, a spent budget, bytes that

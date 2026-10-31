@@ -347,6 +347,7 @@ import Testing
         let blob = FakeHostGit.blobName(of: Array("int a = 1;\n".utf8), format: .sha1)
         #expect(patch.contains("..\(blob) 100644\n"))
         #expect(result.reportPath == "/Users/dat/out/app.json" && host[file: result.reportPath] != nil)
+        #expect(host.fromGuest.isEmpty, "the patch and the report are OSMates' own files (ADR-0129)")
         #expect(result.report.returnPaths.map(\.path) == [".mcp.json"])
         #expect(result.report.leftOut.map(\.path) == ["node_modules"] && result.report.scanned == 7)
         let stored = Self.sha256(Data("int a = 1;\n".utf8))

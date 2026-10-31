@@ -85,6 +85,31 @@ import Testing
         #expect(host.extracted(into: "/tmp/copy") == Data("archive".utf8))
     }
 
+    // Through the call that quarantines them and takes only the listed names; a copy to the guest is not one from it
+    // (ADR-0129).
+    @Test func copiesToTheMacFromTheGuest() async throws {
+        guest.copyInGuest(ClipboardContent(files: ["C:\\Users\\dat\\a.txt", "C:\\Users\\dat\\b"]), fileBytes: 7)
+        let clipboard = AgentGuestClipboard(agent: guest, system: .windows)
+
+        _ = try await files.copyToMac(try await clipboard.state(), into: "/tmp/copy") { _ in }
+        host[file: "/Users/dat/c.txt"] = Data("c".utf8)
+        _ = try await files.put(["/Users/dat/c.txt"], origin: .mac, concealed: false) { _ in }
+        _ = try await files.copyIntoGuest(["/Users/dat/c.txt"], shares: nil) { _ in }
+
+        #expect(host.fromGuest.map(\.path) == ["/tmp/copy"])
+        #expect(host.fromGuest.map(\.unpacking) == [.items(["a.txt", "b"])])
+    }
+
+    @Test func aDragUnpacksFromTheGuest() async throws {
+        let file = GuestDraggedFile(path: "C:\\Users\\dat\\Desktop\\report.pdf", isFolder: false, count: 1, bytes: 7)
+
+        let path = try await files.copyDragged(file, into: "/Users/dat/Downloads/.x.partial") { _ in }
+
+        #expect(path == "/Users/dat/Downloads/.x.partial/report.pdf")
+        #expect(host.fromGuest.map(\.path) == ["/Users/dat/Downloads/.x.partial"])
+        #expect(host.fromGuest.map(\.unpacking) == [.items(["report.pdf"])])
+    }
+
     // A link the guest sent would lead a program given the files to a file of the Mac's.
     @Test func refusesLinksFromTheGuest() async throws {
         guest.copyInGuest(ClipboardContent(files: ["C:\\Users\\dat\\report.pdf"]), fileBytes: 7)

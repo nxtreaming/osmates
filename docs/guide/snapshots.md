@@ -91,6 +91,8 @@ osmates run dev --copy-in src:/srv/src -- make -C /srv/src test
 
 `osmates run` clones the machine and starts the clone. It copies `--copy-in` files in, runs the program and copies `--copy-out` files out. Then it deletes the clone, whatever happened. It exits with the program's status, and the source machine doesn't change.
 
+What `--copy-out` brings to your Mac is [quarantined](files.md#files-from-a-guest-are-quarantined), as a download is.
+
 A clone that `osmates run` makes gets no shared folders and no forwarded ports.
 
 ## Keep the disk in few pieces

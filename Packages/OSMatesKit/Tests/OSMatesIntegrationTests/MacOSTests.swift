@@ -339,6 +339,7 @@ extension IntegrationTests {
 
             try await scrollsFinderAndSystemSettings(screen)
             try await elementsOnMacOS(screen)
+            try await quarantinesWhatComesFromTheGuest(screen, user: user)
             // ADR-0040: an agent of another protocol is replaced with the app's, which OSMates Agent.pkg installs.
             if let variants = IntegrationEnvironment.agentVariants {
                 try await updatesKeepingTheGrant(screen, variants: variants)

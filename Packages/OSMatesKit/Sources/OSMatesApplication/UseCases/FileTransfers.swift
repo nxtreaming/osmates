@@ -83,6 +83,7 @@ public struct FileTransfers: Sendable {
 
     // MARK: - Guest to Mac
 
+    // What arrives on the Mac is quarantined, as a download is (ADR-0129).
     private func pull(_ transfer: FileTransfer, in id: VirtualMachineID, progress: @escaping Progress) async throws
         -> TransferResult
     {
@@ -95,7 +96,7 @@ public struct FileTransfers: Sendable {
         }
         switch status.kind {
         case .file:
-            let file = try host.createFile(destination)
+            let file = try host.createFileFromGuest(destination)
             var received: UInt64 = 0
             do {
                 _ = try await service.readFile(source, in: id) { data in
@@ -114,7 +115,7 @@ public struct FileTransfers: Sendable {
                 verification: Self.compare(local, original.sha256, bytes: original.size),
                 sha256: local == original.sha256 ? local : nil)
         case .directory:
-            let folder = try host.extract(into: destination)
+            let folder = try host.extractFromGuest(into: destination, .tree)
             let pack = Self.tar(["-c", "-f", "-", "-C", source, "."], windows: GuestFile.isWindowsPath(source))
             let channel: FollowedProcess
             do {

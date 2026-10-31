@@ -67,6 +67,8 @@ extension JobQueueTests {
         guard case .clipboard(let back) = pulled.result else { throw TestFailure() }
         #expect(back.paths == ["/Users/dat/out/b.txt"])
         #expect(host.extracted(into: "/Users/dat/out") == Data("tar of the guest folder".utf8))
+        #expect(host.fromGuest.map(\.path) == ["/Users/dat/out"], "only the copy to the Mac")
+        #expect(host.fromGuest.map(\.unpacking) == [.items(["b.txt"])])
 
         _ = try await control.guest.setClipboard(
             ClipboardContent(files: ["C:\\Users\\dat\\c.txt"]), origin: .mac, concealed: false)
