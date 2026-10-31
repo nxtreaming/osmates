@@ -82,6 +82,11 @@ measures the disk with it. fio is GPLv2 and only for the tests; it is not commit
 need a quiet host with memory to spare, since the disk image goes through the host's page cache. The `disk` step then
 reads once more while the test keeps every processor of the Mac busy, and needs 70 percent of its quiet best
 ([ADR-0070](docs/adr/0070-engine-threads-run-at-user-initiated-qos.md)).
+`make integration` builds the Windows suite's graphics probes into `.cache/graphics-probes` with llvm-mingw, and
+downloads Microsoft's WebView2 SDK 1.0.4314.35 from nuget.org into `.cache/test-tools/webview2`, checked against its
+SHA-256: the `graphics` step runs them on the guest's desktop, installs Microsoft's Compatibility Pack from the Store
+with winget for a while and removes it again. Neither is committed or put in the app
+([ADR-0114](docs/adr/0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md)).
 `make integration` downloads alsa-utils and the six libraries it needs from Ubuntu's resolute release into
 `.cache/test-tools/alsa` once, each checked against its SHA-256: `IntegrationTests.HypervisorEngine.playsAndRecordsThroughUSBAudio`
 installs them in its Ubuntu guest from its seed disc. That test and the Windows suite's `sound` step have a Debug worker

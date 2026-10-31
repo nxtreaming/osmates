@@ -15,10 +15,12 @@ UPDATE_VARIANT := .build/xcode-update-variant
 UPDATE_VARIANT_APP := $(UPDATE_VARIANT)/Build/Products/$(CONFIGURATION)/OSMates.app
 AGENT_TARGETS := aarch64-unknown-linux-musl aarch64-pc-windows-gnullvm aarch64-apple-darwin
 ARCH_PROBES   := .cache/arch-probes
+GRAPHICS_PROBES := .cache/graphics-probes
 STATE_PROBE   := .build/state-probe/osmates-state-probe
 TEST_TOOLS    := .cache/test-tools
 FIO_MSI       := $(TEST_TOOLS)/fio-3.43-x64.msi
 ALSA_DEBS     := $(TEST_TOOLS)/alsa
+WEBVIEW2_SDK  := $(TEST_TOOLS)/webview2
 WINDOWS_UPDATE := $(TEST_TOOLS)/windows-update/KB5127648
 ATTACHMENTS   := .cache/integration-attachments
 LIBRARY       := $(HOME)/Library/Application Support/OSMates/Machines
@@ -144,6 +146,10 @@ $(ARCH_PROBES)/arch-probe-arm64x.exe: scripts/make-arch-probes.sh scripts/arch-p
 		scripts/arch-probe/admin.manifest scripts/arch-probe/admin.rc
 	scripts/make-arch-probes.sh $(ARCH_PROBES)
 
+## The Direct3D and OpenGL probes and the browser scripts the Windows suite's graphics step runs (ADR-0114).
+$(GRAPHICS_PROBES)/graphics-probe.exe: scripts/make-graphics-probes.sh $(wildcard scripts/graphics-probe/*)
+	scripts/make-graphics-probes.sh $(GRAPHICS_PROBES)
+
 ## The state probe, which saves and restores a small machine's vCPUs and GIC with the engine's code, signed ad hoc with
 ## the hypervisor entitlement (ADR-0064). Swift builds it again only when its sources changed.
 $(STATE_PROBE): FORCE
@@ -159,6 +165,10 @@ $(FIO_MSI): scripts/fetch-test-tools.sh
 ## alsa-utils and its libraries for the Ubuntu engine guest's sound test, for the tests only (ADR-0099).
 $(ALSA_DEBS)/fetched: scripts/fetch-test-tools.sh
 	scripts/fetch-test-tools.sh $(TEST_TOOLS) alsa
+
+## Microsoft's WebView2 SDK for the Windows suite's graphics step, for the tests only (ADR-0114).
+$(WEBVIEW2_SDK)/fetched: scripts/fetch-test-tools.sh
+	scripts/fetch-test-tools.sh $(TEST_TOOLS) webview2
 
 ## The cumulative update the Windows suite's servicing-stop installs, 4.5 GB, fetched only for the runs that take the
 ## step: from the ISO, or with OSMATES_WINDOWS_STEPS, which can name it in a range (ADR-0060).
@@ -181,7 +191,8 @@ integration windows-base macos-base uitest contract soak:
 		'echo "$(CURDIR) pid $$$$ since $$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$$OSMATES_INTEGRATION_LOCK" && exec "$$0" "$$@"' \
 		$(MAKE) --no-print-directory $@-locked
 
-integration: $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe $(FIO_MSI) $(ALSA_DEBS)/fetched $(WINDOWS_TOOLS)
+integration: $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe $(GRAPHICS_PROBES)/graphics-probe.exe $(FIO_MSI) \
+	$(ALSA_DEBS)/fetched $(WEBVIEW2_SDK)/fetched $(WINDOWS_TOOLS)
 windows-base macos-base uitest contract: $(TEST_GUEST)/Image
 # swift test links libtpms, which a build makes first unless SOAK_APP skips it.
 windows-base soak: $(LIBTPMS)
@@ -193,7 +204,8 @@ integration-locked: build agent-variant $(STATE_PROBE)
 	OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		OSMATES_AGENT_VARIANT="$(abspath $(AGENT_VARIANT))" \
 		OSMATES_ARCH_PROBES="$(abspath $(ARCH_PROBES))" OSMATES_FIO_MSI="$(abspath $(FIO_MSI))" \
-		OSMATES_ALSA_DEBS="$(abspath $(ALSA_DEBS))" \
+		OSMATES_ALSA_DEBS="$(abspath $(ALSA_DEBS))" OSMATES_GRAPHICS_PROBES="$(abspath $(GRAPHICS_PROBES))" \
+		OSMATES_WEBVIEW2_SDK="$(abspath $(WEBVIEW2_SDK))/sdk" \
 		$(if $(WINDOWS_TOOLS),OSMATES_WINDOWS_UPDATE="$(abspath $(WINDOWS_UPDATE))") \
 		OSMATES_STATE_PROBE="$(abspath $(STATE_PROBE))" \
 		$(if $(wildcard $(UPDATE_VARIANT_APP)),OSMATES_UPDATE_VARIANT="$(abspath $(UPDATE_VARIANT_APP))") \
