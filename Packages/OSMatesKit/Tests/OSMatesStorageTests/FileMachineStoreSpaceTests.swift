@@ -28,9 +28,13 @@ final class LockHolder {
         return false
     }
 
+    // Not waitUntilExit: it has blocked a test for 20 minutes after lockf had exited, past the test's time limit.
     func stop() {
         process.terminate()
-        process.waitUntilExit()
+        let deadline = ContinuousClock.now + .seconds(10)
+        while process.isRunning, ContinuousClock.now < deadline {
+            usleep(10_000)
+        }
     }
 }
 
