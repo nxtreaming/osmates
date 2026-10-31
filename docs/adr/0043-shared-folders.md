@@ -30,6 +30,9 @@
   Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md):
   the driver pass stops `VirtioFsSvc`, updates `viofs` and `virtiofs.exe`, sets the service as the first logon does and
   starts it again, each stop and start waited for.
+  Point 12 is amended by
+  [ADR-0129](0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md): a drag's copy is
+  quarantined.
 - Date: 2026-10-11
 - Evidence: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`,
   `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`,

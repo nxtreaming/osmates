@@ -60,6 +60,27 @@ echo hello | osmates vm clipboard write win
 
 `vm clipboard` reads and writes the guest's clipboard only, never the one on your Mac. Linux and macOS guests share no clipboard with your Mac yet.
 
+## Files from a guest are quarantined
+
+What you copy, pull, paste or drag from a guest arrives on your Mac as a download does. macOS checks an app or a script from it before it first opens.
+
+- That covers `vm copy` and `vm_pull` from a guest, `osmates run --copy-out` and `vm_run`'s `copy_out`, `vm clipboard read --files`, and files you drag or paste from a Windows machine's window.
+- Files a guest writes into a shared folder aren't quarantined, and neither is what `git apply` makes of a workspace's patch.
+- `vm clipboard read --files` replaces nothing. A name already in the folder stops the copy.
+- A volume that can't keep the quarantine, such as some network or FAT volumes, refuses the copy. Copy to a folder on your Mac's disk instead.
+
+When you trust what came from the guest, remove the quarantine:
+
+```sh
+xattr -dr com.apple.quarantine ~/Downloads/build
+```
+
+If some of the items are read-only, `xattr` can't change them. Make them writable first, which changes their modes:
+
+```sh
+chmod -R u+rwX ~/Downloads/build
+```
+
 ## Work on a copy of a repository
 
 A workspace is a folder of your Mac copied into a machine. Its changes come back as a patch, and OSMates applies nothing.

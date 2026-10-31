@@ -297,6 +297,9 @@ their Debian guests with apt, which needs the guest's network; `sharesAFolderUnd
 built with `cargo test --no-run --release --target aarch64-apple-darwin` in `osmates-agent`.
 `docs/spikes/probes/dv02/probe.sh` is the day-0 probe of Virtualization.framework's shares, run on a Linux and a macOS
 machine ([ADR-0082](docs/adr/0082-workspaces-and-shares-on-virtualization.md)).
+The tests of `GuestFileQuarantine` and `HostFilesFromGuest`, and the integration suites that copy from guests, add rows
+to your account's quarantine events database, one per copy, as downloads do
+([ADR-0129](docs/adr/0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md)).
 
 `OSMATES_UNATTENDED=1 make integration` adds `IntegrationTests.Unattended`, which starts a library Linux machine, the
 macOS machine `OSMATES_MACOS_MACHINE` names, or a clone of the macOS base with `OSMATES_MACOS_BASE` and
