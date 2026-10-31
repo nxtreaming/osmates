@@ -64,6 +64,10 @@ New Machine… (⌘N) asks which system you want:
 
 The form takes the name, CPUs, memory, disk, display and account. It says what's wrong as you type. It also shows how much room the machine needs on the library's volume.
 
+You can also drag an ISO or IPSW file onto the library window or OSMates' Dock icon, or open it with OSMates from Finder's Open With. The creator opens at that system's form with the file. An ISO without Windows, such as a Linux ISO, stays at the first step, which says why. A creation that waits for its file takes one dropped on it the same way. Nothing is made until you click Create.
+
+Where no other app opens IPSW files, double-clicking one opens OSMates. IPSW files for iPhone and iPad are refused once they're copied.
+
 Every Linux choice has a User Data row, for your own cloud-init user-data. For a URL, the form offers the vendor's checksum file when it finds one beside the image, with Use. [Linux machines](linux.md#make-one-from-any-disk-image) has the details.
 
 The installation file or disk image can stay in Downloads. The app hands it to the background service, which reads it without asking for access to the folder.

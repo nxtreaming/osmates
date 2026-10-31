@@ -319,6 +319,10 @@ Security > Device Control and Data Access. Keep the screen unlocked while they r
 of their own that they delete, and close a worker's window through Accessibility, which the test runner needs.
 `OSMATES_WINDOWS_ISO` and `OSMATES_MACOS_IPSW`, naming files in `~/Downloads`, add `InstallUITests`, which install
 through the app once per item and check the privacy log as `IntegrationTests.Library` does.
+`OpenedFileUITests` drags files from Finder onto the library, the creator and the Dock, opens them with OSMates and
+resets the app's Downloads decisions; run it with no machine running, and with `OSMATES_WINDOWS_ISO` it opens a clone
+of Microsoft's ISO in `~/Downloads` up to the Windows form
+([ADR-0122](docs/adr/0122-a-file-opened-with-osmates-or-dropped-on-its-library-opens-the-creator-of-its-kind.md)).
 `VirtualizationWindowUITests` and `EngineWindowUITests` run the Linux test guest, which `make uitest` builds, and the
 engine's firmware in a machine's window; they skip while another machine's worker runs, so stop every other running
 machine first. A window the tests start with the CLI opens released and takes no keys until it is clicked while key, so

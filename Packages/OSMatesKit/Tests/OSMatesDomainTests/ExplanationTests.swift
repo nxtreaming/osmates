@@ -106,6 +106,20 @@ import Testing
                 .description.contains("has no sources/boot.wim"))
     }
 
+    // A file opened with OSMates takes Windows' form unless the media has no Windows Setup at all (ADR-0122).
+    @Test func holdsWindows() {
+        #expect(!WindowsMediaProblem.notUDF.holdsWindows && !WindowsMediaProblem.noWindowsImage.holdsWindows)
+        let windows: [WindowsMediaProblem] = [
+            .damagedVolume(.partitionMap), .splitImage, .unreadableImageList(.header),
+            .architecture(9, evaluation: false), .architecture(9, evaluation: true), .build(22631), .noClientEdition,
+            .lacksEdition("Professional", language: "en-US"), .missingSetupFile("efi/boot/bootaa64.efi"),
+            .setupDidNotStart(""),
+        ]
+        for problem in windows {
+            #expect(problem.holdsWindows, "\(problem)")
+        }
+    }
+
     @Test func aSetupThatDidNotStartKeepsTheFirmwaresStatus() {
         let explanation = WindowsMediaProblem.setupDidNotStart("Not Found").explanation(
             file: "Win11_x64.iso", creation: "win")

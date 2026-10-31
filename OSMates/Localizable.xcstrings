@@ -177,6 +177,12 @@
         }
       }
     },
+    "%@ opens in the creator once the background service answers." : {
+
+    },
+    "%@ opens once you go back or close this form." : {
+
+    },
     "%@ runs OSMates %@ at %@. Turn this on to use this copy." : {
       "localizations" : {
         "en" : {
@@ -798,6 +804,9 @@
         }
       }
     },
+    "Checking %@…" : {
+
+    },
     "Checking every record of the trail…" : {
 
     },
@@ -1016,7 +1025,10 @@
     "Create a machine" : {
 
     },
-    "Create a machine with Linux, macOS or Windows." : {
+    "Create a machine from this file" : {
+
+    },
+    "Create a machine with Linux, macOS or Windows, or drop an ISO or IPSW file here." : {
 
     },
     "Create Debian Machine" : {

@@ -70,6 +70,16 @@ public enum WindowsMediaProblem: Codable, Hashable, Sendable {
             actions: [.openPage(.windowsArm64Download), .resumeCreation(name: creation, file: .iso)], kind: .wrongInput)
     }
 
+    // False for media with no Windows Setup at all (ADR-0122).
+    public var holdsWindows: Bool {
+        switch self {
+        case .notUDF, .noWindowsImage: false
+        case .damagedVolume, .splitImage, .unreadableImageList, .architecture, .build, .noClientEdition, .lacksEdition,
+            .missingSetupFile, .setupDidNotStart:
+            true
+        }
+    }
+
     var isTheReaders: Bool {
         switch self {
         case .notUDF, .damagedVolume, .noWindowsImage, .splitImage, .unreadableImageList, .noClientEdition: true

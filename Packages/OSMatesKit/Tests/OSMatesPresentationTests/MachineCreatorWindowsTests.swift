@@ -93,7 +93,8 @@ extension MachineCreatorModelTests {
 
     @Test func aDroppedFileIsReadAsAChosenOne() async throws {
         let model = try await windowsModel()
-        await model.chooseDroppedFile(try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso"))
+        let file = try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso")
+        await model.chooseDroppedFile(OpenedFile(name: file.name, content: .installationFile(file, .iso)))
         #expect(await images.windowsMediaReads == ["Win11_Arm64.iso"])
         #expect(model.installationFile?.name == "Win11_Arm64.iso" && model.windowsMedia != nil)
         #expect(OSMatesLink.windowsArm64Download.url.host() == "www.microsoft.com")

@@ -17,6 +17,10 @@
     pane says that OSMates sends nothing about a license.
   Point 2 is amended by [ADR-0123](0123-a-machine-can-start-when-the-person-logs-in.md): each registration of osmatesd
   that succeeded or waits for approval registers the login job after it, and Unregister removes both.
+  Point 1 is amended by
+  [ADR-0122](0122-a-file-opened-with-osmates-or-dropped-on-its-library-opens-the-creator-of-its-kind.md):
+  the welcome yields to a creator opened for a file as to the other sheets, without `WelcomeShown`, and comes back
+  after it.
 - Date: 2026-10-29
 - Evidence: `LaunchAgentRegistrationTests`, `BackgroundServiceProblemTests`, `ServiceRegistrationTests`,
   `WelcomeModelTests`, `WelcomePreferenceTests`, the first machine's tests in `LibraryModelTests`

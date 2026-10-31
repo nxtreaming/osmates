@@ -25,6 +25,9 @@ struct LibraryView: View {
     @State private var diagnostics: DiagnosticsModel?
     // The sheet that takes the welcome's place once it has gone: one sheet at a time (ADR-0106).
     @State private var afterWelcome: AfterWelcome?
+    // Only a welcome on screen calls welcomeDismissed; one about to show just yields.
+    @State private var welcomeOnScreen = false
+    @State private var isDropTargeted = false
     @FocusState private var searchFocused: Bool
 
     private enum AfterWelcome {
@@ -63,10 +66,30 @@ struct LibraryView: View {
         } detail: {
             detail
         }
+        // A file dropped anywhere on the window goes where an opened one goes (ADR-0122).
+        .dropDestination(for: URL.self, isEnabled: model.status != nil) { urls, _ in
+            if let url = urls.first(where: \.isFileURL) {
+                open(url)
+            }
+        }
+        .dropConfiguration { _ in .oneFile }
+        .onDropSessionUpdated { session in
+            isDropTargeted = [.entering, .active].contains(session.phase)
+        }
+        .overlay {
+            if isDropTargeted {
+                ConcentricRectangle()
+                    .stroke(.tint, lineWidth: 3)
+                    .padding(1.5)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityDropPoint(.center, description: Text("Create a machine from this file"))
         .toolbar { toolbar }
         // The creator sheet's 600 points fit below the toolbar.
         .frame(minWidth: 720, minHeight: 680)
-        .sheet(isPresented: $showsCreator) {
+        .sheet(isPresented: $showsCreator, onDismiss: creatorDismissed) {
             MachineCreatorSheet()
         }
         .sheet(item: $model.sshSetupRequest) { _ in
@@ -83,6 +106,7 @@ struct LibraryView: View {
         // The welcome yields to every other sheet and comes back after them (ADR-0106).
         .sheet(isPresented: welcomePresented, onDismiss: welcomeDismissed) {
             WelcomeSheet { leaveWelcome(for: .creator) }
+                .onAppear { welcomeOnScreen = true }
         }
         // Help > Collect Diagnostics…, with the selected machine (ADR-0100 point 14), once the welcome has gone.
         .onChange(of: requests.diagnostics, initial: true) { _, asked in
@@ -96,6 +120,12 @@ struct LibraryView: View {
         .onChange(of: requests.welcome, initial: true) { _, asked in
             if asked, requests.takeWelcome() {
                 welcome.reopen()
+            }
+        }
+        // An open creator takes the file itself, or the library opens a new one once it has gone.
+        .onChange(of: fileWaits, initial: true) { _, waits in
+            if waits, !showsCreator {
+                openCreatorForFile()
             }
         }
         // OK first and the default; an action is never the default, and a destructive one asks again (ADR-0104).
@@ -177,7 +207,7 @@ struct LibraryView: View {
             ContentUnavailableView {
                 Label("No Machines", systemImage: "macwindow.on.rectangle")
             } description: {
-                Text("Create a machine with Linux, macOS or Windows.")
+                Text("Create a machine with Linux, macOS or Windows, or drop an ISO or IPSW file here.")
             } actions: {
                 Button("New Machine…") { showsCreator = true }
                     .accessibilityIdentifier("library.emptyNewMachine")
@@ -257,7 +287,7 @@ struct LibraryView: View {
 
     // A question's link brings it forward (ADR-0077), the update's its sheet (ADR-0111); a machine's link only opens its
     // window (ADR-0079), or the Agents window for it (ADR-0107); a license file is installed and Settings shows the
-    // result (ADR-0095). Anything else is dropped.
+    // result (ADR-0095); any other file, opened or dropped, waits for the creator (ADR-0122). Anything else is dropped.
     private func open(_ url: URL) {
         if url.isFileURL, url.pathExtension.lowercased() == LicenseFile.pathExtension {
             Task {
@@ -265,6 +295,10 @@ struct LibraryView: View {
                 settingsPane = .license
                 openSettings()
             }
+            return
+        }
+        if url.isFileURL {
+            requests.requestCreation(ChosenFiles.opened(url))
             return
         }
         if ApprovalID(url: url) != nil {
@@ -316,8 +350,32 @@ struct LibraryView: View {
     }
 
     private var blocksWelcome: Bool {
-        showsCreator || model.sshSetupRequest != nil || diagnostics != nil || update.isSheetShown
-            || update.showsPending || approvals.current != nil
+        showsCreator || afterWelcome != nil || othersBlockTheCreator
+    }
+
+    private var othersBlockTheCreator: Bool {
+        model.sshSetupRequest != nil || diagnostics != nil || update.isSheetShown || update.showsPending
+            || approvals.current != nil
+    }
+
+    // A file waits for the creator, which opens once osmatesd answers and no other sheet is up (ADR-0122).
+    private var fileWaits: Bool {
+        requests.creationFile != nil && model.status != nil && afterWelcome == nil && !othersBlockTheCreator
+    }
+
+    // The welcome yields without being marked shown, and comes back after the creator (ADR-0106 point 1).
+    private func openCreatorForFile() {
+        if welcomeOnScreen {
+            afterWelcome = .creator
+        } else {
+            showsCreator = true
+        }
+    }
+
+    private func creatorDismissed() {
+        if fileWaits {
+            openCreatorForFile()
+        }
     }
 
     private var welcomeShows: Bool {
@@ -336,17 +394,27 @@ struct LibraryView: View {
     }
 
     private func leaveWelcome(for next: AfterWelcome) {
-        afterWelcome = next
         welcome.close()
+        if welcomeOnScreen {
+            afterWelcome = next
+        } else {
+            show(next)
+        }
     }
 
     private func welcomeDismissed() {
-        switch afterWelcome {
+        welcomeOnScreen = false
+        if let next = afterWelcome {
+            afterWelcome = nil
+            show(next)
+        }
+    }
+
+    private func show(_ next: AfterWelcome) {
+        switch next {
         case .creator: showsCreator = true
         case .diagnostics: openDiagnostics()
-        case nil: break
         }
-        afterWelcome = nil
     }
 
     // New Machine… with the welcome up closes it first, and the creator opens once it has gone.
@@ -444,6 +512,7 @@ struct ItemActions: View {
 struct ServiceUnavailableView: View {
     @Environment(ServiceRegistration.self) private var registration
     @Environment(LibraryModel.self) private var model
+    @Environment(WindowRequests.self) private var requests
 
     var body: some View {
         ContentUnavailableView {
@@ -457,6 +526,10 @@ struct ServiceUnavailableView: View {
                 Text(
                     model.connectionProblem.map { Explanation($0).description }
                         ?? String(localized: "The background service does not answer yet."))
+            }
+            if let waiting = requests.creationFile {
+                Text("\(waiting.name) opens in the creator once the background service answers.")
+                    .accessibilityIdentifier("library.waitingFile")
             }
         } actions: {
             if registration.problem != nil || !registration.isEnabled {

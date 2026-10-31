@@ -55,6 +55,12 @@ struct CreationDetailView: View {
                     Label(CreationText.interruption(interruption), systemImage: "exclamationmark.triangle")
                         .accessibilityIdentifier("creation.interruption")
                 }
+                if let refusal = model.droppedFileRefusal(of: item) {
+                    Label(refusal.description, systemImage: "exclamationmark.circle")
+                        .font(.callout)
+                        .foregroundStyle(.red)
+                        .accessibilityIdentifier("creation.droppedFile")
+                }
             }
             if let setup = item.creation?.windowsSetup {
                 WindowsSetupSection(setup: setup)
@@ -109,6 +115,13 @@ struct CreationDetailView: View {
             }
         }
         .formStyle(.grouped)
+        // Takes the drop before the library's, which would open a creator (ADR-0122).
+        .dropDestination(for: URL.self, isEnabled: item.needsInstallationFile) { urls, _ in
+            guard let url = urls.first(where: \.isFileURL), let kind = item.neededFileKind else { return }
+            let dropped = ChosenFiles.opened(url, as: [kind])
+            Task { await model.resume(item, dropped: dropped) }
+        }
+        .dropConfiguration { _ in .oneFile }
         .navigationTitle(item.name)
         // A resume the library's alert asked for opens the panel here.
         .onChange(of: model.fileRequest, initial: true) { _, request in
@@ -128,15 +141,24 @@ struct CreationDetailView: View {
     }
 
     private var fileType: UTType {
-        if item.creation?.request.image == MachineTemplate.linuxImage.id { return .data }
-        return item.system == .windows ? ChosenFiles.iso : ChosenFiles.ipsw
+        item.neededFileKind.map(ChosenFiles.type(of:)) ?? .data
     }
 }
 
-// A file chosen in an open panel, opened for osmatesd, which reads it through the descriptor (ADR-0047).
+// A file chosen in an open panel, dropped or opened with OSMates, opened for osmatesd, which reads it through the
+// descriptor (ADR-0047).
 enum ChosenFiles {
-    static let iso = UTType(filenameExtension: "iso") ?? .diskImage
-    static let ipsw = UTType(filenameExtension: "ipsw") ?? .data
+    // Types the app imports in its Info.plist, as their exporters declare them (ADR-0122).
+    static var iso: UTType { UTType(importedAs: "public.iso-image") }
+    static var ipsw: UTType { UTType(importedAs: "com.apple.itunes.ipsw") }
+
+    static func type(of kind: InstallationFileKind) -> UTType {
+        switch kind {
+        case .iso: iso
+        case .ipsw: ipsw
+        case .diskImage: .data
+        }
+    }
 
     static func open(_ url: URL) throws -> HandedFile {
         let accessing = url.startAccessingSecurityScopedResource()
@@ -144,6 +166,29 @@ enum ChosenFiles {
             if accessing { url.stopAccessingSecurityScopedResource() }
         }
         return try HandedFiles.open(url)
+    }
+
+    // Opened only for a file of these kinds, told by its type once an alias or a symlink is followed, as the open
+    // panel does; the app reads none of its bytes (ADR-0122).
+    static func opened(_ url: URL, as kinds: [InstallationFileKind] = [.iso, .ipsw]) -> OpenedFile {
+        let url = HandedFiles.resolved(url)
+        let type = try? url.resourceValues(forKeys: [.contentTypeKey]).contentType
+        guard let kind = kinds.first(where: { type?.conforms(to: Self.type(of: $0)) == true }) else {
+            return OpenedFile(name: url.lastPathComponent, content: .otherKind)
+        }
+        do {
+            return OpenedFile(name: url.lastPathComponent, content: .installationFile(try open(url), kind))
+        } catch {
+            return OpenedFile(name: url.lastPathComponent, content: .unreadable(error))
+        }
+    }
+}
+
+extension DropConfiguration {
+    static var oneFile: DropConfiguration {
+        var configuration = DropConfiguration(operation: .copy)
+        configuration.acceptedItemCount = 1
+        return configuration
     }
 }
 

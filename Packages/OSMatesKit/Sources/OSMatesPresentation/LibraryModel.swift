@@ -138,6 +138,7 @@ public final class LibraryModel {
             guard selection != oldValue else { return }
             selectedInfo = nil
             selectedSSHAddress = nil
+            droppedFileRefusals = [:]
             refreshSelectedInfo()
         }
     }
@@ -614,6 +615,8 @@ public final class LibraryModel {
 
     // A creation whose resume needs a file asks its detail for the open panel.
     public private(set) var fileRequest: VirtualMachineID?
+    // Until the creation resumes or another is selected.
+    private var droppedFileRefusals: [VirtualMachineID: Explanation] = [:]
 
     public func fileRequestTaken() {
         fileRequest = nil
@@ -728,6 +731,7 @@ public final class LibraryModel {
     }
 
     public func resume(_ item: LibraryEntry, media: HandedFile? = nil) async {
+        droppedFileRefusals[item.id] = nil
         guard item.canResume else { return }
         do {
             follow(try await jobs.startJob(.resumeCreation(item.name), media: media), .resume)
@@ -735,6 +739,25 @@ public final class LibraryModel {
         } catch {
             fail(.resume, item, error)
         }
+    }
+
+    // A file dropped on a creation that waits for its file resumes it when it is of the kind its open panel takes;
+    // another is refused on its detail, and no creator opens (ADR-0122).
+    public func resume(_ item: LibraryEntry, dropped: OpenedFile) async {
+        guard let kind = item.neededFileKind else { return }
+        switch dropped.content {
+        case .installationFile(let file, kind):
+            await resume(item, media: file)
+        case .unreadable(let error):
+            droppedFileRefusals[item.id] = nil
+            fail(.resume, item, error)
+        case .installationFile, .otherKind:
+            droppedFileRefusals[item.id] = OpenedFileProblem.wrongKind(kind).explanation(file: dropped.name)
+        }
+    }
+
+    public func droppedFileRefusal(of item: LibraryEntry) -> Explanation? {
+        item.needsInstallationFile ? droppedFileRefusals[item.id] : nil
     }
 
     // The agent that drives the machine, as `osmates vm control` does. Take Control then shows the machine's window,

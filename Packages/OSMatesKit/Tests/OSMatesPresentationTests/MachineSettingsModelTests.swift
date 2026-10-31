@@ -571,6 +571,35 @@ import Testing
         #expect(requests.takeSnapshotSheet(of: machine) && !requests.takeSnapshotSheet(of: machine))
     }
 
+    // A file opened with OSMates waits for the creator with its descriptor, and a newer one replaces it and closes the
+    // older one's (ADR-0122).
+    @Test func theNewestCreationFileWaitsAndIsTakenOnce() throws {
+        let requests = WindowRequests()
+        weak var older: FileHandle?
+        weak var newer: FileHandle?
+        try autoreleasepool {
+            let file = try FakeHandedFiles.make(Data("ISO".utf8), named: "a.iso")
+            older = file.handle
+            requests.requestCreation(OpenedFile(name: file.name, content: .installationFile(file, .iso)))
+        }
+        #expect(older != nil)
+        let newerID = try autoreleasepool {
+            let file = try FakeHandedFiles.make(Data("IPSW".utf8), named: "b.ipsw")
+            newer = file.handle
+            let opened = OpenedFile(name: file.name, content: .installationFile(file, .ipsw))
+            requests.requestCreation(opened)
+            return opened.id
+        }
+        #expect(older == nil && newer != nil)
+
+        #expect(requests.creationFile?.id == newerID)
+        autoreleasepool {
+            #expect(requests.takeCreationFile()?.id == newerID)
+        }
+        #expect(newer == nil, "a creator that took it and dropped it closed it")
+        #expect(requests.takeCreationFile() == nil && requests.creationFile == nil)
+    }
+
     // MARK: - Processor name (ADR-0096)
 
     // One the engine takes, so that the change is recorded.

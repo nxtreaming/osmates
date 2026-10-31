@@ -701,4 +701,16 @@ public final class WindowRequests {
         defer { welcome = false }
         return welcome
     }
+
+    // The newest file until a creator takes it; the one it replaces closes its descriptor (ADR-0122).
+    public private(set) var creationFile: OpenedFile?
+
+    public func requestCreation(_ file: OpenedFile) {
+        creationFile = file
+    }
+
+    public func takeCreationFile() -> OpenedFile? {
+        defer { creationFile = nil }
+        return creationFile
+    }
 }

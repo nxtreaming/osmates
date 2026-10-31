@@ -6,6 +6,7 @@ import SwiftUI
 // New Machine…: a sheet on the library window in two steps, a system and then its form (ADR-0047).
 struct MachineCreatorSheet: View {
     @Environment(LibraryModel.self) private var library
+    @Environment(WindowRequests.self) private var requests
     @Environment(\.dismiss) private var dismiss
     @Environment(\.notificationAuthorization) private var notificationAuthorization
     @State private var creator: MachineCreatorModel?
@@ -35,12 +36,24 @@ struct MachineCreatorSheet: View {
                     defaultUser: GuestUserName.suggested(from: NSUserName()), availableKeys: PublicKeys.available())
             else { return }
             creator = model
+            takeFile()
             await model.load()
         }
+        .onChange(of: requests.creationFile?.id) { takeFile() }
+        .onChange(of: creator?.step) { takeFile() }
+        .onChange(of: creator?.isCreating) { takeFile() }
+    }
+
+    // A file opened with OSMates or dropped on the library, once this creator can take it (ADR-0122).
+    private func takeFile() {
+        guard let creator, let file = requests.creationFile, creator.takes(file) else { return }
+        _ = requests.takeCreationFile()
+        Task { await creator.open(file) }
     }
 }
 
 private struct CreatorSteps: View {
+    @Environment(WindowRequests.self) private var requests
     @Bindable var creator: MachineCreatorModel
     let created: (JobStatus) -> Void
     let cancel: () -> Void
@@ -53,6 +66,14 @@ private struct CreatorSteps: View {
                 SystemChoiceView(creator: creator, selection: $selection) { choose() }
             case .configure:
                 MachineFormView(creator: creator)
+            }
+            if creator.step == .configure, let waiting = requests.creationFile {
+                Text("\(waiting.name) opens once you go back or close this form.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding([.horizontal, .bottom])
+                    .accessibilityIdentifier("creator.nextFile")
             }
             Divider()
             HStack {
@@ -74,7 +95,7 @@ private struct CreatorSteps: View {
                 } else {
                     Button("Continue", action: choose)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(selection == nil)
+                        .disabled(selection == nil || creator.isCheckingOpenedFile)
                         .accessibilityIdentifier("creator.continue")
                 }
             }

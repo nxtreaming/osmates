@@ -18,6 +18,21 @@ public final class MachineCreatorModel {
         public var takesFile: Bool
 
         public var id: String { takesFile && !template.needsInstallationFile ? "\(template.id)-file" : template.id }
+
+        public var fileKind: InstallationFileKind? {
+            switch template.source {
+            case .restoreImage: takesFile ? .ipsw : nil
+            case .installationMedia: .iso
+            case .diskImage: .diskImage
+            case .cloudImage: nil
+            }
+        }
+    }
+
+    // What the first step says of a file opened with OSMates or dropped on it (ADR-0122).
+    public enum OpenedFileState: Equatable, Sendable {
+        case checking(String)
+        case refused(Explanation)
     }
 
     public struct Timing: Sendable {
@@ -67,6 +82,9 @@ public final class MachineCreatorModel {
     public private(set) var installationFile: HandedFile?
     public private(set) var fileInfo: InstallationFileInfo?
     public private(set) var isInspecting = false
+    public private(set) var openedFile: OpenedFileState?
+    // A file of another kind dropped on the form's file row, which keeps the file it had (ADR-0122).
+    public private(set) var fileRowRefusal: Explanation?
     // A Windows ISO's editions and languages, and what the creation installs: the ISO's and the Mac's until the person
     // changes them (ADR-0115).
     public var edition: String? { didSet { editionChanged() } }
@@ -153,6 +171,11 @@ public final class MachineCreatorModel {
     public func choose(_ choice: Choice) {
         self.choice = choice
         let template = choice.template
+        // A check of an earlier file that ends later changes nothing.
+        inspections += 1
+        isInspecting = false
+        openedFile = nil
+        fileRowRefusal = nil
         installationFile = nil
         fileInfo = nil
         resetWindows()
@@ -400,31 +423,21 @@ public final class MachineCreatorModel {
     // checked replaces it. A disk image the unpacker refuses stays chosen with the reason (ADR-0090).
     public func chooseFile(_ file: HandedFile) async {
         guard let template else { return }
-        inspections += 1
-        let inspection = inspections
-        installationFile = file
-        fileInfo = nil
-        resetWindows()
-        imageInfo = nil
-        imageProblem = nil
-        isInspecting = true
+        let inspection = beginInspection(of: file)
+        guard template.source == .diskImage else {
+            accept(await reading(file, for: template.id), inspection: inspection)
+            return
+        }
         do {
-            if template.source == .diskImage {
-                let info = try await service.inspectDiskImage(file)
-                guard inspection == inspections else { return }
-                imageInfo = info
-                if let size = info.virtualSize, size > diskSize {
-                    diskSize = MachineRequest.diskSize(forImage: size)
-                }
-            } else {
-                let info = try await service.inspectInstallationFile(file, for: template.id)
-                guard inspection == inspections else { return }
-                fileInfo = info
-                fillWindows()
+            let info = try await service.inspectDiskImage(file)
+            guard inspection == inspections else { return }
+            imageInfo = info
+            if let size = info.virtualSize, size > diskSize {
+                diskSize = MachineRequest.diskSize(forImage: size)
             }
         } catch {
             guard inspection == inspections else { return }
-            if template.source == .diskImage, case ServiceError.unsupportedImage(let problem) = error {
+            if case ServiceError.unsupportedImage(let problem) = error {
                 imageProblem = problem.description
             } else {
                 installationFile = nil
@@ -435,11 +448,109 @@ public final class MachineCreatorModel {
         refresh()
     }
 
-    // A file dropped on the installation file row, as if chosen in the open panel; osmatesd's reading says whether it
-    // is an ISO it installs from (ADR-0115).
-    public func chooseDroppedFile(_ file: HandedFile) async {
-        guard choice?.takesFile == true || takesDiskImage else { return }
-        await chooseFile(file)
+    private func beginInspection(of file: HandedFile) -> Int {
+        inspections += 1
+        installationFile = file
+        fileInfo = nil
+        resetWindows()
+        imageInfo = nil
+        imageProblem = nil
+        fileRowRefusal = nil
+        isInspecting = true
+        return inspections
+    }
+
+    private func reading(_ file: HandedFile, for template: String) async -> Result<InstallationFileInfo, any Error> {
+        do {
+            return .success(try await service.inspectInstallationFile(file, for: template))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    // What osmatesd read of the file, applied once, whether it was chosen on the form or opened on the first step.
+    private func accept(_ result: Result<InstallationFileInfo, any Error>, inspection: Int) {
+        guard inspection == inspections else { return }
+        switch result {
+        case .success(let info):
+            fileInfo = info
+            fillWindows()
+        case .failure(let error):
+            installationFile = nil
+            failure = error
+        }
+        isInspecting = false
+        refresh()
+    }
+
+    // Another kind is refused under the row, which keeps its file and what was typed (ADR-0115, ADR-0122).
+    public func chooseDroppedFile(_ opened: OpenedFile) async {
+        guard step == .configure, choice?.takesFile == true, let kind = choice?.fileKind else { return }
+        switch opened.content {
+        case .installationFile(let file, kind):
+            await chooseFile(file)
+        case .unreadable(let error):
+            failure = error
+        case .installationFile, .otherKind:
+            fileRowRefusal = OpenedFileProblem.wrongKind(kind).explanation(file: opened.name)
+        }
+    }
+
+    // MARK: - A file opened with OSMates or dropped on it (ADR-0122)
+
+    public var isCheckingOpenedFile: Bool {
+        if case .checking = openedFile { true } else { false }
+    }
+
+    public func takes(_ opened: OpenedFile) -> Bool {
+        guard !isCreating else { return false }
+        switch step {
+        case .chooseSystem: return true
+        case .configure: return opened.installationKind.map { $0 == choice?.fileKind } ?? false
+        }
+    }
+
+    // An ISO opens Windows' form only once osmatesd's reading finds Windows in it, without a second read.
+    public func open(_ opened: OpenedFile) async {
+        guard takes(opened) else { return }
+        if step == .configure, case .installationFile(let file, _) = opened.content {
+            await chooseFile(file)
+            return
+        }
+        inspections += 1
+        let inspection = inspections
+        openedFile = nil
+        switch opened.content {
+        case .installationFile(let file, let kind):
+            guard let choice = choices.first(where: { $0.fileKind == kind }) else { return }
+            guard kind == .iso else {
+                choose(choice)
+                await chooseFile(file)
+                return
+            }
+            openedFile = .checking(opened.name)
+            let result = await reading(file, for: choice.template.id)
+            guard inspection == inspections else { return }
+            openedFile = nil
+            switch result {
+            case .success(let info) where Self.holdsNoWindows(info):
+                openedFile = .refused(OpenedFileProblem.notWindowsMedia.explanation(file: opened.name))
+            case .success:
+                choose(choice)
+                accept(result, inspection: beginInspection(of: file))
+            case .failure(let error):
+                failure = error
+            }
+        case .otherKind:
+            openedFile = .refused(OpenedFileProblem.notInstallationFile.explanation(file: opened.name))
+        case .unreadable(let error):
+            failure = error
+        }
+    }
+
+    // A Windows ISO that cannot install still opens Windows' form with its reason; this is media without Windows.
+    private static func holdsNoWindows(_ info: InstallationFileInfo) -> Bool {
+        if case .unsuitable(let problem)? = info.windows { !problem.holdsWindows } else { false }
     }
 
     // The checksum file osmatesd found beside the image's URL, once the URL rests.
@@ -565,14 +676,15 @@ public final class MachineCreatorModel {
     public func create() async -> JobStatus? {
         guard canCreate, let request else { return nil }
         isCreating = true
-        defer { isCreating = false }
         do {
             let media = takesDiskImage && imageInput == .url ? nil : installationFile
             let job = try await jobs.startJob(.createMachine(request), media: media)
             password = ""
             passwordConfirmation = ""
+            // The sheet closes: neither a second Create nor a waiting file reaches this form (ADR-0122).
             return job
         } catch {
+            isCreating = false
             failure = error
             return nil
         }

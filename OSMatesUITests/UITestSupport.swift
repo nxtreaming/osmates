@@ -34,8 +34,8 @@ enum UITestSupport {
         return app.releaseStage == .beta ? "Version \(app.releaseVersion) beta" : "Version \(app.releaseVersion)"
     }
 
-    // The app past its welcome, through the argument domain, which writes nothing to the person's defaults; only
-    // OnboardingUITests launches without it (ADR-0106).
+    // The app past its welcome, through the argument domain, which writes nothing to the person's defaults;
+    // OnboardingUITests and OpenedFileUITests' welcome and quarantine cases launch without it (ADR-0106).
     @MainActor
     static func application() -> XCUIApplication {
         let app = XCUIApplication()
@@ -478,9 +478,67 @@ enum UITestSupport {
         }
     }
 
-    // What the privacy log says osmatesd or a worker asked for since `start`.
-    static func privacyRequests(since start: Date) throws -> [String] {
-        PrivacyLog.requests(in: try run(URL(filePath: "/usr/bin/log"), PrivacyLog.showArguments(since: start)))
+    // What the privacy log says osmatesd or a worker, and with `includingApp` the app too, asked for since `start`.
+    static func privacyRequests(since start: Date, includingApp: Bool = false) throws -> [String] {
+        // The trailing comma keeps the UI test runner and the CLI, whose identifiers extend the app's, out.
+        let app = ["identifier=com.osmates.OSMates,", "subject=com.osmates.OSMates,"]
+        let processes = PrivacyLog.osmatesdAndWorkers + (includingApp ? app : [])
+        return PrivacyLog.requests(
+            in: try run(URL(filePath: "/usr/bin/log"), PrivacyLog.showArguments(since: start)), by: processes)
+    }
+
+    // MARK: - Files a person hands the app (ADR-0122)
+
+    // The file's icon in a Finder window that reveals it, which a test drags as a person does.
+    @MainActor
+    static func finderIcon(of file: URL) throws -> XCUIElement {
+        try run(URL(filePath: "/usr/bin/open"), ["-R", file.path])
+        let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
+        let icon = finder.windows.firstMatch.descendants(matching: .any)[file.lastPathComponent].firstMatch
+        XCTAssertTrue(icon.waitForExistence(timeout: 10), "\(file.lastPathComponent) in Finder")
+        return icon
+    }
+
+    @MainActor
+    static func drag(_ file: URL, to target: XCUIElement) throws {
+        try finderIcon(of: file).press(forDuration: 0.5, thenDragTo: target)
+    }
+
+    @MainActor
+    static func drag(_ file: URL, to target: XCUICoordinate) throws {
+        try finderIcon(of: file).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.5, thenDragTo: target)
+    }
+
+    // An ISO 9660 image with Joliet names and no UDF volume, as a Linux ISO is without Windows Setup.
+    static func makeISO9660(in folder: URL) throws -> URL {
+        let source = folder.appending(path: "iso-source", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try Data("OSMates UI test\n".utf8).write(to: source.appending(path: "README.TXT"))
+        let image = folder.appending(path: "linux.iso")
+        try run(
+            URL(filePath: "/usr/bin/hdiutil"), ["makehybrid", "-iso", "-joliet", "-o", image.path, source.path],
+            timeout: 60)
+        return image
+    }
+
+    // The Dock's items of that name; every worker's tile reads as OSMates too.
+    @MainActor
+    static func dockItems(named name: String) -> [XCUIElement] {
+        let dock = XCUIApplication(bundleIdentifier: "com.apple.dock")
+        return dock.descendants(matching: .dockItem).matching(NSPredicate(format: "label == %@", name))
+            .allElementsBoundByIndex
+    }
+
+    // The quarantine a browser gives a download, which Launch Services checks before it opens the file.
+    static func quarantine(_ file: URL) throws {
+        var values = URLResourceValues()
+        values.quarantineProperties = [
+            kLSQuarantineTypeKey as String: kLSQuarantineTypeWebDownload,
+            kLSQuarantineAgentNameKey as String: "OSMatesUITests",
+        ]
+        var file = file
+        try file.setResourceValues(values)
     }
 }
 
