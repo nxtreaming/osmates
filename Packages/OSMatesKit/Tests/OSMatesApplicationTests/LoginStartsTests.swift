@@ -287,6 +287,32 @@ import Testing
             ])
     }
 
+    // ADR-0132: a refusal before the worker is told once, with the model's words, and not tried again.
+    @Test func aMachineThisMacCannotRunIsToldAndTheNextStarts() async throws {
+        var mac = MachineConfiguration(
+            name: "a-mac", operatingSystem: .macOS, cpuCount: 2, memorySize: 4 << 30, diskSize: 64 << 30,
+            network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
+            display: DisplaySpec(width: 1920, height: 1200, scale: 2), account: GuestAccount(user: "ana"))
+        mac.lastBuild = FakeInstalledApp.a
+        mac.startsAtLogin = true
+        try await world.store.update(mac)
+        let next = try await machine("b")
+        world.restoreImages.setHardwareModelRuns(false)
+        let running = workers()
+        defer { running.cancel() }
+
+        await starts(retryAfter: .milliseconds(50)).request().value
+
+        #expect(world.launcher.launched == [next.id])
+        #expect(try await state("b") == .running)
+        #expect(
+            try await leftOut("a-mac") == [
+                ServiceError.hardwareModelUnsupported(machine: "a-mac", installedOn: nil, runningOn: "27.0.1 (26A434)")
+                    .explanation
+            ])
+        #expect(world.restoreImages.hardwareModelsAsked.count == 1, "asked once, not tried again")
+    }
+
     @Test func triesAMachineThatDidNotStartOnceMore() async throws {
         let late = try await machine("late")
         let failing = try await machine("failing")

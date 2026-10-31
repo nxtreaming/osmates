@@ -2754,6 +2754,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // the build is recorded after (ADR-0094).
     // A macOS machine past the framework's two is refused once those refusals are made, before anything is saved, or
     // waits in line; one the line hands a place to runs its whole start again (ADR-0104).
+    // A macOS machine whose hardware model this Mac does not run is refused after the already-running refusal, before
+    // the hold of another build, the update gate, the room check, the snapshot of ADR-0094, a place and the line
+    // (ADR-0132).
     public func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
         try await startMachine(named: name, options: options, handedOn: false)
     }
@@ -2773,6 +2776,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if isActive(machine.id) {
             throw ServiceError.alreadyRunning(machine.id)
         }
+        try await library.checkHardware(of: machine)
         try await refuseHeldElsewhere(machine)
         // A run of this osmatesd's: no worker of an earlier one rejoins it.
         ownerGone.remove(machine.id)
@@ -3143,8 +3147,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         try refuseWhileBusy(machine.id, name: machine.name)
         try refuseDuringWorkspaceWork(machine)
         try await refuseHeldElsewhere(machine)
-        // A revert that boots is a launch, refused before it changes anything (ADR-0093 point 5).
+        // A revert that boots is a launch, refused before it changes anything (ADR-0093 point 5, ADR-0132).
         if target.includesMemory || isActive(machine.id) {
+            try await library.checkHardware(of: machine)
             try await gate.allowLaunch()
         }
         let wasActive = isActive(machine.id)
@@ -5143,7 +5148,7 @@ extension VirtualMachineSupervisor {
     }
 
     // What a worker's start failure says, with what only osmatesd knows: the machine's name, its own macOS machines,
-    // the creation's file and a change of macOS.
+    // the creation's file, a change of macOS and the Mac's macOS at the machine's installation.
     private func words(_ cause: StartFailure, of record: Record) async -> ServiceError {
         let (id, name) = (record.spec.id, record.status.name)
         switch cause {
@@ -5164,6 +5169,10 @@ extension VirtualMachineSupervisor {
             let creation = try? await library.creations().first { $0.id == id }
             return .restoreImageRefused(
                 creation: name, file: creation?.installationFile?.name ?? "the restore image", problem)
+        case .hardwareModelUnsupported:
+            let machine = try? await library.machines().first { $0.id == id }
+            return .hardwareModelUnsupported(
+                machine: name, installedOn: machine?.source?.installedOn, runningOn: library.hostBuild)
         }
     }
 

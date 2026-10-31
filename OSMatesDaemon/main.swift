@@ -161,7 +161,8 @@ let library = MachineLibrary(
         URL.applicationSupportDirectory.appending(path: "OSMates", directoryHint: .isDirectory),
         URL.cachesDirectory.appending(path: "OSMates", directoryHint: .isDirectory),
     ],
-    roomToRun: roomToRun
+    roomToRun: roomToRun,
+    log: { logger.notice("\($0, privacy: .public)") }
 )
 let processes = SystemProcessMonitor()
 let hostFiles = HostFiles()

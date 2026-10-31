@@ -181,6 +181,8 @@ public protocol RestoreImageCatalog: Sendable {
     // The newest macOS this Mac can run, from Apple.
     func latest() async throws -> RestoreImage
     func image(at file: URL) async throws -> RestoreImage
+    // Whether this Mac runs the hardware model the file holds; nil when the file cannot be read as one (ADR-0132).
+    func runs(hardwareModelAt file: URL) async -> Bool?
 }
 
 public protocol SecretStore: Sendable {

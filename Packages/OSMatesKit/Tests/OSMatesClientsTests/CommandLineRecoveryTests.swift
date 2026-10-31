@@ -21,6 +21,22 @@ import Testing
             ])
     }
 
+    // Nothing OSMates runs fixes it, so no line says what to run (ADR-0132).
+    @Test func aModelThisMacDoesNotRunExitsOneWithNothingToRun() {
+        let explanation = ServiceError.hardwareModelUnsupported(
+            machine: "mac3", installedOn: "27.2 (26C100)", runningOn: "27.0.1 (26A434)"
+        ).explanation
+        let lines = CommandLineRecovery.lines(for: explanation)
+        #expect(
+            lines == [
+                "osmates: mac3 can't start: this Mac doesn't run the Mac hardware model it was installed with. It was "
+                    + "installed on macOS 27.2 (26C100), and this Mac runs macOS 27.0.1 (26A434).",
+                "Update this Mac in System Settings > General > Software Update.",
+            ])
+        #expect(!lines.contains { $0.hasPrefix("To ") })
+        #expect(CommandLineRecovery.exitStatus(for: explanation.kind) == 1)
+    }
+
     // It ends by itself, so nothing is offered and a script tries again (ADR-0109).
     @Test func aPauseForTheMacsSleepIsTemporaryWithNoAction() {
         let explanation = ServiceError.machinePaused(

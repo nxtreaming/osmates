@@ -182,6 +182,34 @@ import Virtualization
         }
     }
 
+    // ADR-0132: only a model this Mac does not run is StartFailure.hardwareModelUnsupported, which no test can make; a
+    // file that is not a model keeps its own failure.
+    @Test func aMacOSMachineWithoutAModelCannotHaveItsPlatform() throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let notAModel = folder.appending(path: "hardware-model.bin")
+        try Data("not a hardware model".utf8).write(to: notAModel)
+        func spec(_ model: URL) -> VirtualMachineSpec {
+            VirtualMachineSpec(
+                name: "mac", cpuCount: 4, memorySize: 8 << 30,
+                boot: .macOS(
+                    MacOSBoot(hardwareModel: model, auxiliaryStorage: folder.appending(path: "auxiliary-storage.bin"))),
+                display: DisplaySpec(width: 1920, height: 1200), guestSystem: .macOS)
+        }
+
+        #expect(throws: VirtualizationError.macPlatformUnavailable("\(notAModel.path) is not a hardware model")) {
+            try VirtualMachineConfigurationBuilder().assemble(for: spec(notAModel), networkAttachment: nil)
+        }
+        let missing = #expect(throws: VirtualizationError.self) {
+            try VirtualMachineConfigurationBuilder().assemble(
+                for: spec(folder.appending(path: "missing.bin")), networkAttachment: nil)
+        }
+        guard case .macPlatformUnavailable = missing else {
+            Issue.record("a missing model gave \(String(describing: missing))")
+            return
+        }
+    }
+
     // VZMultipleDirectoryShare takes each share's name as its folder's name in the guest.
     @Test func takesShareNamesAsFolderNames() throws {
         for name in ["work", "Tài liệu", "my docs"] {

@@ -22,7 +22,8 @@ public actor MachineLibrary {
     // The Mac user's ID, which new Linux machines' accounts get, so that they own the Mac user's files in a share
     // (ADR-0082).
     private let hostUserID: UInt32?
-    // The Mac's macOS build, which a suspension that does not load names (ADR-0104).
+    // The Mac's macOS build, which a suspension that does not load names (ADR-0104) and a macOS machine records at its
+    // installation (ADR-0132).
     nonisolated let hostBuild: String?
     // The build of OSMates that runs osmatesd, which each library machine records (ADR-0094).
     private let appBuild: AppBuild?
@@ -47,6 +48,8 @@ public actor MachineLibrary {
     private let protecting: [URL]
     // HostRoom.toRun, which a Debug osmatesd reads from its defaults for the group run's checks (ADR-0104).
     private let roomToRun: @Sendable () -> UInt64
+    // osmatesd's log, which keeps each refused hardware model (ADR-0132).
+    private let log: @Sendable (String) -> Void
 
     public init(
         store: any MachineStore,
@@ -68,9 +71,11 @@ public actor MachineLibrary {
         hostUserID: UInt32? = nil,
         gate: UpdateGate = UpdateGate(),
         protecting: [URL] = [],
-        roomToRun: @escaping @Sendable () -> UInt64 = { HostRoom.toRun }
+        roomToRun: @escaping @Sendable () -> UInt64 = { HostRoom.toRun },
+        log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.roomToRun = roomToRun
+        self.log = log
         self.gate = gate
         self.protecting = protecting
         self.hostBuild = hostBuild
@@ -547,7 +552,8 @@ public actor MachineLibrary {
         request.password = try password(ofCreation: creation.id)
         try validate(request, restoreImage: image)
         var machine = try newMachine(for: creation, template: template)
-        machine.source = ImageSource(image: RestoreImage.catalogID, build: image.build)
+        machine.source = ImageSource(
+            image: RestoreImage.catalogID, build: image.build, version: image.version, installedOn: hostBuild)
         machine.requirements = MachineRequirements(image)
         creation.phase = .install
         try await update(creation)
@@ -1126,6 +1132,20 @@ public actor MachineLibrary {
         } catch {
             throw ServiceError.settingOutOfRange("\(machine.name): \(error)")
         }
+    }
+
+    // Before a macOS machine starts or a revert boots it: Virtualization.framework's answer for the bundle's hardware
+    // model. A file it cannot read as one is left to the worker, which checks again (ADR-0132).
+    public func checkHardware(of machine: MachineConfiguration) async throws {
+        guard machine.operatingSystem == .macOS,
+            await restoreImages.runs(hardwareModelAt: store.bundle(for: machine.id).hardwareModel) == false
+        else { return }
+        let installedOn = machine.source?.installedOn
+        log(
+            "\(machine.id): macOS \(hostBuild ?? "unknown") does not run its hardware model, installed on macOS "
+                + (installedOn ?? "unknown"))
+        throw ServiceError.hardwareModelUnsupported(
+            machine: machine.name, installedOn: installedOn, runningOn: hostBuild)
     }
 
     // MARK: - Clones (ADR-0033)

@@ -111,7 +111,8 @@ public struct DisposableRun: Sendable {
             clone: clone.name, exit: exit, copiedOut: copiedOut, readiness: readiness, workspace: diff)
     }
 
-    // The clone is gone once its run ends, so a refusal names its source and offers no start of it (ADR-0104).
+    // The clone is gone once its run ends, so a refusal names its source and offers no start of it (ADR-0104,
+    // ADR-0132).
     private func start(
         _ clone: MachineConfiguration, of request: RunRequest, progress: @escaping FileTransfers.Progress
     ) async throws -> VirtualMachineStatus {
@@ -123,6 +124,9 @@ public struct DisposableRun: Sendable {
             throw ServiceError.macOSMachineLimit(
                 machine: "A clone of \(request.source)", running: running, othersHoldSlots: othersHoldSlots,
                 canWait: false)
+        } catch ServiceError.hardwareModelUnsupported(_, let installedOn, let runningOn) {
+            throw ServiceError.hardwareModelUnsupported(
+                machine: request.source, installedOn: installedOn, runningOn: runningOn)
         }
         let lookUp: (VirtualMachineStatus) async throws -> VirtualMachineStatus = { status in
             if let listed = try await service.virtualMachines().first(where: { $0.id == clone.id }) { return listed }

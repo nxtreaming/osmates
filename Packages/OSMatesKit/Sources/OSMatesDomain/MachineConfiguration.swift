@@ -328,6 +328,10 @@ public struct ImageSource: Codable, Hashable, Sendable {
     public var image: String
     public var digest: String?
     public var build: String?
+    // A macOS machine's restore image's version, and the Mac's macOS at its installation as "27.0.1 (26A434)"; an
+    // update inside the guest changes neither, as Apple's iCloud rules go by them (ADR-0132).
+    public var version: String?
+    public var installedOn: String?
     // A disk image's URL without query and fragment, or its file's name, its format, and the size of the disk it
     // holds (ADR-0090).
     public var location: String?
@@ -337,12 +341,15 @@ public struct ImageSource: Codable, Hashable, Sendable {
     public var windows: WindowsSetup?
 
     public init(
-        image: String, digest: String? = nil, build: String? = nil, location: String? = nil,
-        format: DiskImageFormat? = nil, virtualSize: UInt64? = nil, windows: WindowsSetup? = nil
+        image: String, digest: String? = nil, build: String? = nil, version: String? = nil, installedOn: String? = nil,
+        location: String? = nil, format: DiskImageFormat? = nil, virtualSize: UInt64? = nil,
+        windows: WindowsSetup? = nil
     ) {
         self.image = image
         self.digest = digest
         self.build = build
+        self.version = version
+        self.installedOn = installedOn
         self.location = location
         self.format = format
         self.virtualSize = virtualSize

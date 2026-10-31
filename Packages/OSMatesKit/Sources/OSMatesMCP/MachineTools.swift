@@ -745,6 +745,7 @@ extension VirtualMachineToolbox {
         if let preset = clone.preset { notes.append(Self.describe(preset)) }
         if clone.isEphemeral { notes.append("It is deleted when it stops.") }
         if clone.owner != nil { notes.append("It stops when this MCP session ends.") }
+        if let note = MacICloud.cloneNote(clone, forAgent: true) { notes.append(note) }
         if let forwards, !forwards.isEmpty {
             notes.append(
                 "Forwards are not cloned: a Mac port serves one machine at a time. Give the clone its own with "

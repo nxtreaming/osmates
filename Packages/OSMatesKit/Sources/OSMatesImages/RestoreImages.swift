@@ -61,6 +61,28 @@ public struct RestoreImages: RestoreImageCatalog {
         return try Self.describe(image)
     }
 
+    // A bundle's file is read bounded, as a regular file and without following a link, before Virtualization.framework
+    // parses it; anything else is left to the worker (ADR-0132).
+    public func runs(hardwareModelAt file: URL) async -> Bool? {
+        guard let data = Self.smallRegularFile(at: file, limit: Self.hardwareModelLimit),
+            let model = VZMacHardwareModel(dataRepresentation: data)
+        else { return nil }
+        return model.isSupported
+    }
+
+    static let hardwareModelLimit = 64 << 10
+
+    static func smallRegularFile(at file: URL, limit: Int) -> Data? {
+        let descriptor = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var status = stat()
+        guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG, status.st_size <= limit,
+            let data = try? handle.read(upToCount: limit + 1), data.count <= limit
+        else { return nil }
+        return data
+    }
+
     public static func answerLatest() async -> Int32 {
         do {
             FileHandle.standardOutput.write(

@@ -30,6 +30,7 @@ public enum ServiceErrorSamples {
         case machineInUse, auditUnavailable, macOSMachineLimit, macOSMachineLimitElsewhere
         case installationMediaRefused, restoreImageRefused, volumeFilled, suspensionNotRestored, notTypeable
         case suspensionNotRestoredAfterUpdate, suspensionNotRestoredOnTheEngine
+        case hardwareModelUnsupported, hardwareModelUnsupportedOnAnOlderMac, hardwareModelUnsupportedOnANewerMac
     }
 
     public static var all: [ServiceError] { Kind.allCases.map(sample(of:)) }
@@ -180,7 +181,15 @@ public enum ServiceErrorSamples {
         case .suspensionNotRestored(_, _, let savedOn, let runningOn, _) where savedOn != runningOn:
             .suspensionNotRestoredAfterUpdate
         case .suspensionNotRestored: .suspensionNotRestored
+        case .hardwareModelUnsupported(_, let installedOn?, let runningOn?):
+            version(of: runningOn).compare(version(of: installedOn), options: .numeric) == .orderedAscending
+                ? .hardwareModelUnsupportedOnAnOlderMac : .hardwareModelUnsupportedOnANewerMac
+        case .hardwareModelUnsupported: .hardwareModelUnsupported
         }
+    }
+
+    private static func version(of system: String) -> String {
+        String(system.prefix { $0 != " " })
     }
 
     public static func sample(of kind: Kind) -> ServiceError {
@@ -328,6 +337,12 @@ public enum ServiceErrorSamples {
             .suspensionNotRestored(
                 machine: "win", engine: .hypervisor, savedOn: "27.0 (26A428)", runningOn: "27.0.1 (26A434)",
                 reason: "the saved interrupt controller does not match this Mac")
+        case .hardwareModelUnsupported:
+            .hardwareModelUnsupported(machine: machine, installedOn: nil, runningOn: "27.0.1 (26A434)")
+        case .hardwareModelUnsupportedOnAnOlderMac:
+            .hardwareModelUnsupported(machine: machine, installedOn: "27.2 (26C100)", runningOn: "27.0.1 (26A434)")
+        case .hardwareModelUnsupportedOnANewerMac:
+            .hardwareModelUnsupported(machine: machine, installedOn: "27.0.1 (26A434)", runningOn: "27.2 (26C100)")
         }
     }
 }
