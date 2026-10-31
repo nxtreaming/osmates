@@ -42,6 +42,7 @@ struct OSMatesApp: App {
     @State private var update: UpdateModel
     @AppStorage(MenuBarPreference.key) private var showsMenuBarExtra = false
     @State private var license: LicenseModel
+    @State private var commandLine: CommandLineModel
     private let daemon: DaemonServices
     private let diagnostics: DiagnosticsFactory
     private let notifications: AppNotifications
@@ -109,6 +110,10 @@ struct OSMatesApp: App {
             installedVersion: Self.installed.own.build?.version, relaunch: { Relaunch.now() },
             announce: { notifications.update.announce($0) })
         _update = State(initialValue: update)
+        let commandLine = CommandLineModel(
+            setup: CommandLineFactory.setup(app: Bundle.main.bundleURL, readOnly: Self.installed.isOnReadOnlyVolume),
+            situation: { update.situation })
+        _commandLine = State(initialValue: commandLine)
         // The app's own defaults hold the file; only the app and the CLI read it (ADR-0095).
         let license = LicenseModel(
             licensing: Licensing(
@@ -118,7 +123,7 @@ struct OSMatesApp: App {
         _license = State(initialValue: license)
         AppLifetime.current = AppLifetime(
             library: library, approvals: approvals, update: update, license: license, registration: registration,
-            askToFinishUpdate: { notifications.update.askToFinish() })
+            commandLine: commandLine, askToFinishUpdate: { notifications.update.askToFinish() })
     }
 
     private var menuBarExtraShown: Binding<Bool> {
@@ -333,6 +338,7 @@ struct OSMatesApp: App {
                 .environment(registration)
                 .environment(Self.updater)
                 .environment(license)
+                .environment(commandLine)
         }
     }
 }

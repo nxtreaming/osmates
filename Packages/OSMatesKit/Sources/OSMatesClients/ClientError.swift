@@ -4,6 +4,8 @@ import OSMatesDomain
 public enum ClientError: Error, Equatable, Sendable {
     public enum HandEdit: Equatable, Sendable {
         case add(String)
+        // Lines that go at the end of the file.
+        case append(String)
         case remove(String)
     }
 
@@ -20,6 +22,8 @@ public enum ClientError: Error, Equatable, Sendable {
     case addedByThePerson(URL, line: String)
     // Hermes Agent starts in no named profile it has no folder for, or one that was deleted.
     case missingProfile(URL)
+    // A file, or a link to another program, where OSMates would put its own link.
+    case notOurs(URL)
 }
 
 // One wording for the app and the command line, which names no OSMates command (ADR-0104).
@@ -40,12 +44,16 @@ extension ClientError: HostTextConvertible, CustomStringConvertible {
             "\(host: file.path) could not be written: \(host: reason)"
         case .readOnly(let file, .add(let line)):
             "\(host: file.path) is read-only, so it was left unchanged. Add this line at its top yourself: \(host: line)"
+        case .readOnly(let file, .append(let lines)):
+            "\(host: file.path) can't be changed, so it was left unchanged. Add these lines at its end yourself:\n\(host: lines)"
         case .readOnly(let file, .remove(let lines)):
             "\(host: file.path) is read-only, so it was left unchanged. Remove these lines from it yourself:\n\(host: lines)"
         case .addedByThePerson(let file, let line):
             "OSMates did not add the Include in \(host: file.path), so it was left there. Remove this line yourself: \(host: line)"
         case .missingProfile(let folder):
             "Hermes Agent has no profile at \(host: folder.path), so nothing was written. Make it with: hermes profile create \(host: folder.lastPathComponent)"
+        case .notOurs(let path):
+            "\(host: path.path) is not a link OSMates made, so OSMates leaves it alone."
         }
     }
 

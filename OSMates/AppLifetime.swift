@@ -13,19 +13,22 @@ final class AppLifetime {
     private let update: UpdateModel
     private let license: LicenseModel
     private let registration: ServiceRegistration
+    private let commandLine: CommandLineModel
     private let askToFinishUpdate: @MainActor () -> Void
     private var isStarted = false
     private var activations: (any NSObjectProtocol)?
 
     init(
         library: LibraryModel, approvals: ApprovalModel, update: UpdateModel, license: LicenseModel,
-        registration: ServiceRegistration, askToFinishUpdate: @escaping @MainActor () -> Void
+        registration: ServiceRegistration, commandLine: CommandLineModel,
+        askToFinishUpdate: @escaping @MainActor () -> Void
     ) {
         self.library = library
         self.approvals = approvals
         self.update = update
         self.license = license
         self.registration = registration
+        self.commandLine = commandLine
         self.askToFinishUpdate = askToFinishUpdate
     }
 
@@ -43,6 +46,7 @@ final class AppLifetime {
         }
         Task { await followOtherBuilds() }
         Task { await followTheUpdate() }
+        Task { await repairTheCommandLine() }
     }
 
     // Coming back from System Settings shows here too. A window the person's click brings forward does not wait for the
@@ -52,6 +56,15 @@ final class AppLifetime {
         license.reload()
         Task { await library.appBecameActive() }
         Task { await update.check() }
+        Task { await commandLine.refresh() }
+    }
+
+    // Once, after the launch's first update check says which copy runs the service.
+    private func repairTheCommandLine() async {
+        for await checked in Observations({ self.update.hasChecked }) where checked {
+            await commandLine.repairAtLaunch(after: update.situation)
+            return
+        }
     }
 
     // The library met osmatesd of another build, which the update reads (ADR-0093 point 8).
@@ -73,6 +86,8 @@ final class AppLifetime {
             if situation.isFinished {
                 library.updateFinished()
             }
+            // Which copy runs the service decides whether this one may link the command line (ADR-0127 point 3).
+            await commandLine.refresh()
         }
     }
 }

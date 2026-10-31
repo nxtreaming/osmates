@@ -55,4 +55,52 @@ struct ConfigurationFileWriter {
     static func contents(of file: URL) throws -> Data? {
         FileManager.default.fileExists(atPath: file.path) ? try Data(contentsOf: file) : nil
     }
+
+    // The file a link names, as a change plans from it.
+    static func read(_ file: URL) throws -> Data? {
+        do {
+            return try contents(of: file.resolvingSymlinksInPath())
+        } catch {
+            throw ClientError.malformedFile(file, error.localizedDescription)
+        }
+    }
+
+    static func text(of data: Data, file: URL) throws -> String {
+        guard let text = String(validating: data, as: UTF8.self) else {
+            throw ClientError.malformedFile(file, "it is not UTF-8 text.")
+        }
+        return text
+    }
+
+    // A file a configuration manager links from a read-only store gets `edit` from the person instead.
+    static func checkWritable(_ change: ConfigurationChange, handEdit edit: ClientError.HandEdit) throws {
+        let manager = FileManager.default
+        let target = change.file.resolvingSymlinksInPath()
+        let folder = target.deletingLastPathComponent()
+        let writable =
+            manager.fileExists(atPath: target.path)
+            ? manager.isWritableFile(atPath: target.path) && manager.isWritableFile(atPath: folder.path)
+            : !manager.fileExists(atPath: folder.path) || manager.isWritableFile(atPath: folder.path)
+        guard writable else { throw ClientError.readOnly(change.file, edit) }
+    }
+
+    // Lines without their LF, so that joining them with LF gives the text back byte for byte; a CR stays.
+    static func lines(_ text: String) -> [String] {
+        text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map {
+            String(Substring($0))
+        }
+    }
+
+    static func trimmed(_ line: String) -> String {
+        line.hasSuffix("\r") ? String(line.dropLast()) : line
+    }
+
+    // One of `markers`, then `line`: the two lines an editor adds.
+    static func markedRange(in lines: [String], markers: [String], line: String) -> Range<Int>? {
+        guard lines.count > 1 else { return nil }
+        let index = (0..<lines.count - 1).first { index in
+            markers.contains(trimmed(lines[index])) && trimmed(lines[index + 1]) == line
+        }
+        return index.map { $0..<$0 + 2 }
+    }
 }

@@ -27,10 +27,23 @@
     "%@ already uses these tools." : {
 
     },
+    "%@ also holds %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ also holds %2$@."
+          }
+        }
+      }
+    },
     "%@ asks for permission" : {
 
     },
     "%@ asks for permission…" : {
+
+    },
+    "%@ can't be changed, so add these lines to it yourself:" : {
 
     },
     "%@ changed %@ at %@." : {
@@ -129,6 +142,19 @@
         }
       }
     },
+    "%@ is for an OSMates that is no longer at %@. Turn this on to use this copy." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ is for an OSMates that is no longer at %2$@. Turn this on to use this copy."
+          }
+        }
+      }
+    },
+    "%@ is not a link OSMates made, so OSMates leaves it alone." : {
+
+    },
     "%@ is suspended: resume it and shut it down to change its disk size." : {
 
     },
@@ -150,6 +176,19 @@
           }
         }
       }
+    },
+    "%@ runs OSMates %@ at %@. Turn this on to use this copy." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ runs OSMates %2$@ at %3$@. Turn this on to use this copy."
+          }
+        }
+      }
+    },
+    "%@ runs this copy. If you move OSMates, open it once and it fixes the link." : {
+
     },
     "%@ was not exported" : {
 
@@ -451,6 +490,9 @@
     "Add" : {
 
     },
+    "Add %@ to the PATH" : {
+
+    },
     "Add Folder…" : {
 
     },
@@ -474,6 +516,16 @@
     },
     "Addresses" : {
 
+    },
+    "Adds two lines to the end of %@, after copying it to %@. Turn this off to remove exactly those lines." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Adds two lines to the end of %1$@, after copying it to %2$@. Turn this off to remove exactly those lines."
+          }
+        }
+      }
     },
     "Agent" : {
 
@@ -896,6 +948,9 @@
     "Command" : {
 
     },
+    "Command Line" : {
+
+    },
     "Compact" : {
 
     },
@@ -1202,6 +1257,9 @@
 
     },
     "From" : {
+
+    },
+    "From Homebrew. brew uninstall --cask osmates removes it with OSMates." : {
 
     },
     "From this Mac" : {
@@ -1515,6 +1573,9 @@
         }
       }
     },
+    "Links %@ to this copy of OSMates. Updates keep the link working." : {
+
+    },
     "Linux" : {
 
     },
@@ -1582,6 +1643,12 @@
 
     },
     "Made this machine: may %@ while it may create machines" : {
+
+    },
+    "Makes %@ with two lines. Turning this off removes the file." : {
+
+    },
+    "Makes %@." : {
 
     },
     "Measuring the space it needs…" : {
@@ -1758,6 +1825,12 @@
     "nothing" : {
 
     },
+    "osmates" : {
+
+    },
+    "osmates in Terminal" : {
+
+    },
     "Nothing allowed" : {
 
     },
@@ -1822,6 +1895,16 @@
         }
       }
     },
+    "OSMates %@ at %@ runs the service. Turn this on in that copy." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OSMates %1$@ at %2$@ runs the service. Turn this on in that copy."
+          }
+        }
+      }
+    },
     "OSMates %@ beta" : {
 
     },
@@ -1848,6 +1931,9 @@
 
     },
     "OSMates is free for personal, non-commercial use, non-profits and public or non-profit schools. Companies, government and self-employed people who use it for paid work pay per user for the builds from osmates.com." : {
+
+    },
+    "OSMates is open from a disk image or a temporary copy, so it can't link osmates. Move OSMates to the Applications folder and open it from there." : {
 
     },
     "OSMates Is Not Running" : {
@@ -3027,6 +3113,9 @@
     "Turn off ssh by Name in Settings to remove exactly those lines." : {
 
     },
+    "Turn on Add %@ to the PATH too, unless your shell already looks there." : {
+
+    },
     "Turn on Record Agent Sessions in a machine’s Settings > Agents." : {
 
     },
@@ -3272,6 +3361,9 @@
     "Windows has no such time zone." : {
 
     },
+    "Windows has no time zone that matches this Mac's, so it takes UTC." : {
+
+    },
     "Windows has not finished shutting down. If the machine stops now, Windows may not start normally, and unsaved work in it is lost." : {
 
     },
@@ -3305,6 +3397,9 @@
     "You gave the machine back" : {
 
     },
+    "You made this link. Remove it with sudo rm %@." : {
+
+    },
     "You took control" : {
 
     },
@@ -3335,6 +3430,16 @@
     },
     "Your account, Mac and machine names, folders and public addresses are replaced; secrets always are. osmatesd does not answer, so the names of machines and guests are not known and stay." : {
 
+    },
+    "Your login shell, %@, is not one OSMates edits. Add %@ to its PATH yourself." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your login shell, %1$@, is not one OSMates edits. Add %2$@ to its PATH yourself."
+          }
+        }
+      }
     },
     "Your First Machine" : {
 

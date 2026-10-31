@@ -23,7 +23,7 @@ enum AgentAppsFactory {
     // The person's home, or in a Debug build the UI tests' own, where alone `claude` is looked for.
     private static func locations() -> (home: URL, searchFolders: [URL]?) {
         #if DEBUG
-            if let test = AgentsTestHome.folder {
+            if let test = TestClientHome.folder {
                 return (test, [test.appending(path: ".local/bin")])
             }
         #endif
