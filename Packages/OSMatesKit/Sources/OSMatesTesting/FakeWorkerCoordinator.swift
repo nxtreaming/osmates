@@ -258,6 +258,20 @@ public final class FakeWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         }
     }
 
+    // The programs' requests the worker relayed, and osmatesd's answer to each (ADR-0131).
+    public let guestCalls = Mutex<[GuestHostCall]>([])
+    public let guestAnswer = Mutex<@Sendable (GuestHostCall) async throws -> GuestHostAnswer?>({ _ in
+        GuestHostAnswer(.done, "done")
+    })
+
+    public func guestAsks(_ call: GuestHostCall, worker: Int32, for id: VirtualMachineID) async throws
+        -> GuestHostAnswer?
+    {
+        guestCalls.withLock { $0.append(call) }
+        let answer = guestAnswer.withLock { $0 }
+        return try await answer(call)
+    }
+
     // Where the events it hears go besides, in the order of a takeover's steps (ADR-0085).
     public func record(into order: EventOrder) {
         state.withLock { $0.order = order }

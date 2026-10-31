@@ -189,6 +189,36 @@ final class MachineSettingsUITests: XCTestCase {
         try app.performAccessibilityAudit()
     }
 
+    // AG-24: Programs in This Machine grants the machine's programs snapshots always, which `vm info` and `agents list`
+    // show, and off revokes it (ADR-0131).
+    @MainActor
+    func testProgramsInThisMachine() throws {
+        let (name, window) = try settingsWindow()
+        window.outlines.cells["Agents"].click()
+        let toggle = window.descendants(matching: .any)["settings.agents.guest"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            window.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "run osmates-agent host")).firstMatch
+                .exists)
+        XCTAssertTrue(
+            try UITestSupport.osmates("vm", "info", name).contains(
+                "Programs in it may not ask for its snapshots, reverts or restarts."))
+
+        toggle.click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) {
+                (try? UITestSupport.osmates("vm", "info", name))?.contains(
+                    "Programs in it may ask for its snapshots, reverts and restarts") == true
+            })
+        XCTAssertTrue(try UITestSupport.osmates("agents", "list").contains("Programs in \(name)"))
+        toggle.click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) {
+                (try? UITestSupport.osmates("vm", "info", name))?.contains("may not ask") == true
+            })
+        try app.performAccessibilityAudit()
+    }
+
     // WE-08: the Power pane's toggle reaches the machine, says while it holds, and its footer says what still sleeps
     // the Mac (ADR-0109).
     @MainActor

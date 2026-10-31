@@ -148,7 +148,7 @@ enum AgentRepliesFuzz {
 
     enum Program: Int, CaseIterable {
         case hello, info, files, process, clipboard, tree, tunnel, shares, disk, network, controllers, session, drag
-        case keyboard, rosetta
+        case keyboard, rosetta, host
     }
 
     // The guest's end, which answers each request with the next reply and hangs up once they run out, or once no
@@ -359,6 +359,14 @@ enum AgentRepliesFuzz {
                 Call(name: "rosetta/register") { _ = try await $0.registerRosetta(again: false) },
                 Call(name: "rosetta/register again") { _ = try await $0.registerRosetta(again: true) },
             ]
+        case .host:
+            [
+                Call(name: "host/next") { _ = try await $0.nextHostCall(waiting: .zero) },
+                Call(name: "host/answer") {
+                    _ = try await $0.answerHostCall(
+                        GuestHostCallID(String(repeating: "0", count: 32))!, GuestHostAnswer(.done, "done"))
+                },
+            ]
         }
     }
 
@@ -428,6 +436,25 @@ enum AgentRepliesFuzz {
         ]
         return [
             FuzzSeed("hello", program(.hello, hello: hello, [])),
+            FuzzSeed(
+                "host-next",
+                program(
+                    .host,
+                    [
+                        result(
+                            2,
+                            [
+                                "call": [
+                                    "id": "0123456789abcdef0123456789abcdef", "action": "revert",
+                                    "params": ["snapshot": "before-tests"],
+                                    "caller": [
+                                        "account": "root", "accountId": "0", "process": ["pid": 4120, "image": "tool"],
+                                        "administrator": true,
+                                    ],
+                                ]
+                            ]),
+                        result(3, ["delivered": true]),
+                    ])),
             FuzzSeed(
                 "keyboard-layout",
                 program(.keyboard, [result(2, ["layout": "040C040C", "source": "foreground", "keys": keys])])),

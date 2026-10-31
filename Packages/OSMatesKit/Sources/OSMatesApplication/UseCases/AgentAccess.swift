@@ -636,9 +636,30 @@ public actor AgentAccess {
         .invalidInput("OSMates has not seen a client called \(reference). Name it by the path of its executable.")
     }
 
-    // `target` is the request's, which the caller found.
-    public func grant(_ request: GrantRequest, on target: PermissionTarget) async throws -> PermissionGrant {
-        let client = try client(request.client)
+    // Whether the person lets programs in the machine ask for its snapshots, reverts and restarts (ADR-0131).
+    public func guestAllowed(on machine: VirtualMachineID) -> Bool {
+        let key = AgentClient.guestKeyPrefix + machine.description
+        let at = now()
+        return ((try? book().grants) ?? []).contains {
+            $0.clientKey == key && $0.target == .machine(machine) && $0.scopes(at: at).contains(.snapshots)
+        }
+    }
+
+    // `target` is the request's, which the caller found; `guest` names the programs in that machine, and `name` is the
+    // machine's, which the guest client is called after.
+    public func grant(_ request: GrantRequest, on target: PermissionTarget, named name: String? = nil) async throws
+        -> PermissionGrant
+    {
+        let client: AgentClient
+        if request.client == GuestClient.name {
+            guard case .machine(let machine) = target else {
+                throw ServiceError.invalidInput("Programs in a machine are allowed on that machine; name the machine.")
+            }
+            client = AgentClient.guest(of: machine, named: name ?? machine.description)
+            try change { $0.saw(client, at: now()) }
+        } else {
+            client = try self.client(request.client)
+        }
         guard request.duration != .session else {
             throw ServiceError.invalidInput("A grant from the person lasts 24 hours or always.")
         }
@@ -709,9 +730,19 @@ public actor AgentAccess {
         }
     }
 
-    // `target` nil revokes on every machine.
+    // `target` nil revokes on every machine; `guest` the programs in the target machine, or in every one.
     public func revoke(_ request: RevokeRequest, on target: PermissionTarget?) throws -> Int {
-        let keys = Set(try clients(request.client).map(\.key))
+        let keys: Set<String>
+        if request.client == GuestClient.name {
+            switch target {
+            case .machine(let machine): keys = [AgentClient.guestKeyPrefix + machine.description]
+            case nil: keys = Set(try book().grants.map(\.clientKey).filter { $0.hasPrefix(AgentClient.guestKeyPrefix) })
+            case .newMachines:
+                throw ServiceError.invalidInput("Programs in a machine are allowed on that machine only.")
+            }
+        } else {
+            keys = Set(try clients(request.client).map(\.key))
+        }
         let matches = { (grant: PermissionGrant) in
             keys.contains(grant.clientKey) && (target.map { grant.target == $0 } ?? true)
         }
@@ -821,6 +852,13 @@ public struct PersonAccess: AgentAccessService {
     }
 
     public func grant(_ request: GrantRequest) async throws -> PermissionGrant {
+        if request.client == GuestClient.name {
+            guard case .machine(let name) = request.target else {
+                throw ServiceError.invalidInput("Programs in a machine are allowed on that machine; name the machine.")
+            }
+            let machine = try await supervisor.libraryMachineForGuest(named: name)
+            return try await access.grant(request, on: .machine(machine.id), named: machine.name)
+        }
         let target: PermissionTarget =
             switch request.target {
             case .machine(let name): .machine(try await supervisor.facts(of: name).id)

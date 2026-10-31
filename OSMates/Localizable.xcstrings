@@ -469,6 +469,12 @@
     "A person allows OSMates Agent in the machine's %@. Clones of the machine keep it." : {
 
     },
+    "A program in the machine" : {
+
+    },
+    "A program in the machine, as “%@”" : {
+
+    },
     "A restore image you downloaded" : {
 
     },
@@ -680,6 +686,9 @@
 
     },
     "Asked For" : {
+
+    },
+    "Asked for by %@ in the machine" : {
 
     },
     "Asking Apple for the newest macOS…" : {
@@ -2143,6 +2152,15 @@
     "Program" : {
 
     },
+    "Programs in %@ can take snapshots, revert and restart it" : {
+
+    },
+    "Programs in the machine" : {
+
+    },
+    "Programs in This Machine" : {
+
+    },
     "Programs on this Mac that trust localhost, such as browsers and sign-in redirects, reach what the guest serves there. Only this Mac reaches these ports." : {
 
     },
@@ -2357,6 +2375,16 @@
     "Revoke everything %@ may do?" : {
 
     },
+    "Root and administrators in %@ run osmates-agent host, and so can agents allowed to run programs as an administrator in %@. A revert saves %@ first as its snapshot policy says." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Root and administrators in %1$@ run osmates-agent host, and so can agents allowed to run programs as an administrator in %2$@. A revert saves %3$@ first as its snapshot policy says."
+          }
+        }
+      }
+    },
     "Revoke Everything…" : {
 
     },
@@ -2401,6 +2429,9 @@
       }
     },
     "Saved before OSMates installed Windows drivers %@" : {
+
+    },
+    "Saved before a program in the machine reverted to %@" : {
 
     },
     "Save…" : {

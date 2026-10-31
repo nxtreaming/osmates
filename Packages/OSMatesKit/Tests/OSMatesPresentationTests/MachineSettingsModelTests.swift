@@ -362,6 +362,35 @@ import Testing
             ])
     }
 
+    // Programs in This Machine: one switch that grants the guest client snapshots always, or revokes it, kept out of
+    // the agents' rows (ADR-0131).
+    @Test func programsInThisMachine() async throws {
+        let machine = try await machine()
+        let guest = AgentClient.guest(of: machine.id, named: machine.name)
+        let access = FakeAgentAccess(
+            AgentPermissions(
+                clients: [KnownClient(client: guest, firstSeen: .now, lastSeen: .now)],
+                grants: [PermissionGrant(clientKey: guest.key, target: .machine(machine.id), scopes: [.snapshots])]))
+        let model = MachineSettingsModel(
+            machine: machine.id, service: service, jobs: jobs, memory: memory, requestedPane: .agents,
+            timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)),
+            access: access)
+        #expect(await model.load())
+        await model.agents?.load()
+        #expect(model.offersGuestRequests && model.guestRequests)
+        #expect(model.agents?.rows(on: machine.id).isEmpty == true, "the switch, not a row")
+
+        await model.setGuestRequests(false)
+        #expect(access.revokes == [RevokeRequest(client: "guest", target: .machine(machine.id.description))])
+        await model.setGuestRequests(true)
+        #expect(
+            access.grants == [
+                GrantRequest(
+                    client: "guest", target: .machine(machine.id.description), scopes: [.snapshots],
+                    duration: .always, replacing: true)
+            ])
+    }
+
     // Any time, on either engine; the pane says when it holds: while the machine runs, not while it is paused
     // (ADR-0109).
     @Test func setsKeepsMacAwakeAndSaysWhenItHolds() async throws {

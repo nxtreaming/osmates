@@ -70,19 +70,23 @@ public struct AgentClient: Codable, Hashable, Sendable {
         case unsigned
         // Nothing before launchd, or a process that changed while it was read: keyed by the session.
         case unidentified
+        // The programs in one machine, which only the person allows, with `snapshots` on that machine alone
+        // (ADR-0131).
+        case guest
 
         public var durations: [GrantDuration] {
             switch self {
             case .team, .apple: [.session, .day, .always]
             case .adHoc, .unsigned: [.session, .day]
             case .unidentified: [.session]
+            case .guest: [.day, .always]
             }
         }
 
         // Why a duration is missing, for the sheet and `osmates agents allow`.
         public var limit: String? {
             switch self {
-            case .team, .apple: nil
+            case .team, .apple, .guest: nil
             case .adHoc, .unsigned:
                 "Its signature does not name who made it, so it can be allowed for 24 hours at most."
             case .unidentified:
@@ -115,6 +119,19 @@ public struct AgentClient: Codable, Hashable, Sendable {
         self.reportedName = reportedName
     }
 
+    // Keys that start so are the guests', which no program's signature makes.
+    public static let guestKeyPrefix = "guest:"
+
+    public static func guest(of machine: VirtualMachineID, named name: String) -> AgentClient {
+        AgentClient(key: guestKeyPrefix + machine.description, kind: .guest, name: "Programs in \(name)")
+    }
+
+    // The machine a guest client's key names.
+    public var guestMachine: VirtualMachineID? {
+        guard kind == .guest, key.hasPrefix(Self.guestKeyPrefix) else { return nil }
+        return VirtualMachineID(String(key.dropFirst(Self.guestKeyPrefix.count)))
+    }
+
     public static func unidentified(session: MachineOwner, reportedName: String?) -> AgentClient {
         AgentClient(
             key: "session:\(session.processIdentifier)@\(Int(session.startedAt.timeIntervalSince1970))",
@@ -124,7 +141,7 @@ public struct AgentClient: Codable, Hashable, Sendable {
     // “claude-code” by Anthropic PBC; one name everywhere the person sees the client.
     public var displayName: String {
         switch kind {
-        case .unidentified: name
+        case .unidentified, .guest: name
         case .adHoc, .unsigned: "“\(name)” (unverified)"
         case .team, .apple: organization.map { "“\(name)” by \($0)" } ?? "“\(name)”"
         }
@@ -186,6 +203,7 @@ extension AgentClient {
         let reported = reportedName.map { GuestText.printable($0) }
         let verified = signature.isSigned && !signature.isAdHoc
         if verified, let requirement = signature.designatedRequirement,
+            !requirement.hasPrefix(Self.guestKeyPrefix),
             signature.teamIdentifier != nil || signature.isApple
         {
             let isTeam = signature.teamIdentifier != nil && !signature.isApple
@@ -327,6 +345,14 @@ public struct PermissionGrant: Codable, Hashable, Sendable, Identifiable {
         guard duration != .session || session != nil else {
             throw AgentAccessError.durationNotAllowed(duration, "Only an agent's session is allowed for its session.")
         }
+        if client.kind == .guest {
+            guard let machine = client.guestMachine, target == .machine(machine) else {
+                throw AgentAccessError.guestGrant("Programs in a machine can be allowed on that machine only.")
+            }
+            guard scopes == [.snapshots], folders.isEmpty else {
+                throw AgentAccessError.guestGrant("Programs in a machine can be allowed snapshots only.")
+            }
+        }
         return PermissionGrant(
             clientKey: client.key, target: target, scopes: scopes, folders: folders, grantedAt: now,
             expiresAt: duration.expiry(from: now), session: duration == .session ? session : nil)
@@ -446,6 +472,7 @@ public enum AgentAccessError: Error, Equatable, Sendable {
     case unknownScope(String)
     case durationNotAllowed(GrantDuration, String)
     case unreadableBook(String)
+    case guestGrant(String)
 }
 
 extension AgentAccessError: CustomStringConvertible {
@@ -457,6 +484,8 @@ extension AgentAccessError: CustomStringConvertible {
             "\(duration.title) is not offered for this client. \(reason)"
         case .unreadableBook(let reason):
             "The permissions file cannot be read: \(reason)"
+        case .guestGrant(let reason):
+            reason
         }
     }
 }

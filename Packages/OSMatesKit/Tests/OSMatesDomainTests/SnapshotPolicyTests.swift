@@ -29,6 +29,27 @@ import Testing
         #expect(policy.prunable(reverts).map(\.name) == ["s1", "s2"])
     }
 
+    // Programs in the guest's snapshots and the saves before their reverts are kept apart (ADR-0131).
+    @Test func aGuestRevertNeverPrunesThePersonsOrASessionsSnapshots() {
+        var policy = SnapshotPolicy.standard
+        policy.keep = 2
+        let snapshots =
+            [
+                Self.snapshot(.beforeRevert(target: "p1", undoing: nil), minute: 1),
+                Self.snapshot(Self.session(ended: true), minute: 2),
+            ]
+            + (3...5).map { Self.snapshot(.beforeGuestRevert(target: "t1"), minute: $0) }
+            + (6...8).map { Self.snapshot(.guest(account: "root"), minute: $0) }
+        #expect(policy.prunable(snapshots, of: .beforeGuestRevert).map(\.name) == ["s3"])
+        #expect(policy.prunable(snapshots, of: .guest).map(\.name) == ["s6"])
+        #expect(policy.prunable(snapshots, of: .beforeRevert).isEmpty)
+        #expect(Set(policy.prunable(snapshots).map(\.name)) == ["s3", "s6"])
+        let kept = snapshots.map {
+            $0.name == "s6" ? Self.snapshot(.guest(account: "root"), minute: 6, isKept: true) : $0
+        }
+        #expect(policy.prunable(kept, of: .guest).isEmpty, "never a kept one")
+    }
+
     @Test func prunesOnlyAutomaticSnapshotsOfOneOrigin() {
         var policy = SnapshotPolicy.standard
         policy.keep = 1

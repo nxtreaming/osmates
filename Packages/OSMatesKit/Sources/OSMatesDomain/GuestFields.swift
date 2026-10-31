@@ -54,8 +54,21 @@ public enum GuestFields {
         "kind.sharesMounted.root", "kind.sharesNotMounted.reason", "kind.shareReplayOff.reason",
         "kind.workspaceKept.reason", "kind.workspaceForgotten.reason", "kind.stopCodeShown._0.name",
         "kind.guestKernelFault._0.message", "kind.windowsDriversInstalled._0.results.*.output",
-        "kind.windowsDriversNotInstalled.reason", "kind.rosettaNotRegistered.reason",
+        "kind.windowsDriversNotInstalled.reason", "kind.rosettaNotRegistered.reason", "kind.guestRequest.snapshot",
     ]
+
+    // A snapshot a program in the guest took has its name and account from the guest, and the save before such a
+    // program's revert names the guest's snapshot (ADR-0131).
+    public static let guestSnapshot: [GuestPath] = [
+        "name", "origin.guest.account", "origin.beforeGuestRevert.target",
+    ]
+
+    public static func snapshotFields(of record: SnapshotRecord) -> [GuestPath] {
+        switch record.origin.kind {
+        case .guest, .beforeGuestRevert: snapshot + guestSnapshot
+        default: snapshot
+        }
+    }
 
     public static func under(_ prefix: GuestPath, _ paths: [GuestPath]) -> [GuestPath] {
         paths.map { GuestPath(prefix.description + "." + $0.description) }

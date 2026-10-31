@@ -51,10 +51,11 @@ public enum AuditRecordType: String, Codable, Hashable, Sendable, CaseIterable {
     case file, session, call, result, job, event, gap, prune
 }
 
-// Who asked: a program of OSMates, osmatesd itself, or an agent's session with its client (ADR-0098 point 3).
+// Who asked: a program of OSMates, osmatesd itself, an agent's session with its client (ADR-0098 point 3), or a program
+// in a guest by its account there (ADR-0131).
 public struct AuditActor: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Hashable, Sendable {
-        case app, cli, window, osmatesd, agent
+        case app, cli, window, osmatesd, agent, guest
     }
 
     public var kind: Kind
@@ -79,6 +80,11 @@ public struct AuditActor: Codable, Hashable, Sendable {
         self.init(
             kind: .agent, session: Self.session(agent.process), client: agent.client.name,
             clientKind: agent.client.kind.rawValue, organization: agent.client.organization)
+    }
+
+    // Never a session, so `audit show --session` never matches a guest's word.
+    public init(guest caller: GuestCaller) {
+        self.init(kind: .guest, client: caller.account)
     }
 
     // A command the person typed in Terminal, which is part of macOS, has no client above it.
@@ -323,6 +329,7 @@ extension AuditActor {
         case .cli, .agent:
             [kind.rawValue, client.map { "“\($0)”" }, session.map { "(\($0))" }].compactMap(\.self).joined(
                 separator: " ")
+        case .guest: client.map { "guest “\($0)”" } ?? "guest"
         }
     }
 }

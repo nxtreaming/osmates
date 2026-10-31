@@ -62,6 +62,16 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         }
     }
 
+    public func guestAsks(_ call: GuestHostCall, worker: Int32, for id: VirtualMachineID) async throws
+        -> GuestHostAnswer?
+    {
+        switch try await connection.send(.guestAsks(call, worker: worker, machine: id)).reply {
+        case .guestAnswer(let answer): return answer
+        case .failure(let error): throw error
+        default: throw XPCTransportError.unexpectedReply("guestAsks")
+        }
+    }
+
     // Announces the machine to osmatesd of another build every 10 seconds and once more when it ended, and serves its
     // `end`, until the machine ends or osmatesd is of this worker's build again (ADR-0093 point 14).
     public func serveAsForeign(
@@ -184,6 +194,8 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
             return .forwards(try await control.forwards())
         case .openGuestStream:
             throw ServiceError.controlFailed("A stream to the guest goes with its socket.")
+        case .answerGuest(let id, let answer):
+            return .delivered(try await control.answerGuest(id, answer))
         }
     }
 

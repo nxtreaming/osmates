@@ -80,6 +80,24 @@ import Testing
 
 // Who a record names: a command's session, and the client above it when there is one (ADR-0098 point 3).
 @Suite struct AuditActorTests {
+    // A program in a guest is its account there, escaped and cut, with no session (ADR-0131).
+    @Test func aGuestIsEscaped() {
+        let caller = GuestCaller(
+            account: "ro\u{1B}ot" + String(repeating: "a", count: 300), accountID: "0", processID: 1, image: "sh",
+            isAdministrator: true)
+        let actor = AuditActor(guest: caller)
+        #expect(actor.kind == .guest)
+        #expect(actor.client?.contains("\u{1B}") == false)
+        #expect((actor.client?.utf8.count ?? 0) <= GuestCaller.maximumBytes)
+    }
+
+    @Test func aGuestHasNoSession() {
+        let actor = AuditActor(
+            guest: GuestCaller(
+                account: "500@1790000000", accountID: "0", processID: 1, image: "sh", isAdministrator: true))
+        #expect(actor.session == nil && actor.client == "500@1790000000")
+    }
+
     @Test func namesACommandsClientButNotTerminal() {
         let process = MachineOwner(processIdentifier: 600, startedAt: Date(timeIntervalSince1970: 1_790_000_000))
         let claude = AgentClient(key: "k", kind: .team, name: "claude\u{202E}code", organization: "Anthropic PBC")

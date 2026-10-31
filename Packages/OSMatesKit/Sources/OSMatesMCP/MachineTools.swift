@@ -194,6 +194,9 @@ extension VirtualMachineToolbox {
         if info.basicDisplay == .startedWithoutGPU {
             lines.append("Basic display: this run has no virtio GPU.")
         }
+        if let allowed = info.guestRequests {
+            lines.append(HostText(host: describe(guestRequests: allowed)))
+        }
         if let display = info.display {
             let scale = (info.status.display ?? info.configuration?.display).map { " at scale \($0.scale)" } ?? ""
             // The firmware framebuffer is Windows' basic display only after the GPU drew, or without one (ADR-0114).
@@ -249,6 +252,13 @@ extension VirtualMachineToolbox {
             lines.append("Undo Agent Session returns its disks to \(host: session.name).")
         }
         return lines.joined(separator: "\n")
+    }
+
+    // Whether programs in the machine may ask for its snapshots, reverts and restarts (ADR-0131).
+    public static func describe(guestRequests allowed: Bool) -> String {
+        allowed
+            ? "Programs in it may ask for its snapshots, reverts and restarts with osmates-agent host."
+            : "Programs in it may not ask for its snapshots, reverts or restarts."
     }
 
     // `vm info` and `vm_info` say what still sleeps the Mac (ADR-0109).
@@ -896,7 +906,11 @@ extension VirtualMachineToolbox {
         let snapshots = try await service.snapshots(of: name, includingReclaimableBytes: false)
         let lines = snapshots.isEmpty ? [] : [Self.sharedBlocks] + snapshots.map(Self.describe)
         var budget = GuestMarkup.Budget()
-        let listed = try GuestData.json(snapshots, marking: GuestFields.under("*.record", GuestFields.snapshot))
+        // A program in the guest named its own snapshots, so their names are marked too (ADR-0131).
+        let listed = JSONValue.array(
+            try snapshots.map {
+                try GuestData.json($0, marking: GuestFields.under("record", GuestFields.snapshotFields(of: $0.record)))
+            })
         return MCPToolResult(
             content: [.text(lines.isEmpty ? "\(name) has no snapshots." : lines.joined(separator: "\n"))],
             structuredContent: GuestData.bounded(["snapshots": listed], budget: &budget))
@@ -983,7 +997,10 @@ extension VirtualMachineToolbox {
         let sizes =
             ["\(snapshot.hardware.diskSize >> 30) GiB disk"]
             + (files.map { ["files \(gibibytes($0.allocated)) GiB"] } ?? [])
-        return "\(snapshot.name) (\(sizes.joined(separator: ", ")))"
+        let name =
+            [.guest, .beforeGuestRevert].contains(snapshot.origin.kind)
+            ? GuestMarkup.inline(snapshot.name) : snapshot.name
+        return "\(name) (\(sizes.joined(separator: ", ")))"
     }
 
     // Its identifier first, as a name several automatic snapshots share does not tell them apart.
@@ -1000,7 +1017,10 @@ extension VirtualMachineToolbox {
         if snapshot.isKept {
             parts.append("kept")
         }
-        return "\(snapshot.id) \(snapshot.name) (" + parts.joined(separator: ", ") + ")"
+        let name =
+            [.guest, .beforeGuestRevert].contains(snapshot.origin.kind)
+            ? GuestMarkup.inline(snapshot.name) : snapshot.name
+        return "\(snapshot.id) \(name) (" + parts.joined(separator: ", ") + ")"
     }
 
     // The app's Windows driver set the guest got, and what a start installs next (ADR-0114).
@@ -1037,6 +1057,8 @@ extension VirtualMachineToolbox {
         case .schedule(let schedule): "\(schedule.rawValue) schedule"
         case .beforeUpdate(let from, let to): "before its first start on OSMates \(to.version), after \(from.version)"
         case .beforeDrivers(let set, _): "before OSMates installed Windows drivers \(set)"
+        case .guest: "asked for by a program in the machine"
+        case .beforeGuestRevert: "before a program in the machine reverted it"
         }
     }
 }

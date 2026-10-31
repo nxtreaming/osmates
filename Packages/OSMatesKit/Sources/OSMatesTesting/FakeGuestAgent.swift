@@ -188,6 +188,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     private let respond: Responder
     // The guest's services that tunnels reach.
     public let tunnels = FakeGuestTunnels()
+    // Programs' requests the agent queued, and what the host told it of them (ADR-0131).
+    public let hostCalls = FakeHostCalls()
 
     public init(
         identity: GuestAgentIdentity? = FakeGuestAgent.identity(),

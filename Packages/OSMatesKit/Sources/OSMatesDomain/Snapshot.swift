@@ -70,6 +70,12 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
         named("Before Windows drivers ", set, at: date)
     }
 
+    // Asked by root, 2026-10-31 10:02: a snapshot a program in the guest took without a name, which several may share
+    // (ADR-0131).
+    public static func guestName(account: String, at date: Date) -> String {
+        named("Asked by ", GuestText.printable(account), at: date)
+    }
+
     // The name cut short to leave the minute within a snapshot name's length.
     private static func named(_ prefix: String, _ name: String, at date: Date) -> String {
         let time = date.formatted(
@@ -133,9 +139,13 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
     case beforeUpdate(from: AppBuild, to: AppBuild)
     // Before the start that installs the app's Windows driver set, named by the set's name (ADR-0114).
     case beforeDrivers(set: String, at: Date)
+    // Asked for by a program in the guest, run by `account` there; and saved before such a program's revert to
+    // `target`. Each is kept apart from the person's and sessions' snapshots (ADR-0131).
+    case guest(account: String)
+    case beforeGuestRevert(target: String)
 
     public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
-        case manual, agentSession, beforeRevert, schedule, beforeUpdate, beforeDrivers
+        case manual, agentSession, beforeRevert, schedule, beforeUpdate, beforeDrivers, guest, beforeGuestRevert
     }
 
     public var kind: Kind {
@@ -146,6 +156,8 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
         case .schedule: .schedule
         case .beforeUpdate: .beforeUpdate
         case .beforeDrivers: .beforeDrivers
+        case .guest: .guest
+        case .beforeGuestRevert: .beforeGuestRevert
         }
     }
 
@@ -170,6 +182,8 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
             case .schedule(.never): "Scheduled snapshot"
             case .beforeUpdate(_, let to): "Before OSMates \(to.version)"
             case .beforeDrivers(let set, let date): SnapshotRecord.driversName(for: set, at: date)
+            case .guest: nil
+            case .beforeGuestRevert(let target): "Before a program in the machine reverted to \(target)"
             }
         return name.map { String($0.prefix(SnapshotRecord.maximumNameLength)) }
     }
@@ -232,6 +246,11 @@ public struct SnapshotEdit: Codable, Hashable, Sendable {
 }
 
 extension Array where Element == SnapshotRecord {
+    // The snapshots programs in the guest took, the only ones they list and revert to (ADR-0131).
+    public var takenByGuest: [SnapshotRecord] {
+        filter { $0.origin.kind == .guest }
+    }
+
     // By identifier, or by a name only one snapshot has (ADR-0079).
     public func find(_ name: String) throws -> SnapshotRecord {
         if let byID = first(where: { $0.id.uuidString.caseInsensitiveCompare(name) == .orderedSame }) {

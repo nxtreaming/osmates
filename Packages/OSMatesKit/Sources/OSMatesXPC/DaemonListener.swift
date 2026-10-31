@@ -574,6 +574,8 @@ struct Router: Sendable {
             case .record(let event, let id):
                 try await coordinator.record(event, for: id)
                 return (.done, nil)
+            case .guestAsks(let call, let worker, let id):
+                return (.guestAnswer(try await coordinator.guestAsks(call, worker: worker, for: id)), nil)
             case .openAgentSession:
                 return (.done, nil)
             case .machineAccess:

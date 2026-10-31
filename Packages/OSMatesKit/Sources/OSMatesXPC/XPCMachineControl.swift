@@ -150,6 +150,10 @@ struct XPCMachineControl: MachineControl {
         try await send(.forwards) { if case .forwards(let statuses) = $0 { statuses } else { nil } }
     }
 
+    func answerGuest(_ id: GuestHostCallID, _ answer: GuestHostAnswer) async throws -> Bool {
+        try await send(.answerGuest(id, answer)) { if case .delivered(let delivered) = $0 { delivered } else { nil } }
+    }
+
     // The worker's end of the socket pair travels as the reply's attachment.
     func openGuestStream(port: UInt16) async throws -> FileHandle {
         let response: (reply: WorkerReply, attachment: XPCObject?)

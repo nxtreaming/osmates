@@ -191,6 +191,21 @@ import Testing
         #expect(try await world.library.snapshots(of: dev).first { $0.id == warm.id }?.includesMemory == true)
     }
 
+    // The revert's own write tells the guest it booted, before the start hands the agent its notice (ADR-0131 point 11).
+    @Test func revertThatLeavesRosettasMemoryOutTellsTheGuestItBooted() async throws {
+        let dev = try await linux()
+        _ = try await memorySnapshot(of: dev, rosetta: true)
+        answer(.notInstalled)
+
+        _ = try await world.supervisor.revert("dev", to: "warm")
+        let assignment = try await checkIn(dev)
+
+        #expect(assignment.guestNotice?.revert?.booted == true)
+        let revert = try #require(try await world.library.machine(named: "dev").guestNotice?.revert)
+        #expect(revert.booted && revert.includesMemory)
+        #expect(revert.reason == "it has Rosetta, which this Mac doesn't have now")
+    }
+
     @Test func memorySnapshotRecordsTheRunsRosetta() async throws {
         let dev = try await linux()
         _ = try await start(dev)

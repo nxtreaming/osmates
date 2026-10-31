@@ -236,6 +236,10 @@ let jobs = JobQueue(
 gate.nameHolders(running: supervisor, jobs: jobs)
 // The snapshots taken by schedule (ADR-0079).
 let automaticSnapshots = AutomaticSnapshots(supervisor: supervisor, library: library, gate: gate)
+// What programs in a guest ask for its machine, once the person allows it (ADR-0131).
+let guestRequests = GuestHostRequests(
+    supervisor: supervisor, library: library, gate: gate, access: access, audit: trail)
+Task { await supervisor.answerGuests(with: guestRequests) }
 let update = HostUpdate(
     supervisor: supervisor, library: library, jobs: jobs, gate: gate, app: installed, processIdentifier: getpid(),
     bringsBackAtStart: installed.own != .replaced, presenter: presenter, exit: closeAndExit)

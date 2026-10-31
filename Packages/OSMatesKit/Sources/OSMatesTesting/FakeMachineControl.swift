@@ -507,6 +507,7 @@ public final class FakeMachineControl: MachineControl {
     private let memoryRefusal = Mutex<ServiceError?>(nil)
 
     public func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool {
+        guestOrder.withLock { $0.append("snapshot") }
         await pass("snapshot")
         if let refusal = pauses.withLock({ $0.snapshotRefusal }) { throw refusal }
         if includingMemory, let refusal = memoryRefusal.withLock({ $0 }) { throw refusal }
@@ -950,6 +951,24 @@ public final class FakeMachineControl: MachineControl {
         }
     }
 
+    // osmatesd's answers to programs in the guest, and how long the worker takes to hand each on (ADR-0131).
+    public let guestAnswers = Mutex<[(GuestHostCallID, GuestHostAnswer)]>([])
+    public let guestAnswerDelay = Mutex<Duration>(.zero)
+    public let guestAnswerDelivers = Mutex(true)
+    // The order in which the worker was asked to answer a program, to stop, to turn off or to snapshot.
+    public let guestOrder = Mutex<[String]>([])
+
+    // As the worker's reply through XPC, the delay does not end when the caller is cancelled.
+    public func answerGuest(_ id: GuestHostCallID, _ answer: GuestHostAnswer) async throws -> Bool {
+        let delay = guestAnswerDelay.withLock { $0 }
+        if delay > .zero {
+            await Task { try? await Task.sleep(for: delay) }.value
+        }
+        guestAnswers.withLock { $0.append((id, answer)) }
+        guestOrder.withLock { $0.append("answerGuest") }
+        return guestAnswerDelivers.withLock { $0 }
+    }
+
     // One end of a socket pair, as the worker hands it out.
     public func openGuestStream(port: UInt16) async throws -> FileHandle {
         if let refusal = tunnels.withLock({ $0.refusal }) { throw refusal }
@@ -963,6 +982,7 @@ public final class FakeMachineControl: MachineControl {
     }
 
     public func powerOff() async throws {
+        guestOrder.withLock { $0.append("powerOff") }
         let (hangs, action) = powerOffs.withLock { state in
             state.count += 1
             return (state.hangs, state.onPowerOff)
@@ -999,6 +1019,7 @@ public final class FakeMachineControl: MachineControl {
     }
 
     public func stop() async throws {
+        guestOrder.withLock { $0.append("stop") }
         let action = stops.withLock { state in
             state.count += 1
             return state.onStop

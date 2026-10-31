@@ -1185,8 +1185,10 @@ public actor MachineLibrary {
         // The person's clones and throwaway runs keep it, so a CI runner's base can carry it; agents' never get it
         // (ADR-0109).
         clone.keepsMacAwake = creator == nil ? source.keepsMacAwake : nil
-        // Starting at login is the person's choice for one machine (ADR-0123 point 1).
+        // Starting at login is the person's choice for one machine (ADR-0123 point 1), and what its guest heard of
+        // reverts and restarts is the source's (ADR-0131).
         clone.startsAtLogin = nil
+        clone.guestNotice = nil
         // A workspace belongs to the machine it was pushed to (ADR-0082).
         clone.workspace = nil
         clone.id = VirtualMachineID()
@@ -1363,6 +1365,52 @@ public actor MachineLibrary {
         }
     }
 
+    // Among the snapshots programs in the guest took only, by identifier or by a name only one of them has (ADR-0131).
+    public func guestSnapshot(named name: String, of machine: MachineConfiguration) async throws -> SnapshotRecord {
+        do {
+            return try await snapshots(of: machine).takenByGuest.find(name)
+        } catch SnapshotError.ambiguousName(let name, let ids) {
+            throw ServiceError.invalidInput(GuestHostWords.ambiguous(name, ids: ids))
+        } catch SnapshotError.noSuchSnapshot(let name) {
+            throw ServiceError.invalidInput(GuestHostWords.noGuestSnapshot(name, of: machine.name))
+        }
+    }
+
+    // A name programs in the guest give is checked against their own snapshots: the person's names stay theirs.
+    public func checkFreeGuestName(_ name: String, of machine: MachineConfiguration) async throws {
+        do {
+            try SnapshotRecord.validate(name: name)
+        } catch {
+            throw ServiceError.invalidSpecification(String(describing: error))
+        }
+        if try await snapshots(of: machine).takenByGuest.contains(where: { $0.name == name }) {
+            throw ServiceError.invalidInput(GuestHostWords.nameInUse(name, of: machine.name))
+        }
+    }
+
+    // What the volume keeps beside the machine's disk as it is now, and its memory file, for a snapshot programs in the
+    // guest ask for (ADR-0131).
+    public func guestSnapshotRoom(for machine: MachineConfiguration, memory: Bool) async throws -> GuestSnapshotRoom {
+        let volume = try await storing { try await store.libraryVolume() }
+        let allocated = await store.diskUsage(of: machine.id)?.allocated ?? 0
+        return GuestSnapshotRoom(
+            free: volume.free, floor: roomToRun(), allocated: allocated,
+            memory: memory ? SavedStateFiles.spaceNeeded(forMemory: machine.memorySize) : nil)
+    }
+
+    public func changeGuestNotice(of id: VirtualMachineID, _ change: @Sendable (GuestNotice) -> GuestNotice)
+        async throws
+        -> GuestNotice
+    {
+        guard var machine = try await machines().first(where: { $0.id == id }) else {
+            throw ServiceError.unknownMachine(id)
+        }
+        let notice = change(machine.guestNotice ?? GuestNotice())
+        machine.guestNotice = notice
+        try await storing { [machine] in try await store.update(machine) }
+        return notice
+    }
+
     // Take Snapshot and Rename give a name no other snapshot of the machine has.
     public func checkFreeName(_ name: String, of machine: MachineConfiguration, besides id: UUID? = nil) async throws {
         do {
@@ -1490,9 +1538,12 @@ public actor MachineLibrary {
     // saved with (ADR-0096), so that the memory meets its configuration; a disk snapshot keeps today's. The disk's
     // size follows the disk (ADR-0079), and so does a growth its guest had yet to make (ADR-0088). Returns the machine
     // as it is now.
-    public func revert(_ machine: MachineConfiguration, to snapshot: SnapshotRecord) async throws
-        -> MachineConfiguration
-    {
+    // The guest hears of every revert from the notice this write carries, with why its memory stays out when the
+    // revert starts the disk instead (ADR-0131).
+    public func revert(
+        _ machine: MachineConfiguration, to snapshot: SnapshotRecord, by who: GuestNotice.Revert.Who = .person,
+        bootedBecause reason: String? = nil
+    ) async throws -> MachineConfiguration {
         // Read before the files go back, so that a reverted machine never keeps its generation.
         let volume =
             machine.operatingSystem == .windows
@@ -1516,6 +1567,8 @@ public actor MachineLibrary {
             current.windowsDriversUndone = set
         }
         current.windowsDrivers = snapshot.windowsDrivers
+        current.guestNotice = (current.guestNotice ?? GuestNotice()).reverted(
+            GuestNotice.Revert(snapshot, at: .now, by: who, bootedBecause: reason))
         // The snapshot keeps the state it goes back to, so its next start saves nothing (ADR-0094).
         let recordedBuild = recordsBuild(in: &current)
         if current != recorded || recordedBuild {

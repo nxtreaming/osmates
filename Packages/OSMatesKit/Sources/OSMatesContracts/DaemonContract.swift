@@ -123,6 +123,8 @@ public enum DaemonRequest: Codable, Sendable {
     case reportProgress(Double, machine: VirtualMachineID)
     case reportStep(CreationStep, worker: Int32, machine: VirtualMachineID)
     case record(VirtualMachineEvent.Kind, machine: VirtualMachineID)
+    // A program's request in the guest, which only the machine's current worker relays (ADR-0131).
+    case guestAsks(GuestHostCall, worker: Int32, machine: VirtualMachineID)
 
     // The first message of `osmates mcp`'s every session (ADR-0077 point 1).
     case openAgentSession(AgentSessionHello)
@@ -178,7 +180,7 @@ public enum DaemonRequest: Codable, Sendable {
     // Checked for every request before anything else.
     public var allowedCallers: Set<DaemonCaller> {
         switch self {
-        case .checkIn, .rejoin, .report, .reportProgress, .reportStep, .record:
+        case .checkIn, .rejoin, .report, .reportProgress, .reportStep, .record, .guestAsks:
             [.worker]
         case .approvals, .answerApproval, .notices, .handleNotice:
             [.app]
@@ -255,6 +257,8 @@ public enum DaemonReply: Codable, Sendable {
     case permissions(AgentPermissions)
     case grant(PermissionGrant)
     case count(Int)
+    // Nil once osmatesd answered through the worker's `answerGuest` (ADR-0131).
+    case guestAnswer(GuestHostAnswer?)
     case bringBack([BringBack])
     case auditPage(AuditPage)
     case auditMachines([AuditedMachine])
@@ -305,6 +309,8 @@ public enum WorkerRequest: Codable, Sendable {
     case suspendRefusal
     case forwards
     case openGuestStream(port: UInt16)
+    // osmatesd's answer to a program's request, for the agent to hand on (ADR-0131).
+    case answerGuest(GuestHostCallID, GuestHostAnswer)
 }
 
 public enum WorkerReply: Codable, Sendable {
@@ -327,6 +333,7 @@ public enum WorkerReply: Codable, Sendable {
     case suspendRefusal(SuspendRefusal?)
     case controlBegan(pausedByPerson: Bool)
     case forwards([ForwardStatus])
+    case delivered(Bool)
     // The stream's socket travels as the reply's attachment (ADR-0084).
     case guestStream
     case done

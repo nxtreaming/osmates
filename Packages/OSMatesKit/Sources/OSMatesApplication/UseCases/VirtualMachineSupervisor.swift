@@ -304,6 +304,11 @@ public actor VirtualMachineSupervisor {
     private var handingOn = false
     private var handOnAgain = false
     private var queueWatch: Task<Void, Never>?
+    // A restart programs in the guest asked for, between its stop and its start; the person's or an agent's start,
+    // stop, suspend, revert or delete takes the mark away (ADR-0131).
+    private var guestRestarts: [VirtualMachineID: UUID] = [:]
+    // osmatesd's answers to programs in the guest, which `answerGuests(with:)` sets.
+    private var guestRequests: GuestHostRequests?
 
     static let retainedEvents = 2000
     // Also how long an installation's worker waits for a daemon that takes it back (ADR-0063).
@@ -351,6 +356,10 @@ public actor VirtualMachineSupervisor {
 
     public func notify(with sink: any MachineEventSink) {
         notices = sink
+    }
+
+    public func answerGuests(with requests: GuestHostRequests) {
+        guestRequests = requests
     }
 
     // Picks up what a previous daemon left: owners to watch, ephemeral machines whose worker did not rejoin, and
@@ -816,6 +825,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     public func stop(_ id: VirtualMachineID, force: Bool, workspace: WorkspaceAtStop, discardingMemory: Bool)
         async throws -> String?
     {
+        cancelGuestRestart(id)
         if try await endForeign(id, .shutDown) {
             return nil
         }
@@ -1187,6 +1197,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         info.status.control = info.control.map(ControlSummary.init)
         if let configuration {
             info.snapshots = try await library.snapshots(of: configuration)
+            if !configuration.isEphemeral {
+                info.guestRequests = await access?.guestAllowed(on: configuration.id) ?? false
+            }
             info.disk = await library.diskUsage(of: configuration)
             info.disk?.layout = layouts[configuration.id]
             info.compaction = compacting[configuration.id]
@@ -2820,7 +2833,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     private func startMachine(named name: String, options: StartOptions, handedOn: Bool) async throws
         -> VirtualMachineStatus
     {
-        let turn = Turn(machine: try await library.machine(named: name).id, kind: .settings)
+        let id = try await library.machine(named: name).id
+        cancelGuestRestart(id)
+        let turn = Turn(machine: id, kind: .settings)
         await waitForTurn(turn)
         defer { endTurn(turn) }
         var machine = try await library.machine(named: name)
@@ -3083,6 +3098,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     public func suspendMachine(named name: String) async throws -> VirtualMachineStatus {
         let (configuration, record) = try await lookUp(name)
         guard let id = configuration?.id ?? record?.status.id else { throw ServiceError.noSuchMachine(name) }
+        cancelGuestRestart(id)
         let machineName = configuration?.name ?? record?.status.name ?? name
         if let configuration, try await endForeign(id, .suspend) {
             return await status(of: configuration)
@@ -3127,7 +3143,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let creation = try await library.creation(named: name) {
             return try await delete(creation)
         }
-        try await remove(library.machine(named: name))
+        let machine = try await library.machine(named: name)
+        cancelGuestRestart(machine.id)
+        try await remove(machine)
     }
 
     // A creation that joined the library before the delete reached it goes as a machine.
@@ -3259,9 +3277,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         try await library.commitSnapshot(snapshot, screen: screen, of: machine)
         append(.snapshotsChanged, for: machine.id, name: machine.name)
-        // A manual snapshot is the request's, which the trail records.
+        // A manual snapshot is the request's, which the trail records, and so is one a program in the guest asked for.
         if snapshot.origin.isAutomatic {
-            audit?.note(.snapshot(machine: AuditMachine(id: machine.id, name: machine.name), snapshot: snapshot))
+            if snapshot.origin.kind != .guest {
+                audit?.note(.snapshot(machine: AuditMachine(id: machine.id, name: machine.name), snapshot: snapshot))
+            }
             await prune(machine, kinds: [snapshot.origin.kind])
         }
         return snapshot
@@ -3297,8 +3317,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // An ephemeral machine that stopped meanwhile was left for the revert to start again; one it leaves stopped, failed
     // or shut down, goes now (ADR-0033). One that was stopped before the revert stays.
     private func revert(
-        _ machine: MachineConfiguration, to target: SnapshotRecord, undoing session: AgentSessionMark? = nil
+        _ machine: MachineConfiguration, to target: SnapshotRecord, undoing session: AgentSessionMark? = nil,
+        answering: GuestAnswering? = nil
     ) async throws -> RevertResult {
+        cancelGuestRestart(machine.id)
         try refuseWhileBusy(machine.id, name: machine.name)
         try refuseDuringWorkspaceWork(machine)
         try await refuseHeldElsewhere(machine)
@@ -3325,7 +3347,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         let result: Result<RevertResult, any Error>
         do {
-            result = .success(try await revertAndRestart(machine, to: target, undoing: session))
+            result = .success(try await revertAndRestart(machine, to: target, undoing: session, answering: answering))
         } catch {
             result = .failure(error)
         }
@@ -3339,23 +3361,34 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // reverted from the start, and the snapshot it goes to stays until the end. Undo Agent Session ends `undoing`
     // once the machine is saved, so that a save that fails leaves the session as it was. A machine that was running
     // starts again with its run's window and network choice; memory takes the network it was saved with (ADR-0078).
+    // A program's revert in the guest gets its answer once the machine is saved, before it goes; the guest hears of
+    // every revert, whoever asked (ADR-0131).
     private func revertAndRestart(
-        _ machine: MachineConfiguration, to target: SnapshotRecord, undoing session: AgentSessionMark?
+        _ machine: MachineConfiguration, to target: SnapshotRecord, undoing session: AgentSessionMark?,
+        answering: GuestAnswering?
     ) async throws -> RevertResult {
         reverting.insert(machine.id)
         await library.beginRevert(to: target)
         let saved: (before: SnapshotRecord?, notBecause: String?)
         let reverted: MachineConfiguration
         let run: StartOptions?
+        let memoryLeftOut: String?
         do {
-            saved = try await saveBeforeRevert(machine, to: target, undoing: session?.clientName)
+            saved = try await saveBeforeRevert(
+                machine, to: target, undoing: session?.clientName, forGuest: answering != nil)
+            await answering?(saved.before != nil)
             if let session {
                 await endSession(on: machine.id, because: .undone)
                 if session.isLive {
                     await markSessionEnded(session.session, on: [machine.id])
                 }
             }
-            (reverted, run) = try await revertFiles(of: machine, to: target)
+            // Memory with Rosetta's share does not restore without it: the reverted disk starts instead, as when memory
+            // does not load (ADR-0134), and the revert's notice says so (ADR-0131 point 11).
+            memoryLeftOut =
+                target.includesMemory && target.rosetta == true && rosettaAvailability() != .installed
+                ? "it has Rosetta, which this Mac doesn't have now" : nil
+            (reverted, run) = try await revertFiles(of: machine, to: target, bootedBecause: memoryLeftOut)
         } catch {
             reverting.remove(machine.id)
             await library.endRevert(to: target)
@@ -3380,9 +3413,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         var spec = library.spec(for: reverted)
         let status: VirtualMachineStatus
         let lock = library.machineLock(of: machine.id)
-        // Memory with Rosetta's share does not restore without it: the reverted disk starts instead, as when memory
-        // does not load (ADR-0134).
-        if target.includesMemory, target.rosetta == true, rosettaAvailability() != .installed {
+        if memoryLeftOut != nil {
             status = try await coldStart(
                 reverted, options: run ?? StartOptions(),
                 startNote:
@@ -3410,9 +3441,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // A machine that is starting is waited for, one that shuts down is stopped first, and one the host holds is
     // reverted unsaved, with an event (ADR-0046). Memory the machine refuses leaves its disks to be saved, with an event
     // too, as a scheduled snapshot does (ADR-0079 point 13).
-    private func saveBeforeRevert(_ machine: MachineConfiguration, to target: SnapshotRecord, undoing: String?)
-        async throws -> (before: SnapshotRecord?, notBecause: String?)
-    {
+    private func saveBeforeRevert(
+        _ machine: MachineConfiguration, to target: SnapshotRecord, undoing: String?, forGuest: Bool = false
+    ) async throws -> (before: SnapshotRecord?, notBecause: String?) {
         if records[machine.id]?.status.state == .starting {
             _ = try? await startedMachine(machine.id, allowingPaused: true)
         }
@@ -3441,7 +3472,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 }
                 let savesMemory = saved == .wholeMachine && state != .suspended
                 try await library.checkRoom(savesMemory ? .memory : .snapshot, for: machine)
-                let origin = SnapshotOrigin.beforeRevert(target: target.name, undoing: undoing)
+                // A program's revert saves under its own kind, with the room a snapshot it asks for needs (ADR-0131).
+                if forGuest,
+                    let refusal = try await library.guestSnapshotRoom(for: machine, memory: savesMemory).refusal(
+                        of: machine.name)
+                {
+                    throw ServiceError.snapshotFailed(refusal)
+                }
+                let origin =
+                    forGuest
+                    ? SnapshotOrigin.beforeGuestRevert(target: target.name)
+                    : SnapshotOrigin.beforeRevert(target: target.name, undoing: undoing)
                 do {
                     let before = try await snapshot(
                         of: machine, origin: origin, named: nil, includingMemory: saved == .wholeMachine)
@@ -3462,8 +3503,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // A compaction that read the old disk would swap it back over the reverted one. The running state is discarded, so
     // the machine is turned off without its guest's shutdown; one that was shutting down is waited for and stays
     // stopped (ADR-0064 point 20). `run` is the choice of the run it turned off, nil when it leaves the machine stopped.
-    private func revertFiles(of machine: MachineConfiguration, to snapshot: SnapshotRecord) async throws
-        -> (machine: MachineConfiguration, run: StartOptions?)
+    private func revertFiles(of machine: MachineConfiguration, to snapshot: SnapshotRecord, bootedBecause: String?)
+        async throws -> (machine: MachineConfiguration, run: StartOptions?)
     {
         let wasRunning = isActive(machine.id) && records[machine.id]?.status.state != .stopping
         let run = wasRunning ? records[machine.id].map { choice(of: $0, for: machine) } : nil
@@ -3475,7 +3516,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
         }
         let wasSuspended = await isSuspended(machine)
-        let reverted = try await library.revert(machine, to: snapshot)
+        let reverted = try await library.revert(
+            machine, to: snapshot, by: RevertContext.by ?? .person, bootedBecause: bootedBecause)
         if wasSuspended {
             noteSuspensionDiscarded(machine.id, name: machine.name)
         }
@@ -4242,7 +4284,11 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             }
         }
         if bootsFromDisk, let failure = report.restoreFailure {
-            Task { await bootFromDisk(id, because: failure) }
+            Task {
+                // Before the start, so that the guest hears its memory did not load (ADR-0131).
+                await noteGuestRevertBooted(of: id, because: failure)
+                await bootFromDisk(id, because: failure)
+            }
         }
         // Memory the update saved that does not load is discarded, by the owner's decision (ADR-0093 point 10).
         if discardsUpdatesMemory, let failure = report.restoreFailure, let marked = record.afterUpdate {
@@ -4769,6 +4815,7 @@ extension VirtualMachineSupervisor {
         assignment.control = leases.lease(of: assignment.spec.id)
         assignment.canUndo = await canUndo(library.machine(id: assignment.spec.id))
         assignment.keptForThePerson = keptForThePerson.contains(assignment.spec.id)
+        assignment.guestNotice = await guestNotice(for: assignment.spec.id)
         return assignment
     }
 
@@ -5413,5 +5460,164 @@ extension Error {
     // The gate refused a step of an outdated osmatesd (ADR-0093 point 5).
     var isUpdatePending: Bool {
         if case .updatePending = self as? ServiceError { true } else { false }
+    }
+}
+
+// MARK: - Programs in the guest (ADR-0131)
+
+// Who asked for a revert, which the guest hears of; nil is the person.
+public enum RevertContext {
+    @TaskLocal public static var by: GuestNotice.Revert.Who?
+}
+
+// Called once the machine is saved before a program's revert, with whether a snapshot was taken first.
+public typealias GuestAnswering = @Sendable (_ savedFirst: Bool) async -> Void
+
+extension VirtualMachineSupervisor {
+    public func guestAsks(_ call: GuestHostCall, worker: Int32, for id: VirtualMachineID) async throws
+        -> GuestHostAnswer?
+    {
+        guard let guestRequests else {
+            throw ServiceError.invalidInput("This osmatesd takes no requests from programs in its machines.")
+        }
+        return try await guestRequests.ask(call, worker: worker, for: id)
+    }
+
+    // Taken only from the machine's current worker, as a report is (ADR-0078).
+    public func isCurrentWorker(_ worker: Int32, of id: VirtualMachineID) -> Bool {
+        records[id]?.isWorker(worker) == true
+    }
+
+    public func isRestartingForGuest(_ id: VirtualMachineID) -> Bool {
+        guestRestarts[id] != nil
+    }
+
+    // The session that holds the machine's lease, active or paused.
+    public func leaseHolder(of id: VirtualMachineID) -> String? {
+        currentLease(of: id)?.holder.displayName
+    }
+
+    // Running, and none of the supervisor's own work holds the machine.
+    public func refuseUnlessRunningForGuest(_ machine: MachineConfiguration) throws {
+        try refuseWhileBusy(machine.id, name: machine.name)
+        try refuseDuringWorkspaceWork(machine)
+        guard isActive(machine.id), records[machine.id]?.status.state == .running else {
+            throw ServiceError.invalidInput(GuestHostWords.notRunning(machine.name))
+        }
+    }
+
+    // The notice as the machine's worker hands it to the agent: stripped while programs in it may not ask.
+    func guestNotice(for id: VirtualMachineID) async -> GuestNotice? {
+        guard let machine = await library.machine(id: id), let notice = machine.guestNotice else { return nil }
+        var allowed = false
+        if !machine.isEphemeral {
+            allowed = await access?.guestAllowed(on: id) ?? false
+        }
+        return notice.forGuest(allowed: allowed)
+    }
+
+    // config.json is read and written whole, as a setting change does in its turn.
+    private func changeGuestNotice(of id: VirtualMachineID, _ change: @escaping @Sendable (GuestNotice) -> GuestNotice)
+        async
+    {
+        let turn = Turn(machine: id, kind: .settings)
+        await waitForTurn(turn)
+        defer { endTurn(turn) }
+        _ = try? await library.changeGuestNotice(of: id, change)
+    }
+
+    func noteGuestRevertBooted(of id: VirtualMachineID, because reason: String) async {
+        await changeGuestNotice(of: id) { $0.revert?.booted == false ? $0.booted(because: reason) : $0 }
+    }
+
+    func cancelGuestRestart(_ id: VirtualMachineID) {
+        guard guestRestarts.removeValue(forKey: id) != nil else { return }
+        if records[id]?.spec.system == .macOS {
+            releasePlace(of: id)
+        }
+    }
+
+    // osmatesd's answer through the worker, waited for at most `wait`: the XPC request does not end when cancelled.
+    public func answerGuest(
+        _ call: GuestHostCallID, _ answer: GuestHostAnswer, on id: VirtualMachineID, within wait: Duration
+    ) async -> Bool {
+        guard let control = records[id]?.control else { return false }
+        return (try? await withDeadline(wait) { try await control.answerGuest(call, answer) }) ?? false
+    }
+
+    // ADR-0079's revert with the save first under its own kind, and the answer between the save and the turn off.
+    public func revertForGuest(
+        _ machine: MachineConfiguration, to target: SnapshotRecord, answering: @escaping GuestAnswering
+    ) async throws -> RevertResult {
+        try await RevertContext.$by.withValue(.guest) {
+            try await revert(machine, to: target, answering: answering)
+        }
+    }
+
+    // Stop, then Start: a cold boot with the run's window and network choice, through the launch gate and the room
+    // check, keeping a macOS machine's place. The stop has no bound, as Windows may install updates while it shuts
+    // down. Throws why it was refused or why the start failed; a restart someone else's request cancelled after its
+    // answer returns nil.
+    public func restartForGuest(_ machine: MachineConfiguration, answering: @escaping @Sendable () async -> Void)
+        async throws -> VirtualMachineStatus?
+    {
+        try refuseUnlessRunningForGuest(machine)
+        try await gate.allowLaunch()
+        guard let record = records[machine.id] else { throw ServiceError.unknownMachine(machine.id) }
+        let token = UUID()
+        let run = choice(of: record, for: machine)
+        guestRestarts[machine.id] = token
+        if machine.operatingSystem == .macOS {
+            keptPlaces.insert(machine.id)
+        }
+        defer {
+            if guestRestarts[machine.id] == token {
+                guestRestarts[machine.id] = nil
+                if machine.operatingSystem == .macOS { releasePlace(of: machine.id) }
+            }
+        }
+        await changeGuestNotice(of: machine.id) { $0.restarted(at: .now) }
+        // A start, stop, suspend, revert or delete meanwhile cancels the restart, before its answer or after it.
+        guard guestRestarts[machine.id] == token else {
+            throw ServiceError.invalidInput(GuestHostWords.restartGaveWay(machine.name))
+        }
+        await answering()
+        guard guestRestarts[machine.id] == token else { return nil }
+        try await requestStop(machine.id)
+        while guestRestarts[machine.id] == token {
+            reapExitedWorkers()
+            if let record = records[machine.id], record.status.state.isFinal,
+                record.status.workerProcessIdentifier.map({ !launcher.isRunning($0) }) ?? true
+            {
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        guard guestRestarts[machine.id] == token else { return nil }
+        guard records[machine.id]?.status.state == .stopped else {
+            throw ServiceError.invalidInput(
+                "\(machine.name) did not shut down: it is \(records[machine.id]?.status.state.rawValue ?? "gone").")
+        }
+        guard let current = await library.machine(id: machine.id) else {
+            throw ServiceError.noSuchMachine(machine.name)
+        }
+        try refuseWhileBusy(current.id, name: current.name)
+        try await gate.allowLaunch()
+        try await library.checkRoom(.start, for: current)
+        return try await coldStart(current, options: run)
+    }
+
+    public func recordGuestEvent(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID, name: String) {
+        append(event, for: id, name: name)
+    }
+
+    // A temporary machine and one started from a spec file have no programs to allow.
+    public func libraryMachineForGuest(named name: String) async throws -> MachineConfiguration {
+        let (configuration, record) = try await lookUp(name)
+        guard let configuration, !configuration.isEphemeral else {
+            if configuration == nil, record == nil { throw ServiceError.noSuchMachine(name) }
+            throw ServiceError.invalidInput(GuestHostWords.notALibraryMachine)
+        }
+        return configuration
     }
 }

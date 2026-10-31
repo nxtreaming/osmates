@@ -91,6 +91,7 @@ import Testing
                     results: [WindowsDriverResult(item: .netkvm, outcome: .failed, exitCode: 5, output: words)])),
             .windowsDriversNotInstalled(reason: words, retries: true),
             .rosettaNotRegistered(reason: words),
+            .guestRequest(action: "revert", snapshot: words, outcome: "reverted"),
         ]
         let encoded = try kinds.map {
             try Self.json(VirtualMachineEvent(sequence: 1, machine: VirtualMachineID(), name: "vm", kind: $0))
@@ -102,5 +103,23 @@ import Testing
             #expect(GuestFields.event.contains { !Self.strings(at: $0, in: json).isEmpty }, "\(kind)")
             #expect(kind.text.quotesGuest, "\(kind)")
         }
+    }
+
+    // A snapshot a program in the guest took names itself and its account from the guest (ADR-0131).
+    @Test func aGuestSnapshotsNameIsMarked() throws {
+        let hardware = MachineHardware(cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, display: nil)
+        let guest = SnapshotRecord(
+            name: "guest name", includesMemory: false, origin: .guest(account: "guest account"), hardware: hardware)
+        let saved = SnapshotRecord(
+            name: "Before", includesMemory: false, origin: .beforeGuestRevert(target: "guest target"),
+            hardware: hardware)
+        let person = SnapshotRecord(name: "person", includesMemory: false, hardware: hardware)
+        let marked = { (record: SnapshotRecord) throws -> Set<String> in
+            let json = try Self.json(record)
+            return Set(GuestFields.snapshotFields(of: record).flatMap { Self.strings(at: $0, in: json) })
+        }
+        #expect(try marked(guest) == ["guest name", "guest account"])
+        #expect(try marked(saved) == ["Before", "guest target"])
+        #expect(try marked(person).isEmpty)
     }
 }
