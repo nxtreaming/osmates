@@ -30,7 +30,7 @@ document against the fuzz corpus.
 
 | Process | Runs as | Sandbox and entitlements | Untrusted bytes it reads | A crash costs | Code execution gives |
 |---|---|---|---|---|---|
-| `OSMates.app` | the person | hardened runtime; no App Sandbox | `osmates://` links any app opens, license files, Sparkle's signed feed, a recording's casts, trees, screens and videos, which the guest made ([ADR-0107](adr/0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md)) | its windows; machines go on ([ADR-0005](adr/0005-process-model.md)) | the person's account |
+| `OSMates.app` | the person | hardened runtime; no App Sandbox | `osmates://` links any app opens, license files, files opened with it or dropped on it, Sparkle's signed feed, a recording's casts, trees, screens and videos, which the guest made ([ADR-0107](adr/0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md)) | its windows; machines go on ([ADR-0005](adr/0005-process-model.md)) | the person's account |
 | `osmatesd` | the person | hardened runtime, `com.apple.security.virtualization`; no App Sandbox | signatures and checksum lists of downloads, the agent's workspace stream, a macOS disk's GPT, a guest's SSH host keys | requests and jobs in flight and their handles ([ADR-0031](adr/0031-jobs.md) point 9); machines go on and their workers rejoin ([ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md)); downloads resume | the person's account |
 | `osmatesd --unpack-image` | the person | as `osmatesd`; no sandbox ([ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)) | a downloaded or handed disk image: qcow2, tar, xz, raw, and its EFI boot files | one creation | the person's account |
 | `osmatesd --latest-restore-image` | the person | as `osmatesd` | Apple's restore image catalog, read by Virtualization.framework ([ADR-0068](adr/0068-the-newest-restore-image-is-looked-up-in-a-process-of-its-own.md)) | one lookup | the person's account |
@@ -190,15 +190,17 @@ document against the fuzz corpus.
 
 ### Other local users and processes
 
-- What crosses: `osmates://` links any app may open, license files any app may hand the app, and connections to port
-  forwards on loopback. XPC to `osmatesd` takes only OSMates' signed programs. The login job's service takes
-  `osmatesd`'s own signature, which its children `--unpack-image`, `--latest-restore-image` and `--login` also hold, and
-  one request without input, `startAtLogin`, that only that service may send; each of them already runs as the person
-  and could run the command line, so the service gives them nothing new
+- What crosses: `osmates://` links any app may open, license files and other files any app may hand the app, files
+  dropped on it, and connections to port forwards on loopback. XPC to `osmatesd` takes only OSMates' signed programs.
+  The login job's service takes `osmatesd`'s own signature, which its children `--unpack-image`,
+  `--latest-restore-image` and `--login` also hold, and one request without input, `startAtLogin`, that only that
+  service may send; each of them already runs as the person and could run the command line, so the service gives them
+  nothing new
   ([ADR-0123](adr/0123-a-machine-can-start-when-the-person-logs-in.md) point 6).
 - Entry points: `OSMatesContracts/AppLink.swift`, `OSMatesDomain/Approval.swift` (`ApprovalID.init?(url:)`),
   `OSMatesPresentation/UpdateModel.swift` (`UpdateModel.isLink`), `OSMatesLicensing/SignedLicenseVerifier.swift`,
-  `OSMatesPlatform/LoopbackListeners.swift`.
+  `OSMatesPlatform/LoopbackListeners.swift`; `LibraryView.open(_:)` and `ChosenFiles.opened(_:as:)` in the app for
+  files.
 - Process: the app for links and licenses; the worker for forwards.
 - A crash costs the app's windows, or one forward.
 - Code execution runs as the person, in the app or the worker.
@@ -207,10 +209,16 @@ document against the fuzz corpus.
   ([ADR-0111](adr/0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md)); a license
   ([ADR-0095](adr/0095-companies-pay-per-user-for-official-builds-and-a-license-file-locks-nothing.md)) is a JWS checked
   against OSMates' keys; forwards listen on loopback only
-  ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)).
+  ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)). The app reads no byte of a file opened with it or
+  dropped on it: it tells an ISO or IPSW by its type once an alias or a symlink is followed and opens only those,
+  `osmatesd` reads an ISO in WG-06's child, and nothing is created before the person presses Create; a waiting file
+  holds its descriptor until the creator takes it, a newer one replaces it or the app quits
+  ([ADR-0122](adr/0122-a-file-opened-with-osmates-or-dropped-on-its-library-opens-the-creator-of-its-kind.md)).
 - Left: any local process of any user can connect to a forward. A process of the person's user can change a
   recording's files and its index alike; the app reads them as the guest's bytes, and the trail's close record anchors
   the index ([ADR-0107](adr/0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md)).
+  It can also swap a file the person drops for a pipe between the type check and the open, which then waits for a
+  writer, as with the open panel.
 
 ### Inside the guest
 

@@ -50,6 +50,11 @@
   plugin's skill give no fixed size for macOS's download.
   Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md):
   Start with Basic Display is the Machine menu's Start with Option, for a stopped Windows machine.
+  Points 3, 10, 11 and 12 are amended by
+  [ADR-0122](0122-a-file-opened-with-osmates-or-dropped-on-its-library-opens-the-creator-of-its-kind.md):
+  the library's scene takes every file opened with OSMates; a file opened or dropped on the library opens the creator
+  at the form of its system, and the first step takes a drop; such a file is handed as a chosen one and keeps its
+  descriptor open while it waits for the creator; the grey area covers a file the person drops or opens with OSMates.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,

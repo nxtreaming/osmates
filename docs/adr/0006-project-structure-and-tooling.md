@@ -19,7 +19,10 @@
   the test key. Layout and automation are amended by
   [ADR-0103](0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md): `make fuzz` and `scripts/fetch-libfuzzer.sh`,
   the fuzz corpus in `Packages/OSMatesKit/Fuzz`, and `make test`'s second `swift test`, of the fuzz suites, after the
-  unit tests.
+  unit tests. Build settings are amended by
+  [ADR-0122](0122-a-file-opened-with-osmates-or-dropped-on-its-library-opens-the-creator-of-its-kind.md):
+  the Info.plist file imports ISO images and IPSW files and lists them as a document type the app views, at rank
+  Alternate.
 - Date: 2026-10-06
 - Evidence: a survey of the project structure and tooling of open-source macOS apps (2026-10-06)
 
