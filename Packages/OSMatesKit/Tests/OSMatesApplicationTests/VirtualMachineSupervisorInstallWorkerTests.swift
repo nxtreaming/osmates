@@ -701,7 +701,8 @@ extension VirtualMachineSupervisorTests {
         let creation = MachineCreation(
             request: Self.windowsRequest, phase: .install,
             installationFile: InstallationFileRecord(name: "Win11_Arm64.iso", size: 3), mediaStaged: true,
-            failure: Explanation(problem: "Setup failed."))
+            failure: Explanation(problem: "Setup failed."),
+            windowsSetup: WindowsSetup.pinned(in: WindowsMediaSamples.microsoft26300))
         await store.record(
             creation, received: [store.stagingBundle(for: creation.id).installationMedia: Data("ISO".utf8)])
         try secrets.store("secret", for: creation.id.description)

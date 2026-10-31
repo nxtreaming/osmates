@@ -7,6 +7,8 @@ public enum WindowsInstallation {
     public static let minimumCPUCount = 2
     public static let minimumMemorySize: UInt64 = 4 << 30
     public static let minimumDiskSize: UInt64 = 64 << 30
+    // Windows 11 24H2's, the oldest OSMates installs (ADR-0115).
+    public static let minimumBuild = 26100
     // A NetBIOS computer name has 15 characters at most, and other things than digits.
     public static let maximumNameLength = 15
 
@@ -120,45 +122,55 @@ public struct WindowsInstaller: Hashable, Sendable {
 // GPU, network device and file system, WinFsp and the shares' service, and the guest agent from the disc it is on, has
 // Windows show the GPU's display alone at the machine's scale, and shuts the machine down, which is how the host knows
 // Setup is done. Setup runs without a network, so Windows binds the network driver at the next start. It sets the time
-// zone in specialize and oobeSystem, from when on Windows reads the real-time clock in it (ADR-0065).
+// zone in specialize and oobeSystem, from when on Windows reads the real-time clock in it (ADR-0065). The image, its
+// language, the region, the keyboards and the zone are the setup's; Microsoft's setup key installs the image
+// unactivated unless the person's product key does, and an edition the image is not of comes from the first logon's
+// upgrade with its setup key, which activates nothing either (ADR-0115).
 public struct WindowsAnswerFile: Hashable, Sendable {
     public static let fileName = "autounattend.xml"
     public static let volumeName = "UNATTEND"
     public static let agentFileName = "osmates-agent.exe"
-    // The edition, and its KMS client key (GVLK), which installs it unactivated.
-    static let edition = "Windows 11 Pro"
-    static let setupKey = "W269N-WFGWX-YVC9B-4J6C9-T83GX"
-    static let locale = "en-US"
-    private static let timeZone = "UTC"
 
     public var computerName: String
     public var user: String
     public var password: String
     // The display's scale, which the account takes from its next sign-in on (ADR-0044).
     public var scale: Int
+    public var setup: WindowsSetup
+    public var productKey: String?
 
-    public init(computerName: String, user: String, password: String, scale: Int) {
+    public init(
+        computerName: String, user: String, password: String, scale: Int, setup: WindowsSetup,
+        productKey: String? = nil
+    ) {
         self.computerName = computerName
         self.user = user
         self.password = password
         self.scale = scale
+        self.setup = setup
+        self.productKey = productKey
     }
 
     public var text: String {
         let password = "<Password><Value>\(Self.escaped(password))</Value><PlainText>true</PlainText></Password>"
         let user = Self.escaped(user)
+        let language = Self.escaped(setup.language)
+        // The language for non-Unicode programs follows the display language.
         let locales = """
-            <InputLocale>\(Self.locale)</InputLocale>
-            <SystemLocale>\(Self.locale)</SystemLocale>
-            <UILanguage>\(Self.locale)</UILanguage>
-            <UserLocale>\(Self.locale)</UserLocale>
+            <InputLocale>\(Self.escaped(setup.keyboards.joined(separator: ";")))</InputLocale>
+            <SystemLocale>\(language)</SystemLocale>
+            <UILanguage>\(language)</UILanguage>
+            <UserLocale>\(Self.escaped(setup.region))</UserLocale>
             """
+        let key = productKey ?? setup.setupKey ?? ""
+        let timeZone = Self.escaped(setup.timeZone)
+        let activation = productKey.map { "\n<ProductKey>\(Self.escaped($0))</ProductKey>" } ?? ""
         return """
             <?xml version="1.0" encoding="utf-8"?>
             <unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
             <settings pass="windowsPE">
             \(Self.component("Microsoft-Windows-International-Core-WinPE"))
-            <SetupUILanguage><UILanguage>\(Self.locale)</UILanguage></SetupUILanguage>
+            <SetupUILanguage><UILanguage>\(language)</UILanguage></SetupUILanguage>
             \(locales)
             </component>
             \(Self.component("Microsoft-Windows-Setup"))
@@ -181,20 +193,20 @@ public struct WindowsAnswerFile: Hashable, Sendable {
             <OSImage>
             <InstallTo><DiskID>0</DiskID><PartitionID>3</PartitionID></InstallTo>
             <InstallFrom>
-            <MetaData wcm:action="add"><Key>/IMAGE/NAME</Key><Value>\(Self.edition)</Value></MetaData>
+            <MetaData wcm:action="add"><Key>/IMAGE/INDEX</Key><Value>\(setup.imageIndex)</Value></MetaData>
             </InstallFrom>
             </OSImage>
             </ImageInstall>
             <UserData>
             <AcceptEula>true</AcceptEula>
-            <ProductKey><Key>\(Self.setupKey)</Key><WillShowUI>OnError</WillShowUI></ProductKey>
+            <ProductKey><Key>\(Self.escaped(key))</Key><WillShowUI>OnError</WillShowUI></ProductKey>
             </UserData>
             </component>
             </settings>
             <settings pass="specialize">
             \(Self.component("Microsoft-Windows-Shell-Setup"))
-            <ComputerName>\(Self.escaped(computerName))</ComputerName>
-            <TimeZone>\(Self.timeZone)</TimeZone>
+            <ComputerName>\(Self.escaped(computerName))</ComputerName>\(activation)
+            <TimeZone>\(timeZone)</TimeZone>
             </component>
             </settings>
             <settings pass="oobeSystem">
@@ -227,7 +239,7 @@ public struct WindowsAnswerFile: Hashable, Sendable {
             <FirstLogonCommands>
             \(firstLogonCommands)
             </FirstLogonCommands>
-            <TimeZone>\(Self.timeZone)</TimeZone>
+            <TimeZone>\(timeZone)</TimeZone>
             </component>
             </settings>
             </unattend>
@@ -272,6 +284,13 @@ public struct WindowsAnswerFile: Hashable, Sendable {
         Self.onItsDisc(Self.agentFileName, "%d:\\\(Self.agentFileName) display --scale \(scale)")
     }
 
+    // Microsoft's documented edition upgrade with the edition's setup key, last before the shutdown that ends Setup: it
+    // returns in seconds without a network, a restart or a window, and an upgrade that needs a restart completes at the
+    // next start (ADR-0115).
+    var upgrade: [String] {
+        setup.upgradeKey.map { ["changepk.exe /ProductKey \($0)"] } ?? []
+    }
+
     var firstLogonCommands: String {
         let commands =
             [
@@ -285,7 +304,7 @@ public struct WindowsAnswerFile: Hashable, Sendable {
                 // machine (ADR-0050).
                 "powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_BATTERY BATACTIONCRIT 0",
             ] + WindowsDriver.all.map(\.installation) + [WindowsInstaller.winFsp.installation] + Self.shareService
-            + [Self.installAgent, showDisplay, Self.secureBootServicing, "shutdown.exe /s /t 0"]
+            + [Self.installAgent, showDisplay, Self.secureBootServicing] + upgrade + ["shutdown.exe /s /t 0"]
         return commands.enumerated().map { index, command in
             """
             <SynchronousCommand wcm:action="add">

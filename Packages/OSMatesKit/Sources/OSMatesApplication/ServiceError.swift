@@ -177,8 +177,11 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case auditUnavailable(String)
     // Virtualization.framework runs at most two macOS machines; `running` are osmatesd's own (ADR-0104).
     case macOSMachineLimit(machine: String, running: [String], othersHoldSlots: Bool, canWait: Bool)
-    // A handed file that cannot install its system, found after its copy, which the creation discards (ADR-0104).
-    case installationMediaRefused(creation: String, file: String, WindowsMediaProblem)
+    // A handed file that cannot install its system, found after its copy, which the creation discards (ADR-0104), or
+    // before anything was recorded, without a creation (ADR-0115).
+    case installationMediaRefused(creation: String?, file: String, WindowsMediaProblem)
+    // Nothing of the text was typed; with the machine whose password it was (ADR-0115).
+    case notTypeable(TypingRefusal, signingInTo: String? = nil)
     case restoreImageRefused(creation: String, file: String, RestoreImageProblem)
     // A write filled the volume, as a copy or a download does (ADR-0104).
     case volumeFilled(volume: String, purpose: SpacePurpose, creation: String?, file: InstallationFileKind?)
@@ -690,6 +693,19 @@ extension ServiceError: CustomStringConvertible {
             Self.macOSLimit(machine, running: running, othersHoldSlots: othersHoldSlots, canWait: canWait)
         case .installationMediaRefused(let creation, let file, let problem):
             problem.explanation(file: file, creation: creation)
+        case .notTypeable(let refusal, nil):
+            Self.notTyped(refusal)
+        case .notTypeable(.unknownLayout(let installed), _?):
+            Explanation(
+                problem: Self.notTyped(.unknownLayout(installed: installed)).problem,
+                suggestion:
+                    "Sign in to Windows yourself, or switch its keyboard back to the one it was installed with.",
+                kind: .wrongInput)
+        case .notTypeable(let refusal, let machine?):
+            Explanation(
+                problem: Self.notTyped(refusal).problem,
+                suggestion: "Change the password in Windows to one its keyboard types, then give OSMates the new one.",
+                actions: [.setPassword(machine: machine)], kind: .wrongInput)
         case .restoreImageRefused(let creation, let file, let problem):
             problem.explanation(file: file, creation: creation)
         case .volumeFilled(let volume, let purpose, let creation, let file):
@@ -731,6 +747,41 @@ extension ServiceError: CustomStringConvertible {
         case nil:
             "Try again once it continues."
         }
+    }
+
+    private static func notTyped(_ refusal: TypingRefusal) -> Explanation {
+        switch refusal {
+        case .character(let character, let layout):
+            let on = layout.map { "the guest's keyboard layout (\($0))" } ?? "a US keyboard layout"
+            return Explanation(
+                problem: "Nothing was typed: \(Self.shown(character)) cannot be typed on \(on) with one key.",
+                suggestion: "Paste the text instead.", kind: .wrongInput)
+        case .password(let layout):
+            let on = layout.map { "the guest's keyboard layout (\($0))" } ?? "a US keyboard layout"
+            return Explanation(
+                problem: "Nothing was typed: the password has a character that cannot be typed on \(on) with one key.",
+                suggestion: "Change the password to one the keyboard types.", kind: .wrongInput)
+        case .unknownLayout(let installed):
+            let name = WindowsKeyboards.keyboard(installed)?.name ?? installed
+            return Explanation(
+                problem: "Nothing was typed: the guest cannot tell its keyboard layout, and Windows was installed with "
+                    + "the \(name) keyboard (\(installed)).",
+                suggestion: "Paste the text instead.", kind: .wrongInput)
+        case .tooLong(let duration, let layout):
+            let on = layout.map { " on the guest's keyboard layout (\($0))" } ?? ""
+            return Explanation(
+                problem: "Nothing was typed: typing this takes \(duration.spoken)\(on), more than the "
+                    + "\(InputAction.maximumTypingDuration.spoken) a request may type.",
+                suggestion: "Type it in parts, or paste it.", kind: .wrongInput)
+        }
+    }
+
+    // A character as a person reads it, and its code point when it does not show.
+    private static func shown(_ character: String) -> String {
+        guard let scalar = character.unicodeScalars.first else { return "\"\"" }
+        let code = String(format: "U+%04X", scalar.value)
+        return scalar.properties.isWhitespace || scalar.properties.generalCategory == .format
+            ? code : "\"\(character)\" (\(code))"
     }
 
     // OSMates waits only behind its own machines: nothing tells when another app's stop.

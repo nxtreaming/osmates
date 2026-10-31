@@ -1,10 +1,10 @@
-// Characters in a row that take the same modifiers, which are pressed once around their keys, as a person holds Shift
-// for capitals (ADR-0066).
-public struct KeystrokeRun: Hashable, Sendable {
-    public var modifiers: Set<KeyModifier>
+// Characters in a row that take the same modifier keys, which are pressed once, in order, around their keys, as a
+// person holds Shift for capitals (ADR-0066), or Left Control and Right Alt for AltGr (ADR-0115).
+public struct KeystrokeRun: Codable, Hashable, Sendable {
+    public var modifiers: [Key]
     public var keys: [Key]
 
-    public init(modifiers: Set<KeyModifier> = [], keys: [Key]) {
+    public init(modifiers: [Key] = [], keys: [Key]) {
         self.modifiers = modifiers
         self.keys = keys
     }
@@ -18,10 +18,11 @@ extension USKeyboardLayout {
     public static func runs(typing text: String) throws -> [KeystrokeRun] {
         var runs: [KeystrokeRun] = []
         for keystroke in try keystrokes(typing: text) {
-            if let last = runs.last, last.modifiers == keystroke.modifiers {
+            let modifiers = KeyModifier.allCases.filter(keystroke.modifiers.contains).map(\.key)
+            if let last = runs.last, last.modifiers == modifiers {
                 runs[runs.count - 1].keys.append(keystroke.key)
             } else {
-                runs.append(KeystrokeRun(modifiers: keystroke.modifiers, keys: [keystroke.key]))
+                runs.append(KeystrokeRun(modifiers: modifiers, keys: [keystroke.key]))
             }
         }
         return runs
@@ -36,9 +37,39 @@ extension InputAction {
     public static let maximumTypingDuration = Duration.seconds(30)
 
     // The changes the keyboard makes for the actions, at the pace. A modifier a caller already holds is counted as
-    // pressed again; text that a US layout cannot type counts nothing, as validate() refuses it.
+    // pressed again. Text counts as a US layout types it, and 6 changes for each character US lacks, a layout's
+    // AltGr or Shift with AltGr: an estimate the worker checks against the guest's layout (ADR-0115).
     public static func typingDuration(of actions: [InputAction]) -> Duration {
         keyInterval * actions.reduce(0) { $0 + $1.keyChanges }
+    }
+
+    public static let changesForAnotherCharacter = 6
+
+    public static func estimatedKeyChanges(typing text: String) -> Int {
+        var estimate = TypingEstimate()
+        for character in text {
+            estimate.add(character)
+        }
+        return estimate.changes
+    }
+
+    // How long the worker waits for a Windows guest's layout before it takes the input turn, and for its own sign-in
+    // right after a start (ADR-0115).
+    public static let layoutWait = Duration.seconds(2)
+    public static let signInLayoutWait = Duration.seconds(15)
+
+    // Text, or a letter or digit held with Control, Option or Command, which the worker maps on a Windows guest's
+    // layout.
+    public static func needsGuestLayout(_ actions: [InputAction]) -> Bool {
+        actions.contains { action in
+            switch action {
+            case .type: true
+            case .press(let keystroke):
+                keystroke.key.isLetterOrDigit && !keystroke.modifiers.isDisjoint(with: [.control, .option, .command])
+            case .keyDown(let key), .keyUp(let key): key.isLetterOrDigit
+            default: false
+            }
+        }
     }
 
     // How long the engine's keyboard may wait for the guest to take a request's keys, a port's wake and the waits for a
@@ -50,10 +81,17 @@ extension InputAction {
     // How long osmatesd waits for a worker to perform the actions: their keyboard budget, 45 s for each paste, which
     // waits for the agent and its clipboard, a second for each other action, the pointer's approach, a key interval
     // for each wheel report, and 30 s more (ADR-0071, ADR-0113).
-    public static func answerBound(_ actions: [InputAction]) -> Duration {
+    // On a Windows guest whose layout the worker asks for, the text's typing counts as the most a request types,
+    // whatever the estimate, plus the wait for the layout (ADR-0115).
+    public static func answerBound(_ actions: [InputAction], typesOnGuestLayout: Bool = false) -> Duration {
         let pastes = actions.filter { if case .paste = $0 { true } else { false } }.count
-        return .seconds(30) + keyboardBudget(of: actions) + .seconds(45) * pastes + .seconds(1)
-            * (actions.count - pastes) + approach(of: actions) + keyInterval * wheelReports(of: actions)
+        var keyboard = keyboardBudget(of: actions)
+        if typesOnGuestLayout, needsGuestLayout(actions) {
+            let others = actions.filter { if case .type = $0 { false } else { true } }
+            keyboard = keyboardBudget(of: others) + maximumTypingDuration * 5 / 4 + signInLayoutWait
+        }
+        return .seconds(30) + keyboard + .seconds(45) * pastes + .seconds(1) * (actions.count - pastes)
+            + approach(of: actions) + keyInterval * wheelReports(of: actions)
     }
 
     // The wheel reports a request can make at the finest unit, one a notch of each scroll's larger axis, rounded up.
@@ -85,34 +123,30 @@ extension InputAction {
         }
     }
 
-    // Types what a US layout can type within the bound together with the actions after it, and pastes the rest.
+    // Types what fits the bound together with the actions after it by the estimate, and pastes the rest. The guest's
+    // layout decides what types: a caller pastes what osmatesd or the worker refuses as not typeable (ADR-0115).
     public static func typedOrPasted(_ text: String, then following: [InputAction] = []) -> InputAction {
         let actions = [.type(text)] + following
-        guard USKeyboardLayout.canType(text),
-            typingDuration(of: actions) + approach(of: actions) <= maximumTypingDuration
-        else { return .paste(text) }
+        guard typingDuration(of: actions) + approach(of: actions) <= maximumTypingDuration else { return .paste(text) }
         return .type(text)
     }
 
-    public static func typingParts(of text: String) throws -> [String] {
-        let limit = Int(maximumTypingDuration / keyInterval)
-        var characters = text[...]
+    // Parts that each fit the bound by the estimate; a part starts again with what the one before it held.
+    public static func typingParts(of text: String, limit: Int = Int(maximumTypingDuration / keyInterval)) -> [String] {
         var parts: [String] = []
         var part = ""
-        var changes = 0
-        for run in try USKeyboardLayout.runs(typing: text) {
-            // A part that starts within a run presses the run's modifiers again.
-            var piece = KeystrokeRun(modifiers: run.modifiers, keys: [])
-            for key in run.keys {
-                piece.keys.append(key)
-                if !part.isEmpty, changes + piece.keyChanges > limit {
-                    parts.append(part)
-                    (part, changes) = ("", 0)
-                    piece.keys = [key]
-                }
-                part.append(characters.removeFirst())
+        var estimate = TypingEstimate()
+        for character in text {
+            var next = estimate
+            next.add(character)
+            if !part.isEmpty, next.changes > limit {
+                parts.append(part)
+                part = ""
+                next = TypingEstimate()
+                next.add(character)
             }
-            changes += piece.keyChanges
+            part.append(character)
+            estimate = next
         }
         if !part.isEmpty {
             parts.append(part)
@@ -120,14 +154,23 @@ extension InputAction {
         return parts
     }
 
+    // A part the worker refused as too long, in two.
+    public static func halves(of text: String) -> [String] {
+        guard text.count > 1 else { return [text] }
+        let middle = text.index(text.startIndex, offsetBy: text.count / 2)
+        return [String(text[..<middle]), String(text[middle...])]
+    }
+
     private var keyChanges: Int {
         switch self {
         case .press(let keystroke):
-            KeystrokeRun(modifiers: keystroke.modifiers, keys: [keystroke.key]).keyChanges
+            KeystrokeRun(modifiers: keystroke.modifiers.map(\.key), keys: [keystroke.key]).keyChanges
         case .keyDown, .keyUp:
             1
         case .type(let text):
-            ((try? USKeyboardLayout.runs(typing: text)) ?? []).reduce(0) { $0 + $1.keyChanges }
+            Self.estimatedKeyChanges(typing: text)
+        case .keystrokes(let runs):
+            runs.reduce(0) { $0 + $1.keyChanges }
         case .paste:
             4
         case .click(_, _, _, let modifiers), .drag(_, _, let modifiers), .scroll(_, _, _, let modifiers):
@@ -135,5 +178,44 @@ extension InputAction {
         case .move, .buttonDown, .buttonUp:
             0
         }
+    }
+}
+
+extension Key {
+    public var isLetterOrDigit: Bool {
+        rawValue.count == 1
+            && rawValue.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) }
+    }
+}
+
+// Why the worker typed nothing of a text (ADR-0115).
+public enum TypingRefusal: Error, Codable, Hashable, Sendable {
+    // A character the layout types neither with one key nor, printable ASCII, as a dead key and Space; the guest's
+    // layout by its agent's identifier, nil for US.
+    case character(String, layout: String?)
+    // The same at the sign-in screen, without the character: agents never see the password (ADR-0034).
+    case password(layout: String?)
+    // The guest cannot tell its layout, and Windows was installed with this keyboard first.
+    case unknownLayout(installed: String)
+    // Longer than a request may type on that layout.
+    case tooLong(Duration, layout: String?)
+}
+
+// Key changes as a US layout types text, a run's modifiers counted once, and 6 for any character it lacks.
+struct TypingEstimate {
+    private(set) var changes = 0
+    private var held: Set<KeyModifier>?
+
+    mutating func add(_ character: Character) {
+        guard let keystroke = try? USKeyboardLayout.keystrokes(typing: String(character)).first else {
+            changes += InputAction.changesForAnotherCharacter
+            held = nil
+            return
+        }
+        if held != keystroke.modifiers {
+            changes += 2 * keystroke.modifiers.count
+            held = keystroke.modifiers
+        }
+        changes += 2
     }
 }

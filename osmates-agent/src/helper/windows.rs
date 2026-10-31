@@ -1351,6 +1351,18 @@ mod pipe {
                                 .map(|result| (result, Vec::new()));
                             answer(call.id, outcome)?;
                         }
+                        "keyboard" => {
+                            let outcome =
+                                serde_json::from_value::<crate::keyboard::NoParams>(call.params)
+                                    .map_err(RpcError::from)
+                                    .and_then(|crate::keyboard::NoParams {}| {
+                                        crate::keyboard::windows::current()
+                                    })
+                                    .and_then(|layout| {
+                                        Ok((serde_json::to_value(layout)?, Vec::new()))
+                                    });
+                            answer(call.id, outcome)?;
+                        }
                         "tree" | "act" => {
                             let arrived = Instant::now();
                             last_accessibility = Some(arrived);

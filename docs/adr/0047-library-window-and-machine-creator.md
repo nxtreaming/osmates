@@ -41,6 +41,10 @@
   Points 3 and 5 are amended by [ADR-0111](0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md):
   closing the library quits the app only while the menu bar extra is off, and the library's model follows osmatesd for
   the app's life, not the window's.
+  Point 11 is amended by
+  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md): a
+  Windows ISO is read through its descriptor before anything is recorded or copied, and the creator links Microsoft's
+  page and takes a file dropped on its row.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,

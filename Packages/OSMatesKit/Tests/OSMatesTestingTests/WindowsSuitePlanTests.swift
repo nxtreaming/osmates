@@ -131,9 +131,9 @@ struct WindowsSuitePlanTests {
                 "keyboard-wake", "typing", "throughput", "disk", "trim", "disk-fragment", "disk-snapshot",
                 "disk-clone", "disk-clone-boot", "disk-clone-delete",
                 "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker", "disk-grow",
-                "keyboard-layouts", "lock-and-sign-out", "power-button", "snapshot-revert", "memory-snapshot",
-                "memory-snapshot-loop", "suspend", "settings-and-session", "clone", "keyboard-bugcheck", "moved-bundle",
-                "servicing-stop",
+                "keyboard-layouts", "typing-layouts", "lock-and-sign-out", "power-button", "snapshot-revert",
+                "memory-snapshot", "memory-snapshot-loop", "suspend", "settings-and-session", "clone",
+                "keyboard-bugcheck", "moved-bundle", "install-choices", "servicing-stop",
             ])
         #expect(steps.filter { $0.kind == .install }.map(\.id) == ["install"])
         func step(_ id: String) throws -> Plan.Step { try #require(steps.first { $0.id == id }) }
@@ -142,7 +142,7 @@ struct WindowsSuitePlanTests {
         // The recording drives Notepad after the trail's step (ADR-0101).
         #expect(try step("recording").needs == [.desktop])
         #expect(try step("stops").needs == [.desktop])
-        #expect(try step("diagnostics").needs == [.agent] && steps.count == 68)
+        #expect(try step("diagnostics").needs == [.agent] && steps.count == 70)
         // WE-09: the wheel's parts of a notch after the click (ADR-0113).
         #expect(try step("wheel").needs == [.desktop])
         #expect(steps.map(\.id).firstIndex(of: "wheel") == steps.map(\.id).firstIndex(of: "click").map { $0 + 1 })
@@ -166,6 +166,10 @@ struct WindowsSuitePlanTests {
         #expect(try step("forwards") == Plan.Step("forwards", needs: [.agent]))
         #expect(steps.firstIndex { $0.id == "forwards" } == steps.firstIndex { $0.id == "ssh" }.map { $0 + 1 })
         #expect(try step("keyboard-layouts") == Plan.Step("keyboard-layouts", needs: [.desktop]))
+        // WG-05: the guest's layouts after the KeyRecorder's, and the install's choices only when named (ADR-0115).
+        #expect(try step("typing-layouts") == Plan.Step("typing-layouts", needs: [.desktop], modes: [.base, .machine]))
+        #expect(ids.firstIndex(of: "typing-layouts") == ids.firstIndex(of: "keyboard-layouts").map { $0 + 1 })
+        #expect(try step("install-choices") == Plan.Step("install-choices", modes: []))
         #expect(try step("elements") == Plan.Step("elements", needs: [.desktop]))
         // FX-25: the agent's copy beside two readers needs no desktop (ADR-0062).
         #expect(try step("shares-reads") == Plan.Step("shares-reads", needs: [.agent]))
@@ -187,7 +191,7 @@ struct WindowsSuitePlanTests {
         #expect(try step("restarts") == Plan.Step("restarts", needs: [.agent], modes: [.iso]))
         #expect(
             try Plan.select("bitlocker...lock-and-sign-out", from: steps.map(\.id)) == [
-                "bitlocker", "disk-grow", "keyboard-layouts", "lock-and-sign-out",
+                "bitlocker", "disk-grow", "keyboard-layouts", "typing-layouts", "lock-and-sign-out",
             ])
         // ST-01: after BitLocker is on, on the run's machine (ADR-0088).
         #expect(try step("disk-grow") == Plan.Step("disk-grow", needs: [.bitLocker, .desktop]))
@@ -198,7 +202,7 @@ struct WindowsSuitePlanTests {
             steps, mode: .machine, selection: nil, settings: settings, madeTheMachine: false, base: Self.manifest())
         #expect(
             kept.filter { $0.decision != .run }.map(\.step.id) == [
-                "install", "first-desktop", "restarts", "memory-snapshot-loop", "servicing-stop",
+                "install", "first-desktop", "restarts", "memory-snapshot-loop", "install-choices", "servicing-stop",
             ])
     }
 
@@ -421,13 +425,20 @@ struct WindowsSuitePlanTests {
         #expect(try Manifest.decode(manifest.encoded()) == manifest)
     }
 
-    @Test func fingerprintsTheAnswerDisc() {
-        let disc = Manifest.AnswerDisc(password: "osmates-integration", scale: 2)
-        #expect(disc.digest == Manifest.AnswerDisc(password: "osmates-integration", scale: 2).digest)
+    @Test func fingerprintsTheAnswerDisc() throws {
+        let pinned = try #require(WindowsSetup.pinned(in: WindowsMediaSamples.microsoft26300))
+        let disc = Manifest.AnswerDisc(password: "osmates-integration", scale: 2, windows: pinned)
+        #expect(disc.digest == Manifest.AnswerDisc(password: "osmates-integration", scale: 2, windows: pinned).digest)
         #expect(disc.digest.count == 64)
 
-        #expect(Manifest.AnswerDisc(password: "other", scale: 2).digest != disc.digest)
-        #expect(Manifest.AnswerDisc(password: "osmates-integration", scale: 1).digest != disc.digest)
+        #expect(Manifest.AnswerDisc(password: "other", scale: 2, windows: pinned).digest != disc.digest)
+        #expect(Manifest.AnswerDisc(password: "osmates-integration", scale: 1, windows: pinned).digest != disc.digest)
+        // The pinned setup is Pro, the image's language, en-US, the US keyboard and UTC, whatever the Mac is.
+        #expect(pinned.edition == "Professional" && pinned.imageIndex == 3 && pinned.language == "en-US")
+        #expect(pinned.region == "en-US" && pinned.keyboards == ["0409:00000409"] && pinned.timeZone == "UTC")
+        var german = pinned
+        german.language = "de-DE"
+        #expect(Manifest.AnswerDisc(password: "osmates-integration", scale: 2, windows: german).digest != disc.digest)
         var driver = disc
         driver.drivers[0].files["viogpudo.sys"] = String(repeating: "0", count: 64)
         #expect(driver.digest != disc.digest)

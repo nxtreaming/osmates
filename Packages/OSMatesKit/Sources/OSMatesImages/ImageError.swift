@@ -22,6 +22,7 @@ public enum ImageError: Error, Equatable, Sendable {
     case unanswered(URL, String?)
     case fileChanged(String)
     case unpackerFailed(String)
+    case windowsMediaUnread(String)
 }
 
 extension ImageError: CustomStringConvertible {
@@ -65,6 +66,8 @@ extension ImageError: CustomStringConvertible {
             "\(name) changed while OSMates read it."
         case .unpackerFailed(let reason):
             "The image could not be unpacked: \(reason)"
+        case .windowsMediaUnread(let reason):
+            "The Windows ISO could not be read: \(reason)"
         }
     }
 }

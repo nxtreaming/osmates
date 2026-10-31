@@ -37,6 +37,9 @@
   explanation with the actions not executed after it.
   Point 4 is amended by [ADR-0110](0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md): a
   notification renders an explanation with the nondestructive actions the library performs only.
+  - Point 12 is amended by
+    [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
+    WG-06's reasons join `WindowsMediaProblem`, and a refusal before the copy names no creation.
 - Date: 2026-10-28
 - Evidence: `ExplanationTextTests`, `ServiceWordsScanTests`, `ExplanationTests`, `ServiceErrorTextTests`,
   `MacOSSlotsTests`, `HostNetworkProblemTests`, `WindowsMediaTests`, `RestoreImageProblemTests`, `MacOSQueueTests`,

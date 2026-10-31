@@ -16,7 +16,7 @@ No. Windows runs on OSMates' own engine, written in Swift on Apple's Hypervisor.
 
 ## Do I need a Windows license?
 
-Yes. Bring your own. OSMates installs Windows 11 Pro with Microsoft's public KMS client key, which leaves it unactivated, and OSMates never activates it. Enter your key in Settings > System > Activation.
+Yes. Bring your own. OSMates installs Windows with Microsoft's public KMS client setup keys, which leave it unactivated, and OSMates never activates it. Enter your key in Settings > System > Activation, or give it when you create a Home machine.
 
 ## Can I run x64 systems?
 

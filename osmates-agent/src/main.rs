@@ -17,6 +17,7 @@ mod identity;
 mod info;
 #[cfg(any(windows, test))]
 mod install;
+mod keyboard;
 mod network;
 mod power;
 #[cfg(windows)]

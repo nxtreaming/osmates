@@ -147,6 +147,7 @@ enum AgentRepliesFuzz {
 
     enum Program: Int, CaseIterable {
         case hello, info, files, process, clipboard, tree, tunnel, shares, disk, network, controllers, session, drag
+        case keyboard
     }
 
     // The guest's end, which answers each request with the next reply and hangs up once they run out, or once no
@@ -350,6 +351,8 @@ enum AgentRepliesFuzz {
             [Call(name: "session/state") { _ = try await $0.sessionState() }]
         case .drag:
             [Call(name: "drag/files") { _ = try await $0.takeDraggedFiles(at: DisplayPoint(x: 10, y: 20)) }]
+        case .keyboard:
+            [Call(name: "keyboard/layout") { _ = try await $0.keyboardLayout() }]
         }
     }
 
@@ -411,8 +414,17 @@ enum AgentRepliesFuzz {
                 ],
             ],
         ]
+        let keys: [[String: Any]] = [
+            ["scan": 0x10, "vk": 0x41, "shift": false, "altgr": false, "text": "a", "dead": false],
+            ["scan": 0x0B, "vk": 0x30, "shift": false, "altgr": true, "text": "@", "dead": false],
+            ["scan": 0x1A, "vk": 0xDD, "shift": false, "altgr": false, "text": "^", "dead": true],
+            ["scan": 0x39, "vk": 0x20, "shift": false, "altgr": false, "text": " ", "dead": false],
+        ]
         return [
             FuzzSeed("hello", program(.hello, hello: hello, [])),
+            FuzzSeed(
+                "keyboard-layout",
+                program(.keyboard, [result(2, ["layout": "040C040C", "source": "foreground", "keys": keys])])),
             FuzzSeed(
                 "hello-older-version",
                 program(

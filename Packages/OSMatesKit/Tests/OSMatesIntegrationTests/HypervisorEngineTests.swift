@@ -1296,7 +1296,7 @@ extension IntegrationTests {
             try IntegrationEnvironment.run(environment.cli, ["vm", "type", spec.name, line])
             print("Ubuntu on the engine took \(line.count) characters in \(ContinuousClock.now - started).")
             let typed = try USKeyboardLayout.runs(typing: line).flatMap { run in
-                let modifiers = KeyModifier.allCases.filter(run.modifiers.contains).map(\.key)
+                let modifiers = run.modifiers
                 return modifiers.map { "KEYPROBE \(Self.linuxCode($0)) 1" }
                     + run.keys.flatMap { ["KEYPROBE \(Self.linuxCode($0)) 1", "KEYPROBE \(Self.linuxCode($0)) 0"] }
                     + modifiers.reversed().map { "KEYPROBE \(Self.linuxCode($0)) 0" }

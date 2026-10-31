@@ -85,6 +85,10 @@ public protocol GuestAgent: Sendable {
 
     // The USB controllers on a Linux guest's PCI bus, each with the driver bound to it, by address (ADR-0079).
     func usbControllers() async throws -> [GuestUSBController]
+
+    // The keyboard layout a Windows guest's typed keys go through now; any failure means the guest cannot tell
+    // (ADR-0115).
+    func keyboardLayout() async throws -> GuestKeyboardLayout
 }
 
 // A connection to the guest's agent, of whatever build. Only an agent of the app's build serves requests; any other is

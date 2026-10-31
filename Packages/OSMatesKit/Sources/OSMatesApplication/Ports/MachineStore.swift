@@ -34,10 +34,13 @@ public protocol MachineStore: Sendable {
     // The configuration a staging bundle holds, as a resumed macOS set-up boots it (ADR-0080).
     func stagedConfiguration(of id: VirtualMachineID) async throws -> MachineConfiguration
     // A Windows machine's firmware, which boots Setup once, and the answer disc it boots, with the answer file and
-    // the media's boot files, beside the installation media it received (ADR-0051). Media that cannot boot Setup
-    // throws its `WindowsMediaProblem` (ADR-0104).
-    func stageWindows(_ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile)
-        async throws -> MachineBundle
+    // the media's boot files, beside the installation media it received (ADR-0051), and its clock at the offset of
+    // the zone the answer file installs (ADR-0065, ADR-0115). Media that cannot boot Setup throws its
+    // `WindowsMediaProblem` (ADR-0104).
+    func stageWindows(
+        _ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile,
+        clock: RealTimeClockOffset
+    ) async throws -> MachineBundle
     // The person's cloud-init user-data, in the staging bundle from the creation's start and then in the machine's;
     // nil when it has none. A clone takes none (ADR-0090).
     func writeUserData(_ userData: GuestUserData, for id: VirtualMachineID) async throws
@@ -144,6 +147,9 @@ public protocol ImageProvider: Sendable {
     func resolveDigest(_ checksum: ImageChecksum, image: URL) async throws -> FileDigest
     // What the unpacker reads of a handed disk image without writing it.
     func inspect(_ file: HandedFile) async throws -> DiskImageInfo
+    // What a handed Windows ISO holds, read through its descriptor in a process of its own before anything is copied
+    // (ADR-0115).
+    func windowsMedia(of file: HandedFile) async throws -> WindowsMediaReading
     // The first checksum file beside the image that lists it.
     func offeredChecksum(for url: URL) async -> URL?
     func isCached(_ digest: FileDigest) async -> Bool

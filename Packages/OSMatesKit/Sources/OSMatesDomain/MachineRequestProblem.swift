@@ -6,6 +6,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
     public enum Field: String, Codable, Hashable, Sendable, CaseIterable {
         case name, user, password, passwordConfirmation, cpuCount, memorySize, diskSize, display, installationFile
         case image, userData
+        // A Windows machine's choices (ADR-0115).
+        case edition, productKey, language, region, keyboard, timeZone
     }
 
     public enum Severity: String, Codable, Hashable, Sendable {
@@ -49,6 +51,18 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case userDataUnknownType
         case userDataCompression(String)
         case userDataNotForSystem
+        // A Windows ISO and the choices it allows (ADR-0115).
+        case unsuitableMedia(WindowsMediaProblem)
+        case editionNotOnMedia(available: [String])
+        case productKeyRequired
+        case productKeyMalformed
+        case productKeyForUpgrade
+        case languageNotOnMedia(available: [String])
+        case unknownRegion
+        case unknownKeyboard(String)
+        case tooManyKeyboards(maximum: Int)
+        case unknownTimeZone
+        case windowsChoicesNotForSystem
         // Warnings.
         case memoryLeavesTheMacLittle(left: UInt64)
         case diskLargerThanFreeSpace(available: UInt64)
@@ -90,7 +104,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case .passwordTooShort(let minimum):
             "The password needs at least \(minimum) characters."
         case .passwordNotTypeable:
-            "The password has characters a US keyboard layout cannot type, and OSMates types it to sign in."
+            "The password can have only letters, digits, spaces and the punctuation of a US keyboard, which every "
+                + "Windows keyboard OSMates installs types to sign in."
         case .passwordHasLineBreak:
             "The password cannot have a line break."
         case .passwordsDiffer:
@@ -142,6 +157,34 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
             "The gzip file cannot be read: \(reason)."
         case .userDataNotForSystem:
             "User-data is for Linux machines."
+        case .unsuitableMedia(let problem):
+            problem.explanation(file: "The file", creation: nil).problem.description
+        case .editionNotOnMedia(let available):
+            "The ISO installs \(available.joined(separator: ", ")), not that edition."
+        case .productKeyRequired:
+            "Microsoft publishes no setup key for this edition: enter the product key you have for it."
+        case .productKeyMalformed:
+            "A product key has five groups of five letters or digits, separated by hyphens."
+        case .productKeyForUpgrade:
+            "This edition installs Pro and upgrades at the first sign-in with Microsoft's setup key; enter your "
+                + "product key in Settings > System > Activation once Windows runs."
+        case .languageNotOnMedia(let available):
+            "The ISO holds \(available.joined(separator: ", ")); another display language needs Microsoft's ISO in "
+                + "that language."
+        case .unknownRegion:
+            "Windows has no such region format; give a tag such as en-US or de-DE."
+        case .unknownKeyboard(let entry) where entry.isEmpty:
+            "Give at least one keyboard."
+        case .unknownKeyboard(let entry):
+            "Windows has no keyboard \(entry): give a keyboard identifier such as 0000040C, a pair such as "
+                + "0409:0000040C, or a language tag such as fr-FR."
+        case .tooManyKeyboards(let maximum):
+            "A machine gets at most \(maximum) keyboards."
+        case .unknownTimeZone:
+            "Windows has no such time zone; give a Windows time zone such as W. Europe Standard Time, or an IANA "
+                + "zone such as Europe/Berlin."
+        case .windowsChoicesNotForSystem:
+            "Edition, product key, language, region, keyboard and time zone are for Windows machines."
         case .memoryLeavesTheMacLittle(let left):
             "This leaves the Mac \(DiskGrowth.spoken(left)) of memory while the machine runs; it may become slow."
         case .diskLargerThanFreeSpace(let available):
@@ -156,8 +199,10 @@ extension MachineRequest {
     // Every problem with the request for its template on this Mac. `restoreImage` raises macOS's minimums to what an
     // IPSW asks; `freeSpace` is the library volume's, for a warning about the disk; `takenNames` are the names of the
     // machines and creations there are; `imageSize` is a disk image's, once it is known.
+    // `media` is what osmatesd read of a Windows ISO (ADR-0115).
     public func problems(
-        template: MachineTemplate, host: HostCapacity, restoreImage: RestoreImage? = nil, freeSpace: UInt64? = nil,
+        template: MachineTemplate, host: HostCapacity, media: WindowsMediaReading? = nil,
+        restoreImage: RestoreImage? = nil, freeSpace: UInt64? = nil,
         takenNames: Set<String> = [], imageSize: UInt64? = nil
     ) -> [MachineRequestProblem] {
         var problems: [MachineRequestProblem] = []
@@ -223,6 +268,7 @@ extension MachineRequest {
             problems.append(MachineRequestProblem(.installationFile, .installationFileRequired))
         }
         problems += imageProblems(template: template)
+        problems += windowsProblems(template: template, media: media)
         if userData != nil, !template.takesUserData {
             problems.append(MachineRequestProblem(.userData, .userDataNotForSystem))
         }
@@ -232,6 +278,29 @@ extension MachineRequest {
                     .diskSize, .diskSmallerThanImage(size: MachineRequest.diskSize(forImage: imageSize))))
         }
         return problems
+    }
+
+    private func windowsProblems(template: MachineTemplate, media: WindowsMediaReading?) -> [MachineRequestProblem] {
+        guard template.system == .windows else {
+            return windows != nil || productKey != nil
+                ? [MachineRequestProblem(.edition, .windowsChoicesNotForSystem)] : []
+        }
+        switch media {
+        case nil:
+            return []
+        case .unsuitable(let problem)?:
+            return [MachineRequestProblem(.installationFile, .unsuitableMedia(problem))]
+        case .media(let media)?:
+            // Only the edition, key and language depend on the media here; the host's defaults never fail.
+            do {
+                _ = try WindowsSetup.resolve(
+                    windows ?? WindowsChoices(), productKey: productKey, media: media, host: WindowsSetup.anywhere,
+                    forAgent: creator != nil)
+                return []
+            } catch {
+                return error.problems
+            }
+        }
     }
 
     // A disk image is a file or an https URL with its checksum (ADR-0090).

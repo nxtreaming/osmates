@@ -14,6 +14,8 @@ public actor ImageCache: ImageProvider {
     public nonisolated let directory: URL
     private let configuration: URLSessionConfiguration
     private let unpacker: ImageUnpacker
+    // Runs as the unpacker does: osmatesd's child, or in the process for a test.
+    private let windowsMediaReader: WindowsMediaReader
     // The fetch of each cache entry, which creations of one image share.
     private var fetches: [URL: SharedFetch] = [:]
     // The names of the partial files fetches write now.
@@ -27,6 +29,7 @@ public actor ImageCache: ImageProvider {
         self.directory = directory
         self.configuration = configuration
         self.unpacker = unpacker
+        windowsMediaReader = WindowsMediaReader(unpacker)
     }
 
     public func isCached(_ image: GuestImage) async -> Bool {
@@ -548,6 +551,14 @@ public actor ImageCache: ImageProvider {
         do {
             return try await unpacker.run(
                 file.handle, into: folder, options: ImageUnpacker.Options(format: nil, limit: .max, check: true))
+        } catch let error as ImageError {
+            throw serviceError(error)
+        }
+    }
+
+    public func windowsMedia(of file: HandedFile) async throws -> WindowsMediaReading {
+        do {
+            return try await windowsMediaReader.read(file.handle)
         } catch let error as ImageError {
             throw serviceError(error)
         }

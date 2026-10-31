@@ -20,6 +20,9 @@
   explanation's text, whose problem is `HostText`, so each case is worded once; an error result's structured content
   carries `error`, whose `message` marks the guest's words inline.
   The `tools/list` sizes and digests in the evidence are those after
+  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md)'s
+  `vm_create` fields for an edition, a product key, a language, a region, keyboards and a zone, and `type_text` and
+  `input_actions` typing on the guest's layout, after
   [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md)'s
   `scroll_x` and `scroll_y`, which say a notch is 100 pixels and a guest that scrolls by parts of one gets the part,
   after [ADR-0120](0120-the-tool-list-has-a-size-budget-that-ci-holds.md), which moved sentences of `input_actions`,
@@ -41,9 +44,9 @@
   (`cutsWhatGuestInfoNames`, `cutsAnAgentsErrorMessage`, `cutsAHellosErrorMessage`), `GuestAgentClientNetworkTests`;
   `IntegrationTests.GuestData` on a Debian 13 machine of the library and the Windows suite's `guest-data` step on a
   clone of `winbase-dd8add0`, both through `osmates mcp`. `tools/list` as a 2025-06-18 client gets it, which carries no
-  server version, is 52,975 bytes for the full profile (SHA-256
-  `c2e78e99e54a6b4e30d8b3471c0cd9e19a0b776c37f6a6fe221433bbfa8cf024`), 43,889 for operator
-  (`34fdf0132ff5a044b371bbd605dd2f0e885f27d3e5450503629d5cb8173d9a28`) and 14,409 for read-only
+  server version, is 53,979 bytes for the full profile (SHA-256
+  `9391daf67071ae7785fc4dba3de1d19d59dcd07282ce8bf9d2d8f6dd966a939c`), 44,030 for operator
+  (`98cee367ee131a2419472a73f4ffc02611f93e359dd846c92760b368f88787f8`) and 14,409 for read-only
   (`1cff00f9b38867a553b4a35d2b8edd676ce3608e175cfc097f74511abeab2249`), the same bytes before and after the hostile
   guest. `MCPFuzzTests` with the `guest-data` target, whose seven seeds put a result together as the tools do, from a
   program's streams, a file's pages, the clipboard, the screen's lines, guest/info, a log, a spent budget, bytes that

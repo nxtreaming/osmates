@@ -1,24 +1,45 @@
 # Windows machines
 
-Install Windows 11 without touching the keyboard. Give OSMates the Windows 11 Arm64 ISO from Microsoft, and Windows 11 Pro installs itself and signs you in.
+Install Windows 11 without touching the keyboard. Give OSMates the Windows 11 Arm64 ISO from Microsoft, and Windows installs itself in the edition you pick, with your Mac's region, keyboards and time zone, and signs you in.
 
 ## Install Windows
 
-Download the Windows 11 Arm64 ISO from Microsoft: it's the "multi-edition ISO for Arm64". Then create the machine with New Machine… in the app, or:
+Download the Windows 11 Arm64 ISO from Microsoft: it's the "multi-edition ISO for Arm64". The app's Download from Microsoft… link opens the page. Then create the machine with New Machine… in the app, where you can also drop the ISO on the Installation File row, or:
 
 ```sh
 echo "$PASSWORD" | osmates vm create win --image windows --iso Win11_Arm64.iso --password-stdin
 osmates vm start win
 ```
 
-- Windows 11 Pro gets a local account with your user name and that password. `--user` picks another name.
+- Windows gets a local account with your user name and that password. `--user` picks another name.
 - Setup boots from a disc of the ISO's boot files, so nobody has to press a key. The ISO itself stays as it is.
 - Setup installs OSMates' guest agent, which [isn't signed](windows-guest-agent.md).
 - The first start signs the account in.
 
 You need your own license: OSMates installs Windows without activating it.
 
-A file that isn't Microsoft's ISO for Arm64 is refused once it's copied: one macOS finds no volume in, one without Setup's boot files, or an ISO for x64 PCs, whose Setup the firmware can't start. The creation keeps its name, settings and password, and waits for another file. Open Download Page goes to Microsoft's page; Choose the File and Resume…, or `osmates vm create win --resume --iso <file>`, takes the right one. The command exits 65.
+OSMates reads the ISO before it copies anything, through the file you handed it, in about a second. A file it can't install from is refused right away, with the reason and Microsoft's page: one with no UDF volume, no `install.wim` or `install.esd`, Windows split into several files, Windows for x64 PCs (Microsoft's Enterprise evaluation is x64 only), a build older than 26100, or no Windows 11 edition OSMates installs. Nothing is recorded, and the command exits 65. The creator shows the reason under the Installation File row. A file that passes and still can't start Setup is refused once it's copied, and the creation waits for another file: Choose the File and Resume…, or `osmates vm create win --resume --iso <file>`. A file handed again on resume is read again, and must hold the same edition in the same language.
+
+## Choose the edition, language, region, keyboards and time zone
+
+The creator's Windows section, `vm create`'s options and `vm_create` take the same choices. Each starts at what the ISO holds and your Mac's settings:
+
+```sh
+echo "$PASSWORD" | osmates vm create win --image windows --iso Win11_Arm64.iso --password-stdin \
+    --edition education --region en-DE --keyboard 0000040C --time-zone Europe/Berlin
+```
+
+- Edition: Pro by default. Microsoft's Arm64 ISO holds Home, Home Single Language and Pro. Home needs your product key: pass `--product-key-stdin`, and the key goes on the line after the password. It goes in the Keychain until the machine is made, and activates Windows once it's online. Pro for Workstations, Pro Education, Education and Enterprise install Pro, and the first sign-in upgrades it with Microsoft's published setup key for that edition, which activates nothing; enter your key for them in Settings > System > Activation once Windows runs. OSMates never activates Windows.
+- Language: the ISO's. Another display language needs Microsoft's ISO in that language. Programs that don't use Unicode follow it.
+- Region formats: your Mac's, as Windows names them. A Mac set to a language and region Windows has no formats for, such as English in Vietnam, gets the region's own language, Vietnamese; the creator says so.
+- Keyboards: your Mac's enabled layouts, the one you last typed Latin letters with first. `--keyboard` takes keyboard IDs such as `0000040C`, pairs such as `0409:0000040C`, or languages such as `fr` for the language's default keyboard, comma-separated, the first the default. When the first can't type Latin letters, US comes first, so that OSMates can type your password at the sign-in screen. Machines that agents make get the US keyboard.
+- Time zone: your Mac's, mapped to Windows' zone, or UTC when Windows has none for it. `--time-zone` takes a Windows zone or an IANA one.
+
+`osmates vm info win` shows what Windows was installed with, beside the edition Windows reports now.
+
+## Type on the guest's keyboard layout
+
+`osmates vm type`, `type_text` and signing in type on the layout Windows uses right now, as its guest agent reports it, with dead keys and AltGr. Letters that need a dead key and a second key, such as ê on a French keyboard, aren't typed: `--method auto`, the default, pastes them. An agent's shortcuts follow the letters on Windows' layout, so Ctrl+A selects all on a French keyboard too; other keys stay where they are on a US keyboard. If Windows can't tell its layout and was installed with another keyboard than US, nothing is typed. A password Windows' keyboard can't type at the sign-in screen is refused: change it in Windows, then tell OSMates with `osmates vm password`.
 
 ## Know what the machine has
 
@@ -29,7 +50,7 @@ A file that isn't Microsoft's ISO for Arm64 is refused once it's copied: one mac
 - On a Mac with a battery, battery and charging that mirror your Mac.
 - The machine's identifier as its SMBIOS UUID, which `osmates vm info` shows. A clone gets its own.
 - A processor named OSMates Virtual CPU, with the same name, maker and ID on any Mac and after any update. Windows shows a speed of its own, which can differ on another Mac or macOS. Rename it while the machine is shut down, in Machine Settings or with `osmates vm set win --processor-name "..."`. A clone keeps it.
-- A clock that keeps local time, as on a PC, in the zone Windows is set to. It's UTC at first, and the time zone of your Mac never reaches it. The clock carries over a stop, a revert and a clone.
+- A clock that keeps local time, as on a PC, in the zone Windows is set to. It starts in the zone Windows was installed with, and later changes of your Mac's zone never reach it. The clock carries over a stop, a revert and a clone.
 - Speakers and a microphone, OSMates Audio, on Windows' own USB audio driver. See [Hear and record sound](#hear-and-record-sound).
 
 ## Hear and record sound

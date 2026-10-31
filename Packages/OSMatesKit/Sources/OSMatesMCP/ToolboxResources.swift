@@ -213,8 +213,12 @@ extension VirtualMachineToolbox {
         the sign-in after the one where Windows takes it; a Linux console can keep its mode inside the new size, with \
         bars around it. The result says what the display shows. After a resize, or an event that the display shows a \
         new size, wait until the screen is stable and take a new screenshot before you click.
-        - `type_text` types on a US layout at about 40 characters a second, at most 30 seconds of typing a call; \
-        `method` `paste` handles other layouts, any characters and longer text. Write a long text to a file instead.
+        - `type_text` types on the guest's keyboard layout at about 40 characters a second, at most 30 seconds of \
+        typing a call; `auto` pastes what that layout cannot type, and `method` `paste` handles any characters and \
+        longer text. Write a long text to a file instead. On Windows, a letter or digit held with ctrl, alt or the \
+        Windows key goes to that letter on the guest's layout; other key names are US positions.
+        - Enter a Windows product key only when the user gives one for vm_create; never run slmgr or changepk, or \
+        change a key, yourself.
         - In Windows and macOS, `screen_elements` lists the window with the focus as controls with roles, names, \
         values, refs and boxes, which is exacter than pixels for buttons, fields, lists and menus; `element_action` \
         invokes, toggles, expands, selects, sets a value or focuses one by its ref, without keys or clicks. Refs are \

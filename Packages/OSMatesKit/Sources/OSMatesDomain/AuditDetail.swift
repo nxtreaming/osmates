@@ -46,6 +46,7 @@ public enum AuditDetail {
             counts[name(of: action), default: 0] += 1
             switch action {
             case .type(let text): typed += text.count
+            case .keystrokes(let runs): typed += runs.reduce(0) { $0 + $1.keys.count }
             case .paste(let text): pasted += text.count
             default: break
             }
@@ -69,6 +70,7 @@ public enum AuditDetail {
         case .keyDown: "keyDown"
         case .keyUp: "keyUp"
         case .type: "type"
+        case .keystrokes: "keystrokes"
         case .paste: "paste"
         case .move: "move"
         case .click: "click"
@@ -79,7 +81,7 @@ public enum AuditDetail {
         }
     }
 
-    // Never the password; a user-data by its size.
+    // Never the password or the product key; a user-data by its size.
     public static func machineRequest(_ request: MachineRequest) -> Detail {
         var detail: Detail = [
             "name": AuditValue(request.name), "template": AuditValue(request.image),
@@ -106,6 +108,32 @@ public enum AuditDetail {
         }
         if let clipboard = request.clipboard {
             detail["clipboard"] = AuditValue(clipboard.rawValue)
+        }
+        if let windows = request.windows {
+            detail["windows"] = .object(windowsChoices(windows))
+        }
+        if request.productKey != nil {
+            detail["productKey"] = true
+        }
+        return detail
+    }
+
+    private static func windowsChoices(_ choices: WindowsChoices) -> Detail {
+        var detail: Detail = [:]
+        if let edition = choices.edition {
+            detail["edition"] = AuditValue(edition)
+        }
+        if let language = choices.language {
+            detail["language"] = AuditValue(language)
+        }
+        if let region = choices.region {
+            detail["region"] = AuditValue(region)
+        }
+        if let keyboards = choices.keyboards {
+            detail["keyboards"] = .list(keyboards.map { AuditValue($0) })
+        }
+        if let timeZone = choices.timeZone {
+            detail["timeZone"] = AuditValue(timeZone)
         }
         return detail
     }

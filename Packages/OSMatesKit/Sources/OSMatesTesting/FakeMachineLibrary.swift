@@ -208,8 +208,12 @@ public actor FakeMachineStore: MachineStore {
         fillsOnReceive = volume
     }
 
+    // The clock each Windows staging wrote (ADR-0115).
+    public private(set) var clocks: [VirtualMachineID: RealTimeClockOffset] = [:]
+
     public func stageWindows(
-        _ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile
+        _ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile,
+        clock: RealTimeClockOffset
     )
         async throws -> MachineBundle
     {
@@ -218,6 +222,7 @@ public actor FakeMachineStore: MachineStore {
         }
         if let mediaProblem { throw mediaProblem }
         answerFiles[configuration.id] = answerFile
+        clocks[configuration.id] = clock
         return try await stage(configuration)
     }
 
@@ -1128,6 +1133,31 @@ public actor FakeImageProvider: ImageProvider {
         return diskImageInfo
     }
 
+    // Reads every Windows ISO as Microsoft's 26300 one, unless told otherwise (ADR-0115).
+    public private(set) var windowsMediaReads: [String] = []
+    public private(set) var windowsReading = WindowsMediaReading.media(WindowsMediaSamples.microsoft26300)
+    public private(set) var windowsReadings: [String: WindowsMediaReading] = [:]
+
+    public func setWindowsReading(_ reading: WindowsMediaReading, for name: String? = nil) {
+        if let name {
+            windowsReadings[name] = reading
+        } else {
+            windowsReading = reading
+        }
+    }
+
+    public private(set) var windowsMediaFailure: (any Error)?
+
+    public func setWindowsMediaFailure(_ error: (any Error)?) {
+        windowsMediaFailure = error
+    }
+
+    public func windowsMedia(of file: HandedFile) async throws -> WindowsMediaReading {
+        windowsMediaReads.append(file.name)
+        if let windowsMediaFailure { throw windowsMediaFailure }
+        return windowsReadings[file.name] ?? windowsReading
+    }
+
     public func offeredChecksum(for url: URL) async -> URL? {
         offered[url]
     }
@@ -1332,11 +1362,11 @@ extension MachineLibrary {
         personSSH: FakePersonSSHConfiguration = FakePersonSSHConfiguration(),
         macName: String = "dats-mac", bundleLock: FakeBundleLock = FakeBundleLock(), appBuild: AppBuild? = nil,
         hostBuild: String? = nil, gate: UpdateGate = UpdateGate(), protecting: [URL] = [],
-        settings: FakeLibrarySettings = FakeLibrarySettings()
+        settings: FakeLibrarySettings = FakeLibrarySettings(), hostLocale: FakeHostLocale = FakeHostLocale()
     ) -> MachineLibrary {
         MachineLibrary(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
-            bundleLock: bundleLock, settings: settings, host: host, defaultUser: defaultUser,
+            bundleLock: bundleLock, settings: settings, hostLocale: hostLocale, host: host, defaultUser: defaultUser,
             sshCommand: FakeSSHKeys.command,
             personSSH: personSSH, macName: macName, hostBuild: hostBuild, appBuild: appBuild, gate: gate,
             protecting: protecting)

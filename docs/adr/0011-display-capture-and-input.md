@@ -16,6 +16,9 @@
   Point 1 is amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 13: Virtualization.framework loads the
   saved memory of a Linux guest only while the guest drives the USB controller its keyboard and pointer use, so such
   memory is refused before it is saved when the guest has no driver for it.
+  Point 5 is amended by
+  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
+  text is typed on the guest's keyboard layout as one engine action.
 - Date: 2026-10-07
 - Evidence: [spike S1](../spikes/2026-10-07-s1-display-and-input.md), `IntegrationTests.DisplayControl`
 

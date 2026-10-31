@@ -1,0 +1,20 @@
+{
+  "name": "Unicode CLDR",
+  "supplier": "Organization: Unicode, Inc.",
+  "version": "release-49",
+  "homepage": "https://cldr.unicode.org",
+  "source": {
+    "url": "https://github.com/unicode-org/cldr/tree/96e54b273d2da4ec6fbad350ba19ff23fa24a588"
+  },
+  "files": {
+    "LICENSE": "65eb33419e22a297550a811b5b535f5e532f9a7e0114b516c0ea18afd53c3804",
+    "windowsZones.xml": "5f902f94106a396cb7774f0b0e1ca4dfecb686494045350c0b4935d378e3913b",
+    "bcp47/timezone.xml": "1f63924aba623465ad487bc3452bdc269f01fa787477610f8f526e9ad25efcae"
+  },
+  "purl": "pkg:github/unicode-org/cldr@release-49",
+  "license": "Unicode-3.0",
+  "licenseComments": "The data files are under the Unicode License V3; the LDML specification the LICENSE also names is not carried.",
+  "copyright": "Copyright © 2001–2026 Unicode, Inc.",
+  "notices": ["LICENSE"],
+  "usage": ["linkedIntoOSMates"]
+}

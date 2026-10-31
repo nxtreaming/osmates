@@ -38,7 +38,7 @@ public struct AgentPointerCue: Hashable, Sendable {
         case .buttonUp(let button, _): kind = .release(button)
         case .drag(let path, _, _): kind = .drag(path: path)
         case .scroll: kind = .scroll
-        case .press, .keyDown, .keyUp, .type, .paste: return nil
+        case .press, .keyDown, .keyUp, .type, .keystrokes, .paste: return nil
         }
         guard let point = action.points.first else { return nil }
         self.init(point: point, kind: kind, width: width, height: height, animated: animated)

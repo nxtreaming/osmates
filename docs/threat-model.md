@@ -160,13 +160,17 @@ document against the fuzz corpus.
 
 - What crosses: disk images the person opens or names by an https URL with a checksum they give, ISOs, IPSWs, and
   user-data files ([ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)).
-- Entry points: the unpacker and boot check of the boundary above; `OSMatesDomain/GuestUserData.swift`; `diskutil` and
-  `hdiutil` for ASIF images and ISOs. An ISO reaches the guest as a disc, which OSMates does not read.
-- Process: the unpacker; `osmates` or `osmates mcp` for user-data.
-- A crash costs one creation, or one command.
-- Code execution runs as the person, in the unpacker, `osmates` or `osmates mcp`.
-- Controls: as above, and the person's checksum for a URL.
-- Left: WG-06's check of an ISO's UDF volume and WIM image list before the copy, which adds a parser.
+- Entry points: the unpacker and boot check of the boundary above; `OSMatesDomain/GuestUserData.swift`; a Windows
+  ISO's UDF volume and WIM image list, `OSMatesDomain/UDFVolume.swift` and `WindowsImageFile.swift`, in
+  `osmatesd --read-windows-media`; `diskutil` and `hdiutil` for ASIF images and the ISO's copy, which the answer disc
+  takes Setup's files from. The ISO then reaches the guest as a disc.
+- Process: the unpacker; the Windows ISO's reader; `osmates` or `osmates mcp` for user-data.
+- A crash costs one creation, or one inspection or command.
+- Code execution runs as the person, in the unpacker, the reader, `osmates` or `osmates mcp`.
+- Controls: as above, and the person's checksum for a URL. The ISO's reader takes the descriptor, reads with `pread`,
+  bounds every size and count, refuses a list with a DTD, keeps only edition IDs and language tags of letters, digits
+  and hyphens, and prints one line, which `osmatesd` decodes with the same checks; no text from the ISO reaches a
+  surface ([ADR-0115](adr/0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md)).
 
 ### MCP clients to osmatesd
 
@@ -269,10 +273,12 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | TPM commands, into libtpms as OSMates links it | `OSMatesTPM/TPM.swift` | the guest | worker, the TPM's queue | the machine | `tpm-commands` |
 | Console lines and the kernel faults they tell of | `OSMatesApplication/ConsoleFaults.swift`, `OSMatesDomain/GuestKernelFault.swift` | the guest | worker, vCPU or the console's reader | the machine | `console-faults` |
 | The agent's frames | `OSMatesGuestAgent/GuestAgentChannel.swift` | the guest's agent | worker | the machine | `agent-frames` |
-| The agent's hello and replies: guest info, files, processes, clipboard text and BGRA images, accessibility trees, tunnels, shares, disks, network checks, USB controllers, sessions, drags | `OSMatesGuestAgent/GuestAgentChannel.swift`, `GuestAgentClient.swift`, `ClipboardPixels.swift` | the guest's agent | worker | the machine | `agent-replies` |
+| The agent's hello and replies: guest info, files, processes, clipboard text and BGRA images, accessibility trees, tunnels, shares, disks, network checks, USB controllers, sessions, drags, keyboard layouts | `OSMatesGuestAgent/GuestAgentChannel.swift`, `GuestAgentClient.swift`, `ClipboardPixels.swift` | the guest's agent | worker | the machine | `agent-replies` |
 | The workspace stream and the patch made of it | `OSMatesDomain/WorkspaceStream.swift`, `GitPatch.swift` | the guest's agent | `osmatesd` | requests in flight | `workspace-stream` |
 | A guest's SSH host keys | `OSMatesDomain/SSH.swift`, through `SSHAccess.readHostKeys` | the guest | `osmatesd` | requests in flight | `ssh-host-key` |
 | A macOS disk's GPT and the plan to grow it | `OSMatesDomain/GUIDPartitionTable.swift` | the guest's disk | `osmatesd` | requests in flight | `gpt` |
+| A Windows ISO's UDF volume: recognition sequence, anchor, volume descriptors, partition map, file set, file entries, allocation descriptors and file identifiers | `OSMatesDomain/UDFVolume.swift`, through `WindowsMedia.read` | the person, a handed file | `osmatesd --read-windows-media` | one inspection or creation | `udf` |
+| A WIM's or ESD's header and its XML image list | `OSMatesDomain/WindowsImageFile.swift`, and `WindowsMediaReading`'s decoder in `osmatesd` | the person, a handed file | `osmatesd --read-windows-media`, then `osmatesd` | one inspection or creation | `wim-image-list` |
 | A recording's casts as the Output pane's text: escape and control sequences, carriage returns, backspaces and tabs | `OSMatesDomain/AsciicastText.swift`, through `RecordingFileReader` | the guest, through the recorded output | `OSMates.app` | its windows | `cast-text` |
 | A recording's screens | ImageIO held to PNG at the index's size, from `OSMatesPlatform/PNGScreen.swift`, after the SHA-256 the index gives | the guest's display, as osmatesd wrote it | `OSMates.app` | its windows | none: Apple's code, held to PNG by `kCGImageSourceAllowableTypes` |
 | A recording's accessibility trees | `JSONDecoder` of `AccessibilityTree`, after the SHA-256 the index gives, held to a capture's shape and outlined without recursion, every string escaped | the guest's agent, as osmatesd wrote it | `OSMates.app` | its windows | none: Apple's code |
@@ -310,7 +316,6 @@ Notices reach the app's service alone, never the command line or an agent's sess
   agent's wildmatch backtracking exponentially.
 - **SF-05**: DNS, TLS ClientHello and HTTP in the worker's egress filter.
 - **WE-16**: real devices' USB descriptors, the request policy, the asynchronous xHCI path.
-- **WG-06**: the UDF volume and WIM image list of a Windows ISO the person hands over.
 - **WG-11**: VMDK and other apps' disk formats.
 - **ST-05**: VMDK and other apps' machine bundles.
 - **LX-02**: autoinstall, kickstart and preseed ISOs.

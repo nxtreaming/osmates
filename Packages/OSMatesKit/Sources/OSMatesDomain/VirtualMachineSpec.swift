@@ -38,6 +38,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var sound: SoundSettings?
     // A spec file may leave it out, which lets the Mac sleep (ADR-0109).
     public var keepsMacAwake: Bool?
+    // The KLID of the keyboard Windows was installed with first; nil for a machine made before ADR-0115 or another
+    // system, which the worker types on US for when the guest cannot tell its layout.
+    public var guestKeyboard: String?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -62,7 +65,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         partitionGrowth: UInt64? = nil,
         macGuestTools: Bool? = nil,
         sound: SoundSettings? = nil,
-        keepsMacAwake: Bool? = nil
+        keepsMacAwake: Bool? = nil,
+        guestKeyboard: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -87,6 +91,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.macGuestTools = macGuestTools
         self.sound = sound
         self.keepsMacAwake = keepsMacAwake
+        self.guestKeyboard = guestKeyboard
     }
 
     public func validate() throws {

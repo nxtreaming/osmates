@@ -32,10 +32,14 @@ public struct WindowsBaseManifest: Codable, Hashable, Sendable, IntegrationBaseM
     public struct Media: Codable, Hashable, Sendable {
         public var name: String
         public var sha256: String
+        // The pinned setup the ISO gives, which the answer disc holds; nil in a base made before ADR-0115, which is
+        // stale for it.
+        public var windows: WindowsSetup?
 
-        public init(name: String, sha256: String) {
+        public init(name: String, sha256: String, windows: WindowsSetup? = nil) {
             self.name = name
             self.sha256 = sha256
+            self.windows = windows
         }
     }
 
@@ -139,10 +143,12 @@ public struct WindowsBaseManifest: Codable, Hashable, Sendable, IntegrationBaseM
         public var setup: UEFIBootOption
         public var setupOption: UInt16
 
-        // The computer name is the machine's, so a placeholder stands for every base's.
-        public init(password: String, scale: Int) {
+        // The computer name is the machine's, so a placeholder stands for every base's. The setup is the pinned one
+        // the ISO gives, the same on any Mac (ADR-0115).
+        public init(password: String, scale: Int, windows: WindowsSetup) {
             answerFile = WindowsAnswerFile(
-                computerName: "WINBASE", user: WindowsBaseManifest.account, password: password, scale: scale)
+                computerName: "WINBASE", user: WindowsBaseManifest.account, password: password, scale: scale,
+                setup: windows)
             drivers = WindowsDriver.all
             installers = [WindowsInstaller.winFsp]
             setupFiles = WindowsInstallation.setupFiles

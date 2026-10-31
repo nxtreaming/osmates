@@ -24,6 +24,8 @@
   `guest/info`'s host name, system and kernel at 256 bytes and an interface's name at 64, keeps 64 addresses that are IP
   literals in its own spelling, as it does a name server of `network/check`, and escapes and cuts an error's message at
   1,024 bytes; the agent is not changed.
+  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md)
+  adds `keyboard/layout`, which the Windows agent answers with the layout typed keys go through.
 - Date: 2026-10-08
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`), `GuestAgentClientTests`, `XHCITests`,
   `USBSerialPortTests`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`

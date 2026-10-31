@@ -89,6 +89,22 @@ extension VirtualMachineToolbox {
             + String(format: "%08X", processor.midr) + "."
     }
 
+    // What Windows was installed with, as OSMates chose it at creation; the agent's line says what Windows reports now
+    // (ADR-0115).
+    static func describe(_ setup: WindowsSetup) -> String {
+        let edition =
+            setup.isUpgrade
+            ? "\(setup.editionName), chosen at creation, from \(WindowsEdition.name(of: setup.imageEditionID)) upgraded at "
+                + "its first sign-in"
+            : "\(setup.editionName), chosen at creation"
+        let keyboards = setup.keyboards.map { pair in
+            let identifier = WindowsKeyboards.keyboardIdentifier(of: pair)
+            return WindowsKeyboards.keyboard(identifier).map { "\($0.name) (\(identifier))" } ?? identifier
+        }
+        return "Windows: \(edition)" + (setup.build.map { ", build \($0)" } ?? "") + "; language \(setup.language), "
+            + "region \(setup.region), keyboards \(keyboards.joined(separator: ", ")), time zone \(setup.timeZone)."
+    }
+
     // `vm info` names the Mac's sound devices; `vm_info` says the Mac's default output and input.
     // What the guest says is a guest piece; the CLI shows it escaped, `osmates mcp` marked (ADR-0102).
     public static func describe(_ info: MachineInfo, namesMacDevices: Bool = false) -> HostText {
@@ -111,6 +127,9 @@ extension VirtualMachineToolbox {
                         + "\(machine.memorySize >> 30) GiB memory, \(machine.diskSize >> 30) GiB disk, account "
                         + "\(machine.account.user)" + (machine.source.map { ", from \($0.location ?? $0.image)" } ?? "")
                         + "."))
+            if let windows = machine.source?.windows {
+                lines.append(HostText(host: describe(windows)))
+            }
             if let disk = info.disk {
                 lines.append("Its disk takes \(host: gibibytes(disk.allocated)) of \(disk.size >> 30) GiB on the Mac.")
             }
@@ -670,6 +689,14 @@ extension VirtualMachineToolbox {
         request.installationFileName = media?.name
         request.password = arguments["password"]?.stringValue
         request.enablesRemoteLogin = arguments["remote_login"]?.boolValue ?? false
+        // What the ISO holds decides; osmatesd refuses a choice it lacks before anything is copied (ADR-0115).
+        let windows = WindowsChoices(
+            edition: arguments["edition"]?.stringValue, language: arguments["language"]?.stringValue,
+            region: arguments["region"]?.stringValue,
+            keyboards: arguments["keyboard"]?.stringValue.map { $0.split(separator: ",").map(String.init) },
+            timeZone: arguments["time_zone"]?.stringValue)
+        request.windows = windows.isEmpty ? nil : windows
+        request.productKey = arguments["product_key"]?.stringValue
         // An agent's machine shares nothing with the Mac until the person turns it on (ADR-0045).
         request.clipboard = .off
         try await checkBeforeTheJob(request, template: template)

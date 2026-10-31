@@ -258,6 +258,9 @@
     "%@, from gzip" : {
 
     },
+    "%@, from Pro" : {
+
+    },
     "%@, paused" : {
 
     },
@@ -280,6 +283,9 @@
           }
         }
       }
+    },
+    "%@, with your product key" : {
+
     },
     "%@, “%@” paused" : {
       "localizations" : {
@@ -680,6 +686,16 @@
     "Bring the machine's window forward" : {
 
     },
+    "Build %@, Arm64: %@; %@. %@, copied first." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Build %1$@, Arm64: %2$@; %3$@. %4$@, copied first."
+          }
+        }
+      }
+    },
     "Built into OSMates" : {
 
     },
@@ -749,6 +765,9 @@
 
     },
     "Choose Another System…" : {
+
+    },
+    "Choose at most %lld keyboards." : {
 
     },
     "Choose Program…" : {
@@ -1037,6 +1056,9 @@
     "Download and install updates automatically" : {
 
     },
+    "Download from Microsoft…" : {
+
+    },
     "Downloaded on First Use" : {
 
     },
@@ -1065,6 +1087,9 @@
     "Edit What the Agent May Do" : {
 
     },
+    "Edition" : {
+
+    },
     "Edit…" : {
 
     },
@@ -1072,6 +1097,12 @@
 
     },
     "Ended" : {
+
+    },
+    "Enter a key for this edition in Settings > System > Activation once Windows runs." : {
+
+    },
+    "Enter the product key you have for this edition." : {
 
     },
     "Error" : {
@@ -1423,7 +1454,16 @@
     "Kept" : {
 
     },
+    "Keyboard" : {
+
+    },
+    "Keyboards" : {
+
+    },
     "Known Issues" : {
+
+    },
+    "Language" : {
 
     },
     "Last 30 Days" : {
@@ -1763,6 +1803,9 @@
     "Operator" : {
 
     },
+    "Optional" : {
+
+    },
     "Organization" : {
 
     },
@@ -1987,6 +2030,9 @@
     "Processors" : {
 
     },
+    "Product Key" : {
+
+    },
     "Program" : {
 
     },
@@ -2072,6 +2118,12 @@
     "Refused" : {
 
     },
+    "Region" : {
+
+    },
+    "Region, keyboards and time zone start at this Mac's settings. Another display language needs Microsoft's ISO in that language." : {
+
+    },
     "Register" : {
 
     },
@@ -2129,6 +2181,9 @@
           }
         }
       }
+    },
+    "Required" : {
+
     },
     "Resources" : {
 
@@ -2636,6 +2691,9 @@
     "The agent’s session ended." : {
 
     },
+    "The display language's region, as this Mac's region has no format in Windows." : {
+
+    },
     "The file can’t be read: %@" : {
 
     },
@@ -2836,6 +2894,9 @@
     "Then start a new %@ session." : {
 
     },
+    "These settings are for Windows machines." : {
+
+    },
     "This build never checks for updates." : {
 
     },
@@ -2843,6 +2904,15 @@
 
     },
     "This Copy Only" : {
+
+    },
+    "This file" : {
+
+    },
+    "This ISO holds %@." : {
+
+    },
+    "This ISO installs %@." : {
 
     },
     "This line’s hash does not match it: it was changed." : {
@@ -2882,6 +2952,12 @@
     "This leaves the Mac %@ while the machine runs; it may become slow." : {
 
     },
+    "This Mac's Keyboards (%@)" : {
+
+    },
+    "This Mac's region format." : {
+
+    },
     "This machine has no display; reach it with `osmates vm exec`" : {
 
     },
@@ -2907,6 +2983,9 @@
 
     },
     "Time" : {
+
+    },
+    "Time Zone" : {
 
     },
     "To check a copy of the trail kept elsewhere, such as in Time Machine, run `osmates audit verify --against <folder>` in Terminal." : {
@@ -3003,6 +3082,9 @@
     "URL" : {
 
     },
+    "US comes first, so that OSMates can type the password at the sign-in screen." : {
+
+    },
     "Use" : {
 
     },
@@ -3018,7 +3100,10 @@
     "Use at least %lld characters." : {
 
     },
-    "Use characters a US keyboard has: OSMates types the password to sign in." : {
+    "Use five groups of five letters or digits, separated by hyphens." : {
+
+    },
+    "Use letters, digits, spaces and US punctuation: OSMates types the password to sign in." : {
 
     },
     "Use lowercase letters, digits and hyphens, not at the start or the end." : {
@@ -3163,10 +3248,28 @@
     "Windows" : {
 
     },
+    "Windows 11 Pro installs, and its first sign-in upgrades it to %@ with Microsoft's setup key, which activates nothing. Enter a product key for it in Settings > System > Activation once Windows runs." : {
+
+    },
+    "Windows 11 Pro installs, and its first sign-in upgrades it with Microsoft's setup key." : {
+
+    },
     "Windows Answer Disc" : {
 
     },
     "Windows grows C: to fill the disk at its next start." : {
+
+    },
+    "Windows has no format for this Mac's language in its region, so it takes the region's own language." : {
+
+    },
+    "Windows has no such keyboard." : {
+
+    },
+    "Windows has no such region format." : {
+
+    },
+    "Windows has no such time zone." : {
 
     },
     "Windows has not finished shutting down. If the machine stops now, Windows may not start normally, and unsaved work in it is lost." : {

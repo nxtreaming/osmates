@@ -344,13 +344,20 @@ extension VirtualMachineToolbox {
         } catch {
             throw ToolError(String(describing: error))
         }
-        let method = if case .type = entry { "keys" } else { "paste" }
+        var method = if case .type = entry { "keys" } else { "paste" }
         let before = try await signposted("display") { try await service.displayState(of: machine.id).frame }
-        try await signposted("step", actions.caseNames) { try await service.perform(actions, on: machine.id) }
+        do {
+            try await signposted("step", actions.caseNames) { try await service.perform(actions, on: machine.id) }
+        } catch ServiceError.notTypeable where arguments["method"]?.stringValue ?? "auto" == "auto" {
+            // Nothing was typed: the guest's layout cannot type it, so it goes through the clipboard (ADR-0115).
+            let pasted = [InputAction.paste(text)] + submit
+            try await signposted("step", pasted.caseNames) { try await service.perform(pasted, on: machine.id) }
+            method = "paste"
+        }
         let verification = await verifyChange(of: machine, since: before)
         let how =
             method == "keys"
-            ? "Typed \(text.count) characters as keystrokes on a US layout."
+            ? "Typed \(text.count) characters as keystrokes on the guest's keyboard layout."
             : "Pasted \(text.count) characters through the guest's clipboard."
         return MCPToolResult(
             content: [.text("\(how) \(verification)")],

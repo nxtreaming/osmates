@@ -97,6 +97,19 @@ import Testing
         #expect(try MachineConfiguration.decode(try machine.encoded()).recording == .on)
     }
 
+    // The worker types a password on the keyboard Windows was installed with first, when the agent cannot tell.
+    @Test func aWindowsMachineNamesTheKeyboardItWasInstalledWith() {
+        var machine = configuration(system: .windows)
+        let bundle = MachineBundle(library: URL(filePath: "/Library/Machines"), id: machine.id)
+        #expect(machine.spec(in: bundle).guestKeyboard == nil)
+        machine.source = ImageSource(
+            image: "windows",
+            windows: WindowsSetup(
+                imageIndex: 6, imageEditionID: "Professional", edition: "Professional", language: "fr-FR",
+                region: "fr-FR", keyboards: ["040C:0000040C", "040C:00000409"], timeZone: "Romance Standard Time"))
+        #expect(machine.spec(in: bundle).guestKeyboard == "0000040C")
+    }
+
     @Test func runsWindowsOnItsOwnFirmwareWithATPM() throws {
         var machine = configuration(system: .windows)
         machine.network = nil

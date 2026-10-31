@@ -256,8 +256,10 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
             case .failed: .failed(status.detail)
             case .suspended: .suspended(status.suspension, status.detail)
             }
+        // A Windows machine is named by the edition chosen at its creation (ADR-0115).
         return LibraryEntry(
-            id: status.id, name: status.name, system: configuration?.operatingSystem, systemTitle: template?.title,
+            id: status.id, name: status.name, system: configuration?.operatingSystem,
+            systemTitle: configuration?.source?.windows?.editionName ?? template?.title,
             build: configuration?.source?.build, state: state, pauseReason: status.pauseReason,
             display: status.display ?? configuration?.display,
             worker: status.state.isFinal ? nil : status.workerProcessIdentifier, configuration: configuration,
@@ -281,7 +283,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
             failure = explanation
         }
         return LibraryEntry(
-            id: creation.id, name: creation.name, system: template?.system, systemTitle: template?.title,
+            id: creation.id, name: creation.name, system: template?.system,
+            systemTitle: creation.creation.windowsSetup?.editionName ?? template?.title,
             build: creation.creation.restoreImage?.build, state: state, display: request.display ?? template?.display,
             worker: nil, configuration: nil, creation: creation.creation, installationPause: creation.pauseReason,
             isInLibrary: true, compaction: nil, failure: failure)

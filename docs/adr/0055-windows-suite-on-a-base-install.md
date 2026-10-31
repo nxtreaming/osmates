@@ -81,6 +81,10 @@
   outside the step table; the update helpers `servicing-stop` uses move into `WindowsServicing` and `vm exec --detach`
   into `IntegrationEnvironment.detach`; and `IntegrationEnvironment.eventually`, `WindowsRun.showsTheDesktop` and
   `WindowsLibrary.devices` count the suspending clock.
+  Points 1 and 3 are amended by
+  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
+  the steps `typing-layouts` and `install-choices`, 70 in all, and a base that pins Pro, the ISO's language, en-US, the
+  US keyboard and UTC.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `comparesDevicesWithoutSerials`,

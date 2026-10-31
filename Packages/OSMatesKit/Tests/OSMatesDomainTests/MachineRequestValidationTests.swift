@@ -266,4 +266,46 @@ struct MachineRequestValidationTests {
         #expect(found.map(\.severity) == [.error, .error, .error, .warning, .error, .error])
         #expect(found.allSatisfy { !$0.description.isEmpty })
     }
+
+    // A Windows ISO's refusal lands on its file, and each choice's on its own field (ADR-0115).
+    @Test func windowsMediaAndChoicesHaveTheirFields() {
+        var request = windows()
+        let refused = request.problems(
+            template: .windows, host: host, media: .unsuitable(.architecture(9, evaluation: false)))
+        #expect(
+            refused == [MachineRequestProblem(.installationFile, .unsuitableMedia(.architecture(9, evaluation: false)))]
+        )
+        request.windows = WindowsChoices(
+            edition: "home", region: "xx-YY", keyboards: ["0000FFFF"], timeZone: "Mars/Base")
+        let media = WindowsMediaReading.media(
+            WindowsMedia(
+                imageFile: .wim,
+                images: [
+                    WindowsImage(index: 1, editionID: "Core", build: 26300, languages: ["en-US"]),
+                    WindowsImage(index: 3, editionID: "Professional", build: 26300, languages: ["en-US"]),
+                ]))
+        let found = request.problems(template: .windows, host: host, media: media)
+        #expect(found.map(\.field) == [.productKey, .region, .keyboard, .timeZone])
+        #expect(found.allSatisfy { $0.severity == .error && !$0.description.isEmpty })
+        #expect(request.problems(template: .windows, host: host).isEmpty, "the ISO is read by osmatesd")
+        // An agent's machine takes US unless its request names keyboards.
+        request.windows = WindowsChoices(edition: "pro")
+        request.creator = "claude"
+        #expect(request.problems(template: .windows, host: host, media: media).isEmpty)
+    }
+
+    @Test func windowsChoicesAreForWindows() {
+        var request = linux()
+        request.windows = WindowsChoices(timeZone: "UTC")
+        #expect(
+            problems(request, template: MachineTemplate.named("debian-13")!) == [
+                MachineRequestProblem(.edition, .windowsChoicesNotForSystem)
+            ])
+        request.windows = nil
+        request.productKey = "ABCDE-FGHIJ-KLMNO-PQRST-UVWXY"
+        #expect(
+            problems(request, template: MachineTemplate.named("debian-13")!) == [
+                MachineRequestProblem(.edition, .windowsChoicesNotForSystem)
+            ])
+    }
 }

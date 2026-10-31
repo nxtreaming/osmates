@@ -104,6 +104,11 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var usbControllersAnswer = [GuestUSBController(address: "0000:00:0b.0", driver: "xhci_hcd")]
         var usbControllersFailure: ServiceError?
         var holdsUSBControllers = false
+        // keyboard/layout's answer: none, -32007, as Linux's agent and one that cannot tell answer (ADR-0115).
+        var keyboardLayout: GuestKeyboardLayout?
+        var keyboardLayoutFailure = ServiceError.guestFeatureUnavailable("keyboard/layout is not available here.")
+        var keyboardLayoutDelay = Duration.zero
+        var keyboardLayoutRequests = 0
         var diskGrowthAnswers: [GuestDiskGrowth] = []
         var diskGrowthRefusal: ServiceError?
         var diskGrowths: [UInt64] = []
@@ -1279,6 +1284,38 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         return try state.withLock { state in
             if let failure = state.usbControllersFailure { throw failure }
             return state.usbControllersAnswer
+        }
+    }
+
+    // A map answers keyboard/layout from then on; nil answers with `failure`.
+    public func setKeyboardLayout(
+        _ layout: GuestKeyboardLayout?,
+        failure: ServiceError = .guestFeatureUnavailable("keyboard/layout is not available here."),
+        delay: Duration = .zero
+    ) {
+        state.withLock { state in
+            state.keyboardLayout = layout
+            state.keyboardLayoutFailure = failure
+            state.keyboardLayoutDelay = delay
+        }
+    }
+
+    public var keyboardLayoutRequests: Int {
+        state.withLock { $0.keyboardLayoutRequests }
+    }
+
+    public func keyboardLayout() async throws -> GuestKeyboardLayout {
+        try await answer("keyboard/layout")
+        let delay = state.withLock { state in
+            state.keyboardLayoutRequests += 1
+            return state.keyboardLayoutDelay
+        }
+        if delay > .zero {
+            try await Task.sleep(for: delay)
+        }
+        return try state.withLock { state in
+            guard let layout = state.keyboardLayout else { throw state.keyboardLayoutFailure }
+            return layout
         }
     }
 

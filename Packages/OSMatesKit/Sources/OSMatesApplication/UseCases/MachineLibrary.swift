@@ -13,6 +13,8 @@ public actor MachineLibrary {
     private let bundleLock: any BundleLock
     // Whether machine bundles go into backups, osmatesd's setting (ADR-0124).
     private let settings: any LibrarySettings
+    // What a Windows machine's region, keyboards and time zone start from (ADR-0115).
+    private let hostLocale: any HostLocaleSource
     // A switch waits for the switch before it and for staging bundles under way, and a staging bundle for a switch.
     private var backupSwitch: Task<Void, Never>?
     private var bundlesStaging: [UUID: Task<Void, Never>] = [:]
@@ -54,6 +56,7 @@ public actor MachineLibrary {
         hostNetwork: any HostNetwork,
         bundleLock: any BundleLock,
         settings: any LibrarySettings,
+        hostLocale: any HostLocaleSource,
         catalog: [GuestImage] = GuestImage.catalog,
         host: HostCapacity,
         defaultUser: String,
@@ -83,6 +86,7 @@ public actor MachineLibrary {
         self.hostNetwork = hostNetwork
         self.bundleLock = bundleLock
         self.settings = settings
+        self.hostLocale = hostLocale
         self.catalog = catalog
         templates = MachineTemplate.catalog(images: catalog)
         self.host = host
@@ -242,7 +246,8 @@ public actor MachineLibrary {
 
     // Checks the request, its name and the space it needs, then records the creation, with its password in the
     // Keychain and its user-data in the staging bundle, before anything is downloaded or copied. A disk image by URL
-    // without a checksum is refused with the checksum file found beside it (ADR-0090).
+    // without a checksum is refused with the checksum file found beside it (ADR-0090). A Windows ISO is read first, and
+    // what Windows installs resolved from it and the Mac, with the product key in the Keychain (ADR-0115).
     public func beginCreation(_ request: MachineRequest, file: HandedFile?) async throws -> MachineCreation {
         var request = request
         request.installationFileName = file?.name
@@ -256,6 +261,10 @@ public actor MachineLibrary {
         if file != nil, template.source == .cloudImage {
             throw ServiceError.invalidSpecification("\(template.title) is made from its image, not from a file.")
         }
+        var windowsSetup: WindowsSetup?
+        if template.system == .windows, let file {
+            windowsSetup = try await resolveWindows(request, media: try await windowsMedia(of: file, name: file.name))
+        }
         try await reserve(request.name)
         defer { reservedNames.remove(request.name) }
         var info: InstallationFileInfo?
@@ -266,7 +275,8 @@ public actor MachineLibrary {
             template, diskSize: request.diskSize, file: info, imageURL: request.imageURL, checksum: request.checksum)
         let creation = MachineCreation(
             request: request, phase: file == nil ? .download : .copy,
-            installationFile: info.map { InstallationFileRecord(name: $0.name, size: $0.size) })
+            installationFile: info.map { InstallationFileRecord(name: $0.name, size: $0.size) },
+            windowsSetup: windowsSetup)
         try await storing {
             try await stagingBundle { outOfBackups in
                 try await store.beginCreation(creation, outOfBackups: outOfBackups)
@@ -279,11 +289,44 @@ public actor MachineLibrary {
             if let password = request.password, !password.isEmpty {
                 try secrets.store(password, for: creation.id.description)
             }
+            if windowsSetup?.usesProductKey == true, let key = request.productKey.flatMap(WindowsProductKey.normalized)
+            {
+                try secrets.store(key, for: Self.productKeyItem(of: creation.id))
+            }
         } catch {
             await store.discardStaged(creation.id)
+            try? secrets.removeSecret(for: creation.id.description)
             throw ServiceError.storageFailed(String(describing: error))
         }
         return creation
+    }
+
+    // The person's product key until the machine joins the library or the creation goes.
+    static func productKeyItem(of id: VirtualMachineID) -> String {
+        "\(id.description).product-key"
+    }
+
+    // In osmatesd's third child, through the descriptor, once the update gate allows a launch (ADR-0093 point 5).
+    private func windowsMedia(of file: HandedFile, name: String, creation: String? = nil) async throws -> WindowsMedia {
+        try await gate.allowLaunch()
+        let reading = try await examining { try await images.windowsMedia(of: file) }
+        do {
+            return try reading.result()
+        } catch {
+            throw ServiceError.installationMediaRefused(creation: creation, file: name, error)
+        }
+    }
+
+    // An agent's machine gets the US keyboard alone (ADR-0077 point 4).
+    private func resolveWindows(_ request: MachineRequest, media: WindowsMedia) async throws -> WindowsSetup {
+        do {
+            return try WindowsSetup.resolve(
+                request.windows ?? WindowsChoices(), productKey: request.productKey, media: media,
+                host: await hostLocale.current(), forAgent: request.creator != nil)
+        } catch {
+            throw ServiceError.invalidSpecification(
+                error.problems.first?.description ?? "The Windows choices cannot be installed from this ISO.")
+        }
     }
 
     public func update(_ creation: MachineCreation) async throws {
@@ -295,10 +338,20 @@ public actor MachineLibrary {
         _ file: HandedFile, for creation: MachineCreation, progress: @escaping ImageProgress
     ) async throws -> MachineCreation {
         let template = try template(named: creation.request.image)
+        var creation = creation
+        // A file handed again installs the same edition and language, from wherever it holds them (ADR-0115).
+        if template.system == .windows, let setup = creation.windowsSetup {
+            let media = try await windowsMedia(of: file, name: file.name, creation: creation.name)
+            guard let located = setup.located(in: media) else {
+                throw ServiceError.installationMediaRefused(
+                    creation: creation.name, file: file.name,
+                    .lacksEdition(setup.imageEditionID, language: setup.language))
+            }
+            creation.windowsSetup = located
+        }
         let size = try await examining { try await store.size(of: file) }
         try await checkSpace(
             template, diskSize: creation.request.diskSize, file: InstallationFileInfo(name: file.name, size: size))
-        var creation = creation
         creation.phase = .copy
         creation.mediaStaged = false
         creation.installationFile = InstallationFileRecord(name: file.name, size: size)
@@ -547,21 +600,34 @@ public actor MachineLibrary {
         guard let password = try password(ofCreation: creation.id), !password.isEmpty else {
             throw ServiceError.invalidSpecification("A Windows machine needs a password for its account.")
         }
+        guard let setup = creation.windowsSetup else {
+            throw ServiceError.invalidSpecification("\(creation.name) has no Windows setup recorded.")
+        }
+        let productKey =
+            setup.usesProductKey
+            ? try mapStorageErrors {
+                try secrets.secret(for: Self.productKeyItem(of: creation.id))
+            } : nil
+        if setup.usesProductKey, productKey == nil {
+            throw ServiceError.invalidSpecification("The product key of \(creation.name) is no longer in the Keychain.")
+        }
         let firmware = try await fetching { try await images.firmware(.edk2SecureBoot) }
         // The answer disc carries the bundle's drivers and agent.
         try await gate.allowLaunch()
         var machine = try newMachine(for: creation, template: template)
-        machine.source = ImageSource(image: WindowsInstallation.catalogID)
+        machine.source = ImageSource(image: WindowsInstallation.catalogID, build: setup.build, windows: setup)
         let answers = WindowsAnswerFile(
             computerName: machine.name.uppercased(), user: machine.account.user, password: password,
-            scale: machine.display?.scale ?? 1)
+            scale: machine.display?.scale ?? 1, setup: setup, productKey: productKey)
+        // Local time in the zone the answer file installs, at staging, daylight saving included (ADR-0065).
+        let clock = setup.clockOffset(at: .now) ?? RealTimeClockOffset(seconds: 0)
         var creation = creation
         creation.phase = .install
         try await update(creation)
         let bundle: MachineBundle
         do {
             bundle = try await storing {
-                try await store.stageWindows(machine, firmware: firmware, answerFile: answers)
+                try await store.stageWindows(machine, firmware: firmware, answerFile: answers, clock: clock)
             }
         } catch let problem as WindowsMediaProblem {
             throw ServiceError.installationMediaRefused(
@@ -604,12 +670,14 @@ public actor MachineLibrary {
 
     public func commitStaged(_ machine: MachineConfiguration) async throws {
         try await storing { try await store.commitStaged(machine.id) }
+        try? secrets.removeSecret(for: Self.productKeyItem(of: machine.id))
         await joinedLibrary(machine)
     }
 
     // The machine an installation a previous osmatesd started made.
     public func commitCreation(_ id: VirtualMachineID) async throws -> MachineConfiguration {
         try await storing { try await store.commitStaged(id) }
+        try? secrets.removeSecret(for: Self.productKeyItem(of: id))
         guard let machine = try await machines().first(where: { $0.id == id }) else {
             throw ServiceError.unknownMachine(id)
         }
@@ -647,6 +715,7 @@ public actor MachineLibrary {
         let digest = downloads.removeValue(forKey: id) ?? record.flatMap(Self.downloadDigest)
         guard await store.discardStaged(id) else { return false }
         try? secrets.removeSecret(for: id.description)
+        try? secrets.removeSecret(for: Self.productKeyItem(of: id))
         if removingPartial, let digest,
             !creations.contains(where: { $0.id != id && Self.downloadDigest(of: $0) == digest })
         {
@@ -663,13 +732,25 @@ public actor MachineLibrary {
     }
 
     // What a file handed over for a template is, before a creation copies or unpacks it. An IPSW is loaded only from
-    // its copy: the framework takes a path, and osmatesd has none to the person's file.
+    // its copy: the framework takes a path, and osmatesd has none to the person's file. A Windows ISO is read, and
+    // comes with what its creation would install by default for the person (ADR-0115).
     public func inspect(_ file: HandedFile, for templateID: String) async throws -> InstallationFileInfo {
         let template = try template(named: templateID)
         guard template.source != .cloudImage else {
             throw ServiceError.invalidSpecification("\(template.title) is made from its image, not from a file.")
         }
-        return InstallationFileInfo(name: file.name, size: try await examining { try await store.size(of: file) })
+        var info = InstallationFileInfo(
+            name: file.name, size: try await examining { try await store.size(of: file) })
+        guard template.system == .windows else { return info }
+        try await gate.allowLaunch()
+        let reading = try await examining { try await images.windowsMedia(of: file) }
+        info.windows = reading
+        if let media = reading.media {
+            let host = await hostLocale.current()
+            info.windowsDefaults = try? WindowsSetup.resolve(
+                WindowsChoices(), productKey: nil, media: media, host: host, forAgent: false, requiringKey: false)
+        }
+        return info
     }
 
     // A disk image's estimate takes the server's size for a URL, or the file's, until inspection knows what its disk

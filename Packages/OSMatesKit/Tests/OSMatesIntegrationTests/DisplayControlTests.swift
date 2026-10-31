@@ -205,7 +205,7 @@ extension IntegrationTests {
             let spec = try await startMachine(named: "s1-parts", in: environment)
             defer { stop(spec, in: environment) }
             let text = String(repeating: Self.sentence, count: 15)
-            let parts = try InputAction.typingParts(of: text)
+            let parts = InputAction.typingParts(of: text)
             #expect(parts.count == 2)
 
             let before = environment.console(of: spec).count
@@ -231,7 +231,7 @@ extension IntegrationTests {
                 InputEvent(code: names[key] ?? "KEY_" + key.rawValue.uppercased(), value: value)
             }
             return try USKeyboardLayout.runs(typing: text).flatMap { run in
-                let modifiers = KeyModifier.allCases.filter(run.modifiers.contains).map(\.key)
+                let modifiers = run.modifiers
                 return modifiers.map { event($0, 1) } + run.keys.flatMap { [event($0, 1), event($0, 0)] }
                     + modifiers.reversed().map { event($0, 0) }
             }

@@ -4,7 +4,11 @@ import Testing
 @testable import OSMatesDomain
 
 @Suite struct WindowsAnswerFileTests {
-    let answers = WindowsAnswerFile(computerName: "DEV", user: "dat", password: "p<&>\"'word", scale: 2)
+    static let pro = WindowsSetup(
+        imageIndex: 3, imageEditionID: "Professional", edition: "Professional", build: "26300.9457",
+        language: "en-US", region: "en-US", keyboards: ["0409:00000409"], timeZone: "UTC")
+    let answers = WindowsAnswerFile(
+        computerName: "DEV", user: "dat", password: "p<&>\"'word", scale: 2, setup: Self.pro)
 
     func document() throws -> XMLDocument {
         try XMLDocument(xmlString: answers.text)
@@ -25,8 +29,86 @@ import Testing
     @Test func installsTheEditionToTheFirstDiskWithoutActivatingIt() throws {
         #expect(try values("//*[local-name()='DiskConfiguration']//*[local-name()='DiskID']") == ["0"])
         #expect(try values("//*[local-name()='CreatePartition']/*[local-name()='Type']") == ["EFI", "MSR", "Primary"])
-        #expect(try values("//*[local-name()='MetaData']/*[local-name()='Value']") == ["Windows 11 Pro"])
-        #expect(try values("//*[local-name()='ProductKey']/*[local-name()='Key']") == [WindowsAnswerFile.setupKey])
+        #expect(try values("//*[local-name()='MetaData']/*[local-name()='Key']") == ["/IMAGE/INDEX"])
+        #expect(try values("//*[local-name()='MetaData']/*[local-name()='Value']") == ["3"])
+        #expect(
+            try values("//*[local-name()='UserData']/*[local-name()='ProductKey']/*[local-name()='Key']") == [
+                "W269N-WFGWX-YVC9B-4J6C9-T83GX"
+            ])
+        // Only the person's key activates, in specialize.
+        #expect(try values("//*[local-name()='settings'][@pass='specialize']//*[local-name()='ProductKey']").isEmpty)
+    }
+
+    func text(_ setup: WindowsSetup, productKey: String? = nil) -> String {
+        WindowsAnswerFile(
+            computerName: "DEV", user: "dat", password: "secret", scale: 1, setup: setup, productKey: productKey
+        ).text
+    }
+
+    func values(_ path: String, in text: String) throws -> [String] {
+        try XMLDocument(xmlString: text).nodes(forXPath: path).compactMap(\.stringValue)
+    }
+
+    // Pro's image and its setup key install; the edition's key upgrades it at the first logon, last before the shutdown.
+    @Test func installsEducationAsProUpgradedAtTheFirstLogon() throws {
+        var setup = Self.pro
+        setup.edition = "Education"
+        setup.upgradeKey = "NW6C2-QMPVW-D7KKK-3GKT6-VCFB2"
+        let text = text(setup)
+        #expect(try values("//*[local-name()='MetaData']/*[local-name()='Value']", in: text) == ["3"])
+        #expect(
+            try values("//*[local-name()='UserData']//*[local-name()='Key']", in: text) == [
+                "W269N-WFGWX-YVC9B-4J6C9-T83GX"
+            ])
+        let commands = try values("//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']", in: text)
+        #expect(
+            Array(commands.suffix(2)) == [
+                "changepk.exe /ProductKey NW6C2-QMPVW-D7KKK-3GKT6-VCFB2", "shutdown.exe /s /t 0",
+            ])
+        #expect(!text.contains("slmgr"))
+    }
+
+    // The person's key selects the image and activates once online; it is escaped like any value.
+    @Test func installsHomeWithThePersonsKey() throws {
+        var setup = Self.pro
+        setup.imageIndex = 1
+        setup.imageEditionID = "Core"
+        setup.edition = "Core"
+        setup.usesProductKey = true
+        let text = text(setup, productKey: "ABCDE-FGHIJ-KLMNO-PQRST-UVW<&")
+        #expect(
+            try values("//*[local-name()='UserData']//*[local-name()='Key']", in: text) == [
+                "ABCDE-FGHIJ-KLMNO-PQRST-UVW<&"
+            ])
+        #expect(
+            try values("//*[local-name()='settings'][@pass='specialize']//*[local-name()='ProductKey']", in: text) == [
+                "ABCDE-FGHIJ-KLMNO-PQRST-UVW<&"
+            ])
+        #expect(try values("//*[local-name()='MetaData']/*[local-name()='Value']", in: text) == ["1"])
+        #expect(!text.contains("W269N"))
+    }
+
+    @Test func takesTheLanguageRegionKeyboardsAndZone() throws {
+        var setup = Self.pro
+        setup.language = "de-DE"
+        setup.region = "en-DE"
+        setup.keyboards = ["0409:0000040C", "0409:00000409"]
+        setup.timeZone = "SE Asia Standard Time"
+        let text = text(setup)
+        for pass in ["windowsPE", "oobeSystem"] {
+            let settings = "//*[local-name()='settings'][@pass='\(pass)']"
+            #expect(try values("\(settings)//*[local-name()='UILanguage']", in: text).allSatisfy { $0 == "de-DE" })
+            #expect(try values("\(settings)//*[local-name()='SystemLocale']", in: text) == ["de-DE"])
+            #expect(try values("\(settings)//*[local-name()='UserLocale']", in: text) == ["en-DE"])
+            #expect(
+                try values("\(settings)//*[local-name()='InputLocale']", in: text) == ["0409:0000040C;0409:00000409"])
+        }
+        for pass in ["specialize", "oobeSystem"] {
+            #expect(
+                try values("//*[local-name()='settings'][@pass='\(pass)']//*[local-name()='TimeZone']", in: text) == [
+                    "SE Asia Standard Time"
+                ])
+        }
     }
 
     @Test func createsTheAccountAndShutsDownAtItsFirstLogon() throws {
@@ -121,7 +203,8 @@ import Testing
     }
 
     @Test func theFirstLogonDisplayCommandCarriesTheScale() throws {
-        let standard = WindowsAnswerFile(computerName: "DEV", user: "dat", password: "secret", scale: 1)
+        let standard = WindowsAnswerFile(
+            computerName: "DEV", user: "dat", password: "secret", scale: 1, setup: Self.pro)
         let commands = try XMLDocument(xmlString: standard.text)
             .nodes(forXPath: "//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']")
             .compactMap(\.stringValue)

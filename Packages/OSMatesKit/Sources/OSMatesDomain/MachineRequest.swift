@@ -26,6 +26,10 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     public var imageURL: URL?
     public var checksum: ImageChecksum?
     public var userData: GuestUserData?
+    // A Windows machine's edition, language, region, keyboards and time zone; nil takes the ISO's and the Mac's. The
+    // person's product key, which only the Keychain keeps once the creation is recorded (ADR-0115).
+    public var windows: WindowsChoices?
+    public var productKey: String?
 
     public init(
         name: String,
@@ -43,7 +47,9 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         creator: String? = nil,
         imageURL: URL? = nil,
         checksum: ImageChecksum? = nil,
-        userData: GuestUserData? = nil
+        userData: GuestUserData? = nil,
+        windows: WindowsChoices? = nil,
+        productKey: String? = nil
     ) {
         self.name = name
         self.image = image
@@ -61,6 +67,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.imageURL = imageURL
         self.checksum = checksum
         self.userData = userData
+        self.windows = windows
+        self.productKey = productKey
     }
 }
 
