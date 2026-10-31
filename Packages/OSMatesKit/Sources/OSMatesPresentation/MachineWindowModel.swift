@@ -269,7 +269,8 @@ public final class MachineWindowModel {
     // discarded. For a window the person came to, osmatesd shows the new worker's window for them; one it does not
     // reach waits for a click (ADR-0074). A wait that ends without a start, as Cancel Start, throws CancellationError.
     public func start(
-        forThePerson: Bool, withoutNetwork: Bool = false, queue: Bool = false, fromDisk: Bool = false
+        forThePerson: Bool, withoutNetwork: Bool = false, queue: Bool = false, fromDisk: Bool = false,
+        basicDisplay: Bool = false
     ) async throws -> Int32 {
         isStarting = true
         defer {
@@ -283,7 +284,8 @@ public final class MachineWindowModel {
         switch try await learnTraits() {
         case .library(isEphemeral: false):
             let status = try await service.startMachine(
-                named: spec.id.description, options: StartOptions(withoutNetwork: withoutNetwork, queue: queue))
+                named: spec.id.description,
+                options: StartOptions(withoutNetwork: withoutNetwork, queue: queue, basicDisplay: basicDisplay))
             macOSWait = status.macOSWait
         case .library(isEphemeral: true):
             throw ServiceError.noSuchMachine(spec.name)

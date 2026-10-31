@@ -167,19 +167,24 @@ extension IntegrationTests.Windows {
         let added = ContinuousClock.now
         try environment.run(
             environment.cli, "vm", "set", name, "--share", "\(share)=\(folder.path(percentEncoded: false))")
-        var named: String?
-        _ = try await environment.eventually(timeout: .seconds(60)) {
-            named = try environment.run(environment.cli, "vm", "info", name)
-                .firstMatch(of: /under ([A-Z]:\\) in the guest/).map { String($0.1) }
-            return named != nil
-        }
-        let root = try #require(named, "the agent names the shares' drive")
+        let root = try await sharesDrive(of: name, in: environment)
         #expect(
             try await environment.eventually(timeout: .seconds(10)) {
                 try environment.guestOutput(name, "cmd.exe", "/c", "dir", "/b", "\(root)").contains(share)
             }, "a share added while the machine runs")
         print("The share \(share) appeared in the guest \(ContinuousClock.now - added) after vm set.")
         return root
+    }
+
+    // The drive Windows shows the shares under, once the agent mounted them.
+    func sharesDrive(of name: String, in environment: IntegrationEnvironment) async throws -> String {
+        var named: String?
+        _ = try await environment.eventually(timeout: .seconds(60)) {
+            named = try environment.run(environment.cli, "vm", "info", name)
+                .firstMatch(of: /under ([A-Z]:\\) in the guest/).map { String($0.1) }
+            return named != nil
+        }
+        return try #require(named, "the agent names the shares' drive")
     }
 
     func bigFile(at url: URL) throws -> String {

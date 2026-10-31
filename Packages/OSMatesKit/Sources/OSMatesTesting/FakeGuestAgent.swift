@@ -168,6 +168,15 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var holdsDrops = false
         var heldDrops = 0
         var accessibility = FakeAccessibility()
+        // What runs a command in place of `respond`, the requests in order, and a start that cuts the agent off as a
+        // guest restart or a lost connection does (ADR-0114).
+        var responder: Responder?
+        var journal: [String] = []
+        var cuts: [(atStart: Int, restartsGuest: Bool)] = []
+        var startsSeen = 0
+        var whenGuestRestarts: (@Sendable () -> Void)?
+        // Writes to these paths land with a byte more, as a disk that fails.
+        var corrupted: Set<String> = []
     }
 
     private let state: Mutex<State>
@@ -506,6 +515,39 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         }
     }
 
+    // Replaces the responder the agent was made with.
+    public var responder: Responder? {
+        get { state.withLock { $0.responder } }
+        set { state.withLock { $0.responder = newValue } }
+    }
+
+    // File writes, digests and program starts, in the order the agent took them: "write <path> <offset>",
+    // "digest <path>", "start <arguments>".
+    public var journal: [String] {
+        state.withLock { $0.journal }
+    }
+
+    // The `number`th program start from now on loses the connection, and with `restartsGuest` the machine reports a
+    // restart of its guest first; each call adds a cut.
+    public func cut(atStart number: Int, restartsGuest: Bool) {
+        state.withLock { state in
+            state.cuts.append((state.startsSeen + number, restartsGuest))
+        }
+    }
+
+    public func corrupt(writesTo path: String) {
+        state.withLock { _ = $0.corrupted.insert(path) }
+    }
+
+    public var whenGuestRestarts: (@Sendable () -> Void)? {
+        get { state.withLock { $0.whenGuestRestarts } }
+        set { state.withLock { $0.whenGuestRestarts = newValue } }
+    }
+
+    private func note(_ entry: String) {
+        state.withLock { $0.journal.append(entry) }
+    }
+
     public func owner(of path: String) -> String? {
         state.withLock { $0.owners[path] }
     }
@@ -521,6 +563,22 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         -> GuestProcessStart
     {
         try await answer("process/start")
+        let cut = state.withLock { state -> (atStart: Int, restartsGuest: Bool)? in
+            guard !again else { return nil }
+            state.startsSeen += 1
+            guard let index = state.cuts.firstIndex(where: { $0.atStart == state.startsSeen }) else { return nil }
+            return state.cuts.remove(at: index)
+        }
+        if let cut {
+            if cut.restartsGuest {
+                whenGuestRestarts?()
+            }
+            restartAgent()
+            try checkConnected()
+        }
+        if !again {
+            note("start " + request.arguments.joined(separator: " "))
+        }
         if let reason = state.withLock({ $0.refusedPrograms[request.arguments.first ?? ""] }) {
             throw ServiceError.guestRequestFailed(reason)
         }
@@ -792,7 +850,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
                     architecture: request.architecture)
             })
         else { return }
-        let result = respond(command)
+        let result = (responder ?? respond)(command)
         state.withLock { state in
             state.commands.append(command)
             state.processes[process]?.outputs = [
@@ -813,6 +871,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     public func write(_ chunk: GuestFileWrite) async throws {
         try await answer("file/write")
+        note("write \(chunk.path) \(chunk.offset)")
         try state.withLock { state in
             var contents: Data
             if chunk.truncates {
@@ -828,6 +887,9 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
                 contents.append(Data(count: end - contents.count))
             }
             contents.replaceSubrange(Int(chunk.offset)..<end, with: chunk.data)
+            if state.corrupted.contains(chunk.path) {
+                contents.append(0)
+            }
             state.files[chunk.path] = contents
             if chunk.truncates {
                 state.owners[chunk.path] = chunk.owner
@@ -849,6 +911,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     public func digest(ofFile path: String) async throws -> GuestFileDigest {
         try await answer("file/digest")
+        note("digest \(path)")
         guard let contents = self[file: path] else { throw ServiceError.guestRequestFailed("cannot open \(path)") }
         let hash = SHA256.hash(data: contents).map { String(format: "%02x", $0) }.joined()
         return GuestFileDigest(size: UInt64(contents.count), sha256: hash)

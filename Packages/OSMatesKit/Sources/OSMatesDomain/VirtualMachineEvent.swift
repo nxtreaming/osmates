@@ -99,6 +99,15 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case suspendable(Bool)
         // osmatesd left the machine out of the person's login, or it did not run after a second try (ADR-0123).
         case notStartedAtLogin(Explanation)
+        // Windows shows its basic display on the firmware framebuffer while its agent answers, and the virtio GPU
+        // again after it (ADR-0114).
+        case displayFellBack(reason: String)
+        case displayRecovered
+        // The worker installs the app's Windows driver set, by its name, after the snapshot named; its results; or why
+        // it did not, and whether the next cold start tries again (ADR-0114).
+        case windowsDriversInstalling(set: String, snapshot: String)
+        case windowsDriversInstalled(WindowsDriverReport)
+        case windowsDriversNotInstalled(reason: String, retries: Bool)
     }
 
     public var sequence: UInt64
@@ -152,8 +161,29 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .stopCodeShown(let code): "Windows' screen showed \(code) before it restarted"
         case .guestKernelFault(let fault): fault.text
         case .notStartedAtLogin(let explanation): "not started at login: \(explanation)"
+        case .windowsDriversInstalled(let report): Self.text(of: report)
+        case .windowsDriversNotInstalled(let reason, let retries):
+            "Windows drivers not installed: \(guest: reason)" + (retries ? "; the next cold start tries again" : "")
         default: HostText(host: description)
         }
+    }
+
+    // A failed tool's output is the guest's words.
+    private static func text(of report: WindowsDriverReport) -> HostText {
+        var text: HostText = "Windows drivers \(host: report.name): "
+        for (index, result) in report.results.enumerated() {
+            if index > 0 { text += ", " }
+            text += HostText(host: result.spoken)
+            if let output = result.output, !output.isEmpty {
+                text += " (\(guest: output))"
+            }
+        }
+        if report.displayDidNotStart {
+            text +=
+                ". Windows shows its basic display: the display driver did not start. Snapshot "
+                + "\"\(host: report.snapshotName)\" undoes the change."
+        }
+        return text
     }
 
     public var description: String {
@@ -161,7 +191,8 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .state(let state, let detail): detail.map { "\(state.rawValue): \($0)" } ?? state.rawValue
         case .agentConnected, .agentUpdating, .agentUpdateFailed, .signedIn, .partitionGrown, .partitionGrowthWaits,
             .partitionGrowthFailed, .clockChanged, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayOff,
-            .workspaceKept, .workspaceForgotten, .stopCodeShown, .guestKernelFault, .notStartedAtLogin:
+            .workspaceKept, .workspaceForgotten, .stopCodeShown, .guestKernelFault, .notStartedAtLogin,
+            .windowsDriversInstalled, .windowsDriversNotInstalled:
             text.description
         case .agentLost: "the guest agent stopped answering"
         case .guestUnresponsive: "the guest is not responding"
@@ -212,6 +243,10 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .microphone(let state): "the microphone is \(state.spoken)"
         case .soundUnavailable(let reason): "the Mac's sound is unavailable: \(reason)"
         case .suspendable(let can): can ? "the machine can be suspended now" : "the machine cannot be suspended now"
+        case .displayFellBack(let reason): "the display fell back to the firmware framebuffer: \(reason)"
+        case .displayRecovered: "the display shows the virtio GPU again"
+        case .windowsDriversInstalling(let set, let snapshot):
+            "installing Windows drivers \(set) after snapshot \"\(snapshot)\""
         }
     }
 }
@@ -247,6 +282,9 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var sound: SoundStatus?
     // What a library machine's bundle and snapshots take, only when the description asked (ADR-0124).
     public var space: MachineSpace?
+    // Why a running Windows machine shows its basic display: a run without the virtio GPU, or a fall back its worker
+    // recorded in this boot (ADR-0114).
+    public var basicDisplay: BasicDisplayCause?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
@@ -254,7 +292,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         shares: [ShareStatus]? = nil, disk: DiskUsage? = nil, compaction: JobID? = nil, diskGrowth: JobID? = nil,
         access: MachineAccess? = nil, control: MachineLease? = nil, activity: MachineActivity? = nil,
         forwards: [ForwardStatus]? = nil, agentNeverAnswered: Bool = false, sound: SoundStatus? = nil,
-        space: MachineSpace? = nil
+        space: MachineSpace? = nil, basicDisplay: BasicDisplayCause? = nil
     ) {
         self.status = status
         self.configuration = configuration
@@ -273,12 +311,18 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.agentNeverAnswered = agentNeverAnswered
         self.sound = sound
         self.space = space
+        self.basicDisplay = basicDisplay
     }
 
     // The latest snapshot of an agent's session, which Undo Agent Session reverts to.
     public var sessionSnapshot: SnapshotRecord? {
         snapshots.last { $0.session != nil }
     }
+}
+
+public enum BasicDisplayCause: String, Codable, Hashable, Sendable {
+    case startedWithoutGPU
+    case fellBack
 }
 
 public struct GuestAgentStatus: Codable, Hashable, Sendable {
@@ -348,6 +392,17 @@ extension VirtualMachineEvent.Kind {
         case .suspendable(let can): ("suspendable", ["can": AuditValue(can)])
         case .notStartedAtLogin(let explanation):
             ("notStartedAtLogin", ["reason": AuditValue(explanation.description)])
+        // A change OSMates makes to the guest, by the set's name and the snapshot that undoes it (ADR-0114).
+        case .windowsDriversInstalling(let set, let snapshot):
+            ("windowsDriversInstalling", ["set": AuditValue(set), "snapshot": AuditValue(snapshot)])
+        case .windowsDriversInstalled(let report):
+            (
+                "windowsDriversInstalled",
+                [
+                    "set": AuditValue(report.name), "snapshot": AuditValue(report.snapshotName),
+                    "results": AuditValue(report.results.spoken),
+                ]
+            )
         case .controlStarted(let holder): ("controlStarted", ["holder": AuditValue(holder)])
         case .controlPaused(let holder): ("controlPaused", ["holder": AuditValue(holder)])
         case .controlResumed(let holder): ("controlResumed", ["holder": AuditValue(holder)])
@@ -374,7 +429,7 @@ extension VirtualMachineEvent.Kind {
             .partitionGrowthWaits, .partitionGrowthFailed, .diskCounted, .snapshotsChanged, .settingsChanged,
             .automaticSnapshotFailed, .automaticSnapshotWithoutMemory, .retentionFailed, .clockChanged,
             .forwardUnavailable, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayCollapsed,
-            .shareReplayOff, .soundUnavailable:
+            .shareReplayOff, .soundUnavailable, .displayFellBack, .displayRecovered, .windowsDriversNotInstalled:
             nil
         }
     }

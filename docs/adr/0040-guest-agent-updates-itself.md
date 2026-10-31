@@ -22,6 +22,9 @@
   no agent there.
   Point 6 is amended by [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md): under OpenRC,
   supervise-daemon starts the new agent, as many times as it takes.
+  Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md):
+  after an update and the clock, and before `agentConnected` and before it serves, the agent installs the app's Windows
+  driver set when the start asks for it.
 - Date: 2026-10-09
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `keeps_the_bootstrap`, the `update`, `install` and
   `server` tests), `GuestAgentChannelTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`,

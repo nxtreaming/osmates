@@ -8,7 +8,7 @@ No. OSMates needs macOS 27 or later on a Mac with Apple silicon.
 
 ## Does Windows get 3D?
 
-Not on the GPU yet. Windows draws 3D with WARP, its own software renderer, and GPU 3D comes after 1.0. macOS machines get Metal through Virtualization.framework's GPU. Linux machines have no 3D yet.
+Not on the GPU yet. Windows draws 3D with WARP, its own software renderer, and GPU 3D comes after 1.0. On WARP, Direct3D 9, 11 and 12 programs run, Direct3D 11 and 12 at feature level 12_1, and WebView2, also in a WPF window, and Edge draw WebGL in software. WebGPU finds no adapter. OpenGL programs get Windows' OpenGL 1.1 until you install Microsoft's OpenCL, OpenGL and Vulkan Compatibility Pack from the Microsoft Store; then x64 and Arm64 programs alike get OpenGL 4.6 on Direct3D 12. macOS machines get Metal through Virtualization.framework's GPU. Linux machines have no 3D yet. These results are from Windows 11 build 26300, Edge 156 and the Compatibility Pack's 1.2608.3.0; a later Windows, Edge or pack can change them.
 
 ## Does OSMates use QEMU?
 
@@ -16,7 +16,7 @@ No. Windows runs on OSMates' own engine, written in Swift on Apple's Hypervisor.
 
 ## Do I need a Windows license?
 
-Yes. Bring your own. OSMates installs Windows with Microsoft's public KMS client setup keys, which leave it unactivated, and OSMates never activates it. Enter your key in Settings > System > Activation, or give it when you create a Home machine.
+Yes. Bring your own. Pro, and the editions that install as Pro, get Microsoft's public setup keys, which leave Windows unactivated; Home installs with the key you give when you create it. OSMates never activates Windows: enter your key in Settings > System > Activation. A clone is another PC to Windows and needs a license of its own. [Activation](windows.md#activation) says what each change does.
 
 ## Can I run x64 systems?
 

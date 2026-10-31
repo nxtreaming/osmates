@@ -400,6 +400,31 @@ import Testing
             template: "debian-13", diskSize: 8 << 30, file: nil, imageURL: nil, image: nil)
     }
 
+    // A run without the virtio GPU and a driver install are the person's, from the command line, as a call or a job
+    // (ADR-0114).
+    @Test func refusesTheBasicDisplayAndTheDriversToAnAgent() async throws {
+        _ = try await world.machine()
+        try await world.grant([.lifecycle], on: .machine("dev"), for: .always)
+        let gate = world.gate(try await world.session())
+
+        for options in [StartOptions(basicDisplay: true), StartOptions(installsDrivers: true)] {
+            for asJob in [false, true] {
+                do {
+                    if asJob {
+                        _ = try await gate.startJob(
+                            .startMachine(name: "dev", readiness: .running, options: options), media: nil)
+                    } else {
+                        _ = try await gate.startMachine(named: "dev", options: options)
+                    }
+                    Issue.record("The agent started dev with \(options).")
+                } catch ServiceError.notPermitted(let denial) {
+                    #expect(denial.reason == .personOnly, "\(denial)")
+                }
+            }
+        }
+        #expect(world.launcher.launched.isEmpty)
+    }
+
     // Backups are the person's setting (ADR-0124 point 7).
     @Test func refusesChangingBackups() async throws {
         let gate = world.gate(try await world.session())

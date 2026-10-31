@@ -5,8 +5,10 @@
 #   machine over (ADR-0060). 4.5 GB, from the Microsoft Update Catalog.
 # - alsa: alsa-utils and the libraries the Ubuntu 26.04 cloud image lacks, from resolute's release pocket, which
 #   IntegrationTests.HypervisorEngine installs from its seed disc to play and record (ADR-0099). About 3.8 MB.
+# - webview2: Microsoft's WebView2 SDK 1.0.4314.35 from nuget.org, whose WPF control, Core and Arm64 loader the Windows
+#   suite's graphics step loads in Windows PowerShell (ADR-0114). 9.4 MB.
 # Downloaded for the tests only, never committed or put in the app.
-# Usage: scripts/fetch-test-tools.sh <folder> fio|windows-update|alsa
+# Usage: scripts/fetch-test-tools.sh <folder> fio|windows-update|alsa|webview2
 set -eu
 output=$1
 tool=$2
@@ -58,8 +60,16 @@ alsa)
         17484c4dde6fbd56c05dd902fecfd2ecdb8182f0da07cee37d8fbec926bcdfe4
     touch "$output/alsa/fetched"
     ;;
+webview2)
+    package="$output/webview2/microsoft.web.webview2.1.0.4314.35.nupkg"
+    fetch https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4314.35/microsoft.web.webview2.1.0.4314.35.nupkg \
+        "$package" 90778deb1b77e36292828b4b5833c9255c27533f40e0ddd55891ae718944edc4
+    unzip -o -j -q "$package" lib/net462/Microsoft.Web.WebView2.Core.dll lib/net462/Microsoft.Web.WebView2.Wpf.dll \
+        runtimes/win-arm64/native/WebView2Loader.dll -d "$output/webview2/sdk"
+    touch "$output/webview2/fetched"
+    ;;
 *)
-    echo "usage: $0 <folder> fio|windows-update|alsa" >&2
+    echo "usage: $0 <folder> fio|windows-update|alsa|webview2" >&2
     exit 2
     ;;
 esac

@@ -134,10 +134,14 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
   a long text to a file instead. On Windows, a letter or digit held with ctrl, alt or the Windows key goes to that
   letter on the guest's layout; other key names are US positions.
 - Enter a Windows product key only when the user gives one for vm_create; never run slmgr or changepk, or change a
-  key, yourself.
+  key, yourself. A clone of a Windows machine is another PC to Windows and needs its own license.
+- A Windows machine's first cold start after an OSMates update may install the app's Windows drivers, after a
+  snapshot, before its agent serves; `vm_start` with `wait_for` `agent` waits for it.
+- An event that the display fell back to the firmware framebuffer means Windows shows its basic display at 1024x768:
+  the virtio GPU stopped. Screenshots and input work at that size; tell the user.
 - `vm_sign_in` types the account's password at a login or lock screen. The password is never shown.
 - `vm_events` tells what happened: the login screen, a locked screen, a system prompt, a lost agent, the display
-  showing a new size.
+  showing a new size or falling back to the firmware framebuffer, Windows drivers OSMates installs.
 - Coordinates are pixels of what the display shows now. After `vm_resize`, or an event that the display shows a new
   size, wait until the screen is stable and take a new screenshot before you click.
 - `vm_resize` changes the display size of any machine with a display, and a Windows machine's scale. At the login

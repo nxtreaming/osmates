@@ -133,8 +133,7 @@ extension DaemonRequest {
         case .openGuestStream(_, let port): ["port": AuditValue(port)]
         case .changeForwards(_, let add, let remove): AuditDetail.forwards(adding: add, removing: remove)
         case .cloneMachine(let request): AuditDetail.clone(request)
-        case .startMachine(_, let options):
-            ["window": AuditValue(options.opensWindow), "network": AuditValue(!options.withoutNetwork)]
+        case .startMachine(_, let options): AuditDetail.start(options)
         case .createSnapshot(_, let name, let memory):
             ["memory": AuditValue(memory)].merging(name.map { ["name": AuditValue($0)] } ?? [:]) { _, new in new }
         case .revertSnapshot(_, let snapshot), .deleteSnapshot(_, let snapshot), .snapshotScreen(_, let snapshot):

@@ -218,10 +218,12 @@ public struct DisplayState: Codable, Hashable, Sendable {
     public var undrawn: String?
     // Between two sizes, while no frame is good for pointer input (ADR-0108).
     public var isResizing: Bool
+    // Which framebuffer shows on the engine; nil on Virtualization.framework (ADR-0114).
+    public var source: DisplaySource?
 
     public init(
         frame: FrameID, width: Int, height: Int, pointer: DisplayPoint? = nil, undrawn: String? = nil,
-        isResizing: Bool = false
+        isResizing: Bool = false, source: DisplaySource? = nil
     ) {
         self.frame = frame
         self.width = width
@@ -229,7 +231,15 @@ public struct DisplayState: Codable, Hashable, Sendable {
         self.pointer = pointer
         self.undrawn = undrawn
         self.isResizing = isResizing
+        self.source = source
     }
+}
+
+// The engine's two framebuffers: the firmware's ramfb, which Windows' basic display draws on, and the virtio GPU's
+// scanout (ADR-0030, ADR-0114).
+public enum DisplaySource: String, Codable, Hashable, Sendable {
+    case firmware
+    case gpu
 }
 
 extension DisplayState {

@@ -82,6 +82,12 @@ public actor VirtualMachineRunner {
         public var pathSteady: Duration
         public var pathWait: Duration
         public var lossJoinEvery: Duration
+        public var driverPassLimit: Duration
+        public var driverDisplayWait: Duration
+        public var installerRetryEvery: Duration
+        public var installerRetryFor: Duration
+        // How long after a boot's login screen or sign-in its GPU may still draw first (ADR-0114).
+        public var gpuDrawsAfterLogin: Duration
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
@@ -111,7 +117,9 @@ public actor VirtualMachineRunner {
             videoRoomCheck: Duration = .seconds(10), videoEndLimit: Duration = .seconds(2),
             wakeRecheck: Duration = .seconds(10), pathSteady: Duration = .seconds(10),
             pathWait: Duration = .seconds(120),
-            lossJoinEvery: Duration = .seconds(60)
+            lossJoinEvery: Duration = .seconds(60), driverPassLimit: Duration = .seconds(15 * 60),
+            driverDisplayWait: Duration = .seconds(30), installerRetryEvery: Duration = .seconds(15),
+            installerRetryFor: Duration = .seconds(2 * 60), gpuDrawsAfterLogin: Duration = .seconds(10)
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -158,6 +166,11 @@ public actor VirtualMachineRunner {
             self.pathSteady = pathSteady
             self.pathWait = pathWait
             self.lossJoinEvery = lossJoinEvery
+            self.driverPassLimit = driverPassLimit
+            self.driverDisplayWait = driverDisplayWait
+            self.installerRetryEvery = installerRetryEvery
+            self.installerRetryFor = installerRetryFor
+            self.gpuDrawsAfterLogin = gpuDrawsAfterLogin
         }
     }
 
@@ -224,6 +237,16 @@ public actor VirtualMachineRunner {
     // The guest's step of a disk growth: the call in flight, and whether this run is done with it (ADR-0088).
     var partitionGrowing: Task<Void, Never>?
     var partitionGrowthSettled = false
+    // The app's Windows driver files, the pass's cuts in this run, whether it ended, and the guest restarts seen;
+    // display reports the pass held, a fall back waiting for the agent, and this boot's display (ADR-0114).
+    let windowsDriverFiles: (any WindowsDriverFiles)?
+    let driverSet: WindowsDriverSet
+    var driverPassCuts = 0
+    var driverPassSettled = false
+    var isInstallingDrivers = false
+    var guestRestarts = 0
+    var heldDisplaySource: DisplaySource?
+    var bootDisplay = BootDisplay()
     // What the guest's agent last named of its USB controllers, for a machine whose saved memory needs their driver
     // (ADR-0079).
     var usbControllers: [GuestUSBController]?
@@ -411,8 +434,12 @@ public actor VirtualMachineRunner {
         showWindow: @escaping @Sendable () async -> Void = {},
         shareEvents: ShareEventReplay.Host? = nil,
         idleSleep: (any IdleSleepPrevention)? = nil,
-        internetPath: (any HostInternetPath)? = nil
+        internetPath: (any HostInternetPath)? = nil,
+        windowsDriverFiles: (any WindowsDriverFiles)? = nil,
+        driverSet: WindowsDriverSet = .current
     ) {
+        self.windowsDriverFiles = windowsDriverFiles
+        self.driverSet = driverSet
         self.shareEvents = shareEvents
         self.idleSleep = idleSleep
         self.internetPath = internetPath
@@ -471,6 +498,7 @@ public actor VirtualMachineRunner {
         publish {
             $0.display = assignment.spec.display
             $0.shortcuts = ShortcutProfile.effective(assignment.spec.shortcuts, for: assignment.spec.system)
+            $0.isBasicDisplay = assignment.spec.basicDisplay == true
         }
         await startClipboard(assignment.spec.clipboard ?? .off)
         defer { finishReports() }
@@ -507,7 +535,8 @@ public actor VirtualMachineRunner {
             let windowInputReader = Task { await readWindowInputs(from: machine) }
             defer { windowInputReader.cancel() }
             await startShares(assignment.spec.shares ?? [], outside: assignment.protectedFolders, on: machine)
-            if let display = assignment.spec.display {
+            // Windows' basic display keeps the firmware's size (ADR-0114).
+            if let display = assignment.spec.display, assignment.spec.basicDisplay != true {
                 recordedDisplay = display
                 resizing = DisplayResizing(
                     machine: machine, display: display, engine: assignment.spec.boot.engine,
@@ -615,6 +644,8 @@ public actor VirtualMachineRunner {
                     restartedAt = .now
                     quiet.started(at: .now)
                     hasPanicked = false
+                    guestRestarts += 1
+                    await displayRestarted()
                     await noteRestart(lastScreen)
                 case .guestKernelFault(let fault):
                     await note(fault)
@@ -622,6 +653,8 @@ public actor VirtualMachineRunner {
                     await noteSound(report)
                 case .soundUnavailable(let reason):
                     await noteSoundUnavailable(reason)
+                case .displaySourceChanged(let source):
+                    await noteDisplaySource(source)
                 }
             }
             monitor?.cancel()
@@ -1592,6 +1625,10 @@ public actor VirtualMachineRunner {
             await resizing?.userSignedIn()
             startPartitionGrowth()
         }
+        switch event {
+        case .loginScreen, .signedIn: checkGPUDrew()
+        default: break
+        }
     }
 
     // Unknown when the agent does not answer in time, which counts as nobody.
@@ -1612,6 +1649,8 @@ public actor VirtualMachineRunner {
     private enum AgentState {
         case unavailable(problem: HostText?)
         case updating(from: GuestAgentIdentity, to: GuestAgentPackage, since: SuspendingClock.Instant)
+        // The agent of the app's build answers the driver pass only, until it ends (ADR-0114).
+        case installingDrivers(any GuestAgent, GuestAgentIdentity, since: SuspendingClock.Instant)
         case ready(any GuestAgent, GuestAgentIdentity)
         case refused(Refusal)
     }
@@ -1692,6 +1731,11 @@ public actor VirtualMachineRunner {
                     left = max(left, timing.agentUpdateWait - guestTime(since: since))
                 }
                 problem = "The guest agent is being updated from \(from) to \(to); try again in a moment."
+            case .installingDrivers(_, _, let since):
+                if throughUpdates {
+                    left = max(left, timing.driverPassLimit - guestTime(since: since))
+                }
+                problem = "\(installingDriversText); try again in a moment."
             case .unavailable(let reason):
                 startConnectStep()
                 problem =
@@ -1830,6 +1874,17 @@ public actor VirtualMachineRunner {
         connectedAt = .now
         heartbeatSentAt = nil
         renewAccessibilityEpoch()
+        // The pass's replies are the agent's, and it serves once the pass ended (ADR-0114).
+        if driverPassIsDue {
+            setAgent(.installingDrivers(agent, identity, since: .now))
+            await installDrivers(with: agent)
+            guard agent.isConnected else { return false }
+            // A restart cut it: the guest's next agent takes it up.
+            guard driverPassSettled else {
+                connection.updater.close()
+                return false
+            }
+        }
         // Before the agent is ready, so that whoever waits for it finds the event.
         if announcedAgent != identity.build {
             announcedAgent = identity.build
@@ -2020,10 +2075,13 @@ public actor VirtualMachineRunner {
         case .updating:
             observation.silentSince = nil
             observation.stillSince = nil
+        case .installingDrivers(let agent, _, _) where agent.isConnected:
+            observation.silentSince = nil
+            observation.stillSince = nil
         case .refused(let refusal) where refusal.connection?.isConnected == true:
             observation.silentSince = nil
             observation.stillSince = nil
-        case .ready, .refused, .unavailable:
+        case .ready, .refused, .unavailable, .installingDrivers:
             startConnectStep()
             await noteClipboard(nil)
             await noticeSilence(of: machine)
@@ -2055,6 +2113,7 @@ public actor VirtualMachineRunner {
                 if heartbeatSentAt.map(quiet.answered(since:)) ?? true {
                     heartbeatSentAt = .now
                 }
+                let sentAt = SuspendingClock.now
                 let reply = await Result { try await agent.sessionState(within: timing.heartbeatReplyDeadline) }
                 hearAgent()
                 let answered =
@@ -2063,7 +2122,7 @@ public actor VirtualMachineRunner {
                     heartbeatSentAt = nil
                 }
                 if case .success(let session) = reply {
-                    await heard(session, from: identity)
+                    await heard(session, from: identity, sentAt: sentAt)
                 } else {
                     await noteClipboard(nil)
                 }
@@ -2072,10 +2131,13 @@ public actor VirtualMachineRunner {
         }
     }
 
-    private func heard(_ session: GuestSessionState, from identity: GuestAgentIdentity) async {
+    private func heard(_ session: GuestSessionState, from identity: GuestAgentIdentity, sentAt: SuspendingClock.Instant)
+        async
+    {
         if observation.reportedLost {
             await record(.agentConnected(agent: identity.description))
         }
+        await judgeFallBack(answeredAfter: sentAt)
         startClockStep()
         await keepClock(in: session)
         observation.connected = true
@@ -2097,8 +2159,13 @@ public actor VirtualMachineRunner {
 
     // What the current connection last heard of the agent.
     private func hearAgent() {
-        if case .ready(let agent, _) = agent, let heard = agent.lastHeard {
-            quiet.heard(at: heard)
+        switch agent {
+        case .ready(let agent, _), .installingDrivers(let agent, _, _):
+            if let heard = agent.lastHeard {
+                quiet.heard(at: heard)
+            }
+        default:
+            break
         }
     }
 
@@ -2577,6 +2644,11 @@ extension VirtualMachineRunner: MachineControl {
     public func resizeDisplay(_ requested: DisplaySpec) async throws -> DisplayResizeResult {
         guard let machine, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
         try refuseWhilePaused()
+        if assignment?.spec.basicDisplay == true {
+            throw ServiceError.invalidInput(
+                "\(machineName) runs on its basic display, which keeps the firmware's size; start it again without the "
+                    + "basic display to change the size.")
+        }
         guard let resizing else { throw ServiceError.displayUnavailable(id) }
         do {
             try await resizing.validate(requested)
@@ -2604,6 +2676,10 @@ extension VirtualMachineRunner: MachineControl {
                 throw ServiceError.machinePaused(id, pauseReason.description, reason: pauseReason)
             }
             if includingMemory {
+                // An engine that cannot save this run's memory, such as a run on the basic display (ADR-0114).
+                if case .unsupported(let reason) = memorySaving {
+                    throw ServiceError.memoryNotSaved(machineName, reason: reason)
+                }
                 try checkRoomForMemory(in: directory)
                 if let refusal {
                     throw ServiceError.memoryNotSaved(machineName, reason: "\(refusal)")
@@ -3026,7 +3102,7 @@ extension VirtualMachineRunner: MachineControl {
                 startConnectStep()
             case .unavailable:
                 startConnectStep()
-            case .ready, .updating:
+            case .ready, .updating, .installingDrivers:
                 break
             }
             let left = deadline - .now
@@ -3130,6 +3206,8 @@ extension VirtualMachineRunner: MachineControl {
             return GuestAgentStatus(
                 identity: from, update: .updating(to: to.description),
                 problem: "The guest agent is being updated from \(from) to \(host: to.description).")
+        case .installingDrivers(_, let identity, _):
+            return GuestAgentStatus(identity: identity, problem: HostText(host: installingDriversText + "."))
         case .refused(let refusal):
             return GuestAgentStatus(
                 identity: refusal.identity, update: refusal.failedUpdate.map { .failed(reason: $0) },

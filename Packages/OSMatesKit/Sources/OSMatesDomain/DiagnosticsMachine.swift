@@ -72,6 +72,10 @@ public struct DiagnosticsMachine: Encodable, Hashable, Sendable {
     public var preset: String?
     public var hasWorkspace: Bool
     public var partitionGrowth: UInt64?
+    // The Windows driver set's id and each step's result, and a set a revert undid (ADR-0114).
+    public var windowsDrivers: String?
+    public var windowsDriverResults: [String]?
+    public var windowsDriversUndone: String?
     public var firstAgentAnswer: Date?
     public var lastBuild: AppBuild?
     public var isEphemeral: Bool?
@@ -119,6 +123,9 @@ public struct DiagnosticsMachine: Encodable, Hashable, Sendable {
         preset = configuration?.preset?.rawValue
         hasWorkspace = configuration?.workspace != nil
         partitionGrowth = configuration?.partitionGrowth?.diskSize
+        windowsDrivers = configuration?.windowsDrivers?.set
+        windowsDriverResults = configuration?.windowsDrivers?.results.map(\.spoken)
+        windowsDriversUndone = configuration?.windowsDriversUndone
         firstAgentAnswer = configuration?.firstAgentAnswer
         lastBuild = configuration?.lastBuild
         isEphemeral = configuration?.isEphemeral

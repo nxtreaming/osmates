@@ -298,6 +298,15 @@ public enum AuditDetail {
         ["choices": .object(choices.mapValues { AuditValue($0.rawValue) })]
     }
 
+    public static func start(_ options: StartOptions) -> Detail {
+        var detail: Detail = [
+            "window": AuditValue(options.opensWindow), "network": AuditValue(!options.withoutNetwork),
+        ]
+        if options.basicDisplay { detail["basicDisplay"] = AuditValue(true) }
+        if options.installsDrivers { detail["installsDrivers"] = AuditValue(true) }
+        return detail
+    }
+
     public static func job(_ request: JobRequest) -> Detail {
         switch request {
         case .createMachine(let machine): machineRequest(machine)
@@ -305,10 +314,7 @@ public enum AuditDetail {
         case .cloneMachine(let request): clone(request)
         case .deleteMachine(let name): ["name": AuditValue(name)]
         case .startMachine(_, let readiness, let options):
-            [
-                "readiness": AuditValue(readiness.rawValue), "window": AuditValue(options.opensWindow),
-                "network": AuditValue(!options.withoutNetwork),
-            ]
+            start(options).merging(["readiness": AuditValue(readiness.rawValue)]) { _, new in new }
         case .suspend: [:]
         case .snapshot(_, let name, let memory):
             name.map { ["name": AuditValue($0), "memory": AuditValue(memory)] } ?? ["memory": AuditValue(memory)]

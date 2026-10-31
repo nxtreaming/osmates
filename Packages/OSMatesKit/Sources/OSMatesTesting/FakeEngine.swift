@@ -262,6 +262,8 @@ public final class FakeMachine: RunningMachine {
         var restored = RestoredMemory(
             savedAt: Date(timeIntervalSince1970: 1_790_000_000), interruptController: .frameworkState)
         var consumed = 0
+        // The engine's framebuffer, which the display's state names (ADR-0114).
+        var displaySource: DisplaySource?
     }
 
     // Calls that wait while it is on, until it is released.
@@ -291,6 +293,20 @@ public final class FakeMachine: RunningMachine {
         (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
         (windowInputs, windowInputContinuation) = AsyncStream.makeStream(of: WindowInput.self)
         guest.whenPoweredOff = { [weak self] eventDelay in self?.powerOff(eventAfter: eventDelay) }
+        guest.whenGuestRestarts = { [weak self] in self?.emit(.restarted(lastScreen: nil)) }
+    }
+
+    // The framebuffer the display's state names; `report` also sends the engine's report of it.
+    public var displaySource: DisplaySource? {
+        get { state.withLock { $0.displaySource } }
+        set { state.withLock { $0.displaySource = newValue } }
+    }
+
+    public func show(_ source: DisplaySource, reporting report: Bool = true) {
+        displaySource = source
+        if report {
+            emit(.displaySourceChanged(source))
+        }
     }
 
     public var stopRequests: Int {
@@ -860,7 +876,7 @@ public final class FakeMachine: RunningMachine {
             }
             return DisplayState(
                 frame: state.frame, width: shown.width, height: shown.height, pointer: placed,
-                undrawn: state.undrawn, isResizing: state.isResizing)
+                undrawn: state.undrawn, isResizing: state.isResizing, source: state.displaySource)
         }
     }
 

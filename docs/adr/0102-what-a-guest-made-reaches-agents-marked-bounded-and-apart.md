@@ -19,8 +19,11 @@
   [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): `ServiceError.text` is its
   explanation's text, whose problem is `HostText`, so each case is worded once; an error result's structured content
   carries `error`, whose `message` marks the guest's words inline.
-  The `tools/list` sizes and digests in the evidence are those after roadmap FX-46's amendment of
-  [ADR-0047](0047-library-window-and-machine-creator.md), whose `vm_create` says macos downloads tens of GB, after
+  The `tools/list` sizes and digests in the evidence are those after
+  [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md)'s
+  `vm_snapshots` sentence on the snapshot before new Windows drivers, after
+  roadmap FX-46's amendment of [ADR-0047](0047-library-window-and-machine-creator.md), whose `vm_create` says macos
+  downloads tens of GB, after
   [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md)'s
   `vm_create` fields for an edition, a product key, a language, a region, keyboards and a zone, and `type_text` and
   `input_actions` typing on the guest's layout, after
@@ -45,10 +48,10 @@
   (`cutsWhatGuestInfoNames`, `cutsAnAgentsErrorMessage`, `cutsAHellosErrorMessage`), `GuestAgentClientNetworkTests`;
   `IntegrationTests.GuestData` on a Debian 13 machine of the library and the Windows suite's `guest-data` step on a
   clone of `winbase-dd8add0`, both through `osmates mcp`. `tools/list` as a 2025-06-18 client gets it, which carries no
-  server version, is 53,980 bytes for the full profile (SHA-256
-  `15d88bd6872c194394945e31aff3a2ad3e43f47c856c6d2306cf9f6b947224a2`), 44,030 for operator
-  (`98cee367ee131a2419472a73f4ffc02611f93e359dd846c92760b368f88787f8`) and 14,409 for read-only
-  (`1cff00f9b38867a553b4a35d2b8edd676ce3608e175cfc097f74511abeab2249`), the same bytes before and after the hostile
+  server version, is 54,020 bytes for the full profile (SHA-256
+  `b80b866472a194c72cdfd321e72db4316c9fb09253165b89046d97a5f1af49a6`), 44,070 for operator
+  (`d6f10fa687e1125d87ea4c493ea672079b7c9cc30736fb3a18206c22202de334`) and 14,449 for read-only
+  (`c026b04bdc8cf7e549692d484ad99fed92a2ea41510491323a03491ac1914512`), the same bytes before and after the hostile
   guest. `MCPFuzzTests` with the `guest-data` target, whose seven seeds put a result together as the tools do, from a
   program's streams, a file's pages, the clipboard, the screen's lines, guest/info, a log, a spent budget, bytes that
   are not UTF-8 and cut quotes, and read it back as `GuestMarkupScan` and a client do. Its first run stopped on

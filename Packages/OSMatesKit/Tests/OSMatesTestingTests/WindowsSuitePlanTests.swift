@@ -123,9 +123,10 @@ struct WindowsSuitePlanTests {
         #expect(
             steps.map(\.id) == [
                 "install", "secure-boot-store", "first-desktop", "agent", "agent-file", "network", "ssh", "forwards",
-                "smbios", "processors", "clock", "device-ids", "file-copy", "workspace", "agent-update",
-                "agent-silence", "agent-down", "stops", "diagnostics", "restarts", "power-supply", "secure-boot",
-                "display", "sound", "pause", "activity", "host-sleep", "desktop-programs", "desktop-run", "paste",
+                "smbios", "processors", "clock", "device-ids", "windows-drivers", "file-copy", "workspace",
+                "agent-update", "agent-silence", "agent-down", "stops", "diagnostics", "restarts", "power-supply",
+                "secure-boot", "display", "graphics", "display-fallback", "basic-display", "sound", "pause",
+                "activity", "host-sleep", "desktop-programs", "desktop-run", "paste",
                 "audit", "recording", "clipboard", "elements", "guest-data", "shares", "shares-reads", "share-events",
                 "click", "wheel",
                 "keyboard-wake", "typing", "throughput", "disk", "trim", "disk-fragment", "disk-snapshot",
@@ -142,7 +143,7 @@ struct WindowsSuitePlanTests {
         // The recording drives Notepad after the trail's step (ADR-0101).
         #expect(try step("recording").needs == [.desktop])
         #expect(try step("stops").needs == [.desktop])
-        #expect(try step("diagnostics").needs == [.agent] && steps.count == 70)
+        #expect(try step("diagnostics").needs == [.agent] && steps.count == 74)
         // WE-09: the wheel's parts of a notch after the click (ADR-0113).
         #expect(try step("wheel").needs == [.desktop])
         #expect(steps.map(\.id).firstIndex(of: "wheel") == steps.map(\.id).firstIndex(of: "click").map { $0 + 1 })
@@ -177,13 +178,24 @@ struct WindowsSuitePlanTests {
         #expect(try step("share-events") == Plan.Step("share-events", needs: [.agent]))
         #expect(try step("workspace") == Plan.Step("workspace", needs: [.desktop]))
         #expect(try step("moved-bundle").needs == [.bitLocker])
+        // WG-09 and WG-10: the driver pass after the device IDs, and the display's three after `display`, the
+        // graphics' probes from make integration (ADR-0114).
+        #expect(try step("windows-drivers") == Plan.Step("windows-drivers", needs: [.agent]))
+        #expect(ids.firstIndex(of: "windows-drivers") == ids.firstIndex(of: "device-ids").map { $0 + 1 })
+        #expect(
+            try step("graphics") == Plan.Step("graphics", needs: [.desktop], setting: "OSMATES_GRAPHICS_PROBES"))
+        #expect(try step("display-fallback") == Plan.Step("display-fallback", needs: [.desktop]))
+        #expect(try step("basic-display") == Plan.Step("basic-display", needs: [.desktop]))
+        let display = try #require(ids.firstIndex(of: "display"))
+        #expect(Array(ids[display...].prefix(4)) == ["display", "graphics", "display-fallback", "basic-display"])
         // FX-26: the clock's step stops and starts the machine, and leaves its zone as it found it (ADR-0065).
         #expect(try step("clock") == Plan.Step("clock", needs: [.agent]))
         // WE-06: after fio's measures, on a disk not yet in pieces (ADR-0075).
         #expect(try step("trim") == Plan.Step("trim", needs: [.agent]))
         #expect(
             steps.compactMap { step in step.setting.map { "\(step.id) \($0)" } } == [
-                "agent-update OSMATES_AGENT_VARIANT", "disk OSMATES_FIO_MSI", "servicing-stop OSMATES_WINDOWS_UPDATE",
+                "agent-update OSMATES_AGENT_VARIANT", "graphics OSMATES_GRAPHICS_PROBES", "disk OSMATES_FIO_MSI",
+                "servicing-stop OSMATES_WINDOWS_UPDATE",
             ])
         // FX-29: the restart loop before BitLocker is on, and the stop over a staged update last, BitLocker on.
         #expect(try step("restart-loop") == Plan.Step("restart-loop", needs: [.agent]))
@@ -197,7 +209,9 @@ struct WindowsSuitePlanTests {
         #expect(try step("disk-grow") == Plan.Step("disk-grow", needs: [.bitLocker, .desktop]))
 
         // A kept clone runs every step but install, first-desktop and the ISO's own by default.
-        let settings: Set<String> = ["OSMATES_AGENT_VARIANT", "OSMATES_FIO_MSI", "OSMATES_WINDOWS_UPDATE"]
+        let settings: Set<String> = [
+            "OSMATES_AGENT_VARIANT", "OSMATES_GRAPHICS_PROBES", "OSMATES_FIO_MSI", "OSMATES_WINDOWS_UPDATE",
+        ]
         let kept = Plan.plan(
             steps, mode: .machine, selection: nil, settings: settings, madeTheMachine: false, base: Self.manifest())
         #expect(

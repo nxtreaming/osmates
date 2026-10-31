@@ -61,6 +61,10 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var keepsMacAwake: Bool?
     // osmatesd starts it without a window when the person logs in to the Mac; absent is off (ADR-0123).
     public var startsAtLogin: Bool?
+    // The app's Windows driver set the guest got, and when, after which snapshot; nil is unknown (ADR-0114).
+    public var windowsDrivers: WindowsDriverRecord?
+    // The id of the app's set a revert took away, which then installs only when a start asks (ADR-0114).
+    public var windowsDriversUndone: String?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -96,7 +100,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         recording: RecordingSetting? = nil,
         sound: SoundSettings? = nil,
         keepsMacAwake: Bool? = nil,
-        startsAtLogin: Bool? = nil
+        startsAtLogin: Bool? = nil,
+        windowsDrivers: WindowsDriverRecord? = nil,
+        windowsDriversUndone: String? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -135,6 +141,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.sound = sound
         self.keepsMacAwake = keepsMacAwake
         self.startsAtLogin = startsAtLogin
+        self.windowsDrivers = windowsDrivers
+        self.windowsDriversUndone = windowsDriversUndone
         self.processor = processor ?? ProcessorModel.standard(for: engine)
     }
 

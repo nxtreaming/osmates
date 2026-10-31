@@ -622,6 +622,8 @@ public actor MachineLibrary {
         try await gate.allowLaunch()
         var machine = try newMachine(for: creation, template: template)
         machine.source = ImageSource(image: WindowsInstallation.catalogID, build: setup.build, windows: setup)
+        // The first logon installs the app's driver set from the answer disc (ADR-0114).
+        machine.windowsDrivers = .setup(of: .current)
         let answers = WindowsAnswerFile(
             computerName: machine.name.uppercased(), user: machine.account.user, password: password,
             scale: machine.display?.scale ?? 1, setup: setup, productKey: productKey)
@@ -1201,6 +1203,9 @@ public actor MachineLibrary {
         if let snapshot {
             clone.diskSize = snapshot.hardware.diskSize
             clone.partitionGrowth = snapshot.partitionGrowth
+            // The guest's drivers are the snapshot's (ADR-0114).
+            clone.windowsDrivers = snapshot.windowsDrivers
+            clone.windowsDriversUndone = nil
         }
         // A clone of a snapshot holds the state the snapshot keeps, as after a revert (ADR-0094).
         clone.lastBuild = isEphemeral ? nil : (snapshot == nil ? source.lastBuild : appBuild)
@@ -1372,13 +1377,13 @@ public actor MachineLibrary {
 
     public func newSnapshot(
         named name: String?, origin: SnapshotOrigin = .manual, hardware: MachineHardware, includingMemory: Bool,
-        partitionGrowth: PartitionGrowth? = nil
+        partitionGrowth: PartitionGrowth? = nil, windowsDrivers: WindowsDriverRecord? = nil
     ) throws -> SnapshotRecord {
         let now = Date.now
         let record = SnapshotRecord(
             name: name ?? origin.automaticName ?? now.formatted(.iso8601), createdAt: now,
             includesMemory: includingMemory, hostBuild: includingMemory ? hostBuild : nil, origin: origin,
-            hardware: hardware, partitionGrowth: partitionGrowth)
+            hardware: hardware, partitionGrowth: partitionGrowth, windowsDrivers: windowsDrivers)
         do {
             try record.validate()
         } catch {
@@ -1502,6 +1507,15 @@ public actor MachineLibrary {
         }
         current.diskSize = snapshot.hardware.diskSize
         current.partitionGrowth = snapshot.partitionGrowth
+        // The guest's drivers are the snapshot's; a revert that takes the app's set away keeps it from installing by
+        // itself again (ADR-0114).
+        let set = WindowsDriverSet.current.id
+        if snapshot.windowsDrivers?.set == set {
+            current.windowsDriversUndone = nil
+        } else if recorded.windowsDrivers?.set == set {
+            current.windowsDriversUndone = set
+        }
+        current.windowsDrivers = snapshot.windowsDrivers
         // The snapshot keeps the state it goes back to, so its next start saves nothing (ADR-0094).
         let recordedBuild = recordsBuild(in: &current)
         if current != recorded || recordedBuild {
@@ -1702,6 +1716,14 @@ public actor MachineLibrary {
         case .volumeCannotClone(let volume): .diskGrowthNeedsClones(name, volume: volume)
         default: .diskLayoutNotGrowable(name, reason: problem.description)
         }
+    }
+
+    // A pass's end, which stands until another set's; a set a revert took away is the record's again (ADR-0114).
+    public func recordWindowsDrivers(_ record: WindowsDriverRecord, of id: VirtualMachineID) async throws {
+        guard var current = try await machines().first(where: { $0.id == id }) else { return }
+        current.windowsDrivers = record
+        current.windowsDriversUndone = nil
+        try await storing { [current] in try await store.update(current) }
     }
 
     // Only for the growth still pending; returns whether a later start tries again.

@@ -2373,6 +2373,9 @@
         }
       }
     },
+    "Saved before OSMates installed Windows drivers %@" : {
+
+    },
     "Save…" : {
 
     },
@@ -2637,6 +2640,9 @@
 
     },
     "Start this machine when you log in" : {
+
+    },
+    "Start with Basic Display" : {
 
     },
     "Start Without Network" : {

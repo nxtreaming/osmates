@@ -32,6 +32,8 @@
   a wake a guest that was connected and is not, in two checks 10 s apart while the Mac's own path is steady through a
   route that is not a tunnel, joins its network again once; an attachment dropped after the start window joins again,
   at most once a minute, once the guest runs; the clock is also set after every full wake of the Mac.
+  Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a
+  start's options also say `basicDisplay` and `installsDrivers`, the person's only.
 - Date: 2026-10-24
 - Evidence: `VmnetCallsTests`, `VmnetErrorTests`, `VmnetNetworkProviderTests`, `NetworkSpecTests`
   (`takesAnExternalInterfaceOnASharedNetwork`), `HostNetworkProblemTests`, `GuestReadinessCheckTests`,

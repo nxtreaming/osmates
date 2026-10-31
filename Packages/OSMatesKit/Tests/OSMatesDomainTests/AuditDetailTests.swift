@@ -154,6 +154,19 @@ import Testing
         #expect(AuditValue(String(repeating: "x", count: 5000)).string?.hasSuffix("…") == true)
     }
 
+    // A basic display start and a forced driver set are in a start's detail, and only when asked (ADR-0114).
+    @Test func recordsAStartsBasicDisplayAndDrivers() {
+        let options = StartOptions(withoutNetwork: true, basicDisplay: true, installsDrivers: true)
+        #expect(
+            AuditDetail.start(options) == [
+                "window": true, "network": false, "basicDisplay": true, "installsDrivers": true,
+            ])
+        #expect(AuditDetail.start(StartOptions()) == ["window": true, "network": true])
+        #expect(
+            AuditDetail.job(.startMachine(name: "dev", readiness: .agent, options: options))
+                == AuditDetail.start(options).merging(["readiness": "agent"]) { _, new in new })
+    }
+
     @Test func buildsJobEndsWithoutSummaryOrProgress() {
         let run = RunResult(
             clone: "dev-run-1", exit: GuestProcessState(isRunning: false, exitCode: 0), copiedOut: [])

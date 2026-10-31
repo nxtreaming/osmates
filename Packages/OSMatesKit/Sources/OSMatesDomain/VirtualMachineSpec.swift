@@ -41,6 +41,11 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     // The KLID of the keyboard Windows was installed with first; nil for a machine made before ADR-0115 or another
     // system, which the worker types on US for when the guest cannot tell its layout.
     public var guestKeyboard: String?
+    // A Windows machine on the engine without its virtio GPU, on Windows' basic display; a spec file may leave it out,
+    // which has the GPU (ADR-0114).
+    public var basicDisplay: Bool?
+    // The app's Windows driver set the worker installs once the agent answers, after the snapshot named (ADR-0114).
+    public var windowsDriverPass: WindowsDriverPass?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -66,7 +71,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         macGuestTools: Bool? = nil,
         sound: SoundSettings? = nil,
         keepsMacAwake: Bool? = nil,
-        guestKeyboard: String? = nil
+        guestKeyboard: String? = nil,
+        basicDisplay: Bool? = nil,
+        windowsDriverPass: WindowsDriverPass? = nil
     ) {
         self.id = id
         self.name = name
@@ -92,6 +99,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.sound = sound
         self.keepsMacAwake = keepsMacAwake
         self.guestKeyboard = guestKeyboard
+        self.basicDisplay = basicDisplay
+        self.windowsDriverPass = windowsDriverPass
     }
 
     public func validate() throws {
@@ -169,6 +178,24 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         if sound != nil, boot.engine != .hypervisor {
             throw VirtualMachineSpecError.invalidSound(.notOnThisEngine)
         }
+        try validateWindowsDisplayAndDrivers()
+    }
+
+    private func validateWindowsDisplayAndDrivers() throws {
+        let isWindowsOnEngine = boot.engine == .hypervisor && guestSystem == .windows
+        if basicDisplay == true {
+            guard isWindowsOnEngine else { throw VirtualMachineSpecError.basicDisplayNotHere }
+            guard display != nil else { throw VirtualMachineSpecError.basicDisplayWithoutDisplay }
+            guard windowsDriverPass == nil else { throw VirtualMachineSpecError.driversOnBasicDisplay }
+        }
+        if windowsDriverPass != nil, !isWindowsOnEngine {
+            throw VirtualMachineSpecError.driversNotHere
+        }
+    }
+
+    // A display that is not Windows' basic display (ADR-0114).
+    public var hasVirtioGPU: Bool {
+        display != nil && basicDisplay != true
     }
 
     public static let minimumMemorySize: UInt64 = 128 * 1024 * 1024
@@ -420,6 +447,10 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case noProcessor
     case invalidProcessor(ProcessorModelError)
     case invalidSound(SoundError)
+    case basicDisplayNotHere
+    case basicDisplayWithoutDisplay
+    case driversNotHere
+    case driversOnBasicDisplay
 }
 
 extension VirtualMachineSpecError: CustomStringConvertible {
@@ -462,6 +493,14 @@ extension VirtualMachineSpecError: CustomStringConvertible {
             error.description
         case .invalidSound(let error):
             error.description
+        case .basicDisplayNotHere:
+            "Only a Windows machine on OSMates' engine starts on its basic display, without its virtio GPU."
+        case .basicDisplayWithoutDisplay:
+            "A machine without a display has no basic display to start on."
+        case .driversNotHere:
+            "Only a Windows machine on OSMates' engine installs the app's Windows drivers."
+        case .driversOnBasicDisplay:
+            "A start on the basic display installs no drivers."
         }
     }
 }

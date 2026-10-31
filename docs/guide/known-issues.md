@@ -40,6 +40,18 @@ A USB device you plug into your Mac, such as a webcam, a microphone or a drive, 
 
 No workaround yet.
 
+## WebGPU finds no adapter in Windows
+
+Edge and WebView2 in a Windows machine draw on WARP, Windows' software renderer, which Chromium offers no WebGPU adapter on: `navigator.gpu.requestAdapter()` returns null. WebGL works, in software.
+
+No workaround yet.
+
+## OpenGL programs in Windows get OpenGL 1.1
+
+Windows on Arm has no OpenGL driver for the machine's GPU, so OpenGL programs, x64 and Arm64 alike, get Windows' own OpenGL 1.1 in software.
+
+Workaround: install Microsoft's OpenCL, OpenGL and Vulkan Compatibility Pack from the Microsoft Store in the machine. OpenGL programs then get OpenGL 4.6 on Direct3D 12.
+
 ## Games with kernel anti-cheat don't run
 
 Games whose anti-cheat runs in the kernel refuse to run in a virtual machine.

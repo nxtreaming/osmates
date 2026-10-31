@@ -23,6 +23,9 @@
   Point 14 is amended by
   [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): input's bound
   adds a key interval, 10 ms, for each wheel report a request can make.
+  Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md):
+  the driver pass's replies count as the agent's, so waits for the agent and the silence watch wait through it, within
+  its 15 minutes of guest time.
 - Date: 2026-10-22
 - Evidence: the agent's tests (`a_repeated_start_answers_without_starting`, `a_first_start_refuses_an_id_in_use`,
   `a_repeated_start_never_spawns`, `a_repeated_start_waits_for_the_first`,

@@ -89,7 +89,8 @@ machines.
   `vm info` shows. `Win32_BIOS.SerialNumber`, `IdentifyingNumber` and the board's and the chassis's serial numbers give
   the serial number.
 - A machine keeps its UUID and serial number across starts, resets, snapshots, reverts and moves of its bundle. A clone
-  and a throwaway run get new ones, so Windows sees another machine. OSMates does not activate Windows (WG-12).
+  and a throwaway run get new ones, so Windows sees another machine. OSMates does not activate Windows
+  ([ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md)).
 - The names and the chassis type feed Windows' hardware IDs, and WMI reports the serial number, so none of them changes
   once released. After release, a change to the devices every machine gets is a new board. By Microsoft's guidance it
   then gets a new baseboard product, and that change's ADR says how.

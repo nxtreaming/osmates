@@ -64,4 +64,56 @@ import Testing
         #expect(audited?.op == "notStartedAtLogin")
         #expect(audited?.detail["reason"] == AuditValue(explanation.description))
     }
+
+    // ADR-0114: a pass names its set and the snapshot that undoes it; a failed tool's output stays the guest's words.
+    @Test func saysWhatTheDriverPassDidWithTheGuestsWordsApart() throws {
+        let pass = WindowsDriverPass(
+            set: "0123456789abcdef", name: "virtio-win 0.1.302 and WinFsp 2.1", snapshot: UUID(), snapshotName: "Before"
+        )
+        let installing = VirtualMachineEvent.Kind.windowsDriversInstalling(set: pass.name, snapshot: "Before")
+        #expect(
+            installing.description
+                == "installing Windows drivers virtio-win 0.1.302 and WinFsp 2.1 after snapshot \"Before\"")
+        #expect(installing.audited?.op == "windowsDriversInstalling")
+        let report = WindowsDriverReport(
+            pass,
+            results: [
+                WindowsDriverResult(item: .viogpudo, outcome: .installed, exitCode: 0),
+                WindowsDriverResult(item: .netkvm, outcome: .failed, exitCode: 5, output: "Access is denied."),
+                WindowsDriverResult(item: .service, outcome: .started),
+            ], displayDidNotStart: true)
+        let installed = VirtualMachineEvent.Kind.windowsDriversInstalled(report)
+        #expect(
+            installed.description
+                == "Windows drivers virtio-win 0.1.302 and WinFsp 2.1: viogpudo installed, netkvm failed with 5 "
+                + "(Access is denied.), VirtIO-FS service started. Windows shows its basic display: the display "
+                + "driver did not start. Snapshot \"Before\" undoes the change.")
+        #expect(installed.text.pieces.contains(.guest("Access is denied.")))
+        #expect(installed.text.pieces.filter { if case .guest = $0 { true } else { false } }.count == 1)
+        #expect(
+            installed.audited?.detail["results"]
+                == AuditValue("viogpudo installed, netkvm failed with 5, VirtIO-FS service started"))
+        let event = VirtualMachineEvent(sequence: 1, machine: VirtualMachineID(), name: "win", kind: installed)
+        #expect(try JSONDecoder().decode(VirtualMachineEvent.self, from: JSONEncoder().encode(event)) == event)
+        let notInstalled = VirtualMachineEvent.Kind.windowsDriversNotInstalled(
+            reason: "the machine stopped", retries: true)
+        #expect(
+            notInstalled.description
+                == "Windows drivers not installed: the machine stopped; the next cold start tries again")
+        #expect(notInstalled.audited == nil)
+        #expect(
+            GuestFields.isGuest(
+                ["kind", "windowsDriversInstalled", "_0", "results", "1", "output"], in: GuestFields.event))
+    }
+
+    @Test func saysTheDisplayFellBackAndRecovered() {
+        let fell = VirtualMachineEvent.Kind.displayFellBack(
+            reason: "the virtio GPU's driver did not start in this boot")
+        #expect(
+            fell.description
+                == "the display fell back to the firmware framebuffer: the virtio GPU's driver did not start in this boot"
+        )
+        #expect(VirtualMachineEvent.Kind.displayRecovered.description == "the display shows the virtio GPU again")
+        #expect(fell.audited == nil && VirtualMachineEvent.Kind.displayRecovered.audited == nil)
+    }
 }

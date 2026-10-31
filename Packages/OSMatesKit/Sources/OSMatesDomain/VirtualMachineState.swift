@@ -188,10 +188,19 @@ public struct StartOptions: Codable, Hashable, Sendable {
     public var withoutNetwork: Bool
     // A macOS machine past the framework's two waits for one to stop, instead of being refused (ADR-0104).
     public var queue: Bool
+    // A Windows machine on the engine runs without its virtio GPU, on Windows' basic display; and installs the app's
+    // Windows drivers at this cold start, after a snapshot, whatever its record says (ADR-0114).
+    public var basicDisplay: Bool
+    public var installsDrivers: Bool
 
-    public init(opensWindow: Bool = true, withoutNetwork: Bool = false, queue: Bool = false) {
+    public init(
+        opensWindow: Bool = true, withoutNetwork: Bool = false, queue: Bool = false, basicDisplay: Bool = false,
+        installsDrivers: Bool = false
+    ) {
         self.opensWindow = opensWindow
         self.withoutNetwork = withoutNetwork
         self.queue = queue
+        self.basicDisplay = basicDisplay
+        self.installsDrivers = installsDrivers
     }
 }

@@ -159,7 +159,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             build: build, listening: LoopbackListeners(), socketPairs: SocketPairs.make,
             showWindow: { [weak self] in await self?.personAskedForTheWindow() },
             shareEvents: ShareEventReplay.Host(watcher: FSEventsFolderWatcher(), files: files),
-            idleSleep: ActivityIdleSleepPrevention(), internetPath: PathMonitorInternetPath())
+            idleSleep: ActivityIdleSleepPrevention(), internetPath: PathMonitorInternetPath(),
+            windowsDriverFiles: WindowsDriverFolder(
+                url: resources.appending(path: "WindowsDrivers", directoryHint: .isDirectory)))
         activations = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] notification in

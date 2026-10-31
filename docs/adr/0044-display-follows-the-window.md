@@ -17,6 +17,8 @@
   [ADR-0108](0108-input-names-the-frame-its-points-come-from.md): while the last drawn frame stands in for a new scanout
   the display is resizing, screenshots wait for it and pointer input that names a frame is refused; an agent's points
   are pixels of the frame it names.
+  Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a
+  run on the basic display has no display resizing, and `vm resize` says why.
 - Date: 2026-10-11
 - Evidence: `EDIDTests`, `VirtioGPUTests`, `MachineDisplayTests`, `USBInputTests`, `DisplayWindowSizingTests`,
   `DisplayTests`, `InputActionTests`, `MachineConfigurationTests`, `WindowsAnswerFileTests`, `MachineLibraryTests`,

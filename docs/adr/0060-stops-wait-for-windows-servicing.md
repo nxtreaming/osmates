@@ -55,6 +55,8 @@
   [ADR-0118](0118-every-release-passes-a-nights-soak-of-windows-on-the-engine.md) has the release soak install the
   pinned cumulative update too, and a release refresh the pin before its soak when Microsoft has a newer one for the
   base's version.
+  Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a
+  stop screen on the ramfb is no display fall back, since its agent does not answer before the reset.
 - Date: 2026-10-18
 - Evidence: `WindowsScreenTests`, `GuestRestartsTests`, `ShutdownWaitTests`, `DeadlineTests`,
   `TextRecognitionDeadlineTests`, `TerminationSignalTests`, `NVMeTests.countsTheBytesOfWritesThatWentThrough`,

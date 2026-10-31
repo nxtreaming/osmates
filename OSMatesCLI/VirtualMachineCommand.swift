@@ -32,7 +32,10 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 to its disks while it boots, up to 10 minutes. --no-window starts a machine with its window closed, \
                 which the Dock icon opens; its screen and input still work. A machine whose network does not start \
                 stops with why; --no-network starts it once without its network device. A macOS machine is refused \
-                while two macOS machines run, and exits 75; --queue has it wait for one of them to stop.
+                while two macOS machines run, and exits 75; --queue has it wait for one of them to stop. A Windows \
+                machine's cold start installs the app's Windows drivers once a set, after a snapshot, before its \
+                agent serves; --install-drivers installs them at this start whatever it got before. \
+                --basic-display starts a Windows machine once without its virtio GPU, at 1024x768.
                 """)
 
         enum Readiness: String, ExpressibleByArgument, CaseIterable {
@@ -57,8 +60,25 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             help: "A macOS machine waits for one of the two macOS machines that run to stop instead of being refused.")
         var queue = false
 
+        @Flag(help: "Start a Windows machine once without its virtio GPU, on Windows' basic display.")
+        var basicDisplay = false
+
+        @Flag(help: "Install this app's Windows drivers at this start, after a snapshot.")
+        var installDrivers = false
+
         func validate() throws {
+            if basicDisplay, installDrivers {
+                throw ValidationError("A start on the basic display installs no drivers.")
+            }
             guard machine.hasSuffix(".json") else { return }
+            if basicDisplay {
+                throw ValidationError(
+                    "--basic-display starts a library machine; set the spec file's basicDisplay instead.")
+            }
+            if installDrivers {
+                throw ValidationError(
+                    "--install-drivers starts a library machine; a spec file's machine installs none.")
+            }
             if noWindow {
                 throw ValidationError("--no-window starts a machine by its name.")
             }
@@ -72,7 +92,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
 
         func run() async throws {
             let service = makeService()
-            let options = StartOptions(opensWindow: !noWindow, withoutNetwork: noNetwork, queue: queue)
+            let options = StartOptions(
+                opensWindow: !noWindow, withoutNetwork: noNetwork, queue: queue, basicDisplay: basicDisplay,
+                installsDrivers: installDrivers)
             if machine.hasSuffix(".json") {
                 let spec = try JSONDecoder().decode(
                     VirtualMachineSpec.self, from: Data(contentsOf: URL(filePath: machine)))

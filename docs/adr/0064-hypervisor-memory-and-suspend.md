@@ -139,6 +139,8 @@
   saves its feature reports, the xHCI its ten ports and virtio-gpu its cursor's hot spot.
   Point 18 is amended by [ADR-0123](0123-a-machine-can-start-when-the-person-logs-in.md): a suspended machine whose
   Start at Login is on resumes at the next login.
+  Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a
+  run on the basic display saves no memory, so suspend and snapshots with memory are refused and a quit shuts it down.
 - Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26; part 4 2026-10-27
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which

@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+<settings pass="windowsPE">
+<component name="Microsoft-Windows-International-Core-WinPE" processorArchitecture="arm64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+<SetupUILanguage><UILanguage>en-US</UILanguage></SetupUILanguage>
+<InputLocale>0409:00000409</InputLocale>
+<SystemLocale>en-US</SystemLocale>
+<UILanguage>en-US</UILanguage>
+<UserLocale>en-US</UserLocale>
+</component>
+<component name="Microsoft-Windows-Setup" processorArchitecture="arm64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+<DiskConfiguration>
+<Disk wcm:action="add">
+<DiskID>0</DiskID>
+<WillWipeDisk>true</WillWipeDisk>
+<CreatePartitions>
+<CreatePartition wcm:action="add"><Order>1</Order><Type>EFI</Type><Size>260</Size></CreatePartition>
+<CreatePartition wcm:action="add"><Order>2</Order><Type>MSR</Type><Size>16</Size></CreatePartition>
+<CreatePartition wcm:action="add"><Order>3</Order><Type>Primary</Type><Extend>true</Extend></CreatePartition>
+</CreatePartitions>
+<ModifyPartitions>
+<ModifyPartition wcm:action="add"><Order>1</Order><PartitionID>1</PartitionID><Format>FAT32</Format><Label>System</Label></ModifyPartition>
+<ModifyPartition wcm:action="add"><Order>2</Order><PartitionID>3</PartitionID><Format>NTFS</Format><Label>Windows</Label><Letter>C</Letter></ModifyPartition>
+</ModifyPartitions>
+</Disk>
+</DiskConfiguration>
+<ImageInstall>
+<OSImage>
+<InstallTo><DiskID>0</DiskID><PartitionID>3</PartitionID></InstallTo>
+<InstallFrom>
+<MetaData wcm:action="add"><Key>/IMAGE/INDEX</Key><Value>3</Value></MetaData>
+</InstallFrom>
+</OSImage>
+</ImageInstall>
+<UserData>
+<AcceptEula>true</AcceptEula>
+<ProductKey><Key>W269N-WFGWX-YVC9B-4J6C9-T83GX</Key><WillShowUI>OnError</WillShowUI></ProductKey>
+</UserData>
+</component>
+</settings>
+<settings pass="specialize">
+<component name="Microsoft-Windows-Shell-Setup" processorArchitecture="arm64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+<ComputerName>DEV</ComputerName>
+<TimeZone>UTC</TimeZone>
+</component>
+</settings>
+<settings pass="oobeSystem">
+<component name="Microsoft-Windows-International-Core" processorArchitecture="arm64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+<InputLocale>0409:00000409</InputLocale>
+<SystemLocale>en-US</SystemLocale>
+<UILanguage>en-US</UILanguage>
+<UserLocale>en-US</UserLocale>
+</component>
+<component name="Microsoft-Windows-Shell-Setup" processorArchitecture="arm64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+<OOBE>
+<HideEULAPage>true</HideEULAPage>
+<HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
+<HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+<HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
+<ProtectYourPC>3</ProtectYourPC>
+</OOBE>
+<UserAccounts>
+<LocalAccounts>
+<LocalAccount wcm:action="add">
+<Name>dat</Name>
+<Group>Administrators</Group>
+<Password><Value>p&lt;&amp;&gt;&quot;&apos;word</Value><PlainText>true</PlainText></Password>
+</LocalAccount>
+</LocalAccounts>
+</UserAccounts>
+<AutoLogon>
+<Enabled>true</Enabled>
+<Username>dat</Username>
+<Password><Value>p&lt;&amp;&gt;&quot;&apos;word</Value><PlainText>true</PlainText></Password>
+<LogonCount>1</LogonCount>
+</AutoLogon>
+<FirstLogonCommands>
+<SynchronousCommand wcm:action="add">
+<Order>1</Order>
+<CommandLine>bcdedit.exe /set {globalsettings} highestmode on</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>2</Order>
+<CommandLine>bcdedit.exe /set {default} bootstatuspolicy DisplayBootFailures</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>3</Order>
+<CommandLine>powercfg.exe /hibernate off</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>4</Order>
+<CommandLine>powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_BATTERY BATACTIONCRIT 0</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>5</Order>
+<CommandLine>cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\viogpudo\viogpudo.inf pnputil.exe /add-driver %d:\viogpudo\viogpudo.inf /install</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>6</Order>
+<CommandLine>cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\netkvm\netkvm.inf pnputil.exe /add-driver %d:\netkvm\netkvm.inf /install</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>7</Order>
+<CommandLine>cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\viofs\viofs.inf pnputil.exe /add-driver %d:\viofs\viofs.inf /install</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>8</Order>
+<CommandLine>cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\winfsp\winfsp-2.1.25156.msi start &quot;&quot; /wait msiexec.exe /i %d:\winfsp\winfsp-2.1.25156.msi /qn /norestart</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>9</Order>
+<CommandLine>cmd.exe /c if not exist &quot;C:\Program Files\OSMates&quot; mkdir &quot;C:\Program Files\OSMates&quot;</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>10</Order>
+<CommandLine>cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\viofs\virtiofs.exe copy /y %d:\viofs\virtiofs.exe &quot;C:\Program Files\OSMates\virtiofs.exe&quot;</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>11</Order>
+<CommandLine>reg.exe add HKLM\Software\VirtIO-FS /v CaseInsensitive /t REG_DWORD /d 1 /f</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>12</Order>
+<CommandLine>reg.exe add HKLM\Software\VirtIO-FS /v FileSystemName /t REG_SZ /d NTFS /f</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>13</Order>
+<CommandLine>sc.exe create VirtioFsSvc binPath= &quot;\&quot;C:\Program Files\OSMates\virtiofs.exe\&quot;&quot; start= auto depend= VirtioFsDrv DisplayName= &quot;VirtIO-FS Service&quot;</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>14</Order>
+<CommandLine>sc.exe failure VirtioFsSvc reset= 86400 actions= restart/5000/restart/5000/restart/5000</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>15</Order>
+<CommandLine>cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\osmates-agent.exe %d:\osmates-agent.exe install</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>16</Order>
+<CommandLine>cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\osmates-agent.exe %d:\osmates-agent.exe display --scale 2</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>17</Order>
+<CommandLine>reg.exe add HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot /v AvailableUpdates /t REG_DWORD /d 0x5944 /f</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>18</Order>
+<CommandLine>shutdown.exe /s /t 0</CommandLine>
+</SynchronousCommand>
+</FirstLogonCommands>
+<TimeZone>UTC</TimeZone>
+</component>
+</settings>
+</unattend>

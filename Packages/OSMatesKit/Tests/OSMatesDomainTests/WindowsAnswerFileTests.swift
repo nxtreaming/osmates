@@ -215,6 +215,24 @@ import Testing
         "cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\\\(file) \(command)"
     }
 
+    // The driver set's steps render as the first logon always ran them, so the answer disc and the suite's base stay as
+    // they were: the answer files of main f057865, byte for byte (ADR-0114).
+    @Test(arguments: ["pro", "education"]) func rendersTheDriverSetAsBefore(_ fixture: String) throws {
+        var setup = Self.pro
+        let answers: WindowsAnswerFile
+        if fixture == "education" {
+            setup.edition = "Education"
+            setup.upgradeKey = "NW6C2-QMPVW-D7KKK-3GKT6-VCFB2"
+            answers = WindowsAnswerFile(
+                computerName: "WINBASE", user: "osmates", password: "secret", scale: 1, setup: setup)
+        } else {
+            answers = self.answers
+        }
+        let url = try #require(
+            Bundle.module.url(forResource: "Fixtures/WindowsAnswerFile/\(fixture)", withExtension: "xml"))
+        #expect(Data(answers.text.utf8) == (try Data(contentsOf: url)))
+    }
+
     @Test func startsTheSharesServiceWithoutATrigger() {
         #expect(!answers.text.contains("triggerinfo"))
     }

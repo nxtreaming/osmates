@@ -85,6 +85,11 @@ import Testing
             .sharesNotMounted(reason: words), .shareReplayOff(reason: words), .workspaceKept(reason: words),
             .workspaceForgotten(reason: words), .stopCodeShown(WindowsStopCode(name: words, code: 0x19)),
             .guestKernelFault(GuestKernelFault(kind: .panic, message: words)),
+            .windowsDriversInstalled(
+                WindowsDriverReport(
+                    WindowsDriverPass(set: "0123456789abcdef", name: "set", snapshot: UUID(), snapshotName: "Before"),
+                    results: [WindowsDriverResult(item: .netkvm, outcome: .failed, exitCode: 5, output: words)])),
+            .windowsDriversNotInstalled(reason: words, retries: true),
         ]
         let encoded = try kinds.map {
             try Self.json(VirtualMachineEvent(sequence: 1, machine: VirtualMachineID(), name: "vm", kind: $0))

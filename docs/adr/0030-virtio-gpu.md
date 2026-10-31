@@ -10,6 +10,10 @@
   OSMates' subsystem `1af4:1101`, and its table records `OSM`. Part 2 of
   [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves the GPU's resources, scanout, cursor and preferred size for
   snapshots with memory.
+  Points 4 and 5 are amended by
+  [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): the display
+  reports which framebuffer it shows and, for Windows, the engine checks it twice a second once the GPU drew in the
+  boot, whoever looks; the app's drivers reach machines made before them.
 - Date: 2026-10-08
 - Evidence: `VirtioGPUTests`, `MachineDisplayTests`, `WindowsDriverTests`, `FileMachineStoreTests`; Windows 11
   on the development machine binding the driver, drawing its desktop at 1920x1200 and keeping that display over

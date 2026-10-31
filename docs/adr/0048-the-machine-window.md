@@ -80,6 +80,9 @@
   [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): Machine >
   Capture Pointer holds the Mac's pointer for a relative mouse on engine windows of Windows and Linux, ⌃⌘P reaches the
   menus while the keyboard is captured, the chord releases both, and mouse motion spoils it while the pointer is held.
+  Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md):
+  Start with Basic Display is Start's Option alternate, and the window's subtitle says Basic Display and Installing
+  Windows Drivers.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,
