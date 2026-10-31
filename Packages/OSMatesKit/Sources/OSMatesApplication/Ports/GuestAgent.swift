@@ -89,6 +89,10 @@ public protocol GuestAgent: Sendable {
     // The keyboard layout a Windows guest's typed keys go through now; any failure means the guest cannot tell
     // (ADR-0115).
     func keyboardLayout() async throws -> GuestKeyboardLayout
+
+    // Has a Linux guest mount Rosetta's share and register it with binfmt_misc, `again` after a restore; true when an
+    // entry the guest registered itself serves (ADR-0134).
+    func registerRosetta(again: Bool) async throws -> Bool
 }
 
 // A connection to the guest's agent, of whatever build. Only an agent of the app's build serves requests; any other is

@@ -804,6 +804,19 @@ import Testing
         #expect(try await library.machine(named: "kept").clipboard == .toMac)
     }
 
+    // Rosetta is the machine's setting, which every clone keeps, a throwaway run's and an agent's too (ADR-0134).
+    @Test func clonesKeepRosetta() async throws {
+        let source = try await create(request())
+        #expect(source.rosetta == nil, "off for a new machine")
+        try await library.record(.rosetta(true), for: source)
+        let on = try await library.machine(named: source.name)
+
+        let kept = try await library.clone(on, files: nil, snapshot: nil, as: "kept", isEphemeral: false, owner: nil)
+        let run = try await library.clone(
+            on, files: nil, snapshot: nil, as: "run", isEphemeral: true, owner: nil, creator: "claude-code")
+        #expect(kept.rosetta == true && run.rosetta == true)
+    }
+
     // Only a preset sets a clone's recording; an agent's clone of a recorded machine is recorded (ADR-0101 point 2).
     @Test func aCloneKeepsItsSourcesRecording() async throws {
         let (source, _) = try await stageWindows(windowsRequest())

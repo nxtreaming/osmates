@@ -10,7 +10,8 @@
 // probe restore <work> <variant> <WxH of the new configuration> [start] [as=<variant whose devices to build>]
 // probe cold <work> <variant> <seconds>
 // Run 2 adds xhci alone, a USB disk, a virtio-input device made with VZCustomVirtioDevice, the guest's DRM mode and its
-// USB and input devices in the heartbeat.
+// USB and input devices in the heartbeat. LX-06 adds Rosetta for Linux's share after the virtio-fs device, as the worker
+// gives it (ADR-0134).
 import AppKit
 import Darwin
 import Foundation
@@ -63,6 +64,7 @@ struct Devices {
     var macInput = false
     var usbDisk = false
     var virtioInput = false
+    var rosetta = false
 
     init(_ variant: String) throws {
         switch variant {
@@ -79,6 +81,8 @@ struct Devices {
         case "usbdisk": usbDisk = true
         case "vinput": virtioInput = true
         case "gpu-vinput": gpu = true; virtioInput = true
+        case "rosetta": rosetta = true
+        case "both-rosetta": gpu = true; usbKeyboard = true; usbPointer = true; rosetta = true
         default: throw ProbeError("unknown variant \(variant)")
         }
     }
@@ -86,7 +90,7 @@ struct Devices {
 
 let allVariants = [
     "none", "gpu", "usb", "usb-keyboard", "usb-pointer", "both", "both-xhci", "usb-xhci", "xhci", "gpu-mac", "usbdisk",
-    "vinput", "gpu-vinput",
+    "vinput", "gpu-vinput", "rosetta", "both-rosetta",
 ]
 
 struct Work {
@@ -169,6 +173,11 @@ func configuration(
     let shares = VZVirtioFileSystemDeviceConfiguration(tag: "osmates")
     shares.share = VZMultipleDirectoryShare()
     c.directorySharingDevices = [shares]
+    if devices.rosetta {
+        let rosetta = VZVirtioFileSystemDeviceConfiguration(tag: "rosetta")
+        rosetta.share = try VZLinuxRosettaDirectoryShare()
+        c.directorySharingDevices.append(rosetta)
+    }
     c.socketDevices = [VZVirtioSocketDeviceConfiguration()]
     let port = VZVirtioConsoleDeviceSerialPortConfiguration()
     port.attachment = VZFileHandleSerialPortAttachment(fileHandleForReading: nil, fileHandleForWriting: console)

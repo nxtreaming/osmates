@@ -379,6 +379,11 @@ Notifications and keep any Focus off while they run;
 a Debug build: it writes `TestNoticeLog` to the app's defaults, since `osmatesd` opens the app, and `TestLibraryFree` to
 `com.osmates.OSMates.Daemon`'s, which a Debug `osmatesd` reads as the library volume's free space at each room check,
 and deletes both at its end ([ADR-0110](docs/adr/0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md)).
+`CloudImages.runsAnX86ProgramThroughRosetta` needs a Debug build too: it writes `TestRosettaAvailability` to
+`com.osmates.OSMates.Daemon`'s defaults, which a Debug `osmatesd` reads in place of the Mac's answer for Rosetta for
+Linux at each start, and deletes it at its end. Its x86_64 program is bytes the test writes; nothing x86_64 is
+downloaded, and `runsTheFixtureOnFedoraWithSELinux` installs podman, an arm64 package, in a guest that lacks it
+([ADR-0134](docs/adr/0134-a-linux-machine-runs-x86-64-programs-through-rosetta-when-the-person-turns-it-on.md)).
 
 The agent's Windows tests need a Windows guest with a user signed in, and LocalSystem outside the agent's job: a
 process in that job cannot start one in the user's session. Build them with

@@ -65,6 +65,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var windowsDrivers: WindowsDriverRecord?
     // The id of the app's set a revert took away, which then installs only when a start asks (ADR-0114).
     public var windowsDriversUndone: String?
+    // Rosetta for Linux's share from its next cold start, for a Linux machine; absent is off (ADR-0134).
+    public var rosetta: Bool?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -102,7 +104,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         keepsMacAwake: Bool? = nil,
         startsAtLogin: Bool? = nil,
         windowsDrivers: WindowsDriverRecord? = nil,
-        windowsDriversUndone: String? = nil
+        windowsDriversUndone: String? = nil,
+        rosetta: Bool? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -143,6 +146,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.startsAtLogin = startsAtLogin
         self.windowsDrivers = windowsDrivers
         self.windowsDriversUndone = windowsDriversUndone
+        self.rosetta = rosetta
         self.processor = processor ?? ProcessorModel.standard(for: engine)
     }
 
@@ -169,6 +173,10 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
+    public var takesRosetta: Bool {
+        operatingSystem == .linux && engine == .virtualization
+    }
+
     public func spec(in bundle: MachineBundle) -> VirtualMachineSpec {
         var spec = bootSpec(in: bundle)
         spec.clipboard = clipboard
@@ -178,6 +186,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         spec.forwards = forwards.flatMap { $0.isEmpty ? nil : $0 }
         spec.sound = engine == .hypervisor ? sound ?? .quiet : sound
         spec.keepsMacAwake = keepsMacAwake
+        spec.rosetta = rosetta
         spec.guestKeyboard = source?.windows?.firstKeyboard
         spec.partitionGrowth = partitionGrowth.flatMap { $0.retries ? $0.diskSize : nil }
         // A throwaway clone ends when it stops, so it has nothing to suspend to (ADR-0064).

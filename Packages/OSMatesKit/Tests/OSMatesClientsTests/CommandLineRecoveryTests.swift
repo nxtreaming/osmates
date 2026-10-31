@@ -37,6 +37,19 @@ import Testing
         #expect(CommandLineRecovery.exitStatus(for: explanation.kind) == 1)
     }
 
+    // The group run runs the printed line to start the machine from its disk (ADR-0134).
+    @Test func savedMemoryWithRosettaOnAMacWithoutItPrintsTheStartFromDisk() {
+        let explanation = ServiceError.rosettaNeededBySavedMemory(machine: "dev", availability: .notSupported)
+            .explanation
+        let lines = CommandLineRecovery.lines(for: explanation)
+        #expect(
+            lines.first
+                == "osmates: dev's saved memory has Rosetta, which this Mac doesn't have now: this Mac doesn't support "
+                + "Rosetta for Linux.")
+        #expect(lines.dropFirst().first == "Start it from its disk.")
+        #expect(lines.last?.hasSuffix("osmates vm stop dev --discard && osmates vm start dev") == true)
+    }
+
     // It ends by itself, so nothing is offered and a script tries again (ADR-0109).
     @Test func aPauseForTheMacsSleepIsTemporaryWithNoAction() {
         let explanation = ServiceError.machinePaused(

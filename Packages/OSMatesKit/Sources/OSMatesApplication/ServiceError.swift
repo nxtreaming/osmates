@@ -191,6 +191,10 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // This Mac does not run the macOS machine's hardware model, with the Mac's macOS at its installation and now
     // (ADR-0132).
     case hardwareModelUnsupported(machine: String, installedOn: String?, runningOn: String?)
+    // Rosetta for Linux only on a Linux machine of Virtualization.framework, and saved memory that holds its share on a
+    // Mac that does not have it now (ADR-0134).
+    case rosettaNotOnThisMachine(String)
+    case rosettaNeededBySavedMemory(machine: String, availability: RosettaAvailability)
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -631,7 +635,9 @@ extension ServiceError: CustomStringConvertible {
             Self.said(reason)
         case .settingNeedsStoppedMachine(let name):
             Explanation(
-                problem: "\(name)'s processors, memory, processor name and network change only while it is shut down.",
+                problem:
+                    "\(name)'s processors, memory, processor name, network and Rosetta change only while it is shut "
+                    + "down.",
                 suggestion: "Shut it down first.", actions: [.shutDown(machine: name)])
         case .ambiguousSnapshot(let name, let ids):
             Self.said(
@@ -679,6 +685,14 @@ extension ServiceError: CustomStringConvertible {
                 actions: [.start(machine: name, withoutNetwork: false, queue: false), .startFromDisk(machine: name)])
         case .hardwareModelUnsupported(let name, let installedOn, let runningOn):
             Self.unsupportedModel(name, installedOn: installedOn, runningOn: runningOn)
+        case .rosettaNotOnThisMachine(let reason):
+            Self.said(reason)
+        case .rosettaNeededBySavedMemory(let name, let availability):
+            Explanation(
+                problem: "\(name)'s saved memory has Rosetta, which this Mac doesn't have now: "
+                    + "\(availability.reason ?? "it isn't available").",
+                suggestion: "Start it from its disk.",
+                actions: [.startFromDisk(machine: name)])
         case .updatePending(let holders):
             Self.waits(
                 "OSMates was updated, and the earlier osmatesd still runs \(holders).",

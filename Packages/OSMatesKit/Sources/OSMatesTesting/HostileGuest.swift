@@ -64,9 +64,14 @@ public enum HostileGuest {
         agent.refuseClockSettings(1, because: hostile)
         agent.diskGrowthRefusal = .guestRequestFailed(hostile)
         agent.shareMountRefusal = .guestRequestFailed(hostile)
+        agent.rosettaRefusal = .guestRequestFailed(hostile)
         agent.replaceClipboard(
             with: ClipboardContent(text: hostile, files: [hostile, multibyte]), origin: .guest, at: 2)
     }
+
+    // A run whose guest refused Rosetta, in its words (ADR-0134).
+    public static let rosetta = RosettaStatus(
+        on: true, availability: .installed, inThisRun: true, guest: .failed(reason: hostile))
 
     public static func identity(system: GuestOperatingSystem = .linux) -> GuestAgentIdentity {
         GuestAgentIdentity(

@@ -24,6 +24,7 @@ mod power;
 mod privilege;
 mod process;
 mod protocol;
+mod rosetta;
 #[cfg(windows)]
 mod serial;
 mod server;
@@ -46,9 +47,10 @@ mod workspace;
 use std::process::ExitCode;
 
 // Without an argument it serves on vsock; `workspace changes <root>` lists a workspace's changes for the host
-// (ADR-0082). In macOS, `setup` serves the host once on port 1024 as the account while a new machine is created
-// (ADR-0080), the LaunchAgent runs `session` in each user's session for the accessibility tree, and that helper runs
-// `session trusted` to learn whether a new process of its code is trusted (ADR-0081).
+// (ADR-0082). In Linux, `rosetta` registers Rosetta once for the boot unit (ADR-0134). In macOS, `setup` serves the
+// host once on port 1024 as the account while a new machine is created (ADR-0080), the LaunchAgent runs `session` in
+// each user's session for the accessibility tree, and that helper runs `session trusted` to learn whether a new
+// process of its code is trusted (ADR-0081).
 #[cfg(unix)]
 fn main() -> ExitCode {
     #[cfg(feature = "build-variant")]
@@ -57,6 +59,8 @@ fn main() -> ExitCode {
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match mode(&arguments) {
         Some(Mode::Serve) => serve(),
+        #[cfg(target_os = "linux")]
+        Some(Mode::Rosetta) => rosetta::run(),
         #[cfg(target_os = "macos")]
         Some(Mode::SetUp) => setup::run(),
         #[cfg(target_os = "macos")]
@@ -81,6 +85,8 @@ fn main() -> ExitCode {
 #[derive(Debug, PartialEq)]
 enum Mode<'a> {
     Serve,
+    #[cfg(target_os = "linux")]
+    Rosetta,
     #[cfg(target_os = "macos")]
     SetUp,
     #[cfg(target_os = "macos")]
@@ -94,6 +100,8 @@ enum Mode<'a> {
 fn mode<'a>(arguments: &'a [&'a str]) -> Option<Mode<'a>> {
     match arguments {
         [] => Some(Mode::Serve),
+        #[cfg(target_os = "linux")]
+        ["rosetta"] => Some(Mode::Rosetta),
         #[cfg(target_os = "macos")]
         ["setup"] => Some(Mode::SetUp),
         #[cfg(target_os = "macos")]
@@ -108,7 +116,7 @@ fn mode<'a>(arguments: &'a [&'a str]) -> Option<Mode<'a>> {
 #[cfg(target_os = "macos")]
 const USAGE: &str = "osmates-agent [setup | session [trusted] | workspace changes <root>]";
 #[cfg(all(unix, not(target_os = "macos")))]
-const USAGE: &str = "osmates-agent [workspace changes <root>]";
+const USAGE: &str = "osmates-agent [rosetta | workspace changes <root>]";
 
 #[cfg(unix)]
 fn serve() -> ExitCode {
@@ -232,6 +240,11 @@ mod tests {
         assert_eq!(mode(&["session"]), None);
         #[cfg(not(target_os = "macos"))]
         assert_eq!(mode(&["session", "trusted"]), None);
+        #[cfg(target_os = "linux")]
+        assert_eq!(mode(&["rosetta"]), Some(Mode::Rosetta));
+        #[cfg(not(target_os = "linux"))]
+        assert_eq!(mode(&["rosetta"]), None);
+        assert_eq!(mode(&["rosetta", "again"]), None);
         assert_eq!(mode(&["setup", "now"]), None);
         assert_eq!(mode(&["session", "now"]), None);
         assert_eq!(mode(&["install"]), None);

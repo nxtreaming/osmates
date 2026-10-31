@@ -336,6 +336,17 @@ public final class GuestAgentClient: GuestAgent {
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "guest-agent")
 
+    // MARK: - Rosetta (ADR-0134)
+
+    // Past the worker's wait before it hands the agent out, so that a slow guest's answer still counts.
+    static let rosettaDeadline = Duration.seconds(30)
+
+    public func registerRosetta(again: Bool) async throws -> Bool {
+        let reply: RosettaReply = try await channel.call(
+            "rosetta/register", RosettaParams(again: again ? true : nil), timeout: Self.rosettaDeadline)
+        return reply.byGuest
+    }
+
     public func sessionState() async throws -> GuestSessionState {
         try await sessionState(timeout: nil)
     }
@@ -804,6 +815,14 @@ private struct KeyboardLayoutReply: Decodable {
     var layout: String
     var source: String?
     var keys: [Key]
+}
+
+private struct RosettaParams: Encodable {
+    let again: Bool?
+}
+
+private struct RosettaReply: Decodable {
+    let byGuest: Bool
 }
 
 private struct USBControllersReply: Decodable {

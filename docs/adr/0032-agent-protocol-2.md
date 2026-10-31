@@ -26,6 +26,9 @@
   1,024 bytes; the agent is not changed.
   [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md)
   adds `keyboard/layout`, which the Windows agent answers with the layout typed keys go through.
+  [ADR-0134](0134-a-linux-machine-runs-x86-64-programs-through-rosetta-when-the-person-turns-it-on.md) adds
+  `rosetta/register`, with which the Linux agent mounts Rosetta's share and registers it with binfmt_misc, `again`
+  after a restore; the Windows and macOS agents answer it with `-32007`.
 - Date: 2026-10-08
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`), `GuestAgentClientTests`, `XHCITests`,
   `USBSerialPortTests`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`

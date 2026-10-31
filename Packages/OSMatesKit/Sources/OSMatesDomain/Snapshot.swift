@@ -23,6 +23,9 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
     public var macGuestTools: Bool?
     // The machine's Windows driver record, which a revert and a clone of it take (ADR-0114).
     public var windowsDrivers: WindowsDriverRecord?
+    // Whether a Linux machine's memory was saved from a run with Rosetta's share, which its restore has too; nil had
+    // none (ADR-0134).
+    public var rosetta: Bool?
 
     public init(
         id: UUID = UUID(), name: String, createdAt: Date = .now, includesMemory: Bool, hostBuild: String? = nil,

@@ -88,6 +88,8 @@ public actor VirtualMachineRunner {
         public var installerRetryFor: Duration
         // How long after a boot's login screen or sign-in its GPU may still draw first (ADR-0114).
         public var gpuDrawsAfterLogin: Duration
+        // How long the agent's hand-out waits for the guest to register Rosetta (ADR-0134).
+        public var rosettaWait: Duration
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
@@ -119,7 +121,8 @@ public actor VirtualMachineRunner {
             pathWait: Duration = .seconds(120),
             lossJoinEvery: Duration = .seconds(60), driverPassLimit: Duration = .seconds(15 * 60),
             driverDisplayWait: Duration = .seconds(30), installerRetryEvery: Duration = .seconds(15),
-            installerRetryFor: Duration = .seconds(2 * 60), gpuDrawsAfterLogin: Duration = .seconds(10)
+            installerRetryFor: Duration = .seconds(2 * 60), gpuDrawsAfterLogin: Duration = .seconds(10),
+            rosettaWait: Duration = .seconds(10)
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -171,6 +174,7 @@ public actor VirtualMachineRunner {
             self.installerRetryEvery = installerRetryEvery
             self.installerRetryFor = installerRetryFor
             self.gpuDrawsAfterLogin = gpuDrawsAfterLogin
+            self.rosettaWait = rosettaWait
         }
     }
 
@@ -187,6 +191,7 @@ public actor VirtualMachineRunner {
     let idleSleep: (any IdleSleepPrevention)?
     let internetPath: (any HostInternetPath)?
     var hostSleep = RunnerHostSleep()
+    var rosetta = RunnerRosetta()
     var networkJoins = NetworkJoins()
     private let bundleLock: (any BundleLock)?
     private let retryDelays: [Duration]
@@ -557,6 +562,7 @@ public actor VirtualMachineRunner {
                         from: savedState, onceRead: consumeSuspension(of: assignment.spec))
                     log("The machine \(restored).")
                     await record(.resumedFromMemory(restored))
+                    rosetta.again = true
                     startConnectStep()
                 } catch let failure as MachineRestoreFailure {
                     return await reportUnrestored(failure, of: assignment.spec)
@@ -795,6 +801,7 @@ public actor VirtualMachineRunner {
                 assignment = renewed
                 if installation == nil {
                     await recordCanSuspend()
+                    await recordLastRosettaAnswer()
                 }
                 if let pauseReason {
                     await report(.paused, detail: pauseReason.description)
@@ -1890,6 +1897,8 @@ public actor VirtualMachineRunner {
             announcedAgent = identity.build
             await record(.agentConnected(agent: identity.description))
         }
+        await registerRosetta(with: agent)
+        guard agent.isConnected else { return false }
         forgetReadiness()
         setAgent(.ready(agent, identity))
         takesRestoredDisplay = false
@@ -2631,7 +2640,7 @@ extension VirtualMachineRunner: MachineControl {
             try await applySound(change, to: current.spec)
         case .keepsMacAwake:
             break
-        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin:
+        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .rosetta:
             throw ServiceError.invalidInput("A running machine does not take \(change); osmatesd records it.")
         }
         if var spec = assignment?.spec {

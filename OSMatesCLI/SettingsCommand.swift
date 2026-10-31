@@ -140,8 +140,8 @@ extension VirtualMachineCommand {
                 that starts later on the same port loses its localhost clients to the forward until --unforward \
                 removes it. Clones and `osmates run` get none.
 
-                --cpus, --memory, --processor-name and --network change only while the machine is shut down. --cpus \
-                and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its \
+                --cpus, --memory, --processor-name, --network and --rosetta change only while the machine is shut \
+                down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its \
                 engine's limits and its system's minimums. --network is nat, or shared:<name>, a network machines \
                 share; the machine keeps its MAC address. Machines on a shared network lose their connection for a \
                 few seconds, and get new addresses, when osmatesd restarts.
@@ -254,6 +254,9 @@ extension VirtualMachineCommand {
         @Flag(inversion: .prefixedNo, help: "Start the machine without a window when you log in to the Mac.")
         var startAtLogin: Bool?
 
+        @Flag(inversion: .prefixedNo, help: "Run x86_64 Linux programs with Rosetta, from the machine's next start.")
+        var rosetta: Bool?
+
         @OptionGroup var output: OutputOptions
 
         func validate() throws {
@@ -261,7 +264,7 @@ extension VirtualMachineCommand {
                 clipboard != nil || shortcuts != nil || !share.isEmpty || !unshare.isEmpty || cpus != nil
                     || memory != nil || network != nil || processorName != nil || !forward.isEmpty
                     || !unforward.isEmpty || disk != nil || record != nil || mute != nil || microphone != nil
-                    || keepAwake != nil || startAtLogin != nil
+                    || keepAwake != nil || startAtLogin != nil || rosetta != nil
             else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --forward.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
             guard !noEvents || !share.isEmpty else { throw ValidationError("--no-events goes with --share.") }
@@ -285,6 +288,7 @@ extension VirtualMachineCommand {
                     microphone.map { MachineSettingChange.microphone($0) },
                     keepAwake.map { MachineSettingChange.keepsMacAwake($0) },
                     startAtLogin.map { MachineSettingChange.startsAtLogin($0) },
+                    rosetta.map { MachineSettingChange.rosetta($0) },
                 ].compactMap(\.self)
             let service = makeService()
             var info: MachineInfo?
@@ -359,6 +363,11 @@ extension VirtualMachineCommand {
             if startAtLogin != nil {
                 let starts = info.configuration.map { $0.startsAtLogin == true } ?? (startAtLogin == true)
                 lines.append(VirtualMachineToolbox.describe(startsAtLogin: starts))
+            }
+            if rosetta != nil, let status = info.rosetta {
+                lines.append(
+                    VirtualMachineToolbox.describe(status)?.description ?? "Rosetta: off from the machine's next start."
+                )
             }
             print(lines.isEmpty ? "Changed \(machine)." : lines.joined(separator: "\n"))
         }

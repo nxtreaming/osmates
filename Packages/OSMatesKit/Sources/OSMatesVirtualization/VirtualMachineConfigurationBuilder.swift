@@ -4,6 +4,8 @@ import Virtualization
 
 struct VirtualMachineConfigurationBuilder {
     var macGuestTools: URL?
+    // Throws where Rosetta is not available, which osmatesd checks before the start (ADR-0134).
+    var rosettaShare: () throws -> VZDirectoryShare = { try VZLinuxRosettaDirectoryShare() }
 
     // `console` is the write end of the pipe the worker drains into the console log (ADR-0073); nil makes no console.
     // A test's control row attaches the disks with `diskCaching`; nil caches them (FX-20).
@@ -87,7 +89,7 @@ struct VirtualMachineConfigurationBuilder {
             configuration.pointingDevices = [VZUSBScreenCoordinatePointingDeviceConfiguration()]
         }
 
-        configuration.directorySharingDevices = directorySharingDevices(for: spec)
+        configuration.directorySharingDevices = try directorySharingDevices(for: spec)
 
         // The channel to the guest agent (ADR-0016).
         configuration.socketDevices = [VZVirtioSocketDeviceConfiguration()]
@@ -110,9 +112,10 @@ struct VirtualMachineConfigurationBuilder {
             || configuration.storageDevices.contains { $0 is VZUSBMassStorageDeviceConfiguration }
     }
 
-    // A macOS guest's tools, while its agent has yet to answer (ADR-0093 point 13), and the shares' device, whose shares
-    // the worker sets on the running machine so that the configuration never depends on them (ADR-0082).
-    func directorySharingDevices(for spec: VirtualMachineSpec) -> [VZDirectorySharingDeviceConfiguration] {
+    // A macOS guest's tools, while its agent has yet to answer (ADR-0093 point 13), the shares' device, whose shares
+    // the worker sets on the running machine so that the configuration never depends on them (ADR-0082), and last, so
+    // that the others keep their PCI slots, Rosetta for Linux without caching options (ADR-0134).
+    func directorySharingDevices(for spec: VirtualMachineSpec) throws -> [VZDirectorySharingDeviceConfiguration] {
         var devices: [VZDirectorySharingDeviceConfiguration] = []
         if spec.display != nil, case .macOS = spec.boot, spec.macGuestTools != false, let macGuestTools {
             // macOS mounts a share with this tag at /Volumes/My Shared Files by itself.
@@ -124,6 +127,15 @@ struct VirtualMachineConfigurationBuilder {
         let shares = VZVirtioFileSystemDeviceConfiguration(tag: SharedFolder.tag)
         shares.share = VZMultipleDirectoryShare()
         devices.append(shares)
+        if spec.rosetta == true {
+            let rosetta = VZVirtioFileSystemDeviceConfiguration(tag: RosettaShare.tag)
+            do {
+                rosetta.share = try rosettaShare()
+            } catch {
+                throw VirtualizationError.rosettaUnavailable(error.localizedDescription)
+            }
+            devices.append(rosetta)
+        }
         return devices
     }
 

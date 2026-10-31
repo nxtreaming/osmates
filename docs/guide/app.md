@@ -150,7 +150,7 @@ Each machine has a Snapshots window and a Machine Settings… window, in the Mac
 
 Machine Settings… has these panes:
 
-- Hardware: processors, memory and a Windows machine's processor name, while the machine is shut down;
+- Hardware: processors, memory, a Windows machine's processor name, and whether a Linux machine runs x86_64 programs with Rosetta ([Linux machines](linux.md#run-x86_64-programs-with-rosetta)), while the machine is shut down;
 - Storage: the disk's size, while the machine is shut down;
 - Display, any time;
 - Sound: a Windows machine's mute and microphone, and where it plays, any time;

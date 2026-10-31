@@ -17,6 +17,33 @@ import Testing
         try spec().validate()
     }
 
+    // A kernel booted directly is Linux; a UEFI boot only when the spec says so, and never macOS or the engine's
+    // firmware (ADR-0134).
+    @Test func rosettaNeedsLinuxOnVirtualization() throws {
+        var kernel = spec()
+        kernel.rosetta = true
+        try kernel.validate()
+        kernel.guestSystem = .windows
+        #expect(throws: VirtualMachineSpecError.invalidRosetta(.notOnThisMachine)) { try kernel.validate() }
+
+        var uefi = VirtualMachineSpec(
+            name: "debian", cpuCount: 2, memorySize: 1 << 30,
+            boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/tmp/nvram"))),
+            disks: [DiskSpec(image: URL(filePath: "/tmp/disk.img"))], rosetta: true)
+        #expect(throws: VirtualMachineSpecError.invalidRosetta(.notOnThisMachine)) { try uefi.validate() }
+        uefi.guestSystem = .linux
+        try uefi.validate()
+        uefi.rosetta = false
+        uefi.guestSystem = nil
+        try uefi.validate()
+
+        let decoded = try JSONDecoder().decode(VirtualMachineSpec.self, from: JSONEncoder().encode(kernel))
+        #expect(decoded.rosetta == true)
+        #expect(
+            VirtualMachineSpecError.invalidRosetta(.notOnThisMachine).description
+                == "Rosetta runs x86_64 Linux programs, so only a Linux machine on Virtualization.framework has it.")
+    }
+
     @Test func aSpecFileWithoutClipboardIsOff() throws {
         var file = try #require(
             try JSONSerialization.jsonObject(with: try JSONEncoder().encode(spec())) as? [String: Any])

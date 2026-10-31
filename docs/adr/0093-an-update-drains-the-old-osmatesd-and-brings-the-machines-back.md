@@ -51,6 +51,10 @@
   [ADR-0127](0127-osmates-goes-on-the-path-through-a-link-and-a-homebrew-cask.md): a command of another copy of
   OSMates than the one whose `osmatesd` runs names both copies and exits 1, or 125 from `vm exec` and `osmates run`;
   the MCP handoff runs the resolved `osmates` of the copy it checked.
+  Point 13 is amended by
+  [ADR-0134](0134-a-linux-machine-runs-x86-64-programs-through-rosetta-when-the-person-turns-it-on.md):
+  a suspension and a memory snapshot also record whether their run had Rosetta's share, which their restore has too; a
+  revert to such memory on a Mac without Rosetta starts the reverted disk instead.
 - Date: 2026-10-27
 - Evidence: `AppBuildTests`, `AppSignatureTests` (`OSMatesSignatureProbe` run from `Contents/Helpers` of an ad hoc
   signed bundle, which is swapped with `renamex_np(RENAME_SWAP)` for another build and for a copy of the same build and

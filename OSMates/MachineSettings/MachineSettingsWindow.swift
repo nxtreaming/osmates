@@ -100,7 +100,8 @@ struct MachineSettingsView: View {
     }
 }
 
-// Processors, memory and an engine machine's processor name, which change only while the machine is shut down.
+// Processors, memory, an engine machine's processor name and a Linux machine's Rosetta, which change only while the
+// machine is shut down.
 struct HardwarePane: View {
     let model: MachineSettingsModel
     @State private var memoryText = ""
@@ -159,6 +160,24 @@ struct HardwarePane: View {
                     Text("Windows shows it from the machine’s next start.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+                if model.hasRosetta {
+                    Toggle(
+                        "Run x86_64 programs with Rosetta",
+                        isOn: Binding(
+                            get: { model.rosetta },
+                            set: { on in Task { await model.setRosetta(on) } })
+                    )
+                    .accessibilityIdentifier("settings.rosetta")
+                    ErrorText(error: model.error(of: .rosetta))
+                    Text(
+                        "Linux programs built for Intel processors run through Rosetta. Programs that load libraries need their x86_64 libraries in the guest."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    if let note = model.rosettaNote {
+                        RosettaNoteText(note: note)
+                    }
                 }
             } footer: {
                 if model.isRunning {
@@ -652,6 +671,32 @@ struct ErrorText: View {
                 .font(.caption)
                 .foregroundStyle(.red)
         }
+    }
+}
+
+// OSMates never installs Rosetta: the person runs Apple's command (ADR-0134).
+struct RosettaNoteText: View {
+    let note: MachineSettingsModel.RosettaNote
+
+    var body: some View {
+        Group {
+            switch note {
+            case .notInstalled:
+                Text("Rosetta for Linux isn’t installed on this Mac.")
+            case .notSupported:
+                Text("This Mac doesn’t support Rosetta for Linux.")
+            case .savedMemoryNeedsIt(.notInstalled):
+                Text(
+                    "Its saved memory has Rosetta, which isn’t installed on this Mac, so it starts only from its disk.")
+            case .savedMemoryNeedsIt:
+                Text("Its saved memory has Rosetta, which this Mac doesn’t support, so it starts only from its disk.")
+            case .guestFailed(let reason):
+                Text("The guest didn’t set up Rosetta: \(reason)")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier("settings.rosettaNote")
     }
 }
 

@@ -17,13 +17,17 @@ import Testing
     let service: ForwardingService
     let jobs: JobQueue
     let memory = MachineSettingsMemory(suite: "com.osmates.tests.settings.\(UUID().uuidString)")
+    let rosettaAvailability: Locked<RosettaAvailability>
 
     init() {
+        let rosettaAvailability = Locked(RosettaAvailability.installed)
+        self.rosettaAvailability = rosettaAvailability
         library = .fake(store: store)
         supervisor = VirtualMachineSupervisor(
             networks: networks, launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
             processes: FakeProcessMonitor(),
-            processIdentifier: 1, version: "1", timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(10)))
+            processIdentifier: 1, version: "1", timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(10)),
+            rosettaAvailability: { rosettaAvailability.value })
         service = ForwardingService(supervisor)
         jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
     }
@@ -429,6 +433,56 @@ import Testing
             #expect(refused.error(of: .startsAtLogin) as? ServiceError == .invalidInput(refusal))
             #expect(try await library.machine(named: name).startsAtLogin == nil)
         }
+    }
+
+    // ADR-0134 decision 8: Linux machines only, changed while stopped, with a line when the Mac lacks Rosetta, a
+    // suspension with it cannot resume, or the guest did not set it up.
+    @Test func setsRosettaOnlyForLinux() async throws {
+        let machine = try await machine()
+        let model = try await model(machine)
+        #expect(model.hasRosetta && !model.rosetta && model.rosettaNote == nil)
+
+        await model.setRosetta(true)
+        #expect(model.rosetta && model.error(of: .rosetta) == nil)
+        #expect(try await library.machine(named: machine.name).rosetta == true)
+        rosettaAvailability.withLock { $0 = .notInstalled }
+        #expect(await model.load() && model.rosettaNote == .notInstalled)
+        rosettaAvailability.withLock { $0 = .notSupported }
+        #expect(await model.load() && model.rosettaNote == .notSupported)
+        rosettaAvailability.withLock { $0 = .installed }
+
+        try await run(machine)
+        try await supervisor.record(.rosettaNotRegistered(reason: "no virtiofs\u{202E}gnp.exe"), for: machine.id)
+        #expect(await model.load() && model.rosettaNote == .guestFailed(reason: "no virtiofs\\u{202e}gnp.exe"))
+        await model.setRosetta(false)
+        #expect(model.error(of: .rosetta) as? ServiceError == .settingNeedsStoppedMachine("dev"))
+        #expect(model.rosetta && control.appliedChanges.isEmpty, "a running worker takes nothing")
+
+        var mac = try await self.machine("mac")
+        mac.operatingSystem = .macOS
+        try await store.update(mac)
+        for other in [try await windows("win"), mac] {
+            let model = try await self.model(other)
+            #expect(!model.hasRosetta && model.rosettaNote == nil)
+            await model.setRosetta(true)
+            #expect(
+                model.error(of: .rosetta) as? ServiceError
+                    == .rosettaNotOnThisMachine(RosettaError.notOnThisMachine.description))
+        }
+    }
+
+    @Test func aSuspensionWithRosettaOnAMacWithoutItStartsOnlyFromItsDisk() async throws {
+        let machine = try await machine()
+        _ = try await supervisor.change(.rosetta(true), of: machine.name)
+        var saved = Suspension(savedAt: .now, hostBuild: "26A434", bytes: 3 << 30, flushed: true)
+        saved.rosetta = true
+        await store.suspend(machine.id, saved)
+        rosettaAvailability.withLock { $0 = .notInstalled }
+        let model = try await model(machine)
+        #expect(model.rosettaNote == .savedMemoryNeedsIt(.notInstalled))
+
+        await store.suspend(machine.id, Suspension(savedAt: .now, hostBuild: "26A434", bytes: 3 << 30, flushed: true))
+        #expect(await model.load() && model.rosettaNote == .notInstalled)
     }
 
     @Test func restoresTheLastPanePerMachine() async throws {

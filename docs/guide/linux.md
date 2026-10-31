@@ -72,6 +72,30 @@ osmates vm copy dev:/tmp/notes.txt .
 
 [Files, the clipboard and shared folders](files.md) has more.
 
+## Run x86_64 programs with Rosetta
+
+A Linux machine runs Linux programs built for Intel processors through Rosetta once you turn it on. It's off for every new machine. Shut the machine down, then turn on Run x86_64 programs with Rosetta in its Settings > Hardware, or run:
+
+```sh
+osmates vm set dev --rosetta
+```
+
+From its next start, `osmates vm info dev` says whether the guest set it up. Statically linked programs run as they are. Programs that load libraries need their x86_64 libraries in the guest, which OSMates doesn't install. A container brings its own, so `podman run --platform linux/amd64` runs an x86_64 image.
+
+The guest agent mounts Rosetta read-only at `/run/osmates/rosetta` and registers it with the kernel as the binfmt_misc entry `rosetta`. On a systemd guest, the unit `osmates-rosetta.service` does that at each boot from the machine's second, before the guest's services and containers start, so they find it too; in the boot that writes the unit, Rosetta comes when the agent connects. On an OpenRC guest the agent does it once it connects, so services that start at boot come up before Rosetta is registered. After `osmates vm set dev --no-rosetta` and a restart, the guest has no Rosetta mount and no binfmt_misc entry. Rosetta comes after the guest's packaged x86_64 handlers, such as qemu-user's, at boot and whenever systemd-binfmt runs again, so it serves first; a handler you register by hand afterwards serves until the next boot.
+
+Without the guest agent, mount and register it yourself, as root in the guest:
+
+```sh
+mkdir -p /media/rosetta
+mount -t virtiofs -o ro rosetta /media/rosetta
+printf '%s' ':rosetta:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/media/rosetta/rosetta:PCF' > /proc/sys/fs/binfmt_misc/register
+```
+
+The guest agent then counts that entry as the guest's own and leaves it.
+
+A Mac without Rosetta for Linux starts the machine without it, and `osmates vm info` says why. On macOS 27 Rosetta for Linux comes with the system. A suspended machine resumes with or without Rosetta as it was suspended, whatever the setting says now. Suspended with Rosetta, on a Mac without it, the machine starts only from its disk: `osmates vm stop dev --discard`, then `osmates vm start dev`.
+
 ## Reach it over SSH
 
 Library Linux machines take ssh without any setup:

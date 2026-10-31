@@ -31,6 +31,7 @@ public enum ServiceErrorSamples {
         case installationMediaRefused, restoreImageRefused, volumeFilled, suspensionNotRestored, notTypeable
         case suspensionNotRestoredAfterUpdate, suspensionNotRestoredOnTheEngine
         case hardwareModelUnsupported, hardwareModelUnsupportedOnAnOlderMac, hardwareModelUnsupportedOnANewerMac
+        case rosettaNotOnThisMachine, rosettaNeededBySavedMemory
     }
 
     public static var all: [ServiceError] { Kind.allCases.map(sample(of:)) }
@@ -185,6 +186,8 @@ public enum ServiceErrorSamples {
             version(of: runningOn).compare(version(of: installedOn), options: .numeric) == .orderedAscending
                 ? .hardwareModelUnsupportedOnAnOlderMac : .hardwareModelUnsupportedOnANewerMac
         case .hardwareModelUnsupported: .hardwareModelUnsupported
+        case .rosettaNotOnThisMachine: .rosettaNotOnThisMachine
+        case .rosettaNeededBySavedMemory: .rosettaNeededBySavedMemory
         }
     }
 
@@ -343,6 +346,8 @@ public enum ServiceErrorSamples {
             .hardwareModelUnsupported(machine: machine, installedOn: "27.2 (26C100)", runningOn: "27.0.1 (26A434)")
         case .hardwareModelUnsupportedOnANewerMac:
             .hardwareModelUnsupported(machine: machine, installedOn: "27.0.1 (26A434)", runningOn: "27.2 (26C100)")
+        case .rosettaNotOnThisMachine: .rosettaNotOnThisMachine(RosettaError.notOnThisMachine.description)
+        case .rosettaNeededBySavedMemory: .rosettaNeededBySavedMemory(machine: "dev", availability: .notInstalled)
         }
     }
 }

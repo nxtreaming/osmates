@@ -279,7 +279,7 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | TPM commands, into libtpms as OSMates links it | `OSMatesTPM/TPM.swift` | the guest | worker, the TPM's queue | the machine | `tpm-commands` |
 | Console lines and the kernel faults they tell of | `OSMatesApplication/ConsoleFaults.swift`, `OSMatesDomain/GuestKernelFault.swift` | the guest | worker, vCPU or the console's reader | the machine | `console-faults` |
 | The agent's frames | `OSMatesGuestAgent/GuestAgentChannel.swift` | the guest's agent | worker | the machine | `agent-frames` |
-| The agent's hello and replies: guest info, files, processes, clipboard text and BGRA images, accessibility trees, tunnels, shares, disks, network checks, USB controllers, sessions, drags, keyboard layouts | `OSMatesGuestAgent/GuestAgentChannel.swift`, `GuestAgentClient.swift`, `ClipboardPixels.swift` | the guest's agent | worker | the machine | `agent-replies` |
+| The agent's hello and replies: guest info, files, processes, clipboard text and BGRA images, accessibility trees, tunnels, shares, disks, network checks, USB controllers, sessions, drags, keyboard layouts, Rosetta's registration | `OSMatesGuestAgent/GuestAgentChannel.swift`, `GuestAgentClient.swift`, `ClipboardPixels.swift` | the guest's agent | worker | the machine | `agent-replies` |
 | The workspace stream and the patch made of it | `OSMatesDomain/WorkspaceStream.swift`, `GitPatch.swift` | the guest's agent | `osmatesd` | requests in flight | `workspace-stream` |
 | A guest's SSH host keys | `OSMatesDomain/SSH.swift`, through `SSHAccess.readHostKeys` | the guest | `osmatesd` | requests in flight | `ssh-host-key` |
 | A macOS disk's GPT and the plan to grow it | `OSMatesDomain/GUIDPartitionTable.swift` | the guest's disk | `osmatesd` | requests in flight | `gpt` |
@@ -349,6 +349,11 @@ Notices reach the app's service alone, never the command line or an agent's sess
 - `make test`'s mutations have no coverage; only `make fuzz`'s libFuzzer has.
 - Any local process of any user can connect to a port forward on loopback
   ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)).
+- Rosetta's share is Virtualization.framework's, read-only, and holds Apple's runtime: OSMates serves none of its bytes
+  and sets no caching socket. Its binfmt_misc entry's `C` flag runs Rosetta with a setuid x86_64 program's credentials
+  inside the guest, as Apple's steps ask; root in the guest could register any handler anyway. The boot unit runs the
+  guest's own agent binary, so a guest that replaces it changes only what its own boot does
+  ([ADR-0134](adr/0134-a-linux-machine-runs-x86-64-programs-through-rosetta-when-the-person-turns-it-on.md)).
 - A guest's network verdict after a wake of the Mac, true or false, can make its own network join again once per wake,
   a 2-second drop of its own link
   ([ADR-0109](adr/0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md)).

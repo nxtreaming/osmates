@@ -234,6 +234,27 @@ final class MachineSettingsUITests: XCTestCase {
             UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.startsAtLogin == nil })
     }
 
+    // LX-06: the Hardware pane's Rosetta reaches the machine and `vm info`, and turns off while the machine runs
+    // (ADR-0134).
+    @MainActor
+    func testHardwarePaneTurnsOnRosetta() throws {
+        let (name, window) = try settingsWindow()
+        let toggle = window.descendants(matching: .any)["settings.rosetta"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        let caption =
+            "Linux programs built for Intel processors run through Rosetta. Programs that load libraries need their "
+            + "x86_64 libraries in the guest."
+        XCTAssertTrue(window.staticTexts[caption].exists)
+
+        toggle.click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.rosetta == true })
+        XCTAssertTrue(
+            try UITestSupport.osmates("vm", "info", name).contains(
+                "Rosetta: on, for x86_64 Linux programs from the machine's next start."))
+        try UITestSupport.osmates("vm", "start", name, "--no-window")
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !toggle.isEnabled })
+    }
+
     @MainActor
     func testASmallerSizeIsNotOffered() throws {
         let (name, window) = try settingsWindow()

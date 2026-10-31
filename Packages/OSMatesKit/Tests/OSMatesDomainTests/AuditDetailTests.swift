@@ -284,6 +284,11 @@ import Testing
         #expect(AuditDetail.settingChange(.startsAtLogin(false)) == ["startsAtLogin": false])
     }
 
+    @Test func recordsRosetta() {
+        #expect(AuditDetail.settingChange(.rosetta(true)) == ["rosetta": true])
+        #expect(AuditDetail.settingChange(.rosetta(false)) == ["rosetta": false])
+    }
+
     @Test func recordsKeepsMacAwake() {
         #expect(AuditDetail.settingChange(.keepsMacAwake(true)) == ["keepsMacAwake": true])
         #expect(AuditDetail.settingChange(.keepsMacAwake(false)) == ["keepsMacAwake": false])

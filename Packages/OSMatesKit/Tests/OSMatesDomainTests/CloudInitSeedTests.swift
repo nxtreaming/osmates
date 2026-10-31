@@ -88,6 +88,40 @@ import Testing
         #expect(CloudInitSeed.openRCScript.contains("modprobe -q vmw_vsock_virtio_transport"))
     }
 
+    // ADR-0134 decision 6: after systemd-binfmt, which drops every entry, and before sysinit.target, so that services
+    // and their containers find Rosetta; written and enabled on systemd guests only, and harmless without the share.
+    @Test func bootUnitRegistersRosettaBeforeSysinit() {
+        #expect(
+            CloudInitSeed.rosettaUnit == """
+                [Unit]
+                Description=OSMates Rosetta for x86_64 programs
+                DefaultDependencies=no
+                After=local-fs.target systemd-binfmt.service
+                Before=sysinit.target shutdown.target
+                Conflicts=shutdown.target
+
+                [Service]
+                Type=oneshot
+                RemainAfterExit=yes
+                ExecStart=-/usr/local/bin/osmates-agent rosetta
+                TimeoutStartSec=10s
+
+                [Install]
+                WantedBy=sysinit.target
+
+                """)
+        let script = CloudInitSeed.installScript(user: "dat")
+        let systemd = script.components(separatedBy: "elif command -v openrc-run")
+        #expect(systemd.count == 2)
+        #expect(
+            systemd[0].contains(
+                "cat > /etc/systemd/system/osmates-rosetta.service << 'EOF'\n\(CloudInitSeed.rosettaUnit)EOF\n"))
+        #expect(systemd[0].contains("systemctl daemon-reload\n    systemctl enable osmates-agent.service\n"))
+        #expect(systemd[0].contains("systemctl enable osmates-rosetta.service\n"))
+        #expect(!systemd[1].contains("rosetta"), "OpenRC guests register when the agent connects")
+        #expect(!seed.userData.contains("osmates-rosetta.service\"\n"), "no unit in write_files")
+    }
+
     // useradd only warns about a missing shell, which sshd refuses; Alpine's doas reads /etc/doas.d.
     @Test func installScriptRepairsTheShellAndAddsADoasRule() {
         let script = CloudInitSeed.installScript(user: "dat")

@@ -30,7 +30,7 @@ import Testing
         let info = MachineInfo(
             status: VirtualMachineStatus(id: machine.id, name: "vm", state: .running), configuration: machine,
             agent: state.agentStatus, snapshots: [HostileGuest.snapshot(of: machine)], clipboard: state.clipboardStatus,
-            shares: state.shares, forwards: state.forwards)
+            shares: state.shares, forwards: state.forwards, rosetta: HostileGuest.rosetta)
         let encoded = try Self.json(info)
         let otherChannels: Set<GuestPath> = [
             "clipboard.channel.locked.user", "clipboard.channel.unavailable._0", "clipboard.channel.failed._0",
@@ -90,6 +90,7 @@ import Testing
                     WindowsDriverPass(set: "0123456789abcdef", name: "set", snapshot: UUID(), snapshotName: "Before"),
                     results: [WindowsDriverResult(item: .netkvm, outcome: .failed, exitCode: 5, output: words)])),
             .windowsDriversNotInstalled(reason: words, retries: true),
+            .rosettaNotRegistered(reason: words),
         ]
         let encoded = try kinds.map {
             try Self.json(VirtualMachineEvent(sequence: 1, machine: VirtualMachineID(), name: "vm", kind: $0))

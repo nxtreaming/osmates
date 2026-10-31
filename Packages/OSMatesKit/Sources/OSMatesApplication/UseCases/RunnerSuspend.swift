@@ -155,6 +155,7 @@ extension VirtualMachineRunner {
             let flushed = pauseReason == nil ? await flushGuestDisks(within: timing.suspendFlush) : false
             let withoutNetwork = spec.network == nil
             let macGuestTools = spec.macGuestTools
+            let hasRosetta = spec.rosetta
             isSuspending = true
             publish { $0.isSuspending = true }
             quiet.hold(Self.savingToSuspend, at: .now)
@@ -169,12 +170,12 @@ extension VirtualMachineRunner {
                     try suspensions.commit(
                         Self.suspension(
                             saved, hostBuild: hostBuild, flushed: flushed, withoutNetwork: withoutNetwork,
-                            macGuestTools: macGuestTools),
+                            macGuestTools: macGuestTools, rosetta: hasRosetta),
                         to: place)
                 }
                 let suspension = Self.suspension(
                     saved, hostBuild: hostBuild, flushed: flushed, withoutNetwork: withoutNetwork,
-                    macGuestTools: macGuestTools)
+                    macGuestTools: macGuestTools, rosetta: hasRosetta)
                 self.suspension = suspension
                 log("Suspended the machine: \(suspension.summary).")
                 return suspension
@@ -207,11 +208,12 @@ extension VirtualMachineRunner {
     }
 
     private static func suspension(
-        _ saved: SavedMachine, hostBuild: String?, flushed: Bool, withoutNetwork: Bool, macGuestTools: Bool?
+        _ saved: SavedMachine, hostBuild: String?, flushed: Bool, withoutNetwork: Bool, macGuestTools: Bool?,
+        rosetta: Bool?
     ) -> Suspension {
         Suspension(
             savedAt: saved.savedAt, hostBuild: hostBuild, bytes: saved.bytes, flushed: flushed,
-            withoutNetwork: withoutNetwork, macGuestTools: macGuestTools)
+            withoutNetwork: withoutNetwork, macGuestTools: macGuestTools, rosetta: rosetta)
     }
 
     // The run loop can hear the engine's end before the suspend returns, so the record is read back then.

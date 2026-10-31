@@ -44,7 +44,7 @@ import Virtualization
             display: DisplaySpec(width: 1920, height: 1200), guestSystem: .macOS)
         let builder = VirtualMachineConfigurationBuilder(macGuestTools: URL(filePath: "/Applications/OSMates.app"))
 
-        let devices = builder.directorySharingDevices(for: spec)
+        let devices = try builder.directorySharingDevices(for: spec)
 
         try Self.expectEmptySharesDevice(devices)
         let tools = devices.compactMap { $0 as? VZVirtioFileSystemDeviceConfiguration }
@@ -62,16 +62,16 @@ import Virtualization
                 MacOSBoot(hardwareModel: URL(filePath: "/vm/model"), auxiliaryStorage: URL(filePath: "/vm/aux"))),
             display: DisplaySpec(width: 1920, height: 1200), guestSystem: .macOS)
         let builder = VirtualMachineConfigurationBuilder(macGuestTools: URL(filePath: "/Applications/OSMates.app"))
-        func hasTools() -> Bool {
-            builder.directorySharingDevices(for: spec).compactMap { $0 as? VZVirtioFileSystemDeviceConfiguration }
+        func hasTools() throws -> Bool {
+            try builder.directorySharingDevices(for: spec).compactMap { $0 as? VZVirtioFileSystemDeviceConfiguration }
                 .contains { $0.tag == VZVirtioFileSystemDeviceConfiguration.macOSGuestAutomountTag }
         }
 
-        #expect(hasTools())
+        #expect(try hasTools())
         spec.macGuestTools = true
-        #expect(hasTools())
+        #expect(try hasTools())
         spec.macGuestTools = false
-        #expect(!hasTools())
+        #expect(try !hasTools())
     }
 
     @Test func theSharesDeviceStaysOnEveryMachine() throws {
@@ -83,9 +83,65 @@ import Virtualization
         let builder = VirtualMachineConfigurationBuilder(macGuestTools: URL(filePath: "/Applications/OSMates.app"))
 
         try Self.expectEmptySharesDevice(builder.directorySharingDevices(for: spec))
-        #expect(builder.directorySharingDevices(for: spec).count == 1)
+        #expect(try builder.directorySharingDevices(for: spec).count == 1)
         spec.macGuestTools = true
         try Self.expectEmptySharesDevice(builder.directorySharingDevices(for: spec))
+    }
+
+    static let debian = VirtualMachineSpec(
+        name: "debian", cpuCount: 2, memorySize: 2 << 30,
+        boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/vm/vmlinuz"), commandLine: "console=hvc0")),
+        guestSystem: .linux)
+
+    // ADR-0134 decision 2: one more virtio-fs device, tagged rosetta, after the shares device so that the others keep
+    // their places, with no caching options. A stand-in share keeps the result from the Mac's Rosetta.
+    @Test func addsTheRosettaShareLast() throws {
+        var spec = Self.debian
+        spec.rosetta = true
+        let standIn = VZMultipleDirectoryShare()
+        let builder = VirtualMachineConfigurationBuilder(rosettaShare: { standIn })
+
+        let devices = try builder.assemble(for: spec, networkAttachment: nil).directorySharingDevices
+            .compactMap { $0 as? VZVirtioFileSystemDeviceConfiguration }
+
+        #expect(devices.map(\.tag) == [SharedFolder.tag, RosettaShare.tag])
+        #expect(devices.last?.share === standIn)
+        try VZVirtioFileSystemDeviceConfiguration.validateTag(RosettaShare.tag)
+    }
+
+    @Test func addsNoRosettaShareWithoutTheSetting() throws {
+        var spec = Self.debian
+        let builder = VirtualMachineConfigurationBuilder(rosettaShare: {
+            Issue.record("asked for Rosetta's share")
+            return VZMultipleDirectoryShare()
+        })
+        #expect(try builder.directorySharingDevices(for: spec).count == 1)
+        spec.rosetta = false
+        #expect(try builder.directorySharingDevices(for: spec).count == 1)
+    }
+
+    // Only a race with osmatesd's check gets here: the start fails with the framework's reason.
+    @Test func aRosettaShareThatCannotBeMadeFailsTheStart() throws {
+        var spec = Self.debian
+        spec.rosetta = true
+        let builder = VirtualMachineConfigurationBuilder(rosettaShare: {
+            throw NSError(domain: VZErrorDomain, code: 1, userInfo: [NSLocalizedDescriptionKey: "not installed"])
+        })
+        #expect(throws: VirtualizationError.rosettaUnavailable("not installed")) {
+            try builder.directorySharingDevices(for: spec)
+        }
+    }
+
+    // CI's Mac is a virtual machine of GitHub's image, so only a Mac that answers installed makes the real share.
+    @Test(.enabled(if: VZLinuxRosettaDirectoryShare.availability == .installed))
+    func makesTheRealRosettaShare() throws {
+        var spec = Self.debian
+        spec.rosetta = true
+        let devices = try VirtualMachineConfigurationBuilder().directorySharingDevices(for: spec)
+            .compactMap { $0 as? VZVirtioFileSystemDeviceConfiguration }
+        #expect(devices.last?.tag == RosettaShare.tag)
+        let share = try #require(devices.last?.share as? VZLinuxRosettaDirectoryShare)
+        #expect(share.cachingOptions == nil, "no caching options")
     }
 
     // ADR-0079: a Linux display's keyboard and pointer are USB devices, whose controller the guest must drive for its

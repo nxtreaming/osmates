@@ -141,6 +141,10 @@
   Start at Login is on resumes at the next login.
   Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a
   run on the basic display saves no memory, so suspend and snapshots with memory are refused and a quit shuts it down.
+  Point 16 is amended by
+  [ADR-0134](0134-a-linux-machine-runs-x86-64-programs-through-rosetta-when-the-person-turns-it-on.md):
+  a suspension records whether its run had Rosetta's share, and its resume has it so whatever the setting says; a Mac
+  without Rosetta refuses that resume with the action that starts the machine from its disk.
 - Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26; part 4 2026-10-27
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which

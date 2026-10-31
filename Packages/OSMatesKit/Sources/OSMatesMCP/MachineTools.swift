@@ -188,6 +188,9 @@ extension VirtualMachineToolbox {
                 lines.append(HostText(host: describe(startsAtLogin: true)))
             }
         }
+        if let rosetta = info.rosetta.flatMap(describe) {
+            lines.append(rosetta)
+        }
         if info.basicDisplay == .startedWithoutGPU {
             lines.append("Basic display: this run has no virtio GPU.")
         }
@@ -261,6 +264,47 @@ extension VirtualMachineToolbox {
         startsAtLogin
             ? "Starts without a window when the person logs in to the Mac, and resumes if it was suspended."
             : "Doesn't start at login."
+    }
+
+    // Only while the setting is on, or while a resumed or suspended run has otherwise; the guest's reason is a guest
+    // piece (ADR-0134).
+    public static func describe(_ rosetta: RosettaStatus) -> HostText? {
+        let missing = rosetta.availability.reason
+        guard let inThisRun = rosetta.inThisRun else {
+            if rosetta.saved == true, let missing {
+                return HostText(
+                    host: "Rosetta: \(rosetta.on ? "on" : "off"); the saved memory has it, but \(missing), so the "
+                        + "machine starts only from its disk.")
+            }
+            switch (rosetta.on, rosetta.saved) {
+            case (false, true?):
+                return "Rosetta: off from the machine's next start from its disk; it resumes with Rosetta."
+            case (true, false?) where missing == nil:
+                return "Rosetta: on from the machine's next start from its disk; it resumes without Rosetta."
+            default:
+                break
+            }
+            guard rosetta.on else { return nil }
+            guard let missing else { return "Rosetta: on, for x86_64 Linux programs from the machine's next start." }
+            return HostText(host: "Rosetta: on, but \(missing), so the machine starts without it.")
+        }
+        switch (rosetta.on, inThisRun) {
+        case (false, false):
+            return nil
+        case (false, true):
+            return "Rosetta: off from the next start; this run resumed with it."
+        case (true, false):
+            guard let missing else { return "Rosetta: on from the next start; this run resumed without it." }
+            return HostText(host: "Rosetta: on, but this run has none: \(missing).")
+        case (true, true):
+            switch rosetta.guest {
+            case nil: return "Rosetta: on; the guest agent has not set it up yet."
+            case .registered(byGuest: false): return "Rosetta: on; the guest runs x86_64 Linux programs through it."
+            case .registered(byGuest: true):
+                return "Rosetta: on; the guest runs x86_64 Linux programs through its own entry for it."
+            case .failed(let reason): return "Rosetta: on, but the guest did not set it up: \(guest: reason)."
+            }
+        }
     }
 
     // The settings, then what the Mac does with each stream, while the machine runs (ADR-0099).

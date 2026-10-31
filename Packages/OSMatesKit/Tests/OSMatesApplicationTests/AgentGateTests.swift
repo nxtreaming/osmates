@@ -518,6 +518,21 @@ import Testing
         }
     }
 
+    // Rosetta is the person's setting, which an agent's session never turns on (ADR-0134).
+    @Test func agentsCannotTurnOnRosetta() async throws {
+        let machine = try await world.machine()
+        try await world.grant(Set(AgentScope.allCases), on: .machine("dev"), for: .always)
+        let gate = world.gate(try await world.session())
+
+        do {
+            _ = try await gate.change(.rosetta(true), of: machine.name)
+            Issue.record("An agent's session turned Rosetta on.")
+        } catch ServiceError.notPermitted(let denial) {
+            #expect(denial.reason == .personOnly)
+        }
+        #expect(try await world.library.machine(named: machine.name).rosetta == nil)
+    }
+
     // A forward puts code the guest controls on a localhost port of the Mac: the person answers each request that adds
     // one, whatever the session holds (ADR-0084).
     @Test func anAdditionNeedsNetworkAndAsksEachTime() async throws {
