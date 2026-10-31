@@ -5,11 +5,12 @@ set -euo pipefail
 # Signs, notarizes and staples the DMG and writes the appcast in .build/release/<version> (ADR-0083), and puts the
 # release's SPDX document and the source archives beside the DMG in feed/ (ADR-0087). Sparkle shows the release's notes
 # in docs/releases, then the known issues in docs/guide, then the open-source links (ADR-0092), then the release before
-# on the channel (ADR-0094).
+# on the channel (ADR-0094). A release on the default channel also gets its Homebrew cask, osmates.rb (ADR-0127).
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Beside this script, also when a test sources it with another ROOT.
 APPCAST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/appcast.sh"
+CASK="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/cask.sh"
 TEAM=D7HJ5TFYCU
 NOTARY_PROFILE=osmates-notary
 SPARKLE_ACCOUNT=osmates
@@ -277,6 +278,12 @@ verify_dmg() {
     grep -q "source=Notarized Developer ID" <<<"$assessment" || die "the app in $DMG is not notarized: $assessment"
 }
 
+# Homebrew's cask, beside feed/ and not in it, which the release workflow commits to the tap; a beta gets none
+# (ADR-0127 point 9).
+write_cask() {
+    [[ -n "$CHANNEL" ]] || OSMATES_DOWNLOADS="$DOWNLOADS" "$CASK" write "$DMG" "$OUT" >/dev/null
+}
+
 # The release's text, its known issues one heading down with their links to guide pages made absolute, then the SBOM
 # and the source archives, then the release before on the channel, from the fetched appcast, and the way back to it
 # (ADR-0094).
@@ -331,12 +338,18 @@ main() {
     make_dmg
     notarize
     verify_dmg
+    write_cask
     "$ROOT/scripts/sbom.sh" write "$DMG" "$OUT/beside"
     notes
     SPARKLE_PRIVATE_KEY="$SPARKLE_KEY" "$APPCAST" write "$DMG" "$OUT/feed" ${CHANNEL:+"$CHANNEL"}
     # Only now: generate_appcast takes any .tar.gz in its folder for an update.
     cp "$OUT/beside"/* "$OUT/feed/"
     echo "OSMates $VERSION is in $OUT; make publish uploads feed/."
+    if [[ -n "$CHANNEL" ]]; then
+        echo "A beta has no Homebrew cask."
+    else
+        echo "$OUT/osmates.rb is its Homebrew cask, which the release workflow commits to the tap."
+    fi
 }
 
 # Sourced, it only defines the steps, for trying one of them.
