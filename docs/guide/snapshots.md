@@ -81,6 +81,7 @@ osmates vm clone dev scratch --ephemeral
 - `--ephemeral` deletes the clone once it stops. `--snapshot` clones a snapshot instead.
 - A clone keeps its source's shares and clipboard setting, but none of its forwarded ports.
 - A Linux clone doesn't run its source's user-data again.
+- iCloud in a clone of a macOS machine may ask for your Apple Account again: see [Use iCloud](macos.md#use-icloud).
 
 ## Run one command in a throwaway clone
 

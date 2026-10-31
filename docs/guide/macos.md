@@ -49,6 +49,17 @@ osmates vm sign-in mac --locked
 
 `osmates vm elements` and the `screen_elements` tool read macOS's controls through the guest agent. That works once a person at the machine allows OSMates Agent, when macOS asks or in System Settings > Privacy & Security > Device Control and Data Access (Accessibility before macOS 27). Clones of the machine keep that answer. An agent leaves the request to you.
 
+## Use iCloud
+
+iCloud and your Apple Account work in a macOS machine installed from macOS 15 or later. They go by what the machine was installed from and the Mac it runs on, so an update inside the machine doesn't change that. OSMates never signs in to your Apple Account, and tells agents that only you can.
+
+- **A clone.** It gets a new machine identifier, and iCloud in it may ask for your Apple Account again. `vm clone` says so.
+- **Another Mac.** A machine you copy to another Mac, by hand or with Migration Assistant, gets a new identity there, and iCloud in it asks you to sign in again.
+- **Two copies at once.** When two copies of the same machine run at once, the one that starts second gets a new identity, and iCloud in it asks you to sign in again.
+- **A Mac that doesn't run its hardware model.** A machine starts only on a Mac that runs the Mac hardware model it was installed with. Otherwise OSMates says so before it starts anything, and names both macOS versions when they differ. Update this Mac, start the machine on the Mac it was installed on, or make a new macOS machine.
+
+Apple explains these rules in [Using iCloud with macOS virtual machines](https://developer.apple.com/documentation/virtualization/using-icloud-with-macos-virtual-machines). For iCloud itself, see the [iCloud User Guide](https://support.apple.com/guide/icloud/welcome/icloud).
+
 ## Update macOS inside a machine
 
 Take a snapshot first. Some updates inside a machine leave macOS at a black screen: see [known issues](known-issues.md#updating-macos-inside-a-machine-can-leave-it-stuck).
