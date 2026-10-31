@@ -4,7 +4,7 @@
 
 ## Find it
 
-`osmates` lives in the app, at `/Applications/OSMates.app/Contents/Helpers/osmates`. [Install OSMates](install.md#add-the-command-line) has the alias. `osmates --version` prints the build's version, and needs no `osmatesd`.
+`osmates` lives in the app, at `/Applications/OSMates.app/Contents/Helpers/osmates`. Settings > General > Command Line puts it on your PATH, as [Install OSMates](install.md#add-the-command-line) says. `osmates --version` prints the build's version, and needs no `osmatesd`.
 
 ```sh
 osmates --help
@@ -47,6 +47,8 @@ To start mac3 once one of the two stops: osmates vm start mac3 --queue
 `vm exec` and `osmates run` print the same lines and still exit 125. `vm info` prints a failed machine's steps too.
 
 A command that reaches the earlier osmatesd exits 75 while an update of OSMates isn't finished, and says what it waits for; `osmates mcp` answers each call with an error instead. Open OSMates to finish it, then run the command again. `osmates status` shows both versions and each machine and job the update waits for, with its id.
+
+A command of another copy of OSMates than the one that runs the background service, of another version, names both copies and exits 1, or 125 from `vm exec` and `osmates run`. Running it again changes nothing. It prints the same command with the other copy's `osmates`, and when you started it through `~/.local/bin`, the `ln -sfn` line that points the link there. `osmates mcp` answers each call with the `mcp install` command to run with that copy.
 
 A program keeps running through a guest agent that's slow or silent for a while. `vm exec` and jobs say so, and wait up to 10 minutes without an answer or a disk write. Then they leave the program running, and name its PID.
 

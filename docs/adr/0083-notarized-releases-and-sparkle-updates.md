@@ -32,6 +32,9 @@
   OSMates, and on the clean Mac the copy in Applications shows the welcome and registers without Register.
   Point 3 is amended by [ADR-0118](0118-every-release-passes-a-nights-soak-of-windows-on-the-engine.md):
   `make release`, beta or not, also refuses a version without a committed, passing soak record of its code.
+  Point 8 is amended by [ADR-0127](0127-osmates-goes-on-the-path-through-a-link-and-a-homebrew-cask.md):
+  `make release` also writes the Homebrew cask of a release on the default channel, beside `feed/` and not in it, and
+  the release workflow commits it to the tap once the tap is set up.
 - Date: 2026-10-25
 - Evidence: `LaunchAgentRegistrationTests`, `scripts/test-appcast.sh` (in `make test`), `UpdatesUITests` (compiled; it
   runs with `make uitest`), `FinderListTests` (the disk image's rows `ReleaseInstall` drags between, as group run 1

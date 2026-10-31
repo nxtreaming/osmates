@@ -27,6 +27,7 @@ make uitest         # the app's UI tests; needs Automation Mode
 make contract       # real MCP clients against a machine; they call models
 make fuzz           # every fuzz target for FUZZ_SECONDS, with libFuzzer, under AddressSanitizer
 make soak           # the release soak of Windows on the engine, one night (ADR-0118)
+make cask-check     # the Homebrew cask through brew style, brew audit and livecheck; needs Homebrew (ADR-0127)
 ```
 
 The macOS suite runs only when `OSMATES_MACOS_IPSW` is set, to `latest`, the newest image this Mac supports, or to an
@@ -582,6 +583,14 @@ make publish VERSION=0.2.0                  # uploads feed/ to the bucket behind
 make sbom DMG=<image>                       # a disk image's SPDX document and WinFsp's source beside it, by hand
 ```
 
+A release on the default channel also gets its Homebrew cask, `.build/release/<version>/osmates.rb`, beside `feed/` and
+not in it, so `make publish` never uploads it: `scripts/cask.sh write` fills `scripts/homebrew/osmates.rb` with the
+version, the disk image's SHA-256 and the downloads URL. A beta gets none. `make test` renders it with
+`scripts/test-cask.sh`, which needs no Homebrew, and `make cask-check`, which `.github/workflows/cask.yml` runs when the
+cask's files change, checks the template with `brew style`, `brew audit --cask --strict` and `brew livecheck` against
+`scripts/homebrew/appcast-fixture.xml` on 127.0.0.1, in a throwaway tap it removes
+([ADR-0127](docs/adr/0127-osmates-goes-on-the-path-through-a-link-and-a-homebrew-cask.md)).
+
 A build before 1.0.0, or one released with `CHANNEL=beta`, is a beta: About and the end of the library's sidebar say so.
 `CHANNEL` sets the build setting `OSMATES_RELEASE_CHANNEL`, which the app's and the worker's Info.plist carry as
 `OSMatesReleaseChannel` and the release checks
@@ -657,6 +666,23 @@ A release goes out in this order
 
 Until step 4, a page new in that release answers 404 on the site; the notes carry the known issues in full.
 
+The workflow's `tap` job commits a default-channel release's `osmates.rb` to the Homebrew tap `osmates/homebrew-tap`
+as `Casks/osmates.rb`, after `scripts/cask.sh check --online` passes on it, so that `brew install --cask
+osmates/tap/osmates` installs it. It runs only once the repository variable `HOMEBREW_TAP` names the tap, and pushes
+with `TAP_DEPLOY_KEY`, a deploy key with write access to the tap alone; `GITHUB_TOKEN` reaches only this repository.
+Whoever makes the repository public at RL-14 sets the tap up once, from a temporary folder:
+
+```sh
+gh repo create osmates/homebrew-tap --public --add-readme
+ssh-keygen -t ed25519 -N '' -C homebrew-tap -f tap-key
+gh repo deploy-key add tap-key.pub -R osmates/homebrew-tap --allow-write -t release
+gh secret set TAP_DEPLOY_KEY -R osmates/osmates < tap-key
+gh variable set HOMEBREW_TAP -R osmates/osmates -b osmates/homebrew-tap
+```
+
+Then delete the folder with the key. Until then the job is skipped, and a beta never runs it. The guide's Homebrew
+section and a line in the README come with the tap's first cask.
+
 `IntegrationTests.ReleaseInstall` checks a release on a clean Mac: with `OSMATES_MACOS_IPSW`, it installs a new macOS
 machine and opens `OSMATES_RELEASE_APP`, the app `make release` exported, for the first time with the system in
 German, Japanese and English; `OSMATES_RELEASE_DMG`, the notarized disk image, adds Gatekeeper's checks of a download
@@ -665,7 +691,13 @@ account that registers its own `osmatesd`. `OSMATES_RELEASE_PREVIOUS_DMG`, a rel
 runs `updatesThroughSparkle` and `anUpdateGoesOnWithADownload`, each on a machine of its own: that release installed,
 then updated through Sparkle from `downloads.osmates.com`, idle or with a creation's download going at 1 MB/s. With
 `OSMATES_RELEASE_DMG` too, `updatesByDraggingOverTheOldCopy` drags the later release over the earlier one while it runs,
-and `copiesElsewhereLeaveTheDaemonAlone` opens a copy of the earlier one from another folder.
+and `copiesElsewhereLeaveTheDaemonAlone` opens a copy of the earlier one from another folder. With
+`OSMATES_RELEASE_DMG` and `OSMATES_MACOS_BASE`, `putsOsmatesOnThePath` installs the disk image on a clone of the macOS
+base as its account, with its `~/.zprofile` and `~/.local` moved aside, turns on Settings > General > Command Line's two
+switches, runs `osmates` by name in a new Terminal window, moves the app to `~/Applications` and opens it again, then
+turns both switches off; `OSMATES_HOMEBREW_PKG`, Homebrew's signed installer package, adds `installsWithHomebrew`, which
+installs Homebrew on another clone, then the release through a local tap with its cask, and zaps it
+([ADR-0127](docs/adr/0127-osmates-goes-on-the-path-through-a-link-and-a-homebrew-cask.md)).
 
 `IntegrationTests.Update` updates the build under test while machines run: `make update-variant` builds the next build
 of this tree, its version's patch 99 and its guest agents of another build, into `.build/xcode-update-variant`, and
@@ -690,8 +722,8 @@ detached worktree of this tree with `ProcessorModel.standard` edited, by
 - A pull request says what changed and why, and how it was tested. Name the integration tests you ran if the
   change touches workers, networking or the daemon.
 - CI runs `make lint`, `make test` with `GuideTests`, an unsigned `make build`, `make docs-reference` and a check that
-  `docs/reference` is committed, `make build-tests`, and lychee on the guides' links on every pull request, and a
-  release on every `v*` tag.
+  `docs/reference` is committed, `make build-tests`, and lychee on the guides' links on every pull request,
+  `make cask-check` when the cask's files change, and a release on every `v*` tag.
 
 ## License
 
