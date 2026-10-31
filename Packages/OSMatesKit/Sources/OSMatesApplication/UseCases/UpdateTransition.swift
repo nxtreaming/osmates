@@ -262,7 +262,7 @@ public actor UpdateTransition {
     }
 
     // osmatesd names its app with links resolved, and the app may have been opened through one.
-    static func isSamePath(_ application: String, _ launchPath: URL) -> Bool {
+    public static func isSamePath(_ application: String, _ launchPath: URL) -> Bool {
         URL(filePath: application).resolvingSymlinksInPath().path == launchPath.resolvingSymlinksInPath().path
     }
 

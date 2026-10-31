@@ -1,6 +1,7 @@
 import ArgumentParser
 import Foundation
 import OSMatesApplication
+import OSMatesClients
 import OSMatesDomain
 import OSMatesMCP
 
@@ -69,7 +70,7 @@ struct RunCommand: AsyncParsableCommand {
             async let output: Void = stream(job.id, from: service)
             let status = try await follow(job, in: service)
             try await output
-            guard case .run(let run) = try result(of: status, failing: ownFailure) else { return }
+            guard case .run(let run) = try result(of: status, failing: CommandLineRecovery.ownFailure) else { return }
             for copied in run.copiedOut {
                 printError("Copied \(copied.bytes) bytes to \(copied.destination). \(copied.verification)")
             }

@@ -23,8 +23,8 @@ struct OSMatesCommand: AsyncParsableCommand {
         ]
     )
 
-    // A command that meets osmatesd of another build, or that started while OSMates was replaced, exits 75 with what
-    // to do (ADR-0093 point 15). osmatesd's failures print their explanation and exit by its kind (ADR-0104).
+    // A command that meets osmatesd of another build, or that started while OSMates was replaced, says what to do
+    // (ADR-0093 point 15, ADR-0127 point 6). osmatesd's failures print their explanation and exit by kind (ADR-0104).
     static func main() async {
         do {
             var command = try parseAsRoot()
@@ -35,11 +35,12 @@ struct OSMatesCommand: AsyncParsableCommand {
                 try command.run()
             }
         } catch ServiceError.otherBuild(let daemon) {
-            printError("osmates: \(await CommandBuild.explain(daemon))")
-            Foundation.exit(CommandBuild.updating)
+            await CommandBuild.explain(daemon, use: CommandBuild.use).forEach(printError)
+            Foundation.exit(
+                CommandLineCopy.exitStatus(meeting: daemon, launchPath: CommandBuild.launchPath, runsAProgram: false))
         } catch let updated as CommandBuild.Updated {
             printError("osmates: \(updated)")
-            Foundation.exit(CommandBuild.updating)
+            Foundation.exit(CommandLineRecovery.temporary)
         } catch let error as ServiceError {
             Foundation.exit(explain(error.explanation))
         } catch let failure as ServiceFailure {
@@ -149,10 +150,6 @@ func processExitCode(_ exit: GuestProcessState) -> Int32 {
     return exit.exitCode ?? 1
 }
 
-// A command that runs a program exits 125 for a failure of its own, as timeout(1) does, so that it is not taken for the
-// program's status; usage errors found before it starts keep their 64 (ADR-0071).
-let ownFailure: Int32 = 125
-
 func exitingOnOwnFailure(_ body: () async throws -> Void) async throws {
     do {
         try await body()
@@ -161,11 +158,16 @@ func exitingOnOwnFailure(_ body: () async throws -> Void) async throws {
     } catch let error as CleanExit {
         throw error
     } catch ServiceError.otherBuild(let daemon) {
-        throw ServiceError.otherBuild(daemon)
+        guard CommandLineCopy.isOtherCopy(daemon, launchPath: CommandBuild.launchPath) else {
+            throw ServiceError.otherBuild(daemon)
+        }
+        await CommandBuild.explain(daemon, use: CommandBuild.use).forEach(printError)
+        throw ExitCode(
+            CommandLineCopy.exitStatus(meeting: daemon, launchPath: CommandBuild.launchPath, runsAProgram: true))
     } catch let updated as CommandBuild.Updated {
         throw updated
     } catch {
         explain(Explanation(error))
-        throw ExitCode(ownFailure)
+        throw ExitCode(CommandLineRecovery.ownFailure)
     }
 }
