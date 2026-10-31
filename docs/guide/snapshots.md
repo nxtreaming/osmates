@@ -69,6 +69,42 @@ The first time a new version of OSMates starts a machine, it saves the machine's
 
 Go back before you revert: after a revert under the newer version, the machine's next start runs it on that version again.
 
+## From inside the machine
+
+A program in a machine, such as a coding agent that runs there, can take a snapshot of that machine, revert it to one of its own snapshots, or restart it. It's off until you turn it on for the machine: in its Settings window, Agents pane, turn on Programs in This Machine, or from Terminal:
+
+```sh
+osmates agents allow guest --vm dev --scope snapshots --for always
+osmates agents revoke guest --vm dev
+```
+
+Then root and the machine's administrators run `osmates-agent host` in it:
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Command | `sudo osmates-agent host ...` | `sudo osmates-agent host ...`, or as an administrator | `osmates-agent host ...` in a command prompt |
+| Full path | `/usr/local/bin/osmates-agent` | `/usr/local/bin/osmates-agent` | `C:\Program Files\OSMates\osmates-agent.exe` |
+
+```sh
+sudo osmates-agent host snapshot --name before-tests
+sudo osmates-agent host list
+sudo osmates-agent host revert before-tests
+sudo osmates-agent host restart
+sudo osmates-agent host status --json
+```
+
+- `snapshot` saves the disk; with `--memory` it saves the running machine as it is. Without `--name`, the snapshot is called `Asked by <account>, <date and time>`.
+- `revert` goes back to a snapshot that programs in the machine took, by its name or id. It saves the machine first as its snapshot policy says, answers, then turns the machine off and starts it again. Your snapshots and your agents' stay yours: programs in the machine neither list nor revert to them.
+- `restart` shuts the guest down and starts it cold, with the window and network it ran with. It waits for the guest's shutdown however long it takes, as Windows may install updates then. If you start, stop, suspend, revert or delete the machine meanwhile, it doesn't start by itself.
+- `status` says whether programs may ask, the machine's last revert, by anyone, and the last restart a program asked for. With the switch off it says only when the machine was reverted.
+- Exit codes: 0 done, 1 refused with the reason, 3 the machine was reverted while the command waited, 64 a mistake in the command, 69 the guest agent or OSMates did not answer. `--json` prints one object.
+- A program that waits in `snapshot --memory` comes back with exit 3 and the snapshot's name when you revert to that snapshot later.
+- A snapshot a program asks for needs room on your Mac for the machine's disk as it is now, and its memory with `--memory`, beside the 6 GB that starts need. Without it, the command says how much there is.
+- Programs in a machine get 10 requests a minute, one at a time. A revert or restart is refused while an agent's session holds the machine, and while OSMates updates.
+- Their snapshots and the saves before their reverts are kept like automatic ones, Keep of each, apart from yours.
+- On Windows, programs started in a session that was signed in before the agent was installed or updated find `osmates-agent` at the next sign-in; use the full path meanwhile. On macOS, programs launchd starts may not have `/usr/local/bin` on their path.
+- Programs in the machine never make OSMates ask you anything, and you get no notification. Window > Agents > Activity lists what they did when it shows Everyone.
+
 ## Clone a machine
 
 ```sh

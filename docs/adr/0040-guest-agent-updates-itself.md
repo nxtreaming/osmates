@@ -118,7 +118,8 @@ Control, when it is on, blocks unsigned code it cannot vouch for.
      version the agent serves.
    - What an update relies on in each system. Linux: `/usr/local/bin/osmates-agent`, started without arguments.
      macOS: the package identifier and launchd label `com.osmates.agent`, and
-     `/Library/Application Support/OSMates/osmates-agent`. Windows: the service `OSMatesAgent`,
+     `/Library/Application Support/OSMates/osmates-agent` (since [ADR-0081](0081-macos-accessibility-tree.md),
+     `OSMates Agent.app/Contents/MacOS/osmates-agent` in that folder). Windows: the service `OSMatesAgent`,
      `%ProgramFiles%\OSMates\osmates-agent.exe`, `<new executable> install`, which exits with 0 when it is done,
      `osmates-agent-previous.exe` and `osmates-agent-next.exe` beside it, and the failure record
      `update-failure.json`, `{"build", "reason"}`. Everywhere: the staging file, `osmates-agent.update` in Linux,

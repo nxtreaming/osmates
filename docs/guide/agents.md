@@ -67,6 +67,8 @@ A program signed by a developer team or by Apple can be allowed for good. Other 
 
 An agent that creates or clones a machine may use it without asking: everything but copies with your Mac and forwards on a machine it created, while it may still create machines, and on a clone what it may do on the original. Permissions and `osmates agents list` show it; you can't edit it, but taking back the agent's right to create machines, or its access to the original, ends it.
 
+An agent that runs inside a machine can snapshot, revert and restart that machine once you turn on Programs in This Machine: see [From inside the machine](snapshots.md#from-inside-the-machine).
+
 ## Take control from an agent
 
 One agent session drives a machine at a time, and its first change takes a snapshot of the machine's disks.

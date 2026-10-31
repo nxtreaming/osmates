@@ -88,6 +88,10 @@
   [ADR-0134](0134-a-linux-machine-runs-x86-64-programs-through-rosetta-when-the-person-turns-it-on.md):
   `MachineSettingChange` gains `rosetta`, for a Linux machine while it is shut down; the Hardware pane gains Run x86_64
   programs with Rosetta; `vm set` gains `--[no-]rosetta`.
+  Points 1 to 3 are amended by
+  [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md): origins `guest` and
+  `beforeGuestRevert`, each kept by the policy's Keep on its own, and `config.json`'s `guestNotice`, which every revert
+  raises.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

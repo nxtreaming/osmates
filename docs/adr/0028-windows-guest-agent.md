@@ -11,6 +11,9 @@
   partition again at the disk's end as KB5028997 does and extends C:. Point 3 is amended by
   [ADR-0089](0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md): the agent carries a version
   resource that llvm-mingw's `windres` compiles.
+  Amended by [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md):
+  `install` puts the agent's folder on the machine's `Path`, and the service serves `\\.\pipe\osmates-agent-host` for
+  `osmates-agent host`.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.Windows` (opt-in), `USBSerialPortTests`, `GuestFileTests`, `FileMachineStoreTests`,
   `WindowsAnswerFileTests`, the agent's own tests; Windows 11 running commands, copying 50 MB each way and updating

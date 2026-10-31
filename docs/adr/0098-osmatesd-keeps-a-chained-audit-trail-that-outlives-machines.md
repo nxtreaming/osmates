@@ -38,6 +38,11 @@
   starts from, and the store lists its files by name without opening them; `auditRecords` pages newest first, stops
   forward pages at `until`, returns the trail's `end`, and waits up to 30 seconds after it for a record;
   `osmates audit show --newest-first [--limit n]`; the app shows the trail in the Agents window.
+  Points 2, 3 and 14 are amended by
+  [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md): `by` may be
+  `guest`, with the guest's account and no session; only granted snapshots, reverts and restarts of a guest are
+  recorded, refused ones once a minute as a count, and a guest's call that cannot be written is refused as an agent's
+  is.
 - Date: 2026-10-28
 - Evidence: `AuditLineTests`, `AuditChainTests` (`namesTheLargestSeqWithoutOverflow`), `AuditDetailTests`,
   `AuditRetentionTests`, `AuditToolCallTests`, `AuditActorTests`,

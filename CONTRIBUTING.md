@@ -246,7 +246,12 @@ worker under each Quit setting, and ends with `vm stop`; both restart `osmatesd`
 UI tests set OSMates' `QuitChoice` default for their quits and put yours back
 ([ADR-0091](docs/adr/0091-quitting-a-machine-asks-first.md)). `OSMATES_MEMORY_SNAPSHOT_LOOP=1` adds
 `IntegrationTests.Snapshots.timesMemorySnapshotsInARow`, ten snapshots with memory and reverts of a Debian machine of 8
-GiB on Virtualization.framework, which it reports and does not gate. The `trim` step writes 5 GiB on C: and frees it, 4
+GiB on Virtualization.framework, which it reports and does not gate. `IntegrationTests.GuestRequests` has programs in
+a library machine ask for its snapshots, reverts and restarts with `osmates-agent host`, on Debian 13 by default and on
+`OSMATES_GUEST_REQUESTS_IMAGE=fedora-44` through `osmates ssh`; it waits out the rate's minute three times. The Windows
+suite's `guest-requests` step and the macOS suite do the same as the account at the screen, and revert and restart
+their machine ([ADR-0131](docs/adr/0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md)).
+The `trim` step writes 5 GiB on C: and frees it, 4
 GiB with Windows' delete notifications off and then a retrim, 1 GiB with them on and then another retrim; it needs that
 room in the guest and on the Mac while it runs, and turns the notifications back on whether it passes or fails
 ([ADR-0075](docs/adr/0075-disks-give-freed-blocks-back.md)). The `processors` step compares Windows' processors,

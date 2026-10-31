@@ -35,6 +35,9 @@
   `screen_elements` and `vm_info` into their parameters or shortened them, after
   [ADR-0108](0108-input-names-the-frame-its-points-come-from.md)'s `frame_id`, `since_frame` as a string and
   sentences in the instructions and the guide.
+  Point 4 is amended by
+  [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md): a guest snapshot's
+  name and account, and the snapshot a save before a guest's revert names, are guest fields.
 - Date: 2026-10-28
 - Evidence: `HostTextTests`, `GuestMarkupTests`, `GuestFieldsTests`, `GuestTextTests`, `ServiceErrorTextTests`,
   `IPv6AddressTests`, `TrajectoryBuilderTests` (`marksAFailuresWords`), `VirtualMachineRunnerTests`

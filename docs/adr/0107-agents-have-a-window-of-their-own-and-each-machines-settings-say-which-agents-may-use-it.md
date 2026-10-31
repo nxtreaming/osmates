@@ -23,6 +23,9 @@
   - the threat model: the app reads recordings' casts, trees, screens and videos.
   Point 3 is amended by [ADR-0111](0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md): Answer… opens
   the question's link in this copy of the app through `AppLinkOpener`.
+  Point 6 is amended by
+  [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md): a machine's Agents
+  pane gains Programs in This Machine, one switch for its programs' requests.
 - Date: 2026-10-29
 - Evidence: `AuditReaderTests` (`pagesTheNewestRecordsFirstAcrossFiles`, `seeksInsteadOfRereading`,
   `endsWithTheTrailsEndEvenWhenEmpty`, `waitsForTheNextRecord`, `skipsFilesBelowTheSeqsLowerBound`,
