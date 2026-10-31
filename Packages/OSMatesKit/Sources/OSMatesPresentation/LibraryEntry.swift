@@ -204,6 +204,13 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     // Resume takes the file again when its copy was cut.
     public var needsInstallationFile: Bool { canResume && creation?.needsInstallationFile == true }
 
+    // What its open panel and its detail's drop take (ADR-0122).
+    public var neededFileKind: InstallationFileKind? {
+        guard needsInstallationFile else { return nil }
+        if creation?.request.image == MachineTemplate.linuxImage.id { return .diskImage }
+        return system == .windows ? .iso : .ipsw
+    }
+
     // Cancelling then loses an installation that ran for minutes, which the person confirms first.
     public var cancellingLosesAnInstallation: Bool {
         switch state {

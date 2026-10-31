@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// The first step: what the machine is made from.
+// The first step: what the machine is made from, or a file opened with OSMates or dropped here (ADR-0122).
 struct SystemChoiceView: View {
     let creator: MachineCreatorModel
     @Binding var selection: MachineCreatorModel.Choice.ID?
@@ -14,6 +14,21 @@ struct SystemChoiceView: View {
             Text("Choose a System")
                 .font(.title2.weight(.semibold))
                 .padding([.top, .horizontal])
+            switch creator.openedFile {
+            case .checking(let name):
+                ProgressView("Checking \(name)…")
+                    .controlSize(.small)
+                    .padding(.horizontal)
+                    .accessibilityIdentifier("creator.openedFile")
+            case .refused(let explanation):
+                Label(explanation.description, systemImage: "exclamationmark.circle")
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .padding(.horizontal)
+                    .accessibilityIdentifier("creator.openedFile")
+            case nil:
+                EmptyView()
+            }
             List(creator.choices, selection: $selection) { choice in
                 HStack(spacing: 12) {
                     Image(systemName: CreationText.symbol(choice.template.system))
@@ -35,6 +50,18 @@ struct SystemChoiceView: View {
             } primaryAction: { ids in
                 selection = ids.first
                 confirm()
+            }
+            .disabled(creator.isCheckingOpenedFile)
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first(where: \.isFileURL) else { return }
+            let opened = ChosenFiles.opened(url)
+            Task { await creator.open(opened) }
+        }
+        .dropConfiguration { _ in .oneFile }
+        .onChange(of: creator.openedFile) { _, state in
+            if case .refused(let explanation) = state {
+                AccessibilityNotification.Announcement(explanation.description).post()
             }
         }
     }

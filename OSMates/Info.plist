@@ -3,8 +3,9 @@
 <!--
     Only what has no INFOPLIST_KEY_ build setting: the osmates URL scheme, whose links bring a question for the person
     forward (ADR-0077) or open a machine's Snapshots or Settings window (ADR-0079) and do nothing else, the license file's
-    type, which the app owns as a viewer (ADR-0095), Sparkle's feed, its key and its checks (ADR-0083), and the release's
-    channel, which makes a build a beta (ADR-0092).
+    type, which the app owns as a viewer (ADR-0095), ISO images and IPSW files, which the app takes to create a machine
+    (ADR-0122), Sparkle's feed, its key and its checks (ADR-0083), and the release's channel, which makes a build a beta
+    (ADR-0092).
 -->
 <plist version="1.0">
 <dict>
@@ -42,6 +43,44 @@
             </dict>
         </dict>
     </array>
+    <key>UTImportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>public.iso-image</string>
+            <key>UTTypeDescription</key>
+            <string>ISO Disk Image</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>com.apple.disk-image</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>iso</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>com.apple.itunes.ipsw</string>
+            <key>UTTypeDescription</key>
+            <string>Apple Device Software Update File</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+                <string>public.executable</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>ipsw</string>
+                </array>
+            </dict>
+        </dict>
+    </array>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
@@ -54,6 +93,19 @@
             <key>LSItemContentTypes</key>
             <array>
                 <string>com.osmates.license</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Installation File</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.iso-image</string>
+                <string>com.apple.itunes.ipsw</string>
             </array>
         </dict>
     </array>

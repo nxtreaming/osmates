@@ -18,6 +18,8 @@ struct OSMatesApp: App {
     // Registered after osmatesd's each time; it records no build (ADR-0123 point 7).
     static let loginAgent = LaunchAgentRegistration(plistName: UpdateBootstrap.loginAgentPlist, buildKey: nil)
     static let libraryWindow = "library"
+    // SwiftUI matches an external event when its URL contains the string, so this takes every file (ADR-0122).
+    static let openedFiles = "file:"
     // This app's build, which every message to osmatesd carries (ADR-0093).
     static let installed = AppSignature(launchPath: Bundle.main.bundleURL)
     // `--finish-update` opens no window (ADR-0093 point 16).
@@ -235,8 +237,9 @@ struct OSMatesApp: App {
     }
 
     // The library is the primary scene: closing it quits the app, which stops no machine and no creation, unless the
-    // menu bar extra is on (ADR-0111). It takes every link of the app's scheme and license files; the machines' windows
-    // match none and keep no File > New Window, so none opens without a machine (ADR-0079, ADR-0095).
+    // menu bar extra is on (ADR-0111). It takes every link of the app's scheme and every file opened with the app; the
+    // machines' windows match none and keep no File > New Window, so none opens without a machine (ADR-0079, ADR-0095,
+    // ADR-0122).
     var body: some Scene {
         Window("OSMates", id: Self.libraryWindow) {
             // A finish without a window asks osmatesd nothing beside its own (ADR-0093 point 16).
@@ -258,16 +261,15 @@ struct OSMatesApp: App {
                             .id(question.id)
                     }
                     // osmates://approval/<id> brings that question forward in this window, osmates://update the
-                    // update's sheet, osmates://machine/<id>/… opens that machine's window, and a license file opened
-                    // from Finder is installed; LibraryView takes them all.
+                    // update's sheet, osmates://machine/<id>/… opens that machine's window, a license file opened
+                    // from Finder is installed and any other file opens the creator; LibraryView takes them all.
                     .handlesExternalEvents(
-                        preferring: [AppLink.scheme, LicenseFile.pathExtension],
-                        allowing: [AppLink.scheme, LicenseFile.pathExtension])
+                        preferring: [AppLink.scheme, Self.openedFiles], allowing: [AppLink.scheme, Self.openedFiles])
             }
         }
         .defaultSize(width: 1040, height: 700)
         .defaultLaunchBehavior(Self.isHeadless ? .suppressed : .automatic)
-        .handlesExternalEvents(matching: [AppLink.scheme, LicenseFile.pathExtension])
+        .handlesExternalEvents(matching: [AppLink.scheme, Self.openedFiles])
         .commands {
             AboutCommands()
             UpdateCommands(updater: Self.updater)

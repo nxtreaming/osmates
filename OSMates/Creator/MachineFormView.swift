@@ -24,7 +24,7 @@ struct MachineFormView: View {
             }
 
             if creator.takesDiskImage {
-                DiskImageSection(creator: creator, choosesFile: $choosesFile) { open($0, dropped: true) }
+                DiskImageSection(creator: creator, choosesFile: $choosesFile) { open($0) }
             }
 
             if creator.choice?.takesFile == true {
@@ -38,10 +38,11 @@ struct MachineFormView: View {
                             .foregroundStyle(creator.installationFile == nil ? .secondary : .primary)
                     }
                     .dropDestination(for: URL.self) { urls, _ in
-                        guard let url = urls.first, url.isFileURL else { return false }
-                        open(url, dropped: true)
-                        return true
+                        guard let url = urls.first(where: \.isFileURL) else { return }
+                        let opened = ChosenFiles.opened(url)
+                        Task { await creator.chooseDroppedFile(opened) }
                     }
+                    .dropConfiguration { _ in .oneFile }
                     .accessibilityIdentifier("creator.fileRow")
                     if creator.template?.system == .windows {
                         Link("Download from Microsoft…", destination: OSMatesLink.windowsArm64Download.url)
@@ -55,6 +56,12 @@ struct MachineFormView: View {
                             .accessibilityIdentifier("creator.fileInfo")
                     }
                     Problems(creator.problems(for: .installationFile))
+                    if let refusal = creator.fileRowRefusal {
+                        Label(refusal.description, systemImage: "exclamationmark.circle")
+                            .font(.callout)
+                            .foregroundStyle(.red)
+                            .accessibilityIdentifier("creator.fileRowRefusal")
+                    }
                 }
             }
 
@@ -254,20 +261,14 @@ struct MachineFormView: View {
 
     private var fileTypes: [UTType] {
         if creator.takesDiskImage { return [.diskImage, .data] }
-        return [creator.template?.system == .windows ? ChosenFiles.iso : ChosenFiles.ipsw]
+        return creator.choice?.fileKind.map { [ChosenFiles.type(of: $0)] } ?? []
     }
 
-    // osmatesd reads the chosen or dropped file through the descriptor the app hands it (ADR-0047).
-    private func open(_ url: URL, dropped: Bool = false) {
+    // osmatesd reads the chosen file, or a disk image dropped, through the descriptor the app hands it (ADR-0047).
+    private func open(_ url: URL) {
         do {
             let file = try ChosenFiles.open(url)
-            Task {
-                if dropped {
-                    await creator.chooseDroppedFile(file)
-                } else {
-                    await creator.chooseFile(file)
-                }
-            }
+            Task { await creator.chooseFile(file) }
         } catch {
             creator.failure = error
         }
