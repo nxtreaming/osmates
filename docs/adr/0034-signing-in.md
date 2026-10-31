@@ -6,6 +6,9 @@
   the worker keeps the machine's clock at. [ADR-0081](0081-macos-accessibility-tree.md) adds to point 3: macOS's
   `session/state` says whether the session helper of the user at the screen is allowed to use accessibility
   features, `allowed` or `notAllowed`, and leaves it out without a helper.
+  Point 2 is amended by
+  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
+  the worker types the password on the guest's layout, and passes on its refusal.
 - Date: 2026-10-08
 - Evidence: `VirtualMachineSupervisorTests`, `MachineLibraryTests`, `IntegrationTests.Windows`,
   `IntegrationTests.MacOS`

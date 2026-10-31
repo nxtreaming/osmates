@@ -27,6 +27,9 @@
   - Point 11 was amended on 2026-10-28, after group run 5: Return at systemd-firstboot's root password question, as at
     the others, sets none and locks root, whom the image otherwise lets in without one, so the login then asks for a
     password that does not exist. A person gives root a password there, as `runsAnImageWithoutCloudInit` now does.
+  - Point 7 is amended by
+    [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
+    osmatesd's executable has a third child, `--read-windows-media`.
 - Date: 2026-10-27
 - Evidence:
   - Unit tests: `DiskImageFormatTests`, `EFIBootCheckTests` (disks built in memory: GPT, MBR, hybrid MBR, logical

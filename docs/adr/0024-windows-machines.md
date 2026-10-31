@@ -15,6 +15,10 @@
   has exited. Point 3 is amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): the answer file sets the time
   zone in specialize too. Point 4 is amended by [ADR-0072](0072-guest-side-faults.md): only the guest's own shutdown
   ends Setup, and a stop someone asks for fails the creation.
+  Point 3 and the consequence "Only US English and Windows 11 Pro for now" are amended by
+  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
+  the ISO is read before its copy, and Windows installs the edition, language, region, keyboards and time zone chosen,
+  from the ISO and the Mac.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.Windows` (opt-in), `MachineLibraryTests`, `VirtualMachineSupervisorTests`,
   `FileMachineStoreTests`, `WindowsAnswerFileTests`; spike S6

@@ -10,6 +10,9 @@
     `osmates-agent/fuzz`, a cargo-fuzz crate on a nightly of its own that builds nothing OSMates ships.
   - Part 3 amends the evidence of [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md): `UnpackerFuzzTests`
     become the `qcow2`, `tar` and `xz` targets, with the same mutation counts and committed seeds.
+  - Point 7 is amended by
+    [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
+    the targets `udf` and `wim-image-list` read the ISOs handed over.
 
   Point 7 is amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): `xhci` takes
   Isoch TRBs, with OSMates Audio on port 9 and the isochronous scheduler's wakes on its clock, and `usb-audio` fuzzes

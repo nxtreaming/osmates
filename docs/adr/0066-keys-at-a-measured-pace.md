@@ -16,6 +16,9 @@
   Points 7 and 8 are amended by [ADR-0085](0085-the-agents-pointer-and-taking-control.md): a cancelled drag on
   Virtualization.framework leaves its button down for the canceller, and a request or a call that moves the pointer
   counts 3 seconds more within its 30.
+  Points 8 and 9 are amended by
+  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
+  the worker checks the 30 seconds on text mapped to the guest's layout, and `auto` pastes what that layout cannot type.
 - Date: 2026-10-20
 - Evidence: `TypingTests` (`typingHoldsShiftAcrossARun`, `typingDurationCountsEveryKeyChange`,
   `aRequestTypesForAtMostThirtySeconds`, `theKeyboardBudgetIsFiveQuartersAndTwoSeconds`,

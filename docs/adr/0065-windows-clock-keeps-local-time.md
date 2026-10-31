@@ -13,6 +13,9 @@
   [ADR-0055](0055-windows-suite-on-a-base-install.md), 45 steps in all. Part 2 of
   [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves the PL031's offset from the Mac's clock with a snapshot's
   memory, and a restore takes it back.
+  Decision 3 is amended by
+  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md): a
+  new machine's clock starts at the offset of the zone chosen.
 - Date: 2026-10-19
 - Evidence: `RealTimeClockOffsetTests`, `RealTimeClockTests`,
   `WindowsAnswerFileTests.setsTheTimeZoneInSpecializeAndOOBE`,

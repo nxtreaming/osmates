@@ -104,3 +104,4 @@ archive of the tag `v2.1`, beside the disk image. The app updates itself with Sp
 <https://github.com/sparkle-project/Sparkle> (MIT, with the licenses its `LICENSE` lists for the code it carries, such
 as bsdiff's BSD license). The worker links libtpms and OpenSSL's libcrypto, the guest agents Rust's standard library
 and their crates, and a Windows machine's Secure Boot keys and dbx are Microsoft's, from `microsoft/secureboot_objects`.
+OSMates maps a Mac's time zone to Windows' with Unicode CLDR's `windowsZones` (Unicode License V3).

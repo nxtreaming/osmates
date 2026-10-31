@@ -20,6 +20,10 @@
   [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): in Mac Style a
   lone Control waits for the next event, and Control-click is the secondary click; ⌃⌘P is Machine > Capture Pointer on
   engine windows.
+  Point 4 is amended by
+  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
+  on Windows, letter and digit keys held with Control, Alt or the Windows key go to the key with that letter on the
+  guest's layout.
 - Date: 2026-10-14
 - Evidence: `KeyRouterTests` (`aMenuOrWindowDragLetsGoOfKeysAndButtons`), `SystemShortcutPolicyTests`,
   `SystemShortcutsTests` (`popsAtReleaseResignKeyPauseStopAndClose`, `pushesOncePerCapture`,

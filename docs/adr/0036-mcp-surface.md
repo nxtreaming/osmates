@@ -52,6 +52,10 @@
   [ADR-0121](0121-hermes-agent-is-registered-in-the-config-yaml-it-reads.md): Hermes Agent's `config.yaml` is edited
   as block YAML, 14 clients, an entry its client turned off is no registration, and Hermes' contract tests run with
   the others.
+  Point 4 is amended by
+  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
+  `type_text` types on the guest's layout and `auto` pastes what it cannot type; `vm_create` takes `edition`,
+  `product_key`, `language`, `region`, `keyboard` and `time_zone`.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests` (with `everyToolWithAnImageTakesItsSizeAndFormat`), `MCPServerTests`,
   `MCPApprovalTests` (`refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`),
