@@ -45,6 +45,9 @@
   [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md): a
   Windows ISO is read through its descriptor before anything is recorded or copied, and the creator links Microsoft's
   page and takes a file dropped on its row.
+  Roadmap FX-46 amends point 9 and the last consequence in place (2026-10-31): macOS's estimated sizes are the
+  largest measured, the install counted at the most it holds at once, and the CLI's help, `vm_create` and the
+  plugin's skill give no fixed size for macOS's download.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,
@@ -55,7 +58,11 @@
   `resumesADownloadAfterTheDaemonRestarts`, `cancellingACreationKeepsTheDownloadedPart`,
   `keepsTheThumbnailOfAStoppedMachine`, `tellsClientsOfCreationsAndMachines`) and `OSMatesUITests` (`LibraryUITests`,
   `CreatorUITests`, and `InstallUITests` with Microsoft's ISO and an IPSW in Downloads), which run in
-  `make integration` and `make uitest`
+  `make integration` and `make uitest`. Roadmap FX-46:
+  `MachineTemplateTests.macOSEstimatesCoverTheMeasuredImagesAndInstalls`, `MachineLibraryTests`
+  (`estimatesAMacOSDownloadAtTheTemplatesSizeWhenTheServerGivesNone`,
+  `estimatesAMacOSDownloadAtTheTemplatesSizeWhenTheNewestImageIsUnknown`),
+  `GuideTests.vmCreateHelpGivesNoMacOSDownloadSize` and `ToolSchemaTests.vmCreateAndTheSkillGiveNoMacOSDownloadSize`
 
 ## Context
 
@@ -176,9 +183,29 @@ The Human Interface Guidelines ask for:
    once the machine runs, if OSMates is still the active app.
 9. **Catalog and rules.**
    - `MachineTemplate` lists what a machine can be made from: the cloud images, macOS from Apple or an IPSW, and
-     Windows 11 from an ISO, each with its engine, defaults, minimums and estimated sizes: the cloud images' downloads
-     and unpacked sizes are measured, the installed sizes are round figures until an install measures them. The CLI,
-     MCP and the app take defaults from it.
+     Windows 11 from an ISO, each with its engine, defaults, minimums and estimated sizes. The CLI, MCP and the app
+     take defaults from it.
+   - A creation's estimate takes a download's size from the server. The template's download size stands in when the
+     server gives none or, for macOS, when Apple's newest image cannot be looked up. Its installed size always
+     counts, and an image's unpacked size while the image is not cached; the installed size is the most an install
+     holds at once:
+     - the cloud images' downloads and unpacked sizes are measured. Their installed size, 1 GiB, and Windows' 24 GiB,
+       above the 16.8 GiB a Windows base took (roadmap QA-08), are round figures;
+     - macOS's are the largest measured, rounded up to a whole GiB (roadmap FX-46). The download is 25 GiB: Apple's
+       server gave 26,637,307,067 bytes for 27.0.1 (26A434) and 25,595,669,503 for 27.2 (26B123) on 2026-10-31.
+       The install is 37 GiB, the largest disk an install ended with plus the largest unpacked part, rounded up. No
+       measured install ended with a larger disk than a new 27.2 machine's, 28,497,457,152 bytes as it joined the
+       library after its set-up boot of 1.5 minutes (2026-10-27). In seven installs of 27.0.1, the Mac's free space
+       also fell 8.6 to 10.8 GiB as each began and came back, 7.8 to 8.8 GiB, as it ended. That matches the restore
+       image's deflated entries unpacked: 10,860,874,764 bytes for 27.0.1 and 9,619,890,716 for 27.2. The disk of
+       `macbase-603f742`, a 27.2 base ([ADR-0112](0112-the-macos-suite-runs-on-a-clone-of-a-base-install.md)), held
+       31,808,606,208 bytes as it joined the library (2026-10-31), under 37 GiB. Its set-up boot of 7.8 minutes
+       probably wrote its 3.3 GB over that 27.2 machine's once the unpacked entries were gone; nothing read its disk
+       as its install ended. A probe beside a later macOS install measures the install's peak on the Mac and the
+       disk as the install ends. Its figure, rounded up, replaces 37 GiB when it is lower; a higher figure, or no
+       answer, goes to the owner.
+   - The CLI's help, `vm_create` and the plugin's skill call macOS's download tens of gigabytes, not a number.
+     Apple's image changes with each release, and the estimate carries the number (point 13).
    - `MachineRequest.problems(template:host:)` checks a request against its template and the limits of its engine:
      Virtualization.framework's allowed ranges, read in `osmatesd`, or the Mac's processors and memory for the
      engine, and a disk of at most 2 TiB. It returns every problem with its field, as an error or a warning. A
@@ -311,5 +338,6 @@ Not chosen:
   window as a person would.
 - An engine machine is bounded by the Mac's processors and memory; the engine's own limits still show when the
   worker starts it.
-- The templates' estimated sizes drift with OS releases, the installed sizes are not measured yet, and some servers
-  give no size: estimates can be off by gigabytes, and a full disk during a creation still ends as a storage error.
+- The estimates drift with OS releases. A server that gives no size leaves a download uncounted when nothing
+  stands in, as for a Linux image by URL. A macOS image larger than the template's download, created while Apple's
+  server gives no size, is undercounted. A full disk during a creation still ends as a storage error.

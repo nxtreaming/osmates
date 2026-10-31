@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesTesting
 import Testing
 
 // The guides in docs/guide and the release notes in docs/releases, against the reference that `make docs-reference`
@@ -295,6 +296,22 @@ import Testing
             }
         }
         #expect(checked > 0)
+    }
+
+    // Apple's image changes size with each release, and the estimate carries the number (ADR-0047 point 9).
+    @Test func vmCreateHelpGivesNoMacOSDownloadSize() throws {
+        let reference = try #require(try Self.json("docs/reference/cli.json") as? [String: Any])
+        func subcommand(_ name: String, of command: [String: Any]?) -> [String: Any]? {
+            (command?["subcommands"] as? [[String: Any]])?.first { $0["commandName"] as? String == name }
+        }
+        let create = subcommand("create", of: subcommand("vm", of: reference["command"] as? [String: Any]))
+        let discussion = try #require(create?["discussion"] as? String)
+        let sentences = MacOSDownloadWording.sentences(in: discussion)
+
+        #expect(!sentences.isEmpty)
+        for sentence in sentences {
+            #expect(!MacOSDownloadWording.givesASize(sentence), "\(sentence)")
+        }
     }
 
     // agents.md names the clients `osmates mcp install` takes, as the reference has them.

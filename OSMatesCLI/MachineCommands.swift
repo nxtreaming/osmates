@@ -11,9 +11,9 @@ extension VirtualMachineCommand {
             abstract: "Create a machine from an image.",
             discussion: """
                 The first machine made from an image downloads the image, which can take a few minutes. A macOS \
-                machine downloads Apple's newest restore image for this Mac, about 17 GB, unless --ipsw names one, \
-                and installs it, which takes several minutes more. macOS 27 or later needs --password-stdin: the \
-                first boot creates your account with it and installs the guest agent, and the machine stops. An \
+                machine downloads Apple's newest restore image for this Mac, tens of gigabytes, unless --ipsw names \
+                one, and installs it, which takes several minutes more. macOS 27 or later needs --password-stdin: \
+                the first boot creates your account with it and installs the guest agent, and the machine stops. An \
                 older IPSW runs Setup Assistant in its window instead. A Windows machine installs from \
                 Microsoft's Windows 11 multi-edition ISO for Arm64 that --iso names, which OSMates reads before \
                 anything is copied and refuses with the reason when it cannot install it; it takes about 20 minutes \

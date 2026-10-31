@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesDomain
 import OSMatesMCP
+import OSMatesTesting
 import Testing
 
 // What clients and model APIs reject in tool schemas (ADR-0036), collected from the rules of the Claude API, Amazon
@@ -165,6 +166,24 @@ enum ToolSchemaRules {
         #expect(named.count > 20)
         #expect(named.subtracting(VirtualMachineToolbox.allTools.map(\.name)) == [])
         #expect(named.isSuperset(of: ["screen_elements", "element_action"]))
+    }
+
+    // Apple's image changes size with each release, and the estimate carries the number (ADR-0047 point 9).
+    @Test func vmCreateAndTheSkillGiveNoMacOSDownloadSize() throws {
+        let repository = URL(filePath: #filePath).appending(path: "../../../../..").standardizedFileURL
+        let skill = try String(
+            contentsOf: repository.appending(path: "plugins/osmates/skills/osmates/SKILL.md"), encoding: .utf8)
+        let bullet = skill.components(separatedBy: "\n").drop { !$0.hasPrefix("- `vm_create`") }.enumerated()
+            .prefix { index, line in index == 0 || (!line.isEmpty && !line.hasPrefix("- ")) }.map(\.element)
+        let create = try #require(VirtualMachineToolbox.allTools.first { $0.name == "vm_create" })
+
+        for (source, text) in [("vm_create", create.description), ("SKILL.md", bullet.joined(separator: " "))] {
+            let sentences = MacOSDownloadWording.sentences(in: text)
+            #expect(!sentences.isEmpty, "\(source)")
+            for sentence in sentences {
+                #expect(!MacOSDownloadWording.givesASize(sentence), "\(source): \(sentence)")
+            }
+        }
     }
 
     // Both element tools name each system's source, and leave macOS's request to the person (ADR-0081).

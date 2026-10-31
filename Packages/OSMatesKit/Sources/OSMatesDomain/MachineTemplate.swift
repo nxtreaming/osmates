@@ -35,9 +35,7 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     public var defaults: MachineResources
     public var minimums: MachineResources
     public var display: DisplaySpec?
-    // Estimates of the space a creation takes, used when the server gives no size: the download, the image unpacked
-    // into the cache, and what the system writes to its disk while it installs or first boots. The cloud images'
-    // downloads and unpacked sizes are measured; the installed sizes are round figures no install has measured yet.
+    // downloadSize stands in when a server gives no size; installedSize is the most an install holds at once.
     public var downloadSize: UInt64
     public var unpackedSize: UInt64
     public var installedSize: UInt64
@@ -119,8 +117,8 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         id: RestoreImage.catalogID, title: "macOS", system: .macOS, engine: .virtualization, source: .restoreImage,
         defaults: MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30),
         minimums: MachineResources(cpuCount: 2, memorySize: 4 << 30, diskSize: 32 << 30),
-        display: DisplaySpec(width: 2880, height: 1800, scale: 2), downloadSize: 18 << 30, unpackedSize: 0,
-        installedSize: 24 << 30)
+        display: DisplaySpec(width: 2880, height: 1800, scale: 2), downloadSize: 25 << 30, unpackedSize: 0,
+        installedSize: 37 << 30)
 
     // A Retina window of 1440 x 900 points, one guest pixel to a screen pixel, at 200% (ADR-0044).
     public static let windows = MachineTemplate(

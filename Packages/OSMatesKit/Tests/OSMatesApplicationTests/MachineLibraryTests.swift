@@ -204,10 +204,13 @@ import Testing
 
     @Test func refusesACreationWithoutSpace() async throws {
         await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 2 << 30, free: 2 << 30))
+        let template = MachineTemplate.macOS
 
+        // The fake server gives no size for the newest image.
         await #expect(
             throws: ServiceError.insufficientSpace(
-                needed: (24 << 30) + (18 << 30), available: 2 << 30, volume: "Macintosh HD", purpose: .creation)
+                needed: template.installedSize + template.downloadSize, available: 2 << 30, volume: "Macintosh HD",
+                purpose: .creation)
         ) {
             try await library.beginCreation(macOSRequest(), file: nil)
         }
@@ -217,9 +220,9 @@ import Testing
 
     // A machine deleted to make room gives its space back in the background (ADR-0053).
     @Test func waitsForDeletesBeforeRefusingACreation() async throws {
+        let needed = MachineTemplate.macOS.installedSize + MachineTemplate.macOS.downloadSize
         await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 2 << 30, free: 2 << 30))
-        await store.setDeletesUnderWay(
-            freeing: LibraryVolume(name: "Macintosh HD", available: 60 << 30, free: 60 << 30))
+        await store.setDeletesUnderWay(freeing: LibraryVolume(name: "Macintosh HD", available: needed, free: needed))
 
         _ = try await library.beginCreation(macOSRequest(), file: nil)
 
@@ -255,21 +258,47 @@ import Testing
         #expect(try await library.estimate(template: "macos", diskSize: 64 << 30, file: nil).download == 8 << 30)
     }
 
+    // Apple's server gives no size for the newest image: the template's stands in, less what a download kept.
+    @Test func estimatesAMacOSDownloadAtTheTemplatesSizeWhenTheServerGivesNone() async throws {
+        let template = MachineTemplate.macOS
+        let estimate = try await library.estimate(template: "macos", diskSize: 64 << 30, file: nil)
+
+        #expect(estimate.download == template.downloadSize && estimate.mediaCopy == 0)
+        #expect(estimate.system == template.installedSize)
+        #expect(await images.sizeRequests == [FakeRestoreImageCatalog.latest.url])
+        await images.setDownloadedPart(10 << 30, of: "macos-26A434")
+        let resumed = try await library.estimate(template: "macos", diskSize: 64 << 30, file: nil)
+        #expect(resumed.download == template.downloadSize - (10 << 30))
+    }
+
+    // Without Apple's newest image there is no URL to ask a size of.
+    @Test func estimatesAMacOSDownloadAtTheTemplatesSizeWhenTheNewestImageIsUnknown() async throws {
+        restoreImages.refuseLatest("offline")
+
+        let estimate = try await library.estimate(template: "macos", diskSize: 64 << 30, file: nil)
+
+        #expect(estimate.download == MachineTemplate.macOS.downloadSize)
+        #expect(estimate.system == MachineTemplate.macOS.installedSize)
+        #expect(await images.sizeRequests.isEmpty)
+        #expect(restoreImages.latestRequests == 1)
+    }
+
     // A resumed IPSW creation installs from its staged copy: it downloads nothing, and Apple is not asked.
     @Test func resumesAnIPSWCreationWithTheSpaceItsInstallationNeeds() async throws {
+        let installed = MachineTemplate.macOS.installedSize
         let file = try FakeHandedFiles.make(Data("IPSW".utf8), named: "UniversalMac_27.0.1_26A434_Restore.ipsw")
         var creation = try await library.beginCreation(macOSRequest(), file: file)
         creation = try await library.receiveInstallationFile(file, for: creation) { _ in }
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 30 << 30, free: 30 << 30))
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: installed, free: installed))
         let asked = restoreImages.latestRequests
 
         try await library.checkSpace(for: creation)
 
         #expect(restoreImages.latestRequests == asked)
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 20 << 30, free: 20 << 30))
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: installed - 1, free: installed - 1))
         await #expect(
             throws: ServiceError.insufficientSpace(
-                needed: 24 << 30, available: 20 << 30, volume: "Macintosh HD", purpose: .creation)
+                needed: installed, available: installed - 1, volume: "Macintosh HD", purpose: .creation)
         ) {
             try await library.checkSpace(for: creation)
         }
@@ -284,11 +313,12 @@ import Testing
         creation.restoreImage = began
         await images.setSize(16 << 30, of: began.url)
         await images.setDownloadedPart(6 << 30, of: "macos-25Z100")
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 34 << 30, free: 34 << 30))
+        let needed = (10 << 30) + MachineTemplate.macOS.installedSize
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: needed, free: needed))
 
         try await library.checkSpace(for: creation)
 
-        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: (34 << 30) - 1, free: (34 << 30) - 1))
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: needed - 1, free: needed - 1))
         await #expect(throws: ServiceError.self) { try await library.checkSpace(for: creation) }
     }
 
