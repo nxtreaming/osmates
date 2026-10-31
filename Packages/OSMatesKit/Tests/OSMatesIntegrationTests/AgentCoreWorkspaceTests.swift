@@ -104,6 +104,13 @@ extension IntegrationTests.AgentCore {
         let applied = try fixture.applied(patch)
         let macItems = try WorkspaceFixture.items(of: applied)
         #expect(macItems == guestItems, "the Mac's tree after git apply is the guest's")
+        // SF-13: the patch, its report and what git apply makes of it carry no quarantine; OSMates applies nothing.
+        Quarantine.expectNone(URL(filePath: patch))
+        Quarantine.expectNone(URL(filePath: String(patch.dropLast(".patch".count)) + ".json"))
+        for path in try FileManager.default.subpathsOfDirectory(atPath: applied.path(percentEncoded: false))
+        where path != ".git" && !path.hasPrefix(".git/") {
+            Quarantine.expectNone(applied.appending(path: path))
+        }
         let report = try JSONDecoder().decode(
             WorkspaceReport.self,
             from: Data(contentsOf: URL(filePath: String(patch.dropLast(".patch".count)) + ".json")))

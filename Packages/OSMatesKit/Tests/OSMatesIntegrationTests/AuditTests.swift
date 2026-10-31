@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 // osmatesd's audit trail on a library Debian machine, one guest at a time: what agents and the command line did stays
@@ -28,6 +29,18 @@ extension IntegrationTests {
 
         func text(_ result: [String: Any]) -> String {
             MCPSession.text(of: result)
+        }
+
+        // A tool waits at most 30 s and longer work follows with job_status, as an agent's does.
+        func finished(_ result: [String: Any], in session: MCPSession) throws -> [String: Any] {
+            var result = result
+            for _ in 0..<10 {
+                guard let state = result["structuredContent"] as? [String: Any], state["state"] as? String == "running",
+                    let job = state["job"] as? String
+                else { break }
+                result = try session.call("job_status", ["job": job, "wait_seconds": 30])
+            }
+            return result
         }
 
         // The call a tool's request was recorded as, and the result that refers to it.
@@ -67,19 +80,25 @@ extension IntegrationTests {
             ids.append(("vm_write_file", session.lastID))
             _ = try session.call("type_text", ["vm": name, "text": "typed-\(marker)"])
             ids.append(("type_text", session.lastID))
-            // A tool waits at most 30 s and longer work follows with job_status, as an agent's does.
-            var pushed = try session.call(
+            let pushing = try session.call(
                 "vm_push", ["vm": name, "host_path": file.path, "guest_path": "/tmp/pushed.txt", "wait_seconds": 30])
-            #expect(pushed["isError"] == nil, "\(text(pushed))")
+            #expect(pushing["isError"] == nil, "\(text(pushing))")
             ids.append(("vm_push", session.lastID))
-            for _ in 0..<10 {
-                guard let state = pushed["structuredContent"] as? [String: Any], state["state"] as? String == "running",
-                    let job = state["job"] as? String
-                else { break }
-                pushed = try session.call("job_status", ["job": job, "wait_seconds": 30])
-            }
+            let pushed = try finished(pushing, in: session)
             #expect(
                 (pushed["structuredContent"] as? [String: Any])?["state"] as? String != "running", "\(text(pushed))")
+            // SF-13: a pull under host_transfer arrives quarantined, as a download does.
+            let pulledFile = folder.appending(path: "pulled.txt")
+            let pulling = try session.call(
+                "vm_pull",
+                ["vm": name, "guest_path": "/tmp/written.txt", "host_path": pulledFile.path, "wait_seconds": 30])
+            #expect(pulling["isError"] == nil, "\(text(pulling))")
+            ids.append(("vm_pull", session.lastID))
+            let pulled = try finished(pulling, in: session)
+            #expect(
+                (pulled["structuredContent"] as? [String: Any])?["state"] as? String != "running", "\(text(pulled))")
+            #expect(try String(contentsOf: pulledFile, encoding: .utf8) == "secret-\(marker)")
+            #expect(QuarantineReading.isFromAGuest(pulledFile))
             _ = try session.call("vm_stop", ["vm": name, "wait_seconds": 120])
             ids.append(("vm_stop", session.lastID))
             session.close()

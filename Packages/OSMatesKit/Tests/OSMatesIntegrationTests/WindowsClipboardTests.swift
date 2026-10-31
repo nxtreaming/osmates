@@ -3,6 +3,7 @@ import CryptoKit
 import Foundation
 import ImageIO
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 // WG-01: through the CLI alone, which needs no grant on the Mac and never touches its pasteboard (ADR-0045).
@@ -153,10 +154,21 @@ extension IntegrationTests.Windows {
                 + "C:\\Users\\Public\\clip $n) -Value ($n.Length) -NoNewline }; "
                 + "Set-Clipboard -LiteralPath (Get-ChildItem C:\\Users\\Public\\clip).FullName", in: environment)
         let pulled = work.appending(path: "pulled", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: pulled, withIntermediateDirectories: true)
+        try Data("mine".utf8).write(to: pulled.appending(path: "mine.txt"))
         try environment.run(environment.cli, "vm", "clipboard", "read", name, "--files", pulled.path)
         for file in ["Báo cáo.txt", "b.txt", "c.txt"] {
             #expect(try Data(contentsOf: pulled.appending(path: file)) == Data("\(file.count)".utf8), "\(file)")
+            // SF-13: quarantined, as a download is.
+            #expect(QuarantineReading.isFromAGuest(pulled.appending(path: file)), "\(file)")
         }
+        Quarantine.expectNone(pulled.appending(path: "mine.txt"))
+        // A name already in the folder is not replaced, and nothing else arrives.
+        let before = try FileManager.default.contentsOfDirectory(atPath: pulled.path).sorted()
+        let again = environment.failure(["vm", "clipboard", "read", name, "--files", pulled.path])
+        #expect(again?.contains("it is there already") == true, "\(again ?? "it copied")")
+        #expect(["Báo cáo.txt", "b.txt", "c.txt"].contains { again?.contains($0) == true }, "\(again ?? "it copied")")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: pulled.path).sorted() == before)
 
         // A program that renders late is no change, and its text reads the same twice. It says when it owns the
         // clipboard, which a busy host can make take seconds (ADR-0071).

@@ -1745,6 +1745,9 @@ extension IntegrationTests {
             try environment.run(
                 environment.cli, "vm", "copy", "\(name):C:\\Users\\Public\\\(name).bin", returned.path)
             #expect(try Data(contentsOf: returned) == contents)
+            // SF-13: what comes from the guest is quarantined, as a download is.
+            #expect(QuarantineReading.isFromAGuest(returned))
+            Quarantine.expectNone(file)
         }
 
         // ADR-0040: an agent of another protocol, installed as Setup installs one, is replaced with the app's. Its

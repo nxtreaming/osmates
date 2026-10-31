@@ -285,5 +285,7 @@ extension IntegrationTests.CloudImages {
         #expect(
             try String(contentsOf: first.appending(path: "after.txt"), encoding: .utf8) == "after\n",
             "a file opened after the revert takes the guest's writes")
+        // SF-13: what a guest writes into a share carries no quarantine; the person shares that folder.
+        Quarantine.expectNone(first.appending(path: "after.txt"))
     }
 }

@@ -65,6 +65,8 @@ extension IntegrationTests.Windows {
             name, "powershell.exe", "-NoProfile", "-Command", "Rename-Item '\(root)work\\copy.bin' 'moved.bin'")
         let moved = try Data(contentsOf: work.appending(path: "moved.bin"))
         #expect(SHA256.hash(data: moved).map { String(format: "%02x", $0) }.joined() == digest)
+        // SF-13: what a guest writes into a share carries no quarantine; the person shares that folder.
+        Quarantine.expectNone(work.appending(path: "moved.bin"))
         #expect(
             try readsTheShare(name, ["cmd.exe", "/c", "type", "\(root)work\\readme.txt"], in: environment) == "read me")
 

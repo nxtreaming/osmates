@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 // M1, the agent core: streamed programs, jobs, transfers, clones, throwaway runs, events and an MCP session that
@@ -67,7 +68,8 @@ extension IntegrationTests {
             environment.expectsNoDesktopOrArchitecture(in: name)
         }
 
-        // AG-13: files and folders move both ways, checked at the other end.
+        // AG-13: files and folders move both ways, checked at the other end. SF-13: what comes to the Mac is
+        // quarantined, links aside, and a pull into a folder that is there leaves the person's files as they are.
         @Test(.timeLimit(.minutes(10))) func copiesFilesAndFolders() async throws {
             let environment = try #require(environment)
             let name = try machine("m1-copy", in: environment)
@@ -77,6 +79,8 @@ extension IntegrationTests {
             let big = try scratch("m1-big.bin", in: environment)
             let back = try scratch("m1-big.back", in: environment)
             defer {
+                // The guest's read-only folder goes once writable.
+                chmod(pulled.appending(path: "sub/ro").path, 0o755)
                 for url in [folder, pulled, big, back] { try? FileManager.default.removeItem(at: url) }
             }
             try FileManager.default.createDirectory(
@@ -90,8 +94,24 @@ extension IntegrationTests {
             #expect(pushed.contains("Verified"))
             #expect(
                 try environment.guestOutput(name, "stat", "-c", "%U", "/home/osmates/m1-tree/sub/b.txt") == "osmates")
+            _ = try environment.guestOutput(name, "ln", "-s", "b.txt", "/home/osmates/m1-tree/sub/link")
             try environment.run(environment.cli, "vm", "copy", "\(name):/home/osmates/m1-tree", pulled.path)
             #expect(try Data(contentsOf: pulled.appending(path: "sub/b.txt")) == Data("b".utf8))
+            #expect(Quarantine.expectFromAGuest(pulled) == 5, "m1-tree, a.txt, sub, sub/b.txt and sub/link")
+            #expect(QuarantineReading.isLink(pulled.appending(path: "sub/link")))
+
+            try Data("#!/bin/sh\n".utf8).write(to: pulled.appending(path: "sub/mine.sh"))
+            _ = try environment.guestOutput(
+                name, "sh", "-c",
+                "mkdir /home/osmates/m1-tree/sub/ro && echo r > /home/osmates/m1-tree/sub/ro/r.txt "
+                    + "&& chmod 0555 /home/osmates/m1-tree/sub/ro")
+            try environment.run(environment.cli, "vm", "copy", "\(name):/home/osmates/m1-tree/sub", pulled.path)
+            #expect(try Data(contentsOf: pulled.appending(path: "sub/mine.sh")) == Data("#!/bin/sh\n".utf8))
+            Quarantine.expectNone(pulled.appending(path: "sub/mine.sh"))
+            let readOnly = try FileManager.default.attributesOfItem(atPath: pulled.appending(path: "sub/ro").path)
+            #expect((readOnly[.posixPermissions] as? NSNumber)?.intValue == 0o555)
+            #expect(QuarantineReading.isFromAGuest(pulled.appending(path: "sub/ro")))
+            #expect(QuarantineReading.isFromAGuest(pulled.appending(path: "sub/ro/r.txt")))
 
             let started = ContinuousClock.now
             #expect(
@@ -102,6 +122,8 @@ extension IntegrationTests {
                     "Verified"))
             #expect(try Data(contentsOf: big) == Data(contentsOf: back))
             #expect(ContinuousClock.now - started < .seconds(60))
+            #expect(QuarantineReading.isFromAGuest(back))
+            Quarantine.expectNone(big)
         }
 
         // AG-04: a clone of a running machine starts, once its source has stopped, with its own name, address and SMBIOS
@@ -165,6 +187,7 @@ extension IntegrationTests {
 
             #expect(run.status == 7, "\(run.errors)")
             #expect(try String(contentsOf: output, encoding: .utf8) == "FROM THE MAC")
+            #expect(QuarantineReading.isFromAGuest(output), "--copy-out arrives quarantined")
             #expect(
                 try await environment.eventually(timeout: .seconds(90)) {
                     try !environment.run(environment.cli, "vm", "list").contains("\(source)-run-")

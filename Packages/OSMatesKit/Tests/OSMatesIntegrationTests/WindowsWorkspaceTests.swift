@@ -125,7 +125,10 @@ extension IntegrationTests.Windows {
             let macHash = SHA256.hash(data: try Data(contentsOf: applied.appending(path: path)))
                 .map { String(format: "%02x", $0) }.joined()
             #expect(guestHash == macHash, "\(path)")
+            // SF-13: what git apply makes of a patch carries no quarantine; OSMates applies nothing.
+            Quarantine.expectNone(applied.appending(path: path))
         }
+        Quarantine.expectNone(URL(filePath: output))
         #expect(!FileManager.default.fileExists(atPath: applied.appending(path: "README.md").path))
         #expect(
             try FileManager.default.destinationOfSymbolicLink(atPath: applied.appending(path: "link").path)
