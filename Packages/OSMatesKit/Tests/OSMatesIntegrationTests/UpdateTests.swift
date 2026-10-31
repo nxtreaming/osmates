@@ -433,8 +433,27 @@ extension IntegrationTests {
             try earlier.run(earlier.cli, "vm", "clone", base, name, "--clipboard", "off")
             defer { swap.delete(name) }
             let cloned = try earlier.lastEvent(of: name)
+            let set = WindowsDriverSet.current
+            let recorded = try earlier.info(of: name).configuration?.windowsDrivers
             try earlier.run(earlier.cli, "vm", "start", name, "--wait", "agent", timeout: .seconds(900))
-            // `--wait agent` answers before the first start's restart; then the account signs in by itself
+            // A base made before A's driver set gets it at this start, after a snapshot and before the agent serves.
+            let startEvents = try earlier.events(of: name, after: cloned)
+            let installed = startEvents.firstIndex { $0.contains("Windows drivers \(set.name): ") }
+            if recorded?.set != set.id {
+                let connected = startEvents.firstIndex { $0.contains("guest agent") && $0.contains(" connected") }
+                #expect(installed != nil && connected != nil, "\(startEvents)")
+                if let installed, let connected {
+                    #expect(installed < connected, "\(startEvents)")
+                }
+                let record = try #require(try earlier.info(of: name).configuration?.windowsDrivers)
+                #expect(record.set == set.id && record.snapshot != nil, "\(record)")
+                let snapshots = try earlier.run(earlier.cli, "snapshot", "list", name)
+                #expect(record.snapshotName.map(snapshots.contains) == true, "\(snapshots)")
+            } else {
+                #expect(installed == nil, "\(startEvents)")
+            }
+            // `--wait agent` answers once the base's clone has the app's driver set, whose pass that first start's
+            // restart can cut and the next hand-out finishes (ADR-0114); then the account signs in by itself
             // (ADR-0055 point 1).
             try #require(
                 try await earlier.eventually(timeout: .seconds(600), every: .seconds(2)) {
@@ -473,6 +492,7 @@ extension IntegrationTests {
             let report = try swap.report()
             #expect(report.plan.items.contains { $0.name == name })
 
+            let beforeSwap = try earlier.lastEvent(of: name)
             let swapped = try swap.swap()
             let started = ContinuousClock.now
             let finished = try swap.finish()
@@ -510,6 +530,10 @@ extension IntegrationTests {
             try await next.stopsAndWaits(name)
             try next.run(next.cli, "vm", "start", name, "--wait", "agent", timeout: .seconds(900))
             #expect(try UpdateSwap.beforeUpdateSnapshots(of: name, to: swap.nextVersion, in: next).count == 1)
+            // B has the set A left: the resume, the revert and the cold start pass nothing (ADR-0114).
+            let underBEvents = try next.events(of: name, after: beforeSwap)
+            print("The Windows clone's events under B:\n" + underBEvents.joined(separator: "\n"))
+            #expect(!underBEvents.contains { $0.contains("Windows drivers \(set.name): ") }, "\(underBEvents)")
             #expect(try next.info(of: name).configuration?.processor == processor)
             var underB: IntegrationTests.Windows.Hardware?
             _ = try await next.eventually(timeout: .seconds(120)) {

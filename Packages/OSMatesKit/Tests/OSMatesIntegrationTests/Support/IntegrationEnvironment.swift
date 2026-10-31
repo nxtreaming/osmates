@@ -38,6 +38,13 @@ struct IntegrationEnvironment: Sendable {
     // The Windows architecture probes `make .cache/arch-probes/arch-probe-arm64x.exe` builds (ADR-0041).
     static let archProbes = setting("OSMATES_ARCH_PROBES").map { URL(filePath: $0) }
 
+    // The graphics step's probes and scripts, which `make integration` builds, and Microsoft's WebView2 SDK, which it
+    // fetches (ADR-0114).
+    static let graphicsProbes = setting("OSMATES_GRAPHICS_PROBES").map {
+        URL(filePath: $0, directoryHint: .isDirectory)
+    }
+    static let webView2SDK = setting("OSMATES_WEBVIEW2_SDK").map { URL(filePath: $0, directoryHint: .isDirectory) }
+
     // fio's Windows installer, which `make integration` downloads and checks (ADR-0046).
     static let fioInstaller = setting("OSMATES_FIO_MSI").map { URL(filePath: $0) }
     // alsa-utils and its libraries for Ubuntu on the engine, which `make integration` fetches (ADR-0099).

@@ -1249,6 +1249,7 @@ extension IntegrationTests {
                 "processors": { try describesItsProcessors($0) },
                 "clock": { try await checksTheRealTimeClock($0) },
                 "device-ids": { try await checksTheDeviceIDs($0) },
+                "windows-drivers": { try await installsTheDriverSet($0) },
                 "file-copy": { try copiesAFile($0) },
                 "workspace": { try await takesAWorkspaceInAndOut($0) },
                 "agent-update": { try await replacesAnotherAgent($0) },
@@ -1260,6 +1261,9 @@ extension IntegrationTests {
                 "power-supply": { try await followsThePowerSupply($0) },
                 "secure-boot": { try await checksSecureBootAndTheTPM($0) },
                 "display": { try await checksTheDisplay($0.name, in: $0.environment) },
+                "graphics": { try await measuresTheGraphics($0) },
+                "display-fallback": { try await fallsBackToTheFirmwareFramebuffer($0) },
+                "basic-display": { try await startsOnTheBasicDisplay($0) },
                 "sound": { try await checksTheSound($0) },
                 "pause": { try await checksThePause($0.name, in: $0.environment) },
                 "activity": { try await reportsActivity($0) },
@@ -1537,6 +1541,18 @@ extension IntegrationTests {
             let shown = try #require(described.firstMatch(of: /Display (\d+) x (\d+) at scale 2/), "\(described)")
             let size = [UInt32(shown.output.1), UInt32(shown.output.2)].compactMap { $0 }
             #expect(Array(header[16..<24]) == size.flatMap { withUnsafeBytes(of: $0.bigEndian, Array.init) }, "\(size)")
+
+            // The creation recorded the set the first logon installed: no snapshot and no pass at this first start,
+            // once a command has waited for the agent (ADR-0114).
+            if run.isFresh {
+                _ = try environment.guestOutput(name, "cmd.exe", "/c", "ver")
+                #expect(try run.configuration().windowsDrivers?.isSetup == true)
+                #expect(
+                    try environment.run(environment.cli, "vm", "info", name).contains(
+                        "Windows drivers: \(WindowsDriverSet.current.name), since setup."))
+                #expect(try environment.event("installing Windows drivers", of: name, after: run.eventsBefore) == nil)
+                #expect(try snapshotRecords(of: name, in: run).allSatisfy { $0.origin.kind != .beforeDrivers })
+            }
         }
 
         // The agent runs commands and tells the guest's address. From the ISO it is the build the answer disc carried,
@@ -2336,6 +2352,7 @@ extension IntegrationTests {
             _ = try? environment.exec(name, ["cmd.exe", "/c", "del /q \(after)"])
             try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "echo \(run.id)>\(before)")
             let identity = try hardware(of: name, in: environment)
+            let license = try licensing(of: name, in: environment)
             let protection = try encryption(of: name, in: environment).protection
             let display = try MachineConfiguration.decode(Data(contentsOf: try run.bundle.configuration)).display
             let sharesService = "(Get-CimInstance Win32_Service -Filter \"Name='VirtioFsSvc'\").ProcessId"
@@ -2389,6 +2406,8 @@ extension IntegrationTests {
             mark = try marksTheSource(name, bootedFrom: mark, in: environment)
             try await checksTheSource(name, since: mark, loaded: false, after: "a revert", in: environment)
             #expect(try hardware(of: name, in: environment) == identity, "after a revert")
+            // WG-12: Windows' license row and client machine ID are the snapshot's (ADR-0114).
+            #expect(try licensing(of: name, in: environment) == license, "the license row after a revert")
             // WE-12: BitLocker unlocked the reverted drive by itself, with its TPM state reverted beside it.
             #expect(try encryption(of: name, in: environment).protection == protection)
             // ADR-0044: the machine starts with the display it had last, which Windows shows at the latest once
@@ -2641,6 +2660,11 @@ extension IntegrationTests {
         func clonesWhileItWrites(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
             let source = try hardware(of: name, in: environment)
+            let license = try licensing(of: name, in: environment)
+            // WG-12: a Windows clone's result says it needs a license of its own (ADR-0114).
+            let said = try environment.run(environment.cli, "vm", "clone", name, "\(name)-license")
+            environment.delete("\(name)-license")
+            #expect(said.contains("Windows sees the clone as another PC, which needs a license of its own."), "\(said)")
             let sourceFile = try run.bundle.configuration
             let recorded = try Data(contentsOf: sourceFile)
             let refusal = environment.failure(["vm", "set", name, "--processor-name", "X"])
@@ -2687,6 +2711,11 @@ extension IntegrationTests {
                     source.processorManufacturer, source.processorID,
                 ])
             #expect(cloned?.maxClockSpeeds == source.maxClockSpeeds && cloned?.midrs == source.midrs)
+            // What day 0 read of a clone: its LicenseStatus, and its source's KMS client machine ID (ADR-0114).
+            let clonedLicense = try licensing(of: clone.name, in: environment)
+            #expect(clonedLicense.licenseStatus == Self.cloneLicenseStatus, "\(clonedLicense)")
+            #expect(
+                clonedLicense.clientMachineID == license.clientMachineID, "\(clonedLicense), the source's \(license)")
             try await environment.stopsAndWaits(clone.name)
             try await run.answers()
             load = try await startsADiskLoad(in: name, environment)
@@ -2747,6 +2776,7 @@ extension IntegrationTests {
             try #require(clocks.count == 2, "\(clocks)")
             let keys = clocks[1]
             let reports = try powerLog(Self.keyboardBugchecks, of: name, in: environment)
+            let crashed = try environment.lastEvent(of: name)
             let pressed = Date.now
             let session = try MCPSession(environment: environment, machine: name)
             defer { session.close() }
@@ -2778,6 +2808,8 @@ extension IntegrationTests {
             var starts = ""
             var logged = false
             if restarted {
+                // A stop screen draws on the firmware framebuffer while the agent is silent: no fall back (ADR-0114).
+                try noFallBack(of: name, after: crashed, in: environment, "a keyboard bugcheck")
                 logged = try await environment.eventually(timeout: .seconds(60)) {
                     starts = try powerLog(Self.uncleanStarts(since: keys), of: name, in: environment)
                     return starts.split(whereSeparator: \.isNewline).contains { $0.hasSuffix(" 226") }
@@ -3052,6 +3084,7 @@ extension IntegrationTests {
             let (environment, name, spec) = (run.environment, run.name, try run.spec)
             let (machine, bundle) = (try run.configuration(), try run.bundle)
             let before = try hardware(of: name, in: environment)
+            let license = try licensing(of: name, in: environment)
             try environment.run(environment.cli, "vm", "stop", name)
             #expect(
                 try await environment.eventually(timeout: .seconds(60)) {
@@ -3084,6 +3117,7 @@ extension IntegrationTests {
                 return after != nil
             }
             #expect(after == before, "the hardware after the move: \(String(describing: after)), before: \(before)")
+            #expect(try licensing(of: name, in: environment) == license, "the license row after the move")
             try environment.run(environment.cli, "vm", "stop", name)
             #expect(
                 try await environment.eventually(timeout: .seconds(60)) {
@@ -3263,6 +3297,8 @@ extension IntegrationTests {
                     try environment.guestOutput(name, "cmd.exe", "/c", "ver").contains("Microsoft Windows")
                 }, "the agent did not answer within 20 minutes of the start")
             #expect(try WindowsServicing.build(of: name, in: environment) == pin)
+            // The update's screens draw on the firmware framebuffer while the agent is gone: no fall back (ADR-0114).
+            try noFallBack(of: name, after: mark, in: environment, "a staged update")
             #expect(
                 try WindowsServicing.systemEvents(ids: [41, 6008], since: started, of: name, in: environment) == 0,
                 "a power cut")

@@ -70,6 +70,9 @@ public enum WindowsSuitePlan {
         Step("processors", needs: [.agent]),
         Step("clock", needs: [.agent]),
         Step("device-ids", needs: [.agent]),
+        // WG-09: the app's driver set at a cold start after a snapshot, and with --install-drivers, before the agent
+        // serves; no pass after a restart (ADR-0114).
+        Step("windows-drivers", needs: [.agent]),
         Step("file-copy", needs: [.agent]),
         // DV-02: a repository in and its changes out as a patch, links as files the account owns, and `git status`
         // as the account at the screen (ADR-0082).
@@ -86,6 +89,13 @@ public enum WindowsSuitePlan {
         Step("power-supply", needs: [.agent]),
         Step("secure-boot", needs: [.desktop]),
         Step("display", needs: [.desktop]),
+        // WG-10: Direct3D 9Ex, 11 and 12 on WARP, dxdiag, WebView2 in WPF and Edge on the DevTools Protocol's browser
+        // target, and OpenGL of x64 and Arm64 programs before and after Microsoft's Compatibility Pack (ADR-0114).
+        Step("graphics", needs: [.desktop], setting: "OSMATES_GRAPHICS_PROBES"),
+        // WG-09: the GPU disabled in the guest falls back to the firmware framebuffer, and comes back (ADR-0114).
+        Step("display-fallback", needs: [.desktop]),
+        // WG-09: a start without the virtio GPU, on Basic Display at 1024x768, then one with it (ADR-0114).
+        Step("basic-display", needs: [.desktop]),
         // Tones both ways through the USB audio device, the switches and a suspend, then Core Audio (ADR-0099).
         Step("sound", needs: [.desktop]),
         Step("pause", needs: [.agent]),
