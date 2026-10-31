@@ -480,6 +480,83 @@ import Testing
         running.cancel()
     }
 
+    // What a creation's open panel and the drop on its detail take once its copy was cut (ADR-0122).
+    @Test func neededFileKind() async throws {
+        let files = [
+            ("win", WindowsInstallation.catalogID, "Win11_Arm64.iso"), ("mac", RestoreImage.catalogID, "Mac.ipsw"),
+            ("img", MachineTemplate.linuxImage.id, "debian.qcow2"),
+        ]
+        for (name, image, file) in files {
+            let request = MachineRequest(
+                name: name, image: image, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+                installationFileName: file)
+            await store.record(
+                MachineCreation(
+                    request: request, phase: .copy, installationFile: InstallationFileRecord(name: file, size: 3)))
+        }
+        await store.record(
+            MachineCreation(request: request("cut"), failure: Explanation(problem: "The network went away.")))
+        await supervisor.resume()
+        let model = makeModel()
+        let running = try await run(model)
+
+        try await until { ["win", "mac", "img"].allSatisfy { item(model, $0)?.needsInstallationFile == true } }
+        #expect(item(model, "win")?.neededFileKind == .iso)
+        #expect(item(model, "mac")?.neededFileKind == .ipsw)
+        #expect(item(model, "img")?.neededFileKind == .diskImage)
+        #expect(item(model, "cut")?.canResume == true && item(model, "cut")?.neededFileKind == nil)
+        running.cancel()
+    }
+
+    // A file dropped on a creation waiting for its file resumes it only when it is of the kind its panel takes
+    // (ADR-0122).
+    @Test func aDroppedFileResumesACreationOnlyWhenItIsOfItsKind() async throws {
+        let request = MachineRequest(
+            name: "win", image: WindowsInstallation.catalogID, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+            installationFileName: "Win11_Arm64.iso")
+        await store.record(
+            MachineCreation(
+                request: request, phase: .copy,
+                installationFile: InstallationFileRecord(name: "Win11_Arm64.iso", size: 3)))
+        await supervisor.resume()
+        let model = makeModel()
+        let running = try await run(model)
+        try await until { item(model, "win")?.needsInstallationFile == true }
+        let win = try #require(item(model, "win"))
+        model.selection = win.id
+        let ipsw = try FakeHandedFiles.make(Data("IPSW".utf8), named: "Mac.ipsw")
+
+        for dropped in [
+            OpenedFile(name: "Mac.ipsw", content: .installationFile(ipsw, .ipsw)),
+            OpenedFile(name: "notes.txt", content: .otherKind),
+        ] {
+            await model.resume(win, dropped: dropped)
+            #expect(
+                model.droppedFileRefusal(of: win) == OpenedFileProblem.wrongKind(.iso).explanation(file: dropped.name))
+        }
+        await model.resume(
+            win, dropped: OpenedFile(name: "locked.iso", content: .unreadable(CocoaError(.fileReadNoPermission))))
+        #expect(model.failure?.action == .resume && model.failure?.machine == "win")
+        #expect(model.droppedFileRefusal(of: win) == nil)
+        #expect(try await jobs.jobs().isEmpty, "nothing resumes")
+        model.failure = nil
+
+        await model.resume(win, dropped: OpenedFile(name: "notes.txt", content: .otherKind))
+        model.selection = nil
+        #expect(model.droppedFileRefusal(of: win) == nil, "another selection forgets it")
+
+        let iso = try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso")
+        await model.resume(win, dropped: OpenedFile(name: "Win11_Arm64.iso", content: .installationFile(iso, .iso)))
+
+        let resumed = try await jobs.jobs()
+        #expect(resumed.map(\.kind) == [.resumeCreation] && resumed.first?.machine == "win")
+        #expect(model.droppedFileRefusal(of: win) == nil)
+        for job in resumed {
+            try? await jobs.cancelJob(job.id)
+        }
+        running.cancel()
+    }
+
     @Test func fetchesThumbnailsOnlyWhileActiveForMachinesWithADisplay() async throws {
         let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
         let dev = try await machine("dev")

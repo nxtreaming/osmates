@@ -118,17 +118,9 @@ final class InstallUITests: XCTestCase {
         name.typeText(machine)
         XCTAssertTrue(app.links["creator.downloadWindows"].exists || app.buttons["creator.downloadWindows"].exists)
 
-        let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
-        let open = Process()
-        open.executableURL = URL(filePath: "/usr/bin/open")
-        open.arguments = ["-R", file.path]
-        try open.run()
-        open.waitUntilExit()
-        let icon = finder.windows.firstMatch.descendants(matching: .any)[file.lastPathComponent].firstMatch
-        XCTAssertTrue(icon.waitForExistence(timeout: 10))
         let target = app.descendants(matching: .any)["creator.fileRow"].firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 5))
-        icon.press(forDuration: 0.5, thenDragTo: target)
+        try UITestSupport.drag(file, to: target)
 
         let info = app.descendants(matching: .any)["creator.fileInfo"]
         XCTAssertTrue(info.waitForExistence(timeout: 30))
