@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicUsize;
 use super::*;
 use crate::accessibility::walk::Accessibility;
 use crate::accessibility::walk::tests::{FakeSource, button, rect};
+use crate::local_folder::prepare;
 
 const EPOCH: &str = "0123456789abcdef";
 const CHECKS: TrustChecks = TrustChecks {
@@ -231,62 +232,6 @@ fn root_and_foreign_code_are_refused() {
 }
 
 #[test]
-fn a_socket_folder_of_another_owner_mode_or_a_link_is_made_again() {
-    let folder = folder("prepare");
-    let marker = folder.join("marker");
-    let mode = |folder: &Path| fs::symlink_metadata(folder).unwrap().mode() & 0o7777;
-
-    prepare(&folder, me()).unwrap();
-    assert!(fs::symlink_metadata(&folder).unwrap().is_dir());
-    assert_eq!(mode(&folder), 0o755);
-    fs::write(&marker, b"kept").unwrap();
-    prepare(&folder, me()).unwrap();
-    assert!(marker.exists(), "a right folder stays");
-
-    fs::set_permissions(&folder, fs::Permissions::from_mode(0o777)).unwrap();
-    prepare(&folder, me()).unwrap();
-    assert_eq!(mode(&folder), 0o755);
-    assert!(!marker.exists(), "another mode is made again");
-
-    fs::write(&marker, b"kept").unwrap();
-    assert!(
-        prepare(&folder, me() + 1).is_err(),
-        "only root makes a folder another user's"
-    );
-    assert!(!marker.exists(), "another owner's is made again");
-
-    let target = folder.with_extension("target");
-    fs::create_dir_all(&target).unwrap();
-    fs::remove_dir_all(&folder).unwrap();
-    std::os::unix::fs::symlink(&target, &folder).unwrap();
-    prepare(&folder, me()).unwrap();
-    assert!(fs::symlink_metadata(&folder).unwrap().is_dir());
-    assert!(target.exists(), "a link is removed, not what it names");
-
-    fs::remove_dir_all(&folder).unwrap();
-    fs::write(&folder, b"file").unwrap();
-    let prepared = prepare(&folder, me()).unwrap();
-    assert!(fs::symlink_metadata(&folder).unwrap().is_dir());
-
-    let socket = folder.join(SOCKET);
-    fs::write(&socket, b"stale").unwrap();
-    let listener = prepared.bind(SOCKET).unwrap();
-    assert_eq!(mode(&socket) & 0o777, 0o666);
-    drop(listener);
-
-    // A folder swapped for a link after it was made: nothing is bound through the link.
-    let moved = folder.with_extension("moved");
-    fs::rename(&folder, &moved).unwrap();
-    std::os::unix::fs::symlink(&target, &folder).unwrap();
-    assert!(prepared.bind(SOCKET).is_err());
-    assert!(!target.join(SOCKET).exists());
-
-    fs::remove_file(&folder).unwrap();
-    fs::remove_dir_all(&moved).unwrap();
-    fs::remove_dir_all(&target).unwrap();
-}
-
-#[test]
 fn the_daemon_reads_its_peers_code_through_the_socket() {
     let own = super::own().expect("the test binary is signed");
     let (mine, _other) = UnixStream::pair().unwrap();
@@ -301,7 +246,7 @@ fn the_daemon_reads_its_peers_code_through_the_socket() {
 
     // A program of Apple's connects.
     let folder = folder("peer");
-    let listener = prepare(&folder, me()).unwrap().bind(SOCKET).unwrap();
+    let listener = prepare(&folder, me()).unwrap().bind(SOCKET, 0o666).unwrap();
     let mut client = Command::new("/usr/bin/nc")
         .arg("-U")
         .arg(folder.join(SOCKET))
@@ -832,7 +777,7 @@ fn the_helper_refuses_a_server_that_is_not_root() {
     let folder = folder("server");
     let session = Session::timed(fake(true), CHECKS, KEEP);
     let prepared = prepare(&folder, me()).unwrap();
-    let _listener = prepared.bind("refused").unwrap();
+    let _listener = prepared.bind("refused", 0o666).unwrap();
     let error = session
         .connect(&folder.join("refused"), 0, "build")
         .err()
@@ -843,7 +788,7 @@ fn the_helper_refuses_a_server_that_is_not_root() {
     );
 
     let socket = folder.join(SOCKET);
-    let listener = prepared.bind(SOCKET).unwrap();
+    let listener = prepared.bind(SOCKET, 0o666).unwrap();
     let answering = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         let (json, _) = Reader::new(stream.try_clone().unwrap()).next().unwrap();

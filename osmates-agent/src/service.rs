@@ -76,6 +76,8 @@ unsafe extern "system" fn main(_: u32, _: *mut windows_sys::core::PWSTR) {
     }
     STATUS.store(status, Ordering::SeqCst);
     report(SERVICE_RUNNING);
+    // Programs' requests queue in the agent from the start, before the host connects (ADR-0131).
+    crate::host::listen_windows::listen();
     thread::spawn(|| serial::run(update::this_agent()));
     let (stopping, stop) = &STOPPING;
     let mut stopping = stopping.lock().expect("the stop lock is never poisoned");
@@ -137,12 +139,114 @@ pub fn install() -> io::Result<()> {
         service: &Manager::default(),
         files: &WindowsFiles,
         clock: &SystemClock,
+        path: &MachineEnvironment,
         directory: &directory,
         program: &program,
         build: identity::build(),
     }
     .run()
     .map_err(io::Error::other)
+}
+
+// The machine's environment in the registry, which programs started with an environment built from it read (ADR-0131).
+struct MachineEnvironment;
+
+const ENVIRONMENT_KEY: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+
+impl install::MachinePath for MachineEnvironment {
+    fn read(&self) -> io::Result<Option<(String, u32)>> {
+        use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
+        use windows_sys::Win32::System::Registry::{
+            HKEY_LOCAL_MACHINE, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW,
+        };
+        let (key, name) = (wide(ENVIRONMENT_KEY), wide("Path"));
+        let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND;
+        let mut size = 0u32;
+        let mut kind = 0u32;
+        // SAFETY: a null buffer asks for the size.
+        let result = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                name.as_ptr(),
+                flags,
+                &mut kind,
+                ptr::null_mut(),
+                &mut size,
+            )
+        };
+        if result == ERROR_FILE_NOT_FOUND {
+            return Ok(None);
+        }
+        if result != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(result as i32));
+        }
+        let mut value = vec![0u16; (size as usize).div_ceil(2) + 1];
+        let mut size = (value.len() * 2) as u32;
+        // SAFETY: `value` holds `size` bytes.
+        let result = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                name.as_ptr(),
+                flags,
+                &mut kind,
+                value.as_mut_ptr().cast(),
+                &mut size,
+            )
+        };
+        if result != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(result as i32));
+        }
+        let end = value
+            .iter()
+            .position(|&unit| unit == 0)
+            .unwrap_or(value.len());
+        Ok(Some((String::from_utf16_lossy(&value[..end]), kind)))
+    }
+
+    fn expand(&self, text: &str) -> String {
+        use windows_sys::Win32::System::Environment::ExpandEnvironmentStringsW;
+        let source = wide(text);
+        // SAFETY: a null buffer asks for the size.
+        let size = unsafe { ExpandEnvironmentStringsW(source.as_ptr(), ptr::null_mut(), 0) };
+        if size == 0 {
+            return text.to_string();
+        }
+        let mut expanded = vec![0u16; size as usize];
+        // SAFETY: `expanded` holds `size` units.
+        let written =
+            unsafe { ExpandEnvironmentStringsW(source.as_ptr(), expanded.as_mut_ptr(), size) };
+        if written == 0 || written > size {
+            return text.to_string();
+        }
+        let end = expanded
+            .iter()
+            .position(|&unit| unit == 0)
+            .unwrap_or(expanded.len());
+        String::from_utf16_lossy(&expanded[..end])
+    }
+
+    fn write(&self, value: &str, kind: u32) -> io::Result<()> {
+        use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+        use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RegSetKeyValueW};
+        let (key, name, value) = (wide(ENVIRONMENT_KEY), wide("Path"), wide(value));
+        // SAFETY: the strings are NUL-terminated, and `value` holds its bytes.
+        let result = unsafe {
+            RegSetKeyValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                name.as_ptr(),
+                kind,
+                value.as_ptr().cast(),
+                (value.len() * 2) as u32,
+            )
+        };
+        if result != ERROR_SUCCESS {
+            return Err(io::Error::from_raw_os_error(result as i32));
+        }
+        Ok(())
+    }
 }
 
 // Opened at the first call, so that `install` handles a refusal to open it as any call's.
