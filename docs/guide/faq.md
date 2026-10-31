@@ -20,7 +20,7 @@ Yes. Bring your own. Pro, and the editions that install as Pro, get Microsoft's 
 
 ## Can I run x64 systems?
 
-No. Every guest is an Arm64 system: Windows 11 on Arm, and arm64 Linux and macOS. OSMates refuses an x86_64 disk image, and says why. Windows 11 on Arm runs x64 programs itself, and `osmates vm exec --arch x64` picks a program's x64 code.
+No. Every guest is an Arm64 system: Windows 11 on Arm, and arm64 Linux and macOS. OSMates refuses an x86_64 disk image, and says why. Windows 11 on Arm runs x64 programs itself, and `osmates vm exec --arch x64` picks a program's x64 code. A Linux machine runs x86_64 Linux programs through Rosetta once you turn it on: [Linux machines](linux.md#run-x86_64-programs-with-rosetta) says how.
 
 ## How many macOS machines can I run?
 

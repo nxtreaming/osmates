@@ -84,6 +84,10 @@
   [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a snapshot's
   origin may be `beforeDrivers`, which retention counts as its own kind; its manifest holds the machine's driver record,
   and a revert takes it.
+  Points 6, 8 and 9 are amended by
+  [ADR-0134](0134-a-linux-machine-runs-x86-64-programs-through-rosetta-when-the-person-turns-it-on.md):
+  `MachineSettingChange` gains `rosetta`, for a Linux machine while it is shut down; the Hardware pane gains Run x86_64
+  programs with Rosetta; `vm set` gains `--[no-]rosetta`.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

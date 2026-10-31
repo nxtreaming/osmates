@@ -30,6 +30,10 @@
   - Point 7 is amended by
     [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
     osmatesd's executable has a third child, `--read-windows-media`.
+  - Amended by
+    [ADR-0134](0134-a-linux-machine-runs-x86-64-programs-through-rosetta-when-the-person-turns-it-on.md):
+    the per-boot script also writes and enables `osmates-rosetta.service` on a systemd guest, which runs
+    `osmates-agent rosetta` at each boot before `sysinit.target`.
 - Date: 2026-10-27
 - Evidence:
   - Unit tests: `DiskImageFormatTests`, `EFIBootCheckTests` (disks built in memory: GPT, MBR, hybrid MBR, logical
