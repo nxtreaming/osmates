@@ -32,7 +32,7 @@ public struct GuestAgentPackage: Hashable, Sendable, CustomStringConvertible {
     public static func program(for system: GuestOperatingSystem) -> String {
         switch system {
         case .linux: "/usr/local/bin/osmates-agent"
-        case .macOS: "/Library/Application Support/OSMates/osmates-agent"
+        case .macOS: "/Library/Application Support/OSMates/OSMates Agent.app/Contents/MacOS/osmates-agent"
         case .windows: "osmates-agent"
         }
     }
