@@ -132,7 +132,15 @@ enum UITestSupport {
         process.arguments = arguments
         let output = Pipe()
         process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
+        // A file, not a second pipe: reading the output to its end would block while stderr's pipe fills.
+        let errors = FileManager.default.temporaryDirectory.appending(path: "osmates-\(UUID().uuidString).stderr")
+        FileManager.default.createFile(atPath: errors.path, contents: nil)
+        let errorHandle = try FileHandle(forWritingTo: errors)
+        defer {
+            try? errorHandle.close()
+            try? FileManager.default.removeItem(at: errors)
+        }
+        process.standardError = errorHandle
         let standardInput = Pipe()
         process.standardInput = standardInput
         let started = Date.now
@@ -150,7 +158,11 @@ enum UITestSupport {
             throw CommandFailure(command: command, reason: "did not end in \(Int(timeout)) seconds")
         }
         guard process.terminationStatus == 0 else {
-            throw CommandFailure(command: command, reason: "exited with \(process.terminationStatus)")
+            let message = String(decoding: (try? Data(contentsOf: errors)) ?? Data(), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let reason = "exited with \(process.terminationStatus)"
+            throw CommandFailure(
+                command: command, reason: message.isEmpty ? reason : "\(reason): \(message.suffix(2000))")
         }
         return String(decoding: data, as: UTF8.self)
     }
