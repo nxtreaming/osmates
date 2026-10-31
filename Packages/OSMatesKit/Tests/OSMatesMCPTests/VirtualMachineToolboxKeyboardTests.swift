@@ -63,6 +63,8 @@ extension VirtualMachineToolboxTests {
     @Test func inputActionsNameTheISOAndJISKeys() throws {
         let tool = try #require(VirtualMachineToolbox.allTools.first { $0.name == "input_actions" })
         #expect(tool.description.contains("IntlBackslash, IntlYen, IntlRo, Lang1, Lang2"))
-        #expect(tool.description.contains("Keys go as named, whatever keyboard shortcuts"))
+        #expect(tool.description.contains("Keys go as named, whatever the window's shortcuts"))
+        // On Windows, letters with a modifier follow the guest's layout (ADR-0115).
+        #expect(tool.description.contains("follows the guest's layout"))
     }
 }

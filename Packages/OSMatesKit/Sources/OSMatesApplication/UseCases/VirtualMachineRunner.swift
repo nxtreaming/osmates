@@ -238,6 +238,8 @@ public actor VirtualMachineRunner {
     // What callers' actions left down and who holds each: a caller's end lets go of what only it holds, a pause and
     // the end of osmatesd's session what any caller but the window holds (ADR-0054, ADR-0074).
     var heldByCallers = CallersHeldInput()
+    // The key each caller's mapped keyDown pressed, which its keyUp lifts (ADR-0115).
+    var shortcutKeys: [InputCaller: [Key: Key]] = [:]
     // The person's input on the machine's window that waits for the input turn, oldest first (ADR-0043), and the
     // relative mouse's buttons last sent (ADR-0113).
     private(set) var windowInputs: [WindowInput] = []
@@ -2235,22 +2237,29 @@ extension VirtualMachineRunner: MachineControl {
     // Pasting goes through the guest agent; everything else to the machine's keyboard and pointer. An agent's actions
     // go one at a time, each after the window showed its pointer at the target, and the person's touch stops the one in
     // flight and the rest (ADR-0077 point 9, ADR-0085).
+    // A Windows guest's layout is asked before the turn, and text and shortcuts are mapped on it in the turn
+    // (ADR-0115).
     public func perform(
         _ actions: [InputAction], by caller: InputCaller, origin: InputOrigin, frame: FrameID?
     ) async throws {
+        let layout = await guestLayout(for: actions, by: caller)
         guard origin == .agent else {
             try await withInputTurnWhileRunning {
+                let actions = try mapped(actions, on: layout, by: caller)
                 try await perform(inTurn: actions, by: caller, origin: origin, frame: frame)
             }
             return
         }
         try refuseAgentInput()
-        try await runAgentInput { try await self.performAgent(actions, by: caller, frame: frame) }
+        try await runAgentInput { try await self.performAgent(actions, by: caller, layout: layout, frame: frame) }
     }
 
     // In the next input turn, so that the input the caller queued before its end has gone (ADR-0074).
     public func callerEnded(_ caller: InputCaller) async {
-        await withInputTurn { await letGo(of: heldByCallers.end(caller)) }
+        await withInputTurn {
+            shortcutKeys[caller] = nil
+            await letGo(of: heldByCallers.end(caller))
+        }
     }
 
     public func showWindow() async {
@@ -2274,7 +2283,10 @@ extension VirtualMachineRunner: MachineControl {
     }
 
     // Presses and releases are noted as each goes, so a stop or a refused frame leaves no key held (ADR-0108).
-    private func performAgent(_ actions: [InputAction], by caller: InputCaller, frame: FrameID?) async throws {
+    private func performAgent(
+        _ actions: [InputAction], by caller: InputCaller, layout: GuestKeyboardLayout?, frame: FrameID?
+    ) async throws {
+        let actions = try mapped(actions, on: layout, by: caller)
         let shown = try await checkPoints(of: actions, frame: frame)
         var pressed = HeldInput()
         for action in actions {
@@ -2371,6 +2383,7 @@ extension VirtualMachineRunner: MachineControl {
 
     // In the input turn. The window's own keys are the person's, which capture's end lets go.
     private func letGoOfCallersInput() async {
+        shortcutKeys = [:]
         await letGo(of: heldByCallers.endAll())
     }
 

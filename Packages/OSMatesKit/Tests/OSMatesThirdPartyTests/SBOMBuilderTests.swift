@@ -85,6 +85,7 @@ import Testing
             Self.related(document, OSMatesElement.app, .staticLink)
                 == [
                     "SPDXRef-Component-openssl", "SPDXRef-Component-libtpms", "SPDXRef-Component-swift-argument-parser",
+                    "SPDXRef-Component-cldr",
                 ])
         #expect(Self.related(document, OSMatesElement.app, .dynamicLink) == ["SPDXRef-Component-sparkle"])
         #expect(

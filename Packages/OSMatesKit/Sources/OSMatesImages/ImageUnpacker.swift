@@ -18,7 +18,7 @@ public struct ImageUnpacker: Sendable {
 
     let mode: Mode
     // What osmatesd allows before it runs its executable: none once an update replaced it (ADR-0093 point 5).
-    private let allow: @Sendable () async throws -> Void
+    let allow: @Sendable () async throws -> Void
 
     public init(executable: URL, allow: @escaping @Sendable () async throws -> Void = {}) {
         mode = .process(executable)
@@ -110,47 +110,12 @@ public struct ImageUnpacker: Sendable {
     private func runProcess(_ executable: URL, input: FileHandle, folder: URL, options: Options) async throws
         -> DiskImageInfo
     {
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = Self.arguments(folder: folder, options: options)
-        process.standardInput = input
-        process.qualityOfService = .utility
-        let output = Pipe()
-        let errors = Pipe()
-        process.standardOutput = output
-        process.standardError = errors
-        let launch = Launch()
-        let (printed, written) = (PipeDrain(), PipeDrain())
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                process.terminationHandler = { _ in continuation.resume() }
-                do {
-                    try process.run()
-                } catch {
-                    continuation.resume(throwing: ImageError.unpackerFailed(error.localizedDescription))
-                    return
-                }
-                // Read while it runs, so that neither pipe fills and blocks it.
-                printed.start(output.fileHandleForReading)
-                written.start(errors.fileHandleForReading)
-                if launch.ran() { process.terminate() }
-            }
-        } onCancel: {
-            if launch.cancel() { process.terminate() }
-        }
-        let line = await printed.data()
-        let said = String(decoding: await written.data(), as: UTF8.self)
-        try Task.checkCancellation()
-        if let line = line.split(separator: UInt8(ascii: "\n")).last,
-            let outcome = try? JSONDecoder().decode(Outcome.self, from: Data(line))
-        {
+        let ran = try await ImageChild.run(
+            executable, arguments: Self.arguments(folder: folder, options: options), input: input, name: "the unpacker")
+        if let line = ran.line, let outcome = try? JSONDecoder().decode(Outcome.self, from: line) {
             return try outcome.result()
         }
-        let ending =
-            process.terminationReason == .uncaughtSignal
-            ? "the unpacker ended with signal \(process.terminationStatus)"
-            : "the unpacker ended with status \(process.terminationStatus)"
-        throw ImageError.unpackerFailed(said.isEmpty ? ending : "\(ending): \(said)")
+        throw ImageError.unpackerFailed(ran.failure)
     }
 
     private func runHere(_ input: FileHandle, folder: URL, options: Options, diskutil: URL) async throws
@@ -435,55 +400,6 @@ public struct ImageUnpacker: Sendable {
         guard regularFiles == 1 else { throw DiskImageProblem.noDisk }
         if let refusal { throw refusal }
         guard candidate else { throw DiskImageProblem.noDisk }
-    }
-}
-
-// A cancel that comes before the child runs finds nothing to end, so the child is ended as soon as it runs.
-private final class Launch: Sendable {
-    private let state = Mutex((running: false, cancelled: false))
-
-    // True when a cancel came first.
-    func ran() -> Bool {
-        state.withLock { state in
-            state.running = true
-            return state.cancelled
-        }
-    }
-
-    // True when the child runs.
-    func cancel() -> Bool {
-        state.withLock { state in
-            state.cancelled = true
-            return state.running
-        }
-    }
-}
-
-// A pipe read to its end on a thread of its own.
-private final class PipeDrain: Sendable {
-    private let state = Mutex<(data: Data?, waiter: CheckedContinuation<Data, Never>?)>((nil, nil))
-
-    func start(_ handle: FileHandle) {
-        let box = HandleBox(handle)
-        Thread {
-            let data = box.handle.readDataToEndOfFile()
-            let waiter = self.state.withLock { state in
-                state.data = data
-                defer { state.waiter = nil }
-                return state.waiter
-            }
-            waiter?.resume(returning: data)
-        }.start()
-    }
-
-    func data() async -> Data {
-        await withCheckedContinuation { continuation in
-            let read = state.withLock { state in
-                if state.data == nil { state.waiter = continuation }
-                return state.data
-            }
-            if let read { continuation.resume(returning: read) }
-        }
     }
 }
 

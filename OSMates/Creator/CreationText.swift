@@ -125,7 +125,7 @@ enum CreationText {
         case .passwordTooShort(let minimum):
             String(localized: "Use at least \(minimum) characters.")
         case .passwordNotTypeable:
-            String(localized: "Use characters a US keyboard has: OSMates types the password to sign in.")
+            String(localized: "Use letters, digits, spaces and US punctuation: OSMates types the password to sign in.")
         case .passwordHasLineBreak:
             String(localized: "Use a password without a line break.")
         case .passwordsDiffer:
@@ -179,6 +179,28 @@ enum CreationText {
             String(localized: "The gzip file cannot be read: \(reason).")
         case .userDataNotForSystem:
             String(localized: "User-data is for Linux machines.")
+        case .unsuitableMedia(let reason):
+            reason.explanation(file: String(localized: "This file"), creation: nil).text.description
+        case .editionNotOnMedia(let available):
+            String(localized: "This ISO installs \(available.formatted(.list(type: .and))).")
+        case .productKeyRequired:
+            String(localized: "Enter the product key you have for this edition.")
+        case .productKeyMalformed:
+            String(localized: "Use five groups of five letters or digits, separated by hyphens.")
+        case .productKeyForUpgrade:
+            String(localized: "Enter a key for this edition in Settings > System > Activation once Windows runs.")
+        case .languageNotOnMedia(let available):
+            String(localized: "This ISO holds \(available.formatted(.list(type: .and))).")
+        case .unknownRegion:
+            String(localized: "Windows has no such region format.")
+        case .unknownKeyboard:
+            String(localized: "Windows has no such keyboard.")
+        case .tooManyKeyboards(let maximum):
+            String(localized: "Choose at most \(maximum) keyboards.")
+        case .unknownTimeZone:
+            String(localized: "Windows has no such time zone.")
+        case .windowsChoicesNotForSystem:
+            String(localized: "These settings are for Windows machines.")
         case .memoryLeavesTheMacLittle(let left):
             String(localized: "This leaves the Mac \(size(left)) while the machine runs; it may become slow.")
         case .diskLargerThanFreeSpace(let available):
@@ -186,6 +208,59 @@ enum CreationText {
         case .diskSmallerThanImage(let size):
             String(localized: "The image's disk is \(self.size(size)), so the machine's disk takes that size.")
         }
+    }
+
+    // What osmatesd read of a Windows ISO: its build, Arm64, the editions OSMates names and its languages (ADR-0115).
+    static func windowsMedia(_ media: WindowsMedia, size: UInt64) -> String {
+        let editions = WindowsEdition.choices(in: media).filter { !$0.isUpgrade }.map(\.name)
+        let languages = media.languages.map { Locale.current.localizedString(forIdentifier: $0) ?? $0 }
+        return String(
+            localized:
+                "Build \(media.version ?? ""), Arm64: \(editions.formatted(.list(type: .and))); \(languages.formatted(.list(type: .and))). \(bytes(size)), copied first."
+        )
+    }
+
+    static func language(_ tag: String) -> String {
+        Locale.current.localizedString(forIdentifier: tag) ?? tag
+    }
+
+    static func region(_ tag: String) -> String {
+        guard let name = Locale.current.localizedString(forIdentifier: tag), name != tag else { return tag }
+        return "\(name) (\(tag))"
+    }
+
+    static func keyboards(_ keyboards: [WindowsKeyboard]) -> String {
+        keyboards.map(\.name).formatted(.list(type: .and))
+    }
+
+    // What an edition the ISO reaches only by an upgrade does, and where its key goes.
+    static func edition(_ choice: WindowsEditionChoice) -> String {
+        if choice.isUpgrade {
+            return String(localized: "\(choice.name), from Pro")
+        }
+        if choice.needsProductKey {
+            return String(localized: "\(choice.name), with your product key")
+        }
+        return choice.name
+    }
+
+    static func regionReason(_ source: WindowsSetup.RegionSource?) -> String? {
+        switch source {
+        case .macLocale?: String(localized: "This Mac's region format.")
+        case .macRegion?:
+            String(
+                localized:
+                    "Windows has no format for this Mac's language in its region, so it takes the region's own language."
+            )
+        case .displayLanguage?:
+            String(localized: "The display language's region, as this Mac's region has no format in Windows.")
+        case .chosen?, nil: nil
+        }
+    }
+
+    static func timeZoneReason(_ source: WindowsSetup.TimeZoneSource?) -> String? {
+        source == .unmapped
+            ? String(localized: "Windows has no time zone that matches this Mac's, so it takes UTC.") : nil
     }
 
     // What inspection found of a disk image the person chose (ADR-0090).

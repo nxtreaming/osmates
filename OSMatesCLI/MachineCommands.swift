@@ -14,9 +14,14 @@ extension VirtualMachineCommand {
                 machine downloads Apple's newest restore image for this Mac, about 17 GB, unless --ipsw names one, \
                 and installs it, which takes several minutes more. macOS 27 or later needs --password-stdin: the \
                 first boot creates your account with it and installs the guest agent, and the machine stops. An \
-                older IPSW runs Setup Assistant in its window instead. A Windows machine installs \
-                Windows 11 Pro from the ISO image that --iso names, which takes about 20 minutes, and needs \
-                --password-stdin for its account. A Linux machine also comes from an arm64 disk image, qcow2, RAW, \
+                older IPSW runs Setup Assistant in its window instead. A Windows machine installs from \
+                Microsoft's Windows 11 multi-edition ISO for Arm64 that --iso names, which OSMates reads before \
+                anything is copied and refuses with the reason when it cannot install it; it takes about 20 minutes \
+                and needs --password-stdin for its account. The ISO decides the editions and the display language: \
+                Pro by default, Home with your product key (--product-key-stdin), and Pro for Workstations, Pro \
+                Education, Education and Enterprise as Pro upgraded at its first sign-in with Microsoft's setup key, \
+                which activates nothing. Region formats, keyboards and the time zone follow this Mac unless \
+                --region, --keyboard and --time-zone say otherwise. A Linux machine also comes from an arm64 disk image, qcow2, RAW, \
                 RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots \
                 without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data \
                 to OSMates' own. Resources left out take the image's defaults (`osmates vm images`). A creation that \
@@ -73,6 +78,38 @@ extension VirtualMachineCommand {
         @Flag(help: "macOS and Windows: read the account's password from standard input.")
         var passwordStdin = false
 
+        @Option(
+            help:
+                "Windows: pro (default), home, home-single-language, pro-workstations, pro-education, education or enterprise."
+        )
+        var edition: String?
+
+        @Flag(
+            name: .customLong("product-key-stdin"),
+            help:
+                "Windows: read your product key from standard input, on the line after the password with --password-stdin."
+        )
+        var productKeyStdin = false
+
+        @Option(help: "Windows: a display language the ISO holds, such as de-DE; the ISO's own by default.")
+        var language: String?
+
+        @Option(help: "Windows: region formats, such as en-DE; this Mac's by default.")
+        var region: String?
+
+        @Option(
+            help:
+                "Windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr), comma-separated, the first the default; this Mac's layouts by default."
+        )
+        var keyboard: String?
+
+        @Option(
+            name: .customLong("time-zone"),
+            help:
+                "Windows: a Windows time zone, such as \"W. Europe Standard Time\", or an IANA one; this Mac's by default."
+        )
+        var timeZone: String?
+
         @Flag(help: "macOS: turn on Remote Login (SSH) for the account, for `osmates ssh`.")
         var remoteLogin = false
 
@@ -101,6 +138,12 @@ extension VirtualMachineCommand {
             }
             if userData != nil, [RestoreImage.catalogID, WindowsInstallation.catalogID].contains(image) {
                 throw ValidationError("--user-data is for Linux machines.")
+            }
+            let windowsOnly = [edition, language, region, keyboard, timeZone].contains { $0 != nil } || productKeyStdin
+            if windowsOnly, image != WindowsInstallation.catalogID {
+                throw ValidationError(
+                    "--edition, --product-key-stdin, --language, --region, --keyboard and --time-zone are for Windows "
+                        + "machines.")
             }
         }
 
@@ -138,6 +181,9 @@ extension VirtualMachineCommand {
             print(
                 "Created \(machine.name): \(machine.cpuCount) CPUs, \(ByteCount(machine.memorySize)) memory, "
                     + "\(ByteCount(machine.diskSize)) disk\(raised). Start it with `osmates vm start \(machine.name)`.")
+            if machine.source?.windows?.timeZoneSource == .unmapped {
+                print("Windows has no time zone that matches this Mac's, so the machine takes UTC.")
+            }
         }
 
         // The image's defaults where the options say nothing. A path or a URL makes a Linux machine from a disk image
@@ -184,8 +230,14 @@ extension VirtualMachineCommand {
             }
             request.installationFileName = media?.name
             request.password = passwordStdin ? readLine(strippingNewline: true) ?? "" : nil
+            // The key never goes in argv, which other processes can read (ADR-0115).
+            request.productKey = productKeyStdin ? readLine(strippingNewline: true) ?? "" : nil
             request.enablesRemoteLogin = remoteLogin
             request.clipboard = clipboard?.sharing
+            let windows = WindowsChoices(
+                edition: edition, language: language, region: region,
+                keyboards: keyboard.map { $0.split(separator: ",").map(String.init) }, timeZone: timeZone)
+            request.windows = windows.isEmpty ? nil : windows
             return request
         }
     }
@@ -334,7 +386,9 @@ extension VirtualMachineCommand {
                     case .restoreImage:
                         "The newest macOS this Mac runs" + (latest.map { ", \($0.version) (\($0.build))" } ?? "")
                             + ", or the IPSW that --ipsw names"
-                    case .installationMedia: "\(template.title), from the ISO image that --iso names"
+                    case .installationMedia:
+                        "\(template.title), from the ISO image that --iso names, which Microsoft offers at "
+                            + OSMatesLink.windowsArm64Download.url.absoluteString
                     }
                 let defaults = template.defaults
                 print(

@@ -174,6 +174,7 @@ extension VirtualMachineRunner {
 
     // Everything the guest holds is the agent's: the person's input reached nothing while it drove.
     private func letGoOfEverythingHeld() async {
+        shortcutKeys = [:]
         _ = heldByCallers.endAll()
         guard let machine, await machine.isRunning else { return }
         await machine.releaseHeldInput()

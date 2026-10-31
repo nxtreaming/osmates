@@ -11,12 +11,13 @@ import Testing
     let hostNetwork = FakeHostNetwork([IPv4Address("192.168.50.1")!])
     let secrets = FakeSecretStore()
     let settings = FakeLibrarySettings()
+    let hostLocale = FakeHostLocale()
     let library: MachineLibrary
 
     init() {
         library = .fake(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
-            defaultUser: "dat", settings: settings)
+            defaultUser: "dat", settings: settings, hostLocale: hostLocale)
     }
 
     func request(_ name: String = "dev", image: String = "debian-13", user: String? = nil) -> MachineRequest {
@@ -157,7 +158,8 @@ import Testing
     @Test func resumeAsksForTheFileWhenTheCopyDidNotFinish() async throws {
         let creation = MachineCreation(
             request: windowsRequest(), phase: .copy,
-            installationFile: InstallationFileRecord(name: "Win11_Arm64.iso", size: 3), mediaStaged: false)
+            installationFile: InstallationFileRecord(name: "Win11_Arm64.iso", size: 3), mediaStaged: false,
+            windowsSetup: WindowsSetup.pinned(in: WindowsMediaSamples.microsoft26300))
         await store.record(creation)
         try secrets.store("secret", for: creation.id.description)
 
@@ -493,6 +495,12 @@ import Testing
         try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso")
     }
 
+    // What the 26300 ISO installs for this repository's Mac: en_VN, which Windows lacks, gives Vietnamese formats.
+    static let vietnamPro = WindowsSetup(
+        imageIndex: 3, imageEditionID: "Professional", edition: "Professional", build: "26300.9457",
+        language: "en-US", region: "vi-VN", regionSource: .macRegion, keyboards: ["0409:00000409"],
+        keyboardSource: .mac, timeZone: "SE Asia Standard Time", timeZoneSource: .mac)
+
     func windowsRequest(name: String = "win", password: String? = "secret", memory: UInt64 = 8 << 30)
         -> MachineRequest
     {
@@ -507,13 +515,16 @@ import Testing
         #expect(machine.operatingSystem == .windows)
         #expect(machine.network != nil && install.network == nil, "Setup runs without the machine's network")
         #expect(machine.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
-        #expect(machine.source == ImageSource(image: "windows"))
+        // Pro from the ISO's third image, with this Mac's region, keyboard and zone (ADR-0115).
+        #expect(machine.source == ImageSource(image: "windows", build: "26300.9457", windows: Self.vietnamPro))
         #expect(await store.staged[machine.id] == machine)
         let bundle = store.stagingBundle(for: machine.id)
         #expect(await store.received[bundle.installationMedia] == Data("ISO".utf8))
         #expect(
             await store.answerFiles[machine.id]
-                == WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret", scale: 2))
+                == WindowsAnswerFile(
+                    computerName: "WIN", user: "dat", password: "secret", scale: 2, setup: Self.vietnamPro))
+        #expect(await store.clocks[machine.id] == RealTimeClockOffset(seconds: 25200))
         #expect(await images.requests == ["edk2-secure-boot"])
         #expect(
             install.boot
@@ -538,6 +549,112 @@ import Testing
         #expect(try secrets.secret(for: machine.id.description) == "secret")
     }
 
+    // MARK: - A Windows ISO read before its copy (ADR-0115)
+
+    @Test func inspectionReadsTheISOWithTheMacsDefaults() async throws {
+        let info = try await library.inspect(try Self.media(), for: WindowsInstallation.catalogID)
+        #expect(info.windows == .media(WindowsMediaSamples.microsoft26300))
+        #expect(info.windowsDefaults == Self.vietnamPro)
+        #expect(await images.windowsMediaReads == ["Win11_Arm64.iso"])
+        await images.setWindowsReading(.unsuitable(.architecture(9, evaluation: false)))
+        let refused = try await library.inspect(try Self.media(), for: WindowsInstallation.catalogID)
+        #expect(refused.windows == .unsuitable(.architecture(9, evaluation: false)) && refused.windowsDefaults == nil)
+    }
+
+    // Before the name is kept, the record written or a byte copied.
+    @Test func refusesMediaItCannotInstallBeforeAnythingIsRecorded() async throws {
+        await images.setWindowsReading(.unsuitable(.architecture(9, evaluation: true)))
+        await #expect(
+            throws: ServiceError.installationMediaRefused(
+                creation: nil, file: "Win11_Arm64.iso", .architecture(9, evaluation: true))
+        ) {
+            try await library.beginCreation(windowsRequest(), file: try Self.media())
+        }
+        #expect(try await library.creations().isEmpty)
+        #expect(await store.received.isEmpty)
+        #expect(secrets.keys.isEmpty)
+        await images.setWindowsReading(.media(WindowsMediaSamples.microsoft26300))
+        _ = try await library.beginCreation(windowsRequest(), file: try Self.media())
+    }
+
+    @Test func recordsTheSetupOnceAndKeepsTheKeyInTheKeychain() async throws {
+        var request = windowsRequest()
+        request.windows = WindowsChoices(edition: "home")
+        request.productKey = "abcde-fghij-klmno-pqrst-uvwxy"
+        let creation = try await library.beginCreation(request, file: try Self.media())
+        let setup = try #require(creation.windowsSetup)
+        #expect(setup.edition == "Core" && setup.imageIndex == 1 && setup.usesProductKey)
+        #expect(try secrets.secret(for: "\(creation.id).product-key") == "ABCDE-FGHIJ-KLMNO-PQRST-UVWXY")
+        let record = try #require(await store.records[creation.id])
+        #expect(record.request.productKey == nil && record.windowsSetup == setup)
+        #expect(!String(decoding: try record.encoded(), as: UTF8.self).contains("ABCDE"))
+        #expect(creation.forClients.request.productKey == nil)
+
+        // The Mac moved meanwhile: a resume installs what was recorded.
+        hostLocale.set(HostLocale(timeZone: "Europe/Berlin", language: "de", region: "DE", keyboards: []))
+        let received = try await library.receiveInstallationFile(try Self.media(), for: creation) { _ in }
+        let (_, machine, _) = try await library.stageWindows(received)
+        #expect(machine.source?.windows == setup)
+        let answers = try #require(await store.answerFiles[machine.id])
+        #expect(answers.productKey == "ABCDE-FGHIJ-KLMNO-PQRST-UVWXY" && answers.setup.region == "vi-VN")
+        try await library.commitStaged(machine)
+        #expect(try secrets.secret(for: "\(creation.id).product-key") == nil)
+    }
+
+    @Test func aDiscardedCreationTakesItsKey() async throws {
+        var request = windowsRequest()
+        request.windows = WindowsChoices(edition: "home")
+        request.productKey = "ABCDE-FGHIJ-KLMNO-PQRST-UVWXY"
+        let creation = try await library.beginCreation(request, file: try Self.media())
+        await library.discardCreation(creation.id)
+        #expect(secrets.keys.isEmpty)
+    }
+
+    // A file handed again holds the edition at another index, or lacks it and is refused, the creation waiting.
+    @Test func aResumedFileIsReadAgain() async throws {
+        var request = windowsRequest()
+        request.windows = WindowsChoices(edition: "education")
+        let creation = try await library.beginCreation(request, file: try Self.media())
+        let moved = WindowsMedia(
+            imageFile: .esd,
+            images: [
+                WindowsImage(index: 6, editionID: "Professional", build: 26300, revision: 9500, languages: ["en-US"])
+            ])
+        await images.setWindowsReading(.media(moved), for: "moved.iso")
+        let again = try await library.receiveInstallationFile(
+            try FakeHandedFiles.make(Data("ISO".utf8), named: "moved.iso"), for: creation
+        ) { _ in }
+        #expect(again.windowsSetup?.imageIndex == 6 && again.windowsSetup?.build == "26300.9500")
+        #expect(again.windowsSetup?.upgradeKey == "NW6C2-QMPVW-D7KKK-3GKT6-VCFB2")
+        await images.setWindowsReading(.media(WindowsMediaSamples.german26300), for: "german.iso")
+        await #expect(
+            throws: ServiceError.installationMediaRefused(
+                creation: "win", file: "german.iso", .lacksEdition("Professional", language: "en-US"))
+        ) {
+            try await library.receiveInstallationFile(
+                try FakeHandedFiles.make(Data("ISO".utf8), named: "german.iso"), for: again
+            ) { _ in }
+        }
+    }
+
+    // An agent's machine gets US, as it gets no clipboard (ADR-0077 point 4).
+    @Test func anAgentsMachineTypesOnUS() async throws {
+        hostLocale.set(
+            HostLocale(
+                timeZone: "Europe/Paris", language: "fr", region: "FR",
+                keyboards: [
+                    HostKeyboardLayout(id: "com.apple.keylayout.French", languages: ["fr"], isASCIICapable: true)
+                ]))
+        var request = windowsRequest()
+        let person = try await library.beginCreation(request, file: try Self.media())
+        #expect(person.windowsSetup?.keyboards == ["0409:0000040C"])
+        request.name = "agents"
+        request.creator = "claude"
+        let agents = try await library.beginCreation(request, file: try Self.media())
+        #expect(agents.windowsSetup?.keyboards == ["0409:00000409"] && agents.windowsSetup?.keyboardSource == .agent)
+        #expect(agents.windowsSetup?.timeZone == "Romance Standard Time" && agents.windowsSetup?.region == "fr-FR")
+    }
+
     // A Retina window of 1440 x 900 points, one guest pixel to a screen pixel, at 200% (ADR-0044).
     @Test func createsWindowsMachinesAt2880x1800Scale2() async throws {
         let (machine, _) = try await stageWindows(windowsRequest())
@@ -548,7 +665,8 @@ import Testing
         #expect(small.display == DisplaySpec(width: 1920, height: 1200))
         #expect(
             await store.answerFiles[small.id]
-                == WindowsAnswerFile(computerName: "SMALL", user: "dat", password: "secret", scale: 1))
+                == WindowsAnswerFile(
+                    computerName: "SMALL", user: "dat", password: "secret", scale: 1, setup: Self.vietnamPro))
     }
 
     @Test func setsTheDisplayOfAStoppedMachine() async throws {

@@ -35,13 +35,20 @@ public struct StorageEstimate: Codable, Hashable, Sendable {
 }
 
 // What osmatesd learnt of a file a client handed it, before a creation copies it. An IPSW's version and needs are
-// checked once it is copied.
+// checked once it is copied; a Windows ISO is read first, with the choices its creation would start from (ADR-0115).
 public struct InstallationFileInfo: Codable, Hashable, Sendable {
     public var name: String
     public var size: UInt64
+    public var windows: WindowsMediaReading?
+    // The ISO's default edition and language with the Mac's region, keyboards and time zone, for the person's session.
+    public var windowsDefaults: WindowsSetup?
 
-    public init(name: String, size: UInt64) {
+    public init(
+        name: String, size: UInt64, windows: WindowsMediaReading? = nil, windowsDefaults: WindowsSetup? = nil
+    ) {
         self.name = name
         self.size = size
+        self.windows = windows
+        self.windowsDefaults = windowsDefaults
     }
 }

@@ -62,6 +62,21 @@ import Testing
         #expect(!text.contains("failure"))
     }
 
+    // The choices are recorded, the product key only as given (ADR-0115).
+    @Test func recordsWindowsChoicesButNeverTheProductKey() throws {
+        var request = MachineRequest(
+            name: "win", image: "windows", cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30, password: "pw-7f3a")
+        request.windows = WindowsChoices(
+            edition: "education", region: "en-DE", keyboards: ["0000040C"], timeZone: "Europe/Berlin")
+        request.productKey = "KEY55-KEY55-KEY55-KEY55-KEY55"
+        let text = try lines([AuditDetail.machineRequest(request), AuditDetail.job(.createMachine(request))])
+        #expect(!text.contains("KEY55") && !text.contains("pw-7f3a"), "\(text)")
+        #expect(text.contains(#""productKey":true"#) && text.contains(#""edition":"education""#), "\(text)")
+        #expect(text.contains(#""keyboards":["0000040C"]"#) && text.contains("Berlin"), "\(text)")
+        let typed = try lines([AuditDetail.input([.keystrokes([KeystrokeRun(modifiers: [.shift], keys: [.a, .b])])])])
+        #expect(typed.contains(#""typedCharacters":2"#) && typed.contains(#""keystrokes":1"#), "\(typed)")
+    }
+
     @Test func recordsAProgramByPathAndArgumentCount() {
         let detail = AuditDetail.exec(
             GuestProcessRequest(

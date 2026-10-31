@@ -163,7 +163,7 @@ public struct RecordedPointer: Codable, Hashable, Sendable {
 
     public init?(action: InputAction) {
         switch action {
-        case .press, .keyDown, .keyUp, .type, .paste:
+        case .press, .keyDown, .keyUp, .type, .keystrokes, .paste:
             return nil
         case .move(let point):
             self.init(action: .move, x: point.x, y: point.y)

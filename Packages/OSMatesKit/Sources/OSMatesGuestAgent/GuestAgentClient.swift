@@ -3,6 +3,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import Synchronization
+import os
 
 // Protocol 2 (ADR-0032) over a channel to an agent of the app's build (ADR-0040).
 public final class GuestAgentClient: GuestAgent {
@@ -306,6 +307,34 @@ public final class GuestAgentClient: GuestAgent {
         }
         return reply.controllers
     }
+
+    // At most 256 entries; an entry with a scan code outside the map, a VK outside 0x01-0xFE, other than one character
+    // or a control character is dropped, and a layout not of 8 hex digits, or without a plain Space, is refused
+    // (ADR-0115).
+    public func keyboardLayout() async throws -> GuestKeyboardLayout {
+        let reply: KeyboardLayoutReply = try await channel.call("keyboard/layout", Empty())
+        guard reply.keys.count <= GuestKeyboardLayout.maximumEntries else {
+            throw channel.violation("The agent named \(reply.keys.count) keys of a keyboard layout.")
+        }
+        guard
+            let layout = GuestKeyboardLayout(
+                layout: reply.layout,
+                keys: reply.keys.map {
+                    GuestKeyboardLayout.Entry(
+                        scan: $0.scan, vk: $0.vk, shift: $0.shift, altgr: $0.altgr, text: $0.text, dead: $0.dead)
+                })
+        else {
+            throw channel.violation("The agent named a keyboard layout OSMates does not take.")
+        }
+        // Which screen's layout it read, for the install-choices step and a person's report (ADR-0115).
+        let source = reply.source.flatMap { ["foreground", "default", "system"].contains($0) ? $0 : nil } ?? "-"
+        Self.logger.notice(
+            "keyboard/layout: \(layout.layout, privacy: .public) from \(source, privacy: .public), \(layout.keys.count) keys"
+        )
+        return layout
+    }
+
+    private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "guest-agent")
 
     public func sessionState() async throws -> GuestSessionState {
         try await sessionState(timeout: nil)
@@ -760,6 +789,21 @@ private struct Mount: Decodable {
     let root: String?
     let mounted: Bool
     let remounted: Bool
+}
+
+private struct KeyboardLayoutReply: Decodable {
+    struct Key: Decodable {
+        var scan: UInt16
+        var vk: UInt8
+        var shift: Bool
+        var altgr: Bool
+        var text: String
+        var dead: Bool
+    }
+
+    var layout: String
+    var source: String?
+    var keys: [Key]
 }
 
 private struct USBControllersReply: Decodable {

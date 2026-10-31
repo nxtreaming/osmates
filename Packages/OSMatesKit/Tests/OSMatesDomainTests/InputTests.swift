@@ -161,10 +161,31 @@ import Testing
         }
     }
 
-    @Test func rejectsTextThatCannotBeTypedButPastesIt() throws {
-        #expect(throws: InputError.self) { try InputAction.type("naïve").validate(width: 1024, height: 768) }
+    // The guest's layout decides what types; only control characters other than Return and Tab are refused here
+    // (ADR-0115).
+    @Test func acceptsAnyTextWithoutControlCharacters() throws {
+        try InputAction.type("naïve é\n\t").validate(width: 1024, height: 768)
+        #expect(throws: InputError.unsupportedCharacter("\u{7}")) {
+            try InputAction.type("bell\u{7}").validate(width: 1024, height: 768)
+        }
+        #expect(throws: InputError.self) { try InputAction.type("\r").validate() }
         try InputAction.paste("naïve").validate(width: 1024, height: 768)
         #expect(throws: InputError.unpastableText) { try InputAction.paste("").validate(width: 1024, height: 768) }
+    }
+
+    // Only modifier keys are held, and a run holds keys of its own.
+    @Test func keystrokesHoldModifiersAroundOtherKeys() throws {
+        try InputAction.keystrokes([KeystrokeRun(modifiers: [.control, .rightOption], keys: [.digit0])]).validate()
+        #expect(throws: InputError.invalidKeystrokes) {
+            try InputAction.keystrokes([KeystrokeRun(modifiers: [.a], keys: [.b])]).validate()
+        }
+        #expect(throws: InputError.invalidKeystrokes) {
+            try InputAction.keystrokes([KeystrokeRun(modifiers: [.shift], keys: [.control])]).validate()
+        }
+        #expect(throws: InputError.invalidKeystrokes) {
+            try InputAction.keystrokes([KeystrokeRun(keys: [])]).validate()
+        }
+        #expect(InputAction.keystrokes([KeystrokeRun(modifiers: [.shift], keys: [.a])]).keys == [.shift, .a])
     }
 }
 
@@ -267,7 +288,32 @@ import Testing
                 .buttonDown(.left, at: Self.point), .buttonUp(.left, at: Self.point),
             ]) == interval * 4)
         #expect(InputAction.typingDuration(of: [.paste("Xin chào")]) == interval * 4)
-        #expect(InputAction.typingDuration(of: [.type("naïve")]) == .zero, "validate() refuses it")
+        // US runs for what US types, and 6 changes for another character, which the worker checks again.
+        #expect(InputAction.typingDuration(of: [.type("naïve")]) == interval * (2 * 4 + 6))
+        #expect(InputAction.estimatedKeyChanges(typing: "é") == 6)
+        #expect(InputAction.estimatedKeyChanges(typing: "aBC!d") == 12)
+        #expect(
+            InputAction.typingDuration(of: [
+                .keystrokes([KeystrokeRun(modifiers: [.control, .rightOption], keys: [.e])])
+            ])
+                == interval * 6)
+    }
+
+    // Text on a Windows guest's layout counts the most a request types once, whatever the estimate, and the wait for
+    // the layout (ADR-0115).
+    @Test func theAnswerBoundCountsTheGuestsLayoutOnce() {
+        let two: [InputAction] = [.type("hello"), .press(Keystroke(.return)), .type("world")]
+        let us = InputAction.answerBound(two)
+        let guest = InputAction.answerBound(two, typesOnGuestLayout: true)
+        let others = InputAction.keyboardBudget(of: [.press(Keystroke(.return))])
+        #expect(
+            guest == .seconds(30) + others + .milliseconds(37_500) + InputAction.signInLayoutWait + .seconds(3))
+        #expect(guest > us)
+        #expect(
+            InputAction.answerBound([.press(Keystroke(.a))], typesOnGuestLayout: true)
+                == InputAction.answerBound([.press(Keystroke(.a))]))
+        #expect(InputAction.needsGuestLayout([.press(Keystroke(.a, modifiers: [.control]))]))
+        #expect(!InputAction.needsGuestLayout([.press(Keystroke(.a)), .press(Keystroke(.f4, modifiers: [.option]))]))
     }
 
     @Test func aRequestTypesForAtMostThirtySeconds() throws {
@@ -289,7 +335,7 @@ import Testing
         let printable = (0x20...0x7E).map { Character(UnicodeScalar(UInt8($0))) }
         let text = String((0..<5000).map { printable[$0 * 37 % printable.count] })
 
-        let parts = try InputAction.typingParts(of: text)
+        let parts = InputAction.typingParts(of: text)
 
         #expect(parts.count > 1 && parts.joined() == text)
         for part in parts {
@@ -299,15 +345,18 @@ import Testing
             let longer = part + String(next.prefix(1))
             #expect(InputAction.typingDuration(of: [.type(longer)]) > InputAction.maximumTypingDuration)
         }
-        #expect(try InputAction.typingParts(of: "").isEmpty)
+        #expect(InputAction.typingParts(of: "").isEmpty)
         // A part that starts within a run presses Shift again: 2 + 2 * 1499 changes, then 2 + 2 * 101.
-        #expect(try InputAction.typingParts(of: String(repeating: "A", count: 1600)).map(\.count) == [1499, 101])
-        #expect(throws: InputError.unsupportedCharacter("ï")) { try InputAction.typingParts(of: "naïve") }
+        #expect(InputAction.typingParts(of: String(repeating: "A", count: 1600)).map(\.count) == [1499, 101])
+        // 6 changes for each character US lacks.
+        #expect(InputAction.typingParts(of: String(repeating: "é", count: 600)).map(\.count) == [500, 100])
+        #expect(InputAction.halves(of: "abcde") == ["ab", "cde"] && InputAction.halves(of: "a") == ["a"])
     }
 
+    // What the guest's layout cannot type comes back refused, and the caller pastes it (ADR-0115).
     @Test func autoTypesWhatFitsAndPastesTheRest() {
         let enter = InputAction.press(Keystroke(.return))
-        #expect(InputAction.typedOrPasted("Xin chào") == .paste("Xin chào"))
+        #expect(InputAction.typedOrPasted("Xin chào") == .type("Xin chào"))
         #expect(InputAction.typedOrPasted(Self.worst) == .type(Self.worst))
         let longer = String(repeating: Self.worst, count: 3)
         #expect(InputAction.typedOrPasted(longer) == .paste(longer))

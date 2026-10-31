@@ -137,6 +137,8 @@ public enum WindowsSuitePlan {
         // ST-01: grown by 8 GiB while stopped, WinRE made again at the end and C: extended, BitLocker on (ADR-0088).
         Step("disk-grow", needs: [.bitLocker, .desktop]),
         Step("keyboard-layouts", needs: [.desktop]),
+        // WG-05: text on the KeyRecorder's French layout, then US, and what auto pastes (ADR-0115).
+        Step("typing-layouts", needs: [.desktop], modes: [.base, .machine]),
         Step("lock-and-sign-out", needs: [.desktop]),
         Step("power-button", needs: [.agent]),
         Step("snapshot-revert", needs: [.agent]),
@@ -151,6 +153,9 @@ public enum WindowsSuitePlan {
         Step("clone", needs: [.agent]),
         Step("keyboard-bugcheck", needs: [.agent]),
         Step("moved-bundle", needs: [.bitLocker]),
+        // WG-05's criterion: a machine of its own from OSMATES_WINDOWS_ISO with Education, en-DE, only French and the
+        // Mac's zone, made while the run's machine is stopped and deleted after, only when named (ADR-0115).
+        Step("install-choices", modes: []),
         // Stages a cumulative update, so it runs from the ISO, and from a base when OSMATES_WINDOWS_STEPS names it, as
         // a change to the stop path, the answer file or the agent's power methods does (ADR-0060).
         Step("servicing-stop", needs: [.agent], setting: "OSMATES_WINDOWS_UPDATE", modes: [.iso]),

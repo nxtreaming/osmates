@@ -224,11 +224,15 @@ extension VirtualMachineCommand {
             commandName: "type",
             abstract: "Type text on the machine's keyboard, or paste it through the guest's clipboard.",
             discussion: """
-                keys types on a US layout at the keyboard's pace, about 40 characters a second, and sends text that \
-                takes more than 30 seconds of typing in parts. paste puts the text on the clipboard of the user \
-                signed in at the guest's screen and presses the paste shortcut, which works with any layout and \
-                characters. auto, the default, types what a US layout can type within 30 seconds and pastes the \
-                rest; Linux guests cannot paste yet, so use keys there.
+                keys types on the guest's keyboard layout at the keyboard's pace, about 40 characters a second, and \
+                sends text that takes more than 30 seconds of typing in parts. A Windows guest's agent tells its \
+                layout; Linux and macOS guests, and a Windows machine installed with the US keyboard whose agent \
+                cannot tell, type on a US layout. A character the layout types only through a dead key, such as ê \
+                on French, is refused before its part is typed; parts typed before it stay typed. Printable ASCII \
+                types as its dead key and Space where it needs one. paste puts the text on the \
+                clipboard of the user signed in at the guest's screen and presses the paste shortcut, which works \
+                with any layout and characters. auto, the default, types what fits within 30 seconds and pastes what \
+                the guest's layout cannot type; Linux guests cannot paste yet, so use keys there.
                 """)
 
         enum Method: String, ExpressibleByArgument, CaseIterable {
@@ -243,18 +247,28 @@ extension VirtualMachineCommand {
         @Option(help: "auto, keys or paste.")
         var method = Method.auto
 
-        // keys sends one request a part, so Control-C stops it after the part in flight.
+        // keys sends one request a part, so Control-C stops it after the part in flight. A part the guest's layout
+        // takes longer to type than the estimate goes again in two; nothing of a refused part was typed.
         func run() async throws {
             let text = text.replacingOccurrences(of: "\\n", with: "\n")
             switch method {
             case .auto:
-                try await perform([InputAction.typedOrPasted(text)], on: target)
+                do {
+                    try await perform([InputAction.typedOrPasted(text)], on: target)
+                } catch ServiceError.notTypeable {
+                    try await perform([.paste(text)], on: target)
+                }
             case .keys:
-                let parts = try InputAction.typingParts(of: text)
                 let service = makeService()
                 let machine = try await runningMachine(target.machine, in: service)
-                for part in parts {
-                    try await service.perform([.type(part)], on: machine.id)
+                var parts = InputAction.typingParts(of: text)
+                while !parts.isEmpty {
+                    let part = parts.removeFirst()
+                    do {
+                        try await service.perform([.type(part)], on: machine.id)
+                    } catch ServiceError.notTypeable(.tooLong, _) where part.count > 1 {
+                        parts.insert(contentsOf: InputAction.halves(of: part), at: 0)
+                    }
                 }
             case .paste:
                 try await perform([.paste(text)], on: target)

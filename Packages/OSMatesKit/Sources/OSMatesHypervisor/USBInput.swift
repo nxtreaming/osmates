@@ -52,6 +52,7 @@ final class USBInput: Sendable {
                 switch action {
                 case .press, .keyDown: count + 1
                 case .type(let text): count + text.count
+                case .keystrokes(let runs): count + runs.reduce(0) { $0 + $1.keys.count }
                 default: count
                 }
             }
@@ -87,7 +88,7 @@ final class USBInput: Sendable {
         }
         switch action {
         case .press(let keystroke):
-            try await holding(keystroke.modifiers, typing) {
+            try await holding(Self.keys(keystroke.modifiers), typing) {
                 try await press(keystroke.key, typing)
             }
         case .keyDown(let key):
@@ -96,19 +97,15 @@ final class USBInput: Sendable {
         case .keyUp(let key):
             try await up(key, typing)
         case .type(let text):
-            for run in try USKeyboardLayout.runs(typing: text) {
-                try await holding(run.modifiers, typing) {
-                    for key in run.keys {
-                        try await press(key, typing)
-                    }
-                }
-            }
+            try await type(try USKeyboardLayout.runs(typing: text), typing)
+        case .keystrokes(let runs):
+            try await type(runs, typing)
         case .paste:
             throw HypervisorError.unsupported("pasting without the guest agent")
         case .move(let point):
             try await report(at: point, width: width, height: height)
         case .click(let point, let button, let count, let modifiers):
-            try await holding(modifiers, typing) {
+            try await holding(Self.keys(modifiers), typing) {
                 try await report(at: point, width: width, height: height)
                 for _ in 0..<count {
                     try await self.button(button, isDown: true, at: point, width: width, height: height)
@@ -120,7 +117,7 @@ final class USBInput: Sendable {
         case .buttonUp(let button, let point):
             try await self.button(button, isDown: false, at: point, width: width, height: height)
         case .drag(let path, let button, let modifiers):
-            try await holding(modifiers, typing) {
+            try await holding(Self.keys(modifiers), typing) {
                 try await report(at: path[0], width: width, height: height)
                 try await self.button(button, isDown: true, at: path[0], width: width, height: height)
                 for (start, end) in zip(path, path.dropFirst()) {
@@ -135,7 +132,7 @@ final class USBInput: Sendable {
                 try await self.button(button, isDown: false, at: path[path.count - 1], width: width, height: height)
             }
         case .scroll(let point, let deltaX, let deltaY, let modifiers):
-            try await holding(modifiers, typing) {
+            try await holding(Self.keys(modifiers), typing) {
                 try await report(at: point, width: width, height: height)
                 for wheel in Self.wheels(deltaX: deltaX, deltaY: deltaY, wheelResolution(ofMouse: false)) {
                     try await report(at: point, width: width, height: height, wheel: wheel.0, pan: wheel.1)
@@ -303,13 +300,28 @@ final class USBInput: Sendable {
         try await up(key, typing)
     }
 
-    // Modifiers already held stay held afterwards. A cancelled task leaves what is down for its canceller to let up;
-    // another error lets the modifiers this pressed up first.
-    private func holding(_ modifiers: Set<KeyModifier>, _ typing: Typing, _ body: () async throws -> Void)
-        async throws
-    {
+    // Each run's modifier keys held around its keys (ADR-0115).
+    private func type(_ runs: [KeystrokeRun], _ typing: Typing) async throws {
+        for run in runs {
+            try await holding(run.modifiers, typing) {
+                for key in run.keys {
+                    try await press(key, typing)
+                }
+            }
+        }
+    }
+
+    // A combination's modifiers are their left-hand keys.
+    private static func keys(_ modifiers: Set<KeyModifier>) -> [Key] {
+        KeyModifier.allCases.filter(modifiers.contains).map(\.key)
+    }
+
+    // Modifier keys go down in the order given and up in reverse. Those already held stay held afterwards. A
+    // cancelled task leaves what is down for its canceller to let up; another error lets the keys this pressed up
+    // first.
+    private func holding(_ modifiers: [Key], _ typing: Typing, _ body: () async throws -> Void) async throws {
         let held = held.withLock { $0.modifiers }
-        let added = KeyModifier.allCases.filter(modifiers.contains).map(\.key).filter { key in
+        let added = modifiers.filter { key in
             Self.modifierBit(key).map { held & $0 == 0 } ?? true
         }
         var pressed: [Key] = []

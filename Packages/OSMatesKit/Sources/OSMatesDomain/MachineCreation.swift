@@ -131,15 +131,19 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
     // A disk image's digest, once a checksum file gave it or a handed file was hashed: a resume fetches no checksum
     // file again, and finds a handed file's cache entry without the file (ADR-0090).
     public var imageDigest: FileDigest?
+    // What a Windows creation installs, resolved once from the ISO and the Mac when it began (ADR-0115).
+    public var windowsSetup: WindowsSetup?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(), request: MachineRequest, startedAt: Date = .now,
         phase: CreationPhase = .download, installationFile: InstallationFileRecord? = nil, mediaStaged: Bool = false,
-        restoreImage: RestoreImage? = nil, failure: Explanation? = nil, imageDigest: FileDigest? = nil
+        restoreImage: RestoreImage? = nil, failure: Explanation? = nil, imageDigest: FileDigest? = nil,
+        windowsSetup: WindowsSetup? = nil
     ) {
         self.id = id
         var request = request
         request.password = nil
+        request.productKey = nil
         request.userData = nil
         self.request = request
         self.startedAt = Date(timeIntervalSince1970: startedAt.timeIntervalSince1970.rounded(.down))
@@ -149,6 +153,7 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
         self.restoreImage = restoreImage
         self.failure = failure
         self.imageDigest = imageDigest
+        self.windowsSetup = windowsSetup
     }
 
     public var name: String { request.name }
@@ -157,6 +162,7 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
     // keeps its credentials. Only the record on disk keeps them whole, to resume.
     public var forClients: MachineCreation {
         var creation = self
+        creation.request.productKey = nil
         creation.request.imageURL = request.imageURL.map(ImageURL.withoutQuery)
         if case .list(let url) = request.checksum {
             creation.request.checksum = .list(ImageURL.withoutQuery(url))
@@ -183,6 +189,7 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
         encoder.dateEncodingStrategy = .iso8601
         var record = self
         record.request.password = nil
+        record.request.productKey = nil
         record.request.userData = nil
         return try encoder.encode(record)
     }

@@ -1294,6 +1294,7 @@ extension IntegrationTests {
                 "bitlocker": { try await encryptsTheDrive($0) },
                 "disk-grow": { try await growsTheDiskAndC($0) },
                 "keyboard-layouts": { try await checksTheKeyboardLayouts($0) },
+                "typing-layouts": { try await typesOnTheGuestsLayouts($0) },
                 "lock-and-sign-out": { try await checksLockAndSignOut($0.name, in: $0.environment) },
                 "power-button": { try await pressesThePowerButton($0) },
                 "snapshot-revert": { try await revertsASnapshot($0) },
@@ -1304,6 +1305,7 @@ extension IntegrationTests {
                 "clone": { try await clonesWhileItWrites($0) },
                 "keyboard-bugcheck": { try await bugchecksFromTheKeyboard($0) },
                 "moved-bundle": { try await unlocksAMovedBundle($0) },
+                "install-choices": { try await installsTheChoices($0) },
                 "servicing-stop": { try await stopsOverAStagedUpdate($0) },
             ]
         }
@@ -1445,7 +1447,8 @@ extension IntegrationTests {
         // MARK: - Steps
 
         // vm create from the ISO, and what only a creation shows: the bundle's files, Setup's discs gone, the firmware's
-        // first boot from the answer disc, the ISO as it was and the CLI's clipboard default.
+        // first boot from the answer disc, the ISO as it was and the CLI's clipboard default. The base's choices are
+        // pinned, so that it is the same on any Mac (ADR-0115).
         func installs(_ run: WindowsRun) throws {
             let environment = run.environment
             let iso = try #require(run.iso)
@@ -1457,11 +1460,13 @@ extension IntegrationTests {
                         environment.cli,
                         [
                             "vm", "create", run.name, "--image", "windows", "--iso", iso.path, "--user",
-                            WindowsBaseManifest.account, "--password-stdin", "--json",
+                            WindowsBaseManifest.account, "--password-stdin", "--edition", "pro", "--region", "en-US",
+                            "--keyboard", WindowsKeyboards.us, "--time-zone", WindowsTimeZones.utc, "--json",
                         ],
                         input: Self.password + "\n", timeout: .seconds(3600)
                     ).utf8))
             try run.made(machine)
+            #expect(machine.source?.windows == run.inputs?.iso.windows, "the pinned setup the base's manifest digests")
             // Setup's own shutdown ends the install worker before the machine joins the library (ADR-0063).
             #expect(environment.workers(of: machine.id).isEmpty, "the install worker outlived vm create")
             let bundle = try run.bundle

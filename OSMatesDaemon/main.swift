@@ -26,6 +26,11 @@ if CommandLine.arguments.dropFirst().first == ImageUnpacker.argument {
     exit(ImageUnpacker.answer(Array(CommandLine.arguments.dropFirst(2))))
 }
 
+// One Windows ISO read from standard input, in a process of its own (ADR-0115).
+if CommandLine.arguments.dropFirst() == [WindowsMediaReader.argument] {
+    exit(WindowsMediaReader.answer())
+}
+
 // The daemon runs from OSMates.app/Contents/Helpers, next to the worker app.
 guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else {
     logger.fault("osmatesd cannot locate its own executable")
@@ -141,6 +146,7 @@ let library = MachineLibrary(
     hostNetwork: hostNetwork,
     bundleLock: FileBundleLock(),
     settings: DefaultsLibrarySettings(),
+    hostLocale: SystemHostLocale(),
     host: host,
     defaultUser: GuestUserName.suggested(from: NSUserName()),
     sshCommand: executable.deletingLastPathComponent().appending(path: "osmates"),

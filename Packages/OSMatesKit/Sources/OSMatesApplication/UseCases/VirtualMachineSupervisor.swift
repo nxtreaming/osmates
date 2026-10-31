@@ -1666,11 +1666,21 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let control = try await controllableMachine(id)
         do {
             for action in actions {
+                // Only the worker maps text to keystrokes (ADR-0115).
+                if case .keystrokes = action { throw InputError.invalidKeystrokes }
                 try action.validate()
             }
             try InputAction.validateTyping(actions)
         } catch {
             throw ServiceError.invalidInput(String(describing: error))
+        }
+        // A Linux or macOS guest types on US; the worker maps a Windows guest's text on its layout.
+        if records[id]?.spec.guestSystem != .windows {
+            for case .type(let text) in actions {
+                if let character = text.first(where: { !USKeyboardLayout.canType(String($0)) }) {
+                    throw ServiceError.notTypeable(.character(String(character), layout: nil))
+                }
+            }
         }
         if case .client = caller, actions.contains(where: \.leavesInputDown) {
             leftDown[caller, default: []].insert(id)
@@ -1685,8 +1695,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         origin: InputOrigin, frame: FrameID?
     ) async throws {
         do {
+            let windows = records[id]?.spec.guestSystem == .windows
             try await answeredInput(
-                by: id, call: "the input", own: InputAction.answerBound(actions) * timing.answerScale
+                by: id, call: "the input",
+                own: InputAction.answerBound(actions, typesOnGuestLayout: windows) * timing.answerScale
             ) {
                 try await control.perform(actions, by: caller, origin: origin, frame: frame)
             }
@@ -1872,9 +1884,6 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         guard let password = try await library.password(of: machine) else {
             throw ServiceError.noPassword(machine: machine.name)
         }
-        guard USKeyboardLayout.canType(password) else {
-            throw ServiceError.invalidInput("The password has characters a US keyboard layout cannot type.")
-        }
         let control = try await controllableMachine(machine.id)
         let before = try? await session(of: control, in: machine.id)
         // A password typed at an unlocked screen goes to whatever has the keyboard, so nothing is typed on a guess.
@@ -1917,9 +1926,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 [.press(Keystroke(.control))], on: id, with: control, by: .osmatesd, origin: origin, frame: nil)
             try await Task.sleep(for: timing.signInUndrawnAfter)
         }
-        try await perform(
-            [.type(password), .press(Keystroke(.return))], on: id, with: control, by: .osmatesd, origin: origin,
-            frame: nil)
+        // The worker types it on the guest's layout, or refuses before a key (ADR-0115).
+        do {
+            try await perform(
+                [.type(password), .press(Keystroke(.return))], on: id, with: control, by: .osmatesd, origin: origin,
+                frame: nil)
+        } catch ServiceError.notTypeable(let refusal, _) {
+            if case .character(_, let layout) = refusal {
+                throw ServiceError.notTypeable(.password(layout: layout), signingInTo: machine.name)
+            }
+            throw ServiceError.notTypeable(refusal, signingInTo: machine.name)
+        }
         let unseen = shown.undrawn == nil ? "" : " The password was typed while OSMates could not see the screen."
         guard let before else {
             return Verification(

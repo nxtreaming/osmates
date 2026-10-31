@@ -67,6 +67,21 @@ public final class MachineCreatorModel {
     public private(set) var installationFile: HandedFile?
     public private(set) var fileInfo: InstallationFileInfo?
     public private(set) var isInspecting = false
+    // A Windows ISO's editions and languages, and what the creation installs: the ISO's and the Mac's until the person
+    // changes them (ADR-0115).
+    public var edition: String? { didSet { editionChanged() } }
+    public var productKey = "" { didSet { refresh() } }
+    public var language: String? { didSet { refresh() } }
+    public var region = "" { didSet { refresh() } }
+    public var keyboard = KeyboardChoice.mac { didSet { refresh() } }
+    public var timeZone = "" { didSet { refresh() } }
+
+    public enum KeyboardChoice: Hashable, Sendable {
+        // The keyboards osmatesd mapped from the Mac's enabled layouts.
+        case mac
+        // One keyboard by its KLID.
+        case single(String)
+    }
     // A disk image: the file above or a URL with its checksum, what inspection found or why it refused the file, and
     // the checksum file osmatesd found beside the URL.
     public var imageInput = ImageInput.file { didSet { refresh() } }
@@ -140,6 +155,7 @@ public final class MachineCreatorModel {
         let template = choice.template
         installationFile = nil
         fileInfo = nil
+        resetWindows()
         imageInput = .file
         imageURL = ""
         checksum = ""
@@ -219,7 +235,102 @@ public final class MachineCreatorModel {
             request.checksum = try? ImageChecksum(parsing: checksum)
         }
         request.userData = template.takesUserData ? userData?.data : nil
+        if template.system == .windows, let defaults = windowsDefaults {
+            request.windows = WindowsChoices(
+                edition: edition ?? defaults.edition, language: language ?? defaults.language,
+                region: region.isEmpty ? defaults.region : region, keyboards: keyboardEntries(defaults),
+                timeZone: timeZone.isEmpty ? defaults.timeZone : timeZone)
+            let key = productKey.trimmingCharacters(in: .whitespaces)
+            request.productKey = takesProductKey && !key.isEmpty ? key : nil
+        }
         return request
+    }
+
+    // MARK: - Windows (ADR-0115)
+
+    public var windowsMedia: WindowsMedia? { fileInfo?.windows?.media }
+    public var windowsDefaults: WindowsSetup? { fileInfo?.windowsDefaults }
+
+    // Pro first; Home needs a key, and the upgrade editions install Pro and upgrade at the first sign-in.
+    public var editions: [WindowsEditionChoice] {
+        windowsMedia.map(WindowsEdition.choices(in:)) ?? []
+    }
+
+    public var chosenEdition: WindowsEditionChoice? {
+        editions.first { $0.editionID == edition } ?? editions.first { $0.editionID == windowsDefaults?.edition }
+    }
+
+    // The languages of the chosen edition's image.
+    public var languages: [String] {
+        guard let image = chosenEdition?.image else { return [] }
+        return windowsMedia?.installable.first { $0.index == image }?.languages ?? []
+    }
+
+    // A person's key installs an edition whose image the ISO holds; for an upgrade it goes in Settings once Windows
+    // runs.
+    public var takesProductKey: Bool { chosenEdition.map { !$0.isUpgrade } ?? false }
+    public var needsProductKey: Bool { chosenEdition?.needsProductKey ?? false }
+
+    // The Mac's keyboards as osmatesd mapped them, by name.
+    public var macKeyboards: [WindowsKeyboard] {
+        (windowsDefaults?.keyboards ?? []).compactMap {
+            WindowsKeyboards.keyboard(WindowsKeyboards.keyboardIdentifier(of: $0))
+        }
+    }
+
+    public var regions: [String] { WindowsLocales.tags.map(\.tag).sorted() }
+    public var timeZones: [String] { WindowsTimeZones.zones.keys.sorted() }
+
+    // Why the region is what it is, when it is not the Mac's own locale.
+    public var regionSource: WindowsSetup.RegionSource? {
+        guard let defaults = windowsDefaults, region.isEmpty || region == defaults.region else { return .chosen }
+        return defaults.regionSource
+    }
+
+    // Why the time zone is UTC, when CLDR maps no Windows zone to the Mac's.
+    public var timeZoneSource: WindowsSetup.TimeZoneSource? {
+        guard let defaults = windowsDefaults, timeZone.isEmpty || timeZone == defaults.timeZone else { return .chosen }
+        return defaults.timeZoneSource
+    }
+
+    private func keyboardEntries(_ defaults: WindowsSetup) -> [String] {
+        switch keyboard {
+        case .mac: defaults.keyboards
+        case .single(let identifier): [identifier]
+        }
+    }
+
+    private func resetWindows() {
+        edition = nil
+        productKey = ""
+        language = nil
+        region = ""
+        keyboard = .mac
+        timeZone = ""
+    }
+
+    // The reading's defaults fill the choices once the file is read.
+    private func fillWindows() {
+        guard let defaults = windowsDefaults else {
+            resetWindows()
+            return
+        }
+        edition = defaults.edition
+        language = defaults.language
+        region = defaults.region
+        keyboard = .mac
+        timeZone = defaults.timeZone
+    }
+
+    // Another edition's image may not hold the language chosen, and an upgrade takes no key.
+    private func editionChanged() {
+        if let language, !languages.contains(language) {
+            self.language = languages.first
+        }
+        if !takesProductKey {
+            productKey = ""
+        }
+        refresh()
     }
 
     private var enteredURL: URL? {
@@ -252,8 +363,9 @@ public final class MachineCreatorModel {
             return
         }
         var found = request.problems(
-            template: template, host: host, restoreImage: restoreImage, freeSpace: estimate?.available,
-            takenNames: takenNames, imageSize: imageInput == .file ? imageInfo?.virtualSize : nil)
+            template: template, host: host, media: fileInfo?.windows, restoreImage: restoreImage,
+            freeSpace: estimate?.available, takenNames: takenNames,
+            imageSize: imageInput == .file ? imageInfo?.virtualSize : nil)
         if template.source == .diskImage, imageInput == .url {
             if !imageURL.trimmingCharacters(in: .whitespaces).isEmpty, enteredURL == nil {
                 found.append(MachineRequestProblem(.image, .imageNotHTTPS))
@@ -292,6 +404,7 @@ public final class MachineCreatorModel {
         let inspection = inspections
         installationFile = file
         fileInfo = nil
+        resetWindows()
         imageInfo = nil
         imageProblem = nil
         isInspecting = true
@@ -307,6 +420,7 @@ public final class MachineCreatorModel {
                 let info = try await service.inspectInstallationFile(file, for: template.id)
                 guard inspection == inspections else { return }
                 fileInfo = info
+                fillWindows()
             }
         } catch {
             guard inspection == inspections else { return }
@@ -319,6 +433,13 @@ public final class MachineCreatorModel {
         }
         isInspecting = false
         refresh()
+    }
+
+    // A file dropped on the installation file row, as if chosen in the open panel; osmatesd's reading says whether it
+    // is an ISO it installs from (ADR-0115).
+    public func chooseDroppedFile(_ file: HandedFile) async {
+        guard choice?.takesFile == true || takesDiskImage else { return }
+        await chooseFile(file)
     }
 
     // The checksum file osmatesd found beside the image's URL, once the URL rests.

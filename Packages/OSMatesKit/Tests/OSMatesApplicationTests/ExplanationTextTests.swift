@@ -66,7 +66,7 @@ import Testing
         ]
         let wrongInput: Set<String> = [
             "installationMediaRefused", "restoreImageRefused", "unsupportedImage", "imageChecksumRequired",
-            "imageChanged", "frameOutdated",
+            "imageChanged", "frameOutdated", "notTypeable",
         ]
         for error in ServiceErrorSamples.all {
             let expected: ProblemKind =
@@ -98,5 +98,43 @@ import Testing
             VirtualMachineID(), "the volume is nearly full", reason: .volumeLow(path: "/v", resumesAt: 1))
         #expect(paused.explanation.kind == .temporary)
         #expect(paused.explanation.suggestion?.contains("continues by itself once the volume has room") == true)
+    }
+
+    // Media refused before anything was recorded names no creation to resume, and says what to download (ADR-0115).
+    @Test func aRefusalBeforeTheCopyHasNoResume() {
+        let problems: [WindowsMediaProblem] = [
+            .notUDF, .damagedVolume(.checksum), .noWindowsImage, .splitImage, .unreadableImageList(.declaration),
+            .architecture(9, evaluation: true), .architecture(9, evaluation: false), .build(22631), .noClientEdition,
+            .lacksEdition("Education", language: "de-DE"),
+        ]
+        for problem in problems {
+            let refused = ServiceError.installationMediaRefused(creation: nil, file: "Win11_x64.iso", problem)
+                .explanation
+            #expect(refused.actions == [.openPage(.windowsArm64Download)], "\(problem)")
+            #expect(refused.kind == .wrongInput && refused.problem.description.contains("Win11_x64.iso"))
+            let resumed = ServiceError.installationMediaRefused(creation: "win", file: "Win11_x64.iso", problem)
+            #expect(resumed.explanation.actions.contains(.resumeCreation(name: "win", file: .iso)))
+        }
+        let evaluation = WindowsMediaProblem.architecture(9, evaluation: true).explanation(file: "a.iso", creation: nil)
+        #expect(evaluation.problem.description.contains("x64 only"))
+        #expect(
+            WindowsMediaProblem.build(22631).explanation(file: "a.iso", creation: nil).problem.description.contains(
+                "26100"))
+    }
+
+    // Nothing was typed, for one of three reasons; at the sign-in screen, the way out is a password Windows types.
+    @Test func notTypeableSaysNothingWasTyped() {
+        let character = ServiceError.notTypeable(.character("ê", layout: "040C040C")).explanation
+        #expect(
+            character.problem.description.contains("Nothing was typed") && character.problem.description.contains("ê"))
+        let unknown = ServiceError.notTypeable(.unknownLayout(installed: "0000040C")).explanation
+        #expect(unknown.problem.description.contains("French"))
+        let long = ServiceError.notTypeable(.tooLong(.seconds(31), layout: nil)).explanation
+        #expect(long.problem.description.contains("31 s") || long.problem.description.contains("31 seconds"))
+        let signingIn = ServiceError.notTypeable(.password(layout: nil), signingInTo: "win").explanation
+        #expect(signingIn.actions == [.setPassword(machine: "win")])
+        // A layout the guest cannot read is no fault of the password.
+        let unread = ServiceError.notTypeable(.unknownLayout(installed: "0000040C"), signingInTo: "win").explanation
+        #expect(unread.actions.isEmpty && unread.suggestion?.contains("yourself") == true)
     }
 }

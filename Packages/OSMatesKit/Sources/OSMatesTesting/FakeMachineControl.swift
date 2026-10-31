@@ -334,6 +334,12 @@ public final class FakeMachineControl: MachineControl {
         await pass("showWindow")
     }
 
+    private let typingRefusal = Mutex<TypingRefusal?>(nil)
+
+    public func refuseTyping(_ refusal: TypingRefusal?) {
+        typingRefusal.withLock { $0 = refusal }
+    }
+
     // Pasting goes through the guest's clipboard, as the real control does, so a signed-out guest refuses it. Points
     // are checked against what the display shows, and the frame against its epoch, as the worker checks them.
     public func perform(
@@ -352,6 +358,12 @@ public final class FakeMachineControl: MachineControl {
             return refusal.error
         }
         if let refusal { throw refusal }
+        // As the worker refuses text the guest's layout cannot type, before any key (ADR-0115).
+        if actions.contains(where: { if case .type = $0 { true } else { false } }),
+            let typing = typingRefusal.withLock({ $0 })
+        {
+            throw ServiceError.notTypeable(typing)
+        }
         let shown = currentState()
         do {
             try InputAction.check(actions, against: frame, shown: shown)

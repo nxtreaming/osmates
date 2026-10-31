@@ -145,7 +145,8 @@ import Testing
     @Test func resumeCreationTakesTheHandedFile() async throws {
         let recorded = MachineCreation(
             request: windows, phase: .copy,
-            installationFile: InstallationFileRecord(name: "Win11_Arm64.iso", size: 3))
+            installationFile: InstallationFileRecord(name: "Win11_Arm64.iso", size: 3),
+            windowsSetup: WindowsSetup.pinned(in: WindowsMediaSamples.microsoft26300))
         await store.record(recorded)
         try secrets.store("secret", for: recorded.id.description)
 

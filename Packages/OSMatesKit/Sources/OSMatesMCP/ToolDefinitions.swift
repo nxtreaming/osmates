@@ -152,8 +152,20 @@ extension VirtualMachineToolbox {
                             + "windows, and for macos unless an IPSW older than macOS 27 is handed, which runs Setup "
                             + "Assistant on the screen without it."),
                     "installation_media": string(
-                        "windows: the path of the ISO image of Windows 11 for Arm. macos: an IPSW file instead of the "
-                            + "newest macOS. With resume: the file again, when its copy was cut off."),
+                        "windows: the path of Microsoft's Windows 11 multi-edition ISO for Arm64, read before its "
+                            + "copy. macos: an IPSW file instead of the newest macOS. With resume: the file again."),
+                    "edition": string(
+                        "windows: pro (default), home, home-single-language, pro-workstations, pro-education, "
+                            + "education or enterprise; the last four install Pro and upgrade at its first sign-in."),
+                    "product_key": string(
+                        "windows: the user's product key, only when they give one; required for home."),
+                    "language": string("windows: a display language the ISO holds, such as de-DE; default its own."),
+                    "region": string("windows: region formats, such as en-DE; default the Mac's."),
+                    "keyboard": string(
+                        "windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr), comma-separated, the "
+                            + "first the default; default US."),
+                    "time_zone": string(
+                        "windows: a Windows or IANA time zone, such as Europe/Berlin; default the Mac's."),
                     "resume": boolean("Run the interrupted creation of this name again; default false."),
                     "remote_login": boolean("macos: turn on Remote Login (SSH)."),
                     "cpus": integer("The image's default: 4.", 1...32),
@@ -648,9 +660,10 @@ extension VirtualMachineToolbox {
                 holds to the display it finds first. Actions take the names and arguments of Anthropic's, OpenAI's \
                 and Gemini's computer tools; action lists the names. Key names follow xdotool, browsers and those \
                 tools: Return, ENTER, ctrl, CMD, super, Page_Up, ARROWLEFT, and the W3C codes of keys a US keyboard \
-                lacks: IntlBackslash, IntlYen, IntlRo, Lang1, Lang2. Keys go as named, whatever keyboard shortcuts \
-                the machine's window uses for a person. Text is typed on a US layout; type_text pastes other text. \
-                Keys and buttons a session holds go up when the session ends. While a person watches the machine's \
+                lacks: IntlBackslash, IntlYen, IntlRo, Lang1, Lang2. Keys go as named, whatever the window's \
+                shortcuts; on Windows a letter or digit with ctrl, alt or win follows the guest's layout. Text types \
+                on the guest's layout; type_text pastes what it cannot. Keys and buttons a session holds go up when \
+                the session ends. While a person watches the machine's \
                 window, each pointer action waits up to about half a second for your pointer to reach its target, \
                 and a click, scroll or key of the person there pauses this session.
                 """,
@@ -675,11 +688,12 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "type_text", title: "Type text in a virtual machine",
             description: """
-                Types text into the focused field. keys types it as keystrokes on a US layout at the keyboard's pace, \
-                about 40 characters a second, at most 30 seconds of typing a call; paste puts it on the guest's \
-                clipboard and presses the paste shortcut, which works with any keyboard layout and any characters but \
-                needs a signed-in user and the guest agent in macOS or Windows. auto (the default) types what a US \
-                layout can within 30 seconds and pastes the rest. submit presses Return after it.
+                Types text into the focused field. keys types it as keystrokes on the guest's keyboard layout at the \
+                keyboard's pace, about 40 characters a second, at most 30 seconds of typing a call, and refuses with \
+                nothing typed what that layout cannot type; paste puts it on the guest's clipboard and presses the \
+                paste shortcut, which works with any layout and any characters but needs a signed-in user and the \
+                guest agent in macOS or Windows. auto (the default) types what fits within 30 seconds and pastes what \
+                is longer or the layout cannot type. submit presses Return after it.
                 """,
             inputSchema: object(
                 [

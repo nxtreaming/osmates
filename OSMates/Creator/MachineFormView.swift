@@ -24,7 +24,7 @@ struct MachineFormView: View {
             }
 
             if creator.takesDiskImage {
-                DiskImageSection(creator: creator, choosesFile: $choosesFile, open: open)
+                DiskImageSection(creator: creator, choosesFile: $choosesFile) { open($0, dropped: true) }
             }
 
             if creator.choice?.takesFile == true {
@@ -37,6 +37,16 @@ struct MachineFormView: View {
                         Text(creator.installationFile?.name ?? String(localized: "None"))
                             .foregroundStyle(creator.installationFile == nil ? .secondary : .primary)
                     }
+                    .dropDestination(for: URL.self) { urls, _ in
+                        guard let url = urls.first, url.isFileURL else { return false }
+                        open(url, dropped: true)
+                        return true
+                    }
+                    .accessibilityIdentifier("creator.fileRow")
+                    if creator.template?.system == .windows {
+                        Link("Download from Microsoft…", destination: OSMatesLink.windowsArm64Download.url)
+                            .accessibilityIdentifier("creator.downloadWindows")
+                    }
                     if creator.isInspecting {
                         ProgressView("Checking the file…")
                             .controlSize(.small)
@@ -46,6 +56,10 @@ struct MachineFormView: View {
                     }
                     Problems(creator.problems(for: .installationFile))
                 }
+            }
+
+            if creator.template?.system == .windows, creator.windowsMedia != nil {
+                WindowsSection(creator: creator)
             }
 
             Section("Resources") {
@@ -243,11 +257,17 @@ struct MachineFormView: View {
         return [creator.template?.system == .windows ? ChosenFiles.iso : ChosenFiles.ipsw]
     }
 
-    // osmatesd reads the chosen file through the descriptor the app hands it (ADR-0047).
-    private func open(_ url: URL) {
+    // osmatesd reads the chosen or dropped file through the descriptor the app hands it (ADR-0047).
+    private func open(_ url: URL, dropped: Bool = false) {
         do {
             let file = try ChosenFiles.open(url)
-            Task { await creator.chooseFile(file) }
+            Task {
+                if dropped {
+                    await creator.chooseDroppedFile(file)
+                } else {
+                    await creator.chooseFile(file)
+                }
+            }
         } catch {
             creator.failure = error
         }
@@ -425,7 +445,11 @@ private struct FileInfoLine: View {
 
     var body: some View {
         Group {
-            if isRestoreImage {
+            if let media = info.windows?.media {
+                Text(verbatim: CreationText.windowsMedia(media, size: info.size))
+            } else if info.windows != nil {
+                EmptyView()
+            } else if isRestoreImage {
                 Text(
                     "\(CreationText.bytes(info.size)), copied first. OSMates checks that this Mac can run it before it installs."
                 )
@@ -434,5 +458,99 @@ private struct FileInfoLine: View {
             }
         }
         .foregroundStyle(.secondary)
+    }
+}
+
+// What Windows installs: the edition and product key, the language, region, keyboards and time zone, each starting at
+// the ISO's and this Mac's (ADR-0115).
+private struct WindowsSection: View {
+    @Bindable var creator: MachineCreatorModel
+
+    var body: some View {
+        Section {
+            Picker("Edition", selection: $creator.edition) {
+                ForEach(creator.editions, id: \.editionID) { choice in
+                    Text(verbatim: CreationText.edition(choice)).tag(String?.some(choice.editionID))
+                }
+            }
+            .accessibilityIdentifier("creator.edition")
+            if let chosen = creator.chosenEdition, chosen.isUpgrade {
+                Text(
+                    "Windows 11 Pro installs, and its first sign-in upgrades it to \(chosen.name) with Microsoft's setup key, which activates nothing. Enter a product key for it in Settings > System > Activation once Windows runs."
+                )
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            }
+            Problems(creator.problems(for: .edition))
+            if creator.takesProductKey {
+                TextField(
+                    "Product Key", text: $creator.productKey,
+                    prompt: Text(creator.needsProductKey ? "Required" : "Optional")
+                )
+                .accessibilityIdentifier("creator.productKey")
+                Problems(creator.problems(for: .productKey))
+            }
+            if creator.languages.count > 1 {
+                Picker("Language", selection: $creator.language) {
+                    ForEach(creator.languages, id: \.self) { tag in
+                        Text(verbatim: CreationText.language(tag)).tag(String?.some(tag))
+                    }
+                }
+                .accessibilityIdentifier("creator.language")
+            } else {
+                LabeledContent("Language", value: CreationText.language(creator.language ?? ""))
+                    .accessibilityIdentifier("creator.language")
+            }
+            Problems(creator.problems(for: .language))
+            Picker("Region", selection: $creator.region) {
+                ForEach(creator.regions, id: \.self) { tag in
+                    Text(verbatim: CreationText.region(tag)).tag(tag)
+                }
+            }
+            .accessibilityIdentifier("creator.region")
+            if let reason = CreationText.regionReason(creator.regionSource) {
+                Text(verbatim: reason)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Problems(creator.problems(for: .region))
+            Picker("Keyboard", selection: $creator.keyboard) {
+                Text("This Mac's Keyboards (\(CreationText.keyboards(creator.macKeyboards)))")
+                    .tag(MachineCreatorModel.KeyboardChoice.mac)
+                Divider()
+                ForEach(WindowsKeyboards.all, id: \.identifier) { keyboard in
+                    Text(verbatim: keyboard.name).tag(MachineCreatorModel.KeyboardChoice.single(keyboard.identifier))
+                }
+            }
+            .accessibilityIdentifier("creator.keyboard")
+            if case .single(let identifier) = creator.keyboard,
+                WindowsKeyboards.keyboard(identifier)?.isASCIICapable == false
+            {
+                Text("US comes first, so that OSMates can type the password at the sign-in screen.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Problems(creator.problems(for: .keyboard))
+            Picker("Time Zone", selection: $creator.timeZone) {
+                ForEach(creator.timeZones, id: \.self) { zone in
+                    Text(verbatim: zone).tag(zone)
+                }
+            }
+            .accessibilityIdentifier("creator.timeZone")
+            if let reason = CreationText.timeZoneReason(creator.timeZoneSource) {
+                Text(verbatim: reason)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Problems(creator.problems(for: .timeZone))
+        } header: {
+            Text("Windows")
+        } footer: {
+            Text(
+                "Region, keyboards and time zone start at this Mac's settings. Another display language needs Microsoft's ISO in that language."
+            )
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
     }
 }

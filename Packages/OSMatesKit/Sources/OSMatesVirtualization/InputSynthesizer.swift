@@ -55,7 +55,7 @@ struct InputSynthesizer {
         switch action {
         case .press(let keystroke):
             try await handOver(to: .keyboard)
-            try await press([keystroke.key], holding: keystroke.modifiers, in: window)
+            try await press([keystroke.key], holding: Self.keys(keystroke.modifiers), in: window)
         case .keyDown(let key):
             try await handOver(to: .keyboard)
             try await down(key, in: window)
@@ -68,13 +68,18 @@ struct InputSynthesizer {
             for run in runs {
                 try await press(run.keys, holding: run.modifiers, in: window)
             }
+        case .keystrokes(let runs):
+            try await handOver(to: .keyboard)
+            for run in runs {
+                try await press(run.keys, holding: run.modifiers, in: window)
+            }
         case .paste:
             throw VirtualizationError.inputFailed("pasting goes through the guest agent")
         case .move(let point):
             try await handOver(to: .pointer)
             move(to: point, in: window)
         case .click(let point, let button, let count, let modifiers):
-            try await holding(modifiers, in: window) {
+            try await holding(Self.keys(modifiers), in: window) {
                 move(to: point, in: window)
                 for click in 1...count {
                     send(mouse: Self.downType(button), button: button, at: point, clickCount: click, in: window)
@@ -92,7 +97,7 @@ struct InputSynthesizer {
             state.buttons.removeAll { $0 == button }
             send(mouse: Self.upType(button), button: button, at: point, in: window)
         case .drag(let path, let button, let modifiers):
-            try await holding(modifiers, in: window) {
+            try await holding(Self.keys(modifiers), in: window) {
                 move(to: path[0], in: window)
                 state.buttons.append(button)
                 send(mouse: Self.downType(button), button: button, at: path[0], in: window)
@@ -121,7 +126,7 @@ struct InputSynthesizer {
             }
         case .scroll(let point, let deltaX, let deltaY, let modifiers):
             let wheels = pointer.wheels(deltaX: deltaX, deltaY: deltaY)
-            try await holding(modifiers, in: window) {
+            try await holding(Self.keys(modifiers), in: window) {
                 move(to: point, in: window)
                 for (index, wheel) in wheels.enumerated() {
                     // Apart, as a drag's moves are, so that the guest gets each wheel in a report of its own.
@@ -134,10 +139,15 @@ struct InputSynthesizer {
 
     // MARK: - Keyboard
 
-    // Modifiers already held stay held after the keys. A cancelled task leaves what is down for its canceller to let
-    // up; another error lets the modifiers this pressed up first.
-    private func press(_ keys: [Key], holding modifiers: Set<KeyModifier>, in window: NSWindow) async throws {
-        let added = KeyModifier.allCases.filter(modifiers.contains).map(\.key).filter { modifier in
+    // A combination's modifiers are their left-hand keys.
+    private static func keys(_ modifiers: Set<KeyModifier>) -> [Key] {
+        KeyModifier.allCases.filter(modifiers.contains).map(\.key)
+    }
+
+    // Modifier keys go down in the order given; those already held stay held after the keys. A cancelled task leaves
+    // what is down for its canceller to let up; another error lets the modifiers this pressed up first.
+    private func press(_ keys: [Key], holding modifiers: [Key], in window: NSWindow) async throws {
+        let added = modifiers.filter { modifier in
             !state.flags.contains(Self.flags(modifier))
         }
         var pressed: [Key] = []
@@ -163,10 +173,8 @@ struct InputSynthesizer {
         }
     }
 
-    private func holding(_ modifiers: Set<KeyModifier>, in window: NSWindow, _ body: () async throws -> Void)
-        async throws
-    {
-        let added = KeyModifier.allCases.filter(modifiers.contains).map(\.key).filter { modifier in
+    private func holding(_ modifiers: [Key], in window: NSWindow, _ body: () async throws -> Void) async throws {
+        let added = modifiers.filter { modifier in
             !state.flags.contains(Self.flags(modifier))
         }
         if !added.isEmpty {

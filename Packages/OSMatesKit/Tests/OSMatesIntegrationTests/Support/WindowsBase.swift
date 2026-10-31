@@ -62,8 +62,12 @@ extension BaseLibrary where Manifest == WindowsBaseManifest {
         try IntegrationTests.Windows.digest(of: file).map { String(format: "%02x", $0) }.joined()
     }
 
+    // The ISO read as osmatesd reads it, for the pinned setup its answer file installs (ADR-0115).
     static func inputs(iso: URL) async throws -> WindowsBaseManifest.Inputs {
-        try await inputs(iso: WindowsBaseManifest.Media(name: iso.lastPathComponent, sha256: sha256(of: iso)))
+        let media = try await WindowsMediaReader.inThisProcess.read(FileHandle(forReadingFrom: iso)).result()
+        return try await inputs(
+            iso: WindowsBaseManifest.Media(
+                name: iso.lastPathComponent, sha256: sha256(of: iso), windows: WindowsSetup.pinned(in: media)))
     }
 
     // The ISO, the firmware a creation gets now, and the tree's variable store, answer disc and machine defaults.
@@ -74,8 +78,10 @@ extension BaseLibrary where Manifest == WindowsBaseManifest {
             iso: iso,
             firmware: WindowsBaseManifest.Firmware(version: firmware.version, sha256: try sha256(of: firmware.code)),
             variableStore: try WindowsBaseManifest.variableStoreDigest(template: Data(contentsOf: firmware.variables)),
-            answerDisc: WindowsBaseManifest.AnswerDisc(password: IntegrationTests.Windows.password, scale: scale)
-                .digest,
+            answerDisc: iso.windows.map {
+                WindowsBaseManifest.AnswerDisc(password: IntegrationTests.Windows.password, scale: scale, windows: $0)
+                    .digest
+            } ?? "none: the base predates the answer file's choices",
             machine: .windows)
     }
 

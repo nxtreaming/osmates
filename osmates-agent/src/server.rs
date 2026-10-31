@@ -12,8 +12,8 @@ use crate::protocol::{self, Request, RpcError};
 use crate::tunnel::TUNNELS;
 use crate::update::{HangUp, Updates};
 use crate::{
-    accessibility, clipboard, clock, disks, display, dragdrop, files, grow, info, network, power,
-    session, share, usb,
+    accessibility, clipboard, clock, disks, display, dragdrop, files, grow, info, keyboard,
+    network, power, session, share, usb,
 };
 
 pub const MAX_IN_FLIGHT: usize = 64;
@@ -52,6 +52,7 @@ const METHODS: &[&str] = &[
     "share/replay",
     "disk/grow",
     "usb/controllers",
+    "keyboard/layout",
     "update/write",
     "update/apply",
 ];
@@ -296,6 +297,7 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
         "share/replay" => answer(share::replay(serde_json::from_value(params)?)),
         "disk/grow" => answer(grow::grow(serde_json::from_value(params)?)),
         "usb/controllers" => no_params(params).and_then(|()| answer(usb::controllers())),
+        "keyboard/layout" => no_params(params).and_then(|()| answer(keyboard::layout())),
         _ => Err(RpcError::new(
             RpcError::METHOD_NOT_FOUND,
             format!("there is no method \"{method}\""),
@@ -438,9 +440,11 @@ mod tests {
             "share/replay",
             "disk/grow",
             "usb/controllers",
+            "keyboard/layout",
         ] {
             assert!(METHODS.contains(&method), "{method}");
         }
+        assert_eq!(METHODS.len(), 36);
         for method in METHODS {
             let response = host.call(method, json!({ "process": "0123456789abcdef" }));
             assert_ne!(
@@ -498,6 +502,7 @@ mod tests {
             ("share/replay", json!({ "items": 1 })),
             ("disk/grow", json!({ "diskSize": "large" })),
             ("usb/controllers", json!({})),
+            ("keyboard/layout", json!({})),
         ];
         assert_eq!(calls.len(), METHODS.len() - 2);
         for (method, mut params) in calls {

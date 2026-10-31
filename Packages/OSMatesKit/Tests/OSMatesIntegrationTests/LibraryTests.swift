@@ -59,6 +59,107 @@ extension IntegrationTests {
             return PrivacyLog.requests(in: log)
         }
 
+        // An ISO of a folder with these files as `hdiutil makehybrid` writes it: UDF by default.
+        static func windowsImage(
+            _ files: [String: Data], at output: URL, format: [String] = ["-udf", "-udf-version", "1.50"],
+            in environment: IntegrationEnvironment
+        ) throws {
+            let folder = environment.workDirectory.appending(path: "iso-\(UUID().uuidString.prefix(8))")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            for (path, data) in files {
+                let file = folder.appending(path: path)
+                try FileManager.default.createDirectory(
+                    at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try data.write(to: file)
+            }
+            _ = try IntegrationEnvironment.run(
+                URL(filePath: "/usr/bin/hdiutil"), ["makehybrid", "-quiet", "-o", output.path] + format + [folder.path])
+        }
+
+        // WG-06: media osmatesd cannot install is refused within 5 seconds, with its reason, exit 65, no creation and
+        // nothing copied (ADR-0115).
+        @Test(.timeLimit(.minutes(5))) func refusesWindowsMediaItCannotInstall() async throws {
+            let environment = try #require(environment)
+            typealias Listed = WindowsMediaSamples.ListedImage
+            let x64 = WindowsMediaSamples.wim(
+                list: WindowsMediaSamples.list([
+                    Listed(index: 1, editionID: "Professional", architecture: 9, name: "Windows 11 Pro")
+                ]))
+            let old = WindowsMediaSamples.wim(
+                list: WindowsMediaSamples.list([
+                    Listed(index: 1, editionID: "Professional", build: 22631, name: "Windows 11 Pro")
+                ]))
+            let cases: [(String, [String: Data], [String], String)] = [
+                ("x64", ["sources/install.wim": Data(x64)], ["-udf"], "x64 PCs"),
+                ("22631", ["sources/install.wim": Data(old)], ["-udf"], "build 22631"),
+                ("nowim", ["setup.exe": Data("MZ".utf8)], ["-udf"], "install.wim"),
+                (
+                    "iso9660", ["sources/install.wim": Data(WindowsMediaSamples.wim())], ["-iso", "-joliet"],
+                    "no UDF volume"
+                ),
+            ]
+            for (label, files, format, words) in cases {
+                let iso = environment.workDirectory.appending(path: "osmates-\(label).iso")
+                try Self.windowsImage(files, at: iso, format: format, in: environment)
+                defer { try? FileManager.default.removeItem(at: iso) }
+                let name = "it-media-\(label)"
+                defer { environment.remove(name) }
+                let started = ContinuousClock.now
+                var failure: CommandFailure?
+                do {
+                    _ = try IntegrationEnvironment.run(
+                        environment.cli,
+                        ["vm", "create", name, "--image", "windows", "--iso", iso.path, "--password-stdin"],
+                        input: "Canary-1\n", timeout: .seconds(60))
+                } catch let refused as CommandFailure {
+                    failure = refused
+                }
+                let took = ContinuousClock.now - started
+                print("WG-06 refusal \(label): \(took).")
+                #expect(took < .seconds(5), "\(label) took \(took)")
+                #expect(failure?.status == 65, "\(label): \(String(describing: failure))")
+                #expect(failure?.output.contains(words) == true, "\(label): \(String(describing: failure))")
+                #expect(try creation(name, in: environment) == nil, "\(label) left a creation")
+            }
+        }
+
+        // WG-06: Microsoft's multi-edition ISO for Arm64, cloned into Downloads, read through the descriptor the CLI
+        // hands osmatesd, in under 2 seconds and without a privacy request. A choice the ISO lacks is refused with what
+        // it holds, before anything is recorded.
+        @Test(.timeLimit(.minutes(5)), .enabled(if: ProcessInfo.processInfo.environment["OSMATES_WINDOWS_ISO"] != nil))
+        func readsMicrosoftsWindowsISO() async throws {
+            let environment = try #require(environment)
+            let cached = URL(filePath: try #require(ProcessInfo.processInfo.environment["OSMATES_WINDOWS_ISO"]))
+            let clone = Self.downloads.appending(path: "osmates-\(UUID().uuidString.prefix(8)).iso")
+            try environment.run(URL(filePath: "/bin/cp"), "-c", cached.path, clone.path)
+            defer { try? FileManager.default.removeItem(at: clone) }
+            let started = Date.now
+            let name = "it-ms-iso"
+            defer { environment.remove(name) }
+            for (choice, words) in [
+                (["--edition", "server"], "Windows 11 Home, Windows 11 Home Single Language"),
+                (["--language", "xx-XX"], "en-US"),
+            ] {
+                let began = ContinuousClock.now
+                var failure: CommandFailure?
+                do {
+                    _ = try IntegrationEnvironment.run(
+                        environment.cli,
+                        ["vm", "create", name, "--image", "windows", "--iso", clone.path, "--password-stdin"] + choice,
+                        input: "Canary-1\n", timeout: .seconds(60))
+                } catch let refused as CommandFailure {
+                    failure = refused
+                }
+                let took = ContinuousClock.now - began
+                print("WG-06 Microsoft's ISO: read and refused \(choice) in \(took).")
+                #expect(took < .seconds(2) + .seconds(1), "\(choice): \(took), the CLI's own start included")
+                #expect(failure?.output.contains(words) == true, "\(String(describing: failure))")
+                #expect(failure?.output.contains("Windows 11 Pro") == true || choice.first == "--language")
+                #expect(try creation(name, in: environment) == nil)
+            }
+            #expect(try privacyRequests(since: started, in: environment).isEmpty)
+        }
+
         // The ADR-0002 canary: osmatesd reads a file in Downloads, and one on another volume, through the descriptor
         // the CLI hands it, and macOS asks neither it nor a worker. A copy that waits on a question fails the 30
         // seconds each copy has.
@@ -102,8 +203,15 @@ extension IntegrationTests {
                 try? FileManager.default.removeItem(at: image)
             }
             for folder in [Self.downloads, volume] {
+                // A UDF image with an Arm64 image list, which osmatesd reads before the copy and then copies; 64 MiB
+                // of anything else would be refused before (ADR-0115).
                 let iso = folder.appending(path: "osmates-canary-\(UUID().uuidString.prefix(8)).iso")
-                try Data(repeating: 0x42, count: 64 << 20).write(to: iso)
+                try Self.windowsImage(
+                    [
+                        "sources/install.wim": Data(WindowsMediaSamples.wim()),
+                        "padding": Data(repeating: 0x42, count: 64 << 20),
+                    ],
+                    at: iso, in: environment)
                 defer { try? FileManager.default.removeItem(at: iso) }
                 // A Windows machine's name has at most 15 characters.
                 let name = "it-canary-\(UUID().uuidString.prefix(5).lowercased())"

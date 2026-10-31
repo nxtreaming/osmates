@@ -129,8 +129,12 @@ tools. The app must be in `/Applications`, with its daemon registered (open the 
 - `input_actions` takes computer-use actions. Each result says whether the screen changed. Keys and buttons a
   session holds go up when the session ends.
 - After input, `screen_wait` with `until: changed` or `stable` instead of sleeping.
-- `type_text` types on a US layout at about 40 characters a second, at most 30 seconds of typing a call;
-  `method: paste` handles other layouts, any characters and longer text. Write a long text to a file instead.
+- `type_text` types on the guest's keyboard layout at about 40 characters a second, at most 30 seconds of typing a
+  call; `auto` pastes what that layout cannot type, and `method: paste` handles any characters and longer text. Write
+  a long text to a file instead. On Windows, a letter or digit held with ctrl, alt or the Windows key goes to that
+  letter on the guest's layout; other key names are US positions.
+- Enter a Windows product key only when the user gives one for vm_create; never run slmgr or changepk, or change a
+  key, yourself.
 - `vm_sign_in` types the account's password at a login or lock screen. The password is never shown.
 - `vm_events` tells what happened: the login screen, a locked screen, a system prompt, a lost agent, the display
   showing a new size.

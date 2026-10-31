@@ -315,7 +315,8 @@ extension FileMachineStoreTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: firmware.variables.path)
         var machine = configuration(name: "win")
         machine.operatingSystem = .windows
-        let answers = WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret", scale: 2)
+        let answers = WindowsAnswerFile(
+            computerName: "WIN", user: "dat", password: "secret", scale: 2, setup: Self.windowsSetup)
         let exists = { (file: URL) in FileManager.default.fileExists(atPath: file.path) }
         let agent = root.appending(path: "osmates-agent-windows-arm64.exe")
         let executable = Data("MZ a recognisable executable".utf8)
@@ -354,7 +355,9 @@ extension FileMachineStoreTests {
             at: store.stagingBundle(for: machine.id).installationMedia
         ) { _, _ in }
 
-        let staging = try await store.stageWindows(machine, firmware: firmware, answerFile: answers)
+        // Asia/Ho_Chi_Minh's offset: the zone the answer file installs (ADR-0065, ADR-0115).
+        let staging = try await store.stageWindows(
+            machine, firmware: firmware, answerFile: answers, clock: RealTimeClockOffset(seconds: 25200))
 
         #expect(try await store.machines().isEmpty, "not in the library yet")
         #expect(try Data(contentsOf: staging.firmwareCode) == Data("CODE".utf8))
@@ -372,7 +375,7 @@ extension FileMachineStoreTests {
         #expect(variables["BootNext", global]?.data == Data([0x80, 0]))
         #expect(try Data(contentsOf: staging.installationMedia) == Data(contentsOf: media))
         #expect(try FileManager.default.contentsOfDirectory(atPath: staging.tpmState.path).isEmpty)
-        #expect(!exists(staging.realTimeClock), "the clock starts at UTC, and the installation run writes it")
+        #expect(try RealTimeClockOffset(Data(contentsOf: staging.realTimeClock))?.seconds == 25200)
         let size = try FileManager.default.attributesOfItem(atPath: staging.rootDisk.path)[.size] as? UInt64
         #expect(size == 8 << 30)
         let disc = try Data(contentsOf: staging.answerFile)
@@ -440,6 +443,10 @@ extension FileMachineStoreTests {
         "setup.exe": Data("MZ the media's setup".utf8),
     ]
 
+    static let windowsSetup = WindowsSetup(
+        imageIndex: 3, imageEditionID: "Professional", edition: "Professional", language: "en-US", region: "en-US",
+        keyboards: ["0409:00000409"], timeZone: "UTC")
+
     static func windowsMedia(in folder: URL, leavingOut missing: String? = nil) throws -> URL {
         let contents = folder.appending(path: "media-\(UUID().uuidString)", directoryHint: .isDirectory)
         for (path, data) in mediaFiles where path != missing {
@@ -480,7 +487,9 @@ extension FileMachineStoreTests {
         await #expect(throws: WindowsMediaProblem.missingSetupFile(WindowsInstallation.setupBootImage)) {
             try await store.stageWindows(
                 machine, firmware: firmware,
-                answerFile: WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret", scale: 2))
+                answerFile: WindowsAnswerFile(
+                    computerName: "WIN", user: "dat", password: "secret", scale: 2, setup: Self.windowsSetup),
+                clock: RealTimeClockOffset(seconds: 0))
         }
         #expect(!FileManager.default.fileExists(atPath: staging.answerFile.path))
         #expect(!FileManager.default.fileExists(atPath: staging.variableStore.path))
@@ -497,7 +506,9 @@ extension FileMachineStoreTests {
         await #expect(throws: StorageError.self) {
             try await store.stageWindows(
                 machine, firmware: firmware,
-                answerFile: WindowsAnswerFile(computerName: "WIN", user: "dat", password: "secret", scale: 2))
+                answerFile: WindowsAnswerFile(
+                    computerName: "WIN", user: "dat", password: "secret", scale: 2, setup: Self.windowsSetup),
+                clock: RealTimeClockOffset(seconds: 0))
         }
         #expect(await leftovers().isEmpty)
     }

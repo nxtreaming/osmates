@@ -350,14 +350,15 @@ public struct FileMachineStore: MachineStore {
     }
 
     public func stageWindows(
-        _ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile
+        _ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile,
+        clock: RealTimeClockOffset
     )
         async throws -> MachineBundle
     {
         let staging = try await stage(configuration)
         let written = [
             staging.rootDisk, staging.configuration, staging.firmwareCode, staging.variableStore, staging.tpmState,
-            staging.answerFile,
+            staging.realTimeClock, staging.answerFile,
         ]
         guard exists(staging.installationMedia) else {
             abandon(staging, written: written)
@@ -372,6 +373,7 @@ public struct FileMachineStore: MachineStore {
             variables.bootNext(WindowsInstallation.setup, number: WindowsInstallation.setupOption)
             try variables.image().write(to: staging.variableStore)
             try FileManager.default.createDirectory(at: staging.tpmState, withIntermediateDirectories: true)
+            try clock.encoded.write(to: staging.realTimeClock, options: .atomic)
             let (agent, drivers) = (windowsGuestAgent, windowsDrivers)
             // The answer disc boots Setup as the media would without its key (ADR-0051).
             try DiscImage.write(

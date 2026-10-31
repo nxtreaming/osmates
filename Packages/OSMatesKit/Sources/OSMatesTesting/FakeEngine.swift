@@ -975,9 +975,15 @@ public final class FakeMachine: RunningMachine {
                 return (state.typingInterval, state.order)
             }
             order?.append("perform \(Mirror(reflecting: action).children.first?.label ?? "\(action)")")
-            if case .type(let text) = action, let interval {
+            let keys: Int? =
+                switch action {
+                case .type(let text): text.count
+                case .keystrokes(let runs): runs.reduce(0) { $0 + $1.keys.count }
+                default: nil
+                }
+            if let keys, let interval {
                 do {
-                    for _ in text {
+                    for _ in 0..<keys {
                         try await Task.sleep(for: interval)
                         state.withLock { $0.typed += 1 }
                     }

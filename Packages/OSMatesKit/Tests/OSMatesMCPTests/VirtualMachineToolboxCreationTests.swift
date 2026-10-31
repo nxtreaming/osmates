@@ -87,6 +87,49 @@ import Testing
         try await harness.supervisor.deleteMachine(named: "win")
     }
 
+    // The ISO's editions and the Mac's region, keyboards and zone, chosen otherwise; an agent's machine types on US
+    // unless it names keyboards (ADR-0115).
+    @Test func vmCreateTakesWindowsChoices() async throws {
+        let media = FileManager.default.temporaryDirectory.appending(path: "osmates-\(UUID().uuidString).iso")
+        try Data("ISO".utf8).write(to: media)
+        defer { try? FileManager.default.removeItem(at: media) }
+
+        _ = try await harness.callTool(
+            "vm_create",
+            [
+                "name": "win", "image": "windows", "password": "secret", "installation_media": .string(media.path),
+                "edition": "education", "region": "en-DE", "keyboard": "0000040C,00000409",
+                "time_zone": "Europe/Berlin", "wait_seconds": 0,
+            ])
+
+        for _ in 0..<200 where await store.records.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let setup = try #require(await store.records.values.first?.windowsSetup)
+        #expect(setup.edition == "Education" && setup.upgradeKey == "NW6C2-QMPVW-D7KKK-3GKT6-VCFB2")
+        #expect(setup.region == "en-DE" && setup.keyboards == ["0409:0000040C", "0409:00000409"])
+        #expect(setup.timeZone == "W. Europe Standard Time")
+        try await harness.supervisor.deleteMachine(named: "win")
+    }
+
+    // A key for an edition reached by an upgrade goes in Settings once Windows runs; nothing is recorded.
+    @Test func vmCreateRefusesAProductKeyForAnUpgrade() async throws {
+        let media = FileManager.default.temporaryDirectory.appending(path: "osmates-\(UUID().uuidString).iso")
+        try Data("ISO".utf8).write(to: media)
+        defer { try? FileManager.default.removeItem(at: media) }
+
+        let result = try await harness.callTool(
+            "vm_create",
+            [
+                "name": "win", "image": "windows", "password": "secret", "installation_media": .string(media.path),
+                "edition": "enterprise", "product_key": "ABCDE-FGHIJ-KLMNO-PQRST-UVWXY", "wait_seconds": 10,
+            ])
+
+        #expect(result["isError"] == true)
+        #expect(text(result).contains("Settings > System > Activation"), "\(text(result))")
+        #expect(await store.records.isEmpty)
+    }
+
     @Test func vmCreateResumesACreation() async throws {
         let creation = await interrupted()
 

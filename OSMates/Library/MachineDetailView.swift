@@ -57,6 +57,9 @@ struct MachineDetailView: View {
                 }
             }
             if let machine = item.configuration {
+                if let setup = machine.source?.windows {
+                    WindowsSetupSection(setup: setup)
+                }
                 Section("Resources") {
                     LabeledContent("CPUs", value: machine.cpuCount.formatted())
                     LabeledContent("Memory", value: CreationText.size(machine.memorySize))

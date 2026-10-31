@@ -28,7 +28,7 @@ public enum ServiceErrorSamples {
         case notThisSessionsProcess, notThisSessionsJob, invalidForward, forwardUnavailable, guestConnectFailed
         case noSuchGuestTunnel, workspaceRefused, noWorkspace, gitUnavailable, updatePending, otherBuild
         case machineInUse, auditUnavailable, macOSMachineLimit, macOSMachineLimitElsewhere
-        case installationMediaRefused, restoreImageRefused, volumeFilled, suspensionNotRestored
+        case installationMediaRefused, restoreImageRefused, volumeFilled, suspensionNotRestored, notTypeable
         case suspensionNotRestoredAfterUpdate, suspensionNotRestoredOnTheEngine
     }
 
@@ -172,6 +172,7 @@ public enum ServiceErrorSamples {
         case .macOSMachineLimit(_, _, false, _): .macOSMachineLimit
         case .macOSMachineLimit: .macOSMachineLimitElsewhere
         case .installationMediaRefused: .installationMediaRefused
+        case .notTypeable: .notTypeable
         case .restoreImageRefused: .restoreImageRefused
         case .volumeFilled: .volumeFilled
         case .suspensionNotRestored(_, .hypervisor, let savedOn, let runningOn, _) where savedOn != runningOn:
@@ -311,6 +312,8 @@ public enum ServiceErrorSamples {
             .macOSMachineLimit(machine: machine, running: ["mac1"], othersHoldSlots: true, canWait: false)
         case .installationMediaRefused:
             .installationMediaRefused(creation: "win", file: "Win11_x64.iso", .setupDidNotStart("Not Found"))
+        case .notTypeable:
+            .notTypeable(.character("ê", layout: "040C040C"))
         case .restoreImageRefused: .restoreImageRefused(creation: machine, file: "UniversalMac.ipsw", .needsHostUpdate)
         case .volumeFilled: .volumeFilled(volume: "Macintosh HD", purpose: .creation, creation: "win", file: .iso)
         case .suspensionNotRestored:

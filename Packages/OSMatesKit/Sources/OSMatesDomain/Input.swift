@@ -9,8 +9,12 @@ public enum InputAction: Codable, Hashable, Sendable {
     case press(Keystroke)
     case keyDown(Key)
     case keyUp(Key)
-    // Types text as keystrokes on a US keyboard layout, at the keyboard's pace (ADR-0066).
+    // Types text as keystrokes on the guest's keyboard layout, at the keyboard's pace (ADR-0066): on Windows the layout
+    // its agent reports, otherwise, and when it reports none on a machine installed with US, a US layout (ADR-0115).
     case type(String)
+    // Text the worker mapped to the guest's layout: each run's modifier keys held, in order, around its keys. Only the
+    // worker makes it; osmatesd refuses it from clients (ADR-0115).
+    case keystrokes([KeystrokeRun])
     // Puts text on the clipboard of the user signed in at the guest's screen and presses the paste shortcut, so that
     // it arrives whatever the guest's keyboard layout.
     case paste(String)
@@ -35,7 +39,18 @@ public enum InputAction: Codable, Hashable, Sendable {
         case .press, .keyDown, .keyUp, .move, .buttonDown, .buttonUp:
             break
         case .type(let text):
-            _ = try USKeyboardLayout.keystrokes(typing: text)
+            // A layout maps the rest, or refuses it before anything is typed.
+            if let scalar = text.unicodeScalars.first(where: {
+                $0.properties.generalCategory == .control && $0 != "\n" && $0 != "\t"
+            }) {
+                throw InputError.unsupportedCharacter(Character(scalar))
+            }
+        case .keystrokes(let runs):
+            for run in runs {
+                guard run.modifiers.allSatisfy({ $0.modifier != nil }),
+                    run.keys.allSatisfy({ $0.modifier == nil }), !run.keys.isEmpty
+                else { throw InputError.invalidKeystrokes }
+            }
         case .paste(let text):
             guard !text.isEmpty, !text.contains("\0") else { throw InputError.unpastableText }
         case .click(_, _, let count, _):
@@ -59,7 +74,7 @@ public enum InputAction: Codable, Hashable, Sendable {
 
     public var points: [DisplayPoint] {
         switch self {
-        case .press, .keyDown, .keyUp, .type, .paste: []
+        case .press, .keyDown, .keyUp, .type, .keystrokes, .paste: []
         case .move(let point), .click(let point, _, _, _), .buttonDown(_, let point), .buttonUp(_, let point),
             .scroll(let point, _, _, _):
             [point]
@@ -71,16 +86,17 @@ public enum InputAction: Codable, Hashable, Sendable {
         switch self {
         case .click(_, let button, _, _), .buttonDown(let button, _), .buttonUp(let button, _), .drag(_, let button, _):
             button
-        case .press, .keyDown, .keyUp, .type, .paste, .move, .scroll: nil
+        case .press, .keyDown, .keyUp, .type, .keystrokes, .paste, .move, .scroll: nil
         }
     }
 
-    // Text is typed as US keystrokes, so those are the keys a machine must have for it.
+    // Text the worker did not map is typed as US keystrokes, so those are the keys a machine must have for it.
     public var keys: [Key] {
         switch self {
         case .press(let keystroke): keystroke.modifiers.map(\.key) + [keystroke.key]
         case .keyDown(let key), .keyUp(let key): [key]
         case .type(let text): ((try? USKeyboardLayout.keystrokes(typing: text)) ?? []).flatMap { Self.press($0).keys }
+        case .keystrokes(let runs): runs.flatMap { $0.modifiers + $0.keys }
         case .click(_, _, _, let modifiers), .drag(_, _, let modifiers), .scroll(_, _, _, let modifiers):
             modifiers.map(\.key)
         case .paste, .move, .buttonDown, .buttonUp: []
@@ -189,6 +205,10 @@ public struct CallersHeldInput: Hashable, Sendable {
         case .buttonUp(let button, _): buttonHolders[button] = nil
         default: break
         }
+    }
+
+    public func keys(heldBy caller: InputCaller) -> [Key] {
+        held.keys.filter { keyHolders[$0]?.contains(caller) == true }
     }
 
     // What only `caller` held, which goes up; what another caller holds too stays down for it.
@@ -423,8 +443,8 @@ public enum Key: String, Codable, Hashable, Sendable, CaseIterable {
     }()
 }
 
-// How text maps to keystrokes on a US keyboard layout. The guest must use the same layout for the text to
-// arrive unchanged; `InputAction.paste` does not need it.
+// How text maps to keystrokes on a US keyboard layout: Linux and macOS guests', and Windows' when its agent reports no
+// layout and it was installed with US. `InputAction.paste` needs no layout.
 public enum USKeyboardLayout {
     public static func keystrokes(typing text: String) throws -> [Keystroke] {
         try text.map { character in
@@ -475,6 +495,8 @@ public enum InputError: Error, Hashable, Sendable {
     case keysTakenTooSlowly(pressed: Int, of: Int)
     // The display left the frame's epoch, or is between two sizes, with the size it shows (ADR-0108).
     case frameOutdated(FrameID, width: Int, height: Int, isResizing: Bool)
+    // A run that holds a key other than a modifier, or holds nothing but modifiers.
+    case invalidKeystrokes
 }
 
 extension InputError: CustomStringConvertible {
@@ -510,6 +532,8 @@ extension InputError: CustomStringConvertible {
                 + "before typing stopped."
         case .frameOutdated(let frame, _, _, true):
             "The display is changing size, so points read from frame \(frame) may land elsewhere."
+        case .invalidKeystrokes:
+            "Keystrokes hold only modifier keys around other keys."
         case .frameOutdated(let frame, let width, let height, false):
             "The display has shown another size since frame \(frame), or the machine started again; it shows "
                 + "\(width) x \(height) now."

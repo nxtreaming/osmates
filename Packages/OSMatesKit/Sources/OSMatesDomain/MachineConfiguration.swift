@@ -170,6 +170,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         spec.forwards = forwards.flatMap { $0.isEmpty ? nil : $0 }
         spec.sound = engine == .hypervisor ? sound ?? .quiet : sound
         spec.keepsMacAwake = keepsMacAwake
+        spec.guestKeyboard = source?.windows?.firstKeyboard
         spec.partitionGrowth = partitionGrowth.flatMap { $0.retries ? $0.diskSize : nil }
         // A throwaway clone ends when it stops, so it has nothing to suspend to (ADR-0064).
         spec.suspension = isEphemeral ? nil : bundle.suspension.url
@@ -332,10 +333,12 @@ public struct ImageSource: Codable, Hashable, Sendable {
     public var location: String?
     public var format: DiskImageFormat?
     public var virtualSize: UInt64?
+    // What Windows was installed with (ADR-0115).
+    public var windows: WindowsSetup?
 
     public init(
         image: String, digest: String? = nil, build: String? = nil, location: String? = nil,
-        format: DiskImageFormat? = nil, virtualSize: UInt64? = nil
+        format: DiskImageFormat? = nil, virtualSize: UInt64? = nil, windows: WindowsSetup? = nil
     ) {
         self.image = image
         self.digest = digest
@@ -343,6 +346,7 @@ public struct ImageSource: Codable, Hashable, Sendable {
         self.location = location
         self.format = format
         self.virtualSize = virtualSize
+        self.windows = windows
     }
 }
 

@@ -56,6 +56,9 @@ struct CreationDetailView: View {
                         .accessibilityIdentifier("creation.interruption")
                 }
             }
+            if let setup = item.creation?.windowsSetup {
+                WindowsSetupSection(setup: setup)
+            }
             if let request = item.creation?.request {
                 Section("Resources") {
                     LabeledContent("CPUs", value: request.cpuCount.formatted())
@@ -141,5 +144,30 @@ enum ChosenFiles {
             if accessing { url.stopAccessingSecurityScopedResource() }
         }
         return try HandedFiles.open(url)
+    }
+}
+
+// What a Windows machine installs, as osmatesd resolved it when the creation began (ADR-0115).
+struct WindowsSetupSection: View {
+    let setup: WindowsSetup
+
+    var body: some View {
+        Section("Windows") {
+            LabeledContent("Edition", value: setup.editionName)
+            if setup.isUpgrade {
+                Text("Windows 11 Pro installs, and its first sign-in upgrades it with Microsoft's setup key.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            LabeledContent("Language", value: CreationText.language(setup.language))
+            LabeledContent("Region", value: CreationText.region(setup.region))
+            LabeledContent(
+                "Keyboards",
+                value: CreationText.keyboards(
+                    setup.keyboards.compactMap {
+                        WindowsKeyboards.keyboard(WindowsKeyboards.keyboardIdentifier(of: $0))
+                    }))
+            LabeledContent("Time Zone", value: setup.timeZone)
+        }
     }
 }
