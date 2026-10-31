@@ -2,8 +2,8 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// The agents that may use the machine, its creator's access, and whether their sessions are recorded (ADR-0107
-// point 6, ADR-0101).
+// The agents that may use the machine, its creator's access, whether programs in it may ask for its snapshots,
+// reverts and restarts, and whether agents' sessions are recorded (ADR-0107 point 6, ADR-0131, ADR-0101).
 struct AgentsPane: View {
     let model: MachineSettingsModel
     @Environment(WindowRequests.self) private var requests
@@ -48,6 +48,24 @@ struct AgentsPane: View {
                     .accessibilityIdentifier("settings.agents.allow")
                 } header: {
                     Text("Agents That May Use It")
+                }
+            }
+            if model.agents != nil, model.offersGuestRequests {
+                Section {
+                    Toggle(
+                        "Programs in \(model.name) can take snapshots, revert and restart it",
+                        isOn: Binding(
+                            get: { model.guestRequests },
+                            set: { allowed in Task { await model.setGuestRequests(allowed) } })
+                    )
+                    .accessibilityIdentifier("settings.agents.guest")
+                } header: {
+                    Text("Programs in This Machine")
+                } footer: {
+                    Text(
+                        "Root and administrators in \(model.name) run osmates-agent host, and so can agents allowed to run programs as an administrator in \(model.name). A revert saves \(model.name) first as its snapshot policy says."
+                    )
+                    .foregroundStyle(.secondary)
                 }
             }
             Section {

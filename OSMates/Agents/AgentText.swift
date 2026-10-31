@@ -9,6 +9,7 @@ enum AgentText {
     static func name(_ client: AgentClient) -> String {
         switch client.kind {
         case .unidentified: String(localized: "an unidentified program")
+        case .guest: client.name
         case .adHoc, .unsigned: String(localized: "“\(client.name)” (unverified)")
         case .team, .apple:
             client.organization.map { String(localized: "“\(client.name)” by \($0)") }
@@ -23,7 +24,7 @@ enum AgentText {
     // Why a duration is missing.
     static func limit(_ kind: AgentClient.Kind) -> String? {
         switch kind {
-        case .team, .apple: nil
+        case .team, .apple, .guest: nil
         case .adHoc, .unsigned:
             String(localized: "Its signature does not name who made it, so it can be allowed for 24 hours at most.")
         case .unidentified:
@@ -210,6 +211,7 @@ enum AgentText {
         case .adHoc: String(localized: "Signed without a developer’s certificate")
         case .unsigned: String(localized: "Not signed")
         case .unidentified: String(localized: "Not identified")
+        case .guest: String(localized: "Programs in the machine")
         }
     }
 }

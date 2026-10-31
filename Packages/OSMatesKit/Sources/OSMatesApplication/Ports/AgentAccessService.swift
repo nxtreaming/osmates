@@ -56,6 +56,12 @@ public struct CreatorAccess: Codable, Hashable, Sendable {
     }
 }
 
+// `guest` names the programs in the machine a grant or a revocation targets, never a program called so, which its key
+// or path names instead (ADR-0131).
+public enum GuestClient {
+    public static let name = "guest"
+}
+
 public struct GrantRequest: Codable, Hashable, Sendable {
     public enum Target: Codable, Hashable, Sendable {
         case machine(String)

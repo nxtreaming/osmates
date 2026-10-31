@@ -224,6 +224,8 @@ public actor VirtualMachineRunner {
     // The answer osmatesd last heard, which a check-in starts at false (ADR-0111).
     var recordedCanSuspend = false
     var clipboard = RunnerClipboard()
+    // Programs' requests in the guest, relayed to osmatesd (ADR-0131).
+    var guestCalls = RunnerGuestCalls()
     // The microphone's state the events last recorded (ADR-0099).
     var lastMicrophone: MicrophoneState?
     // Recordings' videos by their session, and what each that ended before osmatesd asked left (ADR-0101 point 13).
@@ -673,6 +675,7 @@ public actor VirtualMachineRunner {
             readiness.task?.cancel()
             shutDownRequest?.cancel()
             unansweredNotice?.cancel()
+            stopGuestCalls()
             await stopShareEvents()
             await finishRestartReads()
         } catch {
@@ -1899,6 +1902,7 @@ public actor VirtualMachineRunner {
         }
         await registerRosetta(with: agent)
         guard agent.isConnected else { return false }
+        await startGuestCalls(with: agent)
         forgetReadiness()
         setAgent(.ready(agent, identity))
         takesRestoredDisplay = false

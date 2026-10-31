@@ -39,7 +39,7 @@ document against the fuzz corpus.
 | `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
 | `osmates`, `osmates mcp` | the person | hardened runtime | an MCP client's messages and user-data; the person's own commands | that command, or that agent's session | the person's account |
 | `bsdtar`, `ssh`, `diskutil`, `hdiutil` | the person | Apple's | a guest's tar for pulls, clipboard files and drags, a guest's sshd, ASIF images and ISOs | that pull, session or image | the person's account |
-| `osmates-agent` | root, or LocalSystem in Windows | none in the guest | the host's frames, the session helper's frames, gitignore files, clipboard bitmaps, the host's tar for `archive extract` | its service manager starts it again and the host retries ([ADR-0016](adr/0016-guest-agent.md) point 4) | root or LocalSystem in that guest |
+| `osmates-agent` | root, or LocalSystem in Windows | none in the guest | the host's frames, the session helper's frames, gitignore files, clipboard bitmaps, the host's tar for `archive extract`, local programs' requests for `osmates-agent host` ([ADR-0131](adr/0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md)) | its service manager starts it again and the host retries ([ADR-0016](adr/0016-guest-agent.md) point 4) | root or LocalSystem in that guest |
 | the session helper, OSMates Agent.app in macOS | the signed-in guest user | none in the guest | the agent's frames over a pipe or a socket only root writes | it starts again for the next request | that guest user |
 
 ## Trust boundaries
@@ -89,8 +89,9 @@ document against the fuzz corpus.
 ### Guest agent to the host
 
 - What crosses: the agent's frames: its hello, replies, events, file chunks, process output, clipboard text and BGRA
-  images, accessibility trees, tunnel data, the workspace stream, share and disk status, network information, and the
-  host key files the host reads through it.
+  images, accessibility trees, tunnel data, the workspace stream, share and disk status, network information, the
+  host key files the host reads through it, and the programs' requests `host/next` hands the worker, which osmatesd
+  then answers ([ADR-0131](adr/0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md)).
 - Transport: vsock port 1023 on Virtualization.framework ([ADR-0016](adr/0016-guest-agent.md)), the USB serial port
   on the engine ([ADR-0028](adr/0028-windows-guest-agent.md)), port 1024 while a macOS machine is made
   ([ADR-0080](adr/0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md)).
@@ -103,7 +104,9 @@ document against the fuzz corpus.
 - Host memory: a message of 1 MiB at most, 64 unanswered requests, a host key file of 16 KiB.
 - Controls: the bootstrap, the same in every build ([ADR-0040](adr/0040-guest-agent-updates-itself.md)); sizes checked
   before a frame is read; replies held to their request's shape ([ADR-0032](adr/0032-agent-protocol-2.md)); paths in a
-  patch quoted; host key types and lengths fixed.
+  patch quoted; host key types and lengths fixed. A `host/next` reply out of shape closes the connection; the
+  worker relays at most 10 calls a minute, one at a time, and `osmatesd` takes them only from the machine's current
+  worker, checks the person's grant before anything is written, and answers with its own words.
 - Left: what the replies say to people and models, which [Guest text to people and models](#guest-text-to-people-and-models)
   covers.
 
@@ -255,6 +258,35 @@ document against the fuzz corpus.
   reaches the host as the guest's words, its first KiB in the event and none in `config.json`; the pass adds no parser
   ([ADR-0114](adr/0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md)).
 
+### Guest programs to the guest agent
+
+- What crosses: one request a connection from a program in the guest to `osmates-agent host`'s local end, and the
+  answer back ([ADR-0131](adr/0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md)).
+- Transport: `/run/osmates-agent/host` on Linux, a socket of mode 0600 that only root can connect to;
+  `/var/run/com.osmates.agent/host` on macOS, mode 0666 in a folder of root's; `\\.\pipe\osmates-agent-host` on
+  Windows, no remote client, with a medium label: LocalSystem's, and Authenticated Users may read and write its data
+  but not add an instance (`FILE_CREATE_PIPE_INSTANCE`, which `GENERIC_WRITE` would grant).
+- Entry points: `osmates-agent/src/host.rs` (`parse_request`, the queue), `host/listen_unix.rs`,
+  `host/listen_windows.rs`, and `local_folder.rs` for the socket's folder.
+- Process: the agent, root or LocalSystem.
+- A crash costs the agent's requests in flight; its service manager starts it again.
+- Code execution runs as root or LocalSystem in that guest.
+- Guest memory: 8 waiting requests, one taken; a frame of 16 KiB of JSON and no data part, both checked from the
+  header before anything is allocated; at most 8 pipe instances in Windows, each closed after 5 seconds without its
+  frame.
+- Controls: the kernel's credentials of the peer, root on Linux, root or the admin group on macOS, LocalSystem or
+  Administrators on Windows, an unelevated one through its linked token, never a restricted, AppContainer or
+  identification-level token; names of 1 to 100 characters without control, bidirectional or tag characters; unknown
+  fields refused. The command checks the other end is root's or LocalSystem's before it writes; on Windows that is
+  the pipe's owner, which every instance shares. The agent always holds an instance, and makes the pipe anew only as
+  its first instance, so the name does not pass to another process while it runs. A waiting request whose caller went
+  away is dropped, and a reply not read in 10 seconds is given up. The guest reaches no part of the trail: `osmatesd`
+  records only the calls the person allowed, by `guest` with no session, and refusals while the switch is off as one
+  count a minute.
+- Left: a standard user on Windows can hold the 8 pipe instances without writing, each for 5 seconds, which refuses
+  administrators' calls as a full queue while it lasts; an agent allowed `exec_admin` can have a program in the guest
+  revert or restart the machine once it lets go of the lease, which the save before a guest's revert undoes.
+
 ### Guest text to people and models
 
 Text from a guest, in tool results or on screen, is data and never instructions to the model that reads it.
@@ -321,6 +353,7 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | A macOS machine's hardware model | Virtualization.framework's `VZMacHardwareModel(dataRepresentation:)`, from `OSMatesImages/RestoreImages.swift` and `OSMatesVirtualization/VirtualMachineConfigurationBuilder.swift` | the machine's bundle | `osmatesd`, worker | the start | none: Apple's code, which `osmatesd` hands at most 64 KiB of a regular file read without following a link ([ADR-0132](adr/0132-a-macos-machine-starts-only-where-its-hardware-model-runs-and-says-when-icloud-may-ask-again.md)) |
 | Update feed and archives | Sparkle | OSMates' download server | `OSMates.app` and Sparkle's installer | the update | none: bytes authenticated before they are read; Sparkle checks the feed's and the archive's EdDSA signatures first ([ADR-0083](adr/0083-notarized-releases-and-sparkle-updates.md)) |
 | Requests to `osmatesd` | `OSMatesXPC/MessageEnvelope.swift` | OSMates' signed programs | `osmatesd` | requests in flight | none: a peer that is OSMates' own program, held to its signature; an agent's values reach validation through MCP |
+| Programs' requests to `osmates-agent host` | `osmates-agent/src/host.rs` (`parse_request`, `protocol::read_message_within`) | programs in the guest | the agent | that request | none: `agent_host_request` comes with SF-10 part 3's crate; until then `cargo test` replays its corpus in `osmates-agent/tests/fixtures/host-requests`, and both lengths are checked from the header before a 16 KiB frame is read ([ADR-0131](adr/0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md)) |
 | `archive extract` in the agent | `osmates-agent/src/archive.rs` | the host's tar | the agent | the push | none: a peer that is OSMates' own program; the agent trusts the host's tar as it trusts its requests |
 | Debian's firmware package | `OSMatesImages/DebianArchive.swift` | a download | `osmatesd` | the creation | none: bytes authenticated before they are read; its SHA-256 matches the signed index first |
 | Port forwards, tunnels, process output and file reads | `OSMatesMCP/GuestTools.swift`, the worker's tunnels | the guest | worker, `osmatesd` | nothing: they are not parsed | none: bytes passed on unread |
@@ -334,7 +367,8 @@ Notices reach the app's service alone, never the command line or an agent's sess
   checksums, InRelease and Packages (`ImageChecksum.swift`, `DebianArchive.swift`); MCP messages (`MCPServer.swift`);
   user-data (`GuestUserData.swift`); `osmates://` links (`AppLink.swift`, `Approval.swift`); license files
   (`SignedLicenseVerifier.swift`); in the agent, its frames (`protocol.rs`), the helper's wire (`helper/wire.rs`),
-  gitignore (`gitignore.rs`) and DIB bitmaps (`clipboard/formats.rs`); ImageIO held to PNG for an MCP client's
+  gitignore (`gitignore.rs`), DIB bitmaps (`clipboard/formats.rs`) and programs' requests (`host.rs`,
+  `agent_host_request`); ImageIO held to PNG for an MCP client's
   image; and the parsers of items merged before it: SF-08's control-string filter of the asciicast writer
   (`Asciicast.swift`) and its recording index lines (`SessionRecording.swift`), UI-10's cut of the console tail
   (`Diagnostics.swift`), image markers (`ImageMarkers.swift`) and redaction (`Redaction.swift`). Reading found the

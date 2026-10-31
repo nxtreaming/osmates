@@ -1,7 +1,8 @@
 // `install` (ADR-0028, ADR-0040): puts this executable in Program Files as the service OSMatesAgent. Over an existing
 // service it keeps the old agent until the new one has answered a hello, and puts the old one back otherwise; a file
-// sits under the service's name at every step. The sequence runs over traits, so that its paths are tested on any
-// system; service.rs implements them with Windows' service control manager.
+// sits under the service's name at every step. Once the service is in place, its folder goes on the machine's Path for
+// `osmates-agent host` (ADR-0131). The sequence runs over traits, so that its paths are tested on any system;
+// service.rs implements them with Windows' service control manager and registry.
 
 use std::io;
 use std::path::Path;
@@ -60,6 +61,44 @@ pub trait Clock {
     fn sleep(&self, duration: Duration);
 }
 
+// REG_SZ and REG_EXPAND_SZ.
+pub const PLAIN: u32 = 1;
+pub const EXPANDING: u32 = 2;
+
+// The machine's Path under HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment.
+pub trait MachinePath {
+    // As written, without expanding it, and its type; None when there is none.
+    fn read(&self) -> io::Result<Option<(String, u32)>>;
+    fn expand(&self, text: &str) -> String;
+    fn write(&self, value: &str, kind: u32) -> io::Result<()>;
+}
+
+// An entry names the folder as written or once expanded, whatever its case and a last backslash. Nothing is broadcast:
+// the service's session reaches no one's, and programs started with an environment built from the registry see it.
+pub fn put_on_path(path: &impl MachinePath, folder: &Path) -> io::Result<bool> {
+    let folder = folder.display().to_string();
+    let same = |entry: &str| {
+        let entry = entry.trim().trim_end_matches('\\');
+        entry.eq_ignore_ascii_case(folder.trim_end_matches('\\'))
+    };
+    let (value, kind) = path.read()?.unwrap_or_default();
+    let kind = if kind == PLAIN { PLAIN } else { EXPANDING };
+    if value
+        .split(';')
+        .any(|entry| same(entry) || same(&path.expand(entry)))
+    {
+        return Ok(false);
+    }
+    let kept = value.trim_end_matches(';');
+    let value = if kept.is_empty() {
+        folder
+    } else {
+        format!("{kept};{folder}")
+    };
+    path.write(&value, kind)?;
+    Ok(true)
+}
+
 #[cfg(windows)]
 pub struct SystemClock;
 
@@ -74,19 +113,32 @@ impl Clock for SystemClock {
     }
 }
 
-pub struct Installation<'a, S, F, C> {
+pub struct Installation<'a, S, F, C, P> {
     pub service: &'a S,
     pub files: &'a F,
     pub clock: &'a C,
+    pub path: &'a P,
     pub directory: &'a Path,
     // This executable, and its build.
     pub program: &'a Path,
     pub build: &'a str,
 }
 
-impl<S: ServiceManager, F: Files, C: Clock> Installation<'_, S, F, C> {
-    // The reason of a failure is also in update-failure.json, for the agent that serves next.
+impl<S: ServiceManager, F: Files, C: Clock, P: MachinePath> Installation<'_, S, F, C, P> {
+    // The reason of a failure is also in update-failure.json, for the agent that serves next. A Path that cannot be
+    // changed fails nothing: the full path still works.
     pub fn run(&self) -> Result<(), String> {
+        self.install()?;
+        if let Err(error) = put_on_path(self.path, self.directory) {
+            eprintln!(
+                "Cannot put {} on the machine's Path: {error}",
+                self.directory.display()
+            );
+        }
+        Ok(())
+    }
+
+    fn install(&self) -> Result<(), String> {
         let target = self.directory.join(TARGET);
         let exists = match self.service.exists() {
             Err(error) if is_shutdown(&error) => return Err(self.outlast(None, error)),
@@ -286,6 +338,9 @@ mod tests {
         shutting_down: bool,
         // The old agent's process outlives this many waits.
         outlives_waits: usize,
+        // The machine's Path, its type, and how often it was written.
+        path: Option<(String, u32)>,
+        path_writes: usize,
     }
 
     impl Guest {
@@ -319,6 +374,7 @@ mod tests {
                 service: self,
                 files: self,
                 clock: self,
+                path: self,
                 directory: &directory(),
                 program: &program(),
                 build: "new build",
@@ -508,6 +564,24 @@ mod tests {
                 .borrow_mut()
                 .files
                 .insert(path.into(), String::from_utf8(contents.to_vec()).unwrap());
+            Ok(())
+        }
+    }
+
+    impl MachinePath for Guest {
+        fn read(&self) -> io::Result<Option<(String, u32)>> {
+            Ok(self.state.borrow().path.clone())
+        }
+
+        fn expand(&self, text: &str) -> String {
+            text.replace("%ProgramFiles%", r"C:\Program Files")
+                .replace("%SystemRoot%", r"C:\Windows")
+        }
+
+        fn write(&self, value: &str, kind: u32) -> io::Result<()> {
+            let mut state = self.state.borrow_mut();
+            state.path = Some((value.to_string(), kind));
+            state.path_writes += 1;
             Ok(())
         }
     }
@@ -767,5 +841,67 @@ mod tests {
             ]
         );
         assert_eq!(guest.file(PREVIOUS), None);
+    }
+
+    fn on_path(configure: impl FnOnce(&mut State)) -> Guest {
+        Guest::with(|state| {
+            state.commits_after = Some(Duration::from_secs(1));
+            state.path = Some((
+                r"%SystemRoot%\system32;%SystemRoot%;C:\Tools".to_string(),
+                EXPANDING,
+            ));
+            configure(state);
+        })
+    }
+
+    #[test]
+    fn windows_install_adds_the_folder_to_path_once_and_keeps_its_type() {
+        let guest = on_path(|_| {});
+        guest.install().unwrap();
+        let folder = directory().display().to_string();
+        assert_eq!(
+            guest.state.borrow().path,
+            Some((
+                format!(r"%SystemRoot%\system32;%SystemRoot%;C:\Tools;{folder}"),
+                EXPANDING
+            ))
+        );
+        guest.install().unwrap();
+        assert_eq!(guest.state.borrow().path_writes, 1, "added once");
+
+        let plain = on_path(|state| state.path = Some((r"C:\Windows;".to_string(), PLAIN)));
+        plain.install().unwrap();
+        assert_eq!(
+            plain.state.borrow().path,
+            Some((format!(r"C:\Windows;{folder}"), PLAIN))
+        );
+
+        let failed = on_path(|state| state.commits_after = None);
+        assert!(failed.install().is_err());
+        assert_eq!(
+            failed.state.borrow().path_writes,
+            0,
+            "only once the service is in place"
+        );
+    }
+
+    #[test]
+    fn windows_install_leaves_a_path_that_names_the_folder() {
+        let folder = Path::new(r"C:\Program Files\OSMates");
+        for written in [
+            r"C:\Windows;C:\PROGRAM FILES\OSMATES",
+            r"C:\Windows;C:\Program Files\OSMates\",
+            r"C:\Windows; %ProgramFiles%\OSMates ;",
+        ] {
+            let guest = on_path(|state| state.path = Some((written.to_string(), EXPANDING)));
+            assert!(!put_on_path(&guest, folder).unwrap(), "{written}");
+            assert_eq!(guest.state.borrow().path_writes, 0, "{written}");
+        }
+        let guest = on_path(|state| state.path = None);
+        assert!(put_on_path(&guest, folder).unwrap());
+        assert_eq!(
+            guest.state.borrow().path,
+            Some((r"C:\Program Files\OSMates".to_string(), EXPANDING))
+        );
     }
 }

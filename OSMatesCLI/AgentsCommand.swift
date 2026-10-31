@@ -93,7 +93,10 @@ struct AgentsCommand: AsyncParsableCommand {
                 first call, or by a key or a name that `osmates agents list` shows; a name several builds share is \
                 refused. Scopes: \(AgentScope.allCases.map(\.rawValue).joined(separator: ", ")). \
                 A program signed by a team may be allowed always; others for 24 hours at most. --replace takes the \
-                place of every grant the program has on the machine, its session's too, as the app's Save does.
+                place of every grant the program has on the machine, its session's too, as the app's Save does. \
+                `guest` names the programs in the machine --vm names, which run `osmates-agent host` there: they may \
+                only be allowed snapshots, which covers their reverts and restarts, on that machine. A program called \
+                guest is named by its key or its path.
                 """)
 
         @Argument(help: "The program's executable path, name or key.")
@@ -125,11 +128,16 @@ struct AgentsCommand: AsyncParsableCommand {
             guard GrantDuration(rawValue: duration) == .day || GrantDuration(rawValue: duration) == .always else {
                 throw ValidationError("--for takes 24h or always.")
             }
+            if client == GuestClient.name, vm == nil || !folder.isEmpty {
+                throw ValidationError("Programs in a machine are allowed on the machine --vm names, with no folders.")
+            }
         }
 
         func run() async throws {
-            let scopes =
-                newMachines && scope == nil ? [.lifecycle] : try AgentScope.parse(list: scope ?? "")
+            let scopes: Set<AgentScope> =
+                client == GuestClient.name && scope == nil
+                ? [.snapshots]
+                : newMachines && scope == nil ? [.lifecycle] : try AgentScope.parse(list: scope ?? "")
             let target: GrantRequest.Target = vm.map { .machine($0) } ?? .newMachines
             let folders = folder.map {
                 FolderAllowance(path: VirtualMachineCommand.Copy.absolute($0), readOnly: readOnly)
@@ -148,7 +156,10 @@ struct AgentsCommand: AsyncParsableCommand {
     struct Revoke: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Take back what an agent's program may do, at its next call.",
-            discussion: "A name or a path takes it from every build of the program OSMates has seen under it.")
+            discussion: """
+                A name or a path takes it from every build of the program OSMates has seen under it. `guest` takes it \
+                from the programs in the machine --vm names, or in every machine.
+                """)
 
         @Argument(help: "The program's executable path, name or key.")
         var client: String

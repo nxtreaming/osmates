@@ -52,6 +52,9 @@ enum ActivityText {
             return actor.client.map { String(localized: "“\($0)”, on the command line") }
                 ?? String(localized: "You, on the command line")
         case .agent: return actor.client.map { "“\($0)”" } ?? String(localized: "An agent")
+        case .guest:
+            return actor.client.map { String(localized: "A program in the machine, as “\($0)”") }
+                ?? String(localized: "A program in the machine")
         }
     }
 

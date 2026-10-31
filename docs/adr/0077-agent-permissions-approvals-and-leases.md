@@ -82,6 +82,10 @@
   Point 1 is amended by [ADR-0123](0123-a-machine-can-start-when-the-person-logs-in.md): `osmatesd` listens on a fourth
   Mach service, `com.osmates.OSMates.Daemon.login`, which takes only its own signing identifier and one request, and the
   requests open to every program name the four callers they take.
+  Points 3, 4 and 6 are amended by
+  [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md): a machine's
+  programs are a client of their own, `guest`, which only the person grants, with only scope `snapshots` and only on
+  that machine; for it the scope also covers restarts, and it is never asked about.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

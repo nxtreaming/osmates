@@ -40,6 +40,10 @@ enum SnapshotText {
             return String(localized: "Saved before OSMates \(to.version) first started it")
         case .beforeDrivers(let set, _):
             return String(localized: "Saved before OSMates installed Windows drivers \(set)")
+        case .guest(let account):
+            return String(localized: "Asked for by \(GuestText.quoted(account)) in the machine")
+        case .beforeGuestRevert(let target):
+            return String(localized: "Saved before a program in the machine reverted to \(GuestText.quoted(target))")
         }
     }
 

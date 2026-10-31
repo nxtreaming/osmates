@@ -119,6 +119,20 @@ public final class MachineSettingsModel {
         }
     }
 
+    // Programs in This Machine: whether programs in it may ask for its snapshots, reverts and restarts, offered for a
+    // library machine that is not temporary (ADR-0131).
+    public var offersGuestRequests: Bool {
+        configuration.map { !$0.isEphemeral } ?? false
+    }
+
+    public var guestRequests: Bool {
+        agents?.guestRequests(on: machine) ?? false
+    }
+
+    public func setGuestRequests(_ allowed: Bool) async {
+        await agents?.setGuestRequests(allowed, on: machine)
+    }
+
     public var configuration: MachineConfiguration? {
         info?.configuration
     }

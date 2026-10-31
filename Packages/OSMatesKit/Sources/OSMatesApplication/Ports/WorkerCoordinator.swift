@@ -25,6 +25,9 @@ public protocol WorkerCoordinator: Sendable {
     func reportStep(_ step: CreationStep, worker: Int32, for id: VirtualMachineID) async throws
     // What the worker saw of the guest: its agent coming and going, the login screen, prompts.
     func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws
+    // A program's request in the guest, relayed by the machine's current worker `worker`. Nil once osmatesd answered
+    // through `MachineControl.answerGuest`, as a revert and a restart do before the machine goes (ADR-0131).
+    func guestAsks(_ call: GuestHostCall, worker: Int32, for id: VirtualMachineID) async throws -> GuestHostAnswer?
 }
 
 public struct WorkerReport: Codable, Hashable, Sendable {
@@ -91,11 +94,15 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
     public var keptForThePerson: Bool
     // Why a rejoin has no lease on the machine's shared network; the next rejoin makes the network again (ADR-0078).
     public var networkProblem: HostNetworkProblem?
+    // What the guest agent hears on each connection, stripped already while programs in the guest may not ask
+    // (ADR-0131).
+    public var guestNotice: GuestNotice?
 
     public init(
         spec: VirtualMachineSpec, lock: URL? = nil, sharedNetwork: NetworkLease? = nil, protectedFolders: [URL] = [],
         installation: Installation? = nil, opensWindow: Bool = true, control: MachineLease? = nil,
-        canUndo: Bool = false, keptForThePerson: Bool = false, networkProblem: HostNetworkProblem? = nil
+        canUndo: Bool = false, keptForThePerson: Bool = false, networkProblem: HostNetworkProblem? = nil,
+        guestNotice: GuestNotice? = nil
     ) {
         self.spec = spec
         self.lock = lock
@@ -107,6 +114,7 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
         self.canUndo = canUndo
         self.keptForThePerson = keptForThePerson
         self.networkProblem = networkProblem
+        self.guestNotice = guestNotice
     }
 
     public var isInstallation: Bool { installation != nil }

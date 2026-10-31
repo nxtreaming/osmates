@@ -93,6 +93,14 @@ public protocol GuestAgent: Sendable {
     // Has a Linux guest mount Rosetta's share and register it with binfmt_misc, `again` after a restore; true when an
     // entry the guest registered itself serves (ADR-0134).
     func registerRosetta(again: Bool) async throws -> Bool
+    // A program's request the agent queued, waiting up to `wait`, at most 10 seconds; nil when none came. A call out
+    // of shape closes the connection (ADR-0131).
+    func nextHostCall(waiting wait: Duration) async throws -> GuestHostCall?
+    // Hands OSMates' answer to the program that asked; false once it had gone.
+    func answerHostCall(_ id: GuestHostCallID, _ answer: GuestHostAnswer) async throws -> Bool
+    // The machine's latest revert and restart; a newer revert that brought memory back ends the requests waiting in
+    // the agent.
+    func sendNotice(_ notice: GuestNotice) async throws
 }
 
 // A connection to the guest's agent, of whatever build. Only an agent of the app's build serves requests; any other is

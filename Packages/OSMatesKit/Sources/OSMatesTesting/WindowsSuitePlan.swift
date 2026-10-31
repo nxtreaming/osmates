@@ -156,6 +156,9 @@ public enum WindowsSuitePlan {
         Step("memory-snapshot", needs: [.desktop]),
         // 50 snapshots with memory and reverts of an 8 GiB machine, 35 to 50 minutes, only when named (ADR-0064).
         Step("memory-snapshot-loop", needs: [.desktop], modes: []),
+        // AG-24: the account at the screen asks for a snapshot, a revert and a restart with osmates-agent host
+        // (ADR-0131).
+        Step("guest-requests", needs: [.desktop]),
         // A suspend, a restart of osmatesd and a resume with Notepad's text, then the worker's quit (ADR-0064).
         Step("suspend", needs: [.desktop]),
         // A running snapshot's screen, an agent session undone, and hardware changed while stopped (ADR-0079).

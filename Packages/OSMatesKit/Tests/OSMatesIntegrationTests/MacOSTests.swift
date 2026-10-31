@@ -395,6 +395,7 @@ extension IntegrationTests {
             try await checksTheShares(of: name, user: user, in: environment)
             try await checksReadinessAndARevert(of: name, in: environment)
             try await checksASuspend(of: name, in: environment)
+            try await checksGuestRequests(of: name, user: user, in: environment)
             // What the clone below is compared with, while the source runs (ADR-0132).
             let identity = try MacIdentity.read(name, in: environment)
             print("macOS: \(name)'s \(identity).")
@@ -518,6 +519,32 @@ extension IntegrationTests {
             let applied = try fixture.applied(output)
             #expect(
                 try String(contentsOf: applied.appending(path: "README.md"), encoding: .utf8).hasSuffix("guest\n"))
+        }
+
+        // AG-24: the account at the screen, an admin, asks without sudo; a login shell finds the package's link in
+        // /usr/local/bin (ADR-0131).
+        private func checksGuestRequests(of name: String, user: String, in environment: IntegrationEnvironment)
+            async throws
+        {
+            let link = try environment.guestOutput(name, "/usr/bin/readlink", "/usr/local/bin/osmates-agent")
+            #expect(link == GuestAgentPackage.program(for: .macOS), "\(link)")
+            try await GuestRequestChecks(
+                environment: environment, name: name,
+                host: { (["/usr/bin/env", "-i", "/bin/zsh", "-lc", "osmates-agent host \($0)"], ["--user", user]) },
+                mark: ["/bin/sh", "-c", "echo here > /Users/Shared/guest-requests-marker && sync"],
+                marked: [
+                    "/bin/sh", "-c", "test -e /Users/Shared/guest-requests-marker && echo present || echo absent",
+                ],
+                boot: ["/usr/sbin/sysctl", "-n", "kern.boottime"],
+                bootTimeout: .seconds(600),
+                // The account logs in by itself; its commands run once it has.
+                afterBoot: {
+                    let back = try await environment.eventually(timeout: .seconds(300)) {
+                        (try? environment.guestOutput(name, options: ["--user", user], "id", "-un")) == user
+                    }
+                    #expect(back, "vm exec as \(user) after the boot")
+                }
+            ).checks(snapshot: "guest-requests")
         }
 
         // ADR-0078: the start reports the guest's network and clock, and a revert to memory is connected again within

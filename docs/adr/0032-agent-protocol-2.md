@@ -29,6 +29,9 @@
   [ADR-0134](0134-a-linux-machine-runs-x86-64-programs-through-rosetta-when-the-person-turns-it-on.md) adds
   `rosetta/register`, with which the Linux agent mounts Rosetta's share and registers it with binfmt_misc, `again`
   after a restore; the Windows and macOS agents answer it with `-32007`.
+  [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md) adds `host/next`,
+  `host/answer` and `host/notice`; the host still sends every request, and one `host/next` is held on Linux and macOS
+  too.
   Point 9 is amended by
   [ADR-0129](0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md): the host's bsdtar unpacks
   without macOS metadata too, apart, and what it unpacks is quarantined before it moves in.

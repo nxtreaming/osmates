@@ -12,7 +12,7 @@ use crate::protocol::{self, Request, RpcError};
 use crate::tunnel::TUNNELS;
 use crate::update::{HangUp, Updates};
 use crate::{
-    accessibility, clipboard, clock, disks, display, dragdrop, files, grow, info, keyboard,
+    accessibility, clipboard, clock, disks, display, dragdrop, files, grow, host, info, keyboard,
     network, power, rosetta, session, share, usb,
 };
 
@@ -54,6 +54,9 @@ const METHODS: &[&str] = &[
     "usb/controllers",
     "keyboard/layout",
     "rosetta/register",
+    "host/next",
+    "host/answer",
+    "host/notice",
     "update/write",
     "update/apply",
 ];
@@ -89,6 +92,8 @@ pub fn serve(
     clipboard::STAGES.open(connection);
     serve_connection(updates, connection, reader, writer);
     clipboard::STAGES.close(connection);
+    // A request this connection took and did not answer waits for a newer connection's notice (ADR-0131).
+    host::HOST.closed(connection);
     updates.close(connection);
 }
 
@@ -248,7 +253,8 @@ fn hello(updates: &Updates, params: Value) -> Result<Value, RpcError> {
 // A method's result, and the bytes that go with it.
 type Answer = Result<(Value, Vec<u8>), RpcError>;
 
-// The connection's own stage holds what clipboard/write stages for its clipboard/set.
+// The connection's own stage holds what clipboard/write stages for its clipboard/set, and its number names the host
+// connection that took a program's request (ADR-0131).
 fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer {
     if !data.is_empty()
         && !matches!(
@@ -300,6 +306,17 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
         "usb/controllers" => no_params(params).and_then(|()| answer(usb::controllers())),
         "keyboard/layout" => no_params(params).and_then(|()| answer(keyboard::layout())),
         "rosetta/register" => answer(rosetta::register(serde_json::from_value(params)?)),
+        "host/next" => answer(host::next(
+            &host::HOST,
+            connection,
+            serde_json::from_value(params)?,
+        )),
+        "host/answer" => answer(host::answer(
+            &host::HOST,
+            connection,
+            serde_json::from_value(params)?,
+        )),
+        "host/notice" => done(host::notice(&host::HOST, serde_json::from_value(params)?)),
         _ => Err(RpcError::new(
             RpcError::METHOD_NOT_FOUND,
             format!("there is no method \"{method}\""),
@@ -447,7 +464,7 @@ mod tests {
         ] {
             assert!(METHODS.contains(&method), "{method}");
         }
-        assert_eq!(METHODS.len(), 37);
+        assert_eq!(METHODS.len(), 40);
         for method in METHODS {
             let response = host.call(method, json!({ "process": "0123456789abcdef" }));
             assert_ne!(
@@ -507,6 +524,9 @@ mod tests {
             ("usb/controllers", json!({})),
             ("keyboard/layout", json!({})),
             ("rosetta/register", json!({ "again": "yes" })),
+            ("host/next", json!({ "waitMs": "soon" })),
+            ("host/answer", json!({ "id": 1 })),
+            ("host/notice", json!({ "notice": 1 })),
         ];
         assert_eq!(calls.len(), METHODS.len() - 2);
         for (method, mut params) in calls {

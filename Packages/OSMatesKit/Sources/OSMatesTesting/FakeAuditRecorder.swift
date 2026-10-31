@@ -51,7 +51,7 @@ public final class FakeAuditRecorder: AuditRecorder, Sendable {
 
     public func begin(_ call: AuditCall, by actor: AuditActor, tool: AuditToolCall?) async throws -> AuditTicket? {
         try state.withLock { state in
-            if actor.kind == .agent, let reason = state.refusing {
+            if actor.kind == .agent || actor.kind == .guest, let reason = state.refusing {
                 throw ServiceError.auditUnavailable(reason)
             }
             state.tickets += 1

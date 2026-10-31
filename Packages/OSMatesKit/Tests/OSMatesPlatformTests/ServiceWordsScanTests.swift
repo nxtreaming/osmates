@@ -8,7 +8,8 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct ServiceWordsScanTests {
     static let sources = GuideTests.repository.appending(path: "Packages/OSMatesKit/Sources")
     static let skipped = ["OSMatesMCP", "OSMatesClients", "OSMatesTesting", "OSMatesUnpackerProbe"]
-    static let skippedFiles = ["AgentSessionWords.swift"]
+    // An agent's session's errors, and the words programs in a guest get, which no surface renders (ADR-0131).
+    static let skippedFiles = ["AgentSessionWords.swift", "GuestHostWords.swift"]
 
     // Each string literal of a Swift file, multi-line ones joined, with its line; comments left out.
     static func literals(of text: String) -> [(line: Int, text: String)] {

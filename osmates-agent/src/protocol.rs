@@ -50,6 +50,16 @@ pub struct Message {
 
 // On the wire: the JSON's length and the bytes' length as big-endian 32-bit numbers, the JSON, the bytes.
 pub fn read_message(reader: &mut impl Read) -> io::Result<Option<Message>> {
+    read_message_within(reader, MAX_MESSAGE, MAX_MESSAGE)
+}
+
+// Both lengths are checked from the header before anything is allocated, so a local caller's frame takes no more than
+// its limits (ADR-0131).
+pub fn read_message_within(
+    reader: &mut impl Read,
+    max_json: usize,
+    max_data: usize,
+) -> io::Result<Option<Message>> {
     let mut header = [0u8; 8];
     let first = loop {
         match reader.read(&mut header[..1]) {
@@ -64,11 +74,11 @@ pub fn read_message(reader: &mut impl Read) -> io::Result<Option<Message>> {
     reader.read_exact(&mut header[1..])?;
     let json = u32::from_be_bytes([header[0], header[1], header[2], header[3]]) as usize;
     let data = u32::from_be_bytes([header[4], header[5], header[6], header[7]]) as usize;
-    if json == 0 || json > MAX_MESSAGE || data > MAX_MESSAGE {
+    if json == 0 || json > max_json || data > max_data {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!(
-                "a message of {json} and {data} bytes is outside 1...{MAX_MESSAGE} and 0...{MAX_MESSAGE}"
+                "a message of {json} and {data} bytes is outside 1...{max_json} and 0...{max_data}"
             ),
         ));
     }
@@ -331,6 +341,36 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         let error = write_message(&mut Vec::new(), b"{}", &long).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    // A reader that fails once asked for more than the header, so the refusal cannot come from a read of the body.
+    struct HeaderOnly<'a>(&'a [u8]);
+
+    impl Read for HeaderOnly<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            if self.0.is_empty() {
+                panic!("the body was read");
+            }
+            let count = buffer.len().min(self.0.len());
+            buffer[..count].copy_from_slice(&self.0[..count]);
+            self.0 = &self.0[count..];
+            Ok(count)
+        }
+    }
+
+    #[test]
+    fn read_message_within_refuses_a_large_header_before_allocating() {
+        for (json, data) in [(16 * 1024 + 1, 0u32), (2, 1), (u32::MAX, 0), (2, u32::MAX)] {
+            let header = [json.to_be_bytes(), data.to_be_bytes()].concat();
+            let error = read_message_within(&mut HeaderOnly(&header), 16 * 1024, 0).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{json} {data}");
+        }
+        let mut frame = Vec::new();
+        write_message(&mut frame, b"{}", b"").unwrap();
+        let message = read_message_within(&mut frame.as_slice(), 16 * 1024, 0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(message.json, b"{}");
     }
 
     #[test]

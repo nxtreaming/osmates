@@ -34,6 +34,10 @@
   [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): `usb-hid` picks
   the keyboard, the tablet or the mouse and has seeds for feature reports, and `xhci`'s machine has the mouse on port
   10.
+  Point 7 is amended by
+  [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md): the agent's target
+  `agent_host_request`, among part 3's; until then `cargo test` replays its corpus, and `agent-replies` gains
+  `host/next` replies.
 - Date: 2026-10-28
 - Evidence:
   - Xcode 27.1 (27A9275): its toolchain's `usr/lib/clang/21.0.0/lib/darwin` has no `libclang_rt.fuzzer_osx.a`, and

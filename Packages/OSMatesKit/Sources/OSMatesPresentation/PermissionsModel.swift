@@ -85,9 +85,36 @@ public final class PermissionsModel {
         permissions.machineNames[machine]
     }
 
-    // The clients that may use a machine, by grant, and what its creator may do.
+    // The clients that may use a machine, by grant, and what its creator may do. Programs in the machine have a
+    // switch of their own (ADR-0131).
     public func rows(on machine: VirtualMachineID) -> [TargetRow] {
-        permissions.clients.flatMap { rows(of: $0.client.key) }.filter { $0.target == .machine(machine) }
+        permissions.clients.filter { $0.client.kind != .guest }.flatMap { rows(of: $0.client.key) }
+            .filter { $0.target == .machine(machine) }
+    }
+
+    // Whether programs in the machine may ask for its snapshots, reverts and restarts.
+    public func guestRequests(on machine: VirtualMachineID) -> Bool {
+        current(of: AgentClient.guestKeyPrefix + machine.description).contains {
+            $0.target == .machine(machine) && $0.scopes.contains(.snapshots)
+        }
+    }
+
+    // On grants it always, off revokes it.
+    public func setGuestRequests(_ allowed: Bool, on machine: VirtualMachineID) async {
+        do {
+            if allowed {
+                _ = try await access.grant(
+                    GrantRequest(
+                        client: GuestClient.name, target: .machine(machine.description), scopes: [.snapshots],
+                        duration: .always, replacing: true))
+            } else {
+                _ = try await access.revoke(
+                    RevokeRequest(client: GuestClient.name, target: .machine(machine.description)))
+            }
+            await load()
+        } catch {
+            failure = Failure(action: allowed ? .save : .revoke, error: error)
+        }
     }
 
     public func creator(of machine: VirtualMachineID) -> CreatorAccess? {

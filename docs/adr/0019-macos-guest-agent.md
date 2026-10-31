@@ -14,6 +14,10 @@
   Point 3 is amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): a machine
   gets the tools share only at a cold boot whose last run saw no answer from its agent, and a resume or a revert to
   memory keeps what its run had.
+  Amended by [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md): the
+  package links `/usr/local/bin/osmates-agent` to the agent, so programs find `osmates-agent host` on the path.
+  Since [ADR-0081](0081-macos-accessibility-tree.md) the agent is
+  `/Library/Application Support/OSMates/OSMates Agent.app/Contents/MacOS/osmates-agent`, not the path in point 2.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.MacOS` (opt-in), the agent's tests on macOS
 

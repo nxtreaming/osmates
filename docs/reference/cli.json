@@ -4980,7 +4980,7 @@
               }
             ],
             "commandName": "allow",
-            "discussion": "Name the program by the path of its executable, which allows the build there now, even before its first call, or by a key or a name that `osmates agents list` shows; a name several builds share is refused. Scopes: observe, input, exec_user, exec_admin, guest_files, host_transfer, snapshots, lifecycle, network. A program signed by a team may be allowed always; others for 24 hours at most. --replace takes the place of every grant the program has on the machine, its session's too, as the app's Save does.",
+            "discussion": "Name the program by the path of its executable, which allows the build there now, even before its first call, or by a key or a name that `osmates agents list` shows; a name several builds share is refused. Scopes: observe, input, exec_user, exec_admin, guest_files, host_transfer, snapshots, lifecycle, network. A program signed by a team may be allowed always; others for 24 hours at most. --replace takes the place of every grant the program has on the machine, its session's too, as the app's Save does. `guest` names the programs in the machine --vm names, which run `osmates-agent host` there: they may only be allowed snapshots, which covers their reverts and restarts, on that machine. A program called guest is named by its key or its path.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -5058,7 +5058,7 @@
               }
             ],
             "commandName": "revoke",
-            "discussion": "A name or a path takes it from every build of the program OSMates has seen under it.",
+            "discussion": "A name or a path takes it from every build of the program OSMates has seen under it. `guest` takes it from the programs in the machine --vm names, or in every machine.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

@@ -35,7 +35,8 @@ extension DaemonRequest {
         case .status, .listVirtualMachines, .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent,
             .listTemplates, .latestRestoreImage, .library, .inspectInstallationFile, .inspectDiskImage,
             .offeredChecksum, .storageEstimate, .events, .job, .jobOutput, .listJobs, .checkIn, .rejoin, .report,
-            .reportProgress, .reportStep, .record, .openAgentSession, .machineAccess, .approvals, .waitForApproval,
+            .reportProgress, .reportStep, .record, .guestAsks, .openAgentSession, .machineAccess, .approvals,
+            .waitForApproval,
             .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex,
             .daemonLog, .notices, .handleNotice:
             .none
@@ -81,7 +82,7 @@ extension DaemonRequest {
         case .stop(let id, _, _, _), .pause(let id), .resume(let id), .screenshot(let id), .displayState(let id),
             .waitForDisplay(let id, _, _), .perform(_, let id, _), .showWindow(let id), .guest(_, let id),
             .waitForGuestAgent(let id, _), .thumbnail(let id), .checkIn(let id, _), .report(_, let id),
-            .reportProgress(_, let id), .reportStep(_, _, let id), .record(_, let id):
+            .reportProgress(_, let id), .reportStep(_, _, let id), .record(_, let id), .guestAsks(_, _, let id):
             AuditMachine(id: id)
         case .rejoin(let assignment, _, _): AuditMachine(id: assignment.spec.id, name: assignment.spec.name)
         case .suspendMachine(let name), .info(let name, _), .changeSetting(_, let name), .remountShares(let name),
@@ -166,8 +167,9 @@ extension DaemonRequest {
             .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent, .setPassword, .listTemplates,
             .latestRestoreImage, .library, .thumbnail, .inspectInstallationFile, .inspectDiskImage, .offeredChecksum,
             .storageEstimate, .deleteMachine, .listSnapshots, .resourceLimits, .events, .job, .jobOutput, .listJobs,
-            .checkIn, .rejoin, .report, .reportProgress, .reportStep, .record, .openAgentSession, .machineAccess,
-            .releaseControl, .undoAgentSession, .approvals, .waitForApproval, .permissions, .bringBackStatus,
+            .checkIn, .rejoin, .report, .reportProgress, .reportStep, .record, .guestAsks, .openAgentSession,
+            .machineAccess, .releaseControl, .undoAgentSession, .approvals, .waitForApproval, .permissions,
+            .bringBackStatus,
             .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog, .status, .notices,
             .handleNotice, .startAtLogin:
             [:]

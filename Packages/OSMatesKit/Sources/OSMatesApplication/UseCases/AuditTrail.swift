@@ -298,7 +298,8 @@ public actor AuditTrail: AuditRecorder {
             record: record(
                 .call, by: actor, machine: call.machine, tool: tool, op: call.op, detail: call.detail),
             ticket: ticket)
-        guard actor.kind == .agent else {
+        // A program in a guest is refused as an agent is when its call cannot be written (ADR-0131).
+        guard actor.kind == .agent || actor.kind == .guest else {
             submit(pending)
             return AuditTicket(ticket.rawValue, seq: tickets[ticket.rawValue]?.seq)
         }

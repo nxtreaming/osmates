@@ -1304,6 +1304,7 @@ extension IntegrationTests {
                 "snapshot-revert": { try await revertsASnapshot($0) },
                 "memory-snapshot": { try await revertsASnapshotWithMemory($0) },
                 "memory-snapshot-loop": { try await revertsToMemoryInARow($0) },
+                "guest-requests": { try await takesTheGuestsRequests($0) },
                 "suspend": { try await suspendsAndResumes($0) },
                 "settings-and-session": { try await changesHardwareAndUndoesASession($0) },
                 "clone": { try await clonesWhileItWrites($0) },
@@ -2341,6 +2342,39 @@ extension IntegrationTests {
                 "\(configuration.memorySize >> 20)M")
             try await run.keepsOneGuest(starting: name)
             try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+        }
+
+        // AG-24: the account at the screen, an administrator whose token UAC limits, asks through the agent's pipe,
+        // finding osmates-agent on the machine's Path. Its Administrators and label rows answer the probe
+        // windows-unelevated-admin-token (ADR-0131).
+        func takesTheGuestsRequests(_ run: WindowsRun) async throws {
+            let (environment, name) = (run.environment, run.name)
+            let groups = try environment.guestOutput(
+                name, options: ["--desktop"], "whoami.exe", "/groups", "/fo", "csv")
+            let rows = groups.split(separator: "\n").filter {
+                $0.contains("BUILTIN\\Administrators") || $0.contains("Mandatory Label")
+            }
+            print("Windows: guest-requests: the desktop's token has \(rows.joined(separator: " | ")).")
+            let path = try environment.guestOutput(
+                name, "reg.exe", "query", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment",
+                "/v", "Path")
+            #expect(path.contains("C:\\Program Files\\OSMates"), "\(path)")
+            // FX-40: the revert and the restart start the machine again in a new worker.
+            try await run.keepsOneGuest(starting: name)
+            let marker = "C:\\Users\\Public\\guest-requests-marker.txt"
+            try await GuestRequestChecks(
+                environment: environment, name: name,
+                host: { (["cmd.exe", "/c", "osmates-agent host \($0)"], ["--desktop"]) },
+                mark: ["cmd.exe", "/c", "echo here>\(marker)"],
+                marked: ["cmd.exe", "/c", "if exist \(marker) (echo present) else (echo absent)"],
+                boot: [
+                    "powershell.exe", "-NoProfile", "-Command",
+                    "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('o')",
+                ],
+                bootTimeout: .seconds(900),
+                // A disk's revert and a restart boot Windows to its login screen, and --desktop needs a session.
+                afterBoot: { try await run.showsTheDesktop() }
+            ).checks(snapshot: "guest-requests")
         }
 
         // A snapshot of the running machine's disk, which the agent flushes Windows' cache for first; returning to it

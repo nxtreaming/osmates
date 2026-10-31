@@ -31,6 +31,26 @@ import Testing
         #expect(await store.reclaimableReads == 0)
     }
 
+    // A program in the guest named its snapshot, so the name and the account come marked (ADR-0131).
+    @Test func aSnapshotAProgramInTheGuestTookIsMarkedAndSaysSo() async throws {
+        let harness = Harness()
+        let machine = try await harness.supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        let snapshot = try await harness.supervisor.takeSnapshot(
+            of: machine, origin: .guest(account: "root"), named: "t1", includingMemory: false)
+
+        let result = try await harness.callTool("vm_snapshots", ["vm": "dev"])
+        let line = try #require(text(result).split(separator: "\n").last)
+        let record = result["structuredContent"]?["snapshots"]?.arrayValue?.first?["record"]
+
+        #expect(line.hasPrefix("\(snapshot.id) <guest-data>t1</guest-data> (disk, "), "\(line)")
+        #expect(line.contains("asked for by a program in the machine"), "\(line)")
+        #expect(record?["name"]?["guest_data"] == "t1")
+        #expect(record?["origin"]?["guest"]?["account"]?["guest_data"] == "root")
+        let info = text(try await harness.callTool("vm_info", ["vm": "dev"]))
+        #expect(info.contains(VirtualMachineToolbox.describe(guestRequests: false)), "\(info)")
+    }
+
     // `snapshot list` asks for what deleting each frees and shares the line.
     @Test func aLineSaysWhatDeletingFreesWhenTheListingHasIt() {
         let record = SnapshotRecord(

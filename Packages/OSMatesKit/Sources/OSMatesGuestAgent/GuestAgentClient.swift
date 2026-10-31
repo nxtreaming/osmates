@@ -347,6 +347,35 @@ public final class GuestAgentClient: GuestAgent {
         return reply.byGuest
     }
 
+    // MARK: - Programs' requests (ADR-0131)
+
+    // A call out of shape is a broken or hostile agent: the connection closes.
+    public func nextHostCall(waiting wait: Duration) async throws -> GuestHostCall? {
+        let wait = min(max(wait, .zero), .seconds(10))
+        let reply: HostNextReply = try await channel.call(
+            "host/next", HostNextParams(waitMs: Self.milliseconds(wait)), timeout: wait + GuestRequest.waitMargin * 2)
+        guard let call = reply.call else { return nil }
+        do {
+            return try GuestHostCall(
+                wireID: call.id, action: call.action, name: call.params?.name, memory: call.params?.memory,
+                snapshot: call.params?.snapshot, account: call.caller.account, accountID: call.caller.accountId,
+                processID: call.caller.process.pid, image: call.caller.process.image,
+                isAdministrator: call.caller.administrator)
+        } catch {
+            throw channel.violation(error.description)
+        }
+    }
+
+    public func answerHostCall(_ id: GuestHostCallID, _ answer: GuestHostAnswer) async throws -> Bool {
+        let reply: HostAnswered = try await channel.call(
+            "host/answer", HostAnswerParams(id: id.rawValue, answer: WireAnswer(answer)))
+        return reply.delivered
+    }
+
+    public func sendNotice(_ notice: GuestNotice) async throws {
+        let _: Empty = try await channel.call("host/notice", HostNoticeParams(notice: WireNotice(notice)))
+    }
+
     public func sessionState() async throws -> GuestSessionState {
         try await sessionState(timeout: nil)
     }
@@ -1236,4 +1265,126 @@ private struct ActMessage: Decodable {
 private struct ClockParams: Encodable {
     let seconds: Int64
     let nanoseconds: UInt32
+}
+
+private struct HostNextParams: Encodable {
+    let waitMs: Int64
+}
+
+private struct HostNextReply: Decodable {
+    struct Call: Decodable {
+        struct Params: Decodable {
+            let name: String?
+            let memory: Bool?
+            let snapshot: String?
+        }
+
+        struct Caller: Decodable {
+            struct Process: Decodable {
+                let pid: UInt32
+                let image: String
+            }
+
+            let account: String
+            let accountId: String
+            let process: Process
+            let administrator: Bool
+        }
+
+        let id: String
+        let action: String
+        let params: Params?
+        let caller: Caller
+    }
+
+    let call: Call?
+}
+
+private struct HostAnswerParams: Encodable {
+    let id: String
+    let answer: WireAnswer
+}
+
+private struct HostAnswered: Decodable {
+    let delivered: Bool
+}
+
+private struct HostNoticeParams: Encodable {
+    let notice: WireNotice
+}
+
+// What programs in the guest read with --json: dates as ISO 8601, ids in lower case.
+private struct WireAnswer: Encodable {
+    struct Result: Encodable {
+        let allowed: Bool?
+        let notice: WireNotice?
+        let snapshots: [WireSnapshot]?
+        let snapshot: WireSnapshot?
+        let deleted: [WireSnapshot]?
+    }
+
+    let status: String
+    let message: String
+    let result: Result?
+
+    init(_ answer: GuestHostAnswer) {
+        status = answer.status.rawValue
+        message = answer.message
+        result = answer.result.map {
+            Result(
+                allowed: $0.allowed, notice: $0.notice.map { WireNotice($0) },
+                snapshots: $0.snapshots?.map(WireSnapshot.init), snapshot: $0.snapshot.map(WireSnapshot.init),
+                deleted: $0.deleted?.map(WireSnapshot.init))
+        }
+    }
+}
+
+private struct WireSnapshot: Encodable {
+    let id: String
+    let name: String
+    let takenAt: String
+    let contents: String
+    let account: String?
+
+    init(_ entry: GuestSnapshotEntry) {
+        id = entry.id.uuidString.lowercased()
+        name = entry.name
+        takenAt = entry.takenAt.formatted(.iso8601)
+        contents = entry.contents
+        account = entry.account
+    }
+}
+
+private struct WireNotice: Encodable {
+    struct Revert: Encodable {
+        let snapshot: String?
+        let name: String?
+        let takenAt: String?
+        let includesMemory: Bool
+        let at: String
+        let by: String?
+        let booted: Bool
+        let reason: String?
+    }
+
+    struct Restart: Encodable {
+        let at: String
+    }
+
+    let sequence: UInt64
+    let revert: Revert?
+    let restart: Restart?
+    let message: String
+
+    init(_ notice: GuestNotice) {
+        sequence = notice.sequence
+        revert = notice.revert.map {
+            Revert(
+                snapshot: $0.snapshot?.uuidString.lowercased(), name: $0.name, takenAt: $0.takenAt?.formatted(.iso8601),
+                includesMemory: $0.includesMemory, at: $0.at.formatted(.iso8601), by: $0.by?.rawValue,
+                booted: $0.booted, reason: $0.reason)
+        }
+        restart = notice.restart.map { Restart(at: $0.at.formatted(.iso8601)) }
+        message = notice.message
+    }
 }

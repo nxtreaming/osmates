@@ -113,6 +113,11 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case rosettaUnavailable(RosettaAvailability)
         case rosettaRegistered(byGuest: Bool)
         case rosettaNotRegistered(reason: String)
+        // A program in the guest took a snapshot, reverted or restarted the machine, or its restart's start failed;
+        // and the calls refused in a minute because the switch was off, or past the rate (ADR-0131).
+        case guestRequest(action: String, snapshot: String?, outcome: String)
+        case guestRequestsRefused(count: Int)
+        case guestRequestsLimited(count: Int)
     }
 
     public var sequence: UInt64
@@ -170,6 +175,8 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .windowsDriversNotInstalled(let reason, let retries):
             "Windows drivers not installed: \(guest: reason)" + (retries ? "; the next cold start tries again" : "")
         case .rosettaNotRegistered(let reason): "the guest did not set up Rosetta: \(guest: reason)"
+        case .guestRequest(let action, let snapshot?, let outcome):
+            "a program in the guest asked to \(host: action) \(guest: snapshot): \(host: outcome)"
         default: HostText(host: description)
         }
     }
@@ -200,6 +207,12 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
             .workspaceKept, .workspaceForgotten, .stopCodeShown, .guestKernelFault, .notStartedAtLogin,
             .windowsDriversInstalled, .windowsDriversNotInstalled, .rosettaNotRegistered:
             text.description
+        case .guestRequest(let action, let snapshot, let outcome):
+            snapshot.map { _ in text.description } ?? "a program in the guest asked to \(action): \(outcome)"
+        case .guestRequestsRefused(let count):
+            "\(count) request\(count == 1 ? "" : "s") of programs in the guest refused: they may not ask"
+        case .guestRequestsLimited(let count):
+            "\(count) request\(count == 1 ? "" : "s") of programs in the guest refused: more than 10 a minute"
         case .agentLost: "the guest agent stopped answering"
         case .guestUnresponsive: "the guest is not responding"
         case .loginScreen: "the login screen shows"
@@ -299,6 +312,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var basicDisplay: BasicDisplayCause?
     // A Linux machine on Virtualization.framework's, whatever its setting (ADR-0134).
     public var rosetta: RosettaStatus?
+    // Whether programs in a library machine may ask for its snapshots, reverts and restarts (ADR-0131).
+    public var guestRequests: Bool?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
@@ -418,6 +433,15 @@ extension VirtualMachineEvent.Kind {
                     "results": AuditValue(report.results.spoken),
                 ]
             )
+        case .guestRequest(let action, let snapshot, let outcome):
+            (
+                "guestRequest",
+                ["action": AuditValue(action), "outcome": AuditValue(outcome)].merging(
+                    snapshot.map { ["snapshot": AuditValue($0)] } ?? [:]
+                ) { _, new in new }
+            )
+        case .guestRequestsRefused(let count): ("guestRequestsRefused", ["count": AuditValue(count)])
+        case .guestRequestsLimited(let count): ("guestRequestsLimited", ["count": AuditValue(count)])
         case .controlStarted(let holder): ("controlStarted", ["holder": AuditValue(holder)])
         case .controlPaused(let holder): ("controlPaused", ["holder": AuditValue(holder)])
         case .controlResumed(let holder): ("controlResumed", ["holder": AuditValue(holder)])

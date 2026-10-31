@@ -55,6 +55,12 @@ import Testing
         .rejoin(MachineAssignment(spec: spec), state: .running, worker: 7),
         .report(WorkerReport(.running, worker: 7), machine: id), .reportProgress(0.5, machine: id),
         .reportStep(.installingGuestAgent, worker: 7, machine: id), .record(.personTookControl, machine: id),
+        // GuestHostRequests records a guest's own calls by `guest` (ADR-0131).
+        .guestAsks(
+            GuestHostCall(
+                id: GuestHostCallID(String(repeating: "a", count: 32))!, action: .restart,
+                caller: GuestCaller(account: "root", accountID: "0", processID: 1, image: "sh", isAdministrator: true)),
+            worker: 7, machine: id),
         .openAgentSession(AgentSessionHello(processIdentifier: 500, profile: .full)), .machineAccess,
         .acquireControl(machine: "dev", minutes: nil, wait: .zero), .releaseControl(machine: "dev"),
         .personControl(.pause, machine: "dev"), .undoAgentSession(machine: "dev"),
@@ -104,9 +110,9 @@ import Testing
         case .status, .listVirtualMachines, .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent,
             .listTemplates, .latestRestoreImage, .library, .inspectInstallationFile, .inspectDiskImage,
             .offeredChecksum, .storageEstimate, .events, .job, .jobOutput, .listJobs, .checkIn, .rejoin, .report,
-            .reportProgress, .reportStep, .record, .openAgentSession, .machineAccess, .approvals, .waitForApproval,
-            .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex,
-            .daemonLog, .notices, .handleNotice:
+            .reportProgress, .reportStep, .record, .guestAsks, .openAgentSession, .machineAccess, .approvals,
+            .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
+            .recordingIndex, .daemonLog, .notices, .handleNotice:
             .none
         }
     }
@@ -117,7 +123,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 76, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 77, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 18)
     }
 

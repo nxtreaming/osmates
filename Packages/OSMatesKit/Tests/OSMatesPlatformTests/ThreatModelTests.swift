@@ -13,7 +13,7 @@ import Testing
         "Guest to the worker's device models", "Guest agent to the host", "Guest files and disks on the Mac",
         "Network to the worker", "Downloaded images and signatures", "Images and discs the person hands over",
         "MCP clients to osmatesd", "Other local users and processes", "Inside the guest",
-        "Guest text to people and models",
+        "Guest programs to the guest agent", "Guest text to people and models",
     ]
 
     let lines: [String]
@@ -102,5 +102,14 @@ import Testing
         for bullet in bullets {
             #expect(bullet.prefixMatch(of: /- \*\*[A-Z]{2}-\d{2}\*\*/) != nil, "\(bullet)")
         }
+    }
+
+    // Programs in the guest reach the agent through `osmates-agent host`, whose request parser has a row (ADR-0131).
+    @Test func namesTheGuestProgramsBoundaryAndItsParser() {
+        #expect(section("Trust boundaries").contains("### Guest programs to the guest agent"))
+        #expect(
+            section("Parsers").contains {
+                $0.contains("`osmates-agent/src/host.rs`") && $0.contains("agent_host_request")
+            })
     }
 }

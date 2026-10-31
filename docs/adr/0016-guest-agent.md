@@ -10,6 +10,10 @@
   Point 7 is amended by [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md): the per-boot script, also on
   the seed as `osmates-install`, runs the agent under systemd or OpenRC and repairs the account's shell, password lock
   and doas rule first.
+  Point 2 is amended by
+  [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md): the agent also
+  listens inside the guest, on a socket or pipe only it can make, for `osmates-agent host`, and queues programs'
+  requests for the host's `host/next`.
 - Date: 2026-10-07
 - Evidence: `IntegrationTests.GuestAgent`, `IntegrationTests.Snapshots`, `IntegrationTests.CloudImages`,
   `OSMatesGuestAgentTests`, the agent's own tests (`cd osmates-agent && cargo test`)

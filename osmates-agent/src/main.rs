@@ -13,11 +13,14 @@ mod gitignore;
 mod grow;
 #[cfg(any(windows, target_os = "macos", test))]
 mod helper;
+mod host;
 mod identity;
 mod info;
 #[cfg(any(windows, test))]
 mod install;
 mod keyboard;
+#[cfg(unix)]
+mod local_folder;
 mod network;
 mod power;
 #[cfg(windows)]
@@ -47,10 +50,11 @@ mod workspace;
 use std::process::ExitCode;
 
 // Without an argument it serves on vsock; `workspace changes <root>` lists a workspace's changes for the host
-// (ADR-0082). In Linux, `rosetta` registers Rosetta once for the boot unit (ADR-0134). In macOS, `setup` serves the
-// host once on port 1024 as the account while a new machine is created (ADR-0080), the LaunchAgent runs `session` in
-// each user's session for the accessibility tree, and that helper runs `session trusted` to learn whether a new
-// process of its code is trusted (ADR-0081).
+// (ADR-0082), and `host` asks OSMates for the machine's snapshots, reverts and restarts (ADR-0131). In Linux, `rosetta`
+// registers Rosetta once for the boot unit (ADR-0134). In macOS, `setup` serves the host once on port 1024 as the
+// account while a new machine is created (ADR-0080), the LaunchAgent runs `session` in each user's session for the
+// accessibility tree, and that helper runs `session trusted` to learn whether a new process of its code is trusted
+// (ADR-0081).
 #[cfg(unix)]
 fn main() -> ExitCode {
     #[cfg(feature = "build-variant")]
@@ -67,6 +71,7 @@ fn main() -> ExitCode {
         Some(Mode::Session) => ExitCode::from(helper::serve_session()),
         #[cfg(target_os = "macos")]
         Some(Mode::Trusted) => ExitCode::from(helper::report_trust()),
+        Some(Mode::Host(rest)) => host::command::run(rest),
         Some(Mode::Workspace(rest)) => match workspace::run(rest) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
@@ -93,6 +98,7 @@ enum Mode<'a> {
     Session,
     #[cfg(target_os = "macos")]
     Trusted,
+    Host(&'a [&'a str]),
     Workspace(&'a [&'a str]),
 }
 
@@ -108,20 +114,20 @@ fn mode<'a>(arguments: &'a [&'a str]) -> Option<Mode<'a>> {
         ["session"] => Some(Mode::Session),
         #[cfg(target_os = "macos")]
         ["session", "trusted"] => Some(Mode::Trusted),
+        ["host", rest @ ..] => Some(Mode::Host(rest)),
         ["workspace", rest @ ..] => Some(Mode::Workspace(rest)),
         _ => None,
     }
 }
 
 #[cfg(target_os = "macos")]
-const USAGE: &str = "osmates-agent [setup | session [trusted] | workspace changes <root>]";
+const USAGE: &str = "osmates-agent [setup | session [trusted] | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
 #[cfg(all(unix, not(target_os = "macos")))]
-const USAGE: &str = "osmates-agent [rosetta | workspace changes <root>]";
+const USAGE: &str = "osmates-agent [rosetta | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
 
 #[cfg(unix)]
 fn serve() -> ExitCode {
-    #[cfg(target_os = "macos")]
-    helper::listen();
+    local_sockets();
     let updates = update::this_agent();
     let listener = match vsock::Listener::bind(protocol::PORT) {
         Ok(listener) => listener,
@@ -156,11 +162,29 @@ fn serve() -> ExitCode {
     }
 }
 
+// The macOS session helpers' socket (ADR-0081) and `osmates-agent host`'s (ADR-0131) share one folder, which this
+// thread makes before either binds in it, then serves the host's callers.
+#[cfg(unix)]
+fn local_sockets() {
+    let started = std::thread::Builder::new()
+        .name("host requests".into())
+        .spawn(|| {
+            let folder = std::sync::Arc::new(host::listen_unix::folder());
+            #[cfg(target_os = "macos")]
+            helper::listen(std::sync::Arc::clone(&folder));
+            host::listen_unix::listen(&folder);
+        });
+    if let Err(error) = started {
+        eprintln!("Cannot start the host requests' thread: {error}");
+    }
+}
+
 // `install` puts the agent in Program Files and starts it as a service, which runs it with `service`; `display`
 // makes the virtio GPU's display the only one, at the scale `--scale` gives, 1 or 2; the service runs `session <pipe>`
 // in the user's session for a desktop program and the display, and `session <pipe> resident` for the clipboard and
 // the accessibility tree; the host runs `archive` on the desktop for the clipboard's files and for a workspace's copy,
-// and `workspace` for its changes. Without an argument it serves from the console.
+// and `workspace` for its changes; programs run `host` to ask OSMates for the machine's snapshots, reverts and restarts
+// (ADR-0131). Without an argument it serves from the console.
 #[cfg(windows)]
 fn main() -> ExitCode {
     #[cfg(feature = "build-variant")]
@@ -178,6 +202,7 @@ fn main() -> ExitCode {
         },
         ["archive", rest @ ..] => archive::run(rest),
         ["workspace", rest @ ..] => workspace::run(rest),
+        ["host", rest @ ..] => return host::command::run(rest),
         ["service"] => service::dispatch(),
         ["session", pipe, mode @ ..] if mode.is_empty() || mode == ["resident"] => {
             let served = if mode.is_empty() {
@@ -194,7 +219,7 @@ fn main() -> ExitCode {
         [] => serial::run(update::this_agent()),
         _ => {
             eprintln!(
-                "usage: osmates-agent [install | service | display [--scale 1|2] | session <pipe> [resident] | archive ... | workspace changes <root>]"
+                "usage: osmates-agent [install | service | display [--scale 1|2] | session <pipe> [resident] | archive ... | workspace changes <root> | host <status | list | snapshot | revert | restart>]"
             );
             return ExitCode::from(64);
         }
@@ -249,6 +274,17 @@ mod tests {
         assert_eq!(mode(&["session", "now"]), None);
         assert_eq!(mode(&["install"]), None);
         assert_eq!(mode(&["serve"]), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn main_takes_host_verbs() {
+        assert_eq!(mode(&["host", "status"]), Some(Mode::Host(&["status"])));
+        assert_eq!(
+            mode(&["host", "snapshot", "--name", "t1", "--json"]),
+            Some(Mode::Host(&["snapshot", "--name", "t1", "--json"]))
+        );
+        assert_eq!(mode(&["host"]), Some(Mode::Host(&[])));
     }
 
     #[test]

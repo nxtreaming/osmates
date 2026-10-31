@@ -1,5 +1,19 @@
 #!/bin/sh
 set -eu
+# Programs find `osmates-agent host` on the path (ADR-0131). A link at that name that is not this one is someone
+# else's, left alone and logged; the install does not fail for the link.
+agent="/Library/Application Support/OSMates/OSMates Agent.app/Contents/MacOS/osmates-agent"
+link=/usr/local/bin/osmates-agent
+if [ ! -d /usr/local/bin ]; then
+    mkdir -p /usr/local/bin && chown root:wheel /usr/local/bin && chmod 0755 /usr/local/bin || true
+fi
+if [ -e "$link" ] || [ -L "$link" ]; then
+    if [ "$(readlink "$link" 2>/dev/null || true)" != "$agent" ]; then
+        echo "osmates-agent: $link is not OSMates' link; leaving it" >&2
+    fi
+else
+    ln -sfn "$agent" "$link" || echo "osmates-agent: cannot link $link" >&2
+fi
 # Starts the agent now, replacing a running one, and on every boot after. launchd can still be removing the old job
 # when bootout returns, so bootstrap is tried again for up to 10 seconds.
 launchctl bootout system/com.osmates.agent 2>/dev/null || true

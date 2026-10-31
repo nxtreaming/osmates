@@ -32,6 +32,7 @@ struct AgentWorld {
     let access: AgentAccess
     let supervisor: VirtualMachineSupervisor
     let queue: JobQueue
+    let updateGate: UpdateGate
 
     static let claude = FakeCodeIdentity.team(
         "/Users/dat/.local/share/claude/versions/2.1.296", identifier: "com.anthropic.claude-code", team: "Q6L2SF6YDW",
@@ -39,8 +40,9 @@ struct AgentWorld {
     static let codex = FakeCodeIdentity.team(
         "/opt/homebrew/bin/codex", identifier: "codex", team: "2DC432GLL2", organization: "OpenAI OpCo, LLC")
 
-    // `build` is what osmatesd runs and its machines record (ADR-0094).
-    init(build: AppBuild? = nil) {
+    // `build` is what osmatesd runs and its machines record (ADR-0094); `gate` holds launches during an update.
+    init(build: AppBuild? = nil, gate: UpdateGate = UpdateGate()) {
+        updateGate = gate
         library = .fake(store: store, appBuild: build)
         let clock = clock
         access = AgentAccess(
@@ -51,7 +53,7 @@ struct AgentWorld {
             networks: FakeNetworkProvider(), launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
             processes: processes,
             access: access, processIdentifier: 1, version: "1",
-            timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(10)), build: build)
+            timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(10)), build: build, gate: gate)
         queue = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: files, startTimeout: .seconds(5))
         files.addFolder("/Users/dat/Downloads")
         files.addFolder("/Users/dat/Documents")

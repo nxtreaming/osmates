@@ -344,7 +344,10 @@ extension AgentGate: VirtualMachineService {
     public func revert(_ machine: String, to snapshot: String) async throws -> RevertResult {
         let facts = try await lookUp(machine)
         try await authorize(.revert(facts), facts)
-        return try await supervisor.revert(machine, to: snapshot)
+        // The guest hears an agent reverted it (ADR-0131).
+        return try await RevertContext.$by.withValue(.agent) {
+            try await supervisor.revert(machine, to: snapshot)
+        }
     }
 
     // A session's snapshot is the person's way back (ADR-0077 point 11). A name several snapshots share finds none here

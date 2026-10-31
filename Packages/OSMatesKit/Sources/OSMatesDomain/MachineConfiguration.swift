@@ -67,6 +67,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var windowsDriversUndone: String?
     // Rosetta for Linux's share from its next cold start, for a Linux machine; absent is off (ADR-0134).
     public var rosetta: Bool?
+    // The latest revert and the latest restart programs in the guest asked for, which the guest agent hears of;
+    // absent is none (ADR-0131).
+    public var guestNotice: GuestNotice?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -105,7 +108,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         startsAtLogin: Bool? = nil,
         windowsDrivers: WindowsDriverRecord? = nil,
         windowsDriversUndone: String? = nil,
-        rosetta: Bool? = nil
+        rosetta: Bool? = nil,
+        guestNotice: GuestNotice? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -147,6 +151,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.windowsDrivers = windowsDrivers
         self.windowsDriversUndone = windowsDriversUndone
         self.rosetta = rosetta
+        self.guestNotice = guestNotice
         self.processor = processor ?? ProcessorModel.standard(for: engine)
     }
 

@@ -3,12 +3,12 @@
 // where AX answers it, and connects back with hello. The wire is the resident helper's of Windows (wire.rs).
 
 use std::collections::{HashMap, HashSet};
-use std::ffi::{CString, c_void};
+use std::ffi::c_void;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::fs::MetadataExt;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, mpsc};
@@ -23,6 +23,7 @@ use crate::accessibility::queue::Queue;
 use crate::accessibility::walk::{Job, KEEP};
 use crate::accessibility::{ActParams, TreeParams};
 use crate::cf::{self, Cf};
+use crate::local_folder::Folder;
 use crate::protocol::RpcError;
 use crate::users::Account;
 
@@ -313,87 +314,6 @@ pub fn facts(stream: &UnixStream) -> io::Result<Facts> {
             .is_some_and(|(code, own)| passes(code, own)),
         path: code.as_ref().and_then(code_path),
     })
-}
-
-fn is_ready(meta: &fs::Metadata, owner: u32) -> bool {
-    meta.is_dir() && meta.uid() == owner && meta.mode() & 0o7777 == 0o755
-}
-
-// The socket's folder, held open.
-pub struct Folder {
-    path: PathBuf,
-    directory: fs::File,
-}
-
-// /var/run is writable by group daemon, so the folder is made again unless it is a real directory of `owner`'s with
-// mode 0755, and set up through a descriptor opened without following a link.
-pub fn prepare(path: &Path, owner: u32) -> io::Result<Folder> {
-    let fresh = match fs::symlink_metadata(path) {
-        Ok(meta) if is_ready(&meta, owner) => false,
-        Ok(meta) if meta.is_dir() => {
-            fs::remove_dir_all(path)?;
-            true
-        }
-        Ok(_) => {
-            fs::remove_file(path)?;
-            true
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => true,
-        Err(error) => return Err(error),
-    };
-    if fresh {
-        fs::DirBuilder::new().mode(0o755).create(path)?;
-    }
-    let directory = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-        .open(path)?;
-    if fresh {
-        directory.set_permissions(fs::Permissions::from_mode(0o755))?;
-        if owner == 0 {
-            std::os::unix::fs::fchown(&directory, Some(0), Some(0))?;
-        }
-    }
-    if !is_ready(&directory.metadata()?, owner) {
-        return Err(io::Error::other(format!(
-            "{} is not a folder of uid {owner} with mode 0755",
-            path.display()
-        )));
-    }
-    Ok(Folder {
-        path: path.to_path_buf(),
-        directory,
-    })
-}
-
-impl Folder {
-    // Any user may connect: the daemon checks each peer. Names resolve through the folder held open.
-    pub fn bind(&self, name: &str) -> io::Result<UnixListener> {
-        let entry = CString::new(name).map_err(io::Error::other)?;
-        let folder = self.directory.as_raw_fd();
-        // SAFETY: the descriptor is open and the name NUL-terminated.
-        if unsafe { libc::unlinkat(folder, entry.as_ptr(), 0) } != 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() != io::ErrorKind::NotFound {
-                return Err(error);
-            }
-        }
-        let named = fs::symlink_metadata(&self.path)?;
-        let held = self.directory.metadata()?;
-        if !named.is_dir() || (named.dev(), named.ino()) != (held.dev(), held.ino()) {
-            return Err(io::Error::other(format!(
-                "{} is no longer the folder it was",
-                self.path.display()
-            )));
-        }
-        let listener = UnixListener::bind(self.path.join(name))?;
-        // SAFETY: as above.
-        if unsafe { libc::fchmodat(folder, entry.as_ptr(), 0o666, libc::AT_SYMLINK_NOFOLLOW) } != 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(listener)
-    }
 }
 
 // One helper's connection to the daemon.
@@ -711,20 +631,19 @@ fn own_executable() -> Option<PathBuf> {
 }
 
 // The daemon's side: the folder, the socket and a thread per helper.
-pub fn listen() {
+pub fn listen(folder: Arc<Folder>) {
     let started = thread::Builder::new()
         .name("session helpers".into())
-        .spawn(|| {
+        .spawn(move || {
             let Some(own) = own() else {
                 return eprintln!("Cannot read the agent's own code for its session helpers");
             };
-            let listener =
-                match prepare(Path::new(FOLDER), 0).and_then(|folder| folder.bind(SOCKET)) {
-                    Ok(listener) => listener,
-                    Err(error) => {
-                        return eprintln!("Cannot listen for session helpers in {FOLDER}: {error}");
-                    }
-                };
+            let listener = match folder.bind(SOCKET, 0o666) {
+                Ok(listener) => listener,
+                Err(error) => {
+                    return eprintln!("Cannot listen for session helpers in {FOLDER}: {error}");
+                }
+            };
             for stream in listener.incoming() {
                 match stream {
                     Ok(stream) => {
