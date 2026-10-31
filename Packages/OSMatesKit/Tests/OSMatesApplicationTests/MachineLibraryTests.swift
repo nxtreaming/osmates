@@ -318,7 +318,7 @@ import Testing
 
         #expect(machine.operatingSystem == .macOS)
         #expect(machine.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
-        #expect(machine.source == ImageSource(image: "macos", build: "26A434"))
+        #expect(machine.source == ImageSource(image: "macos", build: "26A434", version: "27.0.1"))
         #expect(machine.account == GuestAccount(user: "dat", enablesRemoteLogin: true))
         #expect(await store.staged[machine.id] == machine)
         guard case .macOS(let boot) = install.boot else {
@@ -335,6 +335,66 @@ import Testing
 
         try await library.commitStaged(machine)
         #expect(try await library.machine(named: "mac") == machine)
+    }
+
+    // ADR-0132: the image's version and the Mac's macOS at the installation, which iCloud and a refused start go by.
+    @Test func aMacOSCreationRecordsItsImageAndTheMacsMacOS() async throws {
+        let library = MachineLibrary.fake(
+            store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
+            defaultUser: "dat", hostBuild: "27.0.1 (26A434)", settings: settings, hostLocale: hostLocale)
+        let creation = try await library.beginCreation(macOSRequest(), file: nil)
+
+        let (_, machine, _) = try await library.stageMacOS(creation) { _ in }
+
+        #expect(
+            machine.source
+                == ImageSource(image: "macos", build: "26A434", version: "27.0.1", installedOn: "27.0.1 (26A434)"))
+    }
+
+    @Test func checksTheHardwareModelOfAMacOSMachineOnly() async throws {
+        let linux = try await create(request())
+        let (mac, _) = try await stageMacOS(macOSRequest())
+        try await library.commitStaged(mac)
+        restoreImages.setHardwareModelRuns(false)
+
+        try await library.checkHardware(of: linux)
+        #expect(restoreImages.hardwareModelsAsked.isEmpty)
+        await #expect(
+            throws: ServiceError.hardwareModelUnsupported(machine: "mac", installedOn: nil, runningOn: nil)
+        ) { try await library.checkHardware(of: mac) }
+        #expect(restoreImages.hardwareModelsAsked == [store.bundle(for: mac.id).hardwareModel])
+        restoreImages.setHardwareModelRuns(nil)
+        try await library.checkHardware(of: mac)
+    }
+
+    // osmatesd's log keeps each refusal with the Mac's macOS at the installation and now, as the explanation writes them.
+    @Test func aRefusedModelIsLoggedWithBothMacOSVersions() async throws {
+        let logged = Locked<[String]>([])
+        let library = MachineLibrary.fake(
+            store: store, restoreImages: restoreImages, hostBuild: "27.0.1 (26A434)",
+            log: { line in logged.withLock { $0.append(line) } })
+        let mac = MachineConfiguration(
+            name: "mac", operatingSystem: .macOS, cpuCount: 2, memorySize: 4 << 30, diskSize: 64 << 30, network: nil,
+            source: ImageSource(
+                image: RestoreImage.catalogID, build: "26C100", version: "27.2.0", installedOn: "27.2 (26C100)"),
+            account: GuestAccount(user: "ana"))
+        let older = MachineConfiguration(
+            name: "older", operatingSystem: .macOS, cpuCount: 2, memorySize: 4 << 30, diskSize: 64 << 30, network: nil,
+            account: GuestAccount(user: "ana"))
+
+        try await library.checkHardware(of: mac)
+        restoreImages.setHardwareModelRuns(nil)
+        try await library.checkHardware(of: mac)
+        #expect(logged.value.isEmpty, "a model that runs or cannot be read is no refusal")
+
+        restoreImages.setHardwareModelRuns(false)
+        await #expect(throws: ServiceError.self) { try await library.checkHardware(of: mac) }
+        await #expect(throws: ServiceError.self) { try await library.checkHardware(of: older) }
+        #expect(
+            logged.value == [
+                "\(mac.id): macOS 27.0.1 (26A434) does not run its hardware model, installed on macOS 27.2 (26C100)",
+                "\(older.id): macOS 27.0.1 (26A434) does not run its hardware model, installed on macOS unknown",
+            ])
     }
 
     @Test func installsMacOSFromTheStagedIPSW() async throws {

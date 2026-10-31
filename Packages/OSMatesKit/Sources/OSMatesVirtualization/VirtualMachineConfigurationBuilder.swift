@@ -158,9 +158,8 @@ struct VirtualMachineConfigurationBuilder {
             guard let model = VZMacHardwareModel(dataRepresentation: try Data(contentsOf: boot.hardwareModel)) else {
                 throw VirtualizationError.macPlatformUnavailable("\(boot.hardwareModel.path) is not a hardware model")
             }
-            guard model.isSupported else {
-                throw VirtualizationError.macPlatformUnavailable("this Mac cannot run the guest's hardware model")
-            }
+            // osmatesd words it with the Mac's macOS then and now (ADR-0132).
+            guard model.isSupported else { throw StartFailure.hardwareModelUnsupported }
             platform.hardwareModel = model
             platform.auxiliaryStorage = VZMacAuxiliaryStorage(url: boot.auxiliaryStorage)
             if let saved = try Self.savedIdentifier(of: spec) {
@@ -181,6 +180,8 @@ struct VirtualMachineConfigurationBuilder {
                 }
             }
         } catch let error as VirtualizationError {
+            throw error
+        } catch let error as StartFailure {
             throw error
         } catch {
             throw VirtualizationError.macPlatformUnavailable(error.localizedDescription)

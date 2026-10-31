@@ -40,6 +40,10 @@
   - Point 12 is amended by
     [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
     WG-06's reasons join `WindowsMediaProblem`, and a refusal before the copy names no creation.
+  - Points 1 and 16 are amended by
+    [ADR-0132](0132-a-macos-machine-starts-only-where-its-hardware-model-runs-and-says-when-icloud-may-ask-again.md):
+    `hardwareModelUnsupported` joins the service errors and the worker's start failures, worded with the Mac's macOS
+    at the installation and now.
 - Date: 2026-10-28
 - Evidence: `ExplanationTextTests`, `ServiceWordsScanTests`, `ExplanationTests`, `ServiceErrorTextTests`,
   `MacOSSlotsTests`, `HostNetworkProblemTests`, `WindowsMediaTests`, `RestoreImageProblemTests`, `MacOSQueueTests`,

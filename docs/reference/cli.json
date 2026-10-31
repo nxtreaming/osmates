@@ -671,7 +671,7 @@
               }
             ],
             "commandName": "clone",
-            "discussion": "The clone gets a new name, identity and MAC address. A running machine is cloned as it is now and keeps running; it is held while its disk is copied, longer when `vm info` says its disk image is in many pieces. --ephemeral deletes the clone once it stops; --owner-pid stops it once that process exits, so `--ephemeral --owner-pid $$` makes a machine for the life of a shell. The clone has none of the source's forwards of the Mac's ports: a port serves one machine at a time. --preset agent-sandbox makes an ephemeral clone with no shares and the clipboard off, for an agent to work in on a copy of a folder: start it, then `osmates workspace push`; its stop takes the workspace's diff. Its network is the source's.",
+            "discussion": "The clone gets a new name, identity and MAC address. A running machine is cloned as it is now and keeps running; it is held while its disk is copied, longer when `vm info` says its disk image is in many pieces. --ephemeral deletes the clone once it stops; --owner-pid stops it once that process exits, so `--ephemeral --owner-pid $$` makes a machine for the life of a shell. The clone has none of the source's forwards of the Mac's ports: a port serves one machine at a time. --preset agent-sandbox makes an ephemeral clone with no shares and the clipboard off, for an agent to work in on a copy of a folder: start it, then `osmates workspace push`; its stop takes the workspace's diff. Its network is the source's. A macOS clone says when iCloud in it may ask for your Apple Account again.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

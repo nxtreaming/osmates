@@ -253,7 +253,8 @@ extension VirtualMachineCommand {
                 the source's forwards of the Mac's ports: a port serves one machine at a time. --preset \
                 agent-sandbox makes an ephemeral clone with no shares and the clipboard off, for an agent to work in \
                 on a copy of a folder: start it, then `osmates workspace push`; its stop takes the workspace's diff. \
-                Its network is the source's.
+                Its network is the source's. A macOS clone says when iCloud in it may ask for your Apple Account \
+                again.
                 """)
 
         @Argument(help: "The machine to clone.")
@@ -291,6 +292,9 @@ extension VirtualMachineCommand {
                 return
             }
             print("Cloned \(source) as \(clone.name). Start it with `osmates vm start \(clone.name)`.")
+            if let note = MacICloud.cloneNote(clone, forAgent: false) {
+                print(note)
+            }
             if let forwards, !forwards.isEmpty {
                 print(
                     "Forwards are not cloned: a Mac port serves one machine at a time. Give the clone its own with "

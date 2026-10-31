@@ -11,7 +11,9 @@
   creation's set-up boot makes the account, a password is required, and Remote Login is on only when asked.
   Its consequence on two macOS machines is amended by
   [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): a third is refused with the names
-  of the two that run, or waits in osmatesd's line.
+  of the two that run, or waits in osmatesd's line. Point 3 is amended by
+  [ADR-0132](0132-a-macos-machine-starts-only-where-its-hardware-model-runs-and-says-when-icloud-may-ask-again.md):
+  `config.json` records the restore image's version and the Mac's macOS at the installation.
 - Date: 2026-10-07
 - Evidence: `IntegrationTests.MacOS` (opt-in), `MachineLibraryTests`, `VirtualMachineSupervisorTests`; spike S1 and
   S4 for display, input and snapshots of macOS guests

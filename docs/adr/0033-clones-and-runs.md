@@ -37,6 +37,10 @@
   [ADR-0124](0124-a-listing-opens-no-disk-space-is-counted-as-du-counts-it-and-machine-bundles-stay-out-of-backups.md):
   an owner that ended while `osmatesd` was away stops its machine once its worker rejoins or a worker of another build
   shows it, and a throwaway run's clone is owned by the `osmatesd` that runs it.
+  Point 3 is amended by
+  [ADR-0132](0132-a-macos-machine-starts-only-where-its-hardware-model-runs-and-says-when-icloud-may-ask-again.md):
+  `vm clone` and `vm_clone` of a macOS machine that is not ephemeral say that iCloud in the clone may ask for the
+  Apple Account again.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

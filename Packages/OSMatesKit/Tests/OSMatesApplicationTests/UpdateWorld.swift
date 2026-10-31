@@ -9,6 +9,7 @@ import Testing
 final class UpdateWorld: Sendable {
     let store = FakeMachineStore()
     let images = FakeImageProvider()
+    let restoreImages = FakeRestoreImageCatalog()
     let launcher = FakeWorkerLauncher()
     let bundleLock = FakeBundleLock()
     let processes = FakeProcessMonitor(running: [4242])
@@ -26,7 +27,8 @@ final class UpdateWorld: Sendable {
         self.app = app
         gate = UpdateGate(check: { await app.isReplaced() })
         library = .fake(
-            store: store, images: images, bundleLock: bundleLock, appBuild: FakeInstalledApp.a,
+            store: store, images: images, restoreImages: restoreImages, bundleLock: bundleLock,
+            appBuild: FakeInstalledApp.a,
             hostBuild: "27.0.1 (26A434)", gate: gate)
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),

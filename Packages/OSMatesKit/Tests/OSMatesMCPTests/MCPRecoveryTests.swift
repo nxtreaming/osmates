@@ -89,6 +89,20 @@ import Testing
         #expect(actions[1]["calls"]?.arrayValue?.count == 2)
     }
 
+    // ADR-0132: nothing an agent can call fixes it.
+    @Test func aModelThisMacDoesNotRunIsAnErrorWithNoActions() throws {
+        let error = ServiceError.hardwareModelUnsupported(
+            machine: "mac3", installedOn: nil, runningOn: "27.0.1 (26A434)")
+        let result = MCPRecovery.result(error.explanation)
+
+        #expect(result.isError)
+        guard case .text(let text)? = result.content.first else { throw Unexpected() }
+        #expect(text == error.explanation.description && !text.contains("call "))
+        let structured = try #require(result.structuredContent?["error"])
+        #expect(structured["code"] == "hardwareModelUnsupported" && structured["kind"] == "failed")
+        #expect(structured["actions"]?.arrayValue?.isEmpty ?? true)
+    }
+
     // ADR-0102: a client that shows its model one form or the other reads the guest's words marked in it, and bounded.
     @Test func aFailureThatQuotesTheGuestIsMarkedInBothForms() throws {
         let error = ServiceError.guestScreenLocked(machine: "win", user: HostileGuest.hostile)

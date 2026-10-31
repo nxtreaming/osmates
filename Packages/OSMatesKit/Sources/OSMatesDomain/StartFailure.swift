@@ -7,6 +7,8 @@ public enum StartFailure: Codable, Hashable, Sendable {
     case machineLimit
     case noRoom(volume: String, available: UInt64?)
     case restoreImage(RestoreImageProblem)
+    // VZMacHardwareModel.isSupported is false for the bundle's model (ADR-0132).
+    case hardwareModelUnsupported
 }
 
 // An engine throws it, which the worker reports and osmatesd words.
@@ -18,6 +20,7 @@ extension StartFailure: Error, CustomStringConvertible {
             "Virtualization.framework runs at most two macOS machines at once, and refused this one."
         case .noRoom(let volume, _): "\(volume) ran out of space."
         case .restoreImage(let problem): problem.description
+        case .hardwareModelUnsupported: "This Mac doesn't run the machine's Mac hardware model."
         }
     }
 }

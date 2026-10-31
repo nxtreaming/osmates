@@ -1279,8 +1279,25 @@ public final class FakeRestoreImageCatalog: RestoreImageCatalog {
     }
 
     private let state = Mutex<(file: Result<RestoreImage, any Error>?, loaded: [URL], asked: Int)>((nil, [], 0))
+    private let models = Mutex<(runs: Bool?, asked: [URL])>((true, []))
 
     public init() {}
+
+    // Every bundle's hardware model runs here unless a test says otherwise; nil is a file that is not a model.
+    public func setHardwareModelRuns(_ runs: Bool?) {
+        models.withLock { $0.runs = runs }
+    }
+
+    public var hardwareModelsAsked: [URL] {
+        models.withLock { $0.asked }
+    }
+
+    public func runs(hardwareModelAt file: URL) async -> Bool? {
+        models.withLock { models in
+            models.asked.append(file)
+            return models.runs
+        }
+    }
 
     // A file loads as `image`, or is refused for `reason`; without either, as the newest image.
     public func setFile(_ image: RestoreImage) {
@@ -1362,14 +1379,15 @@ extension MachineLibrary {
         personSSH: FakePersonSSHConfiguration = FakePersonSSHConfiguration(),
         macName: String = "dats-mac", bundleLock: FakeBundleLock = FakeBundleLock(), appBuild: AppBuild? = nil,
         hostBuild: String? = nil, gate: UpdateGate = UpdateGate(), protecting: [URL] = [],
-        settings: FakeLibrarySettings = FakeLibrarySettings(), hostLocale: FakeHostLocale = FakeHostLocale()
+        settings: FakeLibrarySettings = FakeLibrarySettings(), hostLocale: FakeHostLocale = FakeHostLocale(),
+        log: @escaping @Sendable (String) -> Void = { _ in }
     ) -> MachineLibrary {
         MachineLibrary(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
             bundleLock: bundleLock, settings: settings, hostLocale: hostLocale, host: host, defaultUser: defaultUser,
             sshCommand: FakeSSHKeys.command,
             personSSH: personSSH, macName: macName, hostBuild: hostBuild, appBuild: appBuild, gate: gate,
-            protecting: protecting)
+            protecting: protecting, log: log)
     }
 }
 

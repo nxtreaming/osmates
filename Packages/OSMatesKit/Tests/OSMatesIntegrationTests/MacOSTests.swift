@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import OSMatesDomain
+import OSMatesPlatform
 import OSMatesTesting
 import Testing
 
@@ -35,7 +36,8 @@ extension IntegrationTests {
                 // A creation that fails stays under its name.
                 defer { environment.remove(name) }
                 let creation = try creates(name, from: ipsw, in: environment)
-                try checksTheCreation(of: creation, in: environment)
+                try checksTheCreation(
+                    of: creation, from: try await MacOSBase.image(ipsw, in: environment), in: environment)
                 try await runsMacOS(creation.machine, fromABase: false, in: environment)
                 return
             }
@@ -115,7 +117,7 @@ extension IntegrationTests {
             }
             let creation = try creates(name, from: ipsw, in: environment)
             ledger.begin("the creation's checks")
-            try checksTheCreation(of: creation, in: environment)
+            try checksTheCreation(of: creation, from: run.image, in: environment)
             let installed = creation.machine.source?.build ?? "none"
             let why =
                 ipsw == "latest"
@@ -161,7 +163,19 @@ extension IntegrationTests {
             return Creation(machine: machine, startedAt: startedAt)
         }
 
-        func checksTheCreation(of creation: Creation, in environment: IntegrationEnvironment) throws {
+        // Restore.plist writes "27.2" where the framework's version gives "27.2.0".
+        static func sameVersion(_ recorded: String?, _ version: String) -> Bool {
+            func parts(_ text: String) -> [Int] {
+                var parts = text.split(separator: ".").map { Int($0) ?? -1 }
+                while parts.last == 0 { parts.removeLast() }
+                return parts
+            }
+            return recorded.map(parts) == parts(version)
+        }
+
+        func checksTheCreation(
+            of creation: Creation, from image: MacOSBaseManifest.RunImage, in environment: IntegrationEnvironment
+        ) throws {
             let machine = creation.machine
             let name = machine.name
             let user = machine.account.user
@@ -180,6 +194,20 @@ extension IntegrationTests {
                 #expect(FileManager.default.fileExists(atPath: file.path), "missing \(file.lastPathComponent)")
             }
             #expect(!FileManager.default.fileExists(atPath: bundle.seed.path))
+            // ADR-0132: the image's version and this Mac's macOS at the installation, which iCloud and a refused start
+            // go by.
+            let source = try #require(machine.source, "the image source")
+            #expect(source.installedOn == SystemHostFacts.system.description, "this Mac's macOS")
+            if case .known(let build, let version, _) = image, build == source.build {
+                #expect(
+                    Self.sameVersion(source.version, version),
+                    "the restore image's version: \(source.version ?? "none") against \(version)")
+            } else {
+                print(
+                    "macOS: the run's image is \(image), the creation's \(source.build ?? "none") \(source.version ?? "")"
+                )
+                #expect(source.version != nil, "the restore image's version")
+            }
             // ADR-0079: the restore image's minimums stay with the machine, and nothing below them is taken.
             let requirements = try #require(machine.requirements, "the restore image's minimums")
             #expect(requirements.cpuCount >= 2 && requirements.memorySize >= 4 << 30)
@@ -366,6 +394,9 @@ extension IntegrationTests {
             try await checksTheShares(of: name, user: user, in: environment)
             try await checksReadinessAndARevert(of: name, in: environment)
             try await checksASuspend(of: name, in: environment)
+            // What the clone below is compared with, while the source runs (ADR-0132).
+            let identity = try MacIdentity.read(name, in: environment)
+            print("macOS: \(name)'s \(identity).")
 
             let beforeStop = try environment.lastEvent(of: spec)
             try environment.run(environment.cli, "vm", "stop", name)
@@ -391,7 +422,7 @@ extension IntegrationTests {
                 snapshots.contains {
                     FileManager.default.fileExists(atPath: SnapshotFiles(url: $0).auxiliaryStorage.path)
                 })
-            try await cloneIsAllowed(of: name)
+            try await cloneIsAllowed(of: name, identity: identity)
         }
 
         // DV-02, ADR-0082: a share added while the machine runs is at /Volumes/osmates, read and written as the account.

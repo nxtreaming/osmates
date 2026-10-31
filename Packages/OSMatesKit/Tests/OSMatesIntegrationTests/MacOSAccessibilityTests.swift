@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesImages
 import Testing
 
 // MG-04: a macOS guest's controls through AX, once a person allows OSMates Agent, which the test does as a person
@@ -281,13 +282,31 @@ extension IntegrationTests.MacOS {
         #expect(read.tree.window(of: "Terminal") != nil, "\(read.tree.elements.prefix(10))")
     }
 
-    // A clone carries the grant on its disk, under a new machine identifier: no request shows (ADR-0081).
-    func cloneIsAllowed(of name: String) async throws {
+    // A clone carries the grant on its disk, under a new machine identifier: no request shows (ADR-0081). It keeps the
+    // source's hardware model, which RestoreImages reads as one this Mac runs, and says that iCloud may ask again;
+    // probe P1 records which identity reads it keeps (ADR-0132).
+    func cloneIsAllowed(of name: String, identity: MacIdentity) async throws {
         let environment = try #require(self.environment)
         let clone = "\(name)-clone"
-        try environment.run(environment.cli, "vm", "clone", name, clone)
+        let cloned = try environment.run(environment.cli, "vm", "clone", name, clone)
         defer { environment.remove(clone) }
+        #expect(cloned.contains("iCloud in \(clone) may ask for your Apple Account again."), "\(cloned)")
+        let library = IntegrationTests.CloudImages.library
+        let source = MachineBundle(library: library, id: try #require(try environment.info(of: name).configuration?.id))
+        let copy = MachineBundle(library: library, id: try #require(try environment.info(of: clone).configuration?.id))
+        #expect(try Data(contentsOf: copy.hardwareModel) == Data(contentsOf: source.hardwareModel))
+        // A start passes on no answer too, so osmatesd's answer for a model this Mac made is checked here.
+        let images = RestoreImages(executable: environment.app.appending(path: "Contents/Helpers/osmatesd"))
+        #expect(await images.runs(hardwareModelAt: source.hardwareModel) == true, "the source's model runs here")
+        #expect(await images.runs(hardwareModelAt: copy.hardwareModel) == true, "the clone's model runs here")
         try environment.run(environment.cli, "vm", "start", clone, "--wait", "agent")
+        #expect(
+            try Data(contentsOf: copy.machineIdentifier) != Data(contentsOf: source.machineIdentifier),
+            "a clone's first boot makes its own identifier")
+        let cloneIdentity = try MacIdentity.read(clone, in: environment)
+        print("macOS: \(clone)'s \(cloneIdentity); against \(name), \(identity.kept(by: cloneIdentity)).")
+        #expect(cloneIdentity.model == identity.model)
+        #expect(cloneIdentity.provisioningUDID != identity.provisioningUDID, "a new identifier, a new UDID")
         let started = ContinuousClock.now
         let allowed = try await environment.eventually(timeout: .seconds(120)) {
             try environment.run(environment.cli, "vm", "info", clone).contains("Accessibility: allowed.")

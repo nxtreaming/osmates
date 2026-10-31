@@ -188,6 +188,9 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // Saved memory that did not load, with the builds it was saved on and runs on now (ADR-0104).
     case suspensionNotRestored(
         machine: String, engine: VirtualMachineEngineKind, savedOn: String?, runningOn: String?, reason: String)
+    // This Mac does not run the macOS machine's hardware model, with the Mac's macOS at its installation and now
+    // (ADR-0132).
+    case hardwareModelUnsupported(machine: String, installedOn: String?, runningOn: String?)
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -674,6 +677,8 @@ extension ServiceError: CustomStringConvertible {
                 problem: "\(name) stays suspended: its saved memory did not load (\(Self.ending(reason))).",
                 suggestion: "Start it again, or start it from its disk, which discards the saved memory.",
                 actions: [.start(machine: name, withoutNetwork: false, queue: false), .startFromDisk(machine: name)])
+        case .hardwareModelUnsupported(let name, let installedOn, let runningOn):
+            Self.unsupportedModel(name, installedOn: installedOn, runningOn: runningOn)
         case .updatePending(let holders):
             Self.waits(
                 "OSMates was updated, and the earlier osmatesd still runs \(holders).",
@@ -803,6 +808,30 @@ extension ServiceError: CustomStringConvertible {
             problem: "\(machine) cannot start: \(limit), and another app, or OSMates in another user's session, runs "
                 + "macOS machines\(besides).",
             suggestion: "Stop that app's macOS machines, then start \(machine) again.", kind: .temporary)
+    }
+
+    // No step of OSMates' fixes it, and System Settings' panes are no action (ADR-0104). A Mac older than the one the
+    // machine was installed on may lack its model; a newer or the same may run on other hardware (ADR-0132).
+    private static func unsupportedModel(_ machine: String, installedOn: String?, runningOn: String?)
+        -> Explanation
+    {
+        var problem = "\(machine) can't start: this Mac doesn't run the Mac hardware model it was installed with."
+        let update = "Update this Mac in System Settings > General > Software Update."
+        let elsewhere = "\(machine) on the Mac it was installed on, or make a new macOS machine here."
+        guard let installedOn, let runningOn else {
+            return Explanation(problem: problem, suggestion: "\(update) If it's up to date, start \(elsewhere)")
+        }
+        if installedOn != runningOn {
+            problem += " It was installed on macOS \(installedOn), and this Mac runs macOS \(runningOn)."
+        }
+        let isOlder =
+            version(of: runningOn).compare(version(of: installedOn), options: .numeric) == .orderedAscending
+        return Explanation(problem: problem, suggestion: isOlder ? update : "Start \(elsewhere)")
+    }
+
+    // "27.0.1" of "27.0.1 (26A434)".
+    private static func version(of system: String) -> String {
+        String(system.prefix { $0 != " " })
     }
 }
 

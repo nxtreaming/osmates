@@ -115,6 +115,46 @@ import Testing
         }
     }
 
+    // ADR-0132: the suggestion follows the Mac's macOS at the installation and now.
+    @Test func aModelThisMacDoesNotRunIsWordedByTheVersions() {
+        let problem = "mac3 can't start: this Mac doesn't run the Mac hardware model it was installed with."
+        let older = ServiceError.hardwareModelUnsupported(
+            machine: "mac3", installedOn: "27.2 (26C100)", runningOn: "27.0.1 (26A434)")
+        #expect(
+            older.description
+                == "\(problem) It was installed on macOS 27.2 (26C100), and this Mac runs macOS 27.0.1 (26A434). "
+                + "Update this Mac in System Settings > General > Software Update.")
+        let newer = ServiceError.hardwareModelUnsupported(
+            machine: "mac3", installedOn: "27.0.1 (26A434)", runningOn: "27.10 (26K10)")
+        #expect(
+            newer.description
+                == "\(problem) It was installed on macOS 27.0.1 (26A434), and this Mac runs macOS 27.10 (26K10). "
+                + "Start mac3 on the Mac it was installed on, or make a new macOS machine here.")
+        let unknown = ServiceError.hardwareModelUnsupported(
+            machine: "mac3", installedOn: nil, runningOn: "27.0.1 (26A434)")
+        #expect(
+            unknown.description
+                == "\(problem) Update this Mac in System Settings > General > Software Update. If it's up to date, "
+                + "start mac3 on the Mac it was installed on, or make a new macOS machine here.")
+        #expect(!older.text.quotesGuest && !newer.text.quotesGuest && !unknown.text.quotesGuest)
+    }
+
+    // The versions compare as numbers, and the builds not at all: 27.9 is older than 27.10, and a newer build of one
+    // version is no newer Mac.
+    @Test func aModelThisMacDoesNotRunComparesVersionsAsNumbersWithoutBuilds() {
+        let update = "Update this Mac in System Settings > General > Software Update."
+        let elsewhere = "Start mac3 on the Mac it was installed on, or make a new macOS machine here."
+        let tenth = ServiceError.hardwareModelUnsupported(
+            machine: "mac3", installedOn: "27.10 (26K10)", runningOn: "27.9 (26J20)")
+        #expect(tenth.explanation.suggestion == update)
+        let build = ServiceError.hardwareModelUnsupported(
+            machine: "mac3", installedOn: "27.0.1 (26A440)", runningOn: "27.0.1 (26A434)")
+        #expect(
+            build.explanation.problem.description.hasSuffix(
+                "It was installed on macOS 27.0.1 (26A440), and this Mac runs macOS 27.0.1 (26A434)."))
+        #expect(build.explanation.suggestion == elsewhere)
+    }
+
     @Test func anyErrorHasItsOrigin() {
         let failure = ServiceFailure(explanation: Explanation(problem: "The agent said \(guest: "no")"))
         #expect(ServiceError.text(of: failure) == failure.text)

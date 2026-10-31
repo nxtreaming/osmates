@@ -14,7 +14,7 @@ Some things OSMates doesn't do yet, and some limits come from Apple. Read it bef
 ## Apple sets these limits
 
 - iCloud and your Apple Account work only in a macOS machine installed from macOS 15 or later. A machine upgraded to 15 from an older macOS gets no iCloud.
-- Move a macOS machine to another Mac, or run a second copy of it, and macOS asks you to sign in to iCloud again.
+- Move a macOS machine to another Mac, or run a second copy of it, and macOS asks you to sign in to iCloud again. In a clone, iCloud may ask too: see [macOS machines](macos.md#use-icloud).
 - Virtualization.framework sets a macOS machine's serial number, and there's no way to choose it.
 - A macOS 27 machine can enroll in MDM, but by public reports it gets no profiles.
 - Virtualization.framework runs at most two macOS machines at once. A third waits when you ask it to; [macOS machines](macos.md#run-two-macos-machines-at-once) says how.

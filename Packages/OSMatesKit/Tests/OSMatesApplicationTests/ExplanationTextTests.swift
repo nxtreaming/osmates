@@ -87,6 +87,39 @@ import Testing
                 .explanation.actions.isEmpty)
     }
 
+    // ADR-0132: no step of OSMates' fixes it; both versions show only when both are known and differ, and the same
+    // macOS suggests the Mac it was installed on.
+    @Test func aModelThisMacDoesNotRunHasNoActionAndNamesTheVersionsThatDiffer() {
+        let versions = "It was installed on macOS"
+        let errors: [(ServiceError, Bool)] = [
+            (
+                .hardwareModelUnsupported(machine: "mac3", installedOn: "27.2 (26C100)", runningOn: "27.0.1 (26A434)"),
+                true
+            ),
+            (
+                .hardwareModelUnsupported(machine: "mac3", installedOn: "27.0.1 (26A434)", runningOn: "27.2 (26C100)"),
+                true
+            ),
+            (
+                .hardwareModelUnsupported(
+                    machine: "mac3", installedOn: "27.0.1 (26A434)", runningOn: "27.0.1 (26A434)"), false
+            ),
+            (.hardwareModelUnsupported(machine: "mac3", installedOn: nil, runningOn: "27.0.1 (26A434)"), false),
+            (.hardwareModelUnsupported(machine: "mac3", installedOn: "27.0.1 (26A434)", runningOn: nil), false),
+        ]
+        for (error, namesBoth) in errors {
+            let explanation = error.explanation
+            #expect(explanation.kind == .failed && explanation.actions.isEmpty, "\(error)")
+            #expect(explanation.code == "hardwareModelUnsupported")
+            #expect(explanation.problem.description.contains(versions) == namesBoth, "\(error)")
+        }
+        let same = ServiceError.hardwareModelUnsupported(
+            machine: "mac3", installedOn: "27.0.1 (26A434)", runningOn: "27.0.1 (26A434)")
+        #expect(
+            same.explanation.suggestion
+                == "Start mac3 on the Mac it was installed on, or make a new macOS machine here.")
+    }
+
     @Test func aRoomShortfallSaysWhatToFreeAndWhere() {
         let explanation = ServiceError.insufficientSpace(
             needed: 20 << 30, available: 12 << 30, volume: "Macintosh HD", purpose: .start
