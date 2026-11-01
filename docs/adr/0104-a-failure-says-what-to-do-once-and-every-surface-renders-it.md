@@ -48,6 +48,10 @@
     [ADR-0125](0125-a-new-macos-machine-takes-its-language-region-time-zone-and-keyboard-in-its-set-up.md):
     `notTypeable` gains macOS's refusals, and a request's language, region, keyboard and time zone problems are
     explanations.
+  - Points 5 and 6 are amended by
+    [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md):
+    with `--json` a failure's last line on standard error is its error object, a refusal found while a command runs
+    is `wrongInput`, and every `isError` result carries `error`.
 - Date: 2026-10-28
 - Evidence: `ExplanationTextTests`, `ServiceWordsScanTests`, `ExplanationTests`, `ServiceErrorTextTests`,
   `MacOSSlotsTests`, `HostNetworkProblemTests`, `WindowsMediaTests`, `RestoreImageProblemTests`, `MacOSQueueTests`,

@@ -12,6 +12,8 @@
   Point 8 is amended by
   [ADR-0122](0122-a-file-opened-with-osmates-or-dropped-on-its-library-opens-the-creator-of-its-kind.md):
   a license file dropped on the library is installed as one opened from Finder.
+  Point 9 is amended by [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md):
+  `license --json` leaves out a missing license and problem, as no output holds `null`.
 - Date: 2026-10-28
 - Evidence: `LicenseTests`, `LicensingTests`, `SignedLicenseVerifierTests` (the issuer's golden files and RFC 8037
   A.4), `IssuerKeysTests`, `PreferencesLicenseStoreTests`, `LicenseFileReaderTests`, `LicenseModelTests`,

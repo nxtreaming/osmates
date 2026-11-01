@@ -25,18 +25,20 @@ osmates vm info dev --json
 osmates mcp clients --json
 ```
 
+`vm events --json` and `audit show --json` print one JSON object a line. With `--json`, a command that fails prints its error as a JSON object on the last line of standard error. [Scripts and agents](api.md) has what stays the same from one release to the next.
+
 ## Check the exit code
 
 `vm exec` and `osmates run` exit with:
 
-- the program's status;
+- the program's status, or 1 when it's outside 0 to 255, as a Windows program's can be (`vm exec --json` has it whole);
 - 128 plus the signal that ended it;
 - 124 when it ran out of time;
 - 125 when the command itself failed, with the reason on standard error.
 
 That's what `timeout` does too. Control-C interrupts the program. Before the program starts, it cancels the start and exits 130.
 
-Other commands exit 1 when they fail. They exit 75 when the same command can work later, as while two macOS machines run, and 65 when a file you handed over is the wrong one, as an ISO for x64 PCs. Below the error, they print a line for each step OSMates can take for you:
+Other commands exit 1 when they fail. They exit 75 when the same command can work later, as while two macOS machines run, and 65 when what you gave them is wrong, as an ISO for x64 PCs. A wrong command line exits 64. Control-C exits 130 once it cancelled what the command started, and a job someone else cancelled ends the command that followed it with 1, or 125 from `osmates run`. Below the error, they print a line for each step OSMates can take for you:
 
 ```
 osmates: mac3 cannot start while mac1 and mac2 run: Virtualization.framework runs at most two macOS machines at once.
@@ -44,7 +46,7 @@ Shut one of them down, or wait for one to stop.
 To start mac3 once one of the two stops: osmates vm start mac3 --queue
 ```
 
-`vm exec` and `osmates run` print the same lines and still exit 125. `vm info` prints a failed machine's steps too.
+`vm exec` and `osmates run` print the same lines and still exit 125. `vm info` prints a failed machine's steps too. [Scripts and agents](api.md#exit-statuses) lists every status, and the error object `--json` prints instead of these lines.
 
 A command that reaches the earlier osmatesd exits 75 while an update of OSMates isn't finished, and says what it waits for; `osmates mcp` answers each call with an error instead. Open OSMates to finish it, then run the command again. `osmates status` shows both versions and each machine and job the update waits for, with its id.
 

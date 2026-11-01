@@ -557,6 +557,31 @@ Rules:
 - A docs fix for the published release merges into `main` first, and is then cherry-picked onto `site`; osmates.com's
   pin moves to it at its next deploy.
 
+## API changes
+
+The command line's commands, options, `--json` output, error object and exit statuses, the MCP tools with their
+arguments and structured content, and the error codes are one API, versioned by OSMates' own version under SemVer
+([ADR-0130](docs/adr/0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md)).
+`docs/guide/api.md` says what users may rely on.
+
+- After a change to any of it, run `make docs-reference` and commit `docs/reference`, `api.json` and `schemas/`
+  included. `make api-baseline` then `swift test --filter APIBaselineTests` prints each change since the last release
+  as an `::notice title=API::` line, as CI does on every pull request.
+- From 1.0.0, a breaking change (a command, option, tool, status, code or field removed, made required or narrowed)
+  waits for the next major, and an addition needs a minor release; CI fails otherwise. Within a major, a new output
+  property is optional.
+- A command that takes `--json` conforms to `JSONCommand`, with `form` `.lines` when it prints one value a line; a
+  command that exits with statuses beyond the common ones conforms to `CommandExitStatuses`. `make docs-reference`
+  fails on a `--json` command that doesn't conform.
+- A new `ServiceError` case is listed in `ServiceError.EncodedCase` and has a sample in `ServiceErrorSamples`; the
+  build fails until it is.
+- A command fails by throwing: a `ServiceError`, a `CommandLineFailure` for a failed check (`checkFailed`) or a
+  Control-C (`interrupted`), or a `ValidationError` for input found wrong while it runs. A check that reads only the
+  command line goes in `validate()` or an argument's `transform`, so it exits 64 before the command runs. Never print
+  an error and exit by hand. An MCP tool fails with `MCPToolResult.failure(_:)` or `MCPRecovery`, so every `isError`
+  result carries `error`, and no structured content holds `null`.
+- A duration in an output is `Milliseconds`, never `Duration`.
+
 ## Rules every change follows
 
 - **Public APIs only.** No private SPI, no undocumented behaviour, no workarounds for SIP, TCC or guest OS
@@ -751,8 +776,9 @@ detached worktree of this tree with `ProcessorModel.standard` edited, by
 - Write the subject line in the imperative mood.
 - A pull request says what changed and why, and how it was tested. Name the integration tests you ran if the
   change touches workers, networking or the daemon.
-- CI runs `make lint`, `make test` with `GuideTests`, an unsigned `make build`, `make docs-reference` and a check that
-  `docs/reference` is committed, `make build-tests`, and lychee on the guides' links on every pull request,
+- CI runs `make lint`, `make api-baseline`, `make test` with `GuideTests` and `APIBaselineTests`, an unsigned
+  `make build`, `make docs-reference` and a check that `docs/reference` is committed, `make build-tests`,
+  `scripts/check-schemas.py` with the pinned `jsonschema`, and lychee on the guides' links on every pull request,
   `make cask-check` when the cask's files change, and a release on every `v*` tag.
 
 ## License

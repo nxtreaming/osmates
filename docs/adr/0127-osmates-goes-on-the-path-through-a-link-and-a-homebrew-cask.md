@@ -129,7 +129,7 @@
    another build answers from another path, the command prints:
 
    ```
-   osmates: this osmates is OSMates 0.3.0 at /Users/dat/Downloads/OSMates.app, and OSMates 0.4.0 at /Applications/OSMates.app runs the service.
+   osmates: This osmates is OSMates 0.3.0 at /Users/dat/Downloads/OSMates.app, and OSMates 0.4.0 at /Applications/OSMates.app runs the service.
    Use the osmates of the copy that runs the service.
    To run this command with it: '/Applications/OSMates.app/Contents/Helpers/osmates' vm list
    To point osmates at it: ln -sfn '/Applications/OSMates.app/Contents/Helpers/osmates' ~/.local/bin/osmates
