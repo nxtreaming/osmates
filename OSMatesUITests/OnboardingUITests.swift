@@ -250,8 +250,33 @@ final class OnboardingUITests: XCTestCase {
         }
         XCTAssertTrue(app.staticTexts["This build never checks for updates."].exists)
         XCTAssertFalse(element("welcome.updates").exists)
+        XCTAssertTrue(element("welcome.noReports").exists, "a Debug build has no OSMatesReportsURL")
+        XCTAssertFalse(element("welcome.crashReports").exists)
         try app.performAccessibilityAudit()
         closeTheWelcome()
+    }
+
+    // With osmates.com in a folder the welcome has both report switches, off; nothing is written until one is turned
+    // on. The switches are in TestReports' suite for the folder (ADR-0126).
+    @MainActor
+    func testReportSwitchesStartOff() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "welcome-reports-\(UUID().uuidString)")
+        let suite = "com.osmates.tests.\(folder.lastPathComponent)"
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+            _ = try? UITestSupport.run(Self.defaults, ["delete", suite])
+        }
+        app.launchArguments += ["-TestReportsFolder", folder.path]
+        app.launch()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
+        XCTAssertEqual(element("welcome.crashReports").value as? Int, 0)
+        XCTAssertEqual(element("welcome.usageStatistics").value as? Int, 0)
+        XCTAssertFalse(element("welcome.noReports").exists)
+        closeTheWelcome()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: "Reports").path))
+        for key in ["SendsCrashReports", "SendsUsageStatistics"] {
+            XCTAssertNil(try? UITestSupport.run(Self.defaults, ["read", suite, key]), key)
+        }
     }
 
     private func info(of name: String) throws -> MachineInfo {
