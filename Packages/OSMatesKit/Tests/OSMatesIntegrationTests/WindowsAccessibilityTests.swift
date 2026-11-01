@@ -69,7 +69,7 @@ extension IntegrationTests.Windows {
             }, "no navigation item of Settings: \(read.tree.elements.prefix(5))")
         print(read.summary("Settings' tree"))
         #expect(read.tree.scope == .focused && read.tree.truncation != .time)
-        #expect(read.tree.elapsed < AccessibilityLimits.defaultTimeout)
+        #expect(read.tree.elapsed.duration < AccessibilityLimits.defaultTimeout)
         let item = try #require(navigation, "the navigation item")
         let invoked = try environment.act(name, item.ref, "invoke")
         #expect(invoked.contains("SelectionItem"), "\(invoked)")

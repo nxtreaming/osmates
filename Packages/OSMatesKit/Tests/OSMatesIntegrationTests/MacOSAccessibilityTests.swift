@@ -141,7 +141,7 @@ extension IntegrationTests.MacOS {
                 return row != nil
             }, "System Settings' sidebar: \(read.tree.elements.prefix(40))")
         print(read.summary("System Settings' tree"))
-        #expect(read.tree.elapsed < AccessibilityLimits.defaultTimeout && read.tree.truncation != .time)
+        #expect(read.tree.elapsed.duration < AccessibilityLimits.defaultTimeout && read.tree.truncation != .time)
         let appearance = try #require(row)
         print("The sidebar's row: \(appearance.role) \(appearance.native) \(appearance.actions)")
         let invoked = try environment.act(name, appearance.ref, "invoke")

@@ -839,9 +839,37 @@ extension IntegrationEnvironment {
         let errorData = errors.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         let took = ContinuousClock.now - started
-        return Finished(
+        let ended = Finished(
             status: process.terminationStatus, outputData: data, errorData: errorData, took: took,
             timedOut: process.terminationReason == .uncaughtSignal && took >= timeout)
+        if executable.lastPathComponent == "osmates" {
+            expectErrorObject(ended, arguments)
+        }
+        return ended
+    }
+
+    // The checks that print their result before they fail, and the JSON Lines commands, whose lines printed before a
+    // failure stay (ADR-0130).
+    static let checks: [[String]] = [["vm", "resize"], ["audit", "verify"]]
+    static let lines: [[String]] = [["vm", "events"], ["audit", "show"]]
+
+    // Standard output holds nothing on a failure but a check's result or the lines before it (ADR-0130).
+    static func expectErrorObject(_ ended: Finished, _ arguments: [String]) {
+        let own = Array(arguments.prefix { $0 != "--" })
+        guard own.contains("--json"), !ended.timedOut, ended.status != 0, ended.status != 64 else { return }
+        let command = "osmates \(arguments.joined(separator: " "))"
+        let last = ended.errors.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
+        let object = (try? JSONSerialization.jsonObject(with: Data(last.utf8))) as? [String: Any]
+        guard let error = object?["error"] as? [String: Any], object?.count == 1 else {
+            Issue.record("`\(command)` exited \(ended.status) without an error object last: \(ended.errors)")
+            return
+        }
+        #expect(error["message"] is String && error["actions"] is [Any], "`\(command)`: \(last)")
+        #expect(
+            ["failed", "temporary", "wrongInput"].contains(error["kind"] as? String ?? ""), "`\(command)`: \(last)")
+        if !(checks + lines).contains(where: { own.starts(with: $0) }) {
+            #expect(ended.outputData.isEmpty, "`\(command)` printed a result and failed: \(ended.output)")
+        }
     }
 }
 

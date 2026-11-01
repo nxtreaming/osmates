@@ -89,7 +89,7 @@ extension IntegrationTests {
                 try environment.run(environment.cli, "license", "remove")
                 #expect(
                     try environment.run(environment.cli, "license", "--json")
-                        == "{\n  \"license\" : null,\n  \"managed\" : false,\n  \"problem\" : null\n}\n")
+                        == "{\n  \"managed\" : false\n}\n", "no output holds null (ADR-0130)")
             }
         }
 
