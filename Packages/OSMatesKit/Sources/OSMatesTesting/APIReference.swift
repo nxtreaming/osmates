@@ -57,15 +57,35 @@ public struct APIReference: Sendable {
         let reference = root.appending(path: "docs/reference")
         let xcconfig = try String(contentsOf: root.appending(path: "Configs/Shared.xcconfig"), encoding: .utf8)
         guard let version = SemanticVersion(xcconfig: xcconfig) else { throw Failure.unreadable("MARKETING_VERSION") }
-        let api = reference.appending(path: "api.json")
+        let file = reference.appending(path: "api.json")
+        let api =
+            FileManager.default.fileExists(atPath: file.path(percentEncoded: false))
+            ? try Self.object(try Data(contentsOf: file), "api.json") : [:]
+        var schemas: [String: [String: Any]] = [:]
+        for path in Self.schemaPaths(in: api) {
+            schemas[path] = try Self.object(try Data(contentsOf: reference.appending(path: path)), path)
+        }
         try self.init(
             version: version, cli: Self.object(try Data(contentsOf: reference.appending(path: "cli.json")), "cli.json"),
-            mcp: Self.object(try Data(contentsOf: reference.appending(path: "mcp.json")), "mcp.json"),
-            api: FileManager.default.fileExists(atPath: api.path(percentEncoded: false))
-                ? Self.object(try Data(contentsOf: api), "api.json") : [:])
+            mcp: Self.object(try Data(contentsOf: reference.appending(path: "mcp.json")), "mcp.json"), api: api,
+            schemas: schemas)
     }
 
-    public init(version: SemanticVersion, cli: [String: Any], mcp: [String: Any], api: [String: Any]) throws {
+    // The schema files api.json names, by their paths under docs/reference.
+    static func schemaPaths(in value: Any) -> Set<String> {
+        switch value {
+        case let object as [String: Any]: object.values.reduce(into: []) { $0.formUnion(schemaPaths(in: $1)) }
+        case let array as [Any]: array.reduce(into: []) { $0.formUnion(schemaPaths(in: $1)) }
+        case let text as String where text.hasPrefix("schemas/") && text.hasSuffix(".json"): [text]
+        default: []
+        }
+    }
+
+    // `schemas` holds the files api.json names, as the outputs, the error objects and the resources (ADR-0130).
+    public init(
+        version: SemanticVersion, cli: [String: Any], mcp: [String: Any], api: [String: Any],
+        schemas: [String: [String: Any]] = [:]
+    ) throws {
         self.version = version
         guard let command = cli["command"] as? [String: Any] else { throw Failure.unreadable("cli.json") }
         collect(command: command, path: ["cli"])
@@ -105,6 +125,33 @@ public struct APIReference: Sendable {
             }
             for status in entry["exitStatuses"] as? [String] ?? [] {
                 facts["\(key) exitStatus \(status)"] = .present
+            }
+            if let path = entry["output"] as? String, let schema = schemas[path] {
+                collect(schema: schema, key: "\(key) output", direction: .output)
+            }
+            if let alternative = entry["alternative"] as? [String: Any], let flag = alternative["flag"] as? String,
+                let path = alternative["output"] as? String, let schema = schemas[path]
+            {
+                collect(schema: schema, key: "\(key) --\(flag) output", direction: .output)
+            }
+        }
+        if let path = reference["error"] as? String, let schema = schemas[path] {
+            collect(schema: schema, key: "cli error", direction: .output)
+        }
+        let tools = api["mcp"] as? [String: Any] ?? [:]
+        for tool in tools["tools"] as? [[String: Any]] ?? [] {
+            if let name = tool["name"] as? String, let path = tool["output"] as? String, let schema = schemas[path] {
+                collect(schema: schema, key: "mcp tool \(name) output", direction: .output)
+            }
+        }
+        if let path = tools["error"] as? String, let schema = schemas[path] {
+            collect(schema: schema, key: "mcp error", direction: .output)
+        }
+        for resource in tools["resources"] as? [[String: Any]] ?? [] {
+            if let uri = resource["uriTemplate"] as? String, let path = resource["schema"] as? String,
+                let schema = schemas[path]
+            {
+                collect(schema: schema, key: "mcp resource \(uri) schema", direction: .output)
             }
         }
         for code in api["errorCodes"] as? [String] ?? [] {
@@ -157,7 +204,8 @@ public struct APIReference: Sendable {
         }
     }
 
-    // Paths: `.name` a property, `[]` items, `{}` map values, `<case>` a oneOf branch, `|n` an anyOf branch.
+    // Paths: `.name` a property, `[]` items, `{}` map values, `<case>` a oneOf branch, `|title` an anyOf branch, or
+    // `|n` for one without a title.
     public mutating func collect(schema: [String: Any], key: String, direction: Direction) {
         let definitions = schema["$defs"] as? [String: Any] ?? [:]
         walk(
@@ -228,8 +276,9 @@ public struct APIReference: Sendable {
                 direction: direction)
         }
         for (index, branch) in (node["anyOf"] as? [[String: Any]] ?? []).enumerated() {
+            let name = branch["title"] as? String ?? String(index)
             walk(
-                branch, at: "\(path)|\(index)", required: true, isVariant: true, definitions: definitions, seen: seen,
+                branch, at: "\(path)|\(name)", required: true, isVariant: true, definitions: definitions, seen: seen,
                 direction: direction)
         }
     }

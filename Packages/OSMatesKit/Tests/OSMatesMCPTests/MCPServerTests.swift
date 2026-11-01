@@ -9,6 +9,17 @@ import Testing
 
 actor Client {
     private(set) var sent: [JSONValue] = []
+    // The tool each request id calls; tasks/result reads as job_status does.
+    private var tools: [Int: String] = [:]
+
+    func asked(_ message: JSONValue) {
+        guard let id = message["id"]?.intValue else { return }
+        switch message["method"]?.stringValue {
+        case "tools/call": tools[id] = message["params"]?["name"]?.stringValue
+        case "tasks/result": tools[id] = "job_status"
+        default: break
+        }
+    }
 
     nonisolated func send(_ message: JSONValue) async {
         await record(message)
@@ -23,7 +34,7 @@ actor Client {
         for _ in 0..<1000 {
             if let response = sent.first(where: { $0["id"] == .number(Double(id)) && $0["method"] == nil }) {
                 if let result = response["result"], result["content"] != nil {
-                    ToolResultCheck.check(result, sourceLocation: sourceLocation)
+                    ToolResultCheck.check(result, tool: tools[id], sourceLocation: sourceLocation)
                 }
                 return response
             }
@@ -84,6 +95,7 @@ struct Harness {
             members["params"] = params
             message = .object(members)
         }
+        await client.asked(message)
         await server.receive(try JSONEncoder().encode(message))
         return try await client.response(to: id)
     }

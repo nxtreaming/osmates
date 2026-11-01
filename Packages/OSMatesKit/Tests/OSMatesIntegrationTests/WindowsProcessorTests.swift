@@ -148,6 +148,8 @@ extension IntegrationTests.Windows {
         #expect(mean(busy) >= 0.7 && abs(mean(busy) - busyShare) <= 0.1, "\(busy)")
         #expect(mean(quiet) <= mean(busy) - 0.4 && abs(mean(quiet) - quietShare) <= 0.15, "\(quiet)")
         #expect(!held.isEmpty && held.allSatisfy { $0.guestBusy <= mean(quiet) + 0.1 }, "\(held)")
-        #expect((busy + quiet).allSatisfy { $0.guestCPUs == count && (4...7).contains($0.seconds) }, "\(readings)")
+        #expect(
+            (busy + quiet).allSatisfy { $0.guestCPUs == count && (4_000...7_000).contains($0.elapsed.count) },
+            "\(readings)")
     }
 }

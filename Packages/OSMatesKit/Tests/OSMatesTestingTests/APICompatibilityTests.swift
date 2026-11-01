@@ -191,6 +191,20 @@ import Testing
         #expect(try Self.schema(cases(["running"]), cases(["running", "stopped"]), .output) == [.addition])
     }
 
+    // A titled anyOf branch keeps its key wherever it sits, so a job result added before another is an addition.
+    @Test func anyOfBranchesByTitle() throws {
+        let branch = { (title: String, field: String) -> [String: Any] in
+            Self.object([field: Self.text], required: [field]).merging(["title": title]) { $1 }
+        }
+        let two: [String: Any] = ["type": "object", "anyOf": [branch("running", "job"), branch("machine", "name")]]
+        let three: [String: Any] = [
+            "type": "object",
+            "anyOf": [branch("running", "job"), branch("deleted", "creation"), branch("machine", "name")],
+        ]
+        #expect(try Self.schema(two, three, .output) == [.addition])
+        #expect(try Self.schema(three, two, .output) == [.breaking])
+    }
+
     @Test func boundsNarrowOrWiden() throws {
         let wide: [String: Any] = ["type": "integer", "minimum": 0, "maximum": 300]
         let narrow: [String: Any] = ["type": "integer", "minimum": 1, "maximum": 60]
@@ -216,6 +230,53 @@ import Testing
             "$defs": ["MachineStatus": Self.object(["state": Self.text], required: ["state"])],
         ]
         #expect(try Self.schema(before, after, .output).isEmpty)
+    }
+
+    // api.json names each output's schema file: a command's and its alternative's, each tool's, both error objects and
+    // the resources'.
+    @Test func outputsReadFromTheirFiles() throws {
+        let info = Self.object(["name": Self.text, "state": Self.text], required: ["name", "state"])
+        let job = Self.object(["job": Self.text], required: ["job"])
+        func reference(_ schemas: [String: [String: Any]], alternative: Bool = true) throws -> APIReference {
+            var command: [String: Any] = [
+                "command": "info", "exitStatuses": [String](), "form": "value", "output": "schemas/1/cli/info.json",
+            ]
+            if alternative {
+                command["alternative"] = ["flag": "detach", "output": "schemas/1/cli/info.detach.json"]
+            }
+            let api: [String: Any] = [
+                "cli": ["commands": [command], "error": "schemas/1/cli/error.json"],
+                "mcp": [
+                    "tools": [["name": "vm_info", "output": "schemas/1/mcp/tools/vm_info/output.json"]],
+                    "error": "schemas/1/mcp/error.json",
+                    "resources": [
+                        ["uriTemplate": "osmates://{vm}/info", "schema": "schemas/1/mcp/resources/info.json"]
+                    ],
+                ],
+            ]
+            return try APIReference(
+                version: Self.version, cli: Self.cli(), mcp: ["tools": [Self.tool()], "resourceTemplates": []],
+                api: api, schemas: schemas)
+        }
+        let paths = [
+            "schemas/1/cli/info.json", "schemas/1/cli/info.detach.json", "schemas/1/cli/error.json",
+            "schemas/1/mcp/tools/vm_info/output.json", "schemas/1/mcp/error.json", "schemas/1/mcp/resources/info.json",
+        ]
+        let base = Dictionary(uniqueKeysWithValues: paths.map { ($0, $0.hasSuffix("detach.json") ? job : info) })
+        let before = try reference(base)
+        #expect(Self.changes(before, try reference(base, alternative: false)) == [.breaking])
+        for path in paths {
+            var fewer = base[path] ?? [:]
+            var properties = fewer["properties"] as? [String: Any] ?? [:]
+            let dropped = properties.keys.sorted().last ?? ""
+            properties.removeValue(forKey: dropped)
+            fewer["properties"] = properties
+            fewer["required"] = (fewer["required"] as? [String] ?? []).filter { $0 != dropped }
+            var more = base[path] ?? [:]
+            more["properties"] = (more["properties"] as? [String: Any] ?? [:]).merging(["note": Self.text]) { $1 }
+            #expect(Self.changes(before, try reference(base.merging([path: fewer]) { $1 })) == [.breaking], "\(path)")
+            #expect(Self.changes(before, try reference(base.merging([path: more]) { $1 })) == [.addition], "\(path)")
+        }
     }
 
     @Test func recursionStopsAtItsFirstRepeat() throws {

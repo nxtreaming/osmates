@@ -780,7 +780,8 @@ import Testing
 
     // ADR-0076: whole percents and watts to a tenth, after the screen; no line without activity.
     @Test func describesActivity() async throws {
-        let activity = MachineActivity(seconds: 5.02, guestCPUs: 4, guestBusy: 0.034, macCPU: 0.123, watts: 0.42)
+        let activity = MachineActivity(
+            elapsed: .milliseconds(5_020), guestCPUs: 4, guestBusy: 0.034, macCPU: 0.123, watts: 0.42)
         #expect(
             VirtualMachineToolbox.describe(activity).description
                 == "In the last 5 s the guest's 4 CPUs were 3% busy, and the machine took 12% CPU and 0.4 W on the Mac."

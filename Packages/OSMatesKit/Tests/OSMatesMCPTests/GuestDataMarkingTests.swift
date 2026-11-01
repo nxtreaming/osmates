@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import OSMatesAPI
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesTesting
@@ -178,14 +179,23 @@ import Testing
         #expect(GuestMarkupScan.problems(inResult: try Self.foundation(both)).isEmpty)
     }
 
+    // Each resource also meets its published schema, mcp/resources/info.json and events.json (ADR-0130).
     @Test func resourcesAreMarked() async throws {
         try await startMachine()
-        for uri in ["osmates://alpine/info", "osmates://alpine/events"] {
-            let read = try #require(try await harness.modern(1, "resources/read", ["uri": .string(uri)])["result"])
+        let schemas = try ToolOutputs.resources()
+        // Each read its own id: the client finds a response by its id.
+        for (id, uri, template) in [
+            (1, "osmates://alpine/info", "osmates://{vm}/info"),
+            (2, "osmates://alpine/events", "osmates://{vm}/events"),
+        ] {
+            let read = try #require(try await harness.modern(id, "resources/read", ["uri": .string(uri)])["result"])
             let json = try #require(read["contents"]?.arrayValue?.first?["text"]?.stringValue)
             let object = try JSONSerialization.jsonObject(with: Data(json.utf8))
             let problems = GuestMarkupScan.scanStructured(object, canary: HostileGuest.canary)
             #expect(problems.isEmpty, "\(uri): \(problems)")
+            let schema = try #require(schemas.first { $0.uriTemplate == template }?.schema)
+            let violations = try SchemaValidator(schema).violations(of: object, mode: .strict)
+            #expect(violations.isEmpty, "\(uri): \(violations)")
         }
     }
 

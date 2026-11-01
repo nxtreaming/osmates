@@ -63,7 +63,7 @@ import Testing
             JobStatus(
                 id: JobID(), kind: .run, summary: "Run true in a clone of dev", machine: "dev", state: .succeeded,
                 result: .run(result)))
-        ToolResultCheck.check(rendered)
+        ToolResultCheck.check(rendered, tool: "vm_run")
         return rendered
     }
 

@@ -6,7 +6,8 @@ import Testing
 
 // osmatesd asks a running machine's worker how busy it is, and no other's (ADR-0076).
 extension VirtualMachineSupervisorTests {
-    static let activity = MachineActivity(seconds: 5, guestCPUs: 2, guestBusy: 0.03, macCPU: 0.12, watts: nil)
+    static let activity = MachineActivity(
+        elapsed: .milliseconds(5_000), guestCPUs: 2, guestBusy: 0.03, macCPU: 0.12, watts: nil)
 
     @Test func showsTheActivityOfARunningMachine() async throws {
         let supervisor = makeSupervisor()

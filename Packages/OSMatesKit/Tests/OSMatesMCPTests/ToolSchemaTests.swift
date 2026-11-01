@@ -7,7 +7,6 @@ import Testing
 // What clients and model APIs reject in tool schemas (ADR-0036), collected from the rules of the Claude API, Amazon
 // Bedrock, Gemini and OpenAI and from schemas they turned down:
 // - the Claude API and OpenAI refuse a root that is not an object, or with anyOf, oneOf, allOf, not or enum;
-// - Claude Code drops every tool of a server when one outputSchema's root is not an object;
 // - Gemini wants one string type on every node, and enum only on strings;
 // - Codex keeps a schema whole only under 5,000 bytes, and names must fit ^[a-zA-Z0-9_-]{1,64}$;
 // - Claude Code cuts the instructions and a description it loads up front at 4,096 characters;
@@ -37,9 +36,6 @@ enum ToolSchemaRules {
             found.append("the description has \(tool.description.utf16.count) characters")
         }
         found += root(tool.inputSchema, "inputSchema")
-        if let output = tool.outputSchema {
-            found += root(output, "outputSchema")
-        }
         if let size = try? JSONEncoder().encode(tool.inputSchema).count, size >= maximumSize {
             found.append("inputSchema is \(size) bytes")
         }
@@ -102,6 +98,21 @@ enum ToolSchemaRules {
         let tool = try #require(VirtualMachineToolbox.allTools.first { $0.name == name })
 
         #expect(ToolSchemaRules.violations(of: tool) == [])
+    }
+
+    // ToolOutputs holds the output schemas; tools/list stays within ADR-0120's budget without them (ADR-0130).
+    @Test(.timeLimit(.minutes(1)), arguments: AgentProfile.allCases)
+    func outputSchemasStayOutOfToolsList(_ profile: AgentProfile) async throws {
+        let modern = Harness(profile: profile, instructions: VirtualMachineToolbox.instructions)
+        let legacy = Harness(profile: profile, instructions: VirtualMachineToolbox.instructions)
+        try await legacy.initializeLegacy("2025-11-25")
+        for listing in [try await modern.modern(1, "tools/list"), try await legacy.request(2, "tools/list")] {
+            let tools = try #require(listing["result"]?["tools"]?.arrayValue)
+            #expect(!tools.isEmpty)
+            for tool in tools {
+                #expect(tool["outputSchema"] == nil, "\(tool["name"]?.stringValue ?? "")")
+            }
+        }
     }
 
     @Test func vmStopTakesForce() throws {
@@ -255,11 +266,11 @@ enum ToolSchemaRules {
                     "e": ["type": "string", "description": .string(String(repeating: "a", count: 1025))],
                 ],
             ],
-            outputSchema: ["oneOf": []], annotations: [:])
+            annotations: [:])
 
         let violations = ToolSchemaRules.violations(of: bad)
 
-        #expect(violations.count == 10, "\(violations)")
+        #expect(violations.count == 8, "\(violations)")
         #expect(violations.contains("the description has 1025 characters"))
         #expect(violations.contains("inputSchema.e has a description of 1025 characters"))
     }

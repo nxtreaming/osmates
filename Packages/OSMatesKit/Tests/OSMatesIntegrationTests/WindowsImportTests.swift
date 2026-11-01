@@ -405,6 +405,10 @@ struct ImportCase {
     // The source as `vm import` takes it, with the suite's password; the new machine's name.
     mutating func imports(_ source: URL, _ options: [String]) throws -> String {
         let imported = name("import")
+        // `finished` holds the survey to cli/vm/import.check.json (ADR-0130).
+        let survey = try IntegrationEnvironment.run(
+            environment.cli, ["vm", "import", source.path, "--check", "--json"])
+        #expect(survey.contains("\"leftBehind\""), "\(survey)")
         let started = ContinuousClock.now
         let output = try IntegrationEnvironment.run(
             environment.cli, ["vm", "import", source.path, "--name", imported] + options,

@@ -118,7 +118,8 @@ extension VirtualMachineToolboxDiskTests {
 
     @Test func describesTheJobsResult() {
         let moved = DiskGrowthResult(
-            before: 64 << 30, after: 80 << 30, movedRecovery: 5_368_664_064, askedGuestAgain: false, seconds: 41.6)
+            before: 64 << 30, after: 80 << 30, movedRecovery: 5_368_664_064, askedGuestAgain: false,
+            elapsed: .milliseconds(41_600))
         #expect(
             VirtualMachineToolbox.describe(
                 moved, of: "mac", info: "`osmates vm info mac`", events: "`osmates vm events mac`"
@@ -126,7 +127,8 @@ extension VirtualMachineToolboxDiskTests {
                 == "Grew the disk of mac to 80 GiB in 42 s after moving its recovery container to the disk's end "
                 + "(5 GiB written). Its guest grows its system volume to fill it at its next start; `osmates vm info "
                 + "mac` shows it until then and why, and `osmates vm events mac` says when the volume grew.")
-        let again = DiskGrowthResult(before: 80 << 30, after: 80 << 30, askedGuestAgain: true, seconds: 0)
+        let again = DiskGrowthResult(
+            before: 80 << 30, after: 80 << 30, askedGuestAgain: true, elapsed: .milliseconds(0))
         #expect(
             VirtualMachineToolbox.describe(again, of: "mac", info: "vm_info", events: "vm_events").description
                 == "mac's guest grows its system volume at its next start if it does not fill the disk; vm_info shows "

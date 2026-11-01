@@ -715,8 +715,10 @@ import Testing
     // stopped one shows none (ADR-0076).
     @Test func followsTheSelectedMachinesActivityWhileActive() async throws {
         let dev = try await machine("dev")
-        let first = MachineActivity(seconds: 5, guestCPUs: 2, guestBusy: 0.03, macCPU: 0.12, watts: 0.4)
-        let second = MachineActivity(seconds: 5, guestCPUs: 2, guestBusy: 0.97, macCPU: 2.01, watts: 9.5)
+        let first = MachineActivity(
+            elapsed: .milliseconds(5_000), guestCPUs: 2, guestBusy: 0.03, macCPU: 0.12, watts: 0.4)
+        let second = MachineActivity(
+            elapsed: .milliseconds(5_000), guestCPUs: 2, guestBusy: 0.97, macCPU: 2.01, watts: 9.5)
         control.activityResult = first
         try await runMachine(dev)
         let model = makeModel()

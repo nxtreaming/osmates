@@ -1,0 +1,99 @@
+import Foundation
+import OSMatesAPI
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesTesting
+import Testing
+
+@testable import OSMatesMCP
+
+// job_status gives any kind of job's result, each in the branch its case titles (ADR-0130 point 7).
+@Suite(.timeLimit(.minutes(1))) struct JobStatusOutputTests {
+    struct TestFailure: Error {}
+
+    let toolbox: VirtualMachineToolbox
+    let status = VirtualMachineStatus(id: VirtualMachineID(), name: "dev", state: .running)
+    let snapshot = SnapshotRecord(
+        name: "clean", includesMemory: false,
+        hardware: MachineHardware(cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, display: nil),
+        partitionGrowth: PartitionGrowth(diskSize: 16 << 30, problem: HostileGuest.hostile))
+    let transfer = TransferResult(
+        destination: "/Users/dat/out.txt", bytes: 4, files: 1, verification: Verification(.verified, "Read back."))
+
+    init() {
+        let supervisor = VirtualMachineSupervisor(
+            networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: .fake(),
+            hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(), processIdentifier: 1, version: "1")
+        toolbox = VirtualMachineToolbox(
+            service: supervisor,
+            jobs: JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem()),
+            recognizer: FakeTextRecognizer(), session: 1, openFile: { _ in throw TestFailure() },
+            openSource: { _ in throw TestFailure() })
+    }
+
+    // A new kind of job fails to build here until it has a sample.
+    func sample(_ kind: JobResult.EncodedCase, in folder: URL) throws -> JobResult {
+        let exited = GuestProcessState(isRunning: false, exitCode: 0)
+        return switch kind {
+        case .machine: .machine(HostileGuest.configuration(name: "dev"))
+        case .deleted: .deleted(creation: true)
+        case .started:
+            .started(
+                status, guest: FakeGuestAgent.info,
+                readiness: GuestReadiness(network: .connected, clock: .synced(offsetMilliseconds: 3)))
+        case .suspended: .suspended(status)
+        case .snapshot: .snapshot(snapshot)
+        case .reverted: .reverted(RevertResult(status: status, savedBefore: snapshot))
+        case .process: .process(exited)
+        case .run: .run(RunResult(clone: "dev-run-1", exit: exited, copiedOut: [transfer]))
+        case .transfer: .transfer(transfer)
+        case .clipboard: .clipboard(ClipboardFileCopy(paths: [HostileGuest.hostile], bytes: 12))
+        case .compaction:
+            .compaction(
+                DiskCompaction(
+                    extentsBefore: 9_000, extentsAfter: 3, bytesWritten: 8 << 30, elapsed: .milliseconds(41_600)))
+        case .diskGrowth:
+            .diskGrowth(
+                DiskGrowthResult(before: 8 << 30, after: 16 << 30, askedGuestAgain: false, elapsed: .milliseconds(900)))
+        case .workspace:
+            .workspace(
+                WorkspaceRecord(
+                    folder: "/Users/dat/work", guestPath: "/root/work", isGitWorkTree: true, files: 1, bytes: 1))
+        case .workspaceDiff: .workspaceDiff(try GuestDataMarkingTests.hostileDiff(in: folder, returnPaths: 3))
+        }
+    }
+
+    @Test(arguments: JobResult.EncodedCase.allCases)
+    func aSucceededJobMeetsItsBranch(_ kind: JobResult.EncodedCase) async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "job-status-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let result = try sample(kind, in: folder)
+        #expect(result.encodedCase == kind)
+        let rendered = try await toolbox.render(
+            JobStatus(
+                id: JobID(), kind: .execute, summary: "Run true in dev", machine: "dev", state: .succeeded,
+                result: result))
+        ToolResultCheck.check(rendered, tool: "job_status")
+
+        guard case .schema(let whole) = try ToolOutputs.output(of: "job_status") else {
+            Issue.record("job_status has no schema")
+            return
+        }
+        var branch = try #require(whole.anyOf?.first { $0.title == kind.rawValue })
+        branch.definitions = whole.definitions
+        let structured = try #require(rendered.structuredContent)
+        let violations = try SchemaValidator(branch).violations(of: JSONEncoder().encode(structured), mode: .strict)
+        #expect(violations.isEmpty, "\(kind): \(violations)")
+    }
+
+    @Test func everyCaseAndTheHandleHaveABranch() throws {
+        guard case .schema(let whole) = try ToolOutputs.output(of: "job_status") else {
+            Issue.record("job_status has no schema")
+            return
+        }
+        #expect(
+            whole.anyOf?.compactMap(\.title)
+                == [JobState.running.rawValue] + JobResult.EncodedCase.allCases.map(\.rawValue))
+    }
+}
