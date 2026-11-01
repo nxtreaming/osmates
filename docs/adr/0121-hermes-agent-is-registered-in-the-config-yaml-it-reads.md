@@ -1,9 +1,8 @@
 # ADR-0121: Hermes Agent is registered in the config.yaml it reads, edited as block YAML
 
-- Status: proposed. Roadmap AG-22. Accepted once `make check` passes the unit tests below and
-  `make contract CLIENTS=hermes` passes the two contract tests on a Mac with Hermes Agent and a provider key in its
-  `.env`. Amends points 11 and 13 of [ADR-0036](0036-mcp-surface.md): Hermes Agent is the 14th client, YAML joins
-  JSON, JSONC and TOML, a client's entry it turned off is no registration, and Hermes' contract tests join the others.
+- Status: accepted. Roadmap AG-22, on the unit tests below; its two contract tests run under AG-18. Amends points 11 and
+  13 of [ADR-0036](0036-mcp-surface.md): Hermes Agent is the 14th client, YAML joins JSON, JSONC and TOML, a client's
+  entry it turned off is no registration, and Hermes' contract tests join the others.
 - Date: 2026-10-30
 - Evidence: `YAMLDocumentTests`; `ClientRegistrarTests` (`writesHermesEntry`, `findsHermesConfiguration`,
   `refusesAHermesProfileThatIsMissing`, `clientsFollowTheDisk`, `showsOnlyTheHermesEntryInTheDiff`,

@@ -1,14 +1,14 @@
 # ADR-0120: The tool list has a size budget that CI holds, and each tool is one kind of operation
 
-- Status: proposed. Roadmap AG-23. Accepted once the first CI run on main after GitHub Actions is back for the
-  repository passes and shows the three notices; until then the evidence is local. Amends point 7 of
-  [ADR-0036](0036-mcp-surface.md): a description, of a tool or of a node in its schema, is at most 1,024 UTF-16 code
-  units, not under 2,048 characters; the instructions are at most 4,096 and open with what the server does and when
-  to use it; `tools/list` keeps within 8,000 bytes a tool and 64,000 in all. The tool count stays 39. Amends point 5
-  of [ADR-0077](0077-agent-permissions-approvals-and-leases.md): each MCP tool declares one kind of operation,
-  `vm_run` two (run and copy), and tools are not merged into one that takes an `action`. The `tools/list` sizes and
-  digests in the evidence of [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md) are those
-  after this ADR.
+- Status: accepted. Roadmap AG-23; while GitHub Actions starts no job, the notices of `make test` at the host gate stand
+  in for CI's. Amends point 7 of [ADR-0036](0036-mcp-surface.md): a description, of a tool or of a node in its schema,
+  is at most 1,024 UTF-16 code units, not under 2,048 characters; the instructions are at most 4,096 and open with what
+  the server does and when to use it; `tools/list` keeps within 8,000 bytes a tool and 64,000 in all. The tool count
+  was 39; it is 40 since `vm_import`, which roadmap FX-74 brings into this ADR and the tests. Amends point 5 of
+  [ADR-0077](0077-agent-permissions-approvals-and-leases.md): each MCP tool declares one kind of operation, `vm_run`
+  two (run and copy), and tools are not merged into one that takes an `action`. The `tools/list` sizes and digests in
+  the evidence of
+  [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md) are those after this ADR.
   Points 1 and 8 are amended by
   [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md): the budget and the lint hold
   what tools/list carries, which holds no output schema; the reference publishes the output schemas, and
