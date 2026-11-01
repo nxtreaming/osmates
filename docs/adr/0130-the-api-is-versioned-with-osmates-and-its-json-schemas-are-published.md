@@ -27,8 +27,11 @@
   - [ADR-0006](0006-project-structure-and-tooling.md): the module `OSMatesAPI`, `make api-baseline`,
     `scripts/check-schemas.py` with `scripts/jsonschema-requirements.txt`, and CI's baseline step and Schemas job;
   - with part 2, points 1 and 8 of [ADR-0120](0120-the-tool-list-has-a-size-budget-that-ci-holds.md): the budget and
-    the lint hold what tools/list carries, and output schemas are not in it.
-- Date: 2026-10-31
+    the lint hold what tools/list carries, and output schemas are not in it;
+  - with part 2, point 16 of [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md):
+    `vm import --check --json` prints `ImportSurvey` as a declared alternative, `vm_import`'s check gives it as
+    structured content, and `--preparation-disc` takes no `--json`.
+- Date: 2026-10-31; part 2 2026-11-01
 - Evidence, part 1: `CommandLineFailureTests` (every failure in text and JSON, its status, the error object as one line,
   a guest's U+2028, `namesEveryExitStatus`, `aProgramsEndFitsAnExitStatus` with 256, 381, a negative status, signal 40
   and signals no guest has, `aLineOfJSONLinesIsOneLine`), `CommandLineRecoveryTests`, `CommandLineCopyTests` through
@@ -47,17 +50,37 @@
   `otherBuild`, `GuideTests.siteLinkProblemsAreTheSitesPages` with a schema link. `make docs-reference` writes the same
   files twice without `osmatesd`. In the group run on the host, `IntegrationTests.APIErrors` reads the error objects of
   a missing machine from `vm info` and `vm exec`, of a stopped machine, of a refusal while running (65, `wrongInput`),
-  the usage text of a wrong command line (64), and the events of a machine it makes as JSON Lines. To come with part 2:
-  `TypeSchemaTests`, `DomainSchemasTests`, `SchemaValidatorTests`, `GuestFieldsSchemaTests`, `ToolOutputsTests`,
-  `ToolSchemaTests.outputSchemasStayOutOfToolsList`, strict validation of every MCP test result and of every `--json`
-  output the group run reads.
+  the usage text of a wrong command line (64), and the events of a machine it makes as JSON Lines.
+- Evidence, part 2, unit tests: `TypeSchemaTests` (required and optional properties, nested types as `$defs` by name, a
+  tree as a `$ref`, sets, maps with a `CaseIterable` key, formats, a described `JobID` inside a synthesized struct, an
+  `EncodedCases` enum as `oneOf` with labels, `_0` and `{}`, `HostText` in both forms, and each refusal with its type
+  and path, a map keyed by a plain struct, an optional in an array, an `init(from:)` that decodes nothing and a type
+  that needs a value of itself among them), `DomainSchemasTests` (each described type's placeholder round-trips and its
+  samples validate strictly in both forms; `trailLines`: lines `AuditLine` writes, a guest's strings and a cut detail
+  among them, meet `AuditTrailLine`'s schema and decode as it), `VirtualMachineIDTests`, `SchemaValidatorTests`,
+  `APIDocumentTests.aCommandCarriesItsOutputsAndTheToolsSortByName`, `APICompatibilityTests.outputsReadFromTheirFiles`
+  (a command's output and alternative, both error objects, a tool's output and a resource's schema, each both ways) and
+  `anyOfBranchesByTitle`, `ReferenceVocabularyTests` (an argv's command with the default subcommands, each command's
+  form, checks and alternative, and every schema path `api.json` names opens), `GuestFieldsSchemaTests`,
+  `ToolOutputsTests`, `JobStatusOutputTests` (a succeeded job of every `JobResult` case meets its titled branch of
+  `job_status`), `ToolSchemaTests.outputSchemasStayOutOfToolsList` (no profile's tools/list, 2026-07-28 or 2025-11-25,
+  has `outputSchema`; `MCPStaticSurfaceTests` prints the digests of ADR-0102 unchanged),
+  `GuestDataMarkingTests.resourcesAreMarked` (the `info` and `events` resources meet their schemas), and
+  `ToolResultCheckTests`: every tool result an MCP test reads validates strictly against its tool's schema, or
+  `mcp/error.json` and the tool's schema for a failed check's fields. A scratch change that added a field to `vm_list`'s
+  result failed 5 MCP tests at the check, and was not committed.
+- Evidence, part 2, the reference: `make docs-reference` writes the same files twice without `osmatesd`.
+- Evidence, part 2, the group run: `IntegrationEnvironment.finished` validates every `--json` output the suites read
+  strictly against the committed schemas, and `IntegrationTests.APIOutputs` (`theHostsOutputs`, `aMachinesOutputs`) runs
+  the `--json` commands no other suite reads, on a library Debian 13 machine, a clone of the Windows base and a clone of
+  the macOS base, one at a time; `IntegrationTests.WindowsImport` reads each source's `vm import --check --json`.
 
 ## Context
 
-- Scripts and agents use two surfaces. The command line: 34 commands take `--json` and print the Codable value they
-  hold, pretty, with sorted keys and ISO 8601 dates. Three of them print one of several types by flag: `vm set`,
-  `vm exec` with `--detach`, `diagnostics` with `--list`. MCP: 39 tools take JSON Schema arguments and answer with
-  text and, unless the result has an image, structured content.
+- Scripts and agents use two surfaces. The command line: 35 commands take `--json` and print the Codable value they
+  hold, pretty, with sorted keys and ISO 8601 dates. Four of them print one of several types by flag: `vm set`,
+  `vm exec` with `--detach`, `vm import` with `--check`, `diagnostics` with `--list`. MCP: 40 tools take JSON Schema
+  arguments and answer with text and, unless the result has an image, structured content.
 - Failures: an `Explanation` with `code`, the `ServiceError` case's name the audit trail records, a `kind` and up to
   two actions ([ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md)). Many paths miss it.
   On the command line, any other error is ArgumentParser's text and 1, a refusal found while a command runs is reported
@@ -142,10 +165,16 @@ schemas and declarations of points 3, 5, 7 and 10, and ADR-0120's amendment. Poi
    - An enum with associated values conforms to `EncodedCases` (Domain): a `String` `CaseIterable` list of its case
      names and `encodedCase`, an exhaustive switch, so a new case does not compile until it is listed. The probe
      decodes each listed case, checks that it decoded that case, and writes a `oneOf` of one-key objects.
-   - A type with hand-written Codable conforms to `SchemaDescribed` (`OSMatesAPI`) and gives its schema in the context
-     asked and a placeholder value: `HostText` is pieces for the command line and one string for agents.
+   - A type with hand-written Codable conforms to `SchemaDescribed` (`OSMatesAPI`) and gives its schema, from the
+     registry it is asked in, whose context it reads, and a placeholder value: `HostText` is pieces for the command
+     line and one string for agents; a range is its two bounds. A type whose `init(from:)` decodes another from the
+     same decoder, as `AuditTrailLine` decodes a record and then its `hash`, needs no description.
+   - A dictionary is an object keyed by `String`, `Int` or a `CodingKeyRepresentable` key, the enum of its names when
+     the key is `CaseIterable`; any other key encodes as an array of pairs and is refused. `VirtualMachineID` is
+     `CodingKeyRepresentable`, so `agents list --json` keys `machineNames` by identifier.
    - `Duration` is refused; outputs hold `Milliseconds` (Domain), an integer count, which part 1 puts in
-     `AccessibilityTree.elapsed` and `SoundLatency`, the outputs that held a `Duration`.
+     `AccessibilityTree.elapsed` and `SoundLatency`, the outputs that held a `Duration`. Part 2 puts it in the
+     `elapsed` of `DiskCompaction`, `DiskGrowthResult` and `MachineActivity`, which held seconds as a `Double`.
    - The probe stops, naming the type and the coding path, on anything else: an unkeyed container that is no
      collection, a raw enum without `CaseIterable`, an `init(from:)` that throws on its placeholders, a listed name
      that is no case, a type without a stable name. The reference then fails and says what to do.
@@ -155,7 +184,8 @@ schemas and declarations of points 3, 5, 7 and 10, and ADR-0120's amendment. Poi
    it the output: `JSONOutput<Output, Alternative>` holds `--json`, a command with one output uses
    `OutputOptions<Output>`, whose alternative is `Never`, and it prints only the declared types.
    - `vm set --json` always prints the machine's info after the change (part 2). `vm exec --detach --json` prints the
-     job, and `diagnostics --list --json` the rows, as declared alternatives.
+     job, `vm import --check --json` the survey, and `diagnostics --list --json` the rows, as declared alternatives.
+     `vm import --preparation-disc` takes no `--json`.
    - `vm events --json` prints JSON Lines, with or without `--follow`. `audit show --json` prints the trail's lines as
      stored, a line that is no record included.
    - `license --json` leaves out a missing license and problem.
@@ -190,14 +220,22 @@ schemas and declarations of points 3, 5, 7 and 10, and ADR-0120's amendment. Poi
    job is `jobCancelled`; a failed check keeps its fields and adds `error`; `null` is left out.
    - Each tool's output schema comes from the same types, in `ToolOutputs` (part 2): `vm_info` is `MachineInfo` in the
      agents' form, with the paths of `GuestFields.machineInfo` as `{"guest_data": ...}`, plus `failure`; a job tool is
-     `anyOf` its running handle and its result with `job`; a tool whose results all have images declares none.
-     `anyOf`, because an open handle matches every result too.
+     an object, `anyOf` its running handle and its result with `job`; `vm_stop`, `screen_capture`, `input_actions` and
+     `control_release`, which answer with text or images only, declare none. `anyOf`, because an open handle matches
+     every result too. `job_status` is the handle or any kind of job's result, each from its own types: a name two of
+     them define apart, as a status in the agents' form after a revert and as `JSONValue(encoding:)` writes it after a
+     suspend, is numbered in `$defs`. A deletion's result names its job too.
+   - A job's result is built once, by an exhaustive switch over `JobResult.EncodedCase`, for its own tool and for
+     `job_status`, so a new kind of job does not compile without its branch. Each branch has a `title`: `running` for
+     the handle, the case's name for a result. `vm_import` is the handle, the machine, or with `check` the survey,
+     titled `check`.
    - tools/list does not carry `outputSchema`: ADR-0120's budget holds what clients load, and the reference carries
      the output schemas.
    - `mcp/error.json` describes a failed call's structured content: `error`, with `job` and `state` for a job. The
      `info` resource is `MachineInfo` in the agents' form, and `events` an array of events.
    - The MCP tests check every result: part 1 that no structured content holds `null` and that an `isError` result has
-     `error` with its message, kind and actions; part 2 a result against its tool's schema, strictly.
+     `error` with its message, kind and actions; part 2 a result against its tool's schema, strictly. A result without
+     structured content has an image. The harness knows each call's tool; `tasks/result` reads as `job_status`.
 8. **Codes.** `code` stays the `ServiceError` case's name, as the audit trail records it. `ServiceError` conforms to
    `EncodedCases`, and its `caseName` reads that list, so the trail, the explanations and `api.json`'s `errorCodes`
    share one list that a new case cannot skip. `ServiceErrorSamples` is keyed by it. An adapter's error that stands for
@@ -226,6 +264,8 @@ schemas and declarations of points 3, 5, 7 and 10, and ADR-0120's amendment. Poi
       one, an output value or case removed; a type or format changed; task support taken away.
     - Additions: any of those added, an optional input or output property, an enum value or case, a bound widened.
     - Other: a default or an annotation changed. Text is not compared, and neither are `$defs` names.
+    - An `anyOf` branch is keyed by its `title`, or by its position when it has none, so a job result added anywhere
+      in `job_status` is an addition.
     - From 1.0.0 the check fails a breaking change while the major is the baseline's, an addition in a patch release
       over the baseline, a version below the baseline's, and a positional `_0` key in any schema. Before 1.0.0 it
       fails nothing.
@@ -266,8 +306,12 @@ Not chosen:
   command runs exits 65 instead of 64 (a check of the command line alone stays 64), a cancelled job exits 1 or 130
   (125 from `osmates run`) instead of 0, `diagnostics` cancelled exits 130, a Windows program's status outside 0 to 255 exits 1 instead of its
   low 8 bits, and with `--json` every failure ends standard error with the error object.
+- With part 2, `vm set --json` prints the machine's info whatever it changed, where `--disk` alone printed the growth
+  and forwards alone the forwards; `agents list --json` keys `machineNames` by identifier instead of an array of
+  pairs; MCP's `vm_delete` result names its `job`, and `vm_import`'s check has structured content; `vm compact --json`,
+  a disk growth's result and `vm info`'s activity give `elapsed` in milliseconds instead of `seconds`.
 - An accessibility tree in a recording made before this change no longer decodes, since its `elapsed` was a `Duration`;
   the recording shows it as unavailable.
-- The repository holds the generated schema files, about 40 inputs now and about 120 with part 2; a change to a shared
-  type rewrites each file that embeds it.
+- The repository holds the generated schema files, 118 with part 2 (1.3 MB); a change to a shared type rewrites each
+  file that embeds it.
 - MCP clients see no change in tools/list.

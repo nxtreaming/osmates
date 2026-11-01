@@ -35,6 +35,10 @@
   - [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): an
     imported machine has no driver record, so its first start takes the snapshot and the pass, and a pass that
     installs the display driver on it sets the display once.
+  Point 16 is amended by
+  [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md): `vm import --check --json`
+  prints `ImportSurvey` as the command's declared alternative, `vm_import`'s check gives it as structured content, and
+  `--preparation-disc` takes no `--json`.
 - Date: 2026-10-31; amended on 2026-11-01 after review: the drop goes through ADR-0122's router, a resume's source
   must read as the same machine, the kept source moved behind a port, and the points below marked so. Amended again on
   2026-11-01: what stayed behind is kept with the machine and said after the import too (point 16), and a machine's

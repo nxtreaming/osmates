@@ -30,8 +30,8 @@
   Collect Diagnostics… and a separator sit between Known Issues and Acknowledgments.
   Points 2 and 7 are amended by
   [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md): `make docs-reference` also
-  writes `docs/reference/api.json` and `docs/reference/schemas/<major>/` from a hidden `osmates api-reference`, and
-  osmates.com serves `docs/reference/schemas` at `/schemas/`.
+  writes `docs/reference/api.json` and `docs/reference/schemas/<major>/` from a hidden `osmates api-reference`,
+  `mcp.json` carries each tool's `outputSchema`, and osmates.com serves `docs/reference/schemas` at `/schemas/`.
 - Date: 2026-10-27
 - Evidence:
   - Unit tests: `GuideTests`, `RequirementsDocumentTests`, `ReleaseNotesTests`, `ClientListingTests`, and

@@ -25,7 +25,7 @@ osmates vm info dev --json
 osmates mcp clients --json
 ```
 
-`vm events --json` and `audit show --json` print one JSON object a line. With `--json`, a command that fails prints its error as a JSON object on the last line of standard error. [Scripts and agents](api.md) has what stays the same from one release to the next.
+`vm events --json` and `audit show --json` print one JSON object a line. With `--json`, a command that fails prints its error as a JSON object on the last line of standard error. [Scripts and agents](api.md) has what stays the same from one release to the next, and the JSON Schema of each output.
 
 ## Check the exit code
 

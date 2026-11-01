@@ -57,7 +57,10 @@
   `type_text` types on the guest's layout and `auto` pastes what it cannot type; `vm_create` takes `edition`,
   `product_key`, `language`, `region`, `keyboard` and `time_zone`.
   Point 2 is amended by [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md):
-  structured content never holds `null`, and every `isError` result carries `error`.
+  structured content never holds `null`, and every `isError` result carries `error`. Points 7 and 9 are amended by
+  ADR-0130 too: each tool's structured content has a published schema,
+  `docs/reference/schemas/<major>/mcp/tools/<tool>/output.json`, which tools/list does not carry, and the `info` and
+  `events` resources have schemas.
   Point 1 is amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md), with
   `vm_import` among the machines: 40 tools.
 - Date: 2026-10-08

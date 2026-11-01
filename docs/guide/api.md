@@ -26,11 +26,20 @@ The API's version is OSMates' version, read as [Semantic Versioning](https://sem
 
 ## Read the output
 
-`--json` prints one JSON value, with sorted keys and ISO 8601 dates. `vm events --json`, with or without `--follow`, and `audit show --json` print JSON Lines instead: one object a line.
+`--json` prints one JSON value, with sorted keys and ISO 8601 dates. `vm events --json`, with or without `--follow`, and `audit show --json` print JSON Lines instead: one object a line. Each command prints one kind of value: `vm set --json` prints the machine's info after every change, its new disk size and forwards too. Three commands print another kind with a flag: `vm exec --detach --json` the job it started, `vm import --check --json` the survey of the machine it would import, and `diagnostics --list --json` the parts the archive would hold.
 
 A string from a guest stays inside its value: control characters, invisible ones, and the line and paragraph separators U+2028 and U+2029 are `\u` escapes, so a tool that splits lines, such as Python's `str.splitlines`, sees one line per value.
 
-`docs/reference/api.json` in the OSMates repository lists the commands with `--json` and their form, the exit statuses and the error codes. Each MCP tool's input schema is a JSON Schema 2020-12 file under `https://osmates.com/schemas/` and the major version, such as https://osmates.com/schemas/0/mcp/tools/vm_exec/input.json for `vm_exec`.
+## Schemas
+
+Every output has a JSON Schema 2020-12 file under `https://osmates.com/schemas/` and the major version, and `docs/reference/api.json` in the OSMates repository indexes them, with the exit statuses and the error codes:
+
+- a command's output, by its path: https://osmates.com/schemas/0/cli/vm/info.json for `vm info --json`, and the flag after a dot for its other output, as `cli/vm/exec.detach.json`; a JSON Lines command's schema describes one line;
+- the error object, `cli/error.json`;
+- an MCP tool's arguments and structured content, `mcp/tools/vm_exec/input.json` and `output.json`, and a failed call's structured content, `mcp/error.json`;
+- the `info` and `events` resources, `mcp/resources/info.json` and `events.json`.
+
+Each file holds the types it uses, so a validator fetches nothing else. Validate with the newest schema of the major version you use: it takes every output of that major. An object may hold properties its schema doesn't list yet; no value is `null`. A result with an image has no structured content; `screen_capture`, `vm_stop`, `input_actions` and `control_release` never have any. A long MCP tool answers with its job, `{"job": ..., "state": "running"}`, or with its result and `job`, so its schema is either, and each branch's `title` names it: `running`, or the kind of result. `audit show --json` prints the trail's lines as stored, and a line that is no record passes as it is.
 
 ## Exit statuses
 
