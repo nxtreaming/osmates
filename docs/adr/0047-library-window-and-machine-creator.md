@@ -48,6 +48,9 @@
   Roadmap FX-46 amends point 9 and the last consequence in place (2026-10-31): macOS's estimated sizes are the
   largest measured, the install counted at the most it holds at once, and the CLI's help, `vm_create` and the
   plugin's skill give no fixed size for macOS's download.
+  Point 9 is amended on 2026-11-01, after a probe beside group run 8's macOS base measured an install's peak: the
+  installer unpacks its files into the user's temporary folder, on the library's volume, and macOS's installed size
+  is that peak rounded up, 33 GiB.
   Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md):
   Start with Basic Display is the Machine menu's Start with Option, for a stopped Windows machine.
   Points 3, 10, 11 and 12 are amended by
@@ -72,7 +75,12 @@
   `MachineTemplateTests.macOSEstimatesCoverTheMeasuredImagesAndInstalls`, `MachineLibraryTests`
   (`estimatesAMacOSDownloadAtTheTemplatesSizeWhenTheServerGivesNone`,
   `estimatesAMacOSDownloadAtTheTemplatesSizeWhenTheNewestImageIsUnknown`),
-  `GuideTests.vmCreateHelpGivesNoMacOSDownloadSize` and `ToolSchemaTests.vmCreateAndTheSkillGiveNoMacOSDownloadSize`
+  `GuideTests.vmCreateHelpGivesNoMacOSDownloadSize` and `ToolSchemaTests.vmCreateAndTheSkillGiveNoMacOSDownloadSize`.
+  Point 9's amendment of 2026-11-01: the probe `macos-install-host-room` beside `make macos-base` of 27.2 (26B123) in
+  group run 8 on main `64cf02b`, which read the Mac's free space, the staging bundle and the installer's open files
+  every 2 seconds and scanned the temporary folders for new files back to back, every 26 to 82 seconds; the base,
+  `macbase-57775c1`, was made in 12 minutes 59 seconds with no refusal for space;
+  `MachineTemplateTests.macOSEstimatesCoverTheMeasuredImagesAndInstalls`.
 
 ## Context
 
@@ -202,18 +210,20 @@ The Human Interface Guidelines ask for:
      - the cloud images' downloads and unpacked sizes are measured. Their installed size, 1 GiB, and Windows' 24 GiB,
        above the 16.8 GiB a Windows base took (roadmap QA-08), are round figures;
      - macOS's are the largest measured, rounded up to a whole GiB (roadmap FX-46). The download is 25 GiB: Apple's
-       server gave 26,637,307,067 bytes for 27.0.1 (26A434) and 25,595,669,503 for 27.2 (26B123) on 2026-10-31.
-       The install is 37 GiB, the largest disk an install ended with plus the largest unpacked part, rounded up. No
-       measured install ended with a larger disk than a new 27.2 machine's, 28,497,457,152 bytes as it joined the
-       library after its set-up boot of 1.5 minutes (2026-10-27). In seven installs of 27.0.1, the Mac's free space
-       also fell 8.6 to 10.8 GiB as each began and came back, 7.8 to 8.8 GiB, as it ended. That matches the restore
-       image's deflated entries unpacked: 10,860,874,764 bytes for 27.0.1 and 9,619,890,716 for 27.2. The disk of
-       `macbase-603f742`, a 27.2 base ([ADR-0112](0112-the-macos-suite-runs-on-a-clone-of-a-base-install.md)), held
-       31,808,606,208 bytes as it joined the library (2026-10-31), under 37 GiB. Its set-up boot of 7.8 minutes
-       probably wrote its 3.3 GB over that 27.2 machine's once the unpacked entries were gone; nothing read its disk
-       as its install ended. A probe beside a later macOS install measures the install's peak on the Mac and the
-       disk as the install ends. Its figure, rounded up, replaces 37 GiB when it is lower; a higher figure, or no
-       answer, goes to the owner.
+       server gave 26,637,307,067 bytes for 27.0.1 (26A434) and 25,595,669,503 for 27.2 (26B123) on 2026-10-31. The
+       install is 33 GiB, the most a measured install held at once, rounded up. Beside the install of a 27.2 base
+       (2026-11-01), the staging bundle and the installer's files peaked as the install ended, at 35,074,187,071 bytes:
+       27,314,786,304 in the bundle and 7,759,400,767 in files the installer had written into
+       `com.apple.Virtualization.Installation.*` in the user's temporary folder, on the library's volume. The largest
+       was 141-12278-173.dmg, 6,484,393,984 bytes, one of the restore image's deflated entries, which unpack to
+       9,619,890,716 bytes for 27.2 and 10,860,874,764 for 27.0.1. All but 0.6 GB of the installer's files went as the
+       install ended, and the Mac's free space rose 7.35 GB in the next 2 seconds. In seven installs of 27.0.1, it fell
+       8.6 to 10.8 GiB as each began and came back, 7.8 to 8.8 GiB, as it ended. The set-up boot that follows took 1.6
+       minutes and wrote 2,280,558,592 bytes more, and the base joined the library with 29,595,344,896. A base's set-up
+       boot writes its growth once all but 0.6 GB of the installer's files are gone, as the 3.3 GB of `macbase-603f742`,
+       a 27.2 base ([ADR-0112](0112-the-macos-suite-runs-on-a-clone-of-a-base-install.md)), did, so its disk does not
+       stack with them. That base's disk held 31,808,606,208 bytes as it joined the library (2026-10-31), the largest a
+       creation has kept.
    - The CLI's help, `vm_create` and the plugin's skill call macOS's download tens of gigabytes, not a number.
      Apple's image changes with each release, and the estimate carries the number (point 13).
    - `MachineRequest.problems(template:host:)` checks a request against its template and the limits of its engine:

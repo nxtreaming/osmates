@@ -32,10 +32,10 @@ make cask-check     # the Homebrew cask through brew style, brew audit and livec
 
 The macOS suite runs only when `OSMATES_MACOS_IPSW` is set, to `latest`, the newest image this Mac supports, or to an
 IPSW file. Alone, it installs: `osmatesd` downloads the image into its image cache once, 25.6 GB (23.8 GiB) for macOS
-27.2, and the machine keeps 28.5 to 31.8 GB (26.5 to 29.6 GiB) more; the install needs about 10 GB more while it
-runs. An IPSW file is copied for the install, so it needs its size again. A creation from macOS 27 or later then boots
-once more and types into its own Terminal to install the guest agent, for a few minutes that need no answer from you;
-typing into its window meanwhile can disturb it
+27.2, and the machine keeps 28.5 to 31.8 GB (26.5 to 29.6 GiB) more; while it runs, the install holds up to 35.1 GB
+(32.7 GiB) with the installer's files in your temporary folder. An IPSW file is copied for the install, so it needs its
+size again. A creation from macOS 27 or later then boots once more and types into its own Terminal to install the
+guest agent, for a few minutes that need no answer from you; typing into its window meanwhile can disturb it
 ([ADR-0080](docs/adr/0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md)).
 `OSMATES_MACOS_IPSW=latest make macos-base` installs a base that way, runs the creation's checks on it and keeps it
 stopped as `macbase-<fingerprint>`, or names the one that already matches the tree and this Mac. With the image
