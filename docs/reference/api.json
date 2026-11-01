@@ -50,24 +50,6 @@
         "output": "schemas/0/cli/job/status.json"
       },
       {
-        "command": "license install",
-        "exitStatuses": [],
-        "form": "value",
-        "output": "schemas/0/cli/license/install.json"
-      },
-      {
-        "command": "license remove",
-        "exitStatuses": [],
-        "form": "value",
-        "output": "schemas/0/cli/license/remove.json"
-      },
-      {
-        "command": "license show",
-        "exitStatuses": [],
-        "form": "value",
-        "output": "schemas/0/cli/license/show.json"
-      },
-      {
         "command": "mcp clients",
         "exitStatuses": [],
         "form": "value",
