@@ -39,7 +39,8 @@ make libtpms        # builds libtpms and OpenSSL's libcrypto for the TPM; build,
 make format         # formats the Swift sources with swift-format and the Rust sources with cargo fmt
 make lint           # checks formatting, and the guest agent with clippy
 make check          # lint and unit tests
-make docs-reference # docs/reference, the CLI and MCP reference, from the build's osmates; CI checks it is committed
+make docs-reference # docs/reference: the CLI and MCP reference, api.json and the schemas, from the build's osmates; CI checks it is committed
+make api-baseline   # the last release's reference into .build/api-baseline, which APIBaselineTests compare with
 make release VERSION=0.2.0   # a notarized release of this commit, with its appcast; CONTRIBUTING lists what it needs
 make publish VERSION=0.2.0   # uploads that release to downloads.osmates.com
 ```

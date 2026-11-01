@@ -1,0 +1,15 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_info/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm"
+  ],
+  "type": "object"
+}

@@ -1930,6 +1930,11 @@
               },
               {
                 "abstract": "console, worker or events.",
+                "allValues": [
+                  "console",
+                  "worker",
+                  "events"
+                ],
                 "defaultValue": "console",
                 "isOptional": true,
                 "isRepeating": false,
@@ -3209,7 +3214,7 @@
               }
             ],
             "commandName": "exec",
-            "discussion": "Put the program after --, so that its options stay its own: osmates vm exec dev -- ls -l /etc. The guest agent runs it with the arguments as given; no shell interprets them. Run a shell for pipes and variables: osmates vm exec dev -- sh -c 'ls | wc -l'. Its output streams to this command's as it comes, --stdin streams this command's input to it, and Control-C interrupts it, or before it started cancels the start and exits 130. A machine that is starting is waited for; while its guest agent does not answer, this command says so every 30 seconds and waits up to a minute, and up to 90 seconds from the start for a guest that writes to its disks before its agent first answers. A program is followed through a silent agent for up to 10 minutes without an answer or a disk write, and an hour in all; then it is left running and its PID named. This command exits with the program's exit status, 128 plus the signal that ended it, 124 when it ran out of time, and 125 when this command or the guest failed, with the reason; nothing is killed then. --detach runs it as a job instead; follow that with `osmates job`.",
+            "discussion": "Put the program after --, so that its options stay its own: osmates vm exec dev -- ls -l /etc. The guest agent runs it with the arguments as given; no shell interprets them. Run a shell for pipes and variables: osmates vm exec dev -- sh -c 'ls | wc -l'. Its output streams to this command's as it comes, --stdin streams this command's input to it, and Control-C interrupts it, or before it started cancels the start and exits 130. A machine that is starting is waited for; while its guest agent does not answer, this command says so every 30 seconds and waits up to a minute, and up to 90 seconds from the start for a guest that writes to its disks before its agent first answers. A program is followed through a silent agent for up to 10 minutes without an answer or a disk write, and an hour in all; then it is left running and its PID named. This command exits with the program's exit status, 1 for one outside 0 to 255 as a Windows program's can be, which --json gives whole, 128 plus the signal that ended it, 124 when it ran out of time, and 125 when this command or the guest failed, with the reason; nothing is killed then. --detach runs it as a job instead; follow that with `osmates job`.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -4295,7 +4300,7 @@
           }
         ],
         "commandName": "run",
-        "discussion": "Clones the machine, or the snapshot that --snapshot names, starts the clone, copies --copy-in files in, runs the program, copies --copy-out files out whether it succeeded or not, and deletes the clone whatever happens; a clone the person took control of stays until they give it back, close its window or stop it. --workspace copies a folder in as `osmates workspace push` does, before --copy-in, and takes its diff after --copy-out, to --diff or OSMates' folder of diffs; a diff that fails keeps the clone, named here. With --desktop, a clone at its login screen is signed in first with the source's password. The source machine does not change. The program's output streams here as it comes. A clone that boots slowly is waited for while it writes to its disks, up to 10 minutes, and a program whose guest agent does not answer is followed as `vm exec` follows one. This command exits with the program's exit status, 128 plus the signal that ended it, 124 when it ran out of time, and 125 when the run failed, with the reason. Control-C stops it and deletes the clone; one the person took control of stays, without its workspace. A macOS clone is refused while two macOS machines run, unless --queue has it wait for one of them to stop.",
+        "discussion": "Clones the machine, or the snapshot that --snapshot names, starts the clone, copies --copy-in files in, runs the program, copies --copy-out files out whether it succeeded or not, and deletes the clone whatever happens; a clone the person took control of stays until they give it back, close its window or stop it. --workspace copies a folder in as `osmates workspace push` does, before --copy-in, and takes its diff after --copy-out, to --diff or OSMates' folder of diffs; a diff that fails keeps the clone, named here. With --desktop, a clone at its login screen is signed in first with the source's password. The source machine does not change. The program's output streams here as it comes. A clone that boots slowly is waited for while it writes to its disks, up to 10 minutes, and a program whose guest agent does not answer is followed as `vm exec` follows one. This command exits with the program's exit status, 1 for one outside 0 to 255 as a Windows program's can be, 128 plus the signal that ended it, 124 when it ran out of time, and 125 when the run failed, with the reason. Control-C stops it and deletes the clone; one the person took control of stays, without its workspace. A macOS clone is refused while two macOS machines run, unless --queue has it wait for one of them to stop.",
         "shouldDisplay": true,
         "superCommands": [
           "osmates"
@@ -5280,7 +5285,7 @@
                 "valueName": "limit"
               },
               {
-                "abstract": "Print the trail's own lines, one JSON object a line.",
+                "abstract": "Print machine-readable JSON.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -5300,7 +5305,7 @@
               }
             ],
             "commandName": "show",
-            "discussion": "--newest-first reads the trail from its end back, which takes no machine or session.",
+            "discussion": "--newest-first reads the trail from its end back, which takes no machine or session. --json prints the trail's own lines as stored, one record a line.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Usage: docs-reference.sh <osmates> <folder>
 # Writes cli.json and mcp.json, the CLI and MCP reference that osmates.com renders, from a built osmates (ADR-0092).
-# Neither needs osmatesd, and neither depends on the home folder.
+# api.json and schemas/<major>/ hold the API's statuses, codes and schemas (ADR-0130). None needs osmatesd or the home.
 
 die() {
     echo "error: $*" >&2
@@ -84,4 +84,46 @@ jq -S -n --slurpfile clients "$WORK/clients.json" \
         clients: $clients[0]
     }' >"$WORK/mcp.json"
 
-mv "$WORK/cli.json" "$WORK/mcp.json" "$FOLDER/"
+# The API's major, the commands with --json or statuses of their own, the statuses and the codes (ADR-0130).
+"$OSMATES" api-reference >"$WORK/api-reference.json"
+MAJOR="$(jq -r .major "$WORK/api-reference.json")"
+[[ "$MAJOR" =~ ^[0-9]+$ ]] || die "osmates api-reference gave no major: $MAJOR"
+
+# Every command with --json declares its form, and only those; every command api.json names is in cli.json.
+jq -r '
+    def commands($path): (.commandName) as $name | ($path + [$name]) as $here
+        | ($here[1:] | join(" ")) as $text
+        | (if [.arguments[]?.names[]?.name] | index("json") then "json \($text)" else empty end),
+          "command \($text)",
+          (.subcommands[]? | commands($here));
+    .command | commands([])' "$WORK/cli.json" | sort >"$WORK/cli-commands"
+grep '^json ' "$WORK/cli-commands" | sed 's/^json //' >"$WORK/json-commands"
+jq -r '.cli.commands[] | select(.form) | .command' "$WORK/api-reference.json" | sort >"$WORK/declared"
+cmp -s "$WORK/json-commands" "$WORK/declared" ||
+    die "commands with --json and commands that conform to JSONCommand differ: $(diff "$WORK/json-commands" \
+        "$WORK/declared")"
+while read -r command; do
+    grep -qxF "command $command" "$WORK/cli-commands" || die "api-reference names $command, which cli.json lacks"
+done < <(jq -r '.cli.commands[].command' "$WORK/api-reference.json")
+
+# Each tool's input schema as a file of its own, with $schema and its $id, the URL osmates.com serves it at.
+SCHEMAS="$WORK/schemas/$MAJOR"
+URL="https://osmates.com/schemas/$MAJOR"
+while read -r tool; do
+    mkdir -p "$SCHEMAS/mcp/tools/$tool"
+    jq -S --arg tool "$tool" --arg id "$URL/mcp/tools/$tool/input.json" '
+        .tools[] | select(.name == $tool) | .inputSchema
+        | {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": $id} + .' \
+        "$WORK/mcp.json" >"$SCHEMAS/mcp/tools/$tool/input.json"
+done < <(jq -r '.tools[].name' "$WORK/mcp.json")
+
+# api.json indexes the schema files by their paths under docs/reference.
+jq -S --arg major "$MAJOR" --slurpfile tools "$WORK/mcp.json" '
+    . + {mcp: {tools: [$tools[0].tools[] | {name, input: "schemas/\($major)/mcp/tools/\(.name)/input.json"}]}}' \
+    "$WORK/api-reference.json" >"$WORK/api.json"
+
+# Only the current major's folder: an earlier major's stays as its last release left it.
+rm -rf "${FOLDER:?}/schemas/$MAJOR"
+mkdir -p "$FOLDER/schemas"
+mv "$SCHEMAS" "$FOLDER/schemas/$MAJOR"
+mv "$WORK/cli.json" "$WORK/mcp.json" "$WORK/api.json" "$FOLDER/"

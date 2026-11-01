@@ -1,0 +1,267 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/input_actions/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "actions": {
+      "description": "A call types at most 30 seconds of keys, counted at the keyboard's pace, and 27 when it also moves the pointer.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "What to do, by the name Anthropic's computer toolset, OpenAI's computer tool or Gemini's computer use gives it, with that tool's arguments: key with repeat, clicks with modifier text, click with button, drag with path, scroll with scroll_x and scroll_y or with direction and magnitude_in_pixels, keypress with keys, type with press_enter.",
+            "enum": [
+              "key",
+              "keypress",
+              "hotkey",
+              "key_combination",
+              "press_key",
+              "key_down",
+              "key_up",
+              "hold_key",
+              "type",
+              "type_text_at",
+              "mouse_move",
+              "move",
+              "hover_at",
+              "left_click",
+              "right_click",
+              "middle_click",
+              "double_click",
+              "triple_click",
+              "click",
+              "click_at",
+              "left_mouse_down",
+              "left_mouse_up",
+              "mouse_down",
+              "mouse_up",
+              "left_click_drag",
+              "drag",
+              "drag_and_drop",
+              "scroll",
+              "scroll_at",
+              "scroll_document",
+              "wait",
+              "wait_5_seconds",
+              "cursor_position",
+              "screenshot",
+              "take_screenshot",
+              "zoom"
+            ],
+            "type": "string"
+          },
+          "button": {
+            "description": "Default left. back and forward work on Windows machines only.",
+            "enum": [
+              "left",
+              "right",
+              "wheel",
+              "middle",
+              "back",
+              "forward"
+            ],
+            "type": "string"
+          },
+          "clear_before_typing": {
+            "description": "Select and delete first.",
+            "type": "boolean"
+          },
+          "coordinate": {
+            "description": "[x, y]",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "destination_x": {
+            "type": "number"
+          },
+          "destination_y": {
+            "type": "number"
+          },
+          "direction": {
+            "description": "Scroll direction.",
+            "enum": [
+              "up",
+              "down",
+              "left",
+              "right"
+            ],
+            "type": "string"
+          },
+          "duration": {
+            "description": "Seconds, at most 300.",
+            "type": "number"
+          },
+          "end_x": {
+            "type": "number"
+          },
+          "end_y": {
+            "type": "number"
+          },
+          "key": {
+            "description": "One key.",
+            "type": "string"
+          },
+          "keys": {
+            "description": "Keys pressed together, or modifiers held during a pointer action.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "magnitude": {
+            "type": "number"
+          },
+          "magnitude_in_pixels": {
+            "type": "number"
+          },
+          "path": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "press_enter": {
+            "description": "Press Return after typing.",
+            "type": "boolean"
+          },
+          "region": {
+            "description": "[x0, y0, x1, y1], top-left and bottom-right corners in coordinate_space.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "repeat": {
+            "description": "Times to press the keys; default 1.",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "scroll_amount": {
+            "description": "Wheel notches.",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "scroll_direction": {
+            "description": "Scroll direction.",
+            "enum": [
+              "up",
+              "down",
+              "left",
+              "right"
+            ],
+            "type": "string"
+          },
+          "scroll_x": {
+            "description": "Pixels to scroll right, 100 a wheel notch; a guest that scrolls by parts of a notch gets the part.",
+            "type": "number"
+          },
+          "scroll_y": {
+            "description": "Pixels to scroll down, 100 a wheel notch; a guest that scrolls by parts of a notch gets the part.",
+            "type": "number"
+          },
+          "seconds": {
+            "type": "number"
+          },
+          "start_coordinate": {
+            "description": "[x, y]",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "start_x": {
+            "type": "number"
+          },
+          "start_y": {
+            "type": "number"
+          },
+          "text": {
+            "description": "Text to type, keys to press (ctrl+c), or modifiers held during a click or scroll.",
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "coordinate_space": {
+      "description": "display: pixels of what the display shows now (default). screenshot: pixels of a scaled screenshot screenshot_width wide. normalized_1000: 0 to 999 across each side.",
+      "enum": [
+        "display",
+        "screenshot",
+        "normalized_1000"
+      ],
+      "type": "string"
+    },
+    "format": {
+      "description": "Default jpeg.",
+      "enum": [
+        "jpeg",
+        "png"
+      ],
+      "type": "string"
+    },
+    "frame_id": {
+      "description": "The frame_id of the screenshot the coordinates come from, such as 5e0c9b21-1287. A pointer action is refused once the display has shown another size, or the machine started again, since that frame.",
+      "type": "string"
+    },
+    "max_long_edge": {
+      "description": "Longest side of the image in pixels; default 1280.",
+      "maximum": 2576,
+      "minimum": 256,
+      "type": "integer"
+    },
+    "screenshot_after": {
+      "description": "Return a screenshot taken after the actions.",
+      "type": "boolean"
+    },
+    "screenshot_width": {
+      "description": "The width of the screenshot the coordinates are in.",
+      "maximum": 8192,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm",
+    "actions"
+  ],
+  "type": "object"
+}

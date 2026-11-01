@@ -64,6 +64,10 @@ jobs:
       - name: Lint
         run: make lint
 
+      # The last release's docs/reference, which APIBaselineTests in the unit tests compare with (ADR-0130).
+      - name: Fetch the API baseline
+        run: make api-baseline
+
       - name: Unit tests
         run: make test
 
@@ -88,6 +92,22 @@ jobs:
       # The UI tests' plan is compiled too, and runs only with `make uitest` (ADR-0047).
       - name: Build tests for Xcode
         run: make build-tests XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO
+
+  # Every published schema against JSON Schema 2020-12, with jsonschema's pinned wheels (ADR-0130).
+  schemas:
+    name: Schemas
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the schemas
+        run: |
+          python3 -m venv .build/schemas
+          .build/schemas/bin/pip install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: \
+            --no-deps -r scripts/jsonschema-requirements.txt
+          .build/schemas/bin/pip check --disable-pip-version-check
+          .build/schemas/bin/python -I scripts/check-schemas.py docs/reference
 
   # Links between the guides and to the rest of the repository, with their anchors; osmates.com checks the others.
   guide-links:

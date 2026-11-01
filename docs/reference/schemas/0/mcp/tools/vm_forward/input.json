@@ -1,0 +1,29 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_forward/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "add": {
+      "description": "Forwards to add, such as \"8080:80\", \"15353:53/udp\" or \"9000:[::1]:9000\".",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "remove": {
+      "description": "Forwards to remove, such as \"8080\" or \"15353/udp\".",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm"
+  ],
+  "type": "object"
+}

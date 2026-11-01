@@ -1,0 +1,12 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_list/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "include_stopped": {
+      "description": "Default false.",
+      "type": "boolean"
+    }
+  },
+  "type": "object"
+}

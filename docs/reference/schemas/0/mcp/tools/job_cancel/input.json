@@ -1,0 +1,15 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/job_cancel/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "job": {
+      "description": "The job's id.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "job"
+  ],
+  "type": "object"
+}

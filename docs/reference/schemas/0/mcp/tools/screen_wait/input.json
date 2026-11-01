@@ -1,0 +1,57 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/screen_wait/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "description": "Default jpeg.",
+      "enum": [
+        "jpeg",
+        "png"
+      ],
+      "type": "string"
+    },
+    "max_long_edge": {
+      "description": "Longest side of the image in pixels; default 1280.",
+      "maximum": 2576,
+      "minimum": 256,
+      "type": "integer"
+    },
+    "quiet_ms": {
+      "description": "For stable: how long without a new frame; default 500.",
+      "maximum": 10000,
+      "minimum": 50,
+      "type": "integer"
+    },
+    "screenshot": {
+      "description": "Default true.",
+      "type": "boolean"
+    },
+    "since_frame": {
+      "description": "A frame_id from an earlier result. A frame from before the display last changed size, or before the machine started again, counts as changed.",
+      "type": "string"
+    },
+    "timeout_seconds": {
+      "description": "Default 10.",
+      "maximum": 30,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "until": {
+      "description": "Default changed.",
+      "enum": [
+        "changed",
+        "stable"
+      ],
+      "type": "string"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm"
+  ],
+  "type": "object"
+}

@@ -1,0 +1,33 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/type_text/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "method": {
+      "description": "Default auto.",
+      "enum": [
+        "auto",
+        "keys",
+        "paste"
+      ],
+      "type": "string"
+    },
+    "submit": {
+      "description": "Press Return after the text; default false.",
+      "type": "boolean"
+    },
+    "text": {
+      "description": "The text.",
+      "type": "string"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm",
+    "text"
+  ],
+  "type": "object"
+}

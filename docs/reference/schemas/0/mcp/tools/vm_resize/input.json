@@ -1,0 +1,35 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_resize/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "height": {
+      "description": "Pixels; on the engine from 480 to 4095, and for Windows at least 720 times the scale.",
+      "maximum": 8192,
+      "minimum": 320,
+      "type": "integer"
+    },
+    "scale": {
+      "description": "Windows only: 1 for 100%, 2 for 200%; default the machine's.",
+      "maximum": 2,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    },
+    "width": {
+      "description": "Pixels; on the Hypervisor.framework engine a multiple of 8 from 640 to 4088, and for Windows at least 1024 times the scale.",
+      "maximum": 8192,
+      "minimum": 320,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "vm",
+    "width",
+    "height"
+  ],
+  "type": "object"
+}

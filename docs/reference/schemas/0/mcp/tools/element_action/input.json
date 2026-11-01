@@ -1,0 +1,60 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/element_action/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "action": {
+      "description": "What to do.",
+      "enum": [
+        "invoke",
+        "toggle",
+        "expand",
+        "collapse",
+        "select",
+        "set_value",
+        "focus",
+        "scroll_into_view"
+      ],
+      "type": "string"
+    },
+    "coordinate_space": {
+      "description": "display: pixels of what the display shows now (default). screenshot: pixels of a scaled screenshot screenshot_width wide. normalized_1000: 0 to 999 across each side.",
+      "enum": [
+        "display",
+        "screenshot",
+        "normalized_1000"
+      ],
+      "type": "string"
+    },
+    "ref": {
+      "description": "A ref from screen_elements, such as kqzxw41.",
+      "type": "string"
+    },
+    "screenshot_width": {
+      "description": "The width of the screenshot the coordinates are in.",
+      "maximum": 8192,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "timeout_seconds": {
+      "description": "Seconds the guest may take; default 5.",
+      "maximum": 20,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "value": {
+      "description": "For set_value: the text, or the number.",
+      "type": "string"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm",
+    "ref",
+    "action"
+  ],
+  "type": "object"
+}

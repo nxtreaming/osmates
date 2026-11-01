@@ -1,0 +1,41 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_write_file/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "content": {
+      "description": "The file's content.",
+      "type": "string"
+    },
+    "encoding": {
+      "description": "How content is written; default utf-8.",
+      "enum": [
+        "utf-8",
+        "base64"
+      ],
+      "type": "string"
+    },
+    "mode": {
+      "description": "Octal permissions such as 0644 (the default).",
+      "type": "string"
+    },
+    "owner": {
+      "description": "The guest account that owns the file.",
+      "type": "string"
+    },
+    "path": {
+      "description": "Absolute path in the guest.",
+      "type": "string"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm",
+    "path",
+    "content"
+  ],
+  "type": "object"
+}

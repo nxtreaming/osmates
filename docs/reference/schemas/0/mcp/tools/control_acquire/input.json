@@ -1,0 +1,27 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/control_acquire/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "minutes": {
+      "description": "Default 30.",
+      "maximum": 240,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    },
+    "wait_seconds": {
+      "description": "Default 0.",
+      "maximum": 30,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "vm"
+  ],
+  "type": "object"
+}

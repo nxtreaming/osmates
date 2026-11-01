@@ -1,0 +1,19 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_sign_in/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "locked": {
+      "description": "The screen shows the lock screen, for a guest that cannot tell. Default false.",
+      "type": "boolean"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm"
+  ],
+  "type": "object"
+}

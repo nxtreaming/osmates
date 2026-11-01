@@ -351,6 +351,11 @@ import Testing
             return nil
         }
         switch parts.first {
+        // The published schemas, which docs/reference/schemas holds at the same paths (ADR-0130).
+        case "schemas":
+            let file = repository.appending(path: "docs/reference/" + parts.joined(separator: "/"))
+            return FileManager.default.fileExists(atPath: file.path(percentEncoded: false))
+                ? nil : "no schema \(url.path)"
         case "changelog" where parts.count == 1:
             guard let version = url.fragment else { return nil }
             let notes = repository.appending(path: "docs/releases/\(version).md")
@@ -394,6 +399,11 @@ import Testing
         ("https://osmates.com/docs/nope", true, "no guide nope in navigation.json"),
         ("https://osmates.com/docs/known-issues/more", true, "no guide /docs/known-issues/more"),
         ("https://osmates.com/changelog", true, nil),
+        ("https://osmates.com/schemas/0/mcp/tools/vm_exec/input.json", false, nil),
+        (
+            "https://osmates.com/schemas/0/mcp/tools/vm_nope/input.json", false,
+            "no schema /schemas/0/mcp/tools/vm_nope/input.json"
+        ),
         ("https://osmates.com/changelog#0.0.0", true, "docs/releases/0.0.0.md is missing"),
     ]
 

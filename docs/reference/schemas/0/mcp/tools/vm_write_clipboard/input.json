@@ -1,0 +1,23 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_write_clipboard/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "image": {
+      "description": "A PNG image, in base64.",
+      "type": "string"
+    },
+    "text": {
+      "description": "Text to put on the clipboard.",
+      "type": "string"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm"
+  ],
+  "type": "object"
+}

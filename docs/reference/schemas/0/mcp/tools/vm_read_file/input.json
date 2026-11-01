@@ -1,0 +1,32 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_read_file/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "max_bytes": {
+      "description": "Default 32768; vm_pull copies more.",
+      "maximum": 32768,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "offset": {
+      "description": "Where to start, in bytes; default 0.",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "path": {
+      "description": "Absolute path in the guest, such as /etc/hosts or C:\\Windows\\win.ini.",
+      "type": "string"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm",
+    "path"
+  ],
+  "type": "object"
+}

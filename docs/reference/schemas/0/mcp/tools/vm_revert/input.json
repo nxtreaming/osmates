@@ -1,0 +1,26 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_revert/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "snapshot": {
+      "description": "The snapshot's name or identifier.",
+      "type": "string"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    },
+    "wait_seconds": {
+      "description": "How long to wait for the operation before answering with a job to follow; default 20.",
+      "maximum": 30,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "vm",
+    "snapshot"
+  ],
+  "type": "object"
+}
