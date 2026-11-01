@@ -27,6 +27,10 @@
   [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md): the module `OSMatesAPI`,
   `make api-baseline`, `scripts/check-schemas.py` with `scripts/jsonschema-requirements.txt`, and CI's API baseline step
   and Schemas job.
+  Build settings and automation are amended by
+  [ADR-0141](0141-the-license-file-is-withdrawn-and-osmates-says-nothing-about-payment-until-paid-editions-are-decided.md):
+  the Info.plist file holds no type of a license file, and `make release` checks neither `OSMatesLicensing` nor the
+  test key.
 - Date: 2026-10-06
 - Evidence: a survey of the project structure and tooling of open-source macOS apps (2026-10-06)
 

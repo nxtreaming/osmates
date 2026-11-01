@@ -22,6 +22,9 @@
     Answer… opens the question's link in this copy of the app through `AppLinkOpener`;
   - the [threat model](../threat-model.md): any app may open `osmates://update`, which only opens the library with the
     update's sheet.
+  Point 4 is amended by
+  [ADR-0141](0141-the-license-file-is-withdrawn-and-osmates-says-nothing-about-payment-until-paid-editions-are-decided.md):
+  an activation no longer reads a license.
 - Date: 2026-10-29
 - Evidence: `MenuBarContentTests`, `MenuBarPreferenceTests`, the menu bar's tests of `LibraryModelTests`
   (`LibraryModelMenuBarTests.swift`) and its window tests, `ApprovalModelTests.followsOnce`,

@@ -19,13 +19,17 @@
   folder, a package or a disk file an import reads is another app's machine, which opens the import's form, and a
   creation waiting for one takes it dropped on its detail; the form's file row still takes only installation files.
   Point 2's document types stay ISO images and IPSW files, so such a machine comes by a drop.
+  Point 3 and its amendment of ADR-0095's point 8 are amended by
+  [ADR-0141](0141-the-license-file-is-withdrawn-and-osmates-says-nothing-about-payment-until-paid-editions-are-decided.md):
+  no license file is installed, a `.osmateslicense` file is a file like any other, and `LicenseUITests` is gone from
+  the tests still to run.
 - Date: 2026-10-31
 - Evidence: `OpenedFileProblemTests`, `WindowsMediaTests.holdsWindows`, `MachineCreatorOpenedFileTests`,
   `MachineCreatorModelTests.aDroppedFileIsReadAsAChosenOne`, `MachineSettingsModelTests`
   (`theNewestCreationFileWaitsAndIsTakenOnce`), `LibraryModelTests` (`neededFileKind`,
   `aDroppedFileResumesACreationOnlyWhenItIsOfItsKind`), `HandedFilesTests`, `ServiceWordsScanTests`. Still to run:
-  `OpenedFileUITests`, `CreatorUITests`, `InstallUITests.testDropsAnISOOnTheFileRow`, `LicenseUITests`, `AppLinkUITests`
-  and `OnboardingUITests` under `make uitest`.
+  `OpenedFileUITests`, `CreatorUITests`, `InstallUITests.testDropsAnISOOnTheFileRow`, `AppLinkUITests` and
+  `OnboardingUITests` under `make uitest`.
 
 ## Context
 
