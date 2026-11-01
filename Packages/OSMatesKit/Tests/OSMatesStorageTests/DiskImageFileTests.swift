@@ -269,20 +269,131 @@ import Testing
             try HandedCopy(size: 3, progress: { _, _ in }, copyData: full)
                 .run(from: handle.fileDescriptor, name: "win.iso", to: destination)
         }
+        #expect(!FileManager.default.fileExists(atPath: destination.path))
         let unnamed = HandedCopy(size: 3, progress: { _, _ in }, copyData: full, volumeName: { _ in nil })
         #expect(throws: VolumeFilled(volume: destination.deletingLastPathComponent().path)) {
             try unnamed.run(from: handle.fileDescriptor, name: "win.iso", to: destination)
         }
+        #expect(!FileManager.default.fileExists(atPath: destination.path))
     }
 
     @Test func aHandedCopyThatFailsOtherwiseCannotReadTheFile() throws {
         let source = try file("win.iso", "ISO")
         let handle = try FileHandle(forReadingFrom: source)
         defer { try? handle.close() }
+        let destination = folder.appending(path: "staged.iso")
         let copy = HandedCopy(size: 3, progress: { _, _ in }, copyData: { _, _, _ in EIO })
 
         #expect(throws: StorageError.handedFileUnreadable("win.iso", String(cString: strerror(EIO)))) {
-            try copy.run(from: handle.fileDescriptor, name: "win.iso", to: folder.appending(path: "staged.iso"))
+            try copy.run(from: handle.fileDescriptor, name: "win.iso", to: destination)
+        }
+        #expect(!FileManager.default.fileExists(atPath: destination.path))
+    }
+
+    // ADR-0104 point 11: one failed write ends the copy with its errno, whatever fcopyfile returns after QUIT, and
+    // leaves nothing behind.
+    @Test(arguments: [(ENOSPC, ENOSPC), (EDQUOT, EDQUOT), (ENOSPC, ECANCELED), (EIO, EIO)])
+    func aHandedCopyStopsAtTheFirstFailedWrite(_ failure: Int32, _ returned: Int32) throws {
+        let source = try file("win.iso", "ISO")
+        let handle = try FileHandle(forReadingFrom: source)
+        defer { try? handle.close() }
+        let destination = folder.appending(path: "staged.iso")
+        let writes = CopyfileData(stage: COPYFILE_ERR, errno: failure, returning: returned)
+        let copy = HandedCopy(size: 3, progress: { _, _ in }, copyData: writes.copyData)
+        let started = ContinuousClock.now
+
+        let thrown = #expect(throws: (any Error).self) {
+            try copy.run(from: handle.fileDescriptor, name: "win.iso", to: destination)
+        }
+        #expect(ContinuousClock.now - started < .seconds(1))
+        if failure == EIO {
+            #expect(thrown as? StorageError == .handedFileUnreadable("win.iso", String(cString: strerror(EIO))))
+        } else {
+            let volume = try FileMachineStore.volume(holding: folder).name
+            #expect(thrown as? VolumeFilled == VolumeFilled(volume: volume), "\(String(describing: thrown))")
+        }
+        #expect(writes.answers == [COPYFILE_QUIT])
+        #expect(!FileManager.default.fileExists(atPath: destination.path))
+    }
+
+    @Test func aCancelledHandedCopyLeavesNothing() throws {
+        let source = try file("win.iso", "ISO")
+        let handle = try FileHandle(forReadingFrom: source)
+        defer { try? handle.close() }
+        let destination = folder.appending(path: "staged.iso")
+        let writes = CopyfileData(stage: COPYFILE_PROGRESS, errno: 0, returning: ECANCELED)
+        let reported = Mutex<[UInt64]>([])
+        let copy = HandedCopy(
+            size: 3, progress: { copied, _ in reported.withLock { $0.append(copied) } }, copyData: writes.copyData)
+        copy.cancel()
+
+        try copy.run(from: handle.fileDescriptor, name: "win.iso", to: destination)
+
+        #expect(writes.answers == [COPYFILE_QUIT])
+        #expect(reported.withLock { $0 }.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: destination.path))
+    }
+
+    // An empty file's only progress comes after the copy's last cancel check, so this cancel is one the copy missed.
+    @Test func aCancelAsTheCopyEndsLeavesNothing() async throws {
+        let source = try file("empty.iso", "")
+        let handle = try FileHandle(forReadingFrom: source)
+        defer { try? handle.close() }
+        let descriptor = handle.fileDescriptor
+        let destination = folder.appending(path: "staged.iso")
+        let copying = Mutex<Task<Void, any Error>?>(nil)
+        let (held, release) = AsyncStream<Void>.makeStream()
+        let task = Task {
+            for await _ in held { break }
+            try await DiskImageFile.copy(descriptor, name: "empty.iso", to: destination) { _, _ in
+                copying.withLock { $0?.cancel() }
+            }
+        }
+        copying.withLock { $0 = task }
+        release.yield()
+
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(!FileManager.default.fileExists(atPath: destination.path))
+    }
+}
+
+// fcopyfile's data copy, which asks its callback as copyfile_data in Apple's copyfile.c does: after 2 bytes, at `stage`
+// with errno set; CONTINUE writes again, SKIP ends without an error and anything else returns `returning`.
+private final class CopyfileData: Sendable {
+    let stage: Int32
+    let failure: Int32
+    let returning: Int32
+    private let said = Mutex<[Int32]>([])
+
+    init(stage: Int32, errno failure: Int32, returning: Int32) {
+        self.stage = stage
+        self.failure = failure
+        self.returning = returning
+    }
+
+    var answers: [Int32] { said.withLock { $0 } }
+
+    var copyData: HandedCopy.CopyData {
+        { _, output, state in
+            var callback: UnsafeRawPointer?
+            var context: UnsafeMutableRawPointer?
+            copyfile_state_get(state, UInt32(COPYFILE_STATE_STATUS_CB), &callback)
+            copyfile_state_get(state, UInt32(COPYFILE_STATE_STATUS_CTX), &context)
+            guard let callback else { return EINVAL }
+            let status = unsafeBitCast(callback, to: copyfile_callback_t.self)
+            let bytes: [UInt8] = [0x49, 0x53]
+            _ = write(output, bytes, bytes.count)
+            for _ in 0..<100 {
+                errno = self.failure
+                let answer = status(COPYFILE_COPY_DATA, self.stage, state, nil, nil, context)
+                self.said.withLock { $0.append(answer) }
+                switch answer {
+                case COPYFILE_CONTINUE: continue
+                case COPYFILE_SKIP: return 0
+                default: return self.returning
+                }
+            }
+            return ELOOP
         }
     }
 }

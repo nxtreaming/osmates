@@ -350,6 +350,7 @@ final class HandedCopy: Sendable {
     private let copyData: CopyData
     private let volumeName: @Sendable (URL) -> String?
     private let cancelled = Atomic<Bool>(false)
+    private let failedWrite = Atomic<Int32>(0)
 
     init(
         size: UInt64, progress: @escaping @Sendable (UInt64, UInt64) -> Void,
@@ -374,7 +375,11 @@ final class HandedCopy: Sendable {
         }
         let output = open(destination.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
         guard output >= 0 else { throw StorageError.writeFailed(destination.path, String(cString: strerror(errno))) }
-        defer { close(output) }
+        var finished = false
+        defer {
+            close(output)
+            if !finished { unlink(destination.path) }
+        }
         guard let state = copyfile_state_alloc() else {
             throw StorageError.writeFailed(destination.path, "cannot set up the copy")
         }
@@ -384,6 +389,11 @@ final class HandedCopy: Sendable {
             guard let context else { return COPYFILE_CONTINUE }
             let copy = Unmanaged<HandedCopy>.fromOpaque(context).takeUnretainedValue()
             if copy.isCancelled { return COPYFILE_QUIT }
+            // CONTINUE writes the same bytes again, forever on a full volume (copyfile(3)).
+            if stage == COPYFILE_ERR {
+                copy.failedWrite.store(errno, ordering: .relaxed)
+                return COPYFILE_QUIT
+            }
             if what == COPYFILE_COPY_DATA, stage == COPYFILE_PROGRESS {
                 var copied: off_t = 0
                 copyfile_state_get(state, UInt32(COPYFILE_STATE_COPIED), &copied)
@@ -396,16 +406,19 @@ final class HandedCopy: Sendable {
         let code = withExtendedLifetime(self) { copyData(descriptor, output, state) }
         if isCancelled { return }
         guard code == 0 else {
-            if code == ENOSPC || code == EDQUOT {
+            let failed = failedWrite.load(ordering: .relaxed)
+            let cause = failed != 0 ? failed : code
+            if cause == ENOSPC || cause == EDQUOT {
                 let folder = destination.deletingLastPathComponent()
                 throw VolumeFilled(volume: volumeName(folder) ?? folder.path)
             }
-            throw StorageError.handedFileUnreadable(name, String(cString: strerror(code)))
+            throw StorageError.handedFileUnreadable(name, String(cString: strerror(cause)))
         }
         var written = stat()
         guard fstat(output, &written) == 0, UInt64(max(written.st_size, 0)) == size else {
             throw StorageError.shortCopy(name, expected: size, copied: UInt64(max(written.st_size, 0)))
         }
+        finished = true
         progress(size, size)
     }
 }

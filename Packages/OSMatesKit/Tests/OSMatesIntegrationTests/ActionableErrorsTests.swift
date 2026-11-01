@@ -119,13 +119,14 @@ extension IntegrationTests.Library {
         try environment.run(environment.cli, "vm", "delete", name)
     }
 
-    // A 1.44 MB FAT12 image holding EFI/BOOT/BOOTX64.EFI, as raw sectors.
+    // A 1.44 MB FAT12 image holding EFI/BOOT/BOOTX64.EFI, as raw sectors. `create` without a source makes a UDRW
+    // image, and takes -format only with -srcfolder or -srcdevice.
     func x64BootImage(in folder: URL, environment: IntegrationEnvironment) throws -> Data {
         let hdiutil = URL(filePath: "/usr/bin/hdiutil")
         let image = folder.appending(path: "efisys.dmg")
         try environment.run(
             hdiutil, "create", "-quiet", "-size", "1440k", "-fs", "MS-DOS FAT12", "-layout", "NONE", "-volname",
-            "EFISECTOR", "-format", "UDRW", image.path)
+            "EFISECTOR", image.path)
         let mount = folder.appending(path: "efisys", directoryHint: .isDirectory)
         try environment.run(hdiutil, "attach", "-quiet", "-nobrowse", "-mountpoint", mount.path, image.path)
         let boot = mount.appending(path: "EFI/BOOT", directoryHint: .isDirectory)

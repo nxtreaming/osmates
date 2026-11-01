@@ -69,7 +69,8 @@ public protocol MachineStore: Sendable {
 
     // A handed file is read through its descriptor only, and copied from its start, with the bytes copied and the
     // file's size reported as the copy goes. A clone would let the system check osmatesd against the file's folder
-    // (ADR-0047). A copy that fills the volume throws `VolumeFilled` (ADR-0104).
+    // (ADR-0047). A copy that fills the volume throws `VolumeFilled`, and one that does not finish leaves nothing at
+    // `destination` (ADR-0104).
     func size(of file: HandedFile) async throws -> UInt64
     func receive(_ file: HandedFile, at destination: URL, progress: @escaping @Sendable (UInt64, UInt64) -> Void)
         async throws
