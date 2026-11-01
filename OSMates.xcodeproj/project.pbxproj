@@ -19,6 +19,7 @@
 		1B000000000000000000000A /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000000A /* Sparkle */; };
 		1B000000000000000000000B /* OSMatesStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000000B /* OSMatesStorage */; };
 		1B000000000000000000000C /* OSMatesLicensing in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000000C /* OSMatesLicensing */; };
+		1B0000000000000000000126 /* OSMatesReports in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000126 /* OSMatesReports */; };
 		1B0000000000000000000011 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000011 /* OSMatesApplication */; };
 		1B0000000000000000000012 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000012 /* OSMatesDomain */; };
 		1B0000000000000000000013 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000013 /* OSMatesPlatform */; };
@@ -236,6 +237,7 @@
 				1B000000000000000000000A /* Sparkle in Frameworks */,
 				1B000000000000000000000B /* OSMatesStorage in Frameworks */,
 				1B000000000000000000000C /* OSMatesLicensing in Frameworks */,
+				1B0000000000000000000126 /* OSMatesReports in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -409,6 +411,7 @@
 				1A000000000000000000000A /* Sparkle */,
 				1A000000000000000000000B /* OSMatesStorage */,
 				1A000000000000000000000C /* OSMatesLicensing */,
+				1A0000000000000000000126 /* OSMatesReports */,
 			);
 			productName = OSMates;
 			productReference = 0C0000000000000000000031 /* OSMates.app */;
@@ -1349,6 +1352,10 @@
 		1A000000000000000000000C /* OSMatesLicensing */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesLicensing;
+		};
+		1A0000000000000000000126 /* OSMatesReports */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesReports;
 		};
 		1A0000000000000000000038 /* OSMatesSSH */ = {
 			isa = XCSwiftPackageProductDependency;

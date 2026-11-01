@@ -5,11 +5,13 @@ import OSMatesPresentation
 import SwiftUI
 
 // The first launch's one page on the library window: what OSMates is, its background service, a first machine, agents
-// and what OSMates sends. Nothing to accept; the first machine goes online only at Create Debian Machine (ADR-0106).
+// and what OSMates sends. Nothing to accept; the first machine goes online only at Create Debian Machine (ADR-0106),
+// and reports go only once the person turns their switches on (ADR-0126).
 struct WelcomeSheet: View {
     @Environment(WelcomeModel.self) private var welcome
     @Environment(ServiceRegistration.self) private var registration
     @Environment(LibraryModel.self) private var library
+    @Environment(ReportsModel.self) private var reports
     let chooseAnotherSystem: () -> Void
 
     var body: some View {
@@ -132,10 +134,8 @@ struct WelcomeSheet: View {
 
     @ViewBuilder private var privacy: some View {
         @Bindable var welcome = welcome
-        Text(
-            "OSMates has no telemetry and sends no crash reports. It goes online for updates and for the systems you install."
-        )
-        .fixedSize(horizontal: false, vertical: true)
+        Text("OSMates goes online for updates and for the systems you install.")
+            .fixedSize(horizontal: false, vertical: true)
         if welcome.updateChecksAvailable {
             Toggle("Check for updates automatically", isOn: $welcome.checksForUpdates)
                 .accessibilityIdentifier("welcome.updates")
@@ -143,6 +143,31 @@ struct WelcomeSheet: View {
             Text("This build never checks for updates.")
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("welcome.noUpdates")
+        }
+        if !reports.isAvailable {
+            Text("This build doesn't send reports.")
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("welcome.noReports")
+        } else if reports.isManagedOff {
+            Text("Your organization turned reports off for this Mac.")
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("welcome.reportsManaged")
+        } else {
+            Text("It sends crash reports and usage statistics only if you turn them on, here or in Settings > Privacy.")
+                .fixedSize(horizontal: false, vertical: true)
+            Toggle(
+                "Send crash reports",
+                isOn: Binding(
+                    get: { reports.sendsCrashReports }, set: { on in Task { await reports.setCrashReports(on) } })
+            )
+            .accessibilityIdentifier("welcome.crashReports")
+            Toggle(
+                "Send usage statistics",
+                isOn: Binding(
+                    get: { reports.sendsUsageStatistics },
+                    set: { on in Task { await reports.setUsageStatistics(on) } })
+            )
+            .accessibilityIdentifier("welcome.usageStatistics")
         }
         HStack(spacing: 16) {
             Link("Privacy Policy", destination: HelpCommands.privacyPolicy)
