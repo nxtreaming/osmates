@@ -131,7 +131,7 @@ extension VirtualMachineCommand {
         )
         var resume = false
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<MachineConfiguration>
 
         func validate() throws {
             if scale != nil, display == nil {
@@ -258,6 +258,8 @@ extension VirtualMachineCommand {
     }
 
     struct Import: AsyncParsableCommand, JSONCommand {
+        static let alternativeFlag: String? = "check"
+
         static let configuration = CommandConfiguration(
             abstract: "Import a Windows 11 for Arm machine another Mac app made, from its folder or a disk file.",
             discussion: """
@@ -303,11 +305,11 @@ extension VirtualMachineCommand {
         @Option(help: "Go on with the interrupted import of this name, from the path again.")
         var resume: String?
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: JSONOutput<MachineConfiguration, ImportSurvey>
 
         func validate() throws {
             if preparationDisc != nil {
-                guard path == nil, !check, resume == nil else {
+                guard path == nil, !check, resume == nil, !output.json else {
                     throw ValidationError("--preparation-disc saves the disc and takes nothing else.")
                 }
                 return
@@ -334,7 +336,7 @@ extension VirtualMachineCommand {
                 defer { source.closeAll() }
                 let survey = try await service.surveyImport(source)
                 if output.json {
-                    try output.printJSON(survey)
+                    try output.printJSON(alternative: survey)
                 } else {
                     print(VirtualMachineToolbox.describe(survey))
                 }
@@ -422,7 +424,7 @@ extension VirtualMachineCommand {
         @Option(help: "Settings the clone takes together: agent-sandbox.")
         var preset: PresetArgument?
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<MachineConfiguration>
 
         func run() async throws {
             let service = makeService()
@@ -486,7 +488,7 @@ extension VirtualMachineCommand {
         @Argument(help: "The machine's name or identifier.")
         var machine: String
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<DiskCompaction>
 
         func run() async throws {
             let service = makeService()
@@ -508,7 +510,7 @@ extension VirtualMachineCommand {
             }
             let pieces = { (count: Int) in count.formatted(.number.locale(Locale(identifier: "en_US"))) }
             print(
-                "Compacted the disk of \(machine) in \(Int(compaction.seconds.rounded())) s: \(pieces(compaction.extentsBefore)) "
+                "Compacted the disk of \(machine) in \(compaction.elapsed.wholeSeconds) s: \(pieces(compaction.extentsBefore)) "
                     + "pieces before, \(pieces(compaction.extentsAfter)) after, "
                     + "\(compaction.bytesWritten.formatted(.byteCount(style: .file))) written.")
         }
@@ -518,7 +520,7 @@ extension VirtualMachineCommand {
         static let configuration = CommandConfiguration(
             abstract: "List the images machines can be created from, with their defaults.")
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<[MachineTemplate]>
 
         func run() async throws {
             let service = makeService()

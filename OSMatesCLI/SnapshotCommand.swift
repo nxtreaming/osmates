@@ -36,7 +36,7 @@ struct SnapshotCommand: AsyncParsableCommand {
                 """)
         var memory = false
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<SnapshotRecord>
 
         func run() async throws {
             let snapshot = try await makeService().createSnapshot(of: machine, named: name, includingMemory: memory)
@@ -62,7 +62,7 @@ struct SnapshotCommand: AsyncParsableCommand {
         @Argument(help: "The machine's name or identifier.")
         var machine: String
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<[SnapshotDetails]>
 
         func run() async throws {
             let snapshots = try await makeService().snapshots(of: machine, includingReclaimableBytes: true)
@@ -141,7 +141,7 @@ struct SnapshotCommand: AsyncParsableCommand {
         @Flag(inversion: .prefixedNo, help: "Keep the snapshot from automatic deletion.")
         var keep: Bool?
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<SnapshotRecord>
 
         func validate() throws {
             guard name != nil || keep != nil else { throw ValidationError("Give --name, --keep or --no-keep.") }
@@ -187,7 +187,7 @@ struct SnapshotCommand: AsyncParsableCommand {
         @Option(help: "Automatic snapshots kept of each kind, 1 to 50.")
         var keep: Int?
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<SnapshotPolicy>
 
         func run() async throws {
             let service = makeService()

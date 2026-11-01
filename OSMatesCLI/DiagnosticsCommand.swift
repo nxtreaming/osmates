@@ -9,6 +9,8 @@ import OSMatesXPC
 
 // Help > Collect Diagnostics…'s archive from the command line, for the person or an agent with a shell (ADR-0100).
 struct DiagnosticsCommand: AsyncParsableCommand, JSONCommand {
+    static let alternativeFlag: String? = "list"
+
     static let configuration = CommandConfiguration(
         commandName: "diagnostics",
         abstract: "Save a zip of OSMates' logs, reports and versions to attach to an issue.",
@@ -83,7 +85,7 @@ struct DiagnosticsCommand: AsyncParsableCommand, JSONCommand {
     @Flag(help: "Show what each part would hold, and write nothing.")
     var list = false
 
-    @OptionGroup var output: OutputOptions
+    @OptionGroup var output: JSONOutput<DiagnosticsResult, [DiagnosticsPlan.Row]>
 
     func run() async throws {
         let request = try DiagnosticsRequest(
@@ -157,7 +159,7 @@ struct DiagnosticsCommand: AsyncParsableCommand, JSONCommand {
 
     private func printPlan(_ plan: DiagnosticsPlan, parts: Set<DiagnosticsPart>) throws {
         if output.json {
-            try output.printJSON(plan.rows)
+            try output.printJSON(alternative: plan.rows)
             return
         }
         printNow("osmatesd \(plan.osmatesd)")

@@ -11,10 +11,10 @@ struct StatusCommand: AsyncParsableCommand, JSONCommand {
             + "Machine backs up machines, and what an update of OSMates waits for."
     )
 
-    @OptionGroup var output: OutputOptions
+    @OptionGroup var output: OutputOptions<Report>
 
     // What the command prints with --json; `status` only from an osmatesd of this command's build.
-    struct Report: Encodable {
+    struct Report: Codable {
         var installed: AppBuild?
         var service: ServiceIdentity
         var status: ServiceStatus?

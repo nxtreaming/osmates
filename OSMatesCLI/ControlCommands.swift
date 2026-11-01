@@ -123,7 +123,7 @@ extension VirtualMachineCommand {
         @Option(help: "Windows only: 1 for 100%, 2 for 200%; by default the machine's.")
         var scale: Int?
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<DisplayResizeResult>
 
         func run() async throws {
             let result = try await makeService().resizeDisplay(
@@ -165,7 +165,7 @@ extension VirtualMachineCommand {
 
         @OptionGroup var target: MachineArgument
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<[ScreenText]>
 
         func run() async throws {
             let service = makeService()

@@ -50,7 +50,7 @@ struct AuditCommand: AsyncParsableCommand {
         @Option(help: "Show at most this many records.")
         var limit: Int?
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<AuditTrailLine>
 
         func validate() throws {
             guard !newestFirst || (machine == nil && session == nil) else {
@@ -71,7 +71,7 @@ struct AuditCommand: AsyncParsableCommand {
                 next = page.next
                 for entry in page.entries {
                     if output.json {
-                        printNow(entry.text)
+                        output.printStored(entry.text)
                     } else if case .success(let parsed) = AuditLine.parse(Data(entry.text.utf8)) {
                         printNow(parsed.record.description)
                     } else {
@@ -102,7 +102,7 @@ struct AuditCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "List every machine in the trail, deleted ones and throwaway clones among them.")
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<[AuditedMachine]>
 
         func run() async throws {
             let machines = try await makeService().auditMachines()
@@ -149,15 +149,15 @@ struct AuditCommand: AsyncParsableCommand {
             help: "A kept copy of the trail: a .jsonl file or a folder of them. Repeat it for more.")
         var copies: [String] = []
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<Report>
 
-        struct Report: Encodable {
+        struct Report: Codable {
             var trail: AuditVerification
             var copies: [CopyReport]
             var problems: Int
         }
 
-        struct CopyReport: Encodable {
+        struct CopyReport: Codable {
             var path: String
             var files: Int
             var problems: [AuditProblem]

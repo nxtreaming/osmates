@@ -78,7 +78,7 @@ extension MCPCommand {
         static let configuration = CommandConfiguration(
             abstract: "List the AI agents osmates can register with, and the profile each has.")
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<[ClientListing.Client]>
 
         func run() async throws {
             let listing = ClientListing(registrar: makeRegistrar(), executable: try? executablePath())
