@@ -32,8 +32,11 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var forwards: [PortForward]?
     // The disk size the guest's system volume is to fill, which the worker asks its agent for (ADR-0088).
     public var partitionGrowth: UInt64?
-    // Whether a macOS guest gets the MacGuestTools share; a spec file may leave it out, which gives it (ADR-0093).
-    public var macGuestTools: Bool?
+    // Whether this run carries the first-run tools: a macOS guest's MacGuestTools share, or an imported Windows
+    // machine's OSMATES disc. A spec file may leave it out, which gives a macOS guest the share (ADR-0093, ADR-0117).
+    public var guestTools: Bool?
+    // The disc an imported Windows machine carries while `guestTools` is on, last of its disks (ADR-0117).
+    public var guestToolsDisc: URL?
     // The engine's only; a spec file may leave it out, which is muted with the microphone off (ADR-0099).
     public var sound: SoundSettings?
     // A spec file may leave it out, which lets the Mac sleep (ADR-0109).
@@ -72,7 +75,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         generation: MachineGeneration? = nil,
         forwards: [PortForward]? = nil,
         partitionGrowth: UInt64? = nil,
-        macGuestTools: Bool? = nil,
+        guestTools: Bool? = nil,
+        guestToolsDisc: URL? = nil,
         sound: SoundSettings? = nil,
         keepsMacAwake: Bool? = nil,
         guestKeyboards: [String]? = nil,
@@ -100,7 +104,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.generation = generation
         self.forwards = forwards
         self.partitionGrowth = partitionGrowth
-        self.macGuestTools = macGuestTools
+        self.guestTools = guestTools
+        self.guestToolsDisc = guestToolsDisc
         self.sound = sound
         self.keepsMacAwake = keepsMacAwake
         self.guestKeyboards = guestKeyboards
@@ -119,11 +124,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         case .uefi, .macOS:
             guard disks.contains(where: { $0.media == .disk }) else { throw VirtualMachineSpecError.noBootDisk }
         case .firmware(let boot):
-            // The identifier is the machine's SMBIOS UUID, where all zeros and all ones mean none (ADR-0039).
-            let bytes = withUnsafeBytes(of: id.rawValue.uuid, Array.init)
-            guard bytes.contains(where: { $0 != 0 }), bytes.contains(where: { $0 != 0xFF }) else {
-                throw VirtualMachineSpecError.invalidIdentifier(id)
-            }
+            // The identifier is the machine's SMBIOS UUID (ADR-0039).
+            guard id.rawValue.isUsableSystemUUID else { throw VirtualMachineSpecError.invalidIdentifier(id) }
             guard let processor = boot.processor else { throw VirtualMachineSpecError.noProcessor }
             do {
                 try processor.validate()
@@ -188,6 +190,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
             throw VirtualMachineSpecError.invalidRosetta(.notOnThisMachine)
         }
         try validateWindowsDisplayAndDrivers()
+        if guestToolsDisc != nil, boot.engine != .hypervisor {
+            throw VirtualMachineSpecError.guestToolsDiscNotHere
+        }
     }
 
     private func validateWindowsDisplayAndDrivers() throws {
@@ -199,6 +204,17 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         }
         if windowsDriverPass != nil, !isWindowsOnEngine {
             throw VirtualMachineSpecError.driversNotHere
+        }
+    }
+
+    // Sets `guestTools`, and keeps the guest tools' disc last in `disks` exactly when it is on, so that a restore's
+    // discs are the ones its state was saved with (ADR-0117).
+    public mutating func setGuestTools(_ value: Bool?) {
+        guestTools = value
+        guard let guestToolsDisc else { return }
+        disks.removeAll { $0.media == .opticalDisc && $0.image == guestToolsDisc }
+        if value == true {
+            disks.append(.opticalDisc(guestToolsDisc))
         }
     }
 
@@ -475,6 +491,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case driversNotHere
     case driversOnBasicDisplay
     case invalidRosetta(RosettaError)
+    case guestToolsDiscNotHere
 }
 
 extension VirtualMachineSpecError: CustomStringConvertible {
@@ -527,6 +544,8 @@ extension VirtualMachineSpecError: CustomStringConvertible {
             "A start on the basic display installs no drivers."
         case .invalidRosetta(let error):
             error.description
+        case .guestToolsDiscNotHere:
+            "Only a machine on OSMates' engine carries the guest tools' disc."
         }
     }
 }

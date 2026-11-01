@@ -7,6 +7,9 @@ public struct OpenedFile: Identifiable, Sendable {
     public enum Content: Sendable {
         // Opened only for a kind the surface takes, told by its type; the app reads none of its bytes.
         case installationFile(HandedFile, InstallationFileKind)
+        // Another app's machine, a folder, a package or a disk file, walked without following a link, and where it
+        // is (ADR-0117).
+        case machine(HandedSource, URL)
         case otherKind
         case unreadable(any Error)
     }
@@ -21,6 +24,10 @@ public struct OpenedFile: Identifiable, Sendable {
     }
 
     public var installationKind: InstallationFileKind? {
-        if case .installationFile(_, let kind) = content { kind } else { nil }
+        switch content {
+        case .installationFile(_, let kind): kind
+        case .machine: .machine
+        case .otherKind, .unreadable: nil
+        }
     }
 }

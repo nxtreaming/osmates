@@ -393,6 +393,103 @@ import Testing
         _ = try await gate.startJob(.createMachine(byURL), media: nil)
     }
 
+    // Another app's machine is its folder on the Mac, asked about each time; a handed file elsewhere refuses the job
+    // (ADR-0117).
+    @Test func anImportAsksAboutItsFolder() async throws {
+        world.files.hand("Windows 11.vmx", from: "/Users/dat/VMs/Windows 11/Windows 11.vmx")
+        world.files.hand("Windows 11.vmdk", from: "/Users/dat/VMs/Windows 11/Windows 11.vmdk")
+        world.files.hand("other.vmdk", from: "/Users/dat/Elsewhere/other.vmdk")
+        try await world.grant([.lifecycle], on: .newMachines)
+        let gate = world.gate(try await world.session())
+        var request = MachineRequest(template: .windowsImport, name: "win")
+        request.importIdentity = .keep
+        func source(_ names: [String]) -> HandedSource {
+            HandedSource(
+                folder: "/tmp/not-taken", chosen: nil, entries: names,
+                files: names.map { HandedFile(handle: FileHandle.nullDevice, name: $0) })
+        }
+
+        let ticket = try await world.ticket {
+            _ = try await gate.startJob(.createMachine(request), media: source(["Windows 11.vmx", "Windows 11.vmdk"]))
+        }
+        #expect(
+            try await world.question(ticket).subject
+                == .hostFile(path: "/Users/dat/VMs/Windows 11", purpose: "is imported as win"))
+
+        await #expect(throws: ServiceError.invalidInput("The handed files do not lie in one folder.")) {
+            _ = try await gate.startJob(.createMachine(request), media: source(["Windows 11.vmx", "other.vmdk"]))
+        }
+    }
+
+    // An import without a name, and a resume, say what the file is for without a name they do not have yet.
+    func importSource() -> HandedSource {
+        HandedSource(
+            folder: "/Users/dat/VMs/Windows 11", chosen: "Windows 11.vmdk", entries: ["Windows 11.vmdk"],
+            files: [HandedFile(handle: FileHandle.nullDevice, name: "Windows 11.vmdk")])
+    }
+
+    @Test func anUnnamedImportAsksInAWholeSentence() async throws {
+        world.files.hand("Windows 11.vmdk", from: "/Users/dat/VMs/Windows 11/Windows 11.vmdk")
+        try await world.grant([.lifecycle], on: .newMachines)
+        let gate = world.gate(try await world.session())
+        var request = MachineRequest(template: .windowsImport, name: "")
+        request.importIdentity = .keep
+        let ticket = try await world.ticket {
+            _ = try await gate.startJob(.createMachine(request), media: importSource())
+        }
+        #expect(
+            try await world.question(ticket).subject
+                == .hostFile(path: "/Users/dat/VMs/Windows 11/Windows 11.vmdk", purpose: "is imported as a new machine")
+        )
+    }
+
+    @Test func aResumeSaysItResumesTheCreation() async throws {
+        world.files.hand("Windows 11.vmdk", from: "/Users/dat/VMs/Windows 11/Windows 11.vmdk")
+        try await world.grant([.lifecycle], on: .newMachines)
+        let gate = world.gate(try await world.session())
+        let ticket = try await world.ticket {
+            _ = try await gate.startJob(.resumeCreation("windows-11"), media: importSource())
+        }
+        #expect(
+            try await world.question(ticket).subject
+                == .hostFile(
+                    path: "/Users/dat/VMs/Windows 11/Windows 11.vmdk", purpose: "resumes the creation of windows-11"))
+    }
+
+    // An ISO named through a link is the file it leads to, which the person approves (ADR-0047).
+    @Test func anISOThroughALinkAsksAboutItsFile() async throws {
+        world.files.hand("win.iso", from: "/Users/dat/Downloads/Win11_25H2_English_Arm64.iso")
+        try await world.grant([.lifecycle], on: .newMachines)
+        let gate = world.gate(try await world.session())
+        let creation = MachineRequest(
+            name: "win", image: "windows-11", cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30)
+        let ticket = try await world.ticket {
+            _ = try await gate.startJob(
+                .createMachine(creation), media: HandedFile(handle: FileHandle.nullDevice, name: "win.iso"))
+        }
+        #expect(
+            try await world.question(ticket).subject
+                == .hostFile(path: "/Users/dat/Downloads/Win11_25H2_English_Arm64.iso", purpose: "installs win"))
+    }
+
+    @Test func theSurveyAsksAsTheImportDoesAndTheDiscIsThePersons() async throws {
+        world.files.hand("disk.vmdk", from: "/Users/dat/VMs/disk.vmdk")
+        try await world.grant([.lifecycle], on: .newMachines)
+        let gate = world.gate(try await world.session())
+        let ticket = try await world.ticket {
+            _ = try await gate.surveyImport(HandedSource(HandedFile(handle: FileHandle.nullDevice, name: "disk.vmdk")))
+        }
+        #expect(
+            try await world.question(ticket).subject
+                == .hostFile(path: "/Users/dat/VMs/disk.vmdk", purpose: "is read to import a machine"))
+        await #expect(
+            throws: ServiceError.notPermitted(
+                PermissionDenial(operation: "Saving the preparation disc", reason: .personOnly))
+        ) {
+            try await gate.writePreparationDisc(into: FileHandle.nullDevice)
+        }
+    }
+
     // An estimate without a URL reads only the volume.
     @Test func estimatesWithoutAURLAskNothing() async throws {
         let gate = world.gate(try await world.session())

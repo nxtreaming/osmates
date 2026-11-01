@@ -425,33 +425,44 @@ public enum SSHConfiguration {
     public static func text(for entries: [SSHHostEntry], command: URL) -> String {
         let proxy = "\(shellQuoted(command.path).replacing("%", with: "%%")) ssh-proxy"
         let blocks = entries.sorted { $0.names.machine < $1.names.machine }.map { entry in
-            """
+            let user = isPlainUser(entry.user) ? "\n  User \(entry.user)" : ""
+            return """
 
-            Host \(entry.names.served.joined(separator: " "))
-              User \(entry.user)
-              Port 22
-              HostKeyAlias \(alias(of: entry.id))
-              UserKnownHostsFile \(quoted(entry.knownHosts.path))
-              GlobalKnownHostsFile /dev/null
-              StrictHostKeyChecking yes
-              UpdateHostKeys no
-              CheckHostIP no
-              CanonicalizeHostname no
-              IdentityFile \(quoted(entry.identity.path))
-              IdentitiesOnly yes
-              PreferredAuthentications publickey
-              AddKeysToAgent no
-              ForwardAgent no
-              ForwardX11 no
-              ForwardX11Trusted no
-              ControlMaster no
-              ControlPath none
-              ProxyCommand \(proxy) \(entry.id) %p '%r'
-              ProxyUseFdpass yes
+                Host \(entry.names.served.joined(separator: " "))\(user)
+                  Port 22
+                  HostKeyAlias \(alias(of: entry.id))
+                  UserKnownHostsFile \(quoted(entry.knownHosts.path))
+                  GlobalKnownHostsFile /dev/null
+                  StrictHostKeyChecking yes
+                  UpdateHostKeys no
+                  CheckHostIP no
+                  CanonicalizeHostname no
+                  IdentityFile \(quoted(entry.identity.path))
+                  IdentitiesOnly yes
+                  PreferredAuthentications publickey
+                  AddKeysToAgent no
+                  ForwardAgent no
+                  ForwardX11 no
+                  ForwardX11Trusted no
+                  ControlMaster no
+                  ControlPath none
+                  ProxyCommand \(proxy) \(entry.id) %p '%r'
+                  ProxyUseFdpass yes
 
-            """
+                """
         }
         return header + blocks.joined()
+    }
+
+    // An imported machine's name is empty until its agent reports one, and a Windows name may hold a space, which
+    // ssh_config(5) refuses for the whole file. A name that is not one plain token gets no User line, and ssh takes
+    // the person's; a quote, a `%` or a `$` could also reach ProxyCommand's shell through `%r` (ADR-0117).
+    static func isPlainUser(_ user: String) -> Bool {
+        !user.isEmpty
+            && user.unicodeScalars.allSatisfy { scalar in
+                !scalar.properties.isWhitespace && scalar.properties.generalCategory != .control
+                    && !"'\"\\%#$`".unicodeScalars.contains(scalar)
+            }
     }
 
     // A double-quoted argument of ssh_config(5), whose tokens start with `%`.

@@ -74,6 +74,17 @@ import Testing
                 temporary.contains(error.caseName)
                 ? .temporary : wrongInput.contains(error.caseName) ? .wrongInput : .failed
             if case .controlPausedByPerson(_, _, true) = error { continue }
+            // ADR-0117: another app's machine is the wrong input unless it changed while read or its PC is here.
+            if case .importRefused(let problem) = error {
+                let kind: ProblemKind =
+                    switch problem {
+                    case .changedWhileRead: .temporary
+                    case .identityInUse: .failed
+                    default: .wrongInput
+                    }
+                #expect(error.explanation.kind == kind, "\(problem)")
+                continue
+            }
             #expect(error.explanation.kind == expected, "\(error.caseName)")
         }
     }

@@ -166,6 +166,11 @@
         "form": "value"
       },
       {
+        "command": "vm import",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
         "command": "vm info",
         "exitStatuses": [],
         "form": "value"
@@ -351,6 +356,7 @@
     "imageChanged",
     "imageChecksumRequired",
     "imageUnavailable",
+    "importRefused",
     "inputNotSent",
     "installationEnded",
     "installationFailed",
@@ -504,6 +510,10 @@
       {
         "input": "schemas/0/mcp/tools/vm_grow_disk/input.json",
         "name": "vm_grow_disk"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_import/input.json",
+        "name": "vm_import"
       },
       {
         "input": "schemas/0/mcp/tools/vm_info/input.json",

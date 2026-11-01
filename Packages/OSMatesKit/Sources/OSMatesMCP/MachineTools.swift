@@ -125,8 +125,11 @@ extension VirtualMachineToolbox {
                 HostText(
                     host: "\(machine.operatingSystem.rawValue), \(machine.cpuCount) CPUs, "
                         + "\(machine.memorySize >> 30) GiB memory, \(machine.diskSize >> 30) GiB disk, account "
-                        + "\(machine.account.user)" + (machine.source.map { ", from \($0.location ?? $0.image)" } ?? "")
-                        + "."))
+                        + (machine.account.user.isEmpty ? "not known yet" : machine.account.user)
+                        + (machine.source.map { ", from \($0.location ?? $0.image)" } ?? "") + "."))
+            if let imported = machine.imported {
+                lines += ([imported.line] + LeftBehind.listed(imported.leftBehindLines)).map { HostText(host: $0) }
+            }
             if let windows = machine.source?.windows {
                 lines.append(HostText(host: describe(windows)))
             }
@@ -215,7 +218,10 @@ extension VirtualMachineToolbox {
             lines.append(HostText(host: guest.description))
         }
         if info.agentNeverAnswered {
-            lines.append(HostText(host: CloudInitSeed.neverAnsweredHint))
+            let hint =
+                info.configuration?.operatingSystem == .windows
+                ? WindowsAgentDisc.neverAnsweredHint : CloudInitSeed.neverAnsweredHint
+            lines.append(HostText(host: hint))
         }
         if let agent = info.agent {
             lines += describe(agent)
@@ -738,7 +744,7 @@ extension VirtualMachineToolbox {
         }
         let media = try (arguments["installation_media"]?.stringValue ?? imagePath).map(openFile)
         if arguments["resume"]?.boolValue == true {
-            return try await runJob(.resumeCreation(name), arguments, context, media: media)
+            return try await runJob(.resumeCreation(name), arguments, context, media: media.map(HandedSource.init))
         }
         let templateID =
             if case .catalog(let catalogName) = reference { catalogName } else { MachineTemplate.linuxImage.id }
@@ -790,7 +796,63 @@ extension VirtualMachineToolbox {
         // An agent's machine shares nothing with the Mac until the person turns it on (ADR-0045).
         request.clipboard = .off
         try await checkBeforeTheJob(request, template: template)
-        return try await runJob(.createMachine(request), arguments, context, media: media)
+        return try await runJob(.createMachine(request), arguments, context, media: media.map(HandedSource.init))
+    }
+
+    // Another app's Windows machine, read through the descriptors of what the path holds (ADR-0117). `check` reads it
+    // and creates nothing.
+    func importMachine(_ arguments: [String: JSONValue], _ context: MCPCallContext) async throws -> MCPToolOutcome {
+        let path = try Self.string(arguments, "path")
+        guard path.hasPrefix("/") || path.hasPrefix("~") else {
+            throw ToolError("path is an absolute path on this Mac, not \(path).")
+        }
+        let source = try openSource((path as NSString).expandingTildeInPath)
+        if arguments["resume"]?.boolValue == true {
+            return try await runJob(
+                .resumeCreation(try Self.string(arguments, "name")), arguments, context, media: source)
+        }
+        if arguments["check"]?.boolValue == true {
+            let survey = try await service.surveyImport(source)
+            return .result(MCPToolResult(content: [.text(Self.describe(survey))]))
+        }
+        var request = MachineRequest(template: .windowsImport, name: arguments["name"]?.stringValue ?? "")
+        request.cpuCount = arguments["cpus"]?.intValue ?? 0
+        request.memorySize = arguments["memory_gib"]?.intValue.map { UInt64(clamping: $0) << 30 } ?? 0
+        request.diskSize = 0
+        if arguments["new_identity"]?.boolValue == true {
+            guard arguments["system_uuid"] == nil else {
+                throw ToolError("new_identity and system_uuid cannot both be given.")
+            }
+            request.importIdentity = .new
+        } else if let text = arguments["system_uuid"]?.stringValue {
+            guard let uuid = UUID(uuidString: text) else { throw ToolError("system_uuid is not a UUID.") }
+            request.importIdentity = .systemUUID(uuid)
+        } else {
+            request.importIdentity = .keep
+        }
+        request.password = arguments["password"]?.stringValue
+        request.installationFileName = source.name
+        // An agent's machine shares nothing with the Mac until the person turns it on (ADR-0045).
+        request.clipboard = .off
+        return try await runJob(.createMachine(request), arguments, context, media: source)
+    }
+
+    // What the check says: what was found, the identity, what stays behind and the preparation.
+    public static func describe(_ survey: ImportSurvey) -> String {
+        var lines = [survey.sourceLine + ".", survey.identityLine]
+        if let cpus = survey.cpuCount, let memory = survey.memorySize {
+            lines.append("Its settings give \(cpus) CPUs and \(memory >> 30) GiB of memory.")
+        }
+        if survey.preparationNotes.contains(.controller) {
+            lines.append(ImportSurvey.PreparationNote.controller.text)
+        }
+        lines += LeftBehind.listed(survey.leftBehindLines)
+        lines.append("Before the import, in the other app:")
+        lines += ImportSurvey.preparationSteps.enumerated().map { "\($0.offset + 1). \($0.element)" }
+        lines.append(
+            "The preparation disc is saved from the app's import form, or with `osmates vm import "
+                + "--preparation-disc <file>`. " + ImportSurvey.helloOnlyText)
+        return lines.joined(separator: "\n")
     }
 
     // Taken names, an IPSW's minimums and a checksum file beside the image's URL are the job's to find.

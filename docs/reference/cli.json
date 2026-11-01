@@ -526,6 +526,217 @@
             ]
           },
           {
+            "abstract": "Import a Windows 11 for Arm machine another Mac app made, from its folder or a disk file.",
+            "arguments": [
+              {
+                "abstract": "The machine's folder, or one of its disk files.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "path"
+              },
+              {
+                "abstract": "The machine's name; by default from its settings or folder.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "name"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "name"
+                },
+                "shouldDisplay": true,
+                "valueName": "name"
+              },
+              {
+                "abstract": "Give it a new system UUID: Windows sees another PC.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "new-identity"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "new-identity"
+                },
+                "shouldDisplay": true,
+                "valueName": "new-identity"
+              },
+              {
+                "abstract": "The system UUID Prepare for OSMates printed.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "system-uuid"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "system-uuid"
+                },
+                "shouldDisplay": true,
+                "valueName": "system-uuid"
+              },
+              {
+                "abstract": "Number of virtual CPUs; by default its settings', within this Mac's.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "cpus"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "cpus"
+                },
+                "shouldDisplay": true,
+                "valueName": "cpus"
+              },
+              {
+                "abstract": "Memory, such as 8G; by default its settings', within this Mac's.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "memory"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "memory"
+                },
+                "shouldDisplay": true,
+                "valueName": "memory"
+              },
+              {
+                "abstract": "Read the Windows account's password from standard input, for `osmates vm sign-in`.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "password-stdin"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "password-stdin"
+                },
+                "shouldDisplay": true,
+                "valueName": "password-stdin"
+              },
+              {
+                "abstract": "Read the machine and say what comes in and what stays behind, without importing it.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "check"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "check"
+                },
+                "shouldDisplay": true,
+                "valueName": "check"
+              },
+              {
+                "abstract": "Save the OSMATES preparation disc to this file.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "preparation-disc"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "preparation-disc"
+                },
+                "shouldDisplay": true,
+                "valueName": "preparation-disc"
+              },
+              {
+                "abstract": "Go on with the interrupted import of this name, from the path again.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "resume"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "resume"
+                },
+                "shouldDisplay": true,
+                "valueName": "resume"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "import",
+            "discussion": "OSMates reads VMDK disks with a VMX file, .hdd folders, and config.plist bundles with qcow2 or RAW disks, and converts the disk's current state; the source is not changed. The machine keeps the system UUID Windows saw: from the VMX file or config.plist, or the one --system-uuid gives, which the preparation prints. --new-identity gives it a new one, and Windows may ask to activate again. The other app's TPM stays behind, with Windows Hello's PIN and passkeys, and BitLocker asks for its recovery key unless the machine was prepared. Prepare it first: save the disc with --preparation-disc, attach it to the machine in its app, run Prepare for OSMates from its OSMATES drive, and do not start it there again. --check says what was found, what stays behind and the preparation, and creates nothing. An import that was interrupted goes on with --resume and the path again, or goes with `osmates vm delete`.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
             "abstract": "Make a new machine from another, or from one of its snapshots, without copying its disk.",
             "arguments": [
               {

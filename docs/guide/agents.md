@@ -50,6 +50,7 @@ These ask each time:
 
 - a copy between your Mac and a machine, unless you allowed copies in that folder;
 - an installation file or a disk image an agent hands over;
+- another app's machine folder or disk that `vm_import` reads;
 - deleting a machine the agent didn't make.
 
 You can also allow an agent ahead, change what it may do, or take it back. In the app, Window > Agents > Permissions lists each agent's program by its signature, the questions waiting for you, and what each agent may do on each machine. Allow an Agent… picks a program you've seen or one on disk, a machine and what it may do; if the agent may already do something there, it starts from that. Edit… changes one agent's permissions on one machine in one go, and unticking everything revokes them. A machine's own Settings window has the same in its Agents pane. From Terminal:
@@ -162,6 +163,7 @@ The tools cover machines, snapshots, programs, files, workspaces and the clipboa
 - Agents sign in with the password in your Keychain, through `vm_sign_in`. It never appears in a tool result.
 - Keys and buttons a session holds go up when its `osmates mcp` ends, even when it's killed. An action that's still on its way when it's killed is dropped.
 - `vm_create` also makes a Linux machine from an arm64 disk image: an https URL with its `checksum`, or a file on your Mac. `user_data` takes cloud-init user-data.
+- `vm_import` brings in a Windows machine from another Mac app, in the full profile only. `check` reads it without creating anything. You approve its path each time.
 
 ## What the guest returns
 

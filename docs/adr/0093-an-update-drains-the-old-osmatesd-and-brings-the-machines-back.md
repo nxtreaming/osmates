@@ -55,6 +55,9 @@
   [ADR-0134](0134-a-linux-machine-runs-x86-64-programs-through-rosetta-when-the-person-turns-it-on.md):
   a suspension and a memory snapshot also record whether their run had Rosetta's share, which their restore has too; a
   revert to such memory on a Mac without Rosetta starts the reverted disk instead.
+  Point 13 is amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): the first-run
+  tools are a macOS machine's share or an imported Windows machine's disc, and every launch, a resume and a revert
+  included, begins the run its agent's answer marks.
 - Date: 2026-10-27
 - Evidence: `AppBuildTests`, `AppSignatureTests` (`OSMatesSignatureProbe` run from `Contents/Helpers` of an ad hoc
   signed bundle, which is swapped with `renamex_np(RENAME_SWAP)` for another build and for a copy of the same build and

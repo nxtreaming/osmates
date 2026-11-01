@@ -278,6 +278,44 @@ extension AgentGate: VirtualMachineService {
         return try await supervisor.inspectDiskImage(file)
     }
 
+    // Another app's machine is read from a host path the person approves each time (ADR-0117).
+    public func surveyImport(_ source: HandedSource) async throws -> ImportSurvey {
+        try await authorize(.makeMachine(.create), nil)
+        if let path = try approvedPath(of: source) {
+            try await authorize(.hostFile(path, for: "is read to import a machine"), nil)
+        }
+        return try await supervisor.surveyImport(source)
+    }
+
+    // A file the client opened for writing, which only the person's own app and command line hand.
+    public func writePreparationDisc(into file: FileHandle) async throws {
+        try? file.close()
+        throw Self.personOnly("Saving the preparation disc")
+    }
+
+    // What the person approves, by the path a descriptor has: an ISO's or a disk image's file, which a link may have
+    // named, or for another app's machine its one file or the folder all its files lie in, as their entries say. The
+    // client's own folder is never taken (ADR-0117).
+    private func approvedPath(of source: HandedSource?) throws -> String? {
+        guard let source, !source.files.isEmpty else { return nil }
+        if source.folder == nil, let file = source.file {
+            return files.path(of: file)
+        }
+        var folders: Set<String> = []
+        var paths: [String] = []
+        for file in source.files {
+            guard let path = files.path(of: file), path.hasSuffix("/" + file.name) else {
+                throw ServiceError.invalidInput("A handed file is not where its folder's entries say.")
+            }
+            paths.append(path)
+            folders.insert(String(path.dropLast(file.name.count + 1)))
+        }
+        guard folders.count == 1, let folder = folders.first else {
+            throw ServiceError.invalidInput("The handed files do not lie in one folder.")
+        }
+        return source.files.count == 1 ? paths[0] : folder
+    }
+
     // The Mac fetches what an agent names, outside any guest's network rule; only a disk image matching its checksum
     // reaches a machine (ADR-0090).
     public func offeredChecksum(for url: URL) async throws -> URL? {
@@ -438,7 +476,7 @@ extension AgentGate: VirtualMachineService {
 }
 
 extension AgentGate: JobService {
-    public func startJob(_ request: JobRequest, media: HandedFile?) async throws -> JobStatus {
+    public func startJob(_ request: JobRequest, media: HandedSource?) async throws -> JobStatus {
         let request = try agents(request)
         // Only what can delete a machine asks about its snapshots.
         let deletes =
@@ -456,7 +494,7 @@ extension AgentGate: JobService {
         var operations: [AgentOperation]
         do {
             operations = try AgentOperation.classify(
-                request, by: session.client.key, media: media.flatMap(files.path(of:)),
+                request, by: session.client.key, media: try approvedPath(of: media),
                 diffs: supervisor.workspaces()?.diffs.path(percentEncoded: false) ?? ""
             ) { name in
                 guard let found = facts[name] else { throw ServiceError.noSuchMachine(name) }

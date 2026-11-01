@@ -297,6 +297,23 @@ import Testing
             ])
     }
 
+    // An imported machine's account is empty until its agent names one: a push names its folder and no owner
+    // (ADR-0117).
+    @Test func windowsWithoutAnAccountPushesWithoutAnOwner() async throws {
+        var machine = try await runningMachine("win", system: .windows)
+        machine.account.user = ""
+        try await store.update(machine)
+        host[file: "/Users/dat/notes/a.txt"] = Data("a".utf8)
+        await #expect(
+            throws: ServiceError.invalidInput("Name the folder in Windows: the machine has no account name yet.")
+        ) {
+            _ = try await push("/Users/dat/notes", to: "win")
+        }
+        _ = try await push("/Users/dat/notes", to: "win", guestPath: "C:\\Work\\notes")
+        let unpack = try #require(guest.given.withLock { $0.last })
+        #expect(unpack.arguments == ["osmates-agent", "archive", "extract", "--links-as-files", "C:\\Work"])
+    }
+
     // MARK: - Diff
 
     static func record(_ fields: [String: Any]) -> Data {

@@ -9,6 +9,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         // A Windows machine's edition and key (ADR-0115), and the languages, region, keyboards and time zone of a
         // Windows or macOS machine (ADR-0125).
         case edition, productKey, language, region, keyboard, timeZone
+        // An imported machine's system UUID (ADR-0117).
+        case identity
     }
 
     // Why a macOS machine cannot take a keyboard layout (ADR-0125).
@@ -87,6 +89,12 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         // Linux takes none yet; an IPSW older than macOS 27 asks in Setup Assistant.
         case localeNotForSystem
         case localeNeedsSetUp
+        // A Windows machine from another app (ADR-0117).
+        case machineRequired
+        case identityRequired
+        case identityNotForTemplate
+        case systemUUIDNotUsable
+        case notForImport
         // Warnings.
         case memoryLeavesTheMacLittle(left: UInt64)
         case diskLargerThanFreeSpace(available: UInt64)
@@ -239,6 +247,17 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
             "Language, region, keyboard and time zone are for macOS and Windows machines."
         case .localeNeedsSetUp:
             "An IPSW older than macOS 27 asks for the language, region, keyboard and time zone in Setup Assistant."
+        case .machineRequired:
+            "Choose another app's machine folder, or its disk file."
+        case .identityRequired:
+            "An imported machine keeps its system UUID, takes the one you paste, or gets a new identity."
+        case .identityNotForTemplate:
+            "Only a machine from another app takes an identity."
+        case .systemUUIDNotUsable:
+            "A system UUID of all zeros or all ones is none."
+        case .notForImport:
+            "A machine from another app keeps its own account, Windows and disk: it takes no account name, keys, "
+                + "user-data, image, checksum, edition, product key, language, region, keyboard or time zone."
         case .memoryLeavesTheMacLittle(let left):
             "This leaves the Mac \(DiskGrowth.spoken(left)) of memory while the machine runs; it may become slow."
         case .diskLargerThanFreeSpace(let available):
@@ -266,7 +285,7 @@ extension MachineRequest {
         } else if takenNames.contains(name) {
             problems.append(MachineRequestProblem(.name, .nameTaken))
         }
-        if template.system == .windows {
+        if template.system == .windows, template.source != .otherApp {
             if name.count > WindowsInstallation.maximumNameLength {
                 problems.append(
                     MachineRequestProblem(.name, .windowsNameTooLong(maximum: WindowsInstallation.maximumNameLength)))
@@ -302,15 +321,18 @@ extension MachineRequest {
                 MachineRequestProblem(
                     .memorySize, .memoryLeavesTheMacLittle(left: host.memorySize - min(memorySize, host.memorySize))))
         }
-        if diskSize < template.minimums.diskSize {
-            problems.append(MachineRequestProblem(.diskSize, .diskTooSmall(minimum: template.minimums.diskSize)))
-        } else if diskSize > MachineConfiguration.maximumDiskSize {
-            problems.append(
-                MachineRequestProblem(.diskSize, .diskTooLarge(maximum: MachineConfiguration.maximumDiskSize)))
-        } else if diskSize % 512 != 0 {
-            problems.append(MachineRequestProblem(.diskSize, .diskNotInBlocks))
-        } else if let freeSpace, diskSize > freeSpace {
-            problems.append(MachineRequestProblem(.diskSize, .diskLargerThanFreeSpace(available: freeSpace)))
+        // An imported machine's disk is its source's.
+        if template.source != .otherApp {
+            if diskSize < template.minimums.diskSize {
+                problems.append(MachineRequestProblem(.diskSize, .diskTooSmall(minimum: template.minimums.diskSize)))
+            } else if diskSize > MachineConfiguration.maximumDiskSize {
+                problems.append(
+                    MachineRequestProblem(.diskSize, .diskTooLarge(maximum: MachineConfiguration.maximumDiskSize)))
+            } else if diskSize % 512 != 0 {
+                problems.append(MachineRequestProblem(.diskSize, .diskNotInBlocks))
+            } else if let freeSpace, diskSize > freeSpace {
+                problems.append(MachineRequestProblem(.diskSize, .diskLargerThanFreeSpace(available: freeSpace)))
+            }
         }
         if let display {
             do {
@@ -322,6 +344,8 @@ extension MachineRequest {
         if template.needsInstallationFile, installationFileName == nil {
             problems.append(MachineRequestProblem(.installationFile, .installationFileRequired))
         }
+        problems += importProblems(template: template)
+        guard template.source != .otherApp else { return problems }
         problems += imageProblems(template: template)
         problems += windowsProblems(template: template, media: media)
         problems += localeProblems(template: template, restoreImage: restoreImage, keyboardLayouts: keyboardLayouts)
@@ -382,6 +406,38 @@ extension MachineRequest {
                 return error.problems
             }
         }
+    }
+
+    // A machine from another app takes its identity and nothing it brings itself (ADR-0117).
+    private func importProblems(template: MachineTemplate) -> [MachineRequestProblem] {
+        guard template.source == .otherApp else {
+            return importIdentity == nil ? [] : [MachineRequestProblem(.identity, .identityNotForTemplate)]
+        }
+        var problems: [MachineRequestProblem] = []
+        switch importIdentity {
+        case nil:
+            problems.append(MachineRequestProblem(.identity, .identityRequired))
+        case .systemUUID(let uuid)? where !uuid.isUsableSystemUUID:
+            problems.append(MachineRequestProblem(.identity, .systemUUIDNotUsable))
+        default:
+            break
+        }
+        if user != nil || !authorizedKeys.isEmpty {
+            problems.append(MachineRequestProblem(.user, .notForImport))
+        }
+        if userData != nil {
+            problems.append(MachineRequestProblem(.userData, .notForImport))
+        }
+        if imageURL != nil || checksum != nil {
+            problems.append(MachineRequestProblem(.image, .notForImport))
+        }
+        if windows != nil || productKey != nil {
+            problems.append(MachineRequestProblem(.edition, .notForImport))
+        }
+        if let locale, !locale.isEmpty {
+            problems.append(MachineRequestProblem(.language, .notForImport))
+        }
+        return problems
     }
 
     // A disk image is a file or an https URL with its checksum (ADR-0090).

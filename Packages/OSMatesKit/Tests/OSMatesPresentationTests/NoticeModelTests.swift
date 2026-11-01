@@ -70,7 +70,7 @@ import Testing
             isWithdrawn: withdrawn)
     }
 
-    static let ready = notice(1, .ready(machine: machine, name: "win11", system: .windows))
+    static let ready = notice(1, .ready(machine: machine, name: "win11", kind: .installed(.windows)))
     static let stopped = notice(
         2, .creationStopped(machine: machine, name: "win11", explanation: Explanation(problem: "Stopped.")),
         id: .creation(machine))

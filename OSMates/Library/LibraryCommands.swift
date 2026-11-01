@@ -6,6 +6,7 @@ struct LibraryFocus {
     var model: LibraryModel
     var requests: WindowRequests
     var newMachine: () -> Void
+    var importMachine: () -> Void
 }
 
 extension FocusedValues {
@@ -41,6 +42,8 @@ struct LibraryCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Machine…") { library?.newMachine() }
                 .keyboardShortcut("n")
+                .disabled(library == nil || library?.model.status == nil)
+            Button("Import Machine…") { library?.importMachine() }
                 .disabled(library == nil || library?.model.status == nil)
         }
         CommandGroup(after: .textEditing) {

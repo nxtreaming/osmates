@@ -250,12 +250,14 @@ enum SSHKeyLines {
 @Suite struct SSHConfigurationTests {
     let command = URL(filePath: "/Applications/OSMates.app/Contents/Helpers/osmates")
 
-    func entry(_ name: String, withheld: SSHHostNames.Conflict? = nil, home: String = "/Users/dat") -> SSHHostEntry {
+    func entry(
+        _ name: String, withheld: SSHHostNames.Conflict? = nil, home: String = "/Users/dat", user: String = "dat"
+    ) -> SSHHostEntry {
         let id = VirtualMachineID()
         let bundle = MachineBundle(
             library: URL(filePath: "\(home)/Library/Application Support/OSMates/Machines"), id: id)
         return SSHHostEntry(
-            names: SSHNames(machine: name, withheld: withheld), id: id, user: "dat", identity: bundle.sshIdentity,
+            names: SSHNames(machine: name, withheld: withheld), id: id, user: user, identity: bundle.sshIdentity,
             knownHosts: bundle.sshKnownHosts)
     }
 
@@ -314,6 +316,22 @@ enum SSHKeyLines {
         #expect(text.contains(#"IdentityFile "/Users/d %%u \"q\"/Library/Application Support/OSMates/Machines/"#))
         #expect(text.contains(#"ProxyCommand '/A B/O'\''s/osmates' ssh-proxy "#))
         #expect(text.contains("%p '%r'\n"))
+    }
+
+    // An imported machine's account is empty until its agent names it, and Windows takes a space or a quote in a name:
+    // ssh_config(5) would refuse the whole file, and a quote would reach ProxyCommand's shell (ADR-0117).
+    @Test(arguments: ["", "John Smith", "o'neil", "a%u", "x\"y", "back\\slash", "tab\tbed", "dollar$", "hash#"])
+    func leavesOutAUserThatIsNotOnePlainToken(_ user: String) {
+        let text = SSHConfiguration.text(for: [entry("win", user: user), entry("dev")], command: command)
+        let blocks = blocks(text)
+        #expect(!blocks[1].contains("User "), "\(user)")
+        #expect(blocks[1].hasPrefix("Host win win.osmates\n  Port 22\n"))
+        #expect(blocks[0].contains("\n  User dat\n"))
+    }
+
+    @Test func keepsAWindowsNameThatIsOneToken() {
+        let text = SSHConfiguration.text(for: [entry("win", user: "Dat.Ngo-2")], command: command)
+        #expect(text.contains("\n  User Dat.Ngo-2\n"))
     }
 
     @Test func rendersAnEmptyLibraryAsItsHeader() {

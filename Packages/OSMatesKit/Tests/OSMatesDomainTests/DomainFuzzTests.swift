@@ -8,12 +8,12 @@ import Testing
 
 // What osmatesd reads of a guest: the agent's workspace stream and the patch made of it, a guest's SSH host keys, a
 // macOS disk's GPT; what the app reads of a recording: a cast's output as text (ADR-0103); what the reader child
-// reads of a handed Windows ISO: its UDF volume and its WIM's image list (ADR-0115); and what the app reads of the
-// person's crash reports for a summary (ADR-0126).
+// reads of a handed Windows ISO: its UDF volume and its WIM's image list (ADR-0115); what the app reads of the
+// person's crash reports for a summary (ADR-0126); and the boot check of another app's disk (ADR-0117).
 enum DomainFuzzTargets {
     static let all: [FuzzTarget] = [
         WorkspaceStreamFuzz.target, SSHHostKeyFuzz.target, GPTFuzz.target, AsciicastTextFuzz.target, UDFFuzz.target,
-        WIMListFuzz.target, CrashSummaryFuzz.target,
+        WIMListFuzz.target, CrashSummaryFuzz.target, EFIBootCheckFuzz.target,
     ]
     static let names = all.map(\.name)
 

@@ -198,6 +198,31 @@ extension VirtualMachineToolbox {
                 ], required: ["name"]),
             annotations: annotations(readOnly: false, openWorld: true), supportsTasks: true),
         MCPTool(
+            name: "vm_import", title: "Import a Windows machine from another app",
+            description: """
+                Imports a Windows 11 for Arm machine another Mac app made, from its folder or a disk file, without \
+                starting it: VMDK with a VMX file, a .hdd folder, or a config.plist bundle with qcow2 or RAW. Its \
+                disk's current state is converted; the source is not changed, and the person approves the path each \
+                time. It keeps the system UUID Windows saw, unless new_identity, which Windows may ask to activate \
+                again. The TPM, with Windows Hello's PIN and passkeys, stays behind, and BitLocker asks for its \
+                recovery key unless the old machine ran the preparation first. check reads it and says what was \
+                found, what stays behind and the preparation, creating nothing. It runs as a job: see wait_seconds.
+                """,
+            inputSchema: object(
+                [
+                    "path": string("The machine's folder or disk file, an absolute path on this Mac."),
+                    "name": string("Default: from its settings or folder name."),
+                    "new_identity": boolean("A new system UUID: Windows sees another PC. Default false."),
+                    "system_uuid": string("The UUID Prepare for OSMates printed, when its settings do not give it."),
+                    "cpus": integer("Default: its settings', within this Mac's.", 1...32),
+                    "memory_gib": integer("Default: its settings', within this Mac's.", 1...256),
+                    "password": string("The Windows account's password, kept in the Keychain for vm_sign_in."),
+                    "check": boolean("Read it and create nothing; default false."),
+                    "resume": boolean("Run the interrupted import of name again from path; default false."),
+                    "wait_seconds": waitSeconds,
+                ], required: ["path"]),
+            annotations: annotations(readOnly: false), supportsTasks: true),
+        MCPTool(
             name: "vm_clone", title: "Clone a virtual machine",
             description: """
                 Makes a new machine from another, as it is now or as one of its snapshots was, without copying its \

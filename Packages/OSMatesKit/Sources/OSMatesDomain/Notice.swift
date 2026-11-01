@@ -28,9 +28,18 @@ public struct NoticeID: RawRepresentable, Codable, Hashable, Sendable, CustomStr
     }
 }
 
+// How a new machine came to be, which its ready notice says (ADR-0110, ADR-0117).
+public enum CreationKind: Codable, Hashable, Sendable {
+    case installed(GuestOperatingSystem)
+    // A Linux machine from its image.
+    case downloaded
+    // Another app's machine, whose disk was converted.
+    case imported
+}
+
 // What a notice is about, which osmatesd words, as it words failures (ADR-0104); UI-15 can localize from it.
 public enum NoticeSubject: Codable, Hashable, Sendable {
-    case ready(machine: VirtualMachineID, name: String, system: GuestOperatingSystem)
+    case ready(machine: VirtualMachineID, name: String, kind: CreationKind)
     case creationStopped(machine: VirtualMachineID, name: String, explanation: Explanation)
     // `worker` is the machine's worker process, which the app compares with the app in front.
     case notResponding(machine: VirtualMachineID, name: String, hasDisplay: Bool, worker: Int32?)
@@ -131,9 +140,10 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
     // A guest's piece of a creation's explanation shows escaped and cut, as in the library's alerts (ADR-0102).
     public var body: String {
         switch subject {
-        case .ready(_, _, .windows): "Windows finished installing."
-        case .ready(_, _, .macOS): "macOS finished installing."
-        case .ready(_, _, .linux): "Its disk image finished downloading."
+        case .ready(_, _, .installed(.windows)): "Windows finished installing."
+        case .ready(_, _, .installed(.macOS)): "macOS finished installing."
+        case .ready(_, _, .installed(.linux)), .ready(_, _, .downloaded): "Its disk image finished downloading."
+        case .ready(_, _, .imported): "Its disk finished converting."
         case .creationStopped(_, _, let explanation): explanation.description
         case .notResponding(_, _, true, _):
             "Its guest agent has not answered for 2 minutes and its screen has not changed."

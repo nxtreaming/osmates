@@ -32,6 +32,9 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     // the creation is recorded (ADR-0115).
     public var windows: WindowsChoices?
     public var productKey: String?
+    // A Windows machine from another app: the system UUID it gets. Its processors and memory of 0 take its settings'
+    // (ADR-0117).
+    public var importIdentity: ImportIdentity?
 
     public init(
         name: String,
@@ -52,7 +55,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         userData: GuestUserData? = nil,
         locale: LocaleChoices? = nil,
         windows: WindowsChoices? = nil,
-        productKey: String? = nil
+        productKey: String? = nil,
+        importIdentity: ImportIdentity? = nil
     ) {
         self.name = name
         self.image = image
@@ -73,6 +77,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.locale = locale
         self.windows = windows
         self.productKey = productKey
+        self.importIdentity = importIdentity
     }
 }
 

@@ -73,14 +73,15 @@ extension VirtualMachineToolbox {
     static func render(_ result: JobResult, of machine: String) -> MCPToolResult {
         switch result {
         case .machine(let configuration):
+            let imported = configuration.imported
+            let ready =
+                "\(configuration.name) is ready: \(configuration.cpuCount) CPUs, "
+                + "\(configuration.memorySize >> 30) GiB memory, \(configuration.diskSize >> 30) GiB disk"
+                + (configuration.tookTheImageSize ? ", the size of its disk image" : "") + "."
+                + (imported.map { " " + $0.convertedLine } ?? "") + " Start it with vm_start."
+            let staysBehind = imported.map { LeftBehind.listed($0.leftBehindLines) } ?? []
             return MCPToolResult(
-                content: [
-                    .text(
-                        "\(configuration.name) is ready: \(configuration.cpuCount) CPUs, "
-                            + "\(configuration.memorySize >> 30) GiB memory, \(configuration.diskSize >> 30) GiB disk"
-                            + (configuration.tookTheImageSize ? ", the size of its disk image" : "")
-                            + ". Start it with vm_start.")
-                ],
+                content: [.text(([ready] + staysBehind).joined(separator: "\n"))],
                 structuredContent: (try? GuestData.json(configuration, marking: GuestFields.configuration)) ?? [:])
         case .deleted(let creation):
             return MCPToolResult(

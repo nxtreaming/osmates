@@ -48,8 +48,10 @@ public struct VirtualMachineToolbox: MCPToolbox {
     let profile: AgentProfile
     // The process of this MCP session, which clones bound to the session belong to.
     let session: Int32
-    // Opens a host file to hand to osmatesd, which reads it through the descriptor alone (ADR-0047).
+    // Opens a host file to hand to osmatesd, which reads it through the descriptor alone (ADR-0047), or another app's
+    // machine as its folder's entries and descriptors (ADR-0117).
     let openFile: @Sendable (String) throws -> HandedFile
+    let openSource: @Sendable (String) throws -> HandedSource
     // A call that met osmatesd of another build: handed to the next build's server, or answered with why (ADR-0093).
     let otherBuild: @Sendable (ServiceIdentity) async -> MCPToolOutcome
 
@@ -57,6 +59,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
         service: any VirtualMachineService, jobs: any JobService, access: (any AgentAccessService)? = nil,
         recognizer: any TextRecognizer, profile: AgentProfile = .full, session: Int32,
         openFile: @escaping @Sendable (String) throws -> HandedFile,
+        openSource: @escaping @Sendable (String) throws -> HandedSource,
         otherBuild: @escaping @Sendable (ServiceIdentity) async -> MCPToolOutcome = {
             .result(.failure(ServiceError.otherBuild($0).explanation))
         }
@@ -69,6 +72,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
         self.profile = profile
         self.session = session
         self.openFile = openFile
+        self.openSource = openSource
     }
 
     public var tools: [MCPTool] {
@@ -98,6 +102,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
             case "vm_info": return .result(try await machineInfo(arguments))
             case "vm_forward": return .result(try await forward(arguments))
             case "vm_create": return try await createMachine(arguments, context)
+            case "vm_import": return try await importMachine(arguments, context)
             case "vm_clone": return .result(try await cloneMachine(arguments))
             case "vm_delete":
                 return try await runJob(.deleteMachine(try Self.string(arguments, "vm")), arguments, context)
@@ -155,7 +160,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
     // Starts the job and answers with its result if it ends within the call's wait, or else with the job, as a task
     // to a client that takes tasks. A refused wait_seconds starts nothing.
     func runJob(
-        _ request: JobRequest, _ arguments: [String: JSONValue], _ context: MCPCallContext, media: HandedFile? = nil
+        _ request: JobRequest, _ arguments: [String: JSONValue], _ context: MCPCallContext, media: HandedSource? = nil
     ) async throws -> MCPToolOutcome {
         let asked = Duration.seconds(try Self.waitSeconds(arguments))
         let wait: Duration =

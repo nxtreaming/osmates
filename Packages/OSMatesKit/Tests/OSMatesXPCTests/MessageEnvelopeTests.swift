@@ -495,7 +495,7 @@ extension MessageEnvelopeTests {
         try Data("installation media".utf8).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
         let file = HandedFile(handle: try FileHandle(forReadingFrom: url), name: "Win11_Arm64.iso")
-        let request = DaemonRequest.startJob(.resumeCreation("win"), file: file.name)
+        let request = DaemonRequest.inspectDiskImage(name: file.name)
 
         let decoded = try MessageEnvelope.decode(
             DaemonRequest.self,
@@ -591,5 +591,51 @@ extension MessageEnvelopeTests {
             return
         }
         #expect(reported.state == .suspended && reported.suspension?.bytes == 1)
+    }
+}
+
+// Another app's machine travels as an array of descriptors in its files' order, with its entries (ADR-0117).
+extension MessageEnvelopeTests {
+    static func source(_ count: Int) throws -> HandedSource {
+        let files = try (0..<count).map { index in
+            let url = FileManager.default.temporaryDirectory.appending(path: "osmates-source-\(UUID().uuidString)")
+            try Data("file \(index)".utf8).write(to: url)
+            defer { try? FileManager.default.removeItem(at: url) }
+            return HandedFile(handle: try FileHandle(forReadingFrom: url), name: "disk-\(index).vmdk")
+        }
+        return HandedSource(
+            folder: "/Users/dat/Windows 11", chosen: files.first?.name,
+            entries: files.map(\.name) + ["Windows 11.vmx.lck"], files: files)
+    }
+
+    @Test(arguments: [3, 1024]) func carriesASourceOfDescriptors(_ count: Int) throws {
+        HandedFiles.raiseOpenFileLimit()
+        let source = try Self.source(count)
+        defer { source.closeAll() }
+        let shape = HandedSourceShape(source)
+        let request = DaemonRequest.startJob(.resumeCreation("win"), source: shape)
+        let decoded = try MessageEnvelope.decode(
+            DaemonRequest.self,
+            from: MessageEnvelope.encode(request, attachment: MessageEnvelope.attachment(for: source)))
+        let received = try MessageEnvelope.handedSource(from: decoded.attachment, shape: shape)
+        defer { received.closeAll() }
+        #expect(received.entries == source.entries && received.chosen == source.chosen)
+        #expect(received.folder == source.folder && received.files.map(\.name) == source.files.map(\.name))
+        try received.files[count - 1].handle.seek(toOffset: 0)
+        #expect(try received.files[count - 1].handle.readToEnd() == Data("file \(count - 1)".utf8))
+    }
+
+    @Test func refusesMoreThan1024DescriptorsOrAnotherCount() throws {
+        let source = try Self.source(2)
+        defer { source.closeAll() }
+        var shape = HandedSourceShape(source)
+        shape.files = (0...1024).map { "d\($0)" }
+        #expect(throws: XPCTransportError.self) {
+            try MessageEnvelope.handedSource(from: MessageEnvelope.attachment(for: source), shape: shape)
+        }
+        shape.files = ["one"]
+        #expect(throws: XPCTransportError.self) {
+            try MessageEnvelope.handedSource(from: MessageEnvelope.attachment(for: source), shape: shape)
+        }
     }
 }

@@ -44,6 +44,16 @@ struct MachineRequestProblemTests {
         #expect(problems(request).isEmpty)
     }
 
+    // An import keeps the language, region, keyboards and time zone its Windows already has (ADR-0117).
+    @Test func anImportTakesNoLocale() {
+        var request = MachineRequest(template: .windowsImport, name: "win")
+        request.importIdentity = .keep
+        #expect(problems(request, template: .windowsImport).isEmpty)
+        request.locale = london
+        #expect(
+            problems(request, template: .windowsImport) == [MachineRequestProblem(.language, .notForImport)])
+    }
+
     // Setup Assistant asks an image older than macOS 27: a value given is refused once the copy tells the version.
     @Test func anIPSWBeforeMacOS27RefusesOnlyGivenValues() {
         var request = mac(file: "UniversalMac_26.4.ipsw")

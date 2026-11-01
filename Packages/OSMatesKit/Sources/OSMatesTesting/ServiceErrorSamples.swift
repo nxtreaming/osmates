@@ -110,7 +110,35 @@ public enum ServiceErrorSamples {
         case .imageChecksumRequired: [.imageChecksumRequired(offered: URL(string: "https://example.org/SHA256SUMS"))]
         case .unsupportedImage: [.unsupportedImage(.vmdk)]
         case .imageChanged: [.imageChanged("disk.qcow2")]
-        case .guestAgentNeverAnswered: [.guestAgentNeverAnswered(machine: machine)]
+        case .guestAgentNeverAnswered:
+            [
+                .guestAgentNeverAnswered(machine: machine, system: .linux),
+                .guestAgentNeverAnswered(machine: machine, system: .windows),
+            ]
+        case .importRefused:
+            [
+                .importRefused(.stillOpen(file: "Windows 11.vmx.lck")),
+                .importRefused(.suspended),
+                .importRefused(.encrypted),
+                .importRefused(.outsideFolder(file: "Windows 11-cl1.vmdk")),
+                .importRefused(.missingFile("Windows 11-s001.vmdk")),
+                .importRefused(.branchingSnapshots),
+                .importRefused(.severalMachines),
+                .importRefused(.severalWindowsDisks),
+                .importRefused(.notWindows(nil, file: nil)),
+                .importRefused(.notWindows(.linux, file: "Data/disk.qcow2")),
+                .importRefused(.notWindows(.convertThenLinux, file: "debian.vmdk")),
+                .importRefused(.x64Windows),
+                .importRefused(.unsupported(.seSparse)),
+                .importRefused(.malformed(.grainTable)),
+                .importRefused(.tooLarge(4 << 40)),
+                .importRefused(.changedWhileRead(file: "Windows 11.vmdk")),
+                .importRefused(.librarySource),
+                .importRefused(.identityInUse(machine: machine)),
+                .importRefused(.systemUUIDUnknown),
+                .importRefused(.tooManyFiles(1500)),
+                .importRefused(.otherMachine),
+            ]
         case .diskBeingCompacted: [.diskBeingCompacted(machine, job: job)]
         case .machineBeingReverted: [.machineBeingReverted(machine)]
         case .machineBeingDeleted: [.machineBeingDeleted(machine)]

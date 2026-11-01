@@ -409,8 +409,15 @@ extension VirtualMachineRunner {
         }
         // Also during a stop that waits for Windows.
         if restarts.isLoop, !hasLetGo, !isForcingStop {
-            await turnOffAsFailed(
-                Self.loopDetail(inARow, quickBoot: restarts.quickBoot, code: code, readsLate: installation == nil))
+            var detail = Self.loopDetail(
+                inARow, quickBoot: restarts.quickBoot, code: code, readsLate: installation == nil)
+            // An imported Windows that never reached its agent and stops at 0x7B lacks the preparation (ADR-0117).
+            if code?.code == WindowsAgentDisc.inaccessibleBootDevice, let spec = assignment?.spec,
+                spec.guestToolsDisc != nil, spec.guestTools == true
+            {
+                detail += " " + WindowsAgentDisc.inaccessibleBootDeviceHint
+            }
+            await turnOffAsFailed(detail)
         }
     }
 

@@ -22,7 +22,7 @@ public actor HeldJobStarts: JobService {
         }
     }
 
-    public func startJob(_ request: JobRequest, media: HandedFile?) async throws -> JobStatus {
+    public func startJob(_ request: JobRequest, media: HandedSource?) async throws -> JobStatus {
         if held != nil {
             await withCheckedContinuation { held?.append($0) }
         }

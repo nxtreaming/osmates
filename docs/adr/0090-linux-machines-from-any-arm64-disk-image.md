@@ -34,6 +34,10 @@
     [ADR-0134](0134-a-linux-machine-runs-x86-64-programs-through-rosetta-when-the-person-turns-it-on.md):
     the per-boot script also writes and enables `osmates-rosetta.service` on a systemd guest, which runs
     `osmates-agent rosetta` at each boot before `sysinit.target`.
+  - Points 7 and 8 are amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md):
+    `osmatesd --import-machine` is a child beside `--unpack-image`, the three image children start through one runner
+    with only the descriptors they read, and the boot check reads long names and finds the Windows Boot Manager; a file
+    inside the library is no disk image to start from.
 - Date: 2026-10-27
 - Evidence:
   - Unit tests: `DiskImageFormatTests`, `EFIBootCheckTests` (disks built in memory: GPT, MBR, hybrid MBR, logical

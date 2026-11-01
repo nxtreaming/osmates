@@ -64,4 +64,9 @@ public struct NoticeCreation: Hashable, Sendable {
         self.system = system
         self.file = file
     }
+
+    public var kind: CreationKind {
+        if file == .machine { return .imported }
+        return system == .linux ? .downloaded : .installed(system)
+    }
 }

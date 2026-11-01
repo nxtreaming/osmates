@@ -105,8 +105,8 @@ import Testing
         let ready = seen.map(\.subject)
         #expect(
             ready == [
-                .ready(machine: library, name: "win11", system: .windows),
-                .ready(machine: terminal, name: "deb", system: .linux),
+                .ready(machine: library, name: "win11", kind: .installed(.windows)),
+                .ready(machine: terminal, name: "deb", kind: .downloaded),
             ])
         #expect(seen.map(\.id) == [.ready(library), .ready(terminal)])
     }

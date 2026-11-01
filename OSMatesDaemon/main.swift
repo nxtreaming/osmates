@@ -31,6 +31,11 @@ if CommandLine.arguments.dropFirst() == [WindowsMediaReader.argument] {
     exit(WindowsMediaReader.answer())
 }
 
+// Another app's machine, from the descriptors from 3 on and its manifest on standard input (ADR-0117).
+if CommandLine.arguments.dropFirst().first == MachineImportReader.argument {
+    exit(MachineImportReader.answer(Array(CommandLine.arguments.dropFirst(2))))
+}
+
 // The daemon runs from OSMates.app/Contents/Helpers, next to the worker app.
 guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else {
     logger.fault("osmatesd cannot locate its own executable")
@@ -153,6 +158,8 @@ let startedAt = Date.now
 let store = FileMachineStore(
     sshConfiguration: sshConfiguration, guestAgent: guestAgents[.linux], windowsGuestAgent: guestAgents[.windows],
     windowsDrivers: windowsDrivers)
+// A handed machine folder takes up to 1,024 descriptors, which its import child inherits (ADR-0117).
+HandedFiles.raiseOpenFileLimit()
 let library = MachineLibrary(
     store: store,
     images: ImageCache(unpacker: ImageUnpacker(executable: executable, allow: { try await gate.allowLaunch() })),
@@ -162,6 +169,7 @@ let library = MachineLibrary(
     bundleLock: FileBundleLock(),
     settings: DefaultsLibrarySettings(),
     hostLocale: SystemHostLocale(),
+    importer: MachineImportReader(executable: executable, allow: { try await gate.allowLaunch() }),
     host: host,
     defaultUser: GuestUserName.suggested(from: NSUserName()),
     sshCommand: executable.deletingLastPathComponent().appending(path: "osmates"),

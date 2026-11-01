@@ -248,11 +248,17 @@ public struct AgentOperation: Hashable, Sendable {
         switch job {
         case .createMachine(let request):
             let use =
-                request.image == MachineTemplate.linuxImage.id
-                ? "becomes the disk of \(request.name)" : "installs \(request.name)"
+                switch request.image {
+                case MachineTemplate.linuxImage.id: "becomes the disk of \(request.name)"
+                // An import without a name takes the one its survey suggests, after this question.
+                case MachineTemplate.windowsImport.id where request.name.isEmpty: "is imported as a new machine"
+                case MachineTemplate.windowsImport.id: "is imported as \(request.name)"
+                default: "installs \(request.name)"
+                }
             return [.makeMachine(.create)] + (media.map { [.hostFile($0, for: use)] } ?? [])
         case .resumeCreation(let name):
-            return [.makeMachine(.create)] + (media.map { [.hostFile($0, for: "installs \(name)")] } ?? [])
+            return [.makeMachine(.create)]
+                + (media.map { [.hostFile($0, for: "resumes the creation of \(name)")] } ?? [])
         case .cloneMachine(let request):
             return [.cloneSource(try machine(request.source)), .makeMachine(.clone)]
         case .deleteMachine(let name):

@@ -117,7 +117,7 @@ struct VirtualMachineConfigurationBuilder {
     // that the others keep their PCI slots, Rosetta for Linux without caching options (ADR-0134).
     func directorySharingDevices(for spec: VirtualMachineSpec) throws -> [VZDirectorySharingDeviceConfiguration] {
         var devices: [VZDirectorySharingDeviceConfiguration] = []
-        if spec.display != nil, case .macOS = spec.boot, spec.macGuestTools != false, let macGuestTools {
+        if spec.display != nil, case .macOS = spec.boot, spec.guestTools != false, let macGuestTools {
             // macOS mounts a share with this tag at /Volumes/My Shared Files by itself.
             let tools = VZVirtioFileSystemDeviceConfiguration(
                 tag: VZVirtioFileSystemDeviceConfiguration.macOSGuestAutomountTag)

@@ -269,7 +269,7 @@ import Testing
 
     @Test func bindsTheTicketForTheServices() async throws {
         let jobs = TicketReadingJobs()
-        _ = await send(.startJob(.deleteMachine("dev"), file: nil), from: peer(.app), router: router(jobs: jobs))
+        _ = await send(.startJob(.deleteMachine("dev"), source: nil), from: peer(.app), router: router(jobs: jobs))
         guard case .call(_, _, _, let ticket)? = recorder.entries.first else {
             Issue.record("\(recorder.entries)")
             return
@@ -286,7 +286,7 @@ private final class TicketReadingJobs: JobService {
         seen.withLock { $0 }
     }
 
-    func startJob(_ request: JobRequest, media: HandedFile?) async throws -> JobStatus {
+    func startJob(_ request: JobRequest, media: HandedSource?) async throws -> JobStatus {
         seen.withLock { $0.append(AuditContext.ticket) }
         return JobStatus(id: JobID(), kind: request.kind, summary: "", machine: request.machine)
     }

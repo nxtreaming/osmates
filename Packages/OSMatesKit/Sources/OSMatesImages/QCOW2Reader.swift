@@ -22,6 +22,9 @@ final class QCOW2Reader {
     static let largestL1: UInt64 = 32 << 20
 
     let header: Header
+    // The internal snapshots' table, which only an import reads (ADR-0117).
+    let snapshotCount: UInt32
+    let snapshotsOffset: UInt64
     private let input: ImageInput
     // The entries that cover the virtual size, the only ones read.
     private let l1: [UInt64]
@@ -104,6 +107,8 @@ final class QCOW2Reader {
         }
         self.header = header
         self.l1 = l1
+        snapshotCount = Self.big32(bytes, 60)
+        snapshotsOffset = Self.big64(bytes, 64)
     }
 
     // Bits 9 to 55 of a table entry hold a cluster-aligned offset in the image file.
@@ -136,6 +141,55 @@ final class QCOW2Reader {
             total = sum
         }
         return total
+    }
+
+    // The guest ranges of the clusters with data.
+    func allocatedRanges() throws -> [Range<UInt64>] {
+        var ranges: [Range<UInt64>] = []
+        try forEachCluster { guest, cluster in
+            guard cluster != .zeros else { return }
+            let end = min(guest + UInt64(header.clusterSize), header.size)
+            if let last = ranges.last, last.upperBound == guest {
+                ranges[ranges.count - 1] = last.lowerBound..<end
+            } else {
+                ranges.append(guest..<end)
+            }
+        }
+        return ranges
+    }
+
+    static let largestSnapshotCount: UInt32 = 1024
+
+    // How many internal snapshots it has, and how many of them hold a machine's state, as QEMU's
+    // qcow2_read_snapshots reads its table.
+    func snapshots() throws -> (count: Int, withState: Int) {
+        guard snapshotCount > 0 else { return (0, 0) }
+        guard snapshotCount <= Self.largestSnapshotCount else {
+            throw Self.malformed("it has \(snapshotCount) snapshots")
+        }
+        var offset = snapshotsOffset
+        guard offset % 8 == 0 else { throw Self.malformed("its snapshot table is not aligned") }
+        var withState = 0
+        for _ in 0..<snapshotCount {
+            let entry = [UInt8](try input.read(exactly: 40, at: offset))
+            let idSize = UInt64(Self.big16(entry, 12))
+            let nameSize = UInt64(Self.big16(entry, 14))
+            let stateSize = UInt64(Self.big32(entry, 32))
+            let extraSize = UInt64(Self.big32(entry, 36))
+            guard extraSize <= 1024 else { throw Self.malformed("a snapshot's extra data is too long") }
+            var largeState: UInt64 = 0
+            if extraSize >= 8 {
+                largeState = Self.big64([UInt8](try input.read(exactly: 8, at: offset + 40)), 0)
+            }
+            if stateSize != 0 || largeState != 0 { withState += 1 }
+            let length = 40 + extraSize + idSize + nameSize
+            let (next, overflow) = offset.addingReportingOverflow((length + 7) / 8 * 8)
+            guard !overflow, next <= input.size else {
+                throw Self.malformed("its snapshot table lies outside the file")
+            }
+            offset = next
+        }
+        return (Int(snapshotCount), withState)
     }
 
     // Writes every cluster with data to `output` at its guest offset, in order, and sets the disk's size.
@@ -303,6 +357,10 @@ final class QCOW2Reader {
 
     private static func malformed(_ reason: String) -> ImageError {
         .unsupportedImage(.malformed(reason))
+    }
+
+    private static func big16(_ bytes: [UInt8], _ offset: Int) -> UInt16 {
+        UInt16(bytes[offset]) << 8 | UInt16(bytes[offset + 1])
     }
 
     private static func big32(_ bytes: [UInt8], _ offset: Int) -> UInt32 {

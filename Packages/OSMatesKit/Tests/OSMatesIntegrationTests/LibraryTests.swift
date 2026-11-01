@@ -76,6 +76,30 @@ extension IntegrationTests {
                 URL(filePath: "/usr/bin/hdiutil"), ["makehybrid", "-quiet", "-o", output.path] + format + [folder.path])
         }
 
+        // WG-11: `vm import` takes one identity and a path, and --preparation-disc has osmatesd write the OSMATES disc
+        // into the file the command line opened (ADR-0117).
+        @Test(.timeLimit(.minutes(5))) func importTakesOneIdentityAndSavesThePreparationDisc() throws {
+            let environment = try #require(environment)
+            let both = try IntegrationEnvironment.finished(
+                environment.cli,
+                ["vm", "import", environment.workDirectory.path, "--new-identity", "--system-uuid", UUID().uuidString])
+            #expect(both.status == 64 && both.errors.contains("not both"), "\(both.errors)")
+            let none = try IntegrationEnvironment.finished(environment.cli, ["vm", "import"])
+            #expect(none.status == 64, "\(none.errors)")
+            let extra = try IntegrationEnvironment.finished(
+                environment.cli, ["vm", "import", "--preparation-disc", "/dev/null", "--check", "/tmp"])
+            #expect(extra.status == 64, "\(extra.errors)")
+
+            let disc = environment.workDirectory.appending(path: "preparation-\(UUID().uuidString.prefix(6)).iso")
+            defer { try? FileManager.default.removeItem(at: disc) }
+            try environment.run(environment.cli, "vm", "import", "--preparation-disc", disc.path)
+            let image = try Data(contentsOf: disc)
+            try #require(image.count > 0x8048)
+            #expect(String(decoding: image[0x8001..<0x8006], as: UTF8.self) == "CD001")
+            let volume = String(decoding: image[0x8028..<0x8048], as: UTF8.self)
+            #expect(volume.trimmingCharacters(in: .whitespaces) == WindowsAgentDisc.volumeName, "\(volume)")
+        }
+
         // WG-06: media osmatesd cannot install is refused within 5 seconds, with its reason, exit 65, no creation and
         // nothing copied (ADR-0115).
         @Test(.timeLimit(.minutes(5))) func refusesWindowsMediaItCannotInstall() async throws {

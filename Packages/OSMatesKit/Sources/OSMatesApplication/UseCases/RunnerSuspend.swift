@@ -154,7 +154,7 @@ extension VirtualMachineRunner {
             try checkRoomForMemory(in: place.url)
             let flushed = pauseReason == nil ? await flushGuestDisks(within: timing.suspendFlush) : false
             let withoutNetwork = spec.network == nil
-            let macGuestTools = spec.macGuestTools
+            let guestTools = spec.guestTools
             let hasRosetta = spec.rosetta
             isSuspending = true
             publish { $0.isSuspending = true }
@@ -170,12 +170,12 @@ extension VirtualMachineRunner {
                     try suspensions.commit(
                         Self.suspension(
                             saved, hostBuild: hostBuild, flushed: flushed, withoutNetwork: withoutNetwork,
-                            macGuestTools: macGuestTools, rosetta: hasRosetta),
+                            guestTools: guestTools, rosetta: hasRosetta),
                         to: place)
                 }
                 let suspension = Self.suspension(
                     saved, hostBuild: hostBuild, flushed: flushed, withoutNetwork: withoutNetwork,
-                    macGuestTools: macGuestTools, rosetta: hasRosetta)
+                    guestTools: guestTools, rosetta: hasRosetta)
                 self.suspension = suspension
                 log("Suspended the machine: \(suspension.summary).")
                 return suspension
@@ -208,12 +208,12 @@ extension VirtualMachineRunner {
     }
 
     private static func suspension(
-        _ saved: SavedMachine, hostBuild: String?, flushed: Bool, withoutNetwork: Bool, macGuestTools: Bool?,
+        _ saved: SavedMachine, hostBuild: String?, flushed: Bool, withoutNetwork: Bool, guestTools: Bool?,
         rosetta: Bool?
     ) -> Suspension {
         Suspension(
             savedAt: saved.savedAt, hostBuild: hostBuild, bytes: saved.bytes, flushed: flushed,
-            withoutNetwork: withoutNetwork, macGuestTools: macGuestTools, rosetta: rosetta)
+            withoutNetwork: withoutNetwork, guestTools: guestTools, rosetta: rosetta)
     }
 
     // The run loop can hear the engine's end before the suspend returns, so the record is read back then.

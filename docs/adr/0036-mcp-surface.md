@@ -58,6 +58,8 @@
   `product_key`, `language`, `region`, `keyboard` and `time_zone`.
   Point 2 is amended by [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md):
   structured content never holds `null`, and every `isError` result carries `error`.
+  Point 1 is amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md), with
+  `vm_import` among the machines: 40 tools.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests` (with `everyToolWithAnImageTakesItsSizeAndFormat`), `MCPServerTests`,
   `MCPApprovalTests` (`refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`),

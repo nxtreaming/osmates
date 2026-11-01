@@ -24,6 +24,7 @@ public final class MachineCreatorModel {
             case .restoreImage: takesFile ? .ipsw : nil
             case .installationMedia: .iso
             case .diskImage: .diskImage
+            case .otherApp: .machine
             case .cloudImage: nil
             }
         }
@@ -127,6 +128,20 @@ public final class MachineCreatorModel {
     public private(set) var isCreating = false
     public var failure: (any Error)?
 
+    // Another app's machine (ADR-0117): what the person chose, what osmatesd read of it or why it was refused, and the
+    // identity it gets.
+    public enum IdentityChoice: Hashable, Sendable {
+        case keep, new
+    }
+
+    public private(set) var importSource: HandedSource?
+    public private(set) var importLocation: URL?
+    public private(set) var importSurvey: ImportSurvey?
+    public private(set) var importRefusal: Explanation?
+    public var identityChoice = IdentityChoice.keep { didSet { refresh() } }
+    public var pastedUUID = "" { didSet { refresh() } }
+    public private(set) var isSavingDisc = false
+
     private let service: any VirtualMachineService
     private let jobs: any JobService
     private let hostLocaleSource: (any HostLocaleSource)?
@@ -156,6 +171,8 @@ public final class MachineCreatorModel {
             switch template.source {
             case .cloudImage, .installationMedia, .diskImage:
                 [Choice(template: template, takesFile: template.needsInstallationFile)]
+            case .otherApp:
+                [Choice(template: template, takesFile: false)]
             case .restoreImage:
                 [Choice(template: template, takesFile: false), Choice(template: template, takesFile: true)]
             }
@@ -193,6 +210,7 @@ public final class MachineCreatorModel {
         openedFile = nil
         fileRowRefusal = nil
         installationFile = nil
+        forgetImport()
         fileInfo = nil
         resetWindows()
         macLanguage = nil
@@ -235,6 +253,15 @@ public final class MachineCreatorModel {
         template?.source == .diskImage
     }
 
+    public var isImport: Bool {
+        template?.source == .otherApp
+    }
+
+    // The import's choice, as the creator shows it.
+    public var importChoice: Choice? {
+        choices.first { $0.template.source == .otherApp }
+    }
+
     public var presets: [DisplayPreset] {
         template.map(DisplayPreset.presets(for:)) ?? []
     }
@@ -262,6 +289,9 @@ public final class MachineCreatorModel {
 
     public var request: MachineRequest? {
         guard let template else { return nil }
+        if template.source == .otherApp {
+            return importRequest(template)
+        }
         var request = MachineRequest(template: template, name: name)
         request.cpuCount = cpuCount
         request.memorySize = memorySize
@@ -293,6 +323,106 @@ public final class MachineCreatorModel {
             request.productKey = takesProductKey && !key.isEmpty ? key : nil
         }
         return request
+    }
+
+    // MARK: - Imports (ADR-0117)
+
+    // The UUID the settings give, the one pasted, or a new one; nil while none is usable.
+    public var importIdentity: ImportIdentity? {
+        switch identityChoice {
+        case .new:
+            return .new
+        case .keep:
+            if importSurvey?.systemUUID != nil { return .keep }
+            let text = pastedUUID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let uuid = UUID(uuidString: text), uuid.isUsableSystemUUID else { return nil }
+            return .systemUUID(uuid)
+        }
+    }
+
+    // A pasted UUID that does not read as one.
+    public var pastedUUIDIsInvalid: Bool {
+        guard identityChoice == .keep, importSurvey?.systemUUID == nil else { return false }
+        let text = pastedUUID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !text.isEmpty && importIdentity == nil
+    }
+
+    private func importRequest(_ template: MachineTemplate) -> MachineRequest {
+        var request = MachineRequest(template: template, name: name)
+        request.cpuCount = cpuCount
+        request.memorySize = memorySize
+        request.diskSize = max(importSurvey?.disk.virtualSize ?? 0, MachineConfiguration.minimumDiskSize)
+        request.display = display
+        request.password = password.isEmpty ? nil : password
+        request.installationFileName = importSource?.name
+        request.importIdentity = importIdentity
+        return request
+    }
+
+    // The folder or file the person chose, which osmatesd reads in its import child before anything is recorded. One
+    // chosen while another is read replaces it; a refusal stays with its explanation.
+    public func chooseImport(_ source: HandedSource, at location: URL?) async {
+        if template?.source != .otherApp, let importChoice {
+            choose(importChoice)
+        }
+        forgetImport()
+        inspections += 1
+        let inspection = inspections
+        importSource = source
+        importLocation = location
+        isInspecting = true
+        do {
+            let survey = try await service.surveyImport(source)
+            guard inspection == inspections else { return }
+            importSurvey = survey
+            name = Self.unique(survey.suggestedName, avoiding: takenNames)
+            if let template {
+                let limits = ResourceLimits(of: template, host: host)
+                cpuCount = min(
+                    max(survey.cpuCount ?? template.defaults.cpuCount, limits.cpuCounts.lowerBound),
+                    limits.cpuCounts.upperBound)
+                let memory =
+                    (survey.memorySize ?? template.defaults.memorySize) / ResourceLimits.mebibyte
+                    * ResourceLimits.mebibyte
+                memorySize = min(max(memory, limits.memorySizes.lowerBound), limits.memorySizes.upperBound)
+            }
+            identityChoice = .keep
+        } catch {
+            guard inspection == inspections else { return }
+            importRefusal = Explanation(error)
+        }
+        isInspecting = false
+        refresh()
+    }
+
+    // What the preparation does for the machine read beyond its steps, as every surface words it.
+    public var importPreparationNotes: [ImportSurvey.PreparationNote] {
+        importSurvey?.preparationNotes ?? []
+    }
+
+    private func forgetImport() {
+        importSource?.closeAll()
+        importSource = nil
+        importLocation = nil
+        importSurvey = nil
+        importRefusal = nil
+        identityChoice = .keep
+        pastedUUID = ""
+    }
+
+    // The OSMATES disc into a file the person chose in the save panel, which the app opened for writing.
+    public func savePreparationDisc(to file: FileHandle) async {
+        isSavingDisc = true
+        defer { isSavingDisc = false }
+        do {
+            try await service.writePreparationDisc(into: file)
+        } catch {
+            failure = error
+        }
+    }
+
+    private static func unique(_ name: String, avoiding taken: Set<String>) -> String {
+        MachineImportName.unique(name, taken: taken)
     }
 
     // MARK: - Windows (ADR-0115)
@@ -420,7 +550,11 @@ public final class MachineCreatorModel {
     }
 
     public var canCreate: Bool {
-        step == .configure && !hasErrors && !isCreating && !isInspecting
+        if isImport {
+            return step == .configure && !hasErrors && !isCreating && !isInspecting && importSurvey != nil
+                && importRefusal == nil && importIdentity != nil
+        }
+        return step == .configure && !hasErrors && !isCreating && !isInspecting
             && (choice?.takesFile != true || installationFile != nil)
             && estimate?.isEnough == true
     }
@@ -462,7 +596,15 @@ public final class MachineCreatorModel {
         if template.takesPassword, password != passwordConfirmation {
             found.append(MachineRequestProblem(.passwordConfirmation, .passwordsDiffer))
         }
-        if choice?.takesFile == true, installationFile == nil,
+        if template.source == .otherApp {
+            found.removeAll { $0.reason == .identityRequired }
+            if importSurvey == nil {
+                found.append(MachineRequestProblem(.installationFile, .machineRequired))
+            } else if importIdentity == nil {
+                found.append(
+                    MachineRequestProblem(.identity, pastedUUIDIsInvalid ? .systemUUIDNotUsable : .identityRequired))
+            }
+        } else if choice?.takesFile == true, installationFile == nil,
             !found.contains(where: { $0.field == .installationFile })
         {
             found.append(MachineRequestProblem(.installationFile, .installationFileRequired))
@@ -542,6 +684,9 @@ public final class MachineCreatorModel {
             await chooseFile(file)
         case .unreadable(let error):
             failure = error
+        case .machine(let source, _):
+            source.closeAll()
+            fileRowRefusal = OpenedFileProblem.wrongKind(kind).explanation(file: opened.name)
         case .installationFile, .otherKind:
             fileRowRefusal = OpenedFileProblem.wrongKind(kind).explanation(file: opened.name)
         }
@@ -564,6 +709,11 @@ public final class MachineCreatorModel {
     // An ISO opens Windows' form only once osmatesd's reading finds Windows in it, without a second read.
     public func open(_ opened: OpenedFile) async {
         guard takes(opened) else { return }
+        // Another app's machine opens the import's form, which reads it (ADR-0117).
+        if case .machine(let source, let location) = opened.content {
+            await chooseImport(source, at: location)
+            return
+        }
         if step == .configure, case .installationFile(let file, _) = opened.content {
             await chooseFile(file)
             return
@@ -596,6 +746,8 @@ public final class MachineCreatorModel {
             openedFile = .refused(OpenedFileProblem.notInstallationFile.explanation(file: opened.name))
         case .unreadable(let error):
             failure = error
+        case .machine:
+            break
         }
     }
 
@@ -678,7 +830,8 @@ public final class MachineCreatorModel {
 
     private func scheduleEstimate() {
         estimating?.cancel()
-        guard let query = estimateQuery else { return }
+        // An import's room is checked by osmatesd against what its disk holds (ADR-0117).
+        guard !isImport, let query = estimateQuery else { return }
         estimating = Task {
             try? await Task.sleep(for: timing.estimateDelay)
             guard !Task.isCancelled else { return }
@@ -728,8 +881,17 @@ public final class MachineCreatorModel {
         guard canCreate, let request else { return nil }
         isCreating = true
         do {
+            if isImport {
+                let job = try await jobs.startJob(.createMachine(request), media: importSource)
+                // osmatesd holds its own copies of the descriptors now.
+                importSource?.closeAll()
+                importSource = nil
+                password = ""
+                passwordConfirmation = ""
+                return job
+            }
             let media = takesDiskImage && imageInput == .url ? nil : installationFile
-            let job = try await jobs.startJob(.createMachine(request), media: media)
+            let job = try await jobs.startJob(.createMachine(request), media: media.map(HandedSource.init))
             password = ""
             passwordConfirmation = ""
             // The sheet closes: neither a second Create nor a waiting file reaches this form (ADR-0122).

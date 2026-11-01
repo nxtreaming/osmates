@@ -362,6 +362,24 @@ import Testing
         await stop(machine, run)
     }
 
+    // An imported Windows keeps the firmware's framebuffer as a monitor beside the GPU's until display/set: a pass that
+    // installed viogpudo on a machine with the OSMATES disc asks for the machine's display once (ADR-0117).
+    @Test(arguments: [(true, 0), (true, 3010), (false, 0), (true, 259)])
+    func anImportsPassThatInstalledTheDisplayDriverSetsTheDisplayOnce(_ hasDisc: Bool, _ code: Int32) async throws {
+        var spec = spec
+        spec.guestToolsDisc = hasDisc ? URL(filePath: "/win/agent.iso") : nil
+        let (_, machine, coordinator, run) = try await running(spec, codes: ["viogpudo.inf": code]) { _ in }
+        machine.displaySource = .gpu
+        try await ended(coordinator)
+
+        // The machine's own display/set at the agent's answer, and the import's one more.
+        let expected = hasDisc && code != 259 ? 2 : 1
+        try await eventually { machine.guest.displays.count >= expected }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(machine.guest.displays.count == expected)
+        await stop(machine, run)
+    }
+
     // A firmware report the pass held is judged at its end, as the engine's report of a fall back.
     @Test func judgesAHeldFirmwareReportOnceThePassEnds() async throws {
         let msiexec = "\(WindowsGuestTool.systemFolder)\\msiexec.exe"

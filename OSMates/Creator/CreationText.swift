@@ -88,6 +88,8 @@ enum CreationText {
             return system == .windows ? String(localized: "Installing Windows") : String(localized: "Installing macOS")
         case .startingMacOS: return String(localized: "Starting macOS for the first time")
         case .installingGuestAgent: return String(localized: "Installing the guest agent")
+        case .readingMachine: return String(localized: "Reading the machine")
+        case .converting: return String(localized: "Converting the disk, \(amount)")
         case .finishing: return String(localized: "Finishing")
         case .stopping: return String(localized: "Stopping the installation")
         }
@@ -179,6 +181,16 @@ enum CreationText {
             String(localized: "The gzip file cannot be read: \(reason).")
         case .userDataNotForSystem:
             String(localized: "User-data is for Linux machines.")
+        case .machineRequired:
+            String(localized: "Choose the machine's folder, or one of its disk files.")
+        case .identityRequired:
+            String(localized: "Paste the system UUID Prepare for OSMates printed, or give it a new identity.")
+        case .identityNotForTemplate:
+            String(localized: "Only a machine from another app takes an identity.")
+        case .systemUUIDNotUsable:
+            String(localized: "Paste a UUID such as B6D43842-9000-753E-9406-B310EAFA2B1E.")
+        case .notForImport:
+            String(localized: "A machine from another app keeps its own account and Windows.")
         case .unsuitableMedia(let reason):
             reason.explanation(file: String(localized: "This file"), creation: nil).text.description
         case .editionNotOnMedia(let available):

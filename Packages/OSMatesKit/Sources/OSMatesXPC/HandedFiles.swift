@@ -1,5 +1,7 @@
+import Darwin
 import Foundation
 import OSMatesApplication
+import OSMatesDomain
 
 // A client opens the installation file a person names, and osmatesd reads it through the descriptor alone, so that
 // neither osmatesd nor a worker reads the person's folders by path (ADR-0047).
@@ -13,5 +15,107 @@ public enum HandedFiles {
     public static func resolved(_ url: URL) -> URL {
         let target = (try? URL(resolvingAliasFileAt: url, options: [.withoutUI, .withoutMounting])) ?? url
         return target.resolvingSymlinksInPath()
+    }
+
+    // The files an import may read, by name; the chosen file is handed whatever its name (ADR-0117).
+    static let importedSuffixes = [".vmx", ".vmdk", ".qcow2", ".img", ".raw"]
+    static let importedNames = ["config.plist", "DiskDescriptor.xml"]
+    static let deepest = 2
+
+    public static func isImported(_ name: String) -> Bool {
+        importedNames.contains(name) || importedSuffixes.contains { name.lowercased().hasSuffix($0) }
+    }
+
+    // Another app's machine as the person chose it: a folder, walked to depth 2, or a file with the regular files of
+    // its folder. No link is followed: the walk skips them, and a file opens with O_NOFOLLOW_ANY (ADR-0117).
+    public static func openSource(_ url: URL) throws -> HandedSource {
+        raiseOpenFileLimit()
+        var status = stat()
+        guard lstat(url.path, &status) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        let isFolder = status.st_mode & S_IFMT == S_IFDIR
+        guard isFolder || status.st_mode & S_IFMT == S_IFREG else { throw POSIXError(.EINVAL) }
+        let folder = isFolder ? url : url.deletingLastPathComponent()
+        let chosen = isFolder ? nil : url.lastPathComponent
+        let root = Darwin.open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard root >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        defer { close(root) }
+        var walk = Walk()
+        try walk.read(root, prefix: "", depth: 1, deepest: isFolder ? deepest : 1)
+        let holdsDescriptor = Set(
+            walk.files.filter { ($0 as NSString).lastPathComponent == "DiskDescriptor.xml" }.map {
+                ($0 as NSString).deletingLastPathComponent
+            })
+        let wanted = walk.files.filter { entry in
+            entry == chosen || isImported((entry as NSString).lastPathComponent)
+                || holdsDescriptor.contains((entry as NSString).deletingLastPathComponent)
+        }
+        guard wanted.count <= ImportProblem.maximumFiles else { throw ImportProblem.tooManyFiles(wanted.count) }
+        var files: [HandedFile] = []
+        do {
+            for entry in wanted {
+                let descriptor = openat(root, entry, O_RDONLY | O_NOFOLLOW_ANY | O_CLOEXEC)
+                guard descriptor >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+                files.append(
+                    HandedFile(handle: FileHandle(fileDescriptor: descriptor, closeOnDealloc: true), name: entry))
+            }
+        } catch {
+            for file in files { try? file.handle.close() }
+            throw error
+        }
+        return HandedSource(
+            folder: folder.path(percentEncoded: false), chosen: chosen, entries: walk.entries, files: files)
+    }
+
+    // An entry for each name, files and folders, at most ImportProblem.maximumEntries.
+    private struct Walk {
+        var entries: [String] = []
+        var files: [String] = []
+
+        mutating func read(_ folder: Int32, prefix: String, depth: Int, deepest: Int) throws {
+            let copy = dup(folder)
+            guard copy >= 0, let directory = fdopendir(copy) else {
+                throw POSIXError(.init(rawValue: errno) ?? .EIO)
+            }
+            defer { closedir(directory) }
+            var names: [String] = []
+            while let item = readdir(directory) {
+                let name = withUnsafeBytes(of: item.pointee.d_name) { raw in
+                    String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+                }
+                guard name != ".", name != "..", !name.hasPrefix("._") else { continue }
+                names.append(name)
+            }
+            for name in names.sorted() {
+                let entry = prefix + name
+                entries.append(entry)
+                guard entries.count <= ImportProblem.maximumEntries else {
+                    throw ImportProblem.tooManyFiles(entries.count)
+                }
+                var status = stat()
+                guard fstatat(folder, name, &status, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
+                switch status.st_mode & S_IFMT {
+                case S_IFREG:
+                    files.append(entry)
+                case S_IFDIR where depth < deepest:
+                    let child = openat(folder, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+                    guard child >= 0 else { continue }
+                    defer { close(child) }
+                    try read(child, prefix: entry + "/", depth: depth + 1, deepest: deepest)
+                default:
+                    break
+                }
+            }
+        }
+    }
+
+    // A source of up to 1,024 descriptors needs more than macOS's default soft limit of 256; the limit is the
+    // process's, which a child osmatesd starts inherits.
+    public static func raiseOpenFileLimit() {
+        var limit = rlimit()
+        guard getrlimit(RLIMIT_NOFILE, &limit) == 0 else { return }
+        let wanted = min(limit.rlim_max, 8192)
+        guard limit.rlim_cur < wanted else { return }
+        limit.rlim_cur = wanted
+        setrlimit(RLIMIT_NOFILE, &limit)
     }
 }

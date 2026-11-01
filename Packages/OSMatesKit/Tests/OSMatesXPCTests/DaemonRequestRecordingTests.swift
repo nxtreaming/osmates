@@ -15,7 +15,7 @@ import Testing
         let id = DaemonRequestAuditTests.id
         #expect(DaemonRequest.perform([.type("x")], machine: id, frame: nil).changesScreen)
         #expect(DaemonRequest.guest(.elementAction(ElementAction(ref: "e", kind: .invoke)), machine: id).changesScreen)
-        #expect(DaemonRequest.startJob(.deleteMachine("dev"), file: nil).changesScreen)
+        #expect(DaemonRequest.startJob(.deleteMachine("dev"), source: nil).changesScreen)
         #expect(!DaemonRequest.screenshot(id).changesScreen)
         #expect(!DaemonRequest.guest(.accessibilityTree(AccessibilityTreeRequest()), machine: id).changesScreen)
         #expect(!DaemonRequest.guest(.readFile(path: "/x", offset: 0, length: 1), machine: id).changesScreen)
@@ -49,7 +49,8 @@ import Testing
         #expect(!"\(pointer)".contains("secret-61") && !"\(pointer)".contains("paste-62"))
         #expect(DaemonRequest.screenshot(DaemonRequestAuditTests.id).recordedPointer.actions.isEmpty)
         let exec = DaemonRequest.startJob(
-            .execute(machine: "dev", process: GuestProcessRequest(["/bin/sh", "-c", "secret"]), input: nil), file: nil)
+            .execute(machine: "dev", process: GuestProcessRequest(["/bin/sh", "-c", "secret"]), input: nil), source: nil
+        )
         #expect(exec.recordedProgram == "/bin/sh")
     }
 }

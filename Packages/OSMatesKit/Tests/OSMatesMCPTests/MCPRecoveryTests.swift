@@ -128,7 +128,7 @@ import Testing
             failure: ServiceFailure(explanation: ServiceError.networkUnavailable(machine: "dev", problem).explanation))
         let toolbox = VirtualMachineToolbox(
             service: harness.supervisor, jobs: harness.jobs, recognizer: FakeTextRecognizer(), profile: .full,
-            session: 99, openFile: { _ in throw Unexpected() })
+            session: 99, openFile: { _ in throw Unexpected() }, openSource: { _ in throw Unexpected() })
 
         let result = try await toolbox.render(failed)
 
@@ -143,7 +143,7 @@ import Testing
         let harness = Harness()
         let toolbox = VirtualMachineToolbox(
             service: harness.supervisor, jobs: harness.jobs, recognizer: FakeTextRecognizer(), profile: .full,
-            session: 99, openFile: { _ in throw Unexpected() })
+            session: 99, openFile: { _ in throw Unexpected() }, openSource: { _ in throw Unexpected() })
 
         guard case .startMachine(_, _, let waits) = try toolbox.startRequest(["name": "mac3"]),
             case .startMachine(_, _, let refused) = try toolbox.startRequest(["name": "mac3", "queue": false])
@@ -159,7 +159,7 @@ import Testing
             let tool = try #require(VirtualMachineToolbox.allTools.first { $0.name == name })
             #expect(tool.inputSchema["properties"]?["queue"]?["type"] == "boolean", "\(name)")
         }
-        #expect(VirtualMachineToolbox.allTools.count == 39)
+        #expect(VirtualMachineToolbox.allTools.count == 40)
     }
 }
 private struct Unexpected: Error {}

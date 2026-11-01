@@ -5,7 +5,7 @@ import OSMatesDomain
 public struct CreationProgress: Hashable, Sendable {
     public enum Phase: Hashable, Sendable {
         case preparing, downloading, verifying, unpacking, copying, waitingForMacOS, installing, startingMacOS
-        case installingGuestAgent, finishing, stopping
+        case installingGuestAgent, readingMachine, converting, finishing, stopping
     }
 
     public var phase: Phase
@@ -39,6 +39,12 @@ public struct CreationProgress: Hashable, Sendable {
             phase = .startingMacOS
         case .installingGuestAgent:
             phase = .installingGuestAgent
+        case .readingMachine:
+            phase = .readingMachine
+        case .convertingDisk(let written, let total):
+            phase = .converting
+            completed = written
+            self.total = total
         case .finishing:
             phase = .finishing
         case .stopping:

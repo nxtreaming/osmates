@@ -33,7 +33,7 @@ public actor Notices: MachineEventSink, NoticeService {
         var name: String
         var startedAt: Date
         var creator: String?
-        var system: GuestOperatingSystem
+        var kind: CreationKind
         var file: InstallationFileKind?
         // It ran in this osmatesd: one found interrupted at osmatesd's start is not told again at each start.
         var ran: Bool
@@ -42,7 +42,7 @@ public actor Notices: MachineEventSink, NoticeService {
             name = creation.name
             self.startedAt = startedAt
             creator = creation.creator
-            system = creation.system
+            kind = creation.kind
             file = creation.file
             self.ran = ran
         }
@@ -170,7 +170,7 @@ public actor Notices: MachineEventSink, NoticeService {
         guard let creation = creations.removeValue(forKey: event.machine), creation.creator == nil,
             event.date.timeIntervalSince(creation.startedAt) >= timing.longCreation.timeInterval
         else { return }
-        publish(.ready(event.machine), .ready(machine: event.machine, name: event.name, system: creation.system))
+        publish(.ready(event.machine), .ready(machine: event.machine, name: event.name, kind: creation.kind))
     }
 
     // A quicker failure happens with whoever started it in front. The update's stop is none: the next osmatesd goes on

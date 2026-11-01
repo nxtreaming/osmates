@@ -12,15 +12,16 @@ public struct Suspension: Codable, Hashable, Sendable {
     public var flushed: Bool
     // Saved from a run without the machine's network device, so it resumes without it (ADR-0078).
     public var withoutNetwork: Bool
-    // Whether a macOS machine's run had the tools share, which its resume needs to have too; nil had it (ADR-0093).
-    public var macGuestTools: Bool?
+    // Whether the run carried the first-run tools, a macOS machine's share or an imported Windows machine's disc, which
+    // its resume needs to have too; nil had them (ADR-0093 point 13, ADR-0117).
+    public var guestTools: Bool?
     // Whether a Linux machine's run had Rosetta's share, which its resume has too whatever the setting says; nil had
     // none (ADR-0134).
     public var rosetta: Bool?
 
     public init(
         savedAt: Date, hostBuild: String?, bytes: UInt64, flushed: Bool, withoutNetwork: Bool = false,
-        macGuestTools: Bool? = nil, rosetta: Bool? = nil
+        guestTools: Bool? = nil, rosetta: Bool? = nil
     ) {
         // suspension.json keeps whole seconds.
         self.savedAt = Date(timeIntervalSince1970: savedAt.timeIntervalSince1970.rounded(.down))
@@ -28,7 +29,7 @@ public struct Suspension: Codable, Hashable, Sendable {
         self.bytes = bytes
         self.flushed = flushed
         self.withoutNetwork = withoutNetwork
-        self.macGuestTools = macGuestTools
+        self.guestTools = guestTools
         self.rosetta = rosetta
     }
 

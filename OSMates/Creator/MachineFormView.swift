@@ -39,7 +39,8 @@ struct MachineFormView: View {
                     }
                     .dropDestination(for: URL.self) { urls, _ in
                         guard let url = urls.first(where: \.isFileURL) else { return }
-                        let opened = ChosenFiles.opened(url)
+                        // A machine's folder is no installation file, and is not walked to be refused.
+                        let opened = ChosenFiles.opened(url, as: [.iso, .ipsw])
                         Task { await creator.chooseDroppedFile(opened) }
                     }
                     .dropConfiguration { _ in .oneFile }
@@ -388,7 +389,7 @@ private struct DiskImageSection: View {
 }
 
 // The value sits before the arrows at the row's trailing edge, and VoiceOver reads it with its unit.
-private struct ValueStepper: View {
+struct ValueStepper: View {
     let title: LocalizedStringKey
     let value: String
     @Binding var count: Int
@@ -423,7 +424,7 @@ private struct ValueStepper: View {
     }
 }
 
-private struct Problems: View {
+struct Problems: View {
     let problems: [MachineRequestProblem]
 
     init(_ problems: [MachineRequestProblem]) {

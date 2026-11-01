@@ -69,6 +69,10 @@ public protocol VirtualMachineService: Sendable {
     // (ADR-0090).
     func inspectDiskImage(_ file: HandedFile) async throws -> DiskImageInfo
     func offeredChecksum(for url: URL) async throws -> URL?
+    // What osmatesd's import child reads of another app's machine, before anything is recorded (ADR-0117).
+    func surveyImport(_ source: HandedSource) async throws -> ImportSurvey
+    // The OSMATES disc, written into a file the client opened for writing (ADR-0117).
+    func writePreparationDisc(into file: FileHandle) async throws
     // The space a machine of the template with a disk of `diskSize` needs, the file handed for it included, or a
     // disk image's download by its URL and its inspection.
     func storageEstimate(
@@ -115,8 +119,9 @@ public protocol VirtualMachineService: Sendable {
 }
 
 public protocol JobService: Sendable {
-    // `media` is the installation file of a creation, or of a creation resumed after its copy was cut.
-    func startJob(_ request: JobRequest, media: HandedFile?) async throws -> JobStatus
+    // `media` is the installation file of a creation, or of a creation resumed after its copy was cut, or another
+    // app's machine as its handed files (ADR-0117).
+    func startJob(_ request: JobRequest, media: HandedSource?) async throws -> JobStatus
     // Returns once the job ends or `wait` passes.
     func job(_ id: JobID, waiting wait: Duration) async throws -> JobStatus
     // Unlike a guest process's, a job's output stays readable from any offset while the job is kept.

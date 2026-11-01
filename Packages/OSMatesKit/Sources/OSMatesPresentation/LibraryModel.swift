@@ -195,6 +195,9 @@ public final class LibraryModel {
     private var windowsToShow: Set<VirtualMachineID> = []
     // A creation started from here, selected once it is listed.
     private var pendingSelection: String?
+    private let importSources: (any ImportSources)?
+    // An import's source by its creation's name, kept by its identifier once the creation is listed (ADR-0117).
+    private var pendingImportSources: [String: URL] = [:]
     // The welcome's first machine, started once it joins the library, by name, with whether its creation was listed
     // (ADR-0106).
     private var startsOnceCreated: [String: Bool] = [:]
@@ -215,7 +218,8 @@ public final class LibraryModel {
     public init(
         service: any VirtualMachineService, jobs: any JobService, reconnections: AsyncStream<Void>, ssh: SSHSetup,
         timing: Timing = Timing(), activation: AppActivation = AppActivation(),
-        hostLocale: (any HostLocaleSource)? = nil
+        hostLocale: (any HostLocaleSource)? = nil,
+        importSources: (any ImportSources)? = nil
     ) {
         self.service = service
         self.jobs = jobs
@@ -224,6 +228,7 @@ public final class LibraryModel {
         self.timing = timing
         self.activation = activation
         self.hostLocale = hostLocale
+        self.importSources = importSources
     }
 
     // `statusText` words a machine's state or a creation's step as its row shows it, which a search matches.
@@ -396,6 +401,7 @@ public final class LibraryModel {
             selection = item.id
             pendingSelection = nil
         }
+        keepImportSources()
         startCreatedMachines()
         let ids = Set(items.map(\.id))
         thumbnails = thumbnails.filter { ids.contains($0.key) }
@@ -595,7 +601,9 @@ public final class LibraryModel {
             if let item { await startFromDisk(item) }
         case .resumeCreation(_, let file):
             guard let item else { return nil }
-            if file != nil, item.needsInstallationFile {
+            if file != nil, item.neededFileKind == .machine {
+                await resumeImport(item)
+            } else if file != nil, item.needsInstallationFile {
                 selection = item.id
                 fileRequest = item.id
             } else {
@@ -733,7 +741,7 @@ public final class LibraryModel {
         }
     }
 
-    public func resume(_ item: LibraryEntry, media: HandedFile? = nil) async {
+    public func resume(_ item: LibraryEntry, media: HandedSource? = nil) async {
         droppedFileRefusals[item.id] = nil
         guard item.canResume else { return }
         do {
@@ -750,13 +758,36 @@ public final class LibraryModel {
         guard let kind = item.neededFileKind else { return }
         switch dropped.content {
         case .installationFile(let file, kind):
-            await resume(item, media: file)
+            await resume(item, media: HandedSource(file))
+        case .machine(let source, let location) where kind == .machine:
+            await resume(item, importedFrom: location, source: source)
         case .unreadable(let error):
             droppedFileRefusals[item.id] = nil
             fail(.resume, item, error)
+        case .machine(let source, _):
+            source.closeAll()
+            droppedFileRefusals[item.id] = OpenedFileProblem.wrongKind(kind).explanation(file: dropped.name)
         case .installationFile, .otherKind:
             droppedFileRefusals[item.id] = OpenedFileProblem.wrongKind(kind).explanation(file: dropped.name)
         }
+    }
+
+    // An import resumes from where its source was kept while it opens, unless the import refused that source; else
+    // its detail asks for the source in a panel (ADR-0117).
+    public func resumeImport(_ item: LibraryEntry) async {
+        guard item.canResume else { return }
+        if item.creation?.fileRefusal == nil, let source = importSources?.reopen(item.id) {
+            await resume(item, media: source)
+        } else {
+            selection = item.id
+            fileRequest = item.id
+        }
+    }
+
+    // The source the person chose again, kept in place of the one before.
+    public func resume(_ item: LibraryEntry, importedFrom location: URL, source: HandedSource) async {
+        importSources?.keep(location, for: item.id)
+        await resume(item, media: source)
     }
 
     public func droppedFileRefusal(of item: LibraryEntry) -> Explanation? {
@@ -944,11 +975,23 @@ public final class LibraryModel {
         }
     }
 
-    // Selects a creation the creator started, once it is listed.
-    public func creationStarted(_ job: JobStatus) async {
+    // Selects a creation the creator started, once it is listed, and keeps an import's source for its resume.
+    public func creationStarted(_ job: JobStatus, importedFrom location: URL? = nil) async {
         pendingSelection = job.machine
+        pendingImportSources[job.machine] = location
         follow(job, .create)
         try? await reloadListing()
+    }
+
+    // A creation's source once it is listed, by its identifier; a creation that is gone forgets its own (ADR-0117).
+    private func keepImportSources() {
+        guard let importSources else { return }
+        for (name, location) in pendingImportSources {
+            guard let item = items.first(where: { $0.name == name && $0.isCreation }) else { continue }
+            importSources.keep(location, for: item.id)
+            pendingImportSources[name] = nil
+        }
+        importSources.forget(besides: Set(items.filter(\.isCreation).map(\.id)))
     }
 
     // A creation's job is followed until its creation runs: osmatesd can refuse it before, for its name or the space
@@ -967,6 +1010,7 @@ public final class LibraryModel {
                         pendingSelection = nil
                     }
                     startsOnceCreated[job.machine] = nil
+                    pendingImportSources[job.machine] = nil
                 }
                 return
             }

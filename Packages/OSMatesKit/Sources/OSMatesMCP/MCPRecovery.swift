@@ -76,6 +76,8 @@ public enum MCPRecovery {
             )
         case .shutDown(let machine):
             return ([Call(tool: "vm_stop", arguments: ["vm": .string(machine)])], [])
+        case .resumeCreation(let name, .machine?):
+            return ([Call(tool: "vm_import", arguments: ["name": .string(name), "resume": true])], ["path"])
         case .resumeCreation(let name, let file):
             return (
                 [Call(tool: "vm_create", arguments: ["name": .string(name), "resume": true])],

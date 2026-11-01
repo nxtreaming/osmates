@@ -46,6 +46,12 @@ extension VirtualMachineRunner {
                 "The Windows drivers \(pass.name) installed in \(ContinuousClock.now - started): \(report.results.spoken)."
             )
             await record(.windowsDriversInstalled(report))
+            // An imported Windows keeps the firmware's framebuffer as a monitor beside the GPU's until display/set,
+            // which the first logon gives a machine OSMates installed (ADR-0117).
+            let display = report.results.first { $0.item == .viogpudo }?.outcome
+            if assignment?.spec.guestToolsDisc != nil, display == .installed || display == .installedAtRestart {
+                await resizing?.applyOnce()
+            }
         case .notInstalled(let reason):
             driverPassSettled = true
             log("The Windows drivers \(pass.name) were not installed: \(reason)")

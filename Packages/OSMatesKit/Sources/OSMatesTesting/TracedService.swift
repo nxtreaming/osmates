@@ -150,6 +150,12 @@ public final class TracedService: VirtualMachineService {
     public func offeredChecksum(for url: URL) async throws -> URL? {
         try await current("offeredChecksum").offeredChecksum(for: url)
     }
+    public func surveyImport(_ source: HandedSource) async throws -> ImportSurvey {
+        try await current("surveyImport").surveyImport(source)
+    }
+    public func writePreparationDisc(into file: FileHandle) async throws {
+        try await current("writePreparationDisc").writePreparationDisc(into: file)
+    }
     public func storageEstimate(
         template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?
     ) async throws -> StorageEstimate {

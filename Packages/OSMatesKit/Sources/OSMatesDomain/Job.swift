@@ -81,6 +81,9 @@ public enum JobRequest: Codable, Hashable, Sendable {
     // What the job does, without anything secret in the request.
     public var summary: String {
         switch self {
+        // An import's name may come from its settings once they are read (ADR-0117).
+        case .createMachine(let request) where request.image == MachineTemplate.windowsImport.id:
+            "Import \(request.name.isEmpty ? request.installationFileName ?? "a machine" : request.name)"
         case .createMachine(let request):
             "Create \(request.name) from \(request.imageURL.map(ImageURL.shown) ?? request.installationFileName ?? request.image)"
         case .resumeCreation(let name): "Resume creating \(name)"

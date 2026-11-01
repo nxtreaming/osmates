@@ -222,7 +222,7 @@ public final class FakeJobList: JobService {
         self.statuses = Mutex(statuses)
     }
 
-    public func startJob(_ request: JobRequest, media: HandedFile?) async throws -> JobStatus {
+    public func startJob(_ request: JobRequest, media: HandedSource?) async throws -> JobStatus {
         throw ServiceError.invalidInput("FakeJobList starts no job")
     }
 

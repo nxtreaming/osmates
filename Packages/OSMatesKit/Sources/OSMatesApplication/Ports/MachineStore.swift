@@ -43,6 +43,17 @@ public protocol MachineStore: Sendable {
         _ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile,
         clock: RealTimeClockOffset
     ) async throws -> MachineBundle
+    // An imported Windows machine's disk and configuration, the firmware, its variables with Windows Boot Manager
+    // first, an empty TPM folder, its clock, and the OSMATES disc, which the machine keeps unchanged for its life
+    // (ADR-0117). The import's child then writes its disk.
+    func stageImport(
+        _ configuration: MachineConfiguration, firmware: UEFIFirmware, boot: WindowsBoot, clock: RealTimeClockOffset
+    ) async throws -> MachineBundle
+    // The OSMATES disc, built in osmatesd's temporary folder and copied into a file a client opened for writing
+    // (ADR-0117).
+    func writeAgentDisc(into file: FileHandle) async throws
+    // A handed file in the library's machine bundles or staging bundles, by the path its descriptor has (ADR-0117).
+    func isInLibrary(_ file: HandedFile) -> Bool
     // The person's cloud-init user-data, in the staging bundle from the creation's start and then in the machine's;
     // nil when it has none. A clone takes none (ADR-0090).
     func writeUserData(_ userData: GuestUserData, for id: VirtualMachineID) async throws

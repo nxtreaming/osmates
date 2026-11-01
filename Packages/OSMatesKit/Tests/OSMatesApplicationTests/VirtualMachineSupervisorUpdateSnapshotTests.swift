@@ -133,7 +133,7 @@ import Testing
         try await lastRan(machine, on: b) { $0.snapshotPolicy.includesMemory = policySavesMemory }
         let suspension = Suspension(
             savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 3 << 30, flushed: true,
-            macGuestTools: false)
+            guestTools: false)
         await world.store.suspend(machine.id, suspension)
 
         try await start()
@@ -142,7 +142,7 @@ import Testing
         #expect(snapshot.includesMemory == policySavesMemory && !snapshot.isCrashConsistent)
         #expect(await world.store.snapshotsOfSuspensions.contains(snapshot.id) == policySavesMemory)
         if policySavesMemory {
-            #expect(snapshot.hostBuild == "26A434" && snapshot.macGuestTools == false)
+            #expect(snapshot.hostBuild == "26A434" && snapshot.guestTools == false)
         }
         let assignment = try await world.supervisor.checkIn(machine.id, worker: 7, control: FakeMachineControl())
         #expect(assignment.spec.savedState == .suspension)

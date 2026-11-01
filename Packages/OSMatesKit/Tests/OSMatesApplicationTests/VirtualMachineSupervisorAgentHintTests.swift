@@ -56,7 +56,7 @@ extension VirtualMachineSupervisorTests {
         control.reportedAgentStatus = GuestAgentStatus(problem: "The guest agent has not answered.")
         try await run(machine, in: supervisor)
         let error = await supervisor.agentWaitEnded(machine.id, .guestAgentUnavailable("Nothing answered."))
-        #expect(error == .guestAgentNeverAnswered(machine: "dev"))
+        #expect(error == .guestAgentNeverAnswered(machine: "dev", system: .linux))
         #expect(error.description.hasSuffix(CloudInitSeed.manualInstallCommand))
         #expect(try await supervisor.info(of: "dev").agentNeverAnswered)
 

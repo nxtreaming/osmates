@@ -40,10 +40,12 @@ import Testing
     }
 
     // With its window shown, which asks for the selection's details (ADR-0111).
-    func makeModel(timing: LibraryModel.Timing = Self.modelTiming) -> LibraryModel {
+    func makeModel(
+        timing: LibraryModel.Timing = Self.modelTiming, importSources: (any ImportSources)? = nil
+    ) -> LibraryModel {
         let model = LibraryModel(
             service: service, jobs: jobs, reconnections: reconnections, ssh: ssh.setup(), timing: timing,
-            activation: activation.activation)
+            activation: activation.activation, importSources: importSources)
         model.isShown = true
         return model
     }
@@ -510,6 +512,97 @@ import Testing
 
     // A file dropped on a creation waiting for its file resumes it only when it is of the kind its panel takes
     // (ADR-0122).
+    // ADR-0117: an import's source is kept by its creation, which a resume hands again without a panel while it opens,
+    // and forgotten once the creation is gone; a dropped machine resumes it and is kept in place of the one before.
+    func waitingImport() async throws -> MachineCreation {
+        var request = MachineRequest(template: .windowsImport, name: "win")
+        request.installationFileName = "Windows 11"
+        request.importIdentity = .keep
+        let creation = MachineCreation(
+            request: request, phase: .copy, installationFile: InstallationFileRecord(name: "Windows 11", size: 3),
+            importSurvey: .sample())
+        await store.record(creation)
+        await supervisor.resume()
+        return creation
+    }
+
+    func machineSource() throws -> HandedSource {
+        HandedSource(try FakeHandedFiles.make(Data("VMDK".utf8), named: "Windows 11.vmdk"))
+    }
+
+    @Test func keepsAnImportsSourceByItsCreationAndResumesFromIt() async throws {
+        let creation = try await waitingImport()
+        let sources = FakeImportSources()
+        let model = makeModel(importSources: sources)
+        let running = try await run(model)
+        try await until { item(model, "win")?.needsInstallationFile == true }
+        let win = try #require(item(model, "win"))
+        #expect(win.neededFileKind == .machine)
+        let location = URL(filePath: "/Users/dat/VMs/Windows 11")
+
+        await model.creationStarted(
+            JobStatus(id: JobID(), kind: .createMachine, summary: "", machine: "win"), importedFrom: location)
+        #expect(sources.kept == [creation.id: location])
+
+        await model.resumeImport(win)
+        #expect(model.fileRequest == win.id && sources.reopened == [creation.id], "it no longer opens")
+        model.fileRequestTaken()
+
+        sources.opens(location, as: try machineSource())
+        await model.resumeImport(win)
+        let resumed = try await jobs.jobs()
+        #expect(resumed.map(\.kind) == [.resumeCreation] && model.fileRequest == nil)
+        for job in resumed {
+            try? await jobs.cancelJob(job.id)
+        }
+        running.cancel()
+    }
+
+    @Test func aDroppedMachineResumesAnImportAndAnISOIsRefused() async throws {
+        let creation = try await waitingImport()
+        let sources = FakeImportSources()
+        let model = makeModel(importSources: sources)
+        let running = try await run(model)
+        try await until { item(model, "win")?.needsInstallationFile == true }
+        let win = try #require(item(model, "win"))
+        model.selection = win.id
+
+        let iso = try FakeHandedFiles.make(Data("ISO".utf8), named: "Win11_Arm64.iso")
+        await model.resume(win, dropped: OpenedFile(name: "Win11_Arm64.iso", content: .installationFile(iso, .iso)))
+        #expect(
+            model.droppedFileRefusal(of: win)
+                == OpenedFileProblem.wrongKind(.machine).explanation(file: "Win11_Arm64.iso"))
+        #expect(try await jobs.jobs().isEmpty)
+
+        let location = URL(filePath: "/Volumes/Backup/Windows 11")
+        await model.resume(
+            win, dropped: OpenedFile(name: "Windows 11", content: .machine(try machineSource(), location)))
+        // The fakes import at once, and the machine that joins the library forgets its creation's source.
+        let resumed = try await jobs.jobs()
+        #expect(resumed.map(\.kind) == [.resumeCreation] && resumed.first?.machine == creation.name)
+        #expect(sources.keeps.last == location)
+        for job in resumed {
+            try? await jobs.cancelJob(job.id)
+        }
+        running.cancel()
+    }
+
+    @Test func aGoneCreationForgetsItsSource() async throws {
+        let creation = try await waitingImport()
+        let sources = FakeImportSources()
+        sources.keep(URL(filePath: "/Users/dat/VMs/Windows 11"), for: creation.id)
+        sources.keep(URL(filePath: "/Users/dat/VMs/Old"), for: VirtualMachineID())
+        let model = makeModel(importSources: sources)
+        let running = try await run(model)
+        try await until { item(model, "win") != nil }
+        #expect(sources.kept.keys.sorted { $0.description < $1.description } == [creation.id])
+
+        _ = await library.discardCreation(creation.id, removingPartial: true)
+        try await model.reloadListing()
+        #expect(sources.kept.isEmpty)
+        running.cancel()
+    }
+
     @Test func aDroppedFileResumesACreationOnlyWhenItIsOfItsKind() async throws {
         let request = MachineRequest(
             name: "win", image: WindowsInstallation.catalogID, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,

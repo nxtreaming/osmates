@@ -34,7 +34,8 @@ extension DaemonRequest {
             }
         case .status, .listVirtualMachines, .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent,
             .listTemplates, .latestRestoreImage, .library, .inspectInstallationFile, .inspectDiskImage,
-            .offeredChecksum, .storageEstimate, .events, .job, .jobOutput, .listJobs, .checkIn, .rejoin, .report,
+            .surveyImport, .writePreparationDisc, .offeredChecksum, .storageEstimate, .events, .job, .jobOutput,
+            .listJobs, .checkIn, .rejoin, .report,
             .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks, .openAgentSession, .machineAccess,
             .approvals,
             .waitForApproval,
@@ -104,7 +105,8 @@ extension DaemonRequest {
         case .revoke(let request):
             if case .machine(let name) = request.target { AuditMachine(name: name) } else { nil }
         case .status, .listVirtualMachines, .listTemplates, .latestRestoreImage, .library, .inspectInstallationFile,
-            .inspectDiskImage, .offeredChecksum, .storageEstimate, .job, .jobOutput, .cancelJob, .listJobs,
+            .inspectDiskImage, .surveyImport, .writePreparationDisc, .offeredChecksum, .storageEstimate, .job,
+            .jobOutput, .cancelJob, .listJobs,
             .openAgentSession, .machineAccess, .approvals, .answerApproval, .waitForApproval, .permissions,
             .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog,
             .notices, .handleNotice, .setMachineBackups, .startAtLogin:
@@ -167,7 +169,8 @@ extension DaemonRequest {
             ]
         case .suspendMachine, .pause, .resume, .listVirtualMachines, .info, .remountShares, .screenshot,
             .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent, .setPassword, .listTemplates,
-            .latestRestoreImage, .library, .thumbnail, .inspectInstallationFile, .inspectDiskImage, .offeredChecksum,
+            .latestRestoreImage, .library, .thumbnail, .inspectInstallationFile, .inspectDiskImage, .surveyImport,
+            .writePreparationDisc, .offeredChecksum,
             .storageEstimate, .deleteMachine, .listSnapshots, .resourceLimits, .events, .job, .jobOutput, .listJobs,
             .checkIn, .rejoin, .report, .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks,
             .openAgentSession,

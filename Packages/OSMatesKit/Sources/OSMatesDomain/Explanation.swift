@@ -148,12 +148,15 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
 
 public enum InstallationFileKind: String, Codable, Hashable, Sendable {
     case iso, ipsw, diskImage
+    // Another app's machine (ADR-0117).
+    case machine
 
     var article: String {
         switch self {
         case .iso: "an ISO image"
         case .ipsw: "an IPSW file"
         case .diskImage: "a disk image"
+        case .machine: "a machine's folder or disk"
         }
     }
 }

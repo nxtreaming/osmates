@@ -294,7 +294,7 @@ import Testing
 
         _ = try await world.supervisor.startMachine(named: "mac", options: StartOptions())
         let first = try await world.supervisor.checkIn(fresh.id, worker: 7, control: FakeMachineControl())
-        #expect(first.spec.macGuestTools == true)
+        #expect(first.spec.guestTools == true)
         try await world.supervisor.report(.running, detail: nil, for: fresh.id)
         try await world.supervisor.record(.agentConnected(agent: "osmates-agent 0.2.0"), for: fresh.id)
         try await world.eventually {
@@ -304,7 +304,7 @@ import Testing
 
         _ = try await world.supervisor.startMachine(named: "mac", options: StartOptions())
         let second = try await world.supervisor.checkIn(fresh.id, worker: 8, control: FakeMachineControl())
-        #expect(second.spec.macGuestTools == false)
+        #expect(second.spec.guestTools == false)
         #expect(await world.store.configurations[fresh.id]?.agentAnsweredInLastRun == false, "a new run")
     }
 
@@ -312,7 +312,7 @@ import Testing
         let machine = try await Self.macOS(world.store, answered: true)
         _ = try await world.supervisor.startMachine(named: "mac", options: StartOptions())
         let run = try await world.supervisor.checkIn(machine.id, worker: 7, control: FakeMachineControl())
-        try #require(run.spec.macGuestTools == false)
+        try #require(run.spec.guestTools == false)
         try await world.supervisor.report(.running, detail: nil, for: machine.id)
 
         let snapshot = try await world.supervisor.createSnapshot(of: "mac", named: "memory", includingMemory: true)
@@ -321,20 +321,166 @@ import Testing
         _ = try await world.supervisor.revert("mac", to: "memory")
         let reverted = try await world.supervisor.checkIn(machine.id, worker: 8, control: FakeMachineControl())
 
-        #expect(snapshot.macGuestTools == false)
-        #expect(reverted.spec.macGuestTools == false, "the share as the saved run had it, not as a cold boot would")
+        #expect(snapshot.guestTools == false)
+        #expect(reverted.spec.guestTools == false, "the share as the saved run had it, not as a cold boot would")
     }
 
     @Test func aResumeKeepsTheSuspensionsToolsShare() async throws {
         let machine = try await Self.macOS(world.store, answered: true)
         var suspension = UpdateWorld.suspension
-        suspension.macGuestTools = true
+        suspension.guestTools = true
         await world.store.suspend(machine.id, suspension)
 
         _ = try await world.supervisor.startMachine(named: "mac", options: StartOptions())
         let assignment = try await world.supervisor.checkIn(machine.id, worker: 7, control: FakeMachineControl())
 
-        #expect(assignment.spec.savedState == .suspension && assignment.spec.macGuestTools == true)
-        #expect(await world.store.configurations[machine.id]?.agentAnsweredInLastRun == true, "the same run")
+        #expect(assignment.spec.savedState == .suspension && assignment.spec.guestTools == true)
+        #expect(await world.store.configurations[machine.id]?.agentAnsweredInLastRun == false, "a launch begins a run")
+    }
+
+    // ADR-0117: an imported Windows machine's OSMATES disc follows the same rule, in the spec's discs too.
+    static func imported(_ store: FakeMachineStore, answered: Bool?) async throws -> MachineConfiguration {
+        var machine = MachineConfiguration(
+            name: "win", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+            network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
+            display: DisplaySpec(width: 1920, height: 1200), account: GuestAccount(user: ""),
+            windowsDrivers: .setup(),
+            imported: ImportRecord(.sample(), identity: .kept))
+        machine.agentAnsweredInLastRun = answered
+        try await store.update(machine)
+        return machine
+    }
+
+    func discs(_ spec: VirtualMachineSpec) -> [URL] {
+        spec.disks.filter { $0.media == .opticalDisc }.map(\.image)
+    }
+
+    @Test func anImportGetsItsDiscAtColdStartsUntilARunWithItsAgent() async throws {
+        let machine = try await Self.imported(world.store, answered: nil)
+        let disc = world.library.bundle(of: machine).agentDisc
+
+        _ = try await world.supervisor.startMachine(named: "win", options: StartOptions())
+        let first = try await world.supervisor.checkIn(machine.id, worker: 7, control: FakeMachineControl())
+        #expect(first.spec.guestTools == true && discs(first.spec) == [disc])
+        try await world.supervisor.report(.running, detail: nil, for: machine.id)
+        try await world.supervisor.report(.stopped, detail: nil, for: machine.id)
+
+        _ = try await world.supervisor.startMachine(named: "win", options: StartOptions())
+        let second = try await world.supervisor.checkIn(machine.id, worker: 8, control: FakeMachineControl())
+        #expect(discs(second.spec) == [disc], "that run had no agent")
+        try await world.supervisor.report(.running, detail: nil, for: machine.id)
+        try await world.supervisor.record(.agentConnected(agent: "osmates-agent 0.2.0"), for: machine.id)
+        try await world.eventually {
+            await world.store.configurations[machine.id]?.agentAnsweredInLastRun == true
+        }
+        try await world.supervisor.report(.stopped, detail: nil, for: machine.id)
+
+        _ = try await world.supervisor.startMachine(named: "win", options: StartOptions())
+        let third = try await world.supervisor.checkIn(machine.id, worker: 9, control: FakeMachineControl())
+        #expect(third.spec.guestTools == false && discs(third.spec).isEmpty)
+    }
+
+    @Test func aResumeAfterTheAgentAnsweredKeepsTheDiscItWasSavedWith() async throws {
+        let machine = try await Self.imported(world.store, answered: true)
+        var suspension = UpdateWorld.suspension
+        suspension.guestTools = true
+        await world.store.suspend(machine.id, suspension)
+
+        _ = try await world.supervisor.startMachine(named: "win", options: StartOptions())
+        let assignment = try await world.supervisor.checkIn(machine.id, worker: 7, control: FakeMachineControl())
+
+        #expect(assignment.spec.savedState == .suspension)
+        #expect(discs(assignment.spec) == [world.library.bundle(of: machine).agentDisc], "the shape it was saved with")
+        #expect(await world.store.configurations[machine.id]?.agentAnsweredInLastRun == false)
+        try await world.supervisor.report(.running, detail: nil, for: machine.id)
+        try await world.supervisor.record(.agentConnected(agent: "osmates-agent 0.2.0"), for: machine.id)
+        try await world.eventually {
+            await world.store.configurations[machine.id]?.agentAnsweredInLastRun == true
+        }
+    }
+
+    @Test func aMemorySnapshotFromBeforeTheAgentRevertsWithTheDisc() async throws {
+        let machine = try await Self.imported(world.store, answered: nil)
+        _ = try await world.supervisor.startMachine(named: "win", options: StartOptions())
+        let run = try await world.supervisor.checkIn(machine.id, worker: 7, control: FakeMachineControl())
+        try #require(run.spec.guestTools == true)
+        try await world.supervisor.report(.running, detail: nil, for: machine.id)
+        let snapshot = try await world.supervisor.createSnapshot(of: "win", named: "before", includingMemory: true)
+        try await world.supervisor.record(.agentConnected(agent: "osmates-agent 0.2.0"), for: machine.id)
+        try await world.eventually {
+            await world.store.configurations[machine.id]?.agentAnsweredInLastRun == true
+        }
+        try await world.supervisor.report(.stopped, detail: nil, for: machine.id)
+
+        _ = try await world.supervisor.revert("win", to: "before")
+        let reverted = try await world.supervisor.checkIn(machine.id, worker: 8, control: FakeMachineControl())
+
+        #expect(snapshot.guestTools == true)
+        #expect(discs(reverted.spec) == [world.library.bundle(of: machine).agentDisc])
+        #expect(await world.store.configurations[machine.id]?.agentAnsweredInLastRun == false, "a launch begins a run")
+    }
+
+    @Test func anImportsAccountIsTheFirstWindowsUserItsAgentReports() async throws {
+        let machine = try await Self.imported(world.store, answered: nil)
+        _ = try await world.supervisor.startMachine(named: "win", options: StartOptions())
+        _ = try await world.supervisor.checkIn(machine.id, worker: 7, control: FakeMachineControl())
+        try await world.supervisor.report(.running, detail: nil, for: machine.id)
+
+        try await world.supervisor.record(.signedIn(user: "a/b"), for: machine.id)
+        try await world.supervisor.record(.signedIn(user: "John Smith"), for: machine.id)
+        try await world.eventually { await world.store.configurations[machine.id]?.account.user == "John Smith" }
+        try await world.supervisor.record(.signedIn(user: "ngoqu"), for: machine.id)
+        try await world.supervisor.record(.agentConnected(agent: "osmates-agent 0.2.0"), for: machine.id)
+        try await world.eventually {
+            await world.store.configurations[machine.id]?.agentAnsweredInLastRun == true
+        }
+        #expect(await world.store.configurations[machine.id]?.account.user == "John Smith", "once")
+    }
+
+    @Test func anImportWhoseAgentNeverAnsweredIsToldOfTheDisc() async throws {
+        let machine = try await Self.imported(world.store, answered: nil)
+        let control = FakeMachineControl()
+        control.reportedAgentStatus = GuestAgentStatus(problem: "The guest agent has not answered.")
+        _ = try await world.supervisor.startMachine(named: "win", options: StartOptions())
+        _ = try await world.supervisor.checkIn(machine.id, worker: 7, control: control)
+        try await world.supervisor.report(.running, detail: nil, for: machine.id)
+
+        let error = await world.supervisor.agentWaitEnded(machine.id, .guestAgentUnavailable("Nothing answered."))
+        #expect(error == .guestAgentNeverAnswered(machine: "win", system: .windows))
+        #expect(error.description.hasSuffix(WindowsAgentDisc.neverAnsweredHint))
+        #expect(try await world.supervisor.info(of: "win").agentNeverAnswered)
+    }
+
+    // A delete forgets that the wait ended, since the same system UUID comes back with the machine imported again.
+    @Test func anImportAgainIsNotToldOfTheDiscBeforeItRuns() async throws {
+        let machine = try await Self.imported(world.store, answered: nil)
+        _ = try await world.supervisor.startMachine(named: "win", options: StartOptions())
+        _ = try await world.supervisor.checkIn(machine.id, worker: 7, control: FakeMachineControl())
+        try await world.supervisor.report(.running, detail: nil, for: machine.id)
+        _ = await world.supervisor.agentWaitEnded(machine.id, .guestAgentUnavailable("Nothing answered."))
+        try await world.supervisor.report(.stopped, detail: nil, for: machine.id)
+        try await world.supervisor.deleteMachine(named: "win")
+
+        try await world.store.update(machine)
+        _ = try await world.supervisor.startMachine(named: "win", options: StartOptions())
+        _ = try await world.supervisor.checkIn(machine.id, worker: 8, control: FakeMachineControl())
+
+        #expect(try await world.supervisor.info(of: "win").agentNeverAnswered == false)
+    }
+
+    // A clone takes no import record and no disc, and one made before the first sign-in fills its account as the
+    // import does (ADR-0117).
+    @Test func aCloneOfAnImportIsAPlainWindowsMachineWhoseAccountFills() async throws {
+        let machine = try await Self.imported(world.store, answered: true)
+        let clone = try await world.supervisor.cloneMachine(CloneRequest(source: "win", name: "copy"))
+        #expect(clone.imported == nil && clone.account.user.isEmpty)
+
+        _ = try await world.supervisor.startMachine(named: "copy", options: StartOptions())
+        let run = try await world.supervisor.checkIn(clone.id, worker: 7, control: FakeMachineControl())
+        #expect(discs(run.spec).isEmpty && run.spec.guestToolsDisc == nil)
+        try await world.supervisor.report(.running, detail: nil, for: clone.id)
+        try await world.supervisor.record(.signedIn(user: "dat"), for: clone.id)
+        try await world.eventually { await world.store.configurations[clone.id]?.account.user == "dat" }
+        #expect(await world.store.configurations[machine.id]?.account.user == "")
     }
 }

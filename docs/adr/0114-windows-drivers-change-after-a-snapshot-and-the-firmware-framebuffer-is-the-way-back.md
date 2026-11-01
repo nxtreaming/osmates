@@ -38,6 +38,9 @@
   - point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md): the suite has `windows-drivers`, `graphics`,
     `display-fallback` and `basic-display`, 74 steps in all, and `keyboard-bugcheck` and `servicing-stop` check that
     no fall back is reported.
+  - Amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): an imported machine has no
+    driver record, so its first cold start takes the snapshot and the pass, and a pass that installs viogpudo on it
+    sets the display once.
 - Date: 2026-10-31
 - Evidence: `WindowsDriverSetTests`, `WindowsAnswerFileTests.rendersTheDriverSetAsBefore`, `MachineConfigurationTests`,
   `AuditDetailTests.recordsAStartsBasicDisplayAndDrivers`, `DaemonRequestAuditTests`,

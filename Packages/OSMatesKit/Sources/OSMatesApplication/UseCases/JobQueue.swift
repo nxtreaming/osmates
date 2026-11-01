@@ -116,7 +116,7 @@ public actor JobQueue {
         }
     }
 
-    private func execute(_ id: JobID, _ request: JobRequest, media: HandedFile?) async {
+    private func execute(_ id: JobID, _ request: JobRequest, media: HandedSource?) async {
         let progress: FileTransfers.Progress = { [weak self] progress in await self?.setProgress(progress, of: id) }
         do {
             let result = try await perform(request, id: id, media: media, progress: progress)
@@ -131,7 +131,7 @@ public actor JobQueue {
     }
 
     private func perform(
-        _ request: JobRequest, id: JobID, media: HandedFile?, progress: @escaping FileTransfers.Progress
+        _ request: JobRequest, id: JobID, media: HandedSource?, progress: @escaping FileTransfers.Progress
     ) async throws -> JobResult {
         let write: DisposableRun.Output = { [weak self] stream, data in try await self?.write(data, to: stream, of: id)
         }
@@ -428,12 +428,20 @@ public actor JobQueue {
 }
 
 extension JobQueue: JobService {
-    public func startJob(_ request: JobRequest, media: HandedFile?) async throws -> JobStatus {
+    public func startJob(_ request: JobRequest, media: HandedSource?) async throws -> JobStatus {
         try await gate.allowJob()
         switch request {
         case .createMachine, .resumeCreation: break
         default:
             guard media == nil else { throw ServiceError.invalidInput("Only a creation takes an installation file.") }
+        }
+        if let media {
+            do {
+                _ = try media.checked()
+            } catch {
+                media.closeAll()
+                throw ServiceError.importRefused(error)
+            }
         }
         await prune()
         let id = JobID()

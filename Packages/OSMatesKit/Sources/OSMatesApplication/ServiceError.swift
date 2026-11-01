@@ -100,8 +100,9 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case imageChecksumRequired(offered: URL?)
     case unsupportedImage(DiskImageProblem)
     case imageChanged(String)
-    // A Linux machine whose agent never answered, with how to install it (ADR-0090).
-    case guestAgentNeverAnswered(machine: String)
+    // A Linux machine, or an imported Windows machine, whose agent never answered, with how to install it (ADR-0090,
+    // ADR-0117).
+    case guestAgentNeverAnswered(machine: String, system: GuestOperatingSystem)
     // A machine whose disk a job compacts, that is being reverted, or whose delete waits for its worker, takes no
     // start, clone, snapshot, revert, compaction or delete until that ends (ADR-0053).
     case diskBeingCompacted(String, job: JobID)
@@ -201,6 +202,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // Mac that does not have it now (ADR-0134).
     case rosettaNotOnThisMachine(String)
     case rosettaNeededBySavedMemory(machine: String, availability: RosettaAvailability)
+    // Another app's machine that cannot come in (ADR-0117).
+    case importRefused(ImportProblem)
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -318,6 +321,7 @@ extension ServiceError: CustomStringConvertible {
 
     private static func filling(_ purpose: SpacePurpose, file: InstallationFileKind?) -> String {
         switch purpose {
+        case .creation where file == .machine: "OSMates converted the machine's disk"
         case .creation: file == nil ? "OSMates downloaded the image" : "OSMates copied the installation file"
         case .compaction: "the disk was compacted"
         case .memory: "the machine's memory was saved"
@@ -562,8 +566,12 @@ extension ServiceError: CustomStringConvertible {
             Explanation(
                 problem: "\(name) changed while OSMates read it.",
                 suggestion: "Hand it over again once nothing writes to it.", kind: .wrongInput)
-        case .guestAgentNeverAnswered(let machine):
+        case .guestAgentNeverAnswered(let machine, .windows):
+            Self.said("\(machine): \(WindowsAgentDisc.neverAnsweredHint)")
+        case .guestAgentNeverAnswered(let machine, _):
             Self.said("\(machine): \(CloudInitSeed.neverAnsweredHint)")
+        case .importRefused(let problem):
+            problem.explanation
         case .mediaUnreadable(let reason):
             Self.said("The installation file cannot be read: \(reason)")
         case .diskBeingCompacted(let name, let job):

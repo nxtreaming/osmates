@@ -68,9 +68,9 @@ import Virtualization
         }
 
         #expect(try hasTools())
-        spec.macGuestTools = true
+        spec.guestTools = true
         #expect(try hasTools())
-        spec.macGuestTools = false
+        spec.guestTools = false
         #expect(try !hasTools())
     }
 
@@ -79,12 +79,12 @@ import Virtualization
             name: "mac", cpuCount: 4, memorySize: 8 << 30,
             boot: .macOS(
                 MacOSBoot(hardwareModel: URL(filePath: "/vm/model"), auxiliaryStorage: URL(filePath: "/vm/aux"))),
-            display: DisplaySpec(width: 1920, height: 1200), guestSystem: .macOS, macGuestTools: false)
+            display: DisplaySpec(width: 1920, height: 1200), guestSystem: .macOS, guestTools: false)
         let builder = VirtualMachineConfigurationBuilder(macGuestTools: URL(filePath: "/Applications/OSMates.app"))
 
         try Self.expectEmptySharesDevice(builder.directorySharingDevices(for: spec))
         #expect(try builder.directorySharingDevices(for: spec).count == 1)
-        spec.macGuestTools = true
+        spec.guestTools = true
         try Self.expectEmptySharesDevice(builder.directorySharingDevices(for: spec))
     }
 

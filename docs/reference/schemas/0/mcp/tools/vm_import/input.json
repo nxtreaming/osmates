@@ -1,0 +1,57 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_import/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "check": {
+      "description": "Read it and create nothing; default false.",
+      "type": "boolean"
+    },
+    "cpus": {
+      "description": "Default: its settings', within this Mac's.",
+      "maximum": 32,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "memory_gib": {
+      "description": "Default: its settings', within this Mac's.",
+      "maximum": 256,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "name": {
+      "description": "Default: from its settings or folder name.",
+      "type": "string"
+    },
+    "new_identity": {
+      "description": "A new system UUID: Windows sees another PC. Default false.",
+      "type": "boolean"
+    },
+    "password": {
+      "description": "The Windows account's password, kept in the Keychain for vm_sign_in.",
+      "type": "string"
+    },
+    "path": {
+      "description": "The machine's folder or disk file, an absolute path on this Mac.",
+      "type": "string"
+    },
+    "resume": {
+      "description": "Run the interrupted import of name again from path; default false.",
+      "type": "boolean"
+    },
+    "system_uuid": {
+      "description": "The UUID Prepare for OSMates printed, when its settings do not give it.",
+      "type": "string"
+    },
+    "wait_seconds": {
+      "description": "How long to wait for the operation before answering with a job to follow; default 20.",
+      "maximum": 30,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}

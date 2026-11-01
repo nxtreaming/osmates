@@ -112,6 +112,9 @@ public enum DiskImageProblem: Error, Codable, Hashable, Sendable, CustomStringCo
     case insideXZ(String)
     case loaderForMachine(UInt16)
     case noLoader
+    // The Windows boot check's (ADR-0117).
+    case notWindows
+    case windowsForMachine(UInt16)
 
     public var description: String {
         switch self {
@@ -193,6 +196,11 @@ public enum DiskImageProblem: Error, Codable, Hashable, Sendable, CustomStringCo
                 + "not for arm64 (0xAA64)."
         case .noLoader:
             "No FAT volume holds \\EFI\\BOOT\\BOOTAA64.EFI, which a new machine's firmware starts."
+        case .notWindows:
+            "No EFI system partition holds \\EFI\\Microsoft\\Boot\\bootmgfw.efi, which starts Windows."
+        case .windowsForMachine(let machine):
+            "Its \\EFI\\Microsoft\\Boot\\bootmgfw.efi is a program for machine "
+                + "0x\(String(machine, radix: 16, uppercase: true)), not for arm64 (0xAA64)."
         case .insideXZ(let kind):
             "It is \(kind) compressed with xz: decompress it with unxz first and use the file inside."
         }
