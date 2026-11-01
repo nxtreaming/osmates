@@ -61,6 +61,7 @@ import Testing
                 id: GuestHostCallID(String(repeating: "a", count: 32))!, action: .restart,
                 caller: GuestCaller(account: "root", accountID: "0", processID: 1, image: "sh", isAdministrator: true)),
             worker: 7, machine: id),
+        .reportSetUp(MacOSLocale.NotSet(), worker: 7, machine: id),
         .openAgentSession(AgentSessionHello(processIdentifier: 500, profile: .full)), .machineAccess,
         .acquireControl(machine: "dev", minutes: nil, wait: .zero), .releaseControl(machine: "dev"),
         .personControl(.pause, machine: "dev"), .undoAgentSession(machine: "dev"),
@@ -110,7 +111,8 @@ import Testing
         case .status, .listVirtualMachines, .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent,
             .listTemplates, .latestRestoreImage, .library, .inspectInstallationFile, .inspectDiskImage,
             .offeredChecksum, .storageEstimate, .events, .job, .jobOutput, .listJobs, .checkIn, .rejoin, .report,
-            .reportProgress, .reportStep, .record, .guestAsks, .openAgentSession, .machineAccess, .approvals,
+            .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks, .openAgentSession, .machineAccess,
+            .approvals,
             .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
             .recordingIndex, .daemonLog, .notices, .handleNotice:
             .none
@@ -123,7 +125,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 77, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 78, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 18)
     }
 

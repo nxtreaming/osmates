@@ -114,6 +114,74 @@ import Virtualization
         #expect(state.combinedFlags.contains(.shift), "Shift stays down for the canceller to let up")
     }
 
+    // Text mapped on a macOS guest's layout reaches the Mac keyboard as runs, held as a US run's Shift is (ADR-0125).
+    @Test func keystrokesSendWhatTheirTypeRunsSend() async throws {
+        let typist = synthesizer(.mac)
+        try await typist.perform([.type("aB")])
+        let typed = record.names
+        record.entries = []
+
+        try await typist.perform([
+            .keystrokes([KeystrokeRun(keys: [.a]), KeystrokeRun(modifiers: [.shift], keys: [.b])])
+        ])
+        #expect(record.names == typed)
+        record.entries = []
+
+        try await typist.perform([
+            .keystrokes([KeystrokeRun(modifiers: [.option], keys: [.e]), KeystrokeRun(keys: [.e])])
+        ])
+        let (e, option) = (MacKeyCodes.code(of: .e)!, MacKeyCodes.code(of: .option)!)
+        let held = InputSynthesizer.flags(.option).rawValue
+        #expect(
+            record.names == [
+                "flags \(option) \(held)", "down \(e) \(held)", "up \(e)", "flags \(option) 0", "down \(e) 0",
+                "up \(e)",
+            ])
+        #expect(record.keepsTheKeyboardPace, "\(record.entries.map(\.1))")
+    }
+
+    // A run presses only the modifiers nobody holds and lets up only those: the agent's own Shift and the person's
+    // Control stay down (ADR-0054).
+    @Test func aKeystrokesRunLeavesModifiersItDidNotPress() async throws {
+        state.personModifiers = [.control]
+        let typist = synthesizer(.mac)
+        try await typist.perform([.keyDown(.shift)])
+        record.entries = []
+
+        try await typist.perform([.keystrokes([KeystrokeRun(modifiers: [.shift, .option], keys: [.a])])])
+
+        let (a, option) = (MacKeyCodes.code(of: .a)!, MacKeyCodes.code(of: .option)!)
+        let kept = InputSynthesizer.flags(.control).union(InputSynthesizer.flags(.shift)).rawValue
+        let all = kept | InputSynthesizer.flags(.option).rawValue
+        #expect(record.names == ["flags \(option) \(all)", "down \(a) \(all)", "up \(a)", "flags \(option) \(kept)"])
+        #expect(state.combinedFlags.contains(.shift) && state.combinedFlags.contains(.control))
+    }
+
+    // A cancelled run stops at the next change and leaves its Option down for the canceller, whose release lets it up
+    // and leaves the person's Control (ADR-0085).
+    @Test func aCancelledKeystrokesRunLeavesItsModifierForTheCanceller() async throws {
+        state.personModifiers = [.control]
+        let typist = synthesizer(.mac)
+        let run = KeystrokeRun(modifiers: [.option], keys: [.a, .b, .c, .d, .e, .f, .g, .h, .i, .j])
+        let typing = Task { try await typist.perform([.keystrokes([run])]) }
+        try await Task.sleep(for: .milliseconds(25))
+
+        typing.cancel()
+        let result = await typing.result
+        guard case .failure(let error) = result, error is CancellationError else {
+            Issue.record("the run ended with \(result)")
+            return
+        }
+        let sent = record.entries.count
+        #expect(sent > 0 && sent < run.keyChanges, "\(record.names)")
+        #expect(state.combinedFlags.contains(.option), "Option stays down for the canceller to let up")
+
+        await typist.releaseHeld()
+        let control = InputSynthesizer.flags(.control).rawValue
+        #expect(record.names.last == "flags \(MacKeyCodes.code(of: .option)!) \(control)", "\(record.names)")
+        #expect(!state.combinedFlags.contains(.option) && state.combinedFlags.contains(.control))
+    }
+
     // ADR-0074 point 13: a stop during the wait for the keyboard sends nothing.
     @Test func aKeyStoppedInTheHandoverIsNeverSent() async throws {
         let agent = synthesizer()

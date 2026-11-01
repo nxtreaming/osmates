@@ -466,6 +466,21 @@ import Testing
         #expect(control.performed == [.paste(longer), .paste(fits), .press(Keystroke(.return)), .type(fits)])
     }
 
+    // A macOS guest under an input method, or on a layout this Mac lacks, refuses before any key; auto pastes it
+    // (ADR-0125).
+    @Test func typeTextAutoPastesWhatTheLayoutRefuses() async throws {
+        try await startMachine()
+        control.refuseTyping(.inputMethod("com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"))
+
+        let pasted = try await harness.callTool("type_text", ["vm": "alpine", "text": "hello"])
+        let refused = try await harness.callTool("type_text", ["vm": "alpine", "text": "hello", "method": "keys"])
+
+        #expect(pasted["structuredContent"]?["method"] == "paste")
+        #expect(control.performed == [.paste("hello")])
+        #expect(refused["isError"] == true)
+        #expect(text(refused).contains("input method"), "\(text(refused))")
+    }
+
     @Test func refusesKeysThatWouldTypeForMoreThanThirtySeconds() async throws {
         try await startMachine()
 

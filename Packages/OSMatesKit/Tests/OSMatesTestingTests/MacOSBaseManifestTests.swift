@@ -90,6 +90,26 @@ struct MacOSBaseManifestTests {
         }
     }
 
+    // The base pins each value other than the Mac's that runs the suite; a change of one makes the base stale
+    // (ADR-0125).
+    @Test func fingerprintsTheLocale() {
+        let setUp = Manifest.SetUp(user: "ngoquocdat", password: "osmates-test")
+        #expect(
+            setUp.locale
+                == LocaleChoices(
+                    languages: ["en-US", "en-GB"], region: "GB", keyboards: ["com.apple.keylayout.Dvorak"],
+                    timeZone: "Europe/London"))
+        let mac = FakeHostLocale.vietnam
+        #expect(setUp.locale.languages != mac.preferredLanguages && setUp.locale.region != mac.region)
+        #expect(setUp.locale.timeZone != mac.timeZone && setUp.locale.keyboards != mac.keyboards.map(\.id))
+        var other = setUp
+        other.locale.keyboards = ["com.apple.keylayout.French"]
+        #expect(other.digest != setUp.digest)
+        #expect(Manifest.installCodePaths.contains("osmates-agent/src/locale.rs"))
+        #expect(Manifest.installCodePaths.contains("osmates-agent/src/locale/macos.rs"))
+        #expect(Manifest.installCodePaths.contains("Packages/OSMatesKit/Sources/OSMatesDomain/MacOSLocale.swift"))
+    }
+
     @Test func readsTheRestorePlist() throws {
         let file = "UniversalMac_27.2_26B123_Restore.ipsw"
         let restore: [String: Any] = [

@@ -101,13 +101,30 @@ import Testing
     @Test func aWindowsMachineNamesTheKeyboardItWasInstalledWith() {
         var machine = configuration(system: .windows)
         let bundle = MachineBundle(library: URL(filePath: "/Library/Machines"), id: machine.id)
-        #expect(machine.spec(in: bundle).guestKeyboard == nil)
+        #expect(machine.spec(in: bundle).guestKeyboards == nil)
         machine.source = ImageSource(
             image: "windows",
             windows: WindowsSetup(
                 imageIndex: 6, imageEditionID: "Professional", edition: "Professional", language: "fr-FR",
                 region: "fr-FR", keyboards: ["040C:0000040C", "040C:00000409"], timeZone: "Romance Standard Time"))
-        #expect(machine.spec(in: bundle).guestKeyboard == "0000040C")
+        #expect(machine.spec(in: bundle).guestKeyboards == ["0000040C"])
+    }
+
+    // The worker reads the layouts a macOS set-up chose, at the login window and without an answer (ADR-0125).
+    @Test func aMacOSMachineNamesTheLayoutsItsSetUpChose() {
+        var machine = configuration(system: .macOS)
+        let bundle = MachineBundle(library: URL(filePath: "/Library/Machines"), id: machine.id)
+        #expect(machine.spec(in: bundle).guestKeyboards == nil)
+        machine.source = ImageSource(
+            image: "macos",
+            macOSLocale: MacOSLocale(
+                languages: ["fr-FR"], region: "FR", timeZone: "Europe/Paris",
+                keyboardLayouts: ["com.apple.keylayout.French", "com.apple.keylayout.ABC"], systemLanguage: "fr"))
+        #expect(
+            machine.spec(in: bundle).guestKeyboards == ["com.apple.keylayout.French", "com.apple.keylayout.ABC"])
+        // A layout the guest lacked was never selected: it stays on provisioning's U.S. or ABC.
+        machine.source?.macOSLocale?.notSet = MacOSLocale.NotSet(keyboardLayouts: ["com.apple.keylayout.French"])
+        #expect(machine.spec(in: bundle).guestKeyboards == ["com.apple.keylayout.ABC"])
     }
 
     @Test func runsWindowsOnItsOwnFirmwareWithATPM() throws {

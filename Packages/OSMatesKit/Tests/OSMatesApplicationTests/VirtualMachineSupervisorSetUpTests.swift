@@ -71,7 +71,9 @@ extension VirtualMachineSupervisorTests {
         let user = machine.account.user
         #expect(
             assignment.spec.provisioning
-                == GuestProvisioning(fullName: user, user: user, password: "secret", enablesRemoteLogin: false),
+                == GuestProvisioning(
+                    fullName: user, user: user, password: "secret", enablesRemoteLogin: false,
+                    locale: try MachineLibraryTests.macLocale()),
             "Remote Login stays off unless asked")
     }
 
@@ -87,7 +89,9 @@ extension VirtualMachineSupervisorTests {
 
         #expect(
             assignment.spec.provisioning
-                == GuestProvisioning(fullName: "ana", user: "ana", password: "secret", enablesRemoteLogin: true))
+                == GuestProvisioning(
+                    fullName: "ana", user: "ana", password: "secret", enablesRemoteLogin: true,
+                    locale: try MachineLibraryTests.macLocale()))
         #expect(assignment.installation == MachineAssignment.Installation(setUpStep: .startingMacOS))
         #expect(assignment.lock == library.workerLock(of: id))
         guard case .macOS(let boot) = assignment.spec.boot else { throw TestFailure() }
@@ -206,6 +210,39 @@ extension VirtualMachineSupervisorTests {
 
         try await expectInstallationFailed(
             creation, id: id, name: "mac", reason: "macOS stopped before its set-up finished.", in: supervisor)
+    }
+
+    // What the guest did not set reaches the committed machine, from the set-up's own worker alone (ADR-0125).
+    @Test func theMachineKeepsWhatItsGuestDidNotSet() async throws {
+        let supervisor = makeSupervisor()
+        let (creation, id) = try await installedMacOS(in: supervisor)
+        let locale = try MachineLibraryTests.macLocale()
+        _ = try await supervisor.checkIn(id, worker: 10, control: control)
+        try await supervisor.report(.running, detail: nil, for: id)
+
+        try await supervisor.reportSetUp(MacOSLocale.NotSet(timeZone: locale.timeZone), worker: 9, for: id)
+        let lacking = MacOSLocale.NotSet(keyboardLayouts: locale.keyboardLayouts)
+        try await supervisor.reportSetUp(lacking, worker: 10, for: id)
+        try await supervisor.reportStep(.finishing, for: id)
+        try await supervisor.report(.stopped, detail: nil, for: id)
+        launcher.exit(10)
+
+        let machine = try await creation.value
+        #expect(machine.source?.macOSLocale?.notSet == lacking, "the old worker's report counts for nothing")
+        _ = try? await supervisor.reportSetUp(MacOSLocale.NotSet(timeZone: locale.timeZone), worker: 10, for: id)
+        #expect(await store.configurations[id]?.source?.macOSLocale?.notSet == lacking, "a machine takes no more")
+    }
+
+    @Test func takesWhatTheGuestDidNotSetOnlyFromAMacOSSetUp() async throws {
+        let supervisor = makeSupervisor()
+        let spec = Fixtures.spec(name: "dev")
+        _ = try await supervisor.start(spec)
+        _ = try await supervisor.checkIn(spec.id, worker: 7, control: control)
+        try await supervisor.report(.running, detail: nil, for: spec.id)
+
+        await #expect(throws: ServiceError.self) {
+            try await supervisor.reportSetUp(MacOSLocale.NotSet(timeZone: "Europe/London"), worker: 7, for: spec.id)
+        }
     }
 
     @Test func aSetUpPastItsTimeFails() async throws {

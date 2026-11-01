@@ -24,12 +24,15 @@ extension VirtualMachineRunnerTests {
 
     // The package's agent answers once the set-up's installer ran.
     func settingUp(
-        _ assignment: MachineAssignment, holdingTheStart: Bool = false, timing setUp: MacOSSetUp.Timing? = nil
+        _ assignment: MachineAssignment, holdingTheStart: Bool = false, timing setUp: MacOSSetUp.Timing? = nil,
+        log: @escaping @Sendable (String) -> Void = { _ in },
+        prepare: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
     ) -> (VirtualMachineRunner, FakeWorkerCoordinator, FakeMacScreen, Task<Void, Never>) {
         let engine = engine
         engine.prepareGuest = { guest in
             guest.identity = FakeGuestAgent.identity(system: .macOS)
             guest.isReachable = false
+            prepare(guest)
         }
         engine.holdsStarts = holdingTheStart
         let screen = FakeMacScreen(user: "ana") { engine.machines.first?.performed ?? [] }
@@ -43,9 +46,100 @@ extension VirtualMachineRunnerTests {
             timing: VirtualMachineRunner.Timing(
                 guestAgentWait: .seconds(2), heartbeatInterval: .milliseconds(20), heartbeatTimeout: .milliseconds(200),
                 macOSSetUp: setUp),
-            guestAgents: .success(FakeGuestAgent.packages), screenReader: screen)
+            guestAgents: .success(FakeGuestAgent.packages), log: log, screenReader: screen,
+            hostLocale: FakeHostLocale())
         let run = Task { await runner.run(assignment) }
         return (runner, coordinator, screen, run)
+    }
+
+    // MARK: - Language, region, time zone and keyboard (ADR-0125)
+
+    var localeSpec: VirtualMachineSpec {
+        var spec = setUpSpec
+        spec.provisioning?.locale = FakeHostLocale.london
+        return spec
+    }
+
+    @Test func theSetUpSetsTheLocaleItWasGiven() async throws {
+        let (_, coordinator, _, run) = settingUp(
+            MachineAssignment(spec: localeSpec, lock: Self.setUpLock, installation: Self.setUpInstallation))
+
+        await run.value
+
+        let machine = try #require(engine.machines.first)
+        #expect(machine.guest.localeSettings == [FakeHostLocale.london])
+        #expect(coordinator.setUps == [MacOSLocale.NotSet()])
+        #expect(coordinator.steps == [.startingMacOS, .installingGuestAgent, .finishing])
+        #expect(machine.guest.powerOffs == 1)
+        // The set-up's keys went before the step, on provisioning's layout: positions, unmapped.
+        #expect(machine.performed.contains(.press(MacOSSetUp.closeWindow)))
+    }
+
+    @Test func aSetUpWithoutALocaleSetsNothing() async throws {
+        let (_, coordinator, _, run) = settingUp(
+            MachineAssignment(spec: setUpSpec, lock: Self.setUpLock, installation: Self.setUpInstallation))
+
+        await run.value
+
+        #expect(try #require(engine.machines.first).guest.localeSettings.isEmpty)
+        #expect(coordinator.setUps.isEmpty)
+    }
+
+    // Only values the step sent are logged and reported: anything else the guest names is its own text.
+    @Test func whatTheGuestLackedIsRecorded() async throws {
+        let lacking = MacOSLocale.NotSet(timeZone: "Europe/London", keyboardLayouts: ["com.apple.keylayout.Dvorak"])
+        var said = lacking
+        said.systemLanguage = HostileGuest.hostile
+        said.keyboardLayouts.append("\u{1B}]52;c;b3NtYXRlcw==\u{07}")
+        let log = VirtualMachineRunnerDisplayTests.Log()
+        let (_, coordinator, _, run) = settingUp(
+            MachineAssignment(spec: localeSpec, lock: Self.setUpLock, installation: Self.setUpInstallation),
+            log: { line in log.lines.withLock { $0.append(line) } },
+            prepare: { [said] guest in guest.answerLocaleSetting(lacking: said) })
+
+        await run.value
+
+        #expect(coordinator.setUps == [lacking])
+        #expect(coordinator.reportedStates == [.running, .stopped], "a value the guest lacks fails nothing")
+        let lines = log.lines.withLock { $0 }
+        #expect(
+            lines.contains { $0.contains("The guest lacks time zone Europe/London, layout com.apple.keylayout.Dvorak") }
+        )
+        #expect(!lines.contains { $0.contains("\u{1B}") || $0.contains(HostileGuest.canary.uppercased()) })
+    }
+
+    // A Resume whose agent answers at the start maps cmd+q and cmd+w through the guest's layout, or presses neither.
+    func resuming(answering locale: GuestLocaleState?) async throws -> (FakeMachine, [String]) {
+        let log = VirtualMachineRunnerDisplayTests.Log()
+        let (_, _, _, run) = settingUp(
+            MachineAssignment(spec: setUpSpec, lock: Self.setUpLock, installation: Self.setUpInstallation),
+            log: { line in log.lines.withLock { $0.append(line) } },
+            prepare: { guest in
+                guest.isReachable = true
+                guest.answerLocale(locale)
+            })
+        await run.value
+        return (try #require(engine.machines.first), log.lines.withLock { $0 })
+    }
+
+    @Test func aResumeOnDvorakPressesItsKeys() async throws {
+        let (machine, _) = try await resuming(answering: Self.session("com.apple.keylayout.Dvorak"))
+        let close = try #require(MacKeyMapSamples.dvorak.shortcutKey(for: .w, command: true))
+        #expect(close != .w)
+        #expect(machine.performed.contains(.press(Keystroke(close, modifiers: [.command]))))
+        #expect(!machine.performed.contains(.press(MacOSSetUp.closeWindow)))
+    }
+
+    @Test func aResumeOnALayoutThisMacLacksPressesNothing() async throws {
+        let (machine, log) = try await resuming(answering: Self.session("com.example.keylayout.Colemak"))
+        #expect(!machine.performed.contains { if case .press = $0 { true } else { false } }, "\(machine.performed)")
+        #expect(log.contains { $0.contains("presses neither cmd+q nor cmd+w") }, "\(log)")
+        #expect(log.contains { $0.contains("Finder's Utilities window may come back") })
+    }
+
+    @Test func aResumeOnABCPressesThePositions() async throws {
+        let (machine, _) = try await resuming(answering: Self.session("com.apple.keylayout.ABC"))
+        #expect(machine.performed.contains(.press(MacOSSetUp.closeWindow)))
     }
 
     @Test func runsTheSetUpForASetUpInstallation() async throws {

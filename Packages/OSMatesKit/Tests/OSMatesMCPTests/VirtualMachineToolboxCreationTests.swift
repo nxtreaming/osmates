@@ -112,6 +112,34 @@ import Testing
         try await harness.supervisor.deleteMachine(named: "win")
     }
 
+    // A macOS machine's set-up takes the values given and the Mac's for the others; Linux takes none yet (ADR-0125).
+    @Test func vmCreateTakesTheLocale() async throws {
+        _ = try await harness.callTool(
+            "vm_create",
+            [
+                "name": "mac", "image": "macos", "password": "secret", "language": "en-US,en-GB", "region": "GB",
+                "keyboard": "Dvorak", "wait_seconds": 0,
+            ])
+        for _ in 0..<200 where await store.records.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let creation = try #require(await store.records.values.first)
+        #expect(
+            creation.request.locale
+                == LocaleChoices(languages: ["en-US", "en-GB"], region: "GB", keyboards: ["Dvorak"]))
+        #expect(creation.macOSLocale?.locale == "en_GB" && creation.macOSLocale?.timeZone == "Asia/Ho_Chi_Minh")
+        #expect(creation.macOSLocale?.keyboardLayouts == ["com.apple.keylayout.Dvorak"])
+        try await harness.supervisor.deleteMachine(named: "mac")
+
+        let linux = try await harness.callTool(
+            "vm_create", ["name": "dev", "image": "debian-13", "time_zone": "Europe/Berlin", "wait_seconds": 10])
+        #expect(linux["isError"] == true)
+        #expect(text(linux).contains("are for macOS and Windows machines"), "\(text(linux))")
+        let unknown = try await harness.callTool(
+            "vm_create", ["name": "mac2", "image": "macos", "password": "secret", "time_zone": "Mars/Base"])
+        #expect(unknown["isError"] == true && text(unknown).contains("Mars/Base"), "\(text(unknown))")
+    }
+
     // A key for an edition reached by an upgrade goes in Settings once Windows runs; nothing is recorded.
     @Test func vmCreateRefusesAProductKeyForAnUpgrade() async throws {
         let media = FileManager.default.temporaryDirectory.appending(path: "osmates-\(UUID().uuidString).iso")

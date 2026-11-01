@@ -253,7 +253,11 @@ import Testing
             return result
         }
 
-        func setUp(timing: MacOSSetUp.Timing = MacOSSetUpTests.timing) -> MacOSSetUp {
+        func setUp(
+            timing: MacOSSetUp.Timing = MacOSSetUpTests.timing,
+            guestShortcuts: @escaping @Sendable ([Keystroke], any GuestAgent) async -> [Keystroke]? = { keys, _ in keys
+            }
+        ) -> MacOSSetUp {
             MacOSSetUp(
                 timing: timing,
                 readScreen: { [self] in
@@ -352,6 +356,7 @@ import Testing
                 isHeld: { [self] in isHeld },
                 heldTime: { [self] in heldTime },
                 reportStep: { [self] step in state.withLock { $0.steps.append(step) } },
+                guestShortcuts: guestShortcuts,
                 log: { [self] line in state.withLock { $0.logs.append(line) } })
         }
     }
@@ -806,8 +811,9 @@ import Testing
         #expect(!guest.logs.contains { $0.contains("power button") }, "\(guest.logs)")
     }
 
-    // MG-11's writes come here, so that the next login uses them.
-    @Test func runsLaterGuestStepsBeforeTheStop() async throws {
+    // The set-up's keys are positions on provisioning's layout, so the locale step comes after them, and before the
+    // settle and the stop, so that the next login uses it (ADR-0125).
+    @Test func runsGuestStepsAfterTerminalAndFinderBeforeTheSettle() async throws {
         let guest = Guest()
         let step = MacOSSetUp.GuestStep(name: "Setting the language") { [guest] agent in
             #expect(agent as? FakeGuestAgent === guest.rootAgent)
@@ -818,8 +824,27 @@ import Testing
 
         #expect(
             Array(guest.journal.suffix(7)) == [
-                "root agent", "guest step", "press command+q", "press command+w", "root agent", "flush", "power off",
-            ])
+                "press command+q", "press command+w", "root agent", "guest step", "root agent", "flush", "power off",
+            ], "\(guest.journal)")
+        #expect(guest.steps.last == .finishing)
+        #expect(
+            guest.logs.contains("After Terminal and Finder's window, the set-up runs Setting the language."),
+            "\(guest.logs)")
+    }
+
+    // launchd restarted the agent while Finder's window closed: the step gets the one the runner holds then.
+    @Test func runsGuestStepsWithTheAgentAtTheStop() async throws {
+        let guest = Guest()
+        guest.restartsRootAgentAt = .press(MacOSSetUp.closeWindow)
+        let stepped = Mutex<(any GuestAgent)?>(nil)
+        let step = MacOSSetUp.GuestStep(name: "Setting the language") { agent in
+            stepped.withLock { $0 = agent }
+        }
+
+        try await guest.setUp().run(user: Self.user, password: Self.password, guestSteps: [step])
+
+        let restarted = try #require(guest.restartedRootAgent)
+        #expect(stepped.withLock { $0 } as? FakeGuestAgent === restarted)
     }
 
     // The failure turns the machine off as `failed`; the set-up itself asks nothing to stop it.
@@ -830,9 +855,51 @@ import Testing
         let failure = try #require(await failure(guest, guestSteps: [failing]))
 
         #expect(failure.reason == "Setting the layout failed: simulated failure")
-        #expect(failure.step == .installingGuestAgent && !guest.steps.contains(.finishing))
+        #expect(failure.step == .finishing)
         #expect(guest.rootAgent.powerOffs == 0 && guest.stopRequests == 0)
         #expect(guest.rootAgent.diskFlushes == 0)
+    }
+
+    @Test func aFailedLocaleStepFailsNamingIt() async throws {
+        let guest = Guest()
+        let failing = MacOSSetUp.GuestStep(name: "Setting the language, region, time zone and keyboard") { agent in
+            _ = try await agent.setLocale(FakeHostLocale.london)
+        }
+        guest.rootAgent.answerLocaleSetting(failure: .guestRequestFailed("systemsetup exit 1: Full Disk Access"))
+
+        let failure = try #require(await failure(guest, guestSteps: [failing]))
+
+        #expect(failure.reason.hasPrefix("Setting the language, region, time zone and keyboard failed: "))
+        #expect(failure.reason.contains("Full Disk Access"), "\(failure.reason)")
+        #expect(guest.rootAgent.localeSettings == [FakeHostLocale.london])
+    }
+
+    // A Resume whose agent answered at the start meets a guest an earlier run may have moved to Dvorak: cmd+w goes to
+    // the key that gives w under Command there (ADR-0125).
+    @Test func aResumeOnAnotherLayoutMapsItsKeys() async throws {
+        let guest = Guest()
+        guest.rootAgent.isReachable = true
+        let map = MacKeyMapSamples.dvorak
+        let close = try #require(map.shortcutKey(for: .w, command: true))
+
+        try await guest.setUp(guestShortcuts: { keys, _ in
+            keys.map { Keystroke(map.shortcutKey(for: $0.key, command: true) ?? $0.key, modifiers: $0.modifiers) }
+        }).run(user: Self.user, password: Self.password)
+
+        #expect(close != .w)
+        #expect(guest.input == [.press(Keystroke(close, modifiers: [.command]))])
+    }
+
+    @Test func aResumeWithoutAMapPressesNothingAndEndsTerminal() async throws {
+        let guest = Guest()
+        guest.rootAgent.isReachable = true
+
+        try await guest.setUp(guestShortcuts: { _, _ in nil }).run(user: Self.user, password: Self.password)
+
+        #expect(guest.input.isEmpty)
+        #expect(guest.journal.contains("as ana: /usr/bin/pkill -TERM -x Terminal"))
+        #expect(guest.logs.contains { $0.contains("Finder's Utilities window may come back") }, "\(guest.logs)")
+        #expect(guest.rootAgent.powerOffs == 1)
     }
 
     // launchd restarted the agent while Terminal quit: power/off goes to the one the runner holds then, as `vm stop`'s.

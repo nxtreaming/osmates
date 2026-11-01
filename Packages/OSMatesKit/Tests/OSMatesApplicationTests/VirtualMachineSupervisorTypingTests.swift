@@ -5,8 +5,8 @@ import Testing
 
 @testable import OSMatesApplication
 
-// Only the worker maps text on a Windows guest's layout; osmatesd checks Linux and macOS text against US up front
-// (ADR-0115).
+// Only the worker maps text on a Windows or macOS guest's layout; osmatesd checks Linux and macOS text against US up
+// front (ADR-0115, ADR-0125).
 extension VirtualMachineSupervisorTests {
     @Test func refusesAClientsKeystrokes() async throws {
         let supervisor = makeSupervisor()
@@ -36,15 +36,16 @@ extension VirtualMachineSupervisorTests {
         try await run(machine, in: supervisor, worker: 11)
         try secrets.store("mật khẩu", for: machine.id.description)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
-        control.refuseTyping(.character("ậ", layout: "040C040C"))
+        control.refuseTyping(.character("ậ", layout: .windows("040C040C")))
         let before = control.performed.count
 
         // The refusal names no character of the password.
-        await #expect(throws: ServiceError.notTypeable(.password(layout: "040C040C"), signingInTo: "win")) {
+        await #expect(throws: ServiceError.notTypeable(.password(layout: .windows("040C040C")), signingInTo: "win")) {
             try await supervisor.signIn("win", assumingLocked: false)
         }
         #expect(control.performed.count == before + 1, "Control woke the screen; the password went nowhere")
-        let explanation = ServiceError.notTypeable(.password(layout: "040C040C"), signingInTo: "win").explanation
+        let explanation = ServiceError.notTypeable(.password(layout: .windows("040C040C")), signingInTo: "win")
+            .explanation
         #expect(explanation.actions == [.setPassword(machine: "win")])
         #expect(!explanation.problem.description.contains("ậ") && !explanation.problem.description.contains("U+"))
 
@@ -56,5 +57,94 @@ extension VirtualMachineSupervisorTests {
         }
         #expect(try await supervisor.signIn("win", assumingLocked: false).status == .verified)
         #expect(Array(control.performed.suffix(2)) == [.type("mật khẩu"), .press(Keystroke(.return))])
+    }
+
+    // A macOS machine set up with Dvorak, which the library holds with its password.
+    func dvorakMac() async throws -> MachineConfiguration {
+        let machine = MachineConfiguration(
+            name: "mac", operatingSystem: .macOS, cpuCount: 2, memorySize: 4 << 30, diskSize: 64 << 30,
+            network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
+            display: DisplaySpec(width: 1920, height: 1200, scale: 2),
+            source: ImageSource(
+                image: RestoreImage.catalogID, build: "26A434", version: "27.0.1",
+                macOSLocale: FakeHostLocale.london),
+            account: GuestAccount(user: "ana"))
+        try await store.update(machine)
+        try secrets.store("s3cret-pass", for: machine.id.description)
+        return machine
+    }
+
+    // OSMates cannot read the login window's layout; the person signs in at the window (ADR-0125).
+    @Test func aSignInOnAnotherLayoutSaysToUseTheWindow() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await dvorakMac()
+        try await run(machine, in: supervisor, worker: 12)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        let refusal = TypingRefusal.loginWindow(installed: "com.apple.keylayout.Dvorak")
+        control.refuseTyping(refusal)
+
+        await #expect(throws: ServiceError.notTypeable(refusal, signingInTo: "mac")) {
+            try await supervisor.signIn("mac", assumingLocked: false)
+        }
+        let explanation = ServiceError.notTypeable(refusal, signingInTo: "mac").explanation
+        #expect(explanation.suggestion == "Sign in at the machine's window.")
+        #expect(explanation.actions.isEmpty)
+    }
+
+    // Nothing was typed, so no attempt counts against the account, and a later sign-in on U.S. goes.
+    @Test func aRefusedSignInIsNotAFailedLogon() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await dvorakMac()
+        try await run(machine, in: supervisor, worker: 13)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        control.refuseTyping(.loginWindow(installed: "com.apple.keylayout.Dvorak"))
+        let before = control.performed.count
+
+        await #expect(throws: ServiceError.self) { try await supervisor.signIn("mac", assumingLocked: false) }
+
+        #expect(!control.performed.dropFirst(before).contains(.type("s3cret-pass")))
+        control.refuseTyping(nil)
+        Task {
+            try? await Task.sleep(for: .milliseconds(50))
+            control.guest.session = GuestSessionState(isGraphical: true, user: "ana", isLocked: false)
+        }
+        #expect(try await supervisor.signIn("mac", assumingLocked: false).status == .verified)
+    }
+
+    // The bound counts the most a request types and the wait for the layout, as for Windows: a worker that answers
+    // between the two bounds answers a macOS machine's request, and not a Linux one's.
+    @Test func aMacOSTypingRequestWaitsForTheLayout() async throws {
+        let scale = 0.02
+        let actions: [InputAction] = [.type("hi")]
+        let plain = InputAction.answerBound(actions) * scale
+        let mapped = InputAction.answerBound(actions, typesOnGuestLayout: true) * scale
+        #expect(mapped - plain > .milliseconds(800))
+        let supervisor = answeringSupervisor(answerScale: scale)
+        for (worker, system) in [(Int32(7), GuestOperatingSystem.macOS), (8, .linux)] {
+            var spec = Fixtures.spec(name: "\(system)")
+            spec.display = DisplaySpec(width: 1024, height: 768)
+            spec.guestSystem = system
+            let control = FakeMachineControl()
+            _ = try await supervisor.start(spec)
+            _ = try await supervisor.checkIn(spec.id, worker: worker, control: control)
+            try await supervisor.report(.running, detail: nil, for: spec.id)
+            control.hang("perform")
+            let answering = Task {
+                try await Task.sleep(for: (plain + mapped) / 2)
+                control.answer("perform")
+            }
+            var failure: (any Error)?
+            do {
+                try await supervisor.perform(actions, on: spec.id)
+            } catch {
+                failure = error
+            }
+            try await answering.value
+            if system == .macOS {
+                #expect(failure == nil, "the macOS bound waits for the layout: \(String(describing: failure))")
+            } else {
+                #expect(failure != nil, "a Linux machine's bound has no layout's wait")
+            }
+        }
     }
 }

@@ -29,10 +29,11 @@ extension MachineCreatorModelTests {
         #expect(model.editions.map(\.name).contains("Windows 11 Education"))
         #expect(model.takesProductKey && !model.needsProductKey)
         let request = try #require(model.request)
+        #expect(request.windows == WindowsChoices(edition: "Professional"))
         #expect(
-            request.windows
-                == WindowsChoices(
-                    edition: "Professional", language: "en-US", region: "vi-VN", keyboards: ["0409:00000409"],
+            request.locale
+                == LocaleChoices(
+                    languages: ["en-US"], region: "vi-VN", keyboards: ["0409:00000409"],
                     timeZone: "SE Asia Standard Time"))
         #expect(request.productKey == nil)
         try await until { model.canCreate }
@@ -50,7 +51,7 @@ extension MachineCreatorModelTests {
         model.edition = "Education"
         #expect(!model.takesProductKey && model.productKey.isEmpty && model.request?.productKey == nil)
         model.keyboard = .single("0000040C")
-        #expect(model.request?.windows?.keyboards == ["0000040C"])
+        #expect(model.request?.locale?.keyboards == ["0000040C"])
     }
 
     // A Mac zone CLDR does not map gives UTC, and the creator says why.

@@ -190,6 +190,36 @@ extension FileMachineStoreTests {
         #expect(path == store.stagingBundle(for: missing).configuration.path)
     }
 
+    // What a macOS set-up's guest did not set goes into the staged machine before it is committed (ADR-0125).
+    @Test func updatesAStagedMachineInPlace() async throws {
+        let creation = creation("mac")
+        var machine = MachineConfiguration(
+            id: creation.id, name: "mac", operatingSystem: .macOS, cpuCount: 2, memorySize: 4 << 30,
+            diskSize: 8 << 30, network: nil, account: GuestAccount(user: "dat"))
+        try await store.beginCreation(creation)
+        _ = try await store.stage(machine)
+
+        machine.source = ImageSource(
+            image: "macos",
+            macOSLocale: MacOSLocale(
+                languages: ["fr-FR"], region: "FR", timeZone: "Europe/Paris",
+                keyboardLayouts: ["com.apple.keylayout.French"], systemLanguage: "fr",
+                notSet: MacOSLocale.NotSet(keyboardLayouts: ["com.apple.keylayout.French"])))
+        try await store.updateStaged(machine)
+
+        #expect(try await store.stagedConfiguration(of: machine.id) == machine)
+        #expect(try await store.machines().isEmpty, "it stays staged")
+        var other = machine
+        other.id = VirtualMachineID()
+        let error = await #expect(throws: StorageError.self) { try await store.updateStaged(other) }
+        guard case .noBundle(let id)? = error else {
+            Issue.record("\(String(describing: error))")
+            return
+        }
+        #expect(id == other.id)
+        #expect(!exists(store.stagingBundle(for: other.id).url), "nothing is made for it")
+    }
+
     @Test func discardingACreationRemovesItsStagingBundle() async throws {
         let creation = creation()
         try await store.beginCreation(creation)

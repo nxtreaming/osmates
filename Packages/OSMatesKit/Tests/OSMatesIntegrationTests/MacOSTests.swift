@@ -143,7 +143,15 @@ extension IntegrationTests {
             )
         }
 
-        // ADR-0080: the account is the Mac's user's, and nothing turns Remote Login on.
+        // The base's pins, each other than the Mac that runs the suite (ADR-0125).
+        static let pins = MacOSBaseManifest.SetUp.pinnedLocale
+        static let localeFlags = [
+            "--language", (pins.languages ?? []).joined(separator: ","), "--region", pins.region ?? "",
+            "--time-zone", pins.timeZone ?? "", "--keyboard", (pins.keyboards ?? []).joined(separator: ","),
+        ]
+
+        // ADR-0080: the account is the Mac's user's, and nothing turns Remote Login on. ADR-0125: the set-up sets the
+        // base's language, region, time zone and keyboard.
         func creates(_ name: String, from ipsw: String, in environment: IntegrationEnvironment) throws -> Creation {
             let latest = ipsw == "latest"
             let decoder = JSONDecoder()
@@ -156,7 +164,7 @@ extension IntegrationTests {
                     IntegrationEnvironment.run(
                         environment.cli,
                         ["vm", "create", name, "--image", "macos"] + (latest ? [] : ["--ipsw", ipsw])
-                            + ["--password-stdin", "--json"],
+                            + ["--password-stdin", "--json"] + Self.localeFlags,
                         input: Self.password + "\n", timeout: .seconds(latest ? 7200 : 2700)
                     ).utf8))
             print("vm create took \(ContinuousClock.now - started).")
@@ -208,6 +216,11 @@ extension IntegrationTests {
                 )
                 #expect(source.version != nil, "the restore image's version")
             }
+            // ADR-0125: what the set-up set, which the guest took whole.
+            let locale = try #require(source.macOSLocale, "the set-up's locale")
+            #expect(locale.languages == Self.pins.languages && locale.region == Self.pins.region)
+            #expect(locale.timeZone == Self.pins.timeZone && locale.keyboardLayouts == Self.pins.keyboards)
+            #expect(locale.notSet?.isEmpty == true, "the guest did not take \(String(describing: locale.notSet))")
             // ADR-0079: the restore image's minimums stay with the machine, and nothing below them is taken.
             let requirements = try #require(machine.requirements, "the restore image's minimums")
             #expect(requirements.cpuCount >= 2 && requirements.memorySize >= 4 << 30)
@@ -233,11 +246,68 @@ extension IntegrationTests {
                 ])
             let setUpLines = workerLog.split(separator: "\n").filter {
                 $0.contains("set-up") || $0.contains("Text recognition") || $0.contains("Agent.pkg")
-                    || $0.contains("Terminal") || $0.contains("Finder")
+                    || $0.contains("Terminal") || $0.contains("Finder") || $0.contains("guest lacks")
             }
             print("The set-up's worker log:\n" + setUpLines.joined(separator: "\n"))
             // The agent answers power/off before launchd ends it, so nothing is pressed (ADR-0073 point 3).
             #expect(!setUpLines.contains { $0.contains("power button") }, "the set-up pressed the power button")
+        }
+
+        // The roadmap's criterion and ADR-0002's canary: the documented readers give the base's pins in vm_info of a
+        // session with observe alone, and the account reads its keys and the zone without sudo, before and after a
+        // restart (ADR-0125).
+        func checksTheLocale(of machine: MachineConfiguration, in environment: IntegrationEnvironment) async throws {
+            let name = machine.name
+            let user = machine.account.user
+            let spec = machine.spec(in: MachineBundle(library: IntegrationTests.CloudImages.library, id: machine.id))
+            for round in ["after the first start", "after a restart"] {
+                if round == "after a restart" {
+                    try environment.run(environment.cli, "vm", "stop", name)
+                    #expect(
+                        try await environment.eventually(timeout: .seconds(120)) {
+                            try environment.status(of: spec)?.state == .stopped
+                        }, "the stop")
+                    try environment.run(environment.cli, "vm", "start", name)
+                    #expect(
+                        try await environment.eventually(timeout: .seconds(600)) {
+                            try environment.screenText(of: name).contains("Finder")
+                        }, "the desktop after the restart")
+                }
+                #expect(
+                    try await environment.eventually(timeout: .seconds(60)) {
+                        (try? environment.guestOutput(name, options: ["--user", user], "id", "-un")) == user
+                    }, "vm exec as \(user) \(round)")
+                try environment.run(
+                    environment.cli, "agents", "allow", IntegrationEnvironment.runner, "--vm", name, "--scope",
+                    "observe", "--for", "24h", "--replace")
+                let session = try MCPSession(environment: environment, machine: name, allowing: false)
+                let started = ContinuousClock.now
+                let info = MCPSession.text(of: try session.call("vm_info", ["vm": name]))
+                print("macOS: vm_info with observe took \(ContinuousClock.now - started) \(round).")
+                session.close()
+                for line in [
+                    "Time zone: <guest-data", "Europe/London", "languages <guest-data", "en-US, en-GB",
+                    "region <guest-data", "en_GB", "Keyboard: <guest-data", "com.apple.keylayout.Dvorak",
+                ] {
+                    #expect(info.contains(line), "vm_info \(round) lacks \(line): \(info)")
+                }
+                let json = try environment.run(environment.cli, "vm", "info", name, "--json")
+                let decoder = JSONDecoder()
+                decoder.dateDecodingStrategy = .iso8601
+                let read = try decoder.decode(MachineInfo.self, from: Data(json.utf8)).agent?.locale
+                print(
+                    "macOS: locale/get \(round): keyboard type \(read?.keyboardType.map(String.init) ?? "none"), "
+                        + "kind \(read?.keyboardKind?.rawValue ?? "none").")
+                let defaults = { (key: String) in
+                    try environment.guestOutput(name, options: ["--user", user], "defaults", "read", "-g", key)
+                }
+                let languages = try defaults("AppleLanguages").filter { !$0.isWhitespace }
+                #expect(languages == #"("en-US","en-GB")"#, "AppleLanguages \(round): \(languages)")
+                #expect(try defaults("AppleLocale") == "en_GB", "AppleLocale \(round)")
+                let zone = try environment.guestOutput(name, options: ["--user", user], "readlink", "/etc/localtime")
+                #expect(zone.hasSuffix("/Europe/London"), "/etc/localtime \(round): \(zone)")
+            }
+            try environment.allowAgents(on: name)
         }
 
         // A clone updates its agent at the first connection when the base's is of another build (ADR-0040).
@@ -272,6 +342,9 @@ extension IntegrationTests {
             #expect(
                 !MacScreenText.showsPrompt(of: user, in: MacScreenText.withoutIcons(firstLines)),
                 "Terminal's window: \(firstScreen)")
+
+            // ADR-0125: the base's locale, read by an agent with observe alone and by the account, then after a restart.
+            try await checksTheLocale(of: machine, in: environment)
 
             // Remote Login stays off: sshd is not loaded and nothing listens on port 22.
             #expect(try environment.exec(name, ["launchctl", "print", "system/com.openssh.sshd"]).exitCode != 0)

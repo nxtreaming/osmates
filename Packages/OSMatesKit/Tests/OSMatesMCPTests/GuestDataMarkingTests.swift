@@ -399,6 +399,26 @@ import Testing
         #expect(GuestMarkupScan.problems(inResult: try Self.foundation(failed)).isEmpty)
     }
 
+    // A macOS guest's input source and a layout that is no ID are its words in a typing refusal (ADR-0125).
+    @Test func typingRefusalsMarkTheGuestsLayout() async throws {
+        try await startMachine()
+        for refusal in [TypingRefusal.inputMethod(HostileGuest.hostile), .layoutNotOnThisMac(HostileGuest.printable)] {
+            control.refuseTyping(refusal)
+            let typed = try await harness.callTool(
+                "type_text", ["vm": "alpine", "text": "hello", "method": "keys"])
+            control.refuseTyping(nil)
+            control.refuseInput(with: .notTypeable(refusal))
+            let pressed = try await harness.callTool(
+                "input_actions", ["vm": "alpine", "actions": [["action": "key", "text": "cmd+s"]]])
+            control.refuseInput(with: nil)
+            for result in [typed, pressed] {
+                #expect(result["isError"] == true)
+                #expect(Self.text(result).contains("<guest-data>OSMCANARY"), "\(Self.text(result))")
+                #expect(GuestMarkupScan.problems(inResult: try Self.foundation(result)).isEmpty)
+            }
+        }
+    }
+
     // 100 events a call when they are short, fewer when the guest's words fill the budget first.
     @Test func vmEventsListsAtMostAHundred() async throws {
         try await startMachine()
