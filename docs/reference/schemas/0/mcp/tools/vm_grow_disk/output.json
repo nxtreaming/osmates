@@ -1,0 +1,65 @@
+{
+  "$defs": {
+    "Milliseconds": {
+      "type": "integer"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_grow_disk/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "properties": {
+        "job": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "running"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "job",
+        "state"
+      ],
+      "title": "running",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "after": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "askedGuestAgain": {
+          "type": "boolean"
+        },
+        "before": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "elapsed": {
+          "$ref": "#/$defs/Milliseconds"
+        },
+        "job": {
+          "type": "string"
+        },
+        "movedRecovery": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "after",
+        "askedGuestAgain",
+        "before",
+        "elapsed",
+        "job"
+      ],
+      "title": "diskGrowth",
+      "type": "object"
+    }
+  ],
+  "type": "object"
+}

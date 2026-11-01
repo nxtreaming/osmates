@@ -1,0 +1,47 @@
+{
+  "$defs": {
+    "Verification": {
+      "properties": {
+        "evidence": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Verification.Status"
+        }
+      },
+      "required": [
+        "evidence",
+        "status"
+      ],
+      "type": "object"
+    },
+    "Verification.Status": {
+      "enum": [
+        "verified",
+        "unverified",
+        "failed"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_write_file/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "bytes": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "path": {
+      "type": "string"
+    },
+    "verification": {
+      "$ref": "#/$defs/Verification"
+    }
+  },
+  "required": [
+    "bytes",
+    "path",
+    "verification"
+  ],
+  "type": "object"
+}

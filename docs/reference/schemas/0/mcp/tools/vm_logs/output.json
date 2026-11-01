@@ -1,0 +1,51 @@
+{
+  "$defs": {
+    "MachineLogSource": {
+      "enum": [
+        "console",
+        "worker",
+        "events"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_logs/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "source": {
+      "$ref": "#/$defs/MachineLogSource"
+    },
+    "text": {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "encoding": {
+          "enum": [
+            "base64"
+          ],
+          "type": "string"
+        },
+        "guest_data": {
+          "type": "string"
+        },
+        "shown": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bytes",
+        "guest_data",
+        "shown"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "source",
+    "text"
+  ],
+  "type": "object"
+}

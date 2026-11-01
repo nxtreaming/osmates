@@ -1,0 +1,28 @@
+{
+  "$defs": {
+    "JobState": {
+      "enum": [
+        "running",
+        "succeeded",
+        "failed",
+        "cancelled"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/mcp/tools/job_cancel/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "job": {
+      "type": "string"
+    },
+    "state": {
+      "$ref": "#/$defs/JobState"
+    }
+  },
+  "required": [
+    "job",
+    "state"
+  ],
+  "type": "object"
+}

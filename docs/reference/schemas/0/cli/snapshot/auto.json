@@ -1,0 +1,35 @@
+{
+  "$defs": {
+    "SnapshotSchedule": {
+      "enum": [
+        "never",
+        "hourly",
+        "daily"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/snapshot/auto.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "beforeReverting": {
+      "type": "boolean"
+    },
+    "includesMemory": {
+      "type": "boolean"
+    },
+    "keep": {
+      "type": "integer"
+    },
+    "schedule": {
+      "$ref": "#/$defs/SnapshotSchedule"
+    }
+  },
+  "required": [
+    "beforeReverting",
+    "includesMemory",
+    "keep",
+    "schedule"
+  ],
+  "type": "object"
+}

@@ -1,0 +1,69 @@
+{
+  "$defs": {
+    "CommandLineError.Action": {
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "destructive": {
+          "type": "boolean"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "destructive",
+        "purpose"
+      ],
+      "type": "object"
+    },
+    "CommandLineError.Body": {
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/CommandLineError.Action"
+          },
+          "type": "array"
+        },
+        "code": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ProblemKind"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "actions",
+        "kind",
+        "message"
+      ],
+      "type": "object"
+    },
+    "ProblemKind": {
+      "enum": [
+        "failed",
+        "temporary",
+        "wrongInput"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/error.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "error": {
+      "$ref": "#/$defs/CommandLineError.Body"
+    }
+  },
+  "required": [
+    "error"
+  ],
+  "type": "object"
+}

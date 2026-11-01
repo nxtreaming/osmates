@@ -1,0 +1,78 @@
+{
+  "$defs": {
+    "RecordingCloseReason": {
+      "enum": [
+        "sessionEnded",
+        "settingOff",
+        "machineDeleted",
+        "rolled",
+        "osmatesdExit",
+        "leftOpen"
+      ],
+      "type": "string"
+    },
+    "RecordingID": {
+      "type": "string"
+    },
+    "RecordingSummary": {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "calls": {
+          "type": "integer"
+        },
+        "client": {
+          "type": "string"
+        },
+        "closed": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "folder": {
+          "format": "uri",
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/RecordingID"
+        },
+        "machine": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "name": {
+          "type": "string"
+        },
+        "opened": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/RecordingCloseReason"
+        },
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bytes",
+        "folder",
+        "id",
+        "machine",
+        "name",
+        "opened"
+      ],
+      "type": "object"
+    },
+    "VirtualMachineID": {
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/recordings/list.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "$ref": "#/$defs/RecordingSummary"
+  },
+  "type": "array"
+}

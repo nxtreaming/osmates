@@ -1,0 +1,981 @@
+{
+  "$defs": {
+    "ControlSummary": {
+      "properties": {
+        "holder": {
+          "type": "string"
+        },
+        "isPaused": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "holder",
+        "isPaused",
+        "name"
+      ],
+      "type": "object"
+    },
+    "DisplaySpec": {
+      "properties": {
+        "height": {
+          "type": "integer"
+        },
+        "pixelsPerInch": {
+          "type": "integer"
+        },
+        "scale": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "height",
+        "scale",
+        "width"
+      ],
+      "type": "object"
+    },
+    "Explanation": {
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/RecoveryAction"
+          },
+          "type": "array"
+        },
+        "code": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ProblemKind"
+        },
+        "problem": {
+          "$ref": "#/$defs/HostText"
+        },
+        "suggestion": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "actions",
+        "kind",
+        "problem"
+      ],
+      "type": "object"
+    },
+    "GuestNetwork": {
+      "oneOf": [
+        {
+          "properties": {
+            "connected": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "connected"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "noAddress": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "noAddress"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "noDNS": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "noDNS"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "isolated": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "isolated"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "tunnelUnchecked": {
+              "properties": {
+                "interface": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "interface"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "tunnelUnchecked"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "lost": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "lost"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "off": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "off"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "unchecked": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unchecked"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "HostText": {
+      "items": {
+        "oneOf": [
+          {
+            "properties": {
+              "host": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "host"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "guest": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "guest"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "InstallationFileKind": {
+      "enum": [
+        "iso",
+        "ipsw",
+        "diskImage",
+        "machine"
+      ],
+      "type": "string"
+    },
+    "MacOSWait": {
+      "properties": {
+        "place": {
+          "type": "integer"
+        },
+        "running": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "since": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "place",
+        "running",
+        "since"
+      ],
+      "type": "object"
+    },
+    "OSMatesLink": {
+      "enum": [
+        "windowsArm64Download"
+      ],
+      "type": "string"
+    },
+    "PauseReason": {
+      "oneOf": [
+        {
+          "properties": {
+            "person": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "person"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "volumeFull": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "volumeFull"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "volumeLow": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "resumesAt": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "path",
+                "resumesAt"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "volumeLow"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "tpmStateUnsaved": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "tpmStateUnsaved"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "hostAsleep": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "hostAsleep"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ProblemKind": {
+      "enum": [
+        "failed",
+        "temporary",
+        "wrongInput"
+      ],
+      "type": "string"
+    },
+    "RecoveryAction": {
+      "oneOf": [
+        {
+          "properties": {
+            "start": {
+              "properties": {
+                "machine": {
+                  "type": "string"
+                },
+                "queue": {
+                  "type": "boolean"
+                },
+                "withoutNetwork": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "machine",
+                "queue",
+                "withoutNetwork"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "start"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "startFromDisk": {
+              "properties": {
+                "machine": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "machine"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "startFromDisk"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "shutDown": {
+              "properties": {
+                "machine": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "machine"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "shutDown"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "resumeCreation": {
+              "properties": {
+                "file": {
+                  "$ref": "#/$defs/InstallationFileKind"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "resumeCreation"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "delete": {
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "delete"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "signIn": {
+              "properties": {
+                "locked": {
+                  "type": "boolean"
+                },
+                "machine": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "locked",
+                "machine"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "signIn"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "setPassword": {
+              "properties": {
+                "machine": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "machine"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "setPassword"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "renewHostKey": {
+              "properties": {
+                "machine": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "machine"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "renewHostKey"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "snapshotWithoutMemory": {
+              "properties": {
+                "machine": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "machine"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "snapshotWithoutMemory"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "pushWorkspace": {
+              "properties": {
+                "machine": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "machine"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "pushWorkspace"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "listImages": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "listImages"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "openPage": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/OSMatesLink"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "openPage"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "openLoginItems": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "openLoginItems"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "captureScreen": {
+              "properties": {
+                "machine": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "machine"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "captureScreen"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ShutdownWait": {
+      "properties": {
+        "percent": {
+          "type": "integer"
+        },
+        "since": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "work": {
+          "$ref": "#/$defs/ShutdownWait.Work"
+        }
+      },
+      "required": [
+        "since",
+        "work"
+      ],
+      "type": "object"
+    },
+    "ShutdownWait.Work": {
+      "enum": [
+        "shuttingDown",
+        "installingUpdates"
+      ],
+      "type": "string"
+    },
+    "Suspension": {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "flushed": {
+          "type": "boolean"
+        },
+        "guestTools": {
+          "type": "boolean"
+        },
+        "hostBuild": {
+          "type": "string"
+        },
+        "rosetta": {
+          "type": "boolean"
+        },
+        "savedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "withoutNetwork": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "bytes",
+        "flushed",
+        "savedAt",
+        "withoutNetwork"
+      ],
+      "type": "object"
+    },
+    "VirtualMachineID": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "VirtualMachineState": {
+      "enum": [
+        "starting",
+        "running",
+        "paused",
+        "stopping",
+        "stopped",
+        "failed",
+        "suspended"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_start/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "properties": {
+        "job": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "running"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "job",
+        "state"
+      ],
+      "title": "running",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "canSuspend": {
+          "type": "boolean"
+        },
+        "control": {
+          "$ref": "#/$defs/ControlSummary"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "display": {
+          "$ref": "#/$defs/DisplaySpec"
+        },
+        "failure": {
+          "$ref": "#/$defs/Explanation"
+        },
+        "guest": {
+          "properties": {
+            "addresses": {
+              "items": {
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "interface": {
+                    "properties": {
+                      "guest_data": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "guest_data"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "address",
+                  "interface"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "hostname": {
+              "properties": {
+                "guest_data": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "guest_data"
+              ],
+              "type": "object"
+            },
+            "kernel": {
+              "properties": {
+                "guest_data": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "guest_data"
+              ],
+              "type": "object"
+            },
+            "operatingSystem": {
+              "properties": {
+                "guest_data": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "guest_data"
+              ],
+              "type": "object"
+            },
+            "sharesRoot": {
+              "properties": {
+                "guest_data": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "guest_data"
+              ],
+              "type": "object"
+            },
+            "time": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          "required": [
+            "addresses",
+            "hostname",
+            "kernel",
+            "operatingSystem"
+          ],
+          "type": "object"
+        },
+        "id": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "job": {
+          "type": "string"
+        },
+        "macOSWait": {
+          "$ref": "#/$defs/MacOSWait"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pauseReason": {
+          "$ref": "#/$defs/PauseReason"
+        },
+        "readiness": {
+          "properties": {
+            "checkedAt": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "clock": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "synced": {
+                      "properties": {
+                        "offsetMilliseconds": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "offsetMilliseconds"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "synced"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "drifted": {
+                      "properties": {
+                        "offsetMilliseconds": {
+                          "type": "integer"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "setError": {
+                          "properties": {
+                            "guest_data": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "guest_data"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "reason"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "drifted"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "unchecked": {
+                      "properties": {
+                        "reason": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "reason"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "unchecked"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "network": {
+              "$ref": "#/$defs/GuestNetwork"
+            }
+          },
+          "required": [
+            "checkedAt",
+            "clock",
+            "network"
+          ],
+          "type": "object"
+        },
+        "shutdownWait": {
+          "$ref": "#/$defs/ShutdownWait"
+        },
+        "state": {
+          "$ref": "#/$defs/VirtualMachineState"
+        },
+        "suspension": {
+          "$ref": "#/$defs/Suspension"
+        },
+        "updatedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "workerBuild": {
+          "type": "string"
+        },
+        "workerProcessIdentifier": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "canSuspend",
+        "id",
+        "job",
+        "name",
+        "state",
+        "updatedAt"
+      ],
+      "title": "started",
+      "type": "object"
+    }
+  ],
+  "type": "object"
+}

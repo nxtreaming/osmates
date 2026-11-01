@@ -1,0 +1,52 @@
+{
+  "$defs": {
+    "AuditedMachine": {
+      "properties": {
+        "created": {
+          "type": "string"
+        },
+        "creator": {
+          "type": "string"
+        },
+        "deleted": {
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "isEphemeral": {
+          "type": "boolean"
+        },
+        "names": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "records": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "isEphemeral",
+        "names",
+        "records"
+      ],
+      "type": "object"
+    },
+    "VirtualMachineID": {
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/audit/machines.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "$ref": "#/$defs/AuditedMachine"
+  },
+  "type": "array"
+}

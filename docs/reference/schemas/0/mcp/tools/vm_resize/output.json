@@ -1,0 +1,214 @@
+{
+  "$defs": {
+    "DisplayResizePending": {
+      "oneOf": [
+        {
+          "properties": {
+            "noDriver": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "noDriver"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "noAgent": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "noAgent"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "noDesktop": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "noDesktop"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "machineStopped": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "machineStopped"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DisplayResizeResult": {
+      "properties": {
+        "display": {
+          "$ref": "#/$defs/DisplaySpec"
+        },
+        "guest": {
+          "$ref": "#/$defs/GuestDisplayState"
+        },
+        "outcome": {
+          "$ref": "#/$defs/DisplayResizeResult.Outcome"
+        }
+      },
+      "required": [
+        "display",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "DisplayResizeResult.Outcome": {
+      "oneOf": [
+        {
+          "properties": {
+            "shown": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "shown"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "pending": {
+              "properties": {
+                "reason": {
+                  "$ref": "#/$defs/DisplayResizePending"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "pending"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "failed": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "failed"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DisplaySpec": {
+      "properties": {
+        "height": {
+          "type": "integer"
+        },
+        "pixelsPerInch": {
+          "type": "integer"
+        },
+        "scale": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "height",
+        "scale",
+        "width"
+      ],
+      "type": "object"
+    },
+    "GuestDisplayState": {
+      "properties": {
+        "dpi": {
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "scale": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "dpi",
+        "height",
+        "scale",
+        "width"
+      ],
+      "type": "object"
+    },
+    "Verification": {
+      "properties": {
+        "evidence": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Verification.Status"
+        }
+      },
+      "required": [
+        "evidence",
+        "status"
+      ],
+      "type": "object"
+    },
+    "Verification.Status": {
+      "enum": [
+        "verified",
+        "unverified",
+        "failed"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_resize/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "result": {
+      "$ref": "#/$defs/DisplayResizeResult"
+    },
+    "verification": {
+      "$ref": "#/$defs/Verification"
+    }
+  },
+  "required": [
+    "result",
+    "verification"
+  ],
+  "type": "object"
+}

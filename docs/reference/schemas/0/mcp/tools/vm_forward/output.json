@@ -1,0 +1,121 @@
+{
+  "$defs": {
+    "ForwardStatus": {
+      "properties": {
+        "connections": {
+          "type": "integer"
+        },
+        "dropped": {
+          "type": "integer"
+        },
+        "forward": {
+          "$ref": "#/$defs/PortForward"
+        },
+        "state": {
+          "$ref": "#/$defs/ForwardStatus.State"
+        }
+      },
+      "required": [
+        "connections",
+        "dropped",
+        "forward",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ForwardStatus.State": {
+      "oneOf": [
+        {
+          "properties": {
+            "listening": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "listening"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "unavailable": {
+              "properties": {
+                "_0": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unavailable"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "stopped": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "stopped"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ForwardTarget": {
+      "type": "string"
+    },
+    "ForwardTransport": {
+      "enum": [
+        "tcp",
+        "udp"
+      ],
+      "type": "string"
+    },
+    "PortForward": {
+      "properties": {
+        "guest": {
+          "$ref": "#/$defs/ForwardTarget"
+        },
+        "guestPort": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hostPort": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "transport": {
+          "$ref": "#/$defs/ForwardTransport"
+        }
+      },
+      "required": [
+        "guest",
+        "guestPort",
+        "hostPort",
+        "transport"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_forward/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "forwards": {
+      "items": {
+        "$ref": "#/$defs/ForwardStatus"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "forwards"
+  ],
+  "type": "object"
+}

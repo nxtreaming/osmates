@@ -1,0 +1,205 @@
+{
+  "$defs": {
+    "ReturnPathGroup": {
+      "enum": [
+        "hooks",
+        "git",
+        "agents",
+        "ci",
+        "editor-and-shell",
+        "build"
+      ],
+      "type": "string"
+    },
+    "WorkspaceChange.Change": {
+      "enum": [
+        "added",
+        "modified",
+        "deleted"
+      ],
+      "type": "string"
+    },
+    "WorkspaceLeftOut": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "WorkspaceReport": {
+      "properties": {
+        "added": {
+          "type": "integer"
+        },
+        "collisions": {
+          "items": {
+            "$ref": "#/$defs/WorkspaceReport.Collision"
+          },
+          "type": "array"
+        },
+        "deleted": {
+          "type": "integer"
+        },
+        "executables": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/WorkspaceReport.FileChange"
+          },
+          "type": "array"
+        },
+        "leftOut": {
+          "items": {
+            "$ref": "#/$defs/WorkspaceLeftOut"
+          },
+          "type": "array"
+        },
+        "links": {
+          "items": {
+            "$ref": "#/$defs/WorkspaceReport.Link"
+          },
+          "type": "array"
+        },
+        "modified": {
+          "type": "integer"
+        },
+        "returnPaths": {
+          "items": {
+            "$ref": "#/$defs/WorkspaceReport.ReturnPath"
+          },
+          "type": "array"
+        },
+        "scanned": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "added",
+        "collisions",
+        "deleted",
+        "executables",
+        "files",
+        "leftOut",
+        "links",
+        "modified",
+        "returnPaths",
+        "scanned"
+      ],
+      "type": "object"
+    },
+    "WorkspaceReport.Collision": {
+      "properties": {
+        "by": {
+          "$ref": "#/$defs/WorkspaceReport.Collision.Kind"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "by",
+        "paths"
+      ],
+      "type": "object"
+    },
+    "WorkspaceReport.Collision.Kind": {
+      "enum": [
+        "case",
+        "normalization"
+      ],
+      "type": "string"
+    },
+    "WorkspaceReport.FileChange": {
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/WorkspaceChange.Change"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "path"
+      ],
+      "type": "object"
+    },
+    "WorkspaceReport.Link": {
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/WorkspaceChange.Change"
+        },
+        "path": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "path",
+        "target"
+      ],
+      "type": "object"
+    },
+    "WorkspaceReport.ReturnPath": {
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/WorkspaceChange.Change"
+        },
+        "group": {
+          "$ref": "#/$defs/ReturnPathGroup"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "group",
+        "path"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/workspace/diff.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "patchBytes": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "patchPath": {
+      "type": "string"
+    },
+    "report": {
+      "$ref": "#/$defs/WorkspaceReport"
+    },
+    "reportPath": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "patchBytes",
+    "patchPath",
+    "report",
+    "reportPath"
+  ],
+  "type": "object"
+}

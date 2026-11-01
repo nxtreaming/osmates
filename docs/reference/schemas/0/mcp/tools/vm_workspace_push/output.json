@@ -1,0 +1,151 @@
+{
+  "$defs": {
+    "GitObjectFormat": {
+      "enum": [
+        "sha1",
+        "sha256"
+      ],
+      "type": "string"
+    },
+    "WorkspaceDiffSummary": {
+      "properties": {
+        "changes": {
+          "type": "integer"
+        },
+        "patchPath": {
+          "type": "string"
+        },
+        "returnPaths": {
+          "type": "integer"
+        },
+        "takenAt": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "changes",
+        "patchPath",
+        "returnPaths",
+        "takenAt"
+      ],
+      "type": "object"
+    },
+    "WorkspaceLeftOut": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_workspace_push/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "properties": {
+        "job": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "running"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "job",
+        "state"
+      ],
+      "title": "running",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "files": {
+          "type": "integer"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "guestPath": {
+          "type": "string"
+        },
+        "historyLeftOut": {
+          "type": "string"
+        },
+        "hooksPath": {
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "isGitWorkTree": {
+          "type": "boolean"
+        },
+        "job": {
+          "type": "string"
+        },
+        "lastDiff": {
+          "$ref": "#/$defs/WorkspaceDiffSummary"
+        },
+        "leftOut": {
+          "items": {
+            "$ref": "#/$defs/WorkspaceLeftOut"
+          },
+          "type": "array"
+        },
+        "objectFormat": {
+          "$ref": "#/$defs/GitObjectFormat"
+        },
+        "outstanding": {
+          "type": "string"
+        },
+        "pushedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "snapshotsBefore": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "bytes",
+        "files",
+        "folder",
+        "guestPath",
+        "id",
+        "isGitWorkTree",
+        "job",
+        "leftOut",
+        "objectFormat",
+        "pushedAt",
+        "snapshotsBefore"
+      ],
+      "title": "workspace",
+      "type": "object"
+    }
+  ],
+  "type": "object"
+}

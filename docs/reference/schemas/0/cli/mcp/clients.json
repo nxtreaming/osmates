@@ -1,0 +1,63 @@
+{
+  "$defs": {
+    "ClientListing.Client": {
+      "properties": {
+        "files": {
+          "items": {
+            "$ref": "#/$defs/ClientListing.File"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "files",
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "ClientListing.File": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "registered": {
+          "$ref": "#/$defs/ClientListing.Registered"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "ClientListing.Registered": {
+      "properties": {
+        "profile": {
+          "type": "string"
+        },
+        "thisOSMates": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "thisOSMates"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/mcp/clients.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "$ref": "#/$defs/ClientListing.Client"
+  },
+  "type": "array"
+}

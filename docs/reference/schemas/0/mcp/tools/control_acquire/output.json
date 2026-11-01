@@ -1,0 +1,80 @@
+{
+  "$defs": {
+    "LeaseHolder": {
+      "properties": {
+        "clientKey": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "session": {
+          "$ref": "#/$defs/MachineOwner"
+        }
+      },
+      "required": [
+        "clientKey",
+        "displayName",
+        "name",
+        "session"
+      ],
+      "type": "object"
+    },
+    "MachineOwner": {
+      "properties": {
+        "processIdentifier": {
+          "type": "integer"
+        },
+        "startedAt": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "processIdentifier",
+        "startedAt"
+      ],
+      "type": "object"
+    },
+    "VirtualMachineID": {
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/mcp/tools/control_acquire/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "acquiredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "holder": {
+      "$ref": "#/$defs/LeaseHolder"
+    },
+    "length": {
+      "type": "integer"
+    },
+    "machine": {
+      "$ref": "#/$defs/VirtualMachineID"
+    },
+    "pausedSince": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "renewedAt": {
+      "format": "date-time",
+      "type": "string"
+    }
+  },
+  "required": [
+    "acquiredAt",
+    "holder",
+    "length",
+    "machine",
+    "renewedAt"
+  ],
+  "type": "object"
+}

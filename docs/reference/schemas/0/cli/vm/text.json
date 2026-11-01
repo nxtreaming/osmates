@@ -1,0 +1,41 @@
+{
+  "$defs": {
+    "ScreenText": {
+      "properties": {
+        "confidence": {
+          "type": "number"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        },
+        "width": {
+          "type": "integer"
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "confidence",
+        "height",
+        "text",
+        "width",
+        "x",
+        "y"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/vm/text.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "$ref": "#/$defs/ScreenText"
+  },
+  "type": "array"
+}

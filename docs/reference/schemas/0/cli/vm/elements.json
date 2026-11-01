@@ -1,0 +1,224 @@
+{
+  "$defs": {
+    "AccessibilityElement": {
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/ElementActionKind"
+          },
+          "type": "array"
+        },
+        "app": {
+          "type": "string"
+        },
+        "box": {
+          "$ref": "#/$defs/ElementBox"
+        },
+        "depth": {
+          "type": "integer"
+        },
+        "identifier": {
+          "type": "string"
+        },
+        "isCut": {
+          "type": "boolean"
+        },
+        "isValueCut": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "native": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/AccessibilityRole"
+        },
+        "states": {
+          "items": {
+            "$ref": "#/$defs/AccessibilityState"
+          },
+          "type": "array"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "actions",
+        "depth",
+        "isCut",
+        "isValueCut",
+        "name",
+        "native",
+        "ref",
+        "role",
+        "states"
+      ],
+      "type": "object"
+    },
+    "AccessibilityRole": {
+      "enum": [
+        "button",
+        "checkbox",
+        "columnheader",
+        "combobox",
+        "dialog",
+        "document",
+        "generic",
+        "grid",
+        "group",
+        "heading",
+        "img",
+        "link",
+        "list",
+        "listitem",
+        "menu",
+        "menubar",
+        "menuitem",
+        "progressbar",
+        "radio",
+        "row",
+        "scrollbar",
+        "separator",
+        "slider",
+        "spinbutton",
+        "status",
+        "switch",
+        "tab",
+        "table",
+        "tablist",
+        "text",
+        "textbox",
+        "thumb",
+        "titlebar",
+        "toolbar",
+        "tooltip",
+        "tree",
+        "treeitem",
+        "window"
+      ],
+      "type": "string"
+    },
+    "AccessibilityScope": {
+      "enum": [
+        "focused",
+        "screen",
+        "element"
+      ],
+      "type": "string"
+    },
+    "AccessibilityState": {
+      "enum": [
+        "focused",
+        "focusable",
+        "disabled",
+        "offscreen",
+        "selected",
+        "checked",
+        "mixed",
+        "expanded",
+        "collapsed",
+        "readOnly",
+        "password",
+        "unresponsive",
+        "denied",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "AccessibilityTruncation": {
+      "enum": [
+        "depth",
+        "elements",
+        "time",
+        "size"
+      ],
+      "type": "string"
+    },
+    "ElementActionKind": {
+      "enum": [
+        "invoke",
+        "toggle",
+        "expand",
+        "collapse",
+        "select",
+        "setValue",
+        "focus",
+        "scrollIntoView"
+      ],
+      "type": "string"
+    },
+    "ElementBox": {
+      "properties": {
+        "height": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "height",
+        "width",
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "Milliseconds": {
+      "type": "integer"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/vm/elements.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "displayHeight": {
+      "type": "integer"
+    },
+    "displayWidth": {
+      "type": "integer"
+    },
+    "elapsed": {
+      "$ref": "#/$defs/Milliseconds"
+    },
+    "elements": {
+      "items": {
+        "$ref": "#/$defs/AccessibilityElement"
+      },
+      "type": "array"
+    },
+    "listed": {
+      "type": "integer"
+    },
+    "scope": {
+      "$ref": "#/$defs/AccessibilityScope"
+    },
+    "truncation": {
+      "$ref": "#/$defs/AccessibilityTruncation"
+    },
+    "walked": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "displayHeight",
+    "displayWidth",
+    "elapsed",
+    "elements",
+    "listed",
+    "scope",
+    "walked"
+  ],
+  "type": "object"
+}

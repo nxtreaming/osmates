@@ -84,17 +84,20 @@ jq -S -n --slurpfile clients "$WORK/clients.json" \
         clients: $clients[0]
     }' >"$WORK/mcp.json"
 
-# The API's major, the commands with --json or statuses of their own, the statuses and the codes (ADR-0130).
+# The API's major, its commands with their outputs and statuses, the tools' outputs, the error objects, the resources'
+# schemas and the codes (ADR-0130).
 "$OSMATES" api-reference >"$WORK/api-reference.json"
 MAJOR="$(jq -r .major "$WORK/api-reference.json")"
 [[ "$MAJOR" =~ ^[0-9]+$ ]] || die "osmates api-reference gave no major: $MAJOR"
 
-# Every command with --json declares its form, and only those; every command api.json names is in cli.json.
+# Every command with --json declares its output, and only those; every command api.json names is in cli.json, and an
+# alternative's flag is an argument of its command.
 jq -r '
     def commands($path): (.commandName) as $name | ($path + [$name]) as $here
         | ($here[1:] | join(" ")) as $text
         | (if [.arguments[]?.names[]?.name] | index("json") then "json \($text)" else empty end),
           "command \($text)",
+          (.arguments[]?.names[]? | select(.kind == "long") | "option \($text) \(.name)"),
           (.subcommands[]? | commands($here));
     .command | commands([])' "$WORK/cli.json" | sort >"$WORK/cli-commands"
 grep '^json ' "$WORK/cli-commands" | sed 's/^json //' >"$WORK/json-commands"
@@ -105,22 +108,71 @@ cmp -s "$WORK/json-commands" "$WORK/declared" ||
 while read -r command; do
     grep -qxF "command $command" "$WORK/cli-commands" || die "api-reference names $command, which cli.json lacks"
 done < <(jq -r '.cli.commands[].command' "$WORK/api-reference.json")
+while read -r command flag; do
+    grep -qxF "option $command $flag" "$WORK/cli-commands" ||
+        die "the alternative of $command takes --$flag, which cli.json does not list"
+done < <(jq -r '.cli.commands[] | select(.alternative) | "\(.command) \(.alternative.flag)"' \
+    "$WORK/api-reference.json")
+cmp -s <(jq -r '.tools[].name' "$WORK/mcp.json" | sort) <(jq -r '.mcp.tools[].name' "$WORK/api-reference.json" | sort) ||
+    die "the tools of mcp.json and those api-reference describes differ"
 
-# Each tool's input schema as a file of its own, with $schema and its $id, the URL osmates.com serves it at.
+# Each schema as a file of its own, with $schema and its $id, the URL osmates.com serves it at.
 SCHEMAS="$WORK/schemas/$MAJOR"
 URL="https://osmates.com/schemas/$MAJOR"
+publish() {
+    mkdir -p "$(dirname "$SCHEMAS/$1")"
+    jq -S --arg id "$URL/$1" '{"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": $id} + .' \
+        >"$SCHEMAS/$1"
+}
 while read -r tool; do
-    mkdir -p "$SCHEMAS/mcp/tools/$tool"
-    jq -S --arg tool "$tool" --arg id "$URL/mcp/tools/$tool/input.json" '
-        .tools[] | select(.name == $tool) | .inputSchema
-        | {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": $id} + .' \
-        "$WORK/mcp.json" >"$SCHEMAS/mcp/tools/$tool/input.json"
+    jq -e --arg tool "$tool" '.tools[] | select(.name == $tool) | .inputSchema' "$WORK/mcp.json" |
+        publish "mcp/tools/$tool/input.json"
 done < <(jq -r '.tools[].name' "$WORK/mcp.json")
+while read -r tool; do
+    jq -e --arg tool "$tool" '.mcp.tools[] | select(.name == $tool) | .output' "$WORK/api-reference.json" |
+        publish "mcp/tools/$tool/output.json"
+done < <(jq -r '.mcp.tools[] | select(.output) | .name' "$WORK/api-reference.json")
+while read -r index; do
+    name="$(jq -r --argjson i "$index" '.mcp.resources[$i].uriTemplate | split("/") | last' \
+        "$WORK/api-reference.json")"
+    jq -e --argjson i "$index" '.mcp.resources[$i].schema' "$WORK/api-reference.json" |
+        publish "mcp/resources/$name.json"
+done < <(jq -r '.mcp.resources | keys[]' "$WORK/api-reference.json")
+# -e: a schema left out of api-reference's document stops here instead of publishing one that takes anything.
+jq -e '.mcp.error' "$WORK/api-reference.json" | publish "mcp/error.json"
+jq -e '.cli.error' "$WORK/api-reference.json" | publish "cli/error.json"
+# A command's path is its folder: cli/vm/info.json, and cli/vm/exec.detach.json for its alternative.
+while read -r command; do
+    path="cli/${command// //}"
+    jq -e --arg command "$command" '.cli.commands[] | select(.command == $command) | .output' \
+        "$WORK/api-reference.json" | publish "$path.json"
+    flag="$(jq -r --arg command "$command" '.cli.commands[] | select(.command == $command) | .alternative.flag // ""' \
+        "$WORK/api-reference.json")"
+    if [[ -n "$flag" ]]; then
+        jq -e --arg command "$command" '.cli.commands[] | select(.command == $command) | .alternative.output' \
+            "$WORK/api-reference.json" | publish "$path.$flag.json"
+    fi
+done < <(jq -r '.cli.commands[] | select(.output) | .command' "$WORK/api-reference.json")
 
-# api.json indexes the schema files by their paths under docs/reference.
+# api.json indexes the schema files by their paths under docs/reference; mcp.json carries each tool's outputSchema.
 jq -S --arg major "$MAJOR" --slurpfile tools "$WORK/mcp.json" '
-    . + {mcp: {tools: [$tools[0].tools[] | {name, input: "schemas/\($major)/mcp/tools/\(.name)/input.json"}]}}' \
+    "schemas/\($major)/" as $folder
+    | .cli.commands |= map(
+        ("cli/" + (.command | gsub(" "; "/"))) as $path
+        | if .output then .output = "\($folder)\($path).json" else . end
+        | if .alternative then .alternative.output = "\($folder)\($path).\(.alternative.flag).json" else . end)
+    | .cli.error = "\($folder)cli/error.json"
+    | .mcp.error = "\($folder)mcp/error.json"
+    | .mcp.resources |= map({uriTemplate, schema: "\($folder)mcp/resources/\(.uriTemplate | split("/") | last).json"})
+    | (.mcp.tools | map({(.name): (.output != null)}) | add) as $outputs
+    | .mcp.tools = [$tools[0].tools[] | {name, input: "\($folder)mcp/tools/\(.name)/input.json"}
+        + (if $outputs[.name] then {output: "\($folder)mcp/tools/\(.name)/output.json"} else {} end)]' \
     "$WORK/api-reference.json" >"$WORK/api.json"
+jq -S --slurpfile api "$WORK/api-reference.json" '
+    ($api[0].mcp.tools | map({(.name): .output}) | add) as $outputs
+    | .tools |= map(if $outputs[.name] then . + {outputSchema: $outputs[.name]} else . end)' \
+    "$WORK/mcp.json" >"$WORK/mcp-outputs.json"
+mv "$WORK/mcp-outputs.json" "$WORK/mcp.json"
 
 # Only the current major's folder: an earlier major's stays as its last release left it.
 rm -rf "${FOLDER:?}/schemas/$MAJOR"

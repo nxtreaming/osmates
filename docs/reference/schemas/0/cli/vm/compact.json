@@ -1,0 +1,31 @@
+{
+  "$defs": {
+    "Milliseconds": {
+      "type": "integer"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/vm/compact.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "bytesWritten": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "elapsed": {
+      "$ref": "#/$defs/Milliseconds"
+    },
+    "extentsAfter": {
+      "type": "integer"
+    },
+    "extentsBefore": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "bytesWritten",
+    "elapsed",
+    "extentsAfter",
+    "extentsBefore"
+  ],
+  "type": "object"
+}

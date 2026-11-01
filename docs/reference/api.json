@@ -4,59 +4,74 @@
       {
         "command": "agents list",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/agents/list.json"
       },
       {
         "command": "audit machines",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/audit/machines.json"
       },
       {
         "command": "audit show",
         "exitStatuses": [],
-        "form": "lines"
+        "form": "lines",
+        "output": "schemas/0/cli/audit/show.json"
       },
       {
         "command": "audit verify",
         "exitStatuses": [
           "checkFailed"
         ],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/audit/verify.json"
       },
       {
+        "alternative": {
+          "flag": "list",
+          "output": "schemas/0/cli/diagnostics.list.json"
+        },
         "command": "diagnostics",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/diagnostics.json"
       },
       {
         "command": "job list",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/job/list.json"
       },
       {
         "command": "job status",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/job/status.json"
       },
       {
         "command": "license install",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/license/install.json"
       },
       {
         "command": "license remove",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/license/remove.json"
       },
       {
         "command": "license show",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/license/show.json"
       },
       {
         "command": "mcp clients",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/mcp/clients.json"
       },
       {
         "command": "recordings export",
@@ -67,12 +82,14 @@
       {
         "command": "recordings list",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/recordings/list.json"
       },
       {
         "command": "recordings show",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/recordings/show.json"
       },
       {
         "command": "run",
@@ -86,22 +103,26 @@
       {
         "command": "snapshot auto",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/snapshot/auto.json"
       },
       {
         "command": "snapshot create",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/snapshot/create.json"
       },
       {
         "command": "snapshot edit",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/snapshot/edit.json"
       },
       {
         "command": "snapshot list",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/snapshot/list.json"
       },
       {
         "command": "ssh",
@@ -112,22 +133,26 @@
       {
         "command": "status",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/status.json"
       },
       {
         "command": "vm act",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/vm/act.json"
       },
       {
         "command": "vm clone",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/vm/clone.json"
       },
       {
         "command": "vm compact",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/vm/compact.json"
       },
       {
         "command": "vm copy",
@@ -138,19 +163,26 @@
       {
         "command": "vm create",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/vm/create.json"
       },
       {
         "command": "vm elements",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/vm/elements.json"
       },
       {
         "command": "vm events",
         "exitStatuses": [],
-        "form": "lines"
+        "form": "lines",
+        "output": "schemas/0/cli/vm/events.json"
       },
       {
+        "alternative": {
+          "flag": "detach",
+          "output": "schemas/0/cli/vm/exec.detach.json"
+        },
         "command": "vm exec",
         "exitStatuses": [
           "program",
@@ -158,39 +190,50 @@
           "signal",
           "ownFailure"
         ],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/vm/exec.json"
       },
       {
         "command": "vm images",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/vm/images.json"
       },
       {
+        "alternative": {
+          "flag": "check",
+          "output": "schemas/0/cli/vm/import.check.json"
+        },
         "command": "vm import",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/vm/import.json"
       },
       {
         "command": "vm info",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/vm/info.json"
       },
       {
         "command": "vm list",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/vm/list.json"
       },
       {
         "command": "vm resize",
         "exitStatuses": [
           "checkFailed"
         ],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/vm/resize.json"
       },
       {
         "command": "vm set",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/vm/set.json"
       },
       {
         "command": "vm sign-in",
@@ -201,12 +244,14 @@
       {
         "command": "vm suspend",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/vm/suspend.json"
       },
       {
         "command": "vm text",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/vm/text.json"
       },
       {
         "command": "vm wait",
@@ -217,12 +262,14 @@
       {
         "command": "workspace diff",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/workspace/diff.json"
       },
       {
         "command": "workspace push",
         "exitStatuses": [],
-        "form": "value"
+        "form": "value",
+        "output": "schemas/0/cli/workspace/push.json"
       }
     ],
     "commonExitStatuses": [
@@ -233,6 +280,7 @@
       "temporary",
       "interrupted"
     ],
+    "error": "schemas/0/cli/error.json",
     "exitStatuses": [
       {
         "from": 0,
@@ -434,10 +482,22 @@
   ],
   "major": 0,
   "mcp": {
+    "error": "schemas/0/mcp/error.json",
+    "resources": [
+      {
+        "schema": "schemas/0/mcp/resources/info.json",
+        "uriTemplate": "osmates://{vm}/info"
+      },
+      {
+        "schema": "schemas/0/mcp/resources/events.json",
+        "uriTemplate": "osmates://{vm}/events"
+      }
+    ],
     "tools": [
       {
         "input": "schemas/0/mcp/tools/control_acquire/input.json",
-        "name": "control_acquire"
+        "name": "control_acquire",
+        "output": "schemas/0/mcp/tools/control_acquire/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/control_release/input.json",
@@ -445,7 +505,8 @@
       },
       {
         "input": "schemas/0/mcp/tools/element_action/input.json",
-        "name": "element_action"
+        "name": "element_action",
+        "output": "schemas/0/mcp/tools/element_action/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/input_actions/input.json",
@@ -453,15 +514,18 @@
       },
       {
         "input": "schemas/0/mcp/tools/job_cancel/input.json",
-        "name": "job_cancel"
+        "name": "job_cancel",
+        "output": "schemas/0/mcp/tools/job_cancel/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/job_output/input.json",
-        "name": "job_output"
+        "name": "job_output",
+        "output": "schemas/0/mcp/tools/job_output/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/job_status/input.json",
-        "name": "job_status"
+        "name": "job_status",
+        "output": "schemas/0/mcp/tools/job_status/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/screen_capture/input.json",
@@ -469,107 +533,133 @@
       },
       {
         "input": "schemas/0/mcp/tools/screen_elements/input.json",
-        "name": "screen_elements"
+        "name": "screen_elements",
+        "output": "schemas/0/mcp/tools/screen_elements/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/screen_text/input.json",
-        "name": "screen_text"
+        "name": "screen_text",
+        "output": "schemas/0/mcp/tools/screen_text/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/screen_wait/input.json",
-        "name": "screen_wait"
+        "name": "screen_wait",
+        "output": "schemas/0/mcp/tools/screen_wait/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/type_text/input.json",
-        "name": "type_text"
+        "name": "type_text",
+        "output": "schemas/0/mcp/tools/type_text/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_clone/input.json",
-        "name": "vm_clone"
+        "name": "vm_clone",
+        "output": "schemas/0/mcp/tools/vm_clone/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_create/input.json",
-        "name": "vm_create"
+        "name": "vm_create",
+        "output": "schemas/0/mcp/tools/vm_create/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_delete/input.json",
-        "name": "vm_delete"
+        "name": "vm_delete",
+        "output": "schemas/0/mcp/tools/vm_delete/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_events/input.json",
-        "name": "vm_events"
+        "name": "vm_events",
+        "output": "schemas/0/mcp/tools/vm_events/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_exec/input.json",
-        "name": "vm_exec"
+        "name": "vm_exec",
+        "output": "schemas/0/mcp/tools/vm_exec/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_forward/input.json",
-        "name": "vm_forward"
+        "name": "vm_forward",
+        "output": "schemas/0/mcp/tools/vm_forward/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_grow_disk/input.json",
-        "name": "vm_grow_disk"
+        "name": "vm_grow_disk",
+        "output": "schemas/0/mcp/tools/vm_grow_disk/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_import/input.json",
-        "name": "vm_import"
+        "name": "vm_import",
+        "output": "schemas/0/mcp/tools/vm_import/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_info/input.json",
-        "name": "vm_info"
+        "name": "vm_info",
+        "output": "schemas/0/mcp/tools/vm_info/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_list/input.json",
-        "name": "vm_list"
+        "name": "vm_list",
+        "output": "schemas/0/mcp/tools/vm_list/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_logs/input.json",
-        "name": "vm_logs"
+        "name": "vm_logs",
+        "output": "schemas/0/mcp/tools/vm_logs/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_pull/input.json",
-        "name": "vm_pull"
+        "name": "vm_pull",
+        "output": "schemas/0/mcp/tools/vm_pull/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_push/input.json",
-        "name": "vm_push"
+        "name": "vm_push",
+        "output": "schemas/0/mcp/tools/vm_push/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_read_clipboard/input.json",
-        "name": "vm_read_clipboard"
+        "name": "vm_read_clipboard",
+        "output": "schemas/0/mcp/tools/vm_read_clipboard/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_read_file/input.json",
-        "name": "vm_read_file"
+        "name": "vm_read_file",
+        "output": "schemas/0/mcp/tools/vm_read_file/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_resize/input.json",
-        "name": "vm_resize"
+        "name": "vm_resize",
+        "output": "schemas/0/mcp/tools/vm_resize/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_revert/input.json",
-        "name": "vm_revert"
+        "name": "vm_revert",
+        "output": "schemas/0/mcp/tools/vm_revert/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_run/input.json",
-        "name": "vm_run"
+        "name": "vm_run",
+        "output": "schemas/0/mcp/tools/vm_run/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_sign_in/input.json",
-        "name": "vm_sign_in"
+        "name": "vm_sign_in",
+        "output": "schemas/0/mcp/tools/vm_sign_in/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_snapshot/input.json",
-        "name": "vm_snapshot"
+        "name": "vm_snapshot",
+        "output": "schemas/0/mcp/tools/vm_snapshot/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_snapshots/input.json",
-        "name": "vm_snapshots"
+        "name": "vm_snapshots",
+        "output": "schemas/0/mcp/tools/vm_snapshots/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_start/input.json",
-        "name": "vm_start"
+        "name": "vm_start",
+        "output": "schemas/0/mcp/tools/vm_start/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_stop/input.json",
@@ -577,23 +667,28 @@
       },
       {
         "input": "schemas/0/mcp/tools/vm_suspend/input.json",
-        "name": "vm_suspend"
+        "name": "vm_suspend",
+        "output": "schemas/0/mcp/tools/vm_suspend/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_workspace_diff/input.json",
-        "name": "vm_workspace_diff"
+        "name": "vm_workspace_diff",
+        "output": "schemas/0/mcp/tools/vm_workspace_diff/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_workspace_push/input.json",
-        "name": "vm_workspace_push"
+        "name": "vm_workspace_push",
+        "output": "schemas/0/mcp/tools/vm_workspace_push/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_write_clipboard/input.json",
-        "name": "vm_write_clipboard"
+        "name": "vm_write_clipboard",
+        "output": "schemas/0/mcp/tools/vm_write_clipboard/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_write_file/input.json",
-        "name": "vm_write_file"
+        "name": "vm_write_file",
+        "output": "schemas/0/mcp/tools/vm_write_file/output.json"
       }
     ]
   }

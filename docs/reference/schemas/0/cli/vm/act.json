@@ -1,0 +1,245 @@
+{
+  "$defs": {
+    "AccessibilityElement": {
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/ElementActionKind"
+          },
+          "type": "array"
+        },
+        "app": {
+          "type": "string"
+        },
+        "box": {
+          "$ref": "#/$defs/ElementBox"
+        },
+        "depth": {
+          "type": "integer"
+        },
+        "identifier": {
+          "type": "string"
+        },
+        "isCut": {
+          "type": "boolean"
+        },
+        "isValueCut": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "native": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/AccessibilityRole"
+        },
+        "states": {
+          "items": {
+            "$ref": "#/$defs/AccessibilityState"
+          },
+          "type": "array"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "actions",
+        "depth",
+        "isCut",
+        "isValueCut",
+        "name",
+        "native",
+        "ref",
+        "role",
+        "states"
+      ],
+      "type": "object"
+    },
+    "AccessibilityRole": {
+      "enum": [
+        "button",
+        "checkbox",
+        "columnheader",
+        "combobox",
+        "dialog",
+        "document",
+        "generic",
+        "grid",
+        "group",
+        "heading",
+        "img",
+        "link",
+        "list",
+        "listitem",
+        "menu",
+        "menubar",
+        "menuitem",
+        "progressbar",
+        "radio",
+        "row",
+        "scrollbar",
+        "separator",
+        "slider",
+        "spinbutton",
+        "status",
+        "switch",
+        "tab",
+        "table",
+        "tablist",
+        "text",
+        "textbox",
+        "thumb",
+        "titlebar",
+        "toolbar",
+        "tooltip",
+        "tree",
+        "treeitem",
+        "window"
+      ],
+      "type": "string"
+    },
+    "AccessibilityState": {
+      "enum": [
+        "focused",
+        "focusable",
+        "disabled",
+        "offscreen",
+        "selected",
+        "checked",
+        "mixed",
+        "expanded",
+        "collapsed",
+        "readOnly",
+        "password",
+        "unresponsive",
+        "denied",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "ElementActionEffect": {
+      "enum": [
+        "changed",
+        "unchanged",
+        "gone",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "ElementActionKind": {
+      "enum": [
+        "invoke",
+        "toggle",
+        "expand",
+        "collapse",
+        "select",
+        "setValue",
+        "focus",
+        "scrollIntoView"
+      ],
+      "type": "string"
+    },
+    "ElementActionResult": {
+      "properties": {
+        "effect": {
+          "$ref": "#/$defs/ElementActionEffect"
+        },
+        "element": {
+          "$ref": "#/$defs/AccessibilityElement"
+        },
+        "isAnswered": {
+          "type": "boolean"
+        },
+        "pattern": {
+          "$ref": "#/$defs/ElementPattern"
+        }
+      },
+      "required": [
+        "effect",
+        "isAnswered",
+        "pattern"
+      ],
+      "type": "object"
+    },
+    "ElementBox": {
+      "properties": {
+        "height": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "height",
+        "width",
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "ElementPattern": {
+      "enum": [
+        "Invoke",
+        "Toggle",
+        "SelectionItem",
+        "ExpandCollapse",
+        "Value",
+        "RangeValue",
+        "SetFocus",
+        "ScrollItem"
+      ],
+      "type": "string"
+    },
+    "Verification": {
+      "properties": {
+        "evidence": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Verification.Status"
+        }
+      },
+      "required": [
+        "evidence",
+        "status"
+      ],
+      "type": "object"
+    },
+    "Verification.Status": {
+      "enum": [
+        "verified",
+        "unverified",
+        "failed"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/vm/act.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "result": {
+      "$ref": "#/$defs/ElementActionResult"
+    },
+    "verification": {
+      "$ref": "#/$defs/Verification"
+    }
+  },
+  "required": [
+    "result",
+    "verification"
+  ],
+  "type": "object"
+}

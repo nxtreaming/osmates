@@ -1,0 +1,337 @@
+{
+  "$defs": {
+    "AppBuild": {
+      "properties": {
+        "engine": {
+          "type": "string"
+        },
+        "signature": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "signature",
+        "version"
+      ],
+      "type": "object"
+    },
+    "ClosedRange-Int": {
+      "items": {
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "ClosedRange-UInt64": {
+      "items": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "DHCPReservation": {
+      "properties": {
+        "ipAddress": {
+          "$ref": "#/$defs/IPv4Address"
+        },
+        "macAddress": {
+          "$ref": "#/$defs/MACAddress"
+        }
+      },
+      "required": [
+        "ipAddress",
+        "macAddress"
+      ],
+      "type": "object"
+    },
+    "EngineLimits": {
+      "properties": {
+        "cpuCounts": {
+          "$ref": "#/$defs/ClosedRange-Int"
+        },
+        "memorySizes": {
+          "$ref": "#/$defs/ClosedRange-UInt64"
+        }
+      },
+      "required": [
+        "cpuCounts",
+        "memorySizes"
+      ],
+      "type": "object"
+    },
+    "HostCapacity": {
+      "properties": {
+        "hypervisor": {
+          "$ref": "#/$defs/EngineLimits"
+        },
+        "memorySize": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "processorCount": {
+          "type": "integer"
+        },
+        "virtualization": {
+          "$ref": "#/$defs/EngineLimits"
+        },
+        "virtualizationIsSupported": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "hypervisor",
+        "memorySize",
+        "processorCount",
+        "virtualization",
+        "virtualizationIsSupported"
+      ],
+      "type": "object"
+    },
+    "IPv4Address": {
+      "format": "ipv4",
+      "type": "string"
+    },
+    "IPv4Subnet": {
+      "type": "string"
+    },
+    "MACAddress": {
+      "type": "string"
+    },
+    "NetworkSpec": {
+      "properties": {
+        "dhcpReservations": {
+          "items": {
+            "$ref": "#/$defs/DHCPReservation"
+          },
+          "type": "array"
+        },
+        "externalInterface": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/NetworkSpec.Mode"
+        },
+        "name": {
+          "type": "string"
+        },
+        "subnet": {
+          "$ref": "#/$defs/IPv4Subnet"
+        }
+      },
+      "required": [
+        "dhcpReservations",
+        "mode",
+        "name"
+      ],
+      "type": "object"
+    },
+    "NetworkSpec.Mode": {
+      "enum": [
+        "shared",
+        "hostOnly"
+      ],
+      "type": "string"
+    },
+    "ServiceIdentity": {
+      "properties": {
+        "application": {
+          "type": "string"
+        },
+        "build": {
+          "$ref": "#/$defs/AppBuild"
+        },
+        "phase": {
+          "$ref": "#/$defs/UpdatePhase"
+        },
+        "processIdentifier": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "application",
+        "build",
+        "phase",
+        "processIdentifier"
+      ],
+      "type": "object"
+    },
+    "ServiceStatus": {
+      "properties": {
+        "backsUpMachines": {
+          "type": "boolean"
+        },
+        "build": {
+          "$ref": "#/$defs/AppBuild"
+        },
+        "host": {
+          "$ref": "#/$defs/HostCapacity"
+        },
+        "processIdentifier": {
+          "type": "integer"
+        },
+        "sharedNetworks": {
+          "items": {
+            "$ref": "#/$defs/NetworkSpec"
+          },
+          "type": "array"
+        },
+        "startedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "backsUpMachines",
+        "host",
+        "processIdentifier",
+        "sharedNetworks",
+        "startedAt",
+        "version"
+      ],
+      "type": "object"
+    },
+    "UpdateItemKind": {
+      "enum": [
+        "machine",
+        "foreignMachine",
+        "job",
+        "creation",
+        "other"
+      ],
+      "type": "string"
+    },
+    "UpdatePhase": {
+      "enum": [
+        "serving",
+        "outdated",
+        "draining",
+        "ready",
+        "restarting"
+      ],
+      "type": "string"
+    },
+    "UpdatePlan": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/UpdatePlan.Item"
+          },
+          "type": "array"
+        },
+        "phase": {
+          "$ref": "#/$defs/UpdatePhase"
+        },
+        "room": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "phase",
+        "room"
+      ],
+      "type": "object"
+    },
+    "UpdatePlan.Item": {
+      "properties": {
+        "build": {
+          "type": "string"
+        },
+        "engine": {
+          "type": "boolean"
+        },
+        "engineRevision": {
+          "type": "string"
+        },
+        "holds": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/UpdateItemKind"
+        },
+        "library": {
+          "type": "boolean"
+        },
+        "memory": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "refusal": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "step": {
+          "$ref": "#/$defs/UpdateStep"
+        }
+      },
+      "required": [
+        "engine",
+        "holds",
+        "id",
+        "kind",
+        "library",
+        "memory",
+        "name",
+        "state",
+        "step"
+      ],
+      "type": "object"
+    },
+    "UpdateStep": {
+      "enum": [
+        "holds",
+        "suspending",
+        "shuttingDown",
+        "cancelling",
+        "suspended",
+        "stopped",
+        "ended",
+        "paused",
+        "failed"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/status.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "installed": {
+      "$ref": "#/$defs/AppBuild"
+    },
+    "plan": {
+      "$ref": "#/$defs/UpdatePlan"
+    },
+    "service": {
+      "$ref": "#/$defs/ServiceIdentity"
+    },
+    "status": {
+      "$ref": "#/$defs/ServiceStatus"
+    }
+  },
+  "required": [
+    "plan",
+    "service"
+  ],
+  "type": "object"
+}
