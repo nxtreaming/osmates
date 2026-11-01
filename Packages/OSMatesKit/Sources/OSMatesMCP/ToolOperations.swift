@@ -15,7 +15,8 @@ extension VirtualMachineToolbox {
         "vm_push": [.copy], "vm_pull": [.copy], "vm_workspace_push": [.copy], "vm_workspace_diff": [.copy],
         "vm_forward": [.forward], "job_cancel": [.cancel], "control_acquire": [.control],
         "control_release": [.control],
-        "vm_create": [.create], "vm_clone": [.clone], "vm_delete": [.delete], "vm_run": [.run, .copy],
+        "vm_create": [.create], "vm_import": [.create], "vm_clone": [.clone], "vm_delete": [.delete],
+        "vm_run": [.run, .copy],
     ]
 
     public static func allows(_ profile: AgentProfile, _ tool: String) -> Bool {

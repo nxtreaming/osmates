@@ -164,6 +164,8 @@ extension VirtualMachineToolbox {
         fetches, or by absolute path, which asks the person; `user_data` is cloud-init's, applied with OSMates' account \
         and agent.
         - A creation that was interrupted goes on with `vm_create` and `resume`, or goes with `vm_delete`.
+        - `vm_import` brings in a Windows 11 for Arm machine another Mac app made, which asks the person for its \
+        path; `check` first says what stays behind and the preparation the person runs in the old app.
         - A machine in state `paused` says why: the host's disk is full or nearly full, its TPM cannot save its \
         state, the person paused it, or the Mac is asleep. Input and resizes fail until it runs again. One paused \
         for the disk or its TPM also refuses new guest commands, with the reason; `vm_exec` on one the person paused \

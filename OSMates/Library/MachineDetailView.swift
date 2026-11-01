@@ -99,7 +99,20 @@ struct MachineDetailView: View {
                     MachineSSHSection(item: item)
                 }
                 if info?.agentNeverAnswered == true {
-                    NeverAnsweredSection()
+                    NeverAnsweredSection(system: machine.operatingSystem)
+                }
+                if let imported = machine.imported {
+                    Section("Origin") {
+                        Text(verbatim: imported.line)
+                            .accessibilityIdentifier("library.imported")
+                    }
+                    Section("Stays Behind") {
+                        ForEach(imported.leftBehindLines, id: \.self) { line in
+                            Text(verbatim: line)
+                                .font(.callout)
+                        }
+                    }
+                    .accessibilityIdentifier("library.staysBehind")
                 }
                 AgentSection(item: item, info: info)
             } else {
@@ -242,9 +255,23 @@ struct MachineDetailView: View {
     }
 }
 
-// A Linux machine whose agent never answered, with the command that installs it from the seed (ADR-0090).
+// A machine whose agent never answered: a Linux machine with the command that installs it from the seed (ADR-0090),
+// an imported Windows machine with its OSMATES disc (ADR-0117).
 private struct NeverAnsweredSection: View {
+    let system: GuestOperatingSystem
+
     var body: some View {
+        if system == .windows {
+            Section("Guest Agent") {
+                Text(WindowsAgentDisc.neverAnsweredHint)
+                    .accessibilityIdentifier("library.agentInstallWindows")
+            }
+        } else {
+            linux
+        }
+    }
+
+    private var linux: some View {
         Section("Guest Agent") {
             Text(
                 "The guest agent has never answered: the image may lack cloud-init, or systemd and OpenRC. Run this as root in the guest:"

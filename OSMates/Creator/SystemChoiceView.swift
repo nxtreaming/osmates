@@ -73,6 +73,7 @@ struct SystemChoiceView: View {
         case (.installationMedia, _): String(localized: "\(choice.template.title) from an ISO File…")
         case (.cloudImage, _): choice.template.title
         case (.diskImage, _): String(localized: "Linux from a Disk Image…")
+        case (.otherApp, _): String(localized: "Windows from Another App…")
         }
     }
 
@@ -98,6 +99,8 @@ struct SystemChoiceView: View {
             return String(localized: "The ISO image of Windows 11 for Arm, from Microsoft")
         case (.diskImage, _):
             return String(localized: "An arm64 cloud image, qcow2, RAW or ASIF, from a file or a URL")
+        case (.otherApp, _):
+            return String(localized: "A Windows 11 for Arm machine another Mac app made, from its folder or a disk")
         }
     }
 }

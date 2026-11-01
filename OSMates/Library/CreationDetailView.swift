@@ -102,7 +102,7 @@ struct CreationDetailView: View {
                     if item.canResume {
                         Button(item.needsInstallationFile ? "Choose the File and Resume…" : "Resume") {
                             if item.needsInstallationFile {
-                                choosesFile = true
+                                chooseFile()
                             } else {
                                 Task { await model.resume(item) }
                             }
@@ -126,20 +126,36 @@ struct CreationDetailView: View {
         }
         .dropConfiguration { _ in .oneFile }
         .navigationTitle(item.name)
-        // A resume the library's alert asked for opens the panel here.
+        // A resume the library's alert asked for opens the panel here, and so does an import's without a source.
         .onChange(of: model.fileRequest, initial: true) { _, request in
             guard request == item.id else { return }
             model.fileRequestTaken()
-            choosesFile = true
+            if item.neededFileKind == .machine {
+                ImportPanel.choose { url in
+                    let opened = ChosenFiles.opened(url, as: [.machine])
+                    Task { await model.resume(item, dropped: opened) }
+                }
+            } else {
+                choosesFile = true
+            }
         }
         .fileImporter(isPresented: $choosesFile, allowedContentTypes: [fileType]) { result in
             guard case .success(let url) = result else { return }
             do {
                 let file = try ChosenFiles.open(url)
-                Task { await model.resume(item, media: file) }
+                Task { await model.resume(item, media: HandedSource(file)) }
             } catch {
                 model.report(.resume, machine: item.name, error: error)
             }
+        }
+    }
+
+    // An import hands its source again from where it was kept, or asks for it in a panel (ADR-0117).
+    private func chooseFile() {
+        if item.neededFileKind == .machine {
+            Task { await model.resumeImport(item) }
+        } else {
+            choosesFile = true
         }
     }
 
@@ -160,6 +176,7 @@ enum ChosenFiles {
         case .iso: iso
         case .ipsw: ipsw
         case .diskImage: .data
+        case .machine: .item
         }
     }
 
@@ -172,17 +189,39 @@ enum ChosenFiles {
     }
 
     // Opened only for a file of these kinds, told by its type once an alias or a symlink is followed, as the open
-    // panel does; the app reads none of its bytes (ADR-0122).
-    static func opened(_ url: URL, as kinds: [InstallationFileKind] = [.iso, .ipsw]) -> OpenedFile {
+    // panel does; the app reads none of its bytes (ADR-0122). Another app's machine is a folder, a package or a file
+    // an import reads, or anything where only a machine is taken, as the import's panel takes; the link the person
+    // dropped is followed, and none inside the folder (ADR-0117).
+    static func opened(_ url: URL, as kinds: [InstallationFileKind] = [.iso, .ipsw, .machine]) -> OpenedFile {
         let url = HandedFiles.resolved(url)
         let type = try? url.resourceValues(forKeys: [.contentTypeKey]).contentType
-        guard let kind = kinds.first(where: { type?.conforms(to: Self.type(of: $0)) == true }) else {
-            return OpenedFile(name: url.lastPathComponent, content: .otherKind)
+        let files = kinds.filter { $0 != .machine }
+        if let kind = files.first(where: { type?.conforms(to: Self.type(of: $0)) == true }) {
+            return OpenedFile(url, content: { .installationFile(try open(url), kind) })
         }
+        if kinds.contains(.machine),
+            files.isEmpty || type?.conforms(to: .directory) == true || HandedFiles.isImported(url.lastPathComponent)
+        {
+            return OpenedFile(url, content: { .machine(try openSource(url), url) })
+        }
+        return OpenedFile(name: url.lastPathComponent, content: .otherKind)
+    }
+
+    static func openSource(_ url: URL) throws -> HandedSource {
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessing { url.stopAccessingSecurityScopedResource() }
+        }
+        return try HandedFiles.openSource(url)
+    }
+}
+
+extension OpenedFile {
+    fileprivate init(_ url: URL, content: () throws -> Content) {
         do {
-            return OpenedFile(name: url.lastPathComponent, content: .installationFile(try open(url), kind))
+            self.init(name: url.lastPathComponent, content: try content())
         } catch {
-            return OpenedFile(name: url.lastPathComponent, content: .unreadable(error))
+            self.init(name: url.lastPathComponent, content: .unreadable(error))
         }
     }
 }

@@ -1,4 +1,5 @@
 import ArgumentParser
+import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
@@ -168,7 +169,7 @@ extension VirtualMachineCommand {
                 requested = try await machineRequest(from: service, reference: reference, media: media)
             }
             let request: JobRequest = requested.map(JobRequest.createMachine) ?? .resumeCreation(name)
-            let job = try await service.startJob(request, media: media)
+            let job = try await service.startJob(request, media: media.map(HandedSource.init))
             // osmatesd holds its own descriptor now; this one would keep the file's volume from ejecting.
             try? media?.handle.close()
             guard case .machine(let machine) = try result(of: try await follow(job, in: service, quiet: output.json))
@@ -253,6 +254,135 @@ extension VirtualMachineCommand {
             request.locale = LocaleChoices.parse(
                 language: language, region: region, keyboard: keyboard, timeZone: timeZone)
             return request
+        }
+    }
+
+    struct Import: AsyncParsableCommand, JSONCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Import a Windows 11 for Arm machine another Mac app made, from its folder or a disk file.",
+            discussion: """
+                OSMates reads VMDK disks with a VMX file, .hdd folders, and config.plist bundles with qcow2 or RAW \
+                disks, and converts the disk's current state; the source is not changed. The machine keeps the system \
+                UUID Windows saw: from the VMX file or config.plist, or the one --system-uuid gives, which the \
+                preparation prints. --new-identity gives it a new one, and Windows may ask to activate again. The \
+                other app's TPM stays behind, with Windows Hello's PIN and passkeys, and BitLocker asks for its \
+                recovery key unless the machine was prepared. Prepare it first: save the disc with \
+                --preparation-disc, attach it to the machine in its app, run Prepare for OSMates from its OSMATES \
+                drive, and do not start it there again. --check says what was found, what stays behind and the \
+                preparation, and creates nothing. An import that was interrupted goes on with --resume and the path \
+                again, or goes with `osmates vm delete`.
+                """)
+
+        @Argument(help: "The machine's folder, or one of its disk files.")
+        var path: String?
+
+        @Option(help: "The machine's name; by default from its settings or folder.")
+        var name: String?
+
+        @Flag(name: .customLong("new-identity"), help: "Give it a new system UUID: Windows sees another PC.")
+        var newIdentity = false
+
+        @Option(name: .customLong("system-uuid"), help: "The system UUID Prepare for OSMates printed.")
+        var systemUUID: String?
+
+        @Option(help: "Number of virtual CPUs; by default its settings', within this Mac's.")
+        var cpus: Int?
+
+        @Option(help: "Memory, such as 8G; by default its settings', within this Mac's.")
+        var memory: ByteCount?
+
+        @Flag(help: "Read the Windows account's password from standard input, for `osmates vm sign-in`.")
+        var passwordStdin = false
+
+        @Flag(help: "Read the machine and say what comes in and what stays behind, without importing it.")
+        var check = false
+
+        @Option(name: .customLong("preparation-disc"), help: "Save the OSMATES preparation disc to this file.")
+        var preparationDisc: String?
+
+        @Option(help: "Go on with the interrupted import of this name, from the path again.")
+        var resume: String?
+
+        @OptionGroup var output: OutputOptions
+
+        func validate() throws {
+            if preparationDisc != nil {
+                guard path == nil, !check, resume == nil else {
+                    throw ValidationError("--preparation-disc saves the disc and takes nothing else.")
+                }
+                return
+            }
+            guard path != nil else { throw ValidationError("Name the machine's folder or disk file.") }
+            if newIdentity, systemUUID != nil {
+                throw ValidationError("Give --new-identity or --system-uuid, not both.")
+            }
+            if let systemUUID, UUID(uuidString: systemUUID) == nil {
+                throw ValidationError("\(systemUUID) is not a UUID.")
+            }
+        }
+
+        func run() async throws {
+            let service = makeService()
+            if let preparationDisc {
+                try await save(preparationDisc, with: service)
+                return
+            }
+            guard let path else { return }
+            // osmatesd reads the machine through the descriptors the CLI hands it (ADR-0117).
+            let source = try HandedFiles.openSource(URL(filePath: (path as NSString).expandingTildeInPath))
+            if check {
+                defer { source.closeAll() }
+                let survey = try await service.surveyImport(source)
+                if output.json {
+                    try output.printJSON(survey)
+                } else {
+                    print(VirtualMachineToolbox.describe(survey))
+                }
+                return
+            }
+            let request: JobRequest
+            if let resume {
+                request = .resumeCreation(resume)
+            } else {
+                var machine = MachineRequest(template: .windowsImport, name: name ?? "")
+                machine.cpuCount = cpus ?? 0
+                machine.memorySize = memory?.bytes ?? 0
+                machine.diskSize = 0
+                machine.importIdentity =
+                    newIdentity
+                    ? .new : systemUUID.flatMap(UUID.init(uuidString:)).map(ImportIdentity.systemUUID) ?? .keep
+                machine.password = passwordStdin ? readLine(strippingNewline: true) ?? "" : nil
+                machine.installationFileName = source.name
+                request = .createMachine(machine)
+            }
+            let job = try await service.startJob(request, media: source)
+            // osmatesd holds its own descriptors now.
+            source.closeAll()
+            guard case .machine(let machine) = try result(of: try await follow(job, in: service, quiet: output.json))
+            else { return }
+            if output.json {
+                try output.printJSON(machine)
+                return
+            }
+            print(
+                "Imported \(machine.name): \(machine.cpuCount) CPUs, \(ByteCount(machine.memorySize)) memory, "
+                    + "\(ByteCount(machine.diskSize)) disk. Start it with `osmates vm start \(machine.name)`.")
+            if let imported = machine.imported {
+                print(([imported.convertedLine] + LeftBehind.listed(imported.leftBehindLines)).joined(separator: "\n"))
+            }
+        }
+
+        // The file opens here, for writing, and osmatesd writes the disc into its descriptor.
+        private func save(_ path: String, with service: XPCVirtualMachineService) async throws {
+            let file = (path as NSString).expandingTildeInPath
+            let descriptor = Darwin.open(file, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0o644)
+            guard descriptor >= 0 else {
+                throw ValidationError("\(path) cannot be written: \(String(cString: strerror(errno))).")
+            }
+            try await service.writePreparationDisc(into: FileHandle(fileDescriptor: descriptor, closeOnDealloc: true))
+            print(
+                "Saved the preparation disc as \(path). Attach it to the machine in its app, start Windows, open the "
+                    + "OSMATES drive and run Prepare for OSMates.")
         }
     }
 
@@ -410,6 +540,8 @@ extension VirtualMachineCommand {
                     case .installationMedia:
                         "\(template.title), from the ISO image that --iso names, which Microsoft offers at "
                             + OSMatesLink.windowsArm64Download.url.absoluteString
+                    case .otherApp:
+                        "\(template.title), with `osmates vm import`"
                     }
                 let defaults = template.defaults
                 print(

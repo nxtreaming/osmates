@@ -15,7 +15,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             run programs, copy files and use the clipboard in their guests.
             """,
         subcommands: [
-            Create.self, Clone.self, Start.self, List.self, Info.self, Settings.self, RemountShares.self, Suspend.self,
+            Create.self, Import.self, Clone.self, Start.self, List.self, Info.self, Settings.self, RemountShares.self,
+            Suspend.self,
             Stop.self, Pause.self, Resume.self, Control.self, UndoSession.self, Delete.self, Compact.self,
             Images.self, SignIn.self, Password.self, Resize.self, Logs.self, Events.self,
             Screenshot.self, Text.self, Elements.self, Act.self, Wait.self, TypeText.self, Key.self, Move.self,

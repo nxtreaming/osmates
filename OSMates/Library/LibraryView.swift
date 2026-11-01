@@ -22,6 +22,7 @@ struct LibraryView: View {
     @Environment(\.scenePhase) private var scenePhase
     @SceneStorage("library.selection") private var storedSelection = ""
     @State private var showsCreator = false
+    @State private var importing = false
     @State private var diagnostics: DiagnosticsModel?
     // The sheet that takes the welcome's place once it has gone: one sheet at a time (ADR-0106).
     @State private var afterWelcome: AfterWelcome?
@@ -90,7 +91,7 @@ struct LibraryView: View {
         // The creator sheet's 600 points fit below the toolbar.
         .frame(minWidth: 720, minHeight: 680)
         .sheet(isPresented: $showsCreator, onDismiss: creatorDismissed) {
-            MachineCreatorSheet()
+            MachineCreatorSheet(importing: importing)
         }
         .sheet(item: $model.sshSetupRequest) { _ in
             SSHIncludeSheet()
@@ -147,7 +148,11 @@ struct LibraryView: View {
         } message: { recoverable in
             Text(recoverable.recoverySuggestion ?? "")
         }
-        .focusedSceneValue(\.library, LibraryFocus(model: model, requests: requests, newMachine: newMachine))
+        .focusedSceneValue(
+            \.library,
+            LibraryFocus(
+                model: model, requests: requests, newMachine: newMachine, importMachine: importMachine)
+        )
         .focusedSceneValue(\.find, { searchFocused = true })
         .onOpenURL { open($0) }
         // A deleted machine's Settings window forgets its last pane (ADR-0079).
@@ -287,7 +292,8 @@ struct LibraryView: View {
 
     // A question's link brings it forward (ADR-0077), the update's its sheet (ADR-0111); a machine's link only opens its
     // window (ADR-0079), or the Agents window for it (ADR-0107); a license file is installed and Settings shows the
-    // result (ADR-0095); any other file, opened or dropped, waits for the creator (ADR-0122). Anything else is dropped.
+    // result (ADR-0095); any other file, opened or dropped, waits for the creator (ADR-0122), another app's machine
+    // for its import (ADR-0117). Anything else is dropped.
     private func open(_ url: URL) {
         if url.isFileURL, url.pathExtension.lowercased() == LicenseFile.pathExtension {
             Task {
@@ -373,6 +379,7 @@ struct LibraryView: View {
     }
 
     private func creatorDismissed() {
+        importing = false
         if fileWaits {
             openCreatorForFile()
         }
@@ -424,6 +431,11 @@ struct LibraryView: View {
         } else {
             showsCreator = true
         }
+    }
+
+    private func importMachine() {
+        importing = true
+        newMachine()
     }
 
     private func openDiagnostics() {

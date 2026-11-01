@@ -5,6 +5,8 @@ import SwiftUI
 
 // New Machine…: a sheet on the library window in two steps, a system and then its form (ADR-0047).
 struct MachineCreatorSheet: View {
+    // File > Import Machine… opens the import's form and its panel; a dropped machine comes as a file (ADR-0117).
+    var importing = false
     @Environment(LibraryModel.self) private var library
     @Environment(WindowRequests.self) private var requests
     @Environment(\.dismiss) private var dismiss
@@ -15,7 +17,8 @@ struct MachineCreatorSheet: View {
         Group {
             if let creator {
                 CreatorSteps(creator: creator) { job in
-                    Task { await library.creationStarted(job) }
+                    let location = creator.isImport ? creator.importLocation : nil
+                    Task { await library.creationStarted(job, importedFrom: location) }
                     // An installation takes long enough to be told of its end (ADR-0110 point 12).
                     if let system = creator.template?.system, system != .linux {
                         Task { await notificationAuthorization?.ask() }
@@ -36,6 +39,13 @@ struct MachineCreatorSheet: View {
                     defaultUser: GuestUserName.suggested(from: NSUserName()), availableKeys: PublicKeys.available())
             else { return }
             creator = model
+            if importing, let choice = model.importChoice {
+                model.choose(choice)
+                ImportPanel.choose { url in
+                    let opened = ChosenFiles.opened(url, as: [.machine])
+                    Task { await model.open(opened) }
+                }
+            }
             takeFile()
             await model.load()
         }
@@ -65,7 +75,11 @@ private struct CreatorSteps: View {
             case .chooseSystem:
                 SystemChoiceView(creator: creator, selection: $selection) { choose() }
             case .configure:
-                MachineFormView(creator: creator)
+                if creator.isImport {
+                    ImportFormView(creator: creator)
+                } else {
+                    MachineFormView(creator: creator)
+                }
             }
             if creator.step == .configure, let waiting = requests.creationFile {
                 Text("\(waiting.name) opens once you go back or close this form.")
@@ -82,7 +96,7 @@ private struct CreatorSteps: View {
                 Spacer()
                 if creator.step == .configure {
                     Button("Previous") { creator.back() }
-                    Button("Create") {
+                    Button(creator.isImport ? "Import" : "Create") {
                         Task {
                             if let job = await creator.create() {
                                 created(job)

@@ -208,6 +208,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var neededFileKind: InstallationFileKind? {
         guard needsInstallationFile else { return nil }
         if creation?.request.image == MachineTemplate.linuxImage.id { return .diskImage }
+        if creation?.request.image == MachineTemplate.windowsImport.id { return .machine }
         return system == .windows ? .iso : .ipsw
     }
 

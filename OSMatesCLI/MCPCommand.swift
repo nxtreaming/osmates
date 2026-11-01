@@ -44,6 +44,9 @@ struct MCPCommand: AsyncParsableCommand {
                 service: service, jobs: service, access: service, recognizer: VisionTextRecognizer(), profile: profile,
                 session: getpid(),
                 openFile: { path in try HandedFiles.open(URL(filePath: (path as NSString).expandingTildeInPath)) },
+                openSource: { path in
+                    try HandedFiles.openSource(URL(filePath: (path as NSString).expandingTildeInPath))
+                },
                 otherBuild: { daemon in await Handoff.outcome(meeting: daemon, resumed: resuming != nil) })
             try await StdioTransport.serve(resuming: resuming, handOver: Handoff.exec) { send in
                 MCPServer(

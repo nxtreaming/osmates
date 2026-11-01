@@ -510,7 +510,13 @@
     "Usage for %@" : {
 
     },
+    "A folder or disk file of another app's Windows 11 for Arm" : {
+
+    },
     "a Jinja template" : {
+
+    },
+    "A machine from another app keeps its own account and Windows." : {
 
     },
     "a MIME document" : {
@@ -520,6 +526,9 @@
 
     },
     "A URL and a checksum are for a disk image's URL." : {
+
+    },
+    "A Windows 11 for Arm machine another Mac app made, from its folder or a disk" : {
 
     },
     "A Windows machine's name has at most %lld characters." : {
@@ -912,6 +921,9 @@
     "Checksum" : {
 
     },
+    "Choose" : {
+
+    },
     "Choose a disk image OSMates can read, or give its URL." : {
 
     },
@@ -937,6 +949,9 @@
 
     },
     "Choose Program…" : {
+
+    },
+    "Choose the machine's folder, or one of its disk files." : {
 
     },
     "Choose the program that runs OSMates’ MCP server." : {
@@ -1006,6 +1021,9 @@
 
     },
     "Connect…" : {
+
+    },
+    "Converting the disk, %@" : {
 
     },
     "Copy Records" : {
@@ -1479,6 +1497,9 @@
     "Identifier" : {
 
     },
+    "Identity" : {
+
+    },
     "If it’s running, it’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost." : {
 
     },
@@ -1496,6 +1517,12 @@
       }
     },
     "Image" : {
+
+    },
+    "Import" : {
+
+    },
+    "Import Machine…" : {
 
     },
     "In the notice" : {
@@ -1627,6 +1654,9 @@
 
     },
     "Keep %lld of each kind?" : {
+
+    },
+    "Keep Its Identity" : {
 
     },
     "Keeping the Mac awake now" : {
@@ -1846,6 +1876,9 @@
     "Never in the archive: images of any kind, disks, memory, TPM and NVRAM, clipboard and typed text, workspace and share contents, keys, tokens, passwords and the license file." : {
 
     },
+    "New Identity" : {
+
+    },
     "New Machine" : {
 
     },
@@ -1970,6 +2003,15 @@
 
     },
     "nothing" : {
+
+    },
+    "Only a machine from another app takes an identity." : {
+
+    },
+    "Optional. OSMates keeps it in your Keychain, and types it to sign in." : {
+
+    },
+    "Origin" : {
 
     },
     "osmates" : {
@@ -2206,6 +2248,12 @@
     "Password" : {
 
     },
+    "Paste a UUID such as B6D43842-9000-753E-9406-B310EAFA2B1E." : {
+
+    },
+    "Paste the system UUID Prepare for OSMates printed, or give it a new identity." : {
+
+    },
     "Pause" : {
 
     },
@@ -2228,6 +2276,9 @@
 
     },
     "Power the machine's process draws on the Mac." : {
+
+    },
+    "Prepare the Old Machine" : {
 
     },
     "Preparing" : {
@@ -2303,6 +2354,12 @@
 
     },
     "Read and write its files" : {
+
+    },
+    "Reading the machine" : {
+
+    },
+    "Reading the machine…" : {
 
     },
     "Reading the recording’s span of the audit trail…" : {
@@ -2533,6 +2590,9 @@
 
     },
     "Save" : {
+
+    },
+    "Save Preparation Disc…" : {
 
     },
     "Saved %@, %@" : {
@@ -2877,6 +2937,9 @@
     "Status" : {
 
     },
+    "Stays Behind" : {
+
+    },
     "Step" : {
 
     },
@@ -2920,6 +2983,9 @@
 
     },
     "System" : {
+
+    },
+    "System UUID" : {
 
     },
     "System Volume" : {
@@ -3102,6 +3168,9 @@
           }
         }
       }
+    },
+    "The OSMATES disc holds OSMates' agent and the preparation." : {
+
     },
     "The passwords differ." : {
 
@@ -3554,6 +3623,9 @@
     "When you quit a machine" : {
 
     },
+    "Where the system UUID comes from" : {
+
+    },
     "While running" : {
 
     },
@@ -3573,6 +3645,9 @@
 
     },
     "Windows Answer Disc" : {
+
+    },
+    "Windows from Another App…" : {
 
     },
     "Windows grows C: to fill the disk at its next start." : {
@@ -3603,6 +3678,15 @@
 
     },
     "Windows needs OpenSSH Server, which OSMates does not install." : {
+
+    },
+    "Windows Password" : {
+
+    },
+    "Windows sees a new PC and may ask to be activated again." : {
+
+    },
+    "Windows sees the same PC, which its activation follows." : {
 
     },
     "Windows shows it from the machine’s next start." : {
