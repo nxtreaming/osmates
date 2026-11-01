@@ -23,6 +23,8 @@ public protocol WorkerCoordinator: Sendable {
     func reportProgress(_ fraction: Double, for id: VirtualMachineID) async throws
     // Where a macOS creation's set-up is, as its worker `worker` says (ADR-0080).
     func reportStep(_ step: CreationStep, worker: Int32, for id: VirtualMachineID) async throws
+    // What a macOS set-up's guest did not set of its locale, which the staged machine keeps (ADR-0125).
+    func reportSetUp(_ notSet: MacOSLocale.NotSet, worker: Int32, for id: VirtualMachineID) async throws
     // What the worker saw of the guest: its agent coming and going, the login screen, prompts.
     func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws
     // A program's request in the guest, relayed by the machine's current worker `worker`. Nil once osmatesd answered

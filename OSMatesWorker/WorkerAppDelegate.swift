@@ -161,7 +161,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             shareEvents: ShareEventReplay.Host(watcher: FSEventsFolderWatcher(), files: files),
             idleSleep: ActivityIdleSleepPrevention(), internetPath: PathMonitorInternetPath(),
             windowsDriverFiles: WindowsDriverFolder(
-                url: resources.appending(path: "WindowsDrivers", directoryHint: .isDirectory)))
+                url: resources.appending(path: "WindowsDrivers", directoryHint: .isDirectory)),
+            hostLocale: SystemHostLocale())
         activations = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] notification in

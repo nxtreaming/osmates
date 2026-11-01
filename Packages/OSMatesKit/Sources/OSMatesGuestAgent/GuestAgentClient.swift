@@ -376,6 +376,76 @@ public final class GuestAgentClient: GuestAgent {
         let _: Empty = try await channel.call("host/notice", HostNoticeParams(notice: WireNotice(notice)))
     }
 
+    // MARK: - Locale (ADR-0125)
+
+    // Only a wrong type, more than 16 languages, a string past its bound, a keyboard type outside 0 to 255, a user that
+    // is no account name or more than 8 layouts not set closes the connection; other strings stay the guest's, which
+    // surfaces escape and mark (ADR-0102). An agent without the method answers -32601 or -32007.
+    public func locale() async throws -> GuestLocaleState {
+        let reply: LocaleReply = try await channel.call("locale/get", Empty())
+        return try state(of: reply)
+    }
+
+    public func setLocale(_ locale: MacOSLocale) async throws -> GuestLocaleSetting {
+        let reply: LocaleReply = try await channel.call(
+            "locale/set",
+            SetLocaleParams(
+                timeZone: locale.timeZone, systemLanguage: locale.systemLanguage, languages: locale.languages,
+                locale: locale.locale, keyboardLayouts: locale.keyboardLayouts),
+            timeout: Self.setLocaleDeadline)
+        let state = try state(of: reply)
+        let notSet = reply.notSet ?? LocaleReply.NotSet(timeZone: nil, systemLanguage: nil, keyboardLayouts: [])
+        try bound(notSet.timeZone, GuestLocaleState.maximumTimeZoneBytes, "a time zone it did not set")
+        try bound(notSet.systemLanguage, GuestLocaleState.maximumLanguageBytes, "a system language it did not set")
+        guard notSet.keyboardLayouts.count <= MacOSLocale.maximumKeyboards else {
+            throw channel.violation("The agent named \(notSet.keyboardLayouts.count) layouts it did not set.")
+        }
+        for layout in notSet.keyboardLayouts {
+            try bound(layout, GuestLocaleState.maximumIDBytes, "a layout it did not set")
+        }
+        return GuestLocaleSetting(
+            state: state,
+            notSet: MacOSLocale.NotSet(
+                timeZone: notSet.timeZone, systemLanguage: notSet.systemLanguage,
+                keyboardLayouts: notSet.keyboardLayouts))
+    }
+
+    // The agent's own limits, 204 seconds, with room: systemsetup lists and sets the zone and languagesetup sets the
+    // language, a minute each, then the session helper has 12 seconds to be there and 12 to answer.
+    static let setLocaleDeadline = Duration.seconds(4 * 60)
+
+    private func state(of reply: LocaleReply) throws -> GuestLocaleState {
+        try bound(reply.timeZone, GuestLocaleState.maximumTimeZoneBytes, "a time zone")
+        if let user = reply.user, !GuestAgentChannel.isAccountName(user) {
+            throw channel.violation("The agent named a user that is not 1 to 256 printable characters.")
+        }
+        if let languages = reply.languages {
+            guard languages.count <= GuestLocaleState.maximumLanguages else {
+                throw channel.violation("The agent named \(languages.count) languages.")
+            }
+            for language in languages {
+                try bound(language, GuestLocaleState.maximumLanguageBytes, "a language")
+            }
+        }
+        try bound(reply.locale, GuestLocaleState.maximumLocaleBytes, "a locale")
+        try bound(reply.inputSource, GuestLocaleState.maximumIDBytes, "an input source")
+        try bound(reply.layout, GuestLocaleState.maximumIDBytes, "a keyboard layout")
+        if let type = reply.keyboardType, !(0...255).contains(type) {
+            throw channel.violation("The agent named keyboard type \(type).")
+        }
+        return GuestLocaleState(
+            timeZone: reply.timeZone, user: reply.user, languages: reply.languages, locale: reply.locale,
+            inputSource: reply.inputSource,
+            inputSourceKind: reply.inputSourceKind.flatMap(GuestLocaleState.InputSourceKind.init(rawValue:)),
+            layout: reply.layout, keyboardType: reply.keyboardType,
+            keyboardKind: reply.keyboardKind.flatMap(MacKeyboardKind.init(rawValue:)))
+    }
+
+    private func bound(_ text: String?, _ maximum: Int, _ what: String) throws {
+        guard let text, text.utf8.count > maximum else { return }
+        throw channel.violation("The agent named \(what) of \(text.utf8.count) bytes.")
+    }
+
     public func sessionState() async throws -> GuestSessionState {
         try await sessionState(timeout: nil)
     }
@@ -852,6 +922,33 @@ private struct RosettaParams: Encodable {
 
 private struct RosettaReply: Decodable {
     let byGuest: Bool
+}
+
+private struct LocaleReply: Decodable {
+    struct NotSet: Decodable {
+        var timeZone: String?
+        var systemLanguage: String?
+        var keyboardLayouts: [String]
+    }
+
+    var timeZone: String
+    var user: String?
+    var languages: [String]?
+    var locale: String?
+    var inputSource: String?
+    var inputSourceKind: String?
+    var layout: String?
+    var keyboardType: Int?
+    var keyboardKind: String?
+    var notSet: NotSet?
+}
+
+private struct SetLocaleParams: Encodable {
+    let timeZone: String
+    let systemLanguage: String
+    let languages: [String]
+    let locale: String
+    let keyboardLayouts: [String]
 }
 
 private struct USBControllersReply: Decodable {

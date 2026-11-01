@@ -1743,7 +1743,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         } catch {
             throw ServiceError.invalidInput(String(describing: error))
         }
-        // A Linux or macOS guest types on US; the worker maps a Windows guest's text on its layout.
+        // A Linux or macOS guest's text is printable ASCII, Return and Tab; the worker maps a Windows or macOS guest's
+        // on its layout (ADR-0115, ADR-0125).
         if records[id]?.spec.guestSystem != .windows {
             for case .type(let text) in actions {
                 if let character = text.first(where: { !USKeyboardLayout.canType(String($0)) }) {
@@ -1764,10 +1765,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         origin: InputOrigin, frame: FrameID?
     ) async throws {
         do {
-            let windows = records[id]?.spec.guestSystem == .windows
+            let mapped = records[id]?.spec.guestSystem.map { $0 == .windows || $0 == .macOS } ?? false
             try await answeredInput(
                 by: id, call: "the input",
-                own: InputAction.answerBound(actions, typesOnGuestLayout: windows) * timing.answerScale
+                own: InputAction.answerBound(actions, typesOnGuestLayout: mapped) * timing.answerScale
             ) {
                 try await control.perform(actions, by: caller, origin: origin, frame: frame)
             }
@@ -2447,8 +2448,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     throw ServiceError.installationFailed("\(creation.name)'s restore image provides no account.")
                 }
                 try await self.setUp(creation, with: setUp, progress: progress)
-                try await library.commitStaged(machine)
-                return machine
+                let set = (try? await library.stagedMachine(of: creation)) ?? machine
+                try await library.commitStaged(set)
+                return set
             }
             // A worker installs macOS into the staged bundle and stops; from macOS 27 on, the set-up boot follows.
             let (staged, machine, install) = try await library.stageMacOS(creation, progress: progress)
@@ -2457,11 +2459,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             try await self.install(
                 "macOS", with: install, showing: .installingMacOS(fraction: 0),
                 then: setUp == nil ? .finishing : .startingMacOS, progress: progress)
+            var set = machine
             if let setUp {
                 try await self.setUp(staged, with: setUp, progress: progress)
+                // With what the guest did not set (ADR-0125).
+                set = (try? await library.stagedMachine(of: staged)) ?? machine
             }
-            try await library.commitStaged(machine)
-            return machine
+            try await library.commitStaged(set)
+            return set
         case .windows:
             // Setup runs in the staged machine and shuts it down at the end, as the answer file has it do.
             let (staged, machine, install) = try await library.stageWindows(creation)
@@ -4377,6 +4382,16 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         } else {
             setStep(step, of: id)
         }
+    }
+
+    // Taken only from the set-up's own worker while it runs, into the staged machine (ADR-0125).
+    public func reportSetUp(_ notSet: MacOSLocale.NotSet, worker: Int32, for id: VirtualMachineID) async throws {
+        guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
+        guard record.installation?.setsUpMacOS == true else {
+            throw ServiceError.invalidInput("Only a macOS creation's set-up reports what its guest did not set.")
+        }
+        guard record.isWorker(worker), !record.status.state.isFinal, !record.isEnding else { return }
+        try await library.recordSetUp(notSet, of: id)
     }
 
     // A growth's outcome says whether a later start tries again, which only the machine's record knows (ADR-0088). A

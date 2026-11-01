@@ -314,6 +314,18 @@ public struct FileMachineStore: MachineStore {
         }
     }
 
+    public func updateStaged(_ configuration: MachineConfiguration) async throws {
+        let staging = stagingBundle(for: configuration.id)
+        guard FileManager.default.fileExists(atPath: staging.configuration.path) else {
+            throw StorageError.noBundle(configuration.id)
+        }
+        do {
+            try configuration.encoded().write(to: staging.configuration, options: .atomic)
+        } catch {
+            throw StorageError.writeFailed(staging.configuration.path, error.localizedDescription)
+        }
+    }
+
     private func prepareStaging(for configuration: MachineConfiguration) throws -> MachineBundle {
         guard !exists(bundle(for: configuration.id).url) else {
             throw StorageError.bundleExists(bundle(for: configuration.id).url.path)

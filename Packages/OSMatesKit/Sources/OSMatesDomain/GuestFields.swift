@@ -30,6 +30,11 @@ public enum GuestFields {
 
     public static let readiness: [GuestPath] = ["clock.drifted.setError"]
 
+    // A macOS guest's locale/get (ADR-0125).
+    public static let locale: [GuestPath] = [
+        "timeZone", "user", "languages.*", "locale", "inputSource", "layout",
+    ]
+
     // A machine's configuration: why a partition could not grow, and why a workspace's diff could not be taken.
     public static let configuration: [GuestPath] = ["partitionGrowth.problem", "workspace.outstanding"]
 
@@ -44,7 +49,7 @@ public enum GuestFields {
             "clipboard.channel.unavailable._0", "clipboard.channel.failed._0", "clipboard.lastCarry.leftOut.*.reason",
             "shares.*.problem", "shares.*.guestPath", "shares.*.unmounted", "shares.*.eventsOff",
             "rosetta.guest.failed.reason",
-        ] + under("agent.guest", guestInfo) + under("agent.readiness", readiness)
+        ] + under("agent.guest", guestInfo) + under("agent.readiness", readiness) + under("agent.locale", locale)
         + under("configuration", configuration) + under("snapshots.*", snapshot)
 
     public static let event: [GuestPath] = [

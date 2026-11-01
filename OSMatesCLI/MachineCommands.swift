@@ -12,9 +12,11 @@ extension VirtualMachineCommand {
             discussion: """
                 The first machine made from an image downloads the image, which can take a few minutes. A macOS \
                 machine downloads Apple's newest restore image for this Mac, tens of gigabytes, unless --ipsw names \
-                one, and installs it, which takes several minutes more. macOS 27 or later needs --password-stdin: \
-                the first boot creates your account with it and installs the guest agent, and the machine stops. An \
-                older IPSW runs Setup Assistant in its window instead. A Windows machine installs from \
+                one, and installs it, which takes several minutes more. macOS 27 or later needs --password-stdin: the \
+                first boot creates your account with it, installs the guest agent, and sets this Mac's languages, \
+                region, time zone and keyboard layouts unless --language, --region, --time-zone and --keyboard say \
+                otherwise, and the machine stops; one an agent makes types on U.S. An older IPSW runs Setup \
+                Assistant in its window instead, which asks for those. A Windows machine installs from \
                 Microsoft's Windows 11 multi-edition ISO for Arm64 that --iso names, which OSMates reads before \
                 anything is copied and refuses with the reason when it cannot install it; it takes about 20 minutes \
                 and needs --password-stdin for its account. The ISO decides the editions and the display language: \
@@ -91,22 +93,28 @@ extension VirtualMachineCommand {
         )
         var productKeyStdin = false
 
-        @Option(help: "Windows: a display language the ISO holds, such as de-DE; the ISO's own by default.")
+        @Option(
+            help:
+                "macOS: languages, comma-separated, such as en-GB,fr, the first the menus'; this Mac's by default. Windows: a display language the ISO holds, such as de-DE; the ISO's own by default."
+        )
         var language: String?
 
-        @Option(help: "Windows: region formats, such as en-DE; this Mac's by default.")
+        @Option(
+            help:
+                "macOS: a region, such as GB, or a locale, such as en_GB. Windows: region formats, such as en-DE. This Mac's by default."
+        )
         var region: String?
 
         @Option(
             help:
-                "Windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr), comma-separated, the first the default; this Mac's layouts by default."
+                "Comma-separated, the first the one in use; this Mac's layouts by default. macOS: Apple's layouts, such as Dvorak or com.apple.keylayout.French. Windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr)."
         )
         var keyboard: String?
 
         @Option(
             name: .customLong("time-zone"),
             help:
-                "Windows: a Windows time zone, such as \"W. Europe Standard Time\", or an IANA one; this Mac's by default."
+                "An IANA time zone, such as Europe/London, or for Windows a Windows one, such as \"W. Europe Standard Time\"; this Mac's by default."
         )
         var timeZone: String?
 
@@ -139,11 +147,8 @@ extension VirtualMachineCommand {
             if userData != nil, [RestoreImage.catalogID, WindowsInstallation.catalogID].contains(image) {
                 throw ValidationError("--user-data is for Linux machines.")
             }
-            let windowsOnly = [edition, language, region, keyboard, timeZone].contains { $0 != nil } || productKeyStdin
-            if windowsOnly, image != WindowsInstallation.catalogID {
-                throw ValidationError(
-                    "--edition, --product-key-stdin, --language, --region, --keyboard and --time-zone are for Windows "
-                        + "machines.")
+            if edition != nil || productKeyStdin, image != WindowsInstallation.catalogID {
+                throw ValidationError("--edition and --product-key-stdin are for Windows machines.")
             }
         }
 
@@ -183,6 +188,9 @@ extension VirtualMachineCommand {
                     + "\(ByteCount(machine.diskSize)) disk\(raised). Start it with `osmates vm start \(machine.name)`.")
             if machine.source?.windows?.timeZoneSource == .unmapped {
                 print("Windows has no time zone that matches this Mac's, so the machine takes UTC.")
+            }
+            if let locale = machine.source?.macOSLocale {
+                print(locale.summary)
             }
         }
 
@@ -234,10 +242,9 @@ extension VirtualMachineCommand {
             request.productKey = productKeyStdin ? readLine(strippingNewline: true) ?? "" : nil
             request.enablesRemoteLogin = remoteLogin
             request.clipboard = clipboard?.sharing
-            let windows = WindowsChoices(
-                edition: edition, language: language, region: region,
-                keyboards: keyboard.map { $0.split(separator: ",").map(String.init) }, timeZone: timeZone)
-            request.windows = windows.isEmpty ? nil : windows
+            request.windows = edition.map { WindowsChoices(edition: $0) }
+            request.locale = LocaleChoices.parse(
+                language: language, region: region, keyboard: keyboard, timeZone: timeZone)
             return request
         }
     }

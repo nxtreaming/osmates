@@ -133,12 +133,15 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
     public var imageDigest: FileDigest?
     // What a Windows creation installs, resolved once from the ISO and the Mac when it began (ADR-0115).
     public var windowsSetup: WindowsSetup?
+    // What a macOS creation's set-up sets, resolved once from the request and the Mac when it began; dropped once the
+    // restore image is older than macOS 27, whose Setup Assistant asks (ADR-0125).
+    public var macOSLocale: MacOSLocale?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(), request: MachineRequest, startedAt: Date = .now,
         phase: CreationPhase = .download, installationFile: InstallationFileRecord? = nil, mediaStaged: Bool = false,
         restoreImage: RestoreImage? = nil, failure: Explanation? = nil, imageDigest: FileDigest? = nil,
-        windowsSetup: WindowsSetup? = nil
+        windowsSetup: WindowsSetup? = nil, macOSLocale: MacOSLocale? = nil
     ) {
         self.id = id
         var request = request
@@ -154,6 +157,7 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
         self.failure = failure
         self.imageDigest = imageDigest
         self.windowsSetup = windowsSetup
+        self.macOSLocale = macOSLocale
     }
 
     public var name: String { request.name }

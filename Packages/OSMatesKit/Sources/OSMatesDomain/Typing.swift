@@ -58,18 +58,42 @@ extension InputAction {
     public static let layoutWait = Duration.seconds(2)
     public static let signInLayoutWait = Duration.seconds(15)
 
-    // Text, or a letter or digit held with Control, Option or Command, which the worker maps on a Windows guest's
-    // layout.
-    public static func needsGuestLayout(_ actions: [InputAction]) -> Bool {
-        actions.contains { action in
+    // Text, or a letter or digit held with Control, Option or Command, its own, an earlier key down's or the caller's
+    // in `holding`, which the worker maps on a Windows guest's layout, and on a macOS guest's with the paste shortcut
+    // (ADR-0125).
+    public static func needsGuestLayout(
+        _ actions: [InputAction], holding: Set<KeyModifier> = [], pasting: Bool = false
+    ) -> Bool {
+        var held = holding
+        for action in actions {
             switch action {
-            case .type: true
+            case .type:
+                return true
             case .press(let keystroke):
-                keystroke.key.isLetterOrDigit && !keystroke.modifiers.isDisjoint(with: [.control, .option, .command])
-            case .keyDown(let key), .keyUp(let key): key.isLetterOrDigit
-            default: false
+                if keystroke.key.isLetterOrDigit,
+                    !keystroke.modifiers.union(held).isDisjoint(with: [.control, .option, .command])
+                {
+                    return true
+                }
+            case .keyDown(let key):
+                if let modifier = key.modifier {
+                    held.insert(modifier)
+                } else if key.isLetterOrDigit {
+                    return true
+                }
+            case .keyUp(let key):
+                if let modifier = key.modifier {
+                    held.remove(modifier)
+                } else if key.isLetterOrDigit {
+                    return true
+                }
+            case .paste:
+                if pasting { return true }
+            default:
+                break
             }
         }
+        return false
     }
 
     // How long the engine's keyboard may wait for the guest to take a request's keys, a port's wake and the waits for a
@@ -188,17 +212,52 @@ extension Key {
     }
 }
 
-// Why the worker typed nothing of a text (ADR-0115).
+// Why the worker typed nothing of a text (ADR-0115, ADR-0125).
 public enum TypingRefusal: Error, Codable, Hashable, Sendable {
-    // A character the layout types neither with one key nor, printable ASCII, as a dead key and Space; the guest's
-    // layout by its agent's identifier, nil for US.
-    case character(String, layout: String?)
+    // A character the layout types neither with one key nor, printable ASCII, as a dead key and Space; nil is US key
+    // positions, on any system.
+    case character(String, layout: TypingLayout?)
     // The same at the sign-in screen, without the character: agents never see the password (ADR-0034).
-    case password(layout: String?)
-    // The guest cannot tell its layout, and Windows was installed with this keyboard first.
-    case unknownLayout(installed: String)
+    case password(layout: TypingLayout?)
+    // The guest cannot tell its layout, and Windows was installed with this keyboard first, or macOS set up with this
+    // layout.
+    case unknownLayout(installed: TypingLayout)
     // Longer than a request may type on that layout.
-    case tooLong(Duration, layout: String?)
+    case tooLong(Duration, layout: TypingLayout?)
+    // A macOS account types through an input method or input mode, which turns keys into other text: the guest's
+    // input source ID, escaped, which every surface marks as the guest's (ADR-0102).
+    case inputMethod(String)
+    // A macOS account types through a layout this Mac lacks, so OSMates cannot tell its keys: the guest's layout,
+    // escaped, which every surface marks as the guest's.
+    case layoutNotOnThisMac(String)
+    // A macOS machine shows its login window, whose layout nothing reads, and its set-up chose this layout.
+    case loginWindow(installed: String)
+
+    // Whether the refusal is about a macOS guest's layout or session.
+    public var isMacOS: Bool {
+        switch self {
+        case .inputMethod, .layoutNotOnThisMac, .loginWindow: true
+        case .character(_, let layout), .password(let layout), .tooLong(_, let layout): layout?.isMacOS == true
+        case .unknownLayout(let installed): installed.isMacOS
+        }
+    }
+}
+
+// A guest's keyboard layout by its system's identifier, which OSMates checked or chose: Windows' KLID, or Apple's
+// layout ID (ADR-0115, ADR-0125).
+public enum TypingLayout: Codable, Hashable, Sendable {
+    case windows(String)
+    case macOS(String)
+
+    public var id: String {
+        switch self {
+        case .windows(let id), .macOS(let id): id
+        }
+    }
+
+    public var isMacOS: Bool {
+        if case .macOS = self { true } else { false }
+    }
 }
 
 // Key changes as a US layout types text, a run's modifiers counted once, and 6 for any character it lacks.

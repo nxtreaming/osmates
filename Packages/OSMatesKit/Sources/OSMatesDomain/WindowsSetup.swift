@@ -1,27 +1,12 @@
 import Foundation
 
-// What a request asks of a new Windows machine; nil takes what the media and the Mac give (ADR-0115).
+// What a request asks of a new Windows machine beside its locale; nil takes what the media gives (ADR-0115).
 public struct WindowsChoices: Codable, Hashable, Sendable {
     // An EDITIONID or a short name, such as "education".
     public var edition: String?
-    // A display language the image holds, such as de-DE.
-    public var language: String?
-    // A region format [MS-LCID] lists, such as en-DE.
-    public var region: String?
-    // KLIDs, LANGID:KLID pairs or locale tags, the first being the default.
-    public var keyboards: [String]?
-    // A Windows time zone ID or an IANA zone.
-    public var timeZone: String?
 
-    public init(
-        edition: String? = nil, language: String? = nil, region: String? = nil, keyboards: [String]? = nil,
-        timeZone: String? = nil
-    ) {
+    public init(edition: String? = nil) {
         self.edition = edition
-        self.language = language
-        self.region = region
-        self.keyboards = keyboards
-        self.timeZone = timeZone
     }
 
     public var isEmpty: Bool {
@@ -29,9 +14,9 @@ public struct WindowsChoices: Codable, Hashable, Sendable {
     }
 
     // The suite's base: the same on any Mac (ADR-0055).
-    public static let pinned = WindowsChoices(
-        edition: WindowsEdition.defaultEditionID, region: "en-US", keyboards: [WindowsKeyboards.us],
-        timeZone: WindowsTimeZones.utc)
+    public static let pinned = WindowsChoices(edition: WindowsEdition.defaultEditionID)
+    public static let pinnedLocale = LocaleChoices(
+        region: "en-US", keyboards: [WindowsKeyboards.us], timeZone: WindowsTimeZones.utc)
 }
 
 // What Windows installs, resolved once when the creation begins and recorded, so that a resume installs the same and
@@ -109,10 +94,10 @@ public struct WindowsSetup: Codable, Hashable, Sendable {
     }
 
     // With `requiringKey` false, an edition only the person's key installs resolves as if they gave one: the
-    // creator's defaults before they did.
+    // creator's defaults before they did. `locale` holds one display language, a region format, keyboards and a zone.
     public static func resolve(
-        _ choices: WindowsChoices, productKey: String?, media: WindowsMedia, host: HostLocale, forAgent: Bool,
-        requiringKey: Bool = true
+        _ choices: WindowsChoices, locale: LocaleChoices = LocaleChoices(), productKey: String?, media: WindowsMedia,
+        host: HostLocale, forAgent: Bool, requiringKey: Bool = true
     ) throws(WindowsChoiceProblems) -> WindowsSetup {
         var problems: [MachineRequestProblem] = []
         let available = WindowsEdition.choices(in: media)
@@ -140,7 +125,9 @@ public struct WindowsSetup: Codable, Hashable, Sendable {
         }
         let image = edition.flatMap { choice in media.installable.first { $0.index == choice.image } }
         var language = image?.language ?? "en-US"
-        if let asked = choices.language, let image {
+        if let languages = locale.languages, languages.count > 1 {
+            problems.append(MachineRequestProblem(.language, .oneDisplayLanguage))
+        } else if let asked = locale.languages?.first, let image {
             if let found = image.languages.first(where: { $0.caseInsensitiveCompare(asked) == .orderedSame }) {
                 language = found
             } else {
@@ -148,7 +135,7 @@ public struct WindowsSetup: Codable, Hashable, Sendable {
             }
         }
         var region: (tag: String, source: RegionSource)
-        if let asked = choices.region {
+        if let asked = locale.region {
             region = (WindowsLocales.listed(asked) ?? asked, .chosen)
             if WindowsLocales.listed(asked) == nil {
                 problems.append(MachineRequestProblem(.region, .unknownRegion))
@@ -158,7 +145,7 @@ public struct WindowsSetup: Codable, Hashable, Sendable {
                 language: host.language, script: host.script, region: host.region, displayLanguage: language)
         }
         var keyboards: (pairs: [String], source: KeyboardSource)
-        if let asked = choices.keyboards {
+        if let asked = locale.keyboards {
             do {
                 keyboards = (try WindowsKeyboards.parse(asked, displayLanguage: language), .chosen)
             } catch {
@@ -171,7 +158,7 @@ public struct WindowsSetup: Codable, Hashable, Sendable {
             keyboards = (WindowsKeyboards.keyboards(for: host.keyboards, displayLanguage: language), .mac)
         }
         var timeZone: (id: String, source: TimeZoneSource)
-        if let asked = choices.timeZone {
+        if let asked = locale.timeZone {
             let found = WindowsTimeZones.windowsID(matching: asked) ?? WindowsTimeZones.windowsID(forIANA: asked)
             timeZone = (found ?? asked, .chosen)
             if found == nil {
@@ -206,12 +193,12 @@ public struct WindowsSetup: Codable, Hashable, Sendable {
         return located
     }
 
-    // A Mac with no locale of its own: UTC, no language, region or layout.
-    public static let anywhere = HostLocale(timeZone: "Etc/UTC", language: nil, region: nil, keyboards: [])
-
     // The suite base's: Pro, the image's language, en-US, the US keyboard and UTC, whatever the Mac is.
     public static func pinned(in media: WindowsMedia) -> WindowsSetup? {
-        try? resolve(.pinned, productKey: nil, media: media, host: anywhere, forAgent: false)
+        try? resolve(
+            .pinned, locale: WindowsChoices.pinnedLocale, productKey: nil, media: media, host: .anywhere,
+            forAgent: false
+        )
     }
 
     // The offset of the zone's local time from UTC at `date`, daylight saving included, which a new machine's clock

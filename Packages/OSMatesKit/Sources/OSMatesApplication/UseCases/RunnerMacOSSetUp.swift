@@ -26,6 +26,7 @@ extension VirtualMachineRunner {
             isHeld: { [weak self] in await self?.isGuestHeld ?? false },
             heldTime: { [weak self] in await self?.heldTime ?? .zero },
             reportStep: { [weak self] step in await self?.reportSetUpStep(step) },
+            guestShortcuts: { [weak self] keys, agent in await self?.setUpShortcuts(keys, through: agent) },
             log: log)
         self.setUp = Task { await runSetUp(setUp, as: provisioning) }
     }
@@ -33,7 +34,9 @@ extension VirtualMachineRunner {
     private func runSetUp(_ setUp: MacOSSetUp, as provisioning: GuestProvisioning) async {
         let started = ContinuousClock.now
         do {
-            try await setUp.run(user: provisioning.user, password: provisioning.password)
+            try await setUp.run(
+                user: provisioning.user, password: provisioning.password,
+                guestSteps: provisioning.locale.map { [localeStep($0)] } ?? [])
             log("The set-up shut macOS down \((ContinuousClock.now - started).spoken) after it started.")
         } catch is CancellationError {
             return
@@ -43,6 +46,26 @@ extension VirtualMachineRunner {
         } catch {
             log("macOS could not be set up: \(error)")
             await failSetUp(String(describing: error))
+        }
+    }
+
+    // The language, region, time zone and keyboard; what the guest lacks it skips, and osmatesd records (ADR-0125).
+    private func localeStep(_ locale: MacOSLocale) -> MacOSSetUp.GuestStep {
+        MacOSSetUp.GuestStep(name: "Setting the language, region, time zone and keyboard") { [weak self] agent in
+            let setting = try await agent.setLocale(locale)
+            guard let self else { return }
+            let notSet = locale.notSet(among: setting.notSet)
+            if !notSet.isEmpty {
+                let parts =
+                    [notSet.timeZone.map { "time zone \($0)" }, notSet.systemLanguage.map { "system language \($0)" }]
+                    .compactMap { $0 } + notSet.keyboardLayouts.map { "layout \($0)" }
+                self.log("The guest lacks \(parts.joined(separator: ", ")); the set-up leaves those as they were.")
+            }
+            do {
+                try await self.coordinator.reportSetUp(notSet, worker: self.worker, for: self.id)
+            } catch {
+                self.log("osmatesd did not take what the guest lacks: \(error)")
+            }
         }
     }
 

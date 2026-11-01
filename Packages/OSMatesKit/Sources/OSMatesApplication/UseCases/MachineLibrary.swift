@@ -270,6 +270,7 @@ public actor MachineLibrary {
         if template.system == .windows, let file {
             windowsSetup = try await resolveWindows(request, media: try await windowsMedia(of: file, name: file.name))
         }
+        let macOSLocale = template.system == .macOS ? try await resolveMacOSLocale(request) : nil
         try await reserve(request.name)
         defer { reservedNames.remove(request.name) }
         var info: InstallationFileInfo?
@@ -281,7 +282,7 @@ public actor MachineLibrary {
         let creation = MachineCreation(
             request: request, phase: file == nil ? .download : .copy,
             installationFile: info.map { InstallationFileRecord(name: $0.name, size: $0.size) },
-            windowsSetup: windowsSetup)
+            windowsSetup: windowsSetup, macOSLocale: macOSLocale)
         try await storing {
             try await stagingBundle { outOfBackups in
                 try await store.beginCreation(creation, outOfBackups: outOfBackups)
@@ -326,11 +327,26 @@ public actor MachineLibrary {
     private func resolveWindows(_ request: MachineRequest, media: WindowsMedia) async throws -> WindowsSetup {
         do {
             return try WindowsSetup.resolve(
-                request.windows ?? WindowsChoices(), productKey: request.productKey, media: media,
-                host: await hostLocale.current(), forAgent: request.creator != nil)
+                request.windows ?? WindowsChoices(), locale: request.locale ?? LocaleChoices(),
+                productKey: request.productKey, media: media, host: await hostLocale.current(),
+                forAgent: request.creator != nil)
         } catch {
             throw ServiceError.invalidSpecification(
                 error.problems.first?.description ?? "The Windows choices cannot be installed from this ISO.")
+        }
+    }
+
+    // The Mac's values for what the request leaves out, once, so that a Resume does not follow a Mac that moved; the
+    // request keeps what was given (ADR-0125).
+    private func resolveMacOSLocale(_ request: MachineRequest) async throws -> MacOSLocale {
+        do {
+            return try MacOSLocale.resolve(
+                request.locale, host: await hostLocale.current(),
+                installed: await hostLocale.installedKeyboardLayouts(),
+                forAgent: request.creator != nil)
+        } catch {
+            throw ServiceError.invalidSpecification(
+                error.problems.first?.description ?? "macOS cannot take these languages, region, keyboards and zone.")
         }
     }
 
@@ -551,9 +567,14 @@ public actor MachineLibrary {
         var request = creation.request
         request.password = try password(ofCreation: creation.id)
         try validate(request, restoreImage: image)
+        // Setup Assistant asks an image older than macOS 27, which a given value refused above (ADR-0125).
+        if !image.providesAccount {
+            creation.macOSLocale = nil
+        }
         var machine = try newMachine(for: creation, template: template)
         machine.source = ImageSource(
-            image: RestoreImage.catalogID, build: image.build, version: image.version, installedOn: hostBuild)
+            image: RestoreImage.catalogID, build: image.build, version: image.version, installedOn: hostBuild,
+            macOSLocale: creation.macOSLocale)
         machine.requirements = MachineRequirements(image)
         creation.phase = .install
         try await update(creation)
@@ -577,8 +598,17 @@ public actor MachineLibrary {
         spec.suspension = nil
         spec.provisioning = GuestProvisioning(
             fullName: machine.account.user, user: machine.account.user, password: password,
-            enablesRemoteLogin: machine.account.enablesRemoteLogin)
+            enablesRemoteLogin: machine.account.enablesRemoteLogin, locale: creation.macOSLocale)
         return spec
+    }
+
+    // What the guest did not set, of the values its set-up was given, which the staged machine keeps (ADR-0125).
+    public func recordSetUp(_ notSet: MacOSLocale.NotSet, of id: VirtualMachineID) async throws {
+        var machine = try await storing { try await store.stagedConfiguration(of: id) }
+        guard var locale = machine.source?.macOSLocale else { return }
+        locale.notSet = locale.notSet(among: notSet)
+        machine.source?.macOSLocale = locale
+        try await storing { try await store.updateStaged(machine) }
     }
 
     public func stagedMachine(of creation: MachineCreation) async throws -> MachineConfiguration {

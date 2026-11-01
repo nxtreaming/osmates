@@ -101,6 +101,11 @@ public protocol GuestAgent: Sendable {
     // The machine's latest revert and restart; a newer revert that brought memory back ends the requests waiting in
     // the agent.
     func sendNotice(_ notice: GuestNotice) async throws
+    // A macOS guest's time zone and, with a user signed in, the account's languages, region and keyboard, read in a
+    // new process (ADR-0125).
+    func locale() async throws -> GuestLocaleState
+    // Sets what the set-up chose, skipping what the guest lacks, which the answer names.
+    func setLocale(_ locale: MacOSLocale) async throws -> GuestLocaleSetting
 }
 
 // A connection to the guest's agent, of whatever build. Only an agent of the app's build serves requests; any other is

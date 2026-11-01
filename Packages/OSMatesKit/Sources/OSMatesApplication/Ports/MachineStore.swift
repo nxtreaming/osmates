@@ -33,6 +33,8 @@ public protocol MachineStore: Sendable {
     func stage(_ configuration: MachineConfiguration) async throws -> MachineBundle
     // The configuration a staging bundle holds, as a resumed macOS set-up boots it (ADR-0080).
     func stagedConfiguration(of id: VirtualMachineID) async throws -> MachineConfiguration
+    // Replaces it, as when the set-up says what the guest did not take (ADR-0125).
+    func updateStaged(_ configuration: MachineConfiguration) async throws
     // A Windows machine's firmware, which boots Setup once, and the answer disc it boots, with the answer file and
     // the media's boot files, beside the installation media it received (ADR-0051), and its clock at the offset of
     // the zone the answer file installs (ADR-0065, ADR-0115). Media that cannot boot Setup throws its

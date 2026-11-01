@@ -130,6 +130,9 @@ extension VirtualMachineToolbox {
             if let windows = machine.source?.windows {
                 lines.append(HostText(host: describe(windows)))
             }
+            if let locale = machine.source?.macOSLocale {
+                lines.append(HostText(host: locale.summary))
+            }
             if let disk = info.disk {
                 lines.append("Its disk takes \(host: gibibytes(disk.allocated)) of \(disk.size >> 30) GiB on the Mac.")
             }
@@ -421,6 +424,34 @@ extension VirtualMachineToolbox {
                         ? "Accessibility: allowed."
                         : "Accessibility: not allowed yet; a person allows OSMates Agent in the machine's "
                             + "\(host: MacAccessibilityPane.path(of: pane)).")
+            }
+        }
+        if let locale = agent.locale {
+            lines += describe(locale, onThisMac: agent.layoutOnThisMac)
+        }
+        return lines
+    }
+
+    // A macOS guest's zone, the account's languages and region as the documented readers give them, and the layout its
+    // keys go through; every value is the guest's (ADR-0125).
+    static func describe(_ locale: GuestLocaleState, onThisMac: Bool?) -> [HostText] {
+        var lines: [HostText] = ["Time zone: \(guest: locale.timeZone)."]
+        if let user = locale.user {
+            let languages = (locale.languages ?? []).joined(separator: ", ")
+            lines.append(
+                "Language and region of \(guest: user): languages \(guest: languages); region "
+                    + "\(guest: locale.locale ?? "")."
+            )
+        }
+        if let layout = locale.layout {
+            if let kind = locale.inputSourceKind, kind != .layout {
+                lines.append(
+                    "Keyboard: \(guest: locale.inputSource ?? "an input method") over \(guest: layout); OSMates pastes "
+                        + "text there.")
+            } else if onThisMac == false {
+                lines.append("Keyboard: \(guest: layout); this Mac lacks it, so OSMates pastes text there.")
+            } else {
+                lines.append("Keyboard: \(guest: layout).")
             }
         }
         return lines
@@ -753,13 +784,12 @@ extension VirtualMachineToolbox {
         request.installationFileName = media?.name
         request.password = arguments["password"]?.stringValue
         request.enablesRemoteLogin = arguments["remote_login"]?.boolValue ?? false
-        // What the ISO holds decides; osmatesd refuses a choice it lacks before anything is copied (ADR-0115).
-        let windows = WindowsChoices(
-            edition: arguments["edition"]?.stringValue, language: arguments["language"]?.stringValue,
-            region: arguments["region"]?.stringValue,
-            keyboards: arguments["keyboard"]?.stringValue.map { $0.split(separator: ",").map(String.init) },
-            timeZone: arguments["time_zone"]?.stringValue)
-        request.windows = windows.isEmpty ? nil : windows
+        // What the ISO or the Mac holds decides; osmatesd refuses a choice it lacks before anything is copied (ADR-0115,
+        // ADR-0125).
+        request.windows = arguments["edition"]?.stringValue.map { WindowsChoices(edition: $0) }
+        request.locale = LocaleChoices.parse(
+            language: arguments["language"]?.stringValue, region: arguments["region"]?.stringValue,
+            keyboard: arguments["keyboard"]?.stringValue, timeZone: arguments["time_zone"]?.stringValue)
         request.productKey = arguments["product_key"]?.stringValue
         // An agent's machine shares nothing with the Mac until the person turns it on (ADR-0045).
         request.clipboard = .off

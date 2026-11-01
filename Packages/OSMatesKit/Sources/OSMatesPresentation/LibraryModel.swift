@@ -180,6 +180,7 @@ public final class LibraryModel {
     private let ssh: SSHSetup
     private let timing: Timing
     private let activation: AppActivation
+    private let hostLocale: (any HostLocaleSource)?
     private var following: Task<Void, Never>?
     private var session: Task<Void, Never>?
     private var lastSequence: UInt64?
@@ -213,7 +214,8 @@ public final class LibraryModel {
     // `reconnections` yields when the connection to osmatesd ended, as `DaemonConnection.interruptions` does.
     public init(
         service: any VirtualMachineService, jobs: any JobService, reconnections: AsyncStream<Void>, ssh: SSHSetup,
-        timing: Timing = Timing(), activation: AppActivation = AppActivation()
+        timing: Timing = Timing(), activation: AppActivation = AppActivation(),
+        hostLocale: (any HostLocaleSource)? = nil
     ) {
         self.service = service
         self.jobs = jobs
@@ -221,6 +223,7 @@ public final class LibraryModel {
         self.ssh = ssh
         self.timing = timing
         self.activation = activation
+        self.hostLocale = hostLocale
     }
 
     // `statusText` words a machine's state or a creation's step as its row shows it, which a search matches.
@@ -975,7 +978,17 @@ public final class LibraryModel {
         guard let host = status?.host else { return nil }
         return MachineCreatorModel(
             service: service, jobs: jobs, templates: templates, host: host, takenNames: takenNames,
-            defaultUser: defaultUser, availableKeys: availableKeys)
+            defaultUser: defaultUser, availableKeys: availableKeys, hostLocaleSource: hostLocale)
+    }
+
+    // This Mac's names for Apple's layouts, which a macOS machine's detail shows its layouts by (ADR-0125).
+    public private(set) var keyboardLayoutNames: [String: String] = [:]
+
+    // Read again each time a detail shows: a layout may have been installed since.
+    public func loadKeyboardLayoutNames() async {
+        guard let hostLocale else { return }
+        let installed = await hostLocale.installedKeyboardLayouts()
+        keyboardLayoutNames = Dictionary(installed.map { ($0.id, $0.name ?? $0.id) }) { first, _ in first }
     }
 
     public func report(_ action: Action, machine: String?, error: any Error) {

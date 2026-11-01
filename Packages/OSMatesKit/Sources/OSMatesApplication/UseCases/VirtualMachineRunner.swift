@@ -205,6 +205,9 @@ public actor VirtualMachineRunner {
     // The Mac's pasteboard and files, which only a worker with a window has (ADR-0045).
     let clipboardHost: ClipboardHost?
     let screenReader: (any TextRecognizer)?
+    // The Mac's copies of Apple's layouts, which a macOS guest's text and shortcuts are mapped on; nil types as U.S.
+    // (ADR-0125).
+    let hostLocale: (any HostLocaleSource)?
     // The space for important use of the volume that holds a folder, which a save of memory checks first (ADR-0064).
     let capacity: (@Sendable (URL) throws -> LibraryVolume)?
     // The spec's suspension place; without it the machine does not suspend (ADR-0064).
@@ -443,10 +446,12 @@ public actor VirtualMachineRunner {
         idleSleep: (any IdleSleepPrevention)? = nil,
         internetPath: (any HostInternetPath)? = nil,
         windowsDriverFiles: (any WindowsDriverFiles)? = nil,
-        driverSet: WindowsDriverSet = .current
+        driverSet: WindowsDriverSet = .current,
+        hostLocale: (any HostLocaleSource)? = nil
     ) {
         self.windowsDriverFiles = windowsDriverFiles
         self.driverSet = driverSet
+        self.hostLocale = hostLocale
         self.shareEvents = shareEvents
         self.idleSleep = idleSleep
         self.internetPath = internetPath
@@ -2317,8 +2322,8 @@ extension VirtualMachineRunner: MachineControl {
     // Pasting goes through the guest agent; everything else to the machine's keyboard and pointer. An agent's actions
     // go one at a time, each after the window showed its pointer at the target, and the person's touch stops the one in
     // flight and the rest (ADR-0077 point 9, ADR-0085).
-    // A Windows guest's layout is asked before the turn, and text and shortcuts are mapped on it in the turn
-    // (ADR-0115).
+    // The guest's layout is asked before the turn, and text and shortcuts are mapped on it in the turn (ADR-0115,
+    // ADR-0125).
     public func perform(
         _ actions: [InputAction], by caller: InputCaller, origin: InputOrigin, frame: FrameID?
     ) async throws {
@@ -2326,7 +2331,7 @@ extension VirtualMachineRunner: MachineControl {
         guard origin == .agent else {
             try await withInputTurnWhileRunning {
                 let actions = try mapped(actions, on: layout, by: caller)
-                try await perform(inTurn: actions, by: caller, origin: origin, frame: frame)
+                try await perform(inTurn: actions, by: caller, origin: origin, frame: frame, layout: layout)
             }
             return
         }
@@ -2364,7 +2369,7 @@ extension VirtualMachineRunner: MachineControl {
 
     // Presses and releases are noted as each goes, so a stop or a refused frame leaves no key held (ADR-0108).
     private func performAgent(
-        _ actions: [InputAction], by caller: InputCaller, layout: GuestKeyboardLayout?, frame: FrameID?
+        _ actions: [InputAction], by caller: InputCaller, layout: GuestTyping?, frame: FrameID?
     ) async throws {
         let actions = try mapped(actions, on: layout, by: caller)
         let shown = try await checkPoints(of: actions, frame: frame)
@@ -2387,7 +2392,7 @@ extension VirtualMachineRunner: MachineControl {
             if case .paste(let text) = action {
                 try await pasteText(text)
                 try Task.checkCancellation()
-                try await pressPasteShortcut()
+                try await pressPasteShortcut(on: layout)
             } else {
                 do {
                     try await send([action], frame: frame)
@@ -2409,7 +2414,8 @@ extension VirtualMachineRunner: MachineControl {
     }
 
     private func perform(
-        inTurn actions: [InputAction], by caller: InputCaller, origin: InputOrigin, frame: FrameID?
+        inTurn actions: [InputAction], by caller: InputCaller, origin: InputOrigin, frame: FrameID?,
+        layout: GuestTyping?
     ) async throws {
         _ = try await checkPoints(of: actions, frame: frame)
         // Before they go: of a list that fails part way, any may have.
@@ -2427,17 +2433,11 @@ extension VirtualMachineRunner: MachineControl {
                 pending = []
             }
             try await pasteText(text)
-            try await pressPasteShortcut()
+            try await pressPasteShortcut(on: layout)
         }
         if !pending.isEmpty {
             try await send(pending, frame: frame)
         }
-    }
-
-    // In the caller's input turn.
-    func pressPasteShortcut() async throws {
-        let modifier: KeyModifier = if case .macOS = assignment?.spec.boot { .command } else { .control }
-        try await send([.press(Keystroke(.v, modifiers: [modifier]))])
     }
 
     // In the caller's input turn. The machine compares the frame once more, with the size it scales the points by.
@@ -3206,11 +3206,26 @@ extension VirtualMachineRunner: MachineControl {
             let guestDisplay = await resizing?.guestDisplay
             let readiness = currentReadiness
             do {
-                return try await Self.withTimeout(timeout) {
+                var status = try await Self.withTimeout(timeout) {
                     GuestAgentStatus(
                         identity: identity, guest: try await agent.info(), session: try await agent.sessionState(),
                         display: guestDisplay, readiness: readiness)
                 }
+                // Read when asked, within its own wait; an agent without the method has none (ADR-0125).
+                if assignment?.spec.guestSystem == .macOS {
+                    status.locale = try? await Self.withTimeout(InputAction.layoutWait) { try await agent.locale() }
+                    if let locale = status.locale, let layout = locale.layout, let hostLocale {
+                        if MacKeyMap.typesAsUS(layout) {
+                            status.layoutOnThisMac = true
+                        } else if MacKeyMap.isLayoutID(layout) {
+                            let map = await hostLocale.keyMap(of: layout, keyboardType: locale.keyboardType)
+                            status.layoutOnThisMac = map != nil
+                        } else {
+                            status.layoutOnThisMac = false
+                        }
+                    }
+                }
+                return status
             } catch {
                 return GuestAgentStatus(
                     identity: identity, problem: ServiceError.text(of: error), readiness: readiness)

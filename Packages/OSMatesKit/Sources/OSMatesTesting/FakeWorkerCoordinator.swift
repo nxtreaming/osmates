@@ -241,6 +241,16 @@ public final class FakeWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         reportedSteps.withLock { $0.append(step) }
     }
 
+    private let reportedSetUps = Mutex<[MacOSLocale.NotSet]>([])
+
+    public var setUps: [MacOSLocale.NotSet] {
+        reportedSetUps.withLock { $0 }
+    }
+
+    public func reportSetUp(_ notSet: MacOSLocale.NotSet, worker: Int32, for id: VirtualMachineID) async throws {
+        reportedSetUps.withLock { $0.append(notSet) }
+    }
+
     // While set, an event is recorded and then waits, as one to a supervisor that is slow to answer.
     public var holdsRecords: Bool {
         get { state.withLock { $0.holdsRecords } }

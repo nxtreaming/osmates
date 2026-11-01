@@ -65,6 +65,9 @@ struct MachineFormView: View {
                 }
             }
 
+            if creator.template?.system == .macOS {
+                LanguageAndRegionSection(creator: creator)
+            }
             if creator.template?.system == .windows, creator.windowsMedia != nil {
                 WindowsSection(creator: creator)
             }
@@ -459,6 +462,68 @@ private struct FileInfoLine: View {
             }
         }
         .foregroundStyle(.secondary)
+    }
+}
+
+// What a new macOS machine's set-up sets: each pop-up starts at This Mac's, which sends nothing (ADR-0125).
+private struct LanguageAndRegionSection: View {
+    @Bindable var creator: MachineCreatorModel
+
+    var body: some View {
+        let mac = creator.hostLocale
+        Section {
+            Picker("Language", selection: $creator.macLanguage) {
+                Text(verbatim: CreationText.thisMacsLanguages(mac?.preferredLanguages ?? [])).tag(String?.none)
+                Divider()
+                ForEach(CreationText.byName(creator.macLanguageChoices, CreationText.language), id: \.self) { tag in
+                    Text(verbatim: CreationText.language(tag)).tag(String?.some(tag))
+                }
+            }
+            .accessibilityIdentifier("creator.macLanguage")
+            Problems(creator.problems(for: .language))
+            Picker("Region", selection: $creator.macRegion) {
+                Text(verbatim: CreationText.thisMacsRegion(mac?.region)).tag(String?.none)
+                Divider()
+                ForEach(CreationText.byName(creator.macRegionChoices, CreationText.regionName), id: \.self) { code in
+                    Text(verbatim: CreationText.regionName(code)).tag(String?.some(code))
+                }
+            }
+            .accessibilityIdentifier("creator.macRegion")
+            Problems(creator.problems(for: .region))
+            // One submenu per area, as a Picker has none.
+            LabeledContent("Time Zone") {
+                let thisMacs = CreationText.thisMacsTimeZone(mac?.timeZone)
+                Menu(creator.macTimeZone ?? thisMacs) {
+                    Button(thisMacs) { creator.macTimeZone = nil }
+                    Divider()
+                    ForEach(creator.macTimeZoneAreas, id: \.area) { area in
+                        Menu(area.area) {
+                            ForEach(area.zones, id: \.self) { zone in
+                                Button(zone) { creator.macTimeZone = zone }
+                            }
+                        }
+                    }
+                }
+                .fixedSize()
+            }
+            .accessibilityIdentifier("creator.macTimeZone")
+            Problems(creator.problems(for: .timeZone))
+            Picker("Keyboard", selection: $creator.macKeyboard) {
+                Text(verbatim: CreationText.thisMacsLayouts(mac?.keyboards ?? [])).tag(String?.none)
+                Divider()
+                ForEach(creator.macKeyboardChoices, id: \.id) { layout in
+                    Text(verbatim: layout.name ?? layout.id).tag(String?.some(layout.id))
+                }
+            }
+            .accessibilityIdentifier("creator.macKeyboard")
+            Problems(creator.problems(for: .keyboard))
+        } header: {
+            Text("Language & Region")
+        } footer: {
+            Text("Starts at this Mac's settings. An IPSW older than macOS 27 asks in Setup Assistant.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
     }
 }
 

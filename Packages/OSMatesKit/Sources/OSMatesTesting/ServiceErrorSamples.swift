@@ -29,6 +29,8 @@ public enum ServiceErrorSamples {
         case noSuchGuestTunnel, workspaceRefused, noWorkspace, gitUnavailable, updatePending, otherBuild
         case machineInUse, auditUnavailable, macOSMachineLimit, macOSMachineLimitElsewhere
         case installationMediaRefused, restoreImageRefused, volumeFilled, suspensionNotRestored, notTypeable
+        case notTypeableOnMacOS, notTypeableInputMethod, notTypeableLayoutNotOnThisMac, notTypeableUnknownMacLayout
+        case notTypeableLoginWindow, notTypeableSigningInToMacOS
         case suspensionNotRestoredAfterUpdate, suspensionNotRestoredOnTheEngine
         case hardwareModelUnsupported, hardwareModelUnsupportedOnAnOlderMac, hardwareModelUnsupportedOnANewerMac
         case rosettaNotOnThisMachine, rosettaNeededBySavedMemory
@@ -174,6 +176,12 @@ public enum ServiceErrorSamples {
         case .macOSMachineLimit(_, _, false, _): .macOSMachineLimit
         case .macOSMachineLimit: .macOSMachineLimitElsewhere
         case .installationMediaRefused: .installationMediaRefused
+        case .notTypeable(let refusal, _?) where refusal.isMacOS: .notTypeableSigningInToMacOS
+        case .notTypeable(.inputMethod, _): .notTypeableInputMethod
+        case .notTypeable(.layoutNotOnThisMac, _): .notTypeableLayoutNotOnThisMac
+        case .notTypeable(.loginWindow, _): .notTypeableLoginWindow
+        case .notTypeable(let refusal, _) where refusal.isMacOS:
+            if case .unknownLayout = refusal { .notTypeableUnknownMacLayout } else { .notTypeableOnMacOS }
         case .notTypeable: .notTypeable
         case .restoreImageRefused: .restoreImageRefused
         case .volumeFilled: .volumeFilled
@@ -325,7 +333,19 @@ public enum ServiceErrorSamples {
         case .installationMediaRefused:
             .installationMediaRefused(creation: "win", file: "Win11_x64.iso", .setupDidNotStart("Not Found"))
         case .notTypeable:
-            .notTypeable(.character("ê", layout: "040C040C"))
+            .notTypeable(.character("ê", layout: .windows("040C040C")))
+        case .notTypeableOnMacOS:
+            .notTypeable(.character("a", layout: .macOS("com.apple.keylayout.Russian")))
+        case .notTypeableInputMethod:
+            .notTypeable(.inputMethod("com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"))
+        case .notTypeableLayoutNotOnThisMac:
+            .notTypeable(.layoutNotOnThisMac("com.example.keylayout.Colemak"))
+        case .notTypeableUnknownMacLayout:
+            .notTypeable(.unknownLayout(installed: .macOS("com.apple.keylayout.Dvorak")))
+        case .notTypeableLoginWindow:
+            .notTypeable(.loginWindow(installed: "com.apple.keylayout.French"))
+        case .notTypeableSigningInToMacOS:
+            .notTypeable(.loginWindow(installed: "com.apple.keylayout.French"), signingInTo: machine)
         case .restoreImageRefused: .restoreImageRefused(creation: machine, file: "UniversalMac.ipsw", .needsHostUpdate)
         case .volumeFilled: .volumeFilled(volume: "Macintosh HD", purpose: .creation, creation: "win", file: .iso)
         case .suspensionNotRestored:

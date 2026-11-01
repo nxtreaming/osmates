@@ -196,6 +196,12 @@ public actor FakeMachineStore: MachineStore {
         return configuration
     }
 
+    public func updateStaged(_ configuration: MachineConfiguration) async throws {
+        if let failure { throw failure }
+        guard staged[configuration.id] != nil else { throw FakeStoreError.noCreation }
+        staged[configuration.id] = configuration
+    }
+
     // Media that cannot boot Setup, as one macOS mounts no volume from, and a copy that fills its volume (ADR-0104).
     public private(set) var mediaProblem: WindowsMediaProblem?
     public private(set) var fillsOnReceive: String?
