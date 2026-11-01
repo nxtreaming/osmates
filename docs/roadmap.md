@@ -69,11 +69,11 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
 | M5 | 0 | 6 | 0 | 7 | 0 | 13 |
 | M6 | 0 | 13 | 5 | 21 | 0 | 39 |
 | M7 | 1 | 9 | 1 | 4 | 0 | 15 |
-| M8 | 1 | 0 | 6 | 6 | 0 | 13 |
+| M8 | 1 | 0 | 7 | 5 | 0 | 13 |
 | M9 | 0 | 0 | 0 | 4 | 0 | 4 |
 | Lỗi và nợ kỹ thuật | 24 | 18 | 2 | 10 | 3 | 57 |
 | Chân trời | 0 | 0 | 0 | 16 | 0 | 16 |
-| Tổng | 58 | 87 | 21 | 80 | 3 | 249 |
+| Tổng | 58 | 87 | 22 | 79 | 3 | 249 |
 
 - Task tạm dừng tính vào "Chưa làm".
 
@@ -81,7 +81,7 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
 
 - `make uitest` đầy đủ lần đầu trên main (`e1b0288`, 2026-10-31): 15 qua, 163 fail, 19 bỏ qua.
   - Phần lớn fail ở bước `osmates vm create` hay `vm start` của runner, hoặc xctest crash.
-  - Lỗi thật: Acknowledgments thiếu OpenSSL libcrypto; có vẻ thật: audit "Element has no description", phiên bản rỗng trên sidebar (QA-09).
+  - Nguyên nhân chính: test runner chạy trong App Sandbox nên mọi lệnh test mở đều ở trong sandbox; 4 lần crash là test của worktree khác (QA-09).
   - PR #133 hiện stderr của CLI khi lệnh của UI test lỗi, nên lượt sau sẽ nêu nguyên nhân.
   - Khoảng 35 task còn chờ UI test hay kiểm tay của chủ dự án.
 - Kiểm guest macOS chưa pass từ lượt chạy nhóm 4.
@@ -844,7 +844,7 @@ Chung:
 ### M3. App GUI MVP
 
 - Chưa task nào của M3 qua kiểm. Lần `make uitest` đầu trên main (`e1b0288`, 2026-10-31) ra 15 pass, 163 fail, 19 skip.
-- Phần lớn fail ở bước chuẩn bị (`osmates vm create` hay `vm start` của runner thoát 1) và ở xctest crash. PR #133 in stderr của CLI, để lần chạy sau nêu nguyên nhân.
+- Phần lớn fail ở bước chuẩn bị (`osmates vm create` hay `vm start` của runner thoát 1) và ở xctest crash (của worktree khác, QA-09). PR #133 in stderr của CLI, để lần chạy sau nêu nguyên nhân.
 - QA-09 (M8) đưa `make uitest` về xanh trên main. Task nào chờ `make uitest` thì chờ QA-09.
 
 - [ ] **UI-01** (P0, L, chờ kiểm) Cửa sổ thư viện:
@@ -963,7 +963,7 @@ Chung:
   - Đã làm: PR #101.
   - Đã sửa sau lượt chạy nhóm 6 (PR #126, [ADR-0100](adr/0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md) điểm 5): resource report chỉ được đọc 1 MiB đầu, nên report lớn của chương trình khác bị bỏ qua mà không ghi là bị bỏ; `escapesTheConsole` ghi vào `/dev/hvc0`.
   - Lượt chạy nhóm 8: `Diagnostics` 5/5, kiểm thêm trên một máy Debian khác và bước `diagnostics` của bộ Windows qua.
-  - Còn lại: kiểm trên máy macOS của lượt chạy nhóm 8 (đang chờ); `make uitest` cho `DiagnosticsUITests` (lần đầu trên main: 2/5, fail gồm audit accessibility và một xctest crash), xem QA-09.
+  - Còn lại: kiểm trên máy macOS của lượt chạy nhóm 8 (đang chờ); `make uitest` cho `DiagnosticsUITests` (lần đầu trên main: 2/5, fail gồm audit accessibility và một xctest crash của worktree khác), xem QA-09.
 - [ ] **UI-11** (P1, S, chờ kiểm) Cmd-Q hỏi trước khi dừng VM đang chạy; tùy chọn suspend khi thoát ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)).
   - Quit của worker hỏi trước, bằng sheet trên cửa sổ máy hay alert app-modal cho máy không có cửa sổ: Suspend (Return), Shut Down, Cancel (Escape) và "Do not ask again"; máy không suspend được chỉ có Shut Down và Cancel, nêu lý do, không nút mặc định.
   - Settings > General > Machines có "When you quit a machine": Ask (mặc định), Suspend, Shut Down; máy mà dừng là cắt điện thì vẫn hỏi.
@@ -1662,7 +1662,7 @@ Chung:
   - Đã làm (PR #72, [ADR-0087](adr/0087-open-source-notices-and-sbom.md)): mỗi thành phần có `component.json` trong `ThirdParty` (13 thư mục, thêm OpenSSL, libtpms, EDK2, swift-argument-parser, thư viện chuẩn Rust, musl, libunwind, compiler-rt và runtime mingw-w64), `build-libtpms.sh` đọc pin từ đó; build phase "Write Acknowledgments" ghi `Resources/Acknowledgments/OSMates.spdx.json` và notice, kiểm license policy ở mọi build, cả CI; menu Help có OSMates Help, rồi Acknowledgments mở một cửa sổ có tìm kiếm; About có dòng copyright MIT và một dòng credits; `osmates --version`; `make release` ghi `OSMates-<version>.spdx.json`, `pyspdxtools` 0.8.5 kiểm, và đặt nó cùng `winfsp-2.1-source.tar.gz` cạnh DMG, release notes link cả hai, `make publish` đưa lên; `release.yml` attest bằng `actions/attest@v4`, bước này chạy khi repo public.
   - Còn lại:
     - `IntegrationTests.Acknowledgments` trên app đã ký và `pyspdxtools` trên SBOM của DMG do `make release` làm: chưa chạy ở lượt chạy nhóm nào.
-    - `AcknowledgmentsUITests`: 4/8 fail ngày 2026-10-31, gồm sidebar thiếu OpenSSL libcrypto (QA-09).
+    - `AcknowledgmentsUITests`: 4/8 fail ngày 2026-10-31, gồm test tìm hàng theo chữ đúng tên, mà hàng gộp tên với version (QA-09).
     - Lượt kiểm HIG và VoiceOver của chủ dự án.
     - License policy trong CI và attestation: GitHub Actions chưa chạy job nào từ khoảng 2026-10-11; build trên Mac vẫn kiểm policy.
     - Attestation chờ RL-14.
@@ -1736,7 +1736,7 @@ Chung:
   - Đã làm (phần B, PR #83, [ADR-0092](adr/0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md)): `ReleaseStage` trong `OSMatesPresentation` coi bản có major 0 hay `OSMatesReleaseChannel` là `beta` là beta (`ReleaseStageTests`); `make release CHANNEL=beta` ghi kênh vào Info.plist của app và worker, `release.sh` kiểm cả hai (`ReleaseChannelTests`). About của thư viện và của cửa sổ máy ghi "Version 0.1.0 beta", không lặp số build; cuối sidebar thư viện có "OSMates 0.1.0 beta" và link Known Issues; Help có Known Issues sau separator ở mọi bản, mở `https://osmates.com/docs/known-issues`. UI test đã compile, chạy bằng `make uitest`.
   - Đã làm, repo `osmates.com`: nhãn Beta trên header (PR #15); trang known issues cùng các trang guide khác dưới `/docs` (PR #14).
   - Còn lại:
-    - `make uitest` ngày 2026-10-31: `LibraryUITests.testSidebarSaysBetaAndLinksKnownIssues` (dòng version trống) và `EngineWindowUITests.testAboutPanelSaysBeta` fail; `AcknowledgmentsUITests.testAboutPanelSaysBeta` qua (QA-09).
+    - `make uitest` ngày 2026-10-31: `LibraryUITests.testSidebarSaysBetaAndLinksKnownIssues` (test đọc `label` của dòng version, macOS để chữ ở `value`) và `EngineWindowUITests.testAboutPanelSaysBeta` fail; `AcknowledgmentsUITests.testAboutPanelSaysBeta` qua (QA-09).
     - FX-15: `Get-LocalUser` trên clone của base Windows hiện tại chưa chạy ở lượt chạy nhóm nào.
     - Trang trên site chỉ đăng từ tag của `site`, sau RL-14.
 - [ ] **RL-13** (P2, S) Thử build với Enhanced Security / MIE cho các process.
@@ -1802,14 +1802,24 @@ Chung:
     - `keyboard-bugcheck` qua ở lần chạy base và lần chạy từ ISO. Trên clone giữ lại, phép kiểm của nó trượt 2/6 lần dù log worker cho thấy Windows bugcheck cả 6 lần: WER 1001 mất khỏi System log khi bugcheck ngay sau một lần boot. Từ FX-23 bước xét theo lần boot mới và Kernel-Power 41 của nó ([ADR-0059](adr/0059-usb-remote-wakeup.md)). Bước giữ nghiêm, không gửi lại phím.
     - `IntegrationTests.Windows` từ ISO trên tree cuối qua 29/29.
   - Kết quả (2026-10-15, cùng tree, bảng 28 bước trước khi có `keyboard-layouts`): base `winbase-409f8a5` chiếm 18,0 GB (16,8 GiB); `make windows-base` báo base khớp trong 7 giây, không start máy. Lần chạy từ ISO qua 28/28 trong 41 phút (`install` 22 phút 1 giây). Lần chạy base qua 27/28 trong 21 phút 34 giây; clone cộng `first-desktop` 159 giây, ngắn hơn 19,7 phút lúc host tải 26 đến 45, lần chạy base khác 78 giây, ngắn hơn 21,0 phút. Clone dùng 26,4 GB, 20,4 GB không chia sẻ với file nào. Trên clone giữ lại, lần thứ hai cần ba lần gọi: bước `stops` đăng nhập một lần, 17 giây sau khi khởi động lạnh, và mật khẩu không tới LogonUI (không có 4625; trường hợp của FX-14); `shares` gặp lỗi đọc viofs một lần. Sau khi rebase lên WG-04 (29 bước): `OSMATES_WINDOWS_BASE=auto` vẫn chọn `winbase-409f8a5`, cùng 26 thiết bị; trên clone giữ lại `stops`, `shares`, `keyboard-layouts`, `snapshot-revert` qua hai lần liền, lần thứ hai sign-in đầu sau khi revert bị mất và lần thử lại của runner qua. Sau đó hai lần chạy base hỏng ở `stops`: lần dừng đầu bị cắt ở grace 30 giây khi Windows Update trên clone đang tải bản cập nhật (SCM 7043), rồi `vm start` gặp máy còn đang dừng và 20 bước không chạy; trên hai clone mới của windev có `NoAutoUpdate`, Windows Update tìm thấy 0 bản cập nhật ở mọi lần scan và các lần dừng mất 3 đến 5 giây. Trên tree cuối, có `NoAutoUpdate` (2026-10-15 và 16): lần chạy từ ISO qua 29/29 trong 62 phút (`install` 36 phút 17 giây, host tải 5 đến 26, swap tới 17,8 GB); lần chạy base qua 28 bước, `install` bỏ qua, clone cộng `first-desktop` 86 giây lúc host tải 4 đến 5, ngắn hơn 35,5 phút so với lần chạy từ ISO đó và 20,9 phút so với lần chạy từ ISO ngày 2026-10-15; hai lần chạy base trước đó chỉ hỏng ngưỡng 60.000 IOPS của `disk` lúc host tải 10 đến 14. Trên clone giữ lại mọi bước trừ `install`, `first-desktop`, `keyboard-bugcheck` qua hai lần liền, mỗi lần một lần gọi. `keyboard-bugcheck` qua ở cả ba lần chạy base và lần chạy từ ISO. Mọi lần dừng có đo đều dưới 28 giây.
-- [ ] **QA-09** (P0, M) `make uitest` xanh trên main.
+- [ ] **QA-09** (P0, M, một phần) `make uitest` xanh trên main.
   - P0 dù nằm ở M8: mọi task M3 và RL để UI test cho chủ dự án chạy tay chờ task này.
-  - Lần chạy ngày 2026-10-31 trên main e1b0288: 15 qua, 163 fail, 19 bỏ qua.
-  - Phần lớn fail ở bước chuẩn bị của test: `osmates vm create` hay `vm start` thoát 1.
-  - 4 lần xctest crash.
-  - Lỗi thật: sidebar Acknowledgments thiếu OpenSSL libcrypto (`AcknowledgmentsUITests.testSidebarHasItsSections`).
-  - Có thể cũng là lỗi thật: audit a11y báo "Element has no description" ở `AgentActivityUITests`, `CommandLineUITests`, `CreatorUITests`, `DiagnosticsUITests`, `UpdateSheetUITests`; dòng version trống cuối sidebar thư viện (`LibraryUITests.testSidebarSaysBetaAndLinksKnownIssues`).
-  - Xong khi: `make uitest` trên main không còn test fail; mỗi test bỏ qua nêu lý do; lỗi thật tìm được đã sửa hay có mã FX riêng.
+  - Lần chạy ngày 2026-10-31 trên main e1b0288: 15 qua, 163 fail, 19 bỏ qua. Nguyên nhân, theo thiết kế ngày 2026-11-01:
+    - 132 fail vì test runner chạy trong App Sandbox: Xcode ký runner macOS có sandbox (`RunnerEntitlements.plist` của XCTRunner), và mọi tiến trình runner mở đều ở trong sandbox đó, với HOME và TMPDIR trong container của runner. `osmates` không tới được Mach service của `osmatesd` nên `vm create`, `vm start`, `vm list` và `status` thoát 1 ngay; `defaults` đọc ghi trong container nên `WelcomeShown`, `QuitChoice`, `ShowsMenuBarExtra` không tới app; `diskutil` và `--unregister-daemon` cũng chạy trong sandbox. Cùng CLI đó, gọi từ script ngay sau lượt chạy, vẫn chạy được.
+    - 4 lần "Critical process xctest crashed" không phải của OSMates: mỗi lần trùng exit test cố ý crash (`FuzzRunnerTests`) của `xcodebuild test` hay `swift test` ở worktree khác chạy cùng lúc.
+    - Không phải lỗi app: OpenSSL libcrypto có trong SBOM và sidebar, hàng gộp tên với version nên test tìm chữ đúng tên không thấy; dòng version không rỗng, macOS để chữ của `Text` ở `value` mà test đọc `label`. Khoảng 30 chỗ khác trong UI test đọc `label` của chữ như vậy, hai chỗ là kiểm phủ định luôn qua.
+    - Lỗi thật của app: identifier đặt trên container của 9 sheet và view đè identifier của phần tử con (không tìm thấy `update.finish`, `update.finishLater`, `diagnostics.saved`); hàng Apps gộp luôn nút Connect vào một phần tử.
+    - Audit a11y báo "Element has no description" ở cả 5 test có audit, trên một Group bằng cả cửa sổ; chưa biết do SwiftUI hay do OSMates (probe).
+    - Nhỏ hơn: ô của form tạo máy nằm dưới mép sheet 600 pt; status item của menu bar extra không hiện (chủ dự án kiểm System Settings > Menu Bar); Window menu không liệt kê Acknowledgments đang mở (probe); bảng Activity không tìm thấy theo kiểu table; 6 test License đã bỏ cùng #144.
+  - Đã làm ([ADR-0047](adr/0047-library-window-and-machine-creator.md) điểm 16, sửa tại chỗ, không có ADR mới):
+    - `OSMatesUITests.entitlements` tắt App Sandbox của runner. `make uitest` build plan UI để test, đọc entitlements của runner đã ký, dừng trước khi đăng ký `osmatesd` nếu còn sandbox, rồi chạy `test-without-building`; `UITEST_FILTER` chạy một phần.
+    - App: `.accessibilityElement(children: .contain)` trên 9 container (sheet cập nhật, view chờ cập nhật, chẩn đoán, welcome, câu hỏi của agent, sửa quyền, báo cáo, kiểm trail, banner bản ghi); hàng Apps chỉ gộp phần chữ, nút Connect…/Change… là phần tử riêng.
+    - Test: đọc chữ qua `UITestSupport.text(of:)` (value trước, rồi label) và `texts(_:_:)`, tìm hàng theo tên ở đầu bằng `named(_:)`, cả hai kiểm phủ định "(version)"; `reveal(_:in:)` cuộn form tạo máy trước khi bấm; `audit(_:)` thay 28 lần gọi `performAccessibilityAudit()` và liệt kê mọi lỗi một lần; bảng Activity tìm theo identifier, báo lỗi nêu view hiện thay; test menu bar nêu System Settings > Menu Bar khi status item không hiện.
+    - CONTRIBUTING: runner không có sandbox, không chạy test khác trong lúc `make uitest`, Menu Bar, `UITEST_FILTER`, `.contain` và `text(of:)`.
+  - Còn lại:
+    - Lượt chạy kế tiếp qua `uitest-main.sh` trên main, giữ build lock từ `make build` tới hết `make uitest`: probe 2 (runner không sandbox start, kết nối được và `osmates status` chạy; Group bằng cả cửa sổ trong audit có ở app SwiftUI đối chứng không) và probe 3 (Window menu khi Acknowledgments mở), rồi phần sửa theo kết quả; sau đó `make uitest` đủ.
+    - Chủ dự án: cho `OSMatesUITests-Runner` quyền Accessibility; kiểm OSMates được hiện trong System Settings > Menu Bar; ở lượt chạy đủ đầu tiên, cho runner quyền vào Downloads khi macOS hỏi.
+  - Xong khi: `make uitest` trên main, qua `uitest-main.sh` với `OSMATES_UITEST_WINDOWS_MACHINE` là base Windows hiện tại, không còn test fail và không có dòng "Critical process"; runner đã ký không có App Sandbox; test bỏ qua chỉ còn các lý do đã ghi (không có ISO hay IPSW, không có máy Windows chạy sẵn, cần hai máy macOS, OSMates chưa được gửi thông báo, chưa có quyền Apple event); sau lượt chạy không còn máy `ui-*`, `uiopen-*` hay `note-*` và defaults của chủ dự án như trước; lỗi thật mới lộ ra ở khoảng 150 test trước giờ dừng ở bước chuẩn bị đã sửa hay có mã FX riêng.
 - [ ] **QA-10** (P2, M) Thử thư viện chuẩn thay phần tự viết; mỗi lần thử đo rồi quyết, đổi chỉ khi không số đo nào xấu đi, không thì giữ:
   - Code tar của agent Windows (`osmates-agent/src/archive.rs`) với crate `tar`:
     - Port create và extract, chạy trên clone của base Windows hiện tại.

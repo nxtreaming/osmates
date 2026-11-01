@@ -61,6 +61,8 @@
   Point 11 is amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): a client hands
   another app's machine folder as its entries and descriptors with the file the person chose; the creator has Windows
   from Another App… and File has Import Machine….
+  Roadmap QA-09 amends point 16 in place (2026-11-01): the UI test runner runs without App Sandbox and `make uitest`
+  checks it, and nothing else runs tests on the Mac while `make uitest` runs.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,
@@ -80,7 +82,9 @@
   group run 8 on main `64cf02b`, which read the Mac's free space, the staging bundle and the installer's open files
   every 2 seconds and scanned the temporary folders for new files back to back, every 26 to 82 seconds; the base,
   `macbase-57775c1`, was made in 12 minutes 59 seconds with no refusal for space;
-  `MachineTemplateTests.macOSEstimatesCoverTheMeasuredImagesAndInstalls`.
+  `MachineTemplateTests.macOSEstimatesCoverTheMeasuredImagesAndInstalls`. Roadmap QA-09: the entitlements of the
+  `OSMatesUITests-Runner.app` that `make build-tests` signs, which hold no App Sandbox, and `make uitest`'s check of
+  them, which stops on a runner signed without `OSMatesUITests.entitlements`.
 
 ## Context
 
@@ -301,6 +305,13 @@ The Human Interface Guidelines ask for:
     - `OSMatesUITests`, written with XCTest as Apple advises for UI tests, runs in a second plan,
       `UITests.xctestplan`. QA-06 extends it.
     - `make uitest` runs it against the signed build and the daemon it registers.
+    - The test runner runs without App Sandbox. Xcode signs a macOS runner with XCTRunner's
+      `RunnerEntitlements.plist`, sandbox on, and every process the runner starts (`osmates`, `defaults`, `diskutil`,
+      the app's `--register-daemon`) inherits that sandbox and the runner's container as its home and temporary
+      folder. `OSMatesUITests.entitlements` turns it off, and `make uitest` stops before registering osmatesd if it
+      cannot read the signed runner's entitlements or they still hold the sandbox.
+    - Nothing else runs tests while `make uitest` runs: Xcode reports a crash of any `xctest` process, such as a Swift
+      Testing exit test that traps on purpose, as a failure of the UI test running then.
     - Tests reach a machine's worker by its process identifier, never through an application proxy, since every
       worker shares one bundle identifier with machines the tests must not touch.
     - The plan turns test timeouts on, 20 minutes a test and 2 hours an install, and a command a test runs ends after
@@ -355,7 +366,8 @@ Not chosen:
   joins the library or the creation is deleted.
 - `vm images` lists the templates with their defaults; the macOS line has a version only when Apple answers.
 - `make uitest` needs Automation Mode on the Mac, and Accessibility for its test runner, which closes a worker's
-  window as a person would.
+  window as a person would. The runner, without App Sandbox, uses the person's defaults and Downloads, which macOS
+  asks about once.
 - An engine machine is bounded by the Mac's processors and memory; the engine's own limits still show when the
   worker starts it.
 - The estimates drift with OS releases. A server that gives no size leaves a download uncounted when nothing
