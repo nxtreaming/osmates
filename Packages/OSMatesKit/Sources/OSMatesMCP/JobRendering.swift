@@ -28,9 +28,10 @@ extension VirtualMachineToolbox {
             case .run(let run):
                 return try await renderRun(run, of: status, budget: &budget)
             default:
+                // Every result names its job, a deletion's too (ADR-0130).
                 var rendered = Self.render(result, of: status.machine)
-                rendered.structuredContent = rendered.structuredContent?.merging(["job": .string(status.id.description)]
-                )
+                rendered.structuredContent = (rendered.structuredContent ?? [:]).merging(
+                    ["job": .string(status.id.description)])
                 return rendered
             }
         }
