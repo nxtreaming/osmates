@@ -94,6 +94,28 @@ final class CreatorUITests: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
     }
 
+    // ADR-0125: a macOS machine's form starts at this Mac's language, region, time zone and keyboard, each a pop-up
+    // whose first item is This Mac's.
+    @MainActor
+    func testMacOSStartsAtThisMacsLanguageAndRegion() throws {
+        openCreator()
+        choose("macos")
+
+        let sheet = app.sheets.firstMatch
+        for identifier in ["creator.macLanguage", "creator.macRegion", "creator.macTimeZone", "creator.macKeyboard"] {
+            XCTAssertTrue(sheet.descendants(matching: .any)[identifier].waitForExistence(timeout: 5), identifier)
+        }
+        let keyboard = sheet.popUpButtons["creator.macKeyboard"]
+        XCTAssertTrue((keyboard.value as? String)?.hasPrefix("This Mac's Layouts") == true, "\(keyboard.value ?? "")")
+        keyboard.click()
+        app.menuItems["Dvorak"].click()
+        XCTAssertEqual(keyboard.value as? String, "Dvorak")
+        XCTAssertTrue(
+            sheet.staticTexts["Starts at this Mac's settings. An IPSW older than macOS 27 asks in Setup Assistant."]
+                .exists)
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
     // ADR-0090: an arm64 disk image by URL, with the checksum file OSMates finds beside it, and user-data chosen in the
     // open panel.
     @MainActor

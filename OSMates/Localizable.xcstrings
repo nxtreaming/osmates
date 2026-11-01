@@ -661,6 +661,9 @@
     "An image without cloud-init needs a display to sign in." : {
 
     },
+    "An IPSW older than macOS 27 asks for these in Setup Assistant." : {
+
+    },
     "Another snapshot of %@ has this name." : {
 
     },
@@ -834,10 +837,25 @@
     "Choose a disk image OSMates can read, or give its URL." : {
 
     },
+    "Choose a keyboard layout; add input methods in the machine's System Settings." : {
+
+    },
     "Choose Another System…" : {
 
     },
+    "Choose at least one language." : {
+
+    },
     "Choose at most %lld keyboards." : {
+
+    },
+    "Choose at most %lld languages." : {
+
+    },
+    "Choose at most %lld layouts, or one that types Latin letters, as ABC joins them." : {
+
+    },
+    "Choose one of Apple's keyboard layouts, which a new machine has." : {
 
     },
     "Choose Program…" : {
@@ -1542,6 +1560,9 @@
     "Keyboard" : {
 
     },
+    "keyboard %@" : {
+
+    },
     "Keyboards" : {
 
     },
@@ -1549,6 +1570,12 @@
 
     },
     "Language" : {
+
+    },
+    "Language & Region" : {
+
+    },
+    "Languages" : {
 
     },
     "Last 30 Days" : {
@@ -1627,6 +1654,9 @@
     "Loaded by OSMates as a framework" : {
 
     },
+    "login window language %@" : {
+
+    },
     "Logs from" : {
 
     },
@@ -1670,6 +1700,15 @@
 
     },
     "macOS denied it: allow OSMates in System Settings > Privacy & Security > Microphone" : {
+
+    },
+    "macOS has no such language." : {
+
+    },
+    "macOS has no such region." : {
+
+    },
+    "macOS has no such time zone." : {
 
     },
     "Made this machine: may %@ while it may create machines" : {
@@ -1994,6 +2033,9 @@
 
     },
     "OSMates Needs Your Approval" : {
+
+    },
+    "OSMates pastes text while the machine types through an input method." : {
 
     },
     "OSMates rewrites the disk image in larger pieces, so snapshots and clones pause it for less time." : {
@@ -2745,6 +2787,9 @@
     "Starting the background service…" : {
 
     },
+    "Starts at this Mac's settings. An IPSW older than macOS 27 asks in Setup Assistant." : {
+
+    },
     "Starts when it's ready, while OSMates is open." : {
 
     },
@@ -2863,6 +2908,9 @@
 
     },
     "The guest didn’t set up Rosetta: %@" : {
+
+    },
+    "The guest lacked %@, so its set-up left them." : {
 
     },
     "The gzip file cannot be read: %@." : {
@@ -3047,6 +3095,9 @@
     "Then start a new %@ session." : {
 
     },
+    "These settings are for macOS and Windows machines." : {
+
+    },
     "These settings are for Windows machines." : {
 
     },
@@ -3096,6 +3147,9 @@
         }
       }
     },
+    "This Mac has no such keyboard layout of Apple's." : {
+
+    },
     "This Mac has too little room for the disk to grow." : {
 
     },
@@ -3108,10 +3162,37 @@
     "This leaves the Mac %@ while the machine runs; it may become slow." : {
 
     },
+    "This Mac lacks the layout, so OSMates pastes text there." : {
+
+    },
     "This Mac's Keyboards (%@)" : {
 
     },
+    "This Mac's Languages" : {
+
+    },
+    "This Mac's Languages (%@)" : {
+
+    },
+    "This Mac's Layouts" : {
+
+    },
+    "This Mac's Layouts (%@)" : {
+
+    },
+    "This Mac's Region" : {
+
+    },
+    "This Mac's Region (%@)" : {
+
+    },
     "This Mac's region format." : {
+
+    },
+    "This Mac's Time Zone" : {
+
+    },
+    "This Mac's Time Zone (%@)" : {
 
     },
     "This machine has no display; reach it with `osmates vm exec`" : {
@@ -3142,6 +3223,9 @@
 
     },
     "Time Zone" : {
+
+    },
+    "time zone %@" : {
 
     },
     "To check a copy of the trail kept elsewhere, such as in Time Machine, run `osmates audit verify --against <folder>` in Terminal." : {
@@ -3435,6 +3519,9 @@
 
     },
     "Windows has not finished shutting down. If the machine stops now, Windows may not start normally, and unsaved work in it is lost." : {
+
+    },
+    "Windows installs one display language." : {
 
     },
     "Windows is installing updates. If the machine stops now, Windows may not start again. Force Stop only if Windows has stopped making progress." : {

@@ -15,6 +15,21 @@ For macOS 27 or later, `--password-stdin` is required. The machine then boots on
 
 Remote Login stays off unless you pass `--remote-login`.
 
+## Language, region, time zone and keyboard
+
+A new machine of macOS 27 or later starts in your Mac's languages, region and time zone, with your Mac's keyboard layouts from Apple, the one you used last selected. Choose others in the creator's Language & Region section, or when you create it:
+
+```sh
+echo "$PASSWORD" | osmates vm create mac --image macos --password-stdin \
+  --language en-US,en-GB --region GB --time-zone Europe/London --keyboard Dvorak
+```
+
+`--keyboard` takes up to eight of Apple's layouts by ID, such as `Dvorak` or `com.apple.keylayout.French`, the first one in use. ABC comes along when none of them types Latin letters, and takes one of the eight places. Input methods and other vendors' layouts are yours to add in the machine's System Settings, and so are the login window's keyboard and number or date formats. A machine an agent makes types on U.S.
+
+The machine's first boot sets them, and they show from its first start. `osmates vm info` says what the guest reads now and what its set-up set, and an agent reads the same in `vm_info` without admin rights. An IPSW older than macOS 27 asks in Setup Assistant instead.
+
+OSMates types an agent's text and shortcuts on the guest's layout, reading it from your Mac's copy of that layout, so `vm type` and ⌘O work on Dvorak or French. Under an input method, or on a layout your Mac doesn't have, text is pasted instead, and at the login window of a machine set up with a layout other than U.S. or ABC, sign in at the machine's window.
+
 ## Run two macOS machines at once
 
 Virtualization.framework runs at most two macOS machines at once, those of every app on your Mac. A third start is refused with the names of the two that run, before anything is saved or launched. Wait to Start in the app, or `--queue`, has it wait instead:

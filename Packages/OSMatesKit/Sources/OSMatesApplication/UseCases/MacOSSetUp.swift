@@ -59,7 +59,8 @@ public struct MacOSSetUp: Sendable {
         }
     }
 
-    // MG-11's language, region, time zone and layout come here, before the stop, so that the next login uses them.
+    // Runs after the set-up's keys, which are positions that a new layout would move, and before the stop, so that the
+    // next login uses what it sets (ADR-0125).
     public struct GuestStep: Sendable {
         public var name: String
         public var run: @Sendable (any GuestAgent) async throws -> Void
@@ -85,6 +86,9 @@ public struct MacOSSetUp: Sendable {
     // All the time the host held the machine, which only grows.
     public var heldTime: @Sendable () async -> Duration
     public var reportStep: @Sendable (CreationStep) async -> Void
+    // On a Resume whose agent answers at the start, an earlier run may have set another layout: the keys to press for
+    // these shortcuts there, nil when its layout cannot be read or mapped (ADR-0125).
+    public var guestShortcuts: @Sendable ([Keystroke], any GuestAgent) async -> [Keystroke]?
     public var log: @Sendable (String) -> Void
 
     public init(
@@ -98,6 +102,7 @@ public struct MacOSSetUp: Sendable {
         isHeld: @escaping @Sendable () async -> Bool,
         heldTime: @escaping @Sendable () async -> Duration,
         reportStep: @escaping @Sendable (CreationStep) async -> Void,
+        guestShortcuts: @escaping @Sendable ([Keystroke], any GuestAgent) async -> [Keystroke]? = { keys, _ in keys },
         log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.timing = timing
@@ -110,6 +115,7 @@ public struct MacOSSetUp: Sendable {
         self.isHeld = isHeld
         self.heldTime = heldTime
         self.reportStep = reportStep
+        self.guestShortcuts = guestShortcuts
         self.log = log
     }
 
@@ -174,7 +180,7 @@ extension MacOSSetUp {
             try await waitFor("Finder", within: timing.budget, failing: "macOS did not show Finder's desktop")
             if let agent = try? await waiting(min(timing.agentProbe, await left()), for: setUp.guestAgent) {
                 setUp.log("The guest agent answers already; the set-up goes on to its end.")
-                return try await finish(with: agent, guestSteps)
+                return try await finish(with: agent, guestSteps, resumed: true)
             }
             await report(.installingGuestAgent)
             try await press(MacOSSetUp.goToUtilities, for: "Finder")
@@ -187,21 +193,39 @@ extension MacOSSetUp {
             let setUpAgent = try await connectSetUpAgent()
             try await install(through: setUpAgent, password: password)
             let agent = try await rootAgent()
-            try await finish(with: agent, guestSteps)
+            try await finish(with: agent, guestSteps, resumed: false)
         }
 
-        private mutating func finish(with agent: any GuestAgent, _ guestSteps: [GuestStep]) async throws {
-            for guestStep in guestSteps {
-                try await waitOutHold()
-                do {
-                    try await guestStep.run(agent)
-                } catch {
-                    throw failure("\(guestStep.name) failed: \(error)")
+        // The keys go first, on provisioning's layout, and the guest steps after them; a Resume asks the guest's layout,
+        // which an earlier run's step may have changed.
+        private mutating func finish(with agent: any GuestAgent, _ guestSteps: [GuestStep], resumed: Bool) async throws
+        {
+            await report(.finishing)
+            var pressed: [Keystroke]? = [MacOSSetUp.quit, MacOSSetUp.closeWindow]
+            if resumed, let keys = pressed {
+                pressed = await setUp.guestShortcuts(keys, agent)
+            }
+            if pressed == nil {
+                setUp.log(
+                    "The guest's keyboard layout cannot be read or mapped; the set-up presses neither cmd+q nor cmd+w.")
+            }
+            try await quitTerminal(else: agent, pressing: pressed?.first)
+            try await closeFinderWindow(pressing: pressed?.last)
+            if !guestSteps.isEmpty {
+                let current = try await agentAtTheStop(else: agent)
+                for guestStep in guestSteps {
+                    try await waitOutHold()
+                    // The suites read the step's place in the set-up from this line.
+                    setUp.log("After Terminal and Finder's window, the set-up runs \(guestStep.name).")
+                    do {
+                        try await guestStep.run(current)
+                    } catch let cancelled as CancellationError {
+                        throw cancelled
+                    } catch {
+                        throw failure("\(guestStep.name) failed: \(GuestText.printable(String(describing: error)))")
+                    }
                 }
             }
-            await report(.finishing)
-            try await quitTerminal(else: agent)
-            try await closeFinderWindow()
             try await settle()
             let current = try await agentAtTheStop(else: agent)
             do {
@@ -254,17 +278,19 @@ extension MacOSSetUp {
         }
 
         // A Terminal still running at the shutdown opens again at the next login; only a read that it left spares pkill.
-        private mutating func quitTerminal(else held: any GuestAgent) async throws {
+        private mutating func quitTerminal(else held: any GuestAgent, pressing quit: Keystroke?) async throws {
             try await waitOutHold()
             let inFront = await read().flatMap(Self.front(of:))?.hasPrefix("Terminal") == true
-            if inFront {
+            if inFront, let quit {
                 do {
-                    try await perform([.press(MacOSSetUp.quit)])
+                    try await perform([.press(quit)])
                     if try await leaves("Terminal") { return }
                     setUp.log("Terminal did not quit; the set-up ends it as \(user).")
                 } catch let failure as MacOSSetUpFailure {
                     setUp.log("Terminal was not asked to quit: \(failure.reason); the set-up ends it as \(user).")
                 }
+            } else if inFront {
+                setUp.log("Terminal is in front; the set-up ends it as \(user).")
             } else {
                 setUp.log("The menu bar does not show Terminal; the set-up ends any Terminal as \(user).")
             }
@@ -298,10 +324,13 @@ extension MacOSSetUp {
         }
 
         // Go > Utilities left a Finder window, which the next login would show again; with none, cmd+w does nothing.
-        private mutating func closeFinderWindow() async throws {
+        private mutating func closeFinderWindow(pressing close: Keystroke?) async throws {
+            guard let close else {
+                return setUp.log("Finder's Utilities window may come back at the next login.")
+            }
             for _ in 1...2 {
                 do {
-                    try await press(MacOSSetUp.closeWindow, for: "Finder")
+                    try await press(close, for: "Finder")
                 } catch let failure as MacOSSetUpFailure {
                     return setUp.log("Finder's window stays open: \(failure.reason)")
                 }

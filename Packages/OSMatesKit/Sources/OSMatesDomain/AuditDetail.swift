@@ -109,8 +109,12 @@ public enum AuditDetail {
         if let clipboard = request.clipboard {
             detail["clipboard"] = AuditValue(clipboard.rawValue)
         }
-        if let windows = request.windows {
-            detail["windows"] = .object(windowsChoices(windows))
+        if let edition = request.windows?.edition {
+            detail["windows"] = .object(["edition": AuditValue(edition)])
+        }
+        // As given; nil values are the Mac's (ADR-0125).
+        if let locale = request.locale, !locale.isEmpty {
+            detail["locale"] = .object(localeChoices(locale))
         }
         if request.productKey != nil {
             detail["productKey"] = true
@@ -118,13 +122,10 @@ public enum AuditDetail {
         return detail
     }
 
-    private static func windowsChoices(_ choices: WindowsChoices) -> Detail {
+    private static func localeChoices(_ choices: LocaleChoices) -> Detail {
         var detail: Detail = [:]
-        if let edition = choices.edition {
-            detail["edition"] = AuditValue(edition)
-        }
-        if let language = choices.language {
-            detail["language"] = AuditValue(language)
+        if let languages = choices.languages {
+            detail["languages"] = .list(languages.map { AuditValue($0) })
         }
         if let region = choices.region {
             detail["region"] = AuditValue(region)

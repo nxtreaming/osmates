@@ -20,6 +20,8 @@
   explanation's text, whose problem is `HostText`, so each case is worded once; an error result's structured content
   carries `error`, whose `message` marks the guest's words inline.
   The `tools/list` sizes and digests in the evidence are those after
+  [ADR-0125](0125-a-new-macos-machine-takes-its-language-region-time-zone-and-keyboard-in-its-set-up.md)'s `vm_create`
+  sentence on a macOS set-up's language, region, time zone and keyboard and its locale fields for macOS, after
   [ADR-0129](0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md)'s sentence on `vm_pull` and
   description of `vm_run`'s `copy_out`, both saying that what arrives is quarantined, after
   [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md)'s
@@ -53,9 +55,9 @@
   (`cutsWhatGuestInfoNames`, `cutsAnAgentsErrorMessage`, `cutsAHellosErrorMessage`), `GuestAgentClientNetworkTests`;
   `IntegrationTests.GuestData` on a Debian 13 machine of the library and the Windows suite's `guest-data` step on a
   clone of `winbase-dd8add0`, both through `osmates mcp`. `tools/list` as a 2025-06-18 client gets it, which carries no
-  server version, is 54,160 bytes for the full profile (SHA-256
-  `1ce30928d2c474c38d749accb2aa44c4ae2c2a6b9f1327d853460ea6a3bf8e94`), 44,117 for operator
-  (`1bbb56992be49cb292902080c77fdf07e263358a9914c5e657d0fdd54204df7b`) and 14,449 for read-only
+  server version, is 54,497 bytes for the full profile (SHA-256
+  `4973122e6e69e0d3004668af2b6629033b72c7f0d5ed450408daab13d7d5406d`), 44,168 for operator
+  (`21e2cc08af1295c721fd8a302f6cd240cc13969b93700b5248528a409ca4d8bc`) and 14,449 for read-only
   (`c026b04bdc8cf7e549692d484ad99fed92a2ea41510491323a03491ac1914512`), the same bytes before and after the hostile
   guest. `MCPFuzzTests` with the `guest-data` target, whose seven seeds put a result together as the tools do, from a
   program's streams, a file's pages, the clipboard, the screen's lines, guest/info, a log, a spent budget, bytes that

@@ -201,6 +201,30 @@ enum CreationText {
             String(localized: "Windows has no such time zone.")
         case .windowsChoicesNotForSystem:
             String(localized: "These settings are for Windows machines.")
+        case .unknownLanguage(let tag) where tag.isEmpty:
+            String(localized: "Choose at least one language.")
+        case .unknownLanguage:
+            String(localized: "macOS has no such language.")
+        case .tooManyLanguages(let maximum):
+            String(localized: "Choose at most \(maximum) languages.")
+        case .unknownMacRegion:
+            String(localized: "macOS has no such region.")
+        case .unknownMacTimeZone:
+            String(localized: "macOS has no such time zone.")
+        case .unknownMacKeyboard(_, .notInstalled):
+            String(localized: "This Mac has no such keyboard layout of Apple's.")
+        case .unknownMacKeyboard(_, .inputMethod):
+            String(localized: "Choose a keyboard layout; add input methods in the machine's System Settings.")
+        case .unknownMacKeyboard(_, .otherVendor):
+            String(localized: "Choose one of Apple's keyboard layouts, which a new machine has.")
+        case .keyboardsNeedLatin(let maximum):
+            String(localized: "Choose at most \(maximum) layouts, or one that types Latin letters, as ABC joins them.")
+        case .oneDisplayLanguage:
+            String(localized: "Windows installs one display language.")
+        case .localeNotForSystem:
+            String(localized: "These settings are for macOS and Windows machines.")
+        case .localeNeedsSetUp:
+            String(localized: "An IPSW older than macOS 27 asks for these in Setup Assistant.")
         case .memoryLeavesTheMacLittle(let left):
             String(localized: "This leaves the Mac \(size(left)) while the machine runs; it may become slow.")
         case .diskLargerThanFreeSpace(let available):
@@ -227,6 +251,52 @@ enum CreationText {
     static func region(_ tag: String) -> String {
         guard let name = Locale.current.localizedString(forIdentifier: tag), name != tag else { return tag }
         return "\(name) (\(tag))"
+    }
+
+    // A region by its ISO 3166 code, as a macOS machine takes it.
+    static func regionName(_ code: String) -> String {
+        Locale.current.localizedString(forRegionCode: code) ?? code
+    }
+
+    static func byName(_ values: [String], _ name: (String) -> String) -> [String] {
+        values.map { (value: $0, name: name($0)) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            .map(\.value)
+    }
+
+    // The first item of each pop-up of a macOS machine's form, naming what the Mac has (ADR-0125).
+    static func thisMacsLanguages(_ tags: [String]) -> String {
+        guard !tags.isEmpty else { return String(localized: "This Mac's Languages") }
+        return String(localized: "This Mac's Languages (\(tags.map(language).formatted(.list(type: .and))))")
+    }
+
+    static func thisMacsRegion(_ code: String?) -> String {
+        guard let code else { return String(localized: "This Mac's Region") }
+        return String(localized: "This Mac's Region (\(regionName(code)))")
+    }
+
+    static func thisMacsTimeZone(_ zone: String?) -> String {
+        guard let zone else { return String(localized: "This Mac's Time Zone") }
+        return String(localized: "This Mac's Time Zone (\(zone))")
+    }
+
+    static func thisMacsLayouts(_ layouts: [HostKeyboardLayout]) -> String {
+        guard !layouts.isEmpty else { return String(localized: "This Mac's Layouts") }
+        return String(
+            localized: "This Mac's Layouts (\(layouts.map { $0.name ?? $0.id }.formatted(.list(type: .and))))")
+    }
+
+    // What a macOS guest lacked, which its set-up left as provisioning set it (ADR-0125).
+    static func notSet(_ notSet: MacOSLocale.NotSet, names: [String: String]) -> String {
+        var parts: [String] = []
+        if let zone = notSet.timeZone {
+            parts.append(String(localized: "time zone \(zone)"))
+        }
+        if let code = notSet.systemLanguage {
+            parts.append(String(localized: "login window language \(language(code))"))
+        }
+        parts += notSet.keyboardLayouts.map { String(localized: "keyboard \(names[$0] ?? $0)") }
+        return String(localized: "The guest lacked \(parts.formatted(.list(type: .and))), so its set-up left them.")
     }
 
     static func keyboards(_ keyboards: [WindowsKeyboard]) -> String {

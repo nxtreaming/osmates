@@ -31,6 +31,11 @@
   [ADR-0122](0122-a-file-opened-with-osmates-or-dropped-on-its-library-opens-the-creator-of-its-kind.md):
   the file row takes a file of its form's kind and refuses another under the row, and the reading decides whether an
   ISO opened with OSMates or dropped on it opens the Windows form.
+  Points 5, 7, 8 and 10 are amended by
+  [ADR-0125](0125-a-new-macos-machine-takes-its-language-region-time-zone-and-keyboard-in-its-set-up.md):
+  the Mac's layouts are Apple's alone, at most 8 (point 5); the request's language, region, keyboards and time zone
+  move to `LocaleChoices`, which macOS shares, and Windows takes one language of it (points 7 and 10); macOS machines
+  type on their own layout too (point 8).
 - Date: 2026-10-31
 - Evidence: `UDFVolumeTests`, `WindowsImageFileTests`, `WindowsEditionTests`, `WindowsSetupTests`,
   `WindowsKeyboardsTests`, `WindowsLocalesTests`, `WindowsTimeZonesTests`, `GuestKeyboardLayoutTests`,

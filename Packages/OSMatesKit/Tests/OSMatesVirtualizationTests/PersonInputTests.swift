@@ -111,11 +111,13 @@ final class RecordingView: NSView {
                 separator: " "))
     }
 
-    // The independent and device-dependent flags of Shift, Control and Command.
+    // The independent and device-dependent flags of Shift, Control, Option and Command.
     static let shown =
         NSEvent.ModifierFlags.shift.rawValue | NSEvent.ModifierFlags.command.rawValue
-        | NSEvent.ModifierFlags.control.rawValue
-        | UInt(NX_DEVICELSHIFTKEYMASK | NX_DEVICERSHIFTKEYMASK | NX_DEVICELCMDKEYMASK | NX_DEVICELCTLKEYMASK)
+        | NSEvent.ModifierFlags.control.rawValue | NSEvent.ModifierFlags.option.rawValue
+        | UInt(
+            NX_DEVICELSHIFTKEYMASK | NX_DEVICERSHIFTKEYMASK | NX_DEVICELCMDKEYMASK | NX_DEVICELCTLKEYMASK
+                | NX_DEVICELALTKEYMASK | NX_DEVICERALTKEYMASK)
 }
 
 // The person's input reaches the framework's view in order, paced as the view needs (ADR-0048), as the person's own

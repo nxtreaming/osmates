@@ -44,6 +44,10 @@ struct Fake {
     hangs: Arc<Mutex<Duration>>,
     jobs: Arc<AtomicUsize>,
     forgets: Arc<AtomicUsize>,
+    // What each `session locale` child was given, and how long it takes once started.
+    locales: Mutex<Vec<Option<Value>>>,
+    locale_takes: Mutex<Duration>,
+    locale_started: AtomicBool,
 }
 
 impl Host for Arc<Fake> {
@@ -75,6 +79,14 @@ impl Host for Arc<Fake> {
 
     fn end(&self, code: i32) {
         *self.ended.lock().unwrap() = Some(code);
+    }
+
+    fn locale(&self, set: Option<Value>) -> Result<Value, RpcError> {
+        self.locale_started.store(true, Ordering::SeqCst);
+        let takes = *self.locale_takes.lock().unwrap();
+        thread::sleep(takes);
+        self.locales.lock().unwrap().push(set.clone());
+        Ok(json!({ "layout": "com.apple.keylayout.Dvorak", "set": set }))
     }
 
     fn accessibility(&self) -> Worker {
@@ -810,4 +822,37 @@ fn the_helper_refuses_a_server_that_is_not_root() {
     );
     drop(answering.join().unwrap());
     fs::remove_dir_all(&folder).unwrap();
+}
+
+// The child runs off the connection's thread, so a state read is answered while it works (ADR-0125).
+#[test]
+fn set_locale_runs_the_child() {
+    let registry = Arc::new(Registry::default());
+    let host = fake(true);
+    *host.locale_takes.lock().unwrap() = Duration::from_secs(2);
+    served(&registry, 501, Arc::clone(&host));
+    let values = json!({ "languages": ["en-GB"], "locale": "en_GB", "keyboardLayouts": ["com.apple.keylayout.Dvorak"] });
+    let setting = {
+        let registry = Arc::clone(&registry);
+        let values = values.clone();
+        thread::spawn(move || call(&registry, 501, "setLocale", values))
+    };
+    wait_until(|| host.locale_started.load(Ordering::SeqCst));
+    assert!(call(&registry, 501, "state", json!({})).is_ok());
+    assert!(
+        host.locales.lock().unwrap().is_empty(),
+        "the state read waited for the child"
+    );
+    *host.locale_takes.lock().unwrap() = Duration::ZERO;
+    let (answer, _) = setting.join().unwrap().unwrap();
+    assert_eq!(answer["set"], values);
+    let (read, _) = call(&registry, 501, "locale", json!({})).unwrap();
+    assert_eq!(read["set"], Value::Null);
+    assert_eq!(*host.locales.lock().unwrap(), [Some(values), None]);
+}
+
+#[test]
+fn a_child_past_its_limit_fails() {
+    let late = crate::locale::macos::run("/bin/sleep", &["5"], None, Duration::from_millis(100));
+    assert_eq!(late.unwrap_err().code, RpcError::SYSTEM_ERROR);
 }

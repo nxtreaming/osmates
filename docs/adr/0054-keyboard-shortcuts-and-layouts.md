@@ -24,6 +24,11 @@
   [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
   on Windows, letter and digit keys held with Control, Alt or the Windows key go to the key with that letter on the
   guest's layout.
+  Point 13 is amended by
+  [ADR-0125](0125-a-new-macos-machine-takes-its-language-region-time-zone-and-keyboard-in-its-set-up.md):
+  text on a macOS machine is typed on the guest's layout through the Mac's copy of it. Point 4 is amended by the same
+  ADR: on macOS, agents' and clients' letter and digit keys held with Command or Control go to the key that gives that
+  letter on the guest's layout, and so does the paste shortcut.
 - Date: 2026-10-14
 - Evidence: `KeyRouterTests` (`aMenuOrWindowDragLetsGoOfKeysAndButtons`), `SystemShortcutPolicyTests`,
   `SystemShortcutsTests` (`popsAtReleaseResignKeyPauseStopAndClose`, `pushesOncePerCapture`,

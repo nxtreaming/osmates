@@ -114,6 +114,15 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var rosettaRefusal: ServiceError?
         var rosettaByGuest = false
         var rosettaDelay = Duration.zero
+        // locale/get's answer, and what locale/set asked and the guest lacks: -32007 by default, as an agent outside
+        // macOS answers (ADR-0125).
+        var locale: GuestLocaleState?
+        var localeFailure = ServiceError.guestFeatureUnavailable("the agent reads the locale in macOS guests only")
+        var localeDelay = Duration.zero
+        var localeRequests = 0
+        var localeSettings: [MacOSLocale] = []
+        var localeLacks = MacOSLocale.NotSet()
+        var setLocaleFailure: ServiceError?
         var diskGrowthAnswers: [GuestDiskGrowth] = []
         var diskGrowthRefusal: ServiceError?
         var diskGrowths: [UInt64] = []
@@ -1354,6 +1363,68 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         return try state.withLock { state in
             if let failure = state.usbControllersFailure { throw failure }
             return state.usbControllersAnswer
+        }
+    }
+
+    // A state answers locale/get from then on; nil answers with `failure`.
+    public func answerLocale(
+        _ locale: GuestLocaleState?,
+        failure: ServiceError = .guestFeatureUnavailable("the agent reads the locale in macOS guests only"),
+        delay: Duration = .zero
+    ) {
+        state.withLock { state in
+            state.locale = locale
+            state.localeFailure = failure
+            state.localeDelay = delay
+        }
+    }
+
+    // What locale/set skips as missing in the guest, or the failure it answers with.
+    public func answerLocaleSetting(lacking: MacOSLocale.NotSet = MacOSLocale.NotSet(), failure: ServiceError? = nil) {
+        state.withLock { state in
+            state.localeLacks = lacking
+            state.setLocaleFailure = failure
+        }
+    }
+
+    public var localeRequests: Int {
+        state.withLock { $0.localeRequests }
+    }
+
+    public var localeSettings: [MacOSLocale] {
+        state.withLock { $0.localeSettings }
+    }
+
+    public func locale() async throws -> GuestLocaleState {
+        try await answer("locale/get")
+        let delay = state.withLock { state in
+            state.localeRequests += 1
+            return state.localeDelay
+        }
+        if delay > .zero {
+            try await Task.sleep(for: delay)
+        }
+        return try state.withLock { state in
+            guard let locale = state.locale else { throw state.localeFailure }
+            return locale
+        }
+    }
+
+    // Sets what the guest has, as the agent's child would, and reads it back.
+    public func setLocale(_ locale: MacOSLocale) async throws -> GuestLocaleSetting {
+        try await answer("locale/set")
+        return try state.withLock { state in
+            state.localeSettings.append(locale)
+            if let failure = state.setLocaleFailure { throw failure }
+            let lacks = state.localeLacks
+            let layouts = locale.keyboardLayouts.filter { !lacks.keyboardLayouts.contains($0) }
+            let set = GuestLocaleState(
+                timeZone: lacks.timeZone == nil ? locale.timeZone : (state.locale?.timeZone ?? "America/Los_Angeles"),
+                user: state.locale?.user, languages: locale.languages, locale: locale.locale,
+                inputSource: layouts.first, inputSourceKind: .layout, layout: layouts.first,
+                keyboardType: state.locale?.keyboardType, keyboardKind: state.locale?.keyboardKind)
+            state.locale = set
+            return GuestLocaleSetting(state: set, notSet: lacks)
         }
     }
 

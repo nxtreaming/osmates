@@ -6,8 +6,19 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
     public enum Field: String, Codable, Hashable, Sendable, CaseIterable {
         case name, user, password, passwordConfirmation, cpuCount, memorySize, diskSize, display, installationFile
         case image, userData
-        // A Windows machine's choices (ADR-0115).
+        // A Windows machine's edition and key (ADR-0115), and the languages, region, keyboards and time zone of a
+        // Windows or macOS machine (ADR-0125).
         case edition, productKey, language, region, keyboard, timeZone
+    }
+
+    // Why a macOS machine cannot take a keyboard layout (ADR-0125).
+    public enum MacKeyboardRefusal: String, Codable, Hashable, Sendable {
+        // Not among the Apple layouts this Mac has installed.
+        case notInstalled
+        // An input method or input mode, which the person adds in System Settings.
+        case inputMethod
+        // Another vendor's, which a new guest lacks.
+        case otherVendor
     }
 
     public enum Severity: String, Codable, Hashable, Sendable {
@@ -63,6 +74,19 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case tooManyKeyboards(maximum: Int)
         case unknownTimeZone
         case windowsChoicesNotForSystem
+        // A macOS machine's languages, region, keyboards and time zone (ADR-0125).
+        case unknownLanguage(String)
+        case tooManyLanguages(maximum: Int)
+        case unknownMacRegion(String)
+        case unknownMacTimeZone(String)
+        case unknownMacKeyboard(String, MacKeyboardRefusal)
+        // None of the layouts types Latin letters, and ABC joins them within the most a machine takes.
+        case keyboardsNeedLatin(maximum: Int)
+        // Windows installs one display language.
+        case oneDisplayLanguage
+        // Linux takes none yet; an IPSW older than macOS 27 asks in Setup Assistant.
+        case localeNotForSystem
+        case localeNeedsSetUp
         // Warnings.
         case memoryLeavesTheMacLittle(left: UInt64)
         case diskLargerThanFreeSpace(available: UInt64)
@@ -184,7 +208,37 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
             "Windows has no such time zone; give a Windows time zone such as W. Europe Standard Time, or an IANA "
                 + "zone such as Europe/Berlin."
         case .windowsChoicesNotForSystem:
-            "Edition, product key, language, region, keyboard and time zone are for Windows machines."
+            "Edition and product key are for Windows machines."
+        case .unknownLanguage(let tag) where tag.isEmpty:
+            "Give at least one language."
+        case .unknownLanguage(let tag):
+            "\(tag) is no language tag macOS takes: give BCP 47 tags such as en-GB, fr or zh-Hans, comma-separated."
+        case .oneDisplayLanguage:
+            "Windows installs one display language."
+        case .tooManyLanguages(let maximum):
+            "A macOS machine takes at most \(maximum) languages."
+        case .unknownMacRegion(let region):
+            "macOS has no region \(region): give a code such as GB, US or 150, or a locale such as en_GB."
+        case .unknownMacTimeZone(let zone):
+            "macOS has no time zone \(zone): give an IANA zone such as Europe/London."
+        case .unknownMacKeyboard(let entry, _) where entry.isEmpty:
+            "Give at least one keyboard layout."
+        case .unknownMacKeyboard(let entry, .notInstalled):
+            "macOS has no keyboard layout \(entry): give one of Apple's, such as ABC, US, British or "
+                + "com.apple.keylayout.French."
+        case .unknownMacKeyboard(let entry, .inputMethod):
+            "\(entry) is an input method, which you add in the machine's System Settings once it runs: give a keyboard "
+                + "layout of Apple's, such as ABC."
+        case .unknownMacKeyboard(let entry, .otherVendor):
+            "\(entry) is not one of Apple's layouts, which a new machine has: give one such as ABC or "
+                + "com.apple.keylayout.French."
+        case .keyboardsNeedLatin(let maximum):
+            "None of these layouts types Latin letters, so ABC joins them: give at most \(maximum), or one that types "
+                + "Latin letters."
+        case .localeNotForSystem:
+            "Language, region, keyboard and time zone are for macOS and Windows machines."
+        case .localeNeedsSetUp:
+            "An IPSW older than macOS 27 asks for the language, region, keyboard and time zone in Setup Assistant."
         case .memoryLeavesTheMacLittle(let left):
             "This leaves the Mac \(DiskGrowth.spoken(left)) of memory while the machine runs; it may become slow."
         case .diskLargerThanFreeSpace(let available):
@@ -199,11 +253,12 @@ extension MachineRequest {
     // Every problem with the request for its template on this Mac. `restoreImage` raises macOS's minimums to what an
     // IPSW asks; `freeSpace` is the library volume's, for a warning about the disk; `takenNames` are the names of the
     // machines and creations there are; `imageSize` is a disk image's, once it is known.
-    // `media` is what osmatesd read of a Windows ISO (ADR-0115).
+    // `media` is what osmatesd read of a Windows ISO (ADR-0115). `keyboardLayouts` are the Mac's installed layouts,
+    // without which a macOS machine's layouts are checked by their shape (ADR-0125).
     public func problems(
         template: MachineTemplate, host: HostCapacity, media: WindowsMediaReading? = nil,
         restoreImage: RestoreImage? = nil, freeSpace: UInt64? = nil,
-        takenNames: Set<String> = [], imageSize: UInt64? = nil
+        takenNames: Set<String> = [], imageSize: UInt64? = nil, keyboardLayouts: [HostKeyboardLayout]? = nil
     ) -> [MachineRequestProblem] {
         var problems: [MachineRequestProblem] = []
         if (try? MachineName.validate(name)) == nil {
@@ -269,6 +324,7 @@ extension MachineRequest {
         }
         problems += imageProblems(template: template)
         problems += windowsProblems(template: template, media: media)
+        problems += localeProblems(template: template, restoreImage: restoreImage, keyboardLayouts: keyboardLayouts)
         if userData != nil, !template.takesUserData {
             problems.append(MachineRequestProblem(.userData, .userDataNotForSystem))
         }
@@ -294,8 +350,33 @@ extension MachineRequest {
             // Only the edition, key and language depend on the media here; the host's defaults never fail.
             do {
                 _ = try WindowsSetup.resolve(
-                    windows ?? WindowsChoices(), productKey: productKey, media: media, host: WindowsSetup.anywhere,
-                    forAgent: creator != nil)
+                    windows ?? WindowsChoices(), locale: locale ?? LocaleChoices(), productKey: productKey,
+                    media: media, host: .anywhere, forAgent: creator != nil)
+                return []
+            } catch {
+                return error.problems
+            }
+        }
+    }
+
+    // Windows checks its locale against the ISO; macOS against the Mac's layouts, once a handed IPSW is known to
+    // provide an account. The Mac's own values fill only what the request leaves out, so they never fail (ADR-0125).
+    private func localeProblems(
+        template: MachineTemplate, restoreImage: RestoreImage?, keyboardLayouts: [HostKeyboardLayout]?
+    ) -> [MachineRequestProblem] {
+        guard let locale, !locale.isEmpty else { return [] }
+        switch template.system {
+        case .windows:
+            return []
+        case .linux:
+            return [MachineRequestProblem(.language, .localeNotForSystem)]
+        case .macOS:
+            if restoreImage?.providesAccount == false {
+                return [MachineRequestProblem(.language, .localeNeedsSetUp)]
+            }
+            do {
+                _ = try MacOSLocale.resolve(
+                    locale, host: .anywhere, installed: keyboardLayouts, forAgent: creator != nil)
                 return []
             } catch {
                 return error.problems

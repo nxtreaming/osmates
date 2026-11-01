@@ -64,7 +64,8 @@ struct OSMatesApp: App {
             service: service, jobs: service, reconnections: connection.interruptions, ssh: Self.ssh(),
             activation: LibraryModel.AppActivation(
                 isActive: { NSApp.isActive }, bringForward: { WorkerActivation.show(worker: $0.worker) },
-                askForAttention: { _ = NSApp.requestUserAttention(.informationalRequest) }))
+                askForAttention: { _ = NSApp.requestUserAttention(.informationalRequest) }),
+            hostLocale: SystemHostLocale())
         _library = State(initialValue: library)
         notifications.notices.library = library
         let registration = ServiceRegistration(

@@ -180,7 +180,7 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // A handed file that cannot install its system, found after its copy, which the creation discards (ADR-0104), or
     // before anything was recorded, without a creation (ADR-0115).
     case installationMediaRefused(creation: String?, file: String, WindowsMediaProblem)
-    // Nothing of the text was typed; with the machine whose password it was (ADR-0115).
+    // Nothing of the text was typed; with the machine whose password it was (ADR-0115, ADR-0125).
     case notTypeable(TypingRefusal, signingInTo: String? = nil)
     case restoreImageRefused(creation: String, file: String, RestoreImageProblem)
     // A write filled the volume, as a copy or a download does (ADR-0104).
@@ -714,12 +714,24 @@ extension ServiceError: CustomStringConvertible {
             problem.explanation(file: file, creation: creation)
         case .notTypeable(let refusal, nil):
             Self.notTyped(refusal)
+        // OSMates cannot type the password there, and macOS gives no way to change the login window's layout from
+        // outside (ADR-0125).
+        case .notTypeable(let refusal, _?) where refusal.isMacOS:
+            Explanation(
+                problem: Self.notTyped(refusal).problem, suggestion: "Sign in at the machine's window.",
+                kind: .wrongInput)
         case .notTypeable(.unknownLayout(let installed), _?):
             Explanation(
                 problem: Self.notTyped(.unknownLayout(installed: installed)).problem,
                 suggestion:
                     "Sign in to Windows yourself, or switch its keyboard back to the one it was installed with.",
                 kind: .wrongInput)
+        // US key positions, on either system.
+        case .notTypeable(.password(layout: nil), let machine?):
+            Explanation(
+                problem: Self.notTyped(.password(layout: nil)).problem,
+                suggestion: "Change the machine's password to one a US keyboard types, then give OSMates the new one.",
+                actions: [.setPassword(machine: machine)], kind: .wrongInput)
         case .notTypeable(let refusal, let machine?):
             Explanation(
                 problem: Self.notTyped(refusal).problem,
@@ -771,27 +783,52 @@ extension ServiceError: CustomStringConvertible {
     private static func notTyped(_ refusal: TypingRefusal) -> Explanation {
         switch refusal {
         case .character(let character, let layout):
-            let on = layout.map { "the guest's keyboard layout (\($0))" } ?? "a US keyboard layout"
+            let on = layout.map { "the guest's keyboard layout (\($0.id))" } ?? "a US keyboard layout"
             return Explanation(
                 problem: "Nothing was typed: \(Self.shown(character)) cannot be typed on \(on) with one key.",
-                suggestion: "Paste the text instead.", kind: .wrongInput)
+                suggestion: refusal.isMacOS
+                    ? "Paste the text, or switch the machine's Input menu to a Latin layout such as ABC."
+                    : "Paste the text instead.",
+                kind: .wrongInput)
         case .password(let layout):
-            let on = layout.map { "the guest's keyboard layout (\($0))" } ?? "a US keyboard layout"
+            let on = layout.map { "the guest's keyboard layout (\($0.id))" } ?? "a US keyboard layout"
             return Explanation(
                 problem: "Nothing was typed: the password has a character that cannot be typed on \(on) with one key.",
                 suggestion: "Change the password to one the keyboard types.", kind: .wrongInput)
-        case .unknownLayout(let installed):
+        case .unknownLayout(.macOS(let installed)):
+            return Explanation(
+                problem: "Nothing was typed: the guest agent did not say which keyboard layout macOS uses, and its "
+                    + "set-up chose \(installed).",
+                suggestion: "Paste the text, or try again once the agent answers.", kind: .wrongInput)
+        case .unknownLayout(.windows(let installed)):
             let name = WindowsKeyboards.keyboard(installed)?.name ?? installed
             return Explanation(
                 problem: "Nothing was typed: the guest cannot tell its keyboard layout, and Windows was installed with "
                     + "the \(name) keyboard (\(installed)).",
                 suggestion: "Paste the text instead.", kind: .wrongInput)
         case .tooLong(let duration, let layout):
-            let on = layout.map { " on the guest's keyboard layout (\($0))" } ?? ""
+            let on = layout.map { " on the guest's keyboard layout (\($0.id))" } ?? ""
             return Explanation(
                 problem: "Nothing was typed: typing this takes \(duration.spoken)\(on), more than the "
                     + "\(InputAction.maximumTypingDuration.spoken) a request may type.",
                 suggestion: "Type it in parts, or paste it.", kind: .wrongInput)
+        case .inputMethod(let source):
+            return Explanation(
+                problem: "Nothing was typed: macOS in the guest types through the input method \(guest: source), which "
+                    + "turns keys into other text.",
+                suggestion: "Paste the text, or choose a keyboard layout in the machine's Input menu.",
+                kind: .wrongInput)
+        case .layoutNotOnThisMac(let layout):
+            return Explanation(
+                problem: "Nothing was typed: this Mac lacks \(guest: layout), the keyboard layout macOS in the guest "
+                    + "uses, so OSMates cannot tell its keys.",
+                suggestion: "Paste the text, or switch the machine's Input menu to a layout from Apple.",
+                kind: .wrongInput)
+        case .loginWindow(let installed):
+            return Explanation(
+                problem: "Nothing was typed: the machine shows its login window, whose keyboard OSMates cannot read, "
+                    + "and its set-up chose \(installed).",
+                suggestion: "Sign in at the machine's window.", kind: .wrongInput)
         }
     }
 

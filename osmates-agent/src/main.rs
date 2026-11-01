@@ -21,6 +21,7 @@ mod install;
 mod keyboard;
 #[cfg(unix)]
 mod local_folder;
+mod locale;
 mod network;
 mod power;
 #[cfg(windows)]
@@ -54,7 +55,8 @@ use std::process::ExitCode;
 // registers Rosetta once for the boot unit (ADR-0134). In macOS, `setup` serves the host once on port 1024 as the
 // account while a new machine is created (ADR-0080), the LaunchAgent runs `session` in each user's session for the
 // accessibility tree, and that helper runs `session trusted` to learn whether a new process of its code is trusted
-// (ADR-0081).
+// (ADR-0081), and `session locale [--set]` to read and set the account's languages, region and keyboard in a new
+// process (ADR-0125).
 #[cfg(unix)]
 fn main() -> ExitCode {
     #[cfg(feature = "build-variant")]
@@ -72,6 +74,8 @@ fn main() -> ExitCode {
         #[cfg(target_os = "macos")]
         Some(Mode::Trusted) => ExitCode::from(helper::report_trust()),
         Some(Mode::Host(rest)) => host::command::run(rest),
+        #[cfg(target_os = "macos")]
+        Some(Mode::Locale { set }) => ExitCode::from(helper::report_locale(set)),
         Some(Mode::Workspace(rest)) => match workspace::run(rest) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
@@ -99,6 +103,10 @@ enum Mode<'a> {
     #[cfg(target_os = "macos")]
     Trusted,
     Host(&'a [&'a str]),
+    #[cfg(target_os = "macos")]
+    Locale {
+        set: bool,
+    },
     Workspace(&'a [&'a str]),
 }
 
@@ -115,13 +123,17 @@ fn mode<'a>(arguments: &'a [&'a str]) -> Option<Mode<'a>> {
         #[cfg(target_os = "macos")]
         ["session", "trusted"] => Some(Mode::Trusted),
         ["host", rest @ ..] => Some(Mode::Host(rest)),
+        #[cfg(target_os = "macos")]
+        ["session", "locale"] => Some(Mode::Locale { set: false }),
+        #[cfg(target_os = "macos")]
+        ["session", "locale", "--set"] => Some(Mode::Locale { set: true }),
         ["workspace", rest @ ..] => Some(Mode::Workspace(rest)),
         _ => None,
     }
 }
 
 #[cfg(target_os = "macos")]
-const USAGE: &str = "osmates-agent [setup | session [trusted] | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
+const USAGE: &str = "osmates-agent [setup | session [trusted | locale [--set]] | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
 #[cfg(all(unix, not(target_os = "macos")))]
 const USAGE: &str = "osmates-agent [rosetta | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
 
@@ -259,6 +271,17 @@ mod tests {
         assert_eq!(mode(&["session"]), Some(Mode::Session));
         #[cfg(target_os = "macos")]
         assert_eq!(mode(&["session", "trusted"]), Some(Mode::Trusted));
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            mode(&["session", "locale"]),
+            Some(Mode::Locale { set: false })
+        );
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            mode(&["session", "locale", "--set"]),
+            Some(Mode::Locale { set: true })
+        );
+        assert_eq!(mode(&["session", "locale", "--get"]), None);
         #[cfg(not(target_os = "macos"))]
         assert_eq!(mode(&["setup"]), None);
         #[cfg(not(target_os = "macos"))]

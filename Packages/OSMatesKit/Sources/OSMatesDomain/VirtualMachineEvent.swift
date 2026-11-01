@@ -366,11 +366,15 @@ public struct GuestAgentStatus: Codable, Hashable, Sendable {
     public var problem: HostText?
     // The worker's last check of the guest's network and clock (ADR-0078).
     public var readiness: GuestReadiness?
+    // A macOS guest's zone, languages, region and keyboard, read when asked (ADR-0125).
+    public var locale: GuestLocaleState?
+    // Whether this Mac has the layout the guest's keys go through, which OSMates types on; nil when not asked.
+    public var layoutOnThisMac: Bool?
 
     public init(
         identity: GuestAgentIdentity? = nil, guest: GuestInfo? = nil, session: GuestSessionState? = nil,
         update: GuestAgentUpdate? = nil, display: GuestDisplayState? = nil, problem: HostText? = nil,
-        readiness: GuestReadiness? = nil
+        readiness: GuestReadiness? = nil, locale: GuestLocaleState? = nil
     ) {
         self.identity = identity
         self.guest = guest
@@ -379,6 +383,7 @@ public struct GuestAgentStatus: Codable, Hashable, Sendable {
         self.display = display
         self.problem = problem
         self.readiness = readiness
+        self.locale = locale
     }
 }
 

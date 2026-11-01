@@ -35,9 +35,9 @@ import Testing
     // Letters that need a dead key and a base are refused whole, with nothing typed, and so is any other character
     // only a dead key shows: a layout may compose it with Space into another.
     @Test func refusesWhatNeedsAComposition() {
-        #expect(throws: TypingRefusal.character("ê", layout: "040C040C")) { try french.runs(typing: "aê") }
-        #expect(throws: TypingRefusal.character("¨", layout: "040C040C")) { try french.runs(typing: "a¨") }
-        #expect(throws: TypingRefusal.character("ß", layout: "040C040C")) { try french.runs(typing: "ß") }
+        #expect(throws: TypingRefusal.character("ê", layout: .windows("040C040C"))) { try french.runs(typing: "aê") }
+        #expect(throws: TypingRefusal.character("¨", layout: .windows("040C040C"))) { try french.runs(typing: "a¨") }
+        #expect(throws: TypingRefusal.character("ß", layout: .windows("040C040C"))) { try french.runs(typing: "ß") }
     }
 
     @Test func dropsEntriesItCannotUse() throws {

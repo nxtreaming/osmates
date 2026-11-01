@@ -57,6 +57,9 @@ struct MachineDetailView: View {
                 }
             }
             if let machine = item.configuration {
+                if let locale = machine.source?.macOSLocale {
+                    MacOSLocaleSection(locale: locale)
+                }
                 if let setup = machine.source?.windows {
                     WindowsSetupSection(setup: setup)
                 }
@@ -120,6 +123,9 @@ struct MachineDetailView: View {
                     }
                     LabeledContent("Guest Agent") {
                         AgentStatusText(agent: agent)
+                    }
+                    if let locale = agent.locale {
+                        GuestLocaleRows(locale: locale, onThisMac: agent.layoutOnThisMac)
                     }
                     if let allowed = agent.session?.isAccessibilityAllowed {
                         if allowed {
@@ -277,6 +283,40 @@ private struct AgentStatusText: View {
             Text("Not connected")
                 .foregroundStyle(.secondary)
                 .help(agent.problem?.description ?? "")
+        }
+    }
+}
+
+// What the guest reads now, through the documented readers; every value is the guest's, a layout named as this Mac
+// names its copy (ADR-0125).
+private struct GuestLocaleRows: View {
+    @Environment(LibraryModel.self) private var library
+    let locale: GuestLocaleState
+    let onThisMac: Bool?
+
+    var body: some View {
+        LabeledContent("Time Zone", value: locale.timeZone)
+        if let languages = locale.languages, !languages.isEmpty {
+            LabeledContent("Languages", value: languages.map(CreationText.language).formatted(.list(type: .and)))
+        }
+        if let region = locale.locale {
+            LabeledContent("Region", value: CreationText.region(region))
+        }
+        if let layout = locale.layout {
+            LabeledContent("Keyboard") {
+                Text(verbatim: library.keyboardLayoutNames[layout] ?? GuestText.escaped(layout))
+                    .textSelection(.enabled)
+            }
+            .task { await library.loadKeyboardLayoutNames() }
+            if let kind = locale.inputSourceKind, kind != .layout {
+                Text("OSMates pastes text while the machine types through an input method.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else if onThisMac == false {
+                Text("This Mac lacks the layout, so OSMates pastes text there.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }

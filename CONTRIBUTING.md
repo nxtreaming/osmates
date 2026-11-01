@@ -47,7 +47,14 @@ written or snapshotted; never start it. A change to how macOS installs, the crea
 engine or the restore image's handling, runs the suite without `OSMATES_MACOS_BASE`. A change to a file of that list
 makes the base stale on its own, and the next `make macos-base` makes it again, which runs the creation's checks. Once
 a base is made, the image's entry in the cache can go: an install or a new base downloads it again
-([ADR-0112](docs/adr/0112-the-macos-suite-runs-on-a-clone-of-a-base-install.md)). `OSMATES_UPDATE_MACOS_SOURCE`,
+([ADR-0112](docs/adr/0112-the-macos-suite-runs-on-a-clone-of-a-base-install.md)). The base's set-up pins languages
+en-US and en-GB, region GB, Europe/London and the Dvorak layout, each other than a Mac set up as the project's is, so the
+suite's `checksTheLocale` proves the set-up set them and its typing, shortcuts, paste and sign-in all go through
+Dvorak's map. `OSMATES_MACOS_LOCALE=1` beside `OSMATES_MACOS_IPSW` runs `IntegrationTests.MacOSLocale`
+(`INTEGRATION_FILTER=IntegrationTests/MacOSLocale/`), which installs a French machine of its own; without it the test is
+skipped, even when named
+([ADR-0125](docs/adr/0125-a-new-macos-machine-takes-its-language-region-time-zone-and-keyboard-in-its-set-up.md)).
+`OSMATES_UPDATE_MACOS_SOURCE`,
 `OSMATES_MACOS_QUEUE_MACHINE`, whose `IntegrationTests.MacOSQueue` needs `OSMATES_TWO_GUESTS=1`, and
 `OSMATES_UITEST_MACOS_MACHINE` can name the base, which each clones. The suite also checks the forwards
 `IntegrationTests.MacOSForwards` checks, once its sshd runs. Its `elements` step

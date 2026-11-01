@@ -6,7 +6,7 @@ pub mod wire;
 #[cfg(target_os = "macos")]
 pub mod macos;
 #[cfg(target_os = "macos")]
-pub use macos::{Resident, listen, report_trust, serve_session};
+pub use macos::{Resident, listen, report_locale, report_trust, serve_session};
 
 #[cfg(any(windows, test))]
 mod windows;

@@ -684,6 +684,10 @@ impl Resident {
     pub fn call(&self, method: &str, params: Value, data: &[u8], wait: Duration) -> Outcome {
         registry().call(self.uid, &self.user, method, params, data, wait)
     }
+
+    pub fn user(&self) -> &str {
+        &self.user
+    }
 }
 
 fn read_allowed(registry: &Registry, uid: u32, user: &str) -> Option<bool> {
@@ -714,6 +718,9 @@ pub trait Host: Send + Sync + 'static {
     fn end(&self, code: i32);
     // The accessibility thread's worker, made on that thread.
     fn accessibility(&self) -> Worker;
+    // `session locale`, a new process that reads the account's languages, region and keyboard, after setting them
+    // when given values (ADR-0125).
+    fn locale(&self, set: Option<Value>) -> Result<Value, RpcError>;
 }
 
 pub type Worker = Box<dyn FnMut(Job, Instant) -> Result<Value, RpcError>>;
@@ -1010,6 +1017,15 @@ impl<H: Host> Session<H> {
                     Err(error) => self.answer(connection, call.id, Err(error)),
                 },
                 "tree" | "act" => self.accessibility(connection, call),
+                // Off the connection's thread: the child takes up to CHILD_LIMIT.
+                "locale" | "setLocale" => {
+                    let session = Arc::clone(self);
+                    let set = (call.method == "setLocale").then_some(call.params);
+                    thread::spawn(move || {
+                        let outcome = session.host.locale(set);
+                        session.answer(connection, call.id, outcome);
+                    });
+                }
                 method => self.answer(
                     connection,
                     call.id,
@@ -1154,6 +1170,38 @@ impl Host for System {
         std::process::exit(code);
     }
 
+    fn locale(&self, set: Option<Value>) -> Result<Value, RpcError> {
+        let executable = own_executable()
+            .ok_or_else(|| failed("cannot find the helper's own executable".into()))?;
+        let executable = executable.to_string_lossy();
+        let input = set.map(|values| serde_json::to_vec(&values).expect("values always serialise"));
+        let arguments: &[&str] = if input.is_some() {
+            &["session", "locale", "--set"]
+        } else {
+            &["session", "locale"]
+        };
+        let ran = crate::locale::macos::run(
+            &executable,
+            arguments,
+            input,
+            crate::locale::macos::CHILD_LIMIT,
+        )?;
+        if !ran.status.success() {
+            return Err(failed(format!(
+                "the locale's child {}: {}",
+                ran.status,
+                crate::locale::output(&ran.errors)
+            )));
+        }
+        let line = ran
+            .output
+            .split(|byte| *byte == b'\n')
+            .next()
+            .unwrap_or_default();
+        serde_json::from_slice(line)
+            .map_err(|error| failed(format!("the locale's child printed {error}")))
+    }
+
     fn accessibility(&self) -> Worker {
         use std::hash::{BuildHasher, Hasher, RandomState};
         let seed = RandomState::new().build_hasher().finish();
@@ -1173,6 +1221,11 @@ pub fn report_trust() -> u8 {
         Ok(false) => 1,
         Err(_) => 2,
     }
+}
+
+// `session locale [--set]`, which the helper starts per call (ADR-0125).
+pub fn report_locale(setting: bool) -> u8 {
+    crate::locale::macos::child(setting)
 }
 
 // The LaunchAgent's process, in the user's session: it ends with 0 once its executable changed on disk, for launchd to

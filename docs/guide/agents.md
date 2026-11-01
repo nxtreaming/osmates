@@ -156,6 +156,8 @@ The tools cover machines, snapshots, programs, files, workspaces and the clipboa
 - An error result says what failed and what to do, in its text and as `error.message`. Its `error` lists `actions`: the calls that may fix it, with the arguments the agent gives itself as `needs`. One marked `destructive` discards something, such as saved memory, so agents run it only when you asked.
 - A macOS machine's `vm_start` and `vm_run` wait while two macOS machines run, and the job's progress says for which. `queue: false` refuses instead.
 - One call types for at most 30 seconds.
+- Text types on the guest's keyboard layout. On macOS a letter or digit with ⌘ or Control, and the paste shortcut, go to the key that gives that letter there, so ⌘V pastes on Dvorak or French. `type_text` pastes what the layout cannot type, such as text under a macOS input method.
+- A macOS machine's `vm_info` says its time zone, the signed-in account's languages and region, and its keyboard, with only the observe scope. A macOS machine an agent makes types on U.S.
 - A scroll of whole notches turns the wheel a detent each. On OSMates' own engine, a part of a notch, or of 100 pixels, scrolls that part in a guest that scrolls by parts.
 - Agents sign in with the password in your Keychain, through `vm_sign_in`. It never appears in a tool result.
 - Keys and buttons a session holds go up when its `osmates mcp` ends, even when it's killed. An action that's still on its way when it's killed is dropped.

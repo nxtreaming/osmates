@@ -91,16 +91,19 @@ import Testing
     let vietnam = FakeHostLocale.vietnam
 
     func resolve(
-        _ choices: WindowsChoices = WindowsChoices(), key: String? = nil, host: HostLocale? = nil,
-        media: WindowsMedia? = nil, forAgent: Bool = false
+        _ choices: WindowsChoices = WindowsChoices(), locale: LocaleChoices = LocaleChoices(), key: String? = nil,
+        host: HostLocale? = nil, media: WindowsMedia? = nil, forAgent: Bool = false
     ) throws(WindowsChoiceProblems) -> WindowsSetup {
         try WindowsSetup.resolve(
-            choices, productKey: key, media: media ?? self.media, host: host ?? vietnam, forAgent: forAgent)
+            choices, locale: locale, productKey: key, media: media ?? self.media, host: host ?? vietnam,
+            forAgent: forAgent)
     }
 
-    func problems(_ choices: WindowsChoices, key: String? = nil) -> [MachineRequestProblem] {
+    func problems(
+        _ choices: WindowsChoices = WindowsChoices(), locale: LocaleChoices = LocaleChoices(), key: String? = nil
+    ) -> [MachineRequestProblem] {
         do {
-            _ = try resolve(choices, key: key)
+            _ = try resolve(choices, locale: locale, key: key)
             return []
         } catch {
             return error.problems
@@ -148,8 +151,12 @@ import Testing
 
     @Test func aLanguageTheImageLacksListsItsOwn() {
         #expect(
-            problems(WindowsChoices(language: "de-DE")) == [
+            problems(locale: LocaleChoices(languages: ["de-DE"])) == [
                 MachineRequestProblem(.language, .languageNotOnMedia(available: ["en-US"]))
+            ])
+        #expect(
+            problems(locale: LocaleChoices(languages: ["en-US", "de-DE"])) == [
+                MachineRequestProblem(.language, .oneDisplayLanguage)
             ])
     }
 
@@ -164,9 +171,10 @@ import Testing
             let setup = try resolve(host: host(language, script, region))
             #expect(setup.region == tag && setup.regionSource == source, "\(language ?? "") \(region ?? "")")
         }
-        #expect(try resolve(WindowsChoices(region: "EN-de")).region == "en-DE")
+        #expect(try resolve(locale: LocaleChoices(region: "EN-de")).region == "en-DE")
         for refused in ["en", "en-VN"] {
-            #expect(problems(WindowsChoices(region: refused)) == [MachineRequestProblem(.region, .unknownRegion)])
+            #expect(
+                problems(locale: LocaleChoices(region: refused)) == [MachineRequestProblem(.region, .unknownRegion)])
         }
         #expect(WindowsLocales.listed("en-VN") == nil)
     }
@@ -185,9 +193,10 @@ import Testing
             try resolve(host: mac, media: WindowsMediaSamples.german26300).keyboards == [
                 "0407:0000040C", "0407:00000409",
             ])
-        #expect(try resolve(WindowsChoices(keyboards: ["00000419"])).keyboards == ["0409:00000409", "0409:00000419"])
-        #expect(try resolve(WindowsChoices(keyboards: ["00000411"])).keyboards == ["0409:00000411"])
-        #expect(try resolve(WindowsChoices(keyboards: ["0409:0000040C", "fr"])).keyboards == ["0409:0000040C"])
+        #expect(
+            try resolve(locale: LocaleChoices(keyboards: ["00000419"])).keyboards == ["0409:00000409", "0409:00000419"])
+        #expect(try resolve(locale: LocaleChoices(keyboards: ["00000411"])).keyboards == ["0409:00000411"])
+        #expect(try resolve(locale: LocaleChoices(keyboards: ["0409:0000040C", "fr"])).keyboards == ["0409:0000040C"])
         mac.keyboards = ["ABC", "French", "German", "Russian", "British", "Dvorak", "Swedish", "Italian", "Spanish"].map
         {
             HostKeyboardLayout(id: "com.apple.keylayout.\($0)", languages: [], isASCIICapable: true)
@@ -195,17 +204,18 @@ import Testing
         #expect(try resolve(host: mac).keyboards.count == 8)
         #expect(try resolve(host: mac, forAgent: true).keyboards == ["0409:00000409"])
         #expect(
-            problems(WindowsChoices(keyboards: ["0000FFFF"])) == [
+            problems(locale: LocaleChoices(keyboards: ["0000FFFF"])) == [
                 MachineRequestProblem(.keyboard, .unknownKeyboard("0000FFFF"))
             ])
         #expect(
             problems(
-                WindowsChoices(
+                locale: LocaleChoices(
                     keyboards: Array(repeating: "x", count: 1) + WindowsKeyboards.all.prefix(9).map(\.identifier)))
                 == [MachineRequestProblem(.keyboard, .unknownKeyboard("x"))])
         #expect(
             problems(
-                WindowsChoices(keyboards: WindowsKeyboards.all.filter(\.isASCIICapable).prefix(9).map(\.identifier)))
+                locale: LocaleChoices(
+                    keyboards: WindowsKeyboards.all.filter(\.isASCIICapable).prefix(9).map(\.identifier)))
                 == [MachineRequestProblem(.keyboard, .tooManyKeyboards(maximum: 8))])
     }
 
@@ -218,9 +228,14 @@ import Testing
         mars.timeZone = "Mars/Base"
         let unmapped = try resolve(host: mars)
         #expect(unmapped.timeZone == "UTC" && unmapped.timeZoneSource == .unmapped)
-        #expect(try resolve(WindowsChoices(timeZone: "Europe/Berlin")).timeZone == "W. Europe Standard Time")
-        #expect(try resolve(WindowsChoices(timeZone: "w. europe standard time")).timeZone == "W. Europe Standard Time")
-        #expect(problems(WindowsChoices(timeZone: "Mars/Base")) == [MachineRequestProblem(.timeZone, .unknownTimeZone)])
+        #expect(try resolve(locale: LocaleChoices(timeZone: "Europe/Berlin")).timeZone == "W. Europe Standard Time")
+        #expect(
+            try resolve(locale: LocaleChoices(timeZone: "w. europe standard time")).timeZone
+                == "W. Europe Standard Time")
+        #expect(
+            problems(locale: LocaleChoices(timeZone: "Mars/Base")) == [
+                MachineRequestProblem(.timeZone, .unknownTimeZone)
+            ])
         #expect(try resolve().clockOffset(at: .now) == RealTimeClockOffset(seconds: 25200))
     }
 

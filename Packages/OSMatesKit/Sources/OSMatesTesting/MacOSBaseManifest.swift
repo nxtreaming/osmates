@@ -29,8 +29,12 @@ public struct MacOSBaseManifest: Codable, Hashable, Sendable, IntegrationBaseMan
         "Packages/OSMatesKit/Sources/OSMatesApplication/UseCases/RunnerMacOSSetUp.swift",
         "Packages/OSMatesKit/Sources/OSMatesDomain/MacGuestTools.swift",
         "Packages/OSMatesKit/Sources/OSMatesDomain/MacScreenText.swift",
+        "Packages/OSMatesKit/Sources/OSMatesDomain/MacOSLocale.swift",
         "osmates-agent/src/setup.rs",
         "osmates-agent/src/install.rs",
+        "osmates-agent/src/locale.rs",
+        "osmates-agent/src/locale/macos.rs",
+        "osmates-agent/src/helper/macos.rs",
         "osmates-agent/macos/postinstall",
         "osmates-agent/macos/com.osmates.agent.plist",
         "osmates-agent/macos/com.osmates.agent.session.plist",
@@ -39,7 +43,7 @@ public struct MacOSBaseManifest: Codable, Hashable, Sendable, IntegrationBaseMan
         "scripts/package-mac-agent.sh",
     ]
 
-    // The account the creation makes and what its set-up runs.
+    // The account the creation makes, what its set-up runs, and the locale it sets.
     public struct SetUp: Hashable, Sendable {
         public var user: String
         public var password: String
@@ -47,6 +51,14 @@ public struct MacOSBaseManifest: Codable, Hashable, Sendable, IntegrationBaseMan
         public var command: String
         public var installArguments: [String]
         public var package: String
+        public var locale: LocaleChoices
+
+        // Each value other than the Mac's that runs the suite, en-VN and vi-VN, VN, Asia/Ho_Chi_Minh and ABC, so a
+        // clone's checks prove the set-up set them; two languages tell the write from provisioning's one, and Dvorak
+        // moves every letter, so the suite's typing and shortcuts go through its map (ADR-0125).
+        public static let pinnedLocale = LocaleChoices(
+            languages: ["en-US", "en-GB"], region: "GB", keyboards: ["com.apple.keylayout.Dvorak"],
+            timeZone: "Europe/London")
 
         public init(user: String, password: String) {
             self.user = user
@@ -55,6 +67,7 @@ public struct MacOSBaseManifest: Codable, Hashable, Sendable, IntegrationBaseMan
             command = MacGuestTools.setUpCommand
             installArguments = MacGuestTools.installArguments
             package = MacGuestTools.package
+            locale = Self.pinnedLocale
         }
 
         private struct Fingerprinted: Encodable {
@@ -64,6 +77,7 @@ public struct MacOSBaseManifest: Codable, Hashable, Sendable, IntegrationBaseMan
             var command: String
             var installArguments: [String]
             var package: String
+            var locale: LocaleChoices
         }
 
         // The password counts by its SHA-256.
@@ -73,7 +87,7 @@ public struct MacOSBaseManifest: Codable, Hashable, Sendable, IntegrationBaseMan
             let fingerprinted = Fingerprinted(
                 user: user, passwordSHA256: IntegrationBase.hex(SHA256.hash(data: Data(password.utf8))),
                 enablesRemoteLogin: enablesRemoteLogin, command: command, installArguments: installArguments,
-                package: package)
+                package: package, locale: locale)
             return IntegrationBase.hex(SHA256.hash(data: (try? encoder.encode(fingerprinted)) ?? Data()))
         }
     }

@@ -148,7 +148,7 @@ enum AgentRepliesFuzz {
 
     enum Program: Int, CaseIterable {
         case hello, info, files, process, clipboard, tree, tunnel, shares, disk, network, controllers, session, drag
-        case keyboard, rosetta, host
+        case keyboard, rosetta, host, locale
     }
 
     // The guest's end, which answers each request with the next reply and hangs up once they run out, or once no
@@ -367,6 +367,11 @@ enum AgentRepliesFuzz {
                         GuestHostCallID(String(repeating: "0", count: 32))!, GuestHostAnswer(.done, "done"))
                 },
             ]
+        case .locale:
+            [
+                Call(name: "locale/get") { _ = try await $0.locale() },
+                Call(name: "locale/set") { _ = try await $0.setLocale(FakeHostLocale.london) },
+            ]
         }
     }
 
@@ -428,6 +433,11 @@ enum AgentRepliesFuzz {
                 ],
             ],
         ]
+        let locale: [String: Any] = [
+            "timeZone": "Europe/London", "user": "ana", "languages": ["en-US", "en-GB"], "locale": "en_GB",
+            "inputSource": "com.apple.keylayout.Dvorak", "inputSourceKind": "layout",
+            "layout": "com.apple.keylayout.Dvorak", "keyboardType": 40, "keyboardKind": "ansi",
+        ]
         let keys: [[String: Any]] = [
             ["scan": 0x10, "vk": 0x41, "shift": false, "altgr": false, "text": "a", "dead": false],
             ["scan": 0x0B, "vk": 0x30, "shift": false, "altgr": true, "text": "@", "dead": false],
@@ -468,6 +478,15 @@ enum AgentRepliesFuzz {
                             "jsonrpc": "2.0", "id": 3,
                             "error": ["code": -32007, "message": "the guest turned off its binfmt_misc entry rosetta"],
                         ]),
+                    ])),
+            FuzzSeed(
+                "locale",
+                program(
+                    .locale,
+                    [
+                        result(2, locale),
+                        result(
+                            3, locale.merging(["notSet": ["keyboardLayouts": ["com.apple.keylayout.Dvorak"]]]) { $1 }),
                     ])),
             FuzzSeed(
                 "hello-older-version",

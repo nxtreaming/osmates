@@ -1,32 +1,90 @@
 import Foundation
 import OSMatesDomain
 
-// Text on the guest's keyboard layout, and Windows shortcuts by its letters (ADR-0115).
+// How the worker types on the guest's layout: Windows' map from its agent (ADR-0115), or the Mac's copy of a macOS
+// guest's layout with what refuses before any key (ADR-0125).
+enum GuestTyping: Sendable {
+    case windows(GuestKeyboardLayout)
+    case macOS(MacTyping)
+}
+
+struct MacTyping: Hashable, Sendable {
+    // Nil types as U.S.
+    var map: MacKeyMap?
+    // Why text is refused, and why letter and digit shortcuts with Command or Control are.
+    var text: TypingRefusal?
+    var shortcuts: TypingRefusal?
+}
+
+// Text on the guest's keyboard layout, and shortcuts by its letters (ADR-0115, ADR-0125).
 extension VirtualMachineRunner {
-    // A Windows guest's layout, asked before the input turn so that the request holds nobody: within 2 s, or for
-    // osmatesd's own presses within 15 s while the agent connects. Any failure is no map.
-    func guestLayout(for actions: [InputAction], by caller: InputCaller) async -> GuestKeyboardLayout? {
-        guard caller != .window, assignment?.spec.guestSystem == .windows, InputAction.needsGuestLayout(actions) else {
+    // Asked before the input turn so that the request holds nobody: within 2 s, or for osmatesd's own presses within
+    // 15 s while the agent connects. Any failure is no answer. A macOS set-up's boot types without asking: provisioning
+    // gives U.S. or ABC, and its locale step comes after its keys.
+    func guestLayout(for actions: [InputAction], by caller: InputCaller) async -> GuestTyping? {
+        guard caller != .window else { return nil }
+        switch assignment?.spec.guestSystem {
+        case .windows?:
+            guard InputAction.needsGuestLayout(actions, holding: heldModifiers(of: caller)) else { return nil }
+            return await askGuest(by: caller) { try await $0.keyboardLayout() }.map(GuestTyping.windows)
+        case .macOS?:
+            guard hostLocale != nil, !setsUpMacOS,
+                InputAction.needsGuestLayout(actions, holding: heldModifiers(of: caller), pasting: true)
+            else { return nil }
+            return .macOS(await macTyping(for: await askGuest(by: caller) { try await $0.locale() }))
+        case .linux?, nil:
             return nil
         }
+    }
+
+    private func askGuest<Answer: Sendable>(
+        by caller: InputCaller, _ ask: @escaping @Sendable (any GuestAgent) async throws -> Answer
+    ) async -> Answer? {
         if caller == .osmatesd {
             let wait = InputAction.signInLayoutWait
             return try? await Self.withTimeout(wait) {
-                try await self.withGuestAgent(waiting: wait) { try await $0.keyboardLayout() }
+                try await self.withGuestAgent(waiting: wait) { try await ask($0) }
             }
         }
         guard let agent = readyAgent() else { return nil }
-        return try? await Self.withTimeout(InputAction.layoutWait) { try await agent.keyboardLayout() }
+        return try? await Self.withTimeout(InputAction.layoutWait) { try await ask(agent) }
+    }
+
+    // The account's layout when one is signed in, the lock screen included. Without one, nothing reads the login
+    // window's layout, which the person can change: only a set-up of U.S. or ABC, or none, types as U.S. there. An
+    // account whose layout the agent could not read is no login window.
+    func macTyping(for state: GuestLocaleState?) async -> MacTyping {
+        let other = (assignment?.spec.guestKeyboards ?? []).first { !MacKeyMap.typesAsUS($0) }
+        guard let state, state.user != nil, let layout = state.layout else {
+            guard let other else { return MacTyping() }
+            let signedOut = state != nil && state?.user == nil
+            let refusal: TypingRefusal =
+                signedOut ? .loginWindow(installed: other) : .unknownLayout(installed: .macOS(other))
+            return MacTyping(text: refusal, shortcuts: refusal)
+        }
+        var typing = MacTyping()
+        if !MacKeyMap.typesAsUS(layout) {
+            guard MacKeyMap.isLayoutID(layout),
+                let map = await hostLocale?.keyMap(of: layout, keyboardType: state.keyboardType)
+            else {
+                let refusal = TypingRefusal.layoutNotOnThisMac(GuestText.escaped(layout))
+                return MacTyping(text: refusal, shortcuts: refusal)
+            }
+            typing.map = map
+        }
+        if let kind = state.inputSourceKind, kind != .layout {
+            typing.text = .inputMethod(GuestText.escaped(state.inputSource ?? layout))
+        }
+        return typing
     }
 
     // In the input turn, before the first send: each text as one action of runs on the layout, or as US keystrokes
-    // where US is the guest's, or nothing at all; letter and digit shortcuts by the layout's virtual keys. The worker
+    // where US is the guest's, or nothing at all; letter and digit shortcuts by the layout's letters. The worker
     // checks the bound on what it maps, but for its own presses (ADR-0066 point 8).
-    func mapped(_ actions: [InputAction], on layout: GuestKeyboardLayout?, by caller: InputCaller) throws
-        -> [InputAction]
-    {
+    func mapped(_ actions: [InputAction], on typing: GuestTyping?, by caller: InputCaller) throws -> [InputAction] {
         guard caller != .window else { return actions }
-        var holding = Set<KeyModifier>()
+        // The caller's modifiers from earlier requests, and this request's key downs and ups.
+        var holding = heldModifiers(of: caller)
         var mapped: [InputAction] = []
         // Kept only once the whole request maps; a mapped key counts as down while this request or the caller holds it.
         var keys = shortcutKeys[caller] ?? [:]
@@ -35,20 +93,19 @@ extension VirtualMachineRunner {
         for action in actions {
             switch action {
             case .type(let text):
-                mapped.append(try typed(text, on: layout))
+                mapped.append(try typed(text, on: typing))
             case .press(var keystroke):
-                if let layout, !keystroke.modifiers.isDisjoint(with: Self.shortcutModifiers) {
-                    keystroke.key = Self.shortcutKey(keystroke.key, on: layout)
+                if let shortcut = try Self.shortcutKey(
+                    keystroke.key, holding: keystroke.modifiers.union(holding), on: typing)
+                {
+                    keystroke.key = shortcut
                 }
                 mapped.append(.press(keystroke))
             case .keyDown(let key):
                 if let modifier = key.modifier {
                     holding.insert(modifier)
                     mapped.append(action)
-                } else if let layout, key.isLetterOrDigit,
-                    !holding.union(heldModifiers(of: caller)).isDisjoint(with: Self.shortcutModifiers)
-                {
-                    let pressed = Self.shortcutKey(key, on: layout)
+                } else if let pressed = try Self.shortcutKey(key, holding: holding, on: typing) {
                     keys[key] = pressed
                     pressedHere.insert(pressed)
                     mapped.append(.keyDown(pressed))
@@ -66,6 +123,11 @@ extension VirtualMachineRunner {
                 } else {
                     mapped.append(action)
                 }
+            case .paste:
+                if case .macOS(let mac)? = typing, let refusal = mac.shortcuts {
+                    throw ServiceError.notTypeable(refusal)
+                }
+                mapped.append(action)
             default:
                 mapped.append(action)
             }
@@ -73,26 +135,40 @@ extension VirtualMachineRunner {
         if caller != .osmatesd, mapped.contains(where: { if case .keystrokes = $0 { true } else { false } }) {
             let duration = InputAction.typingDuration(of: mapped) + InputAction.approach(of: mapped)
             if duration > InputAction.maximumTypingDuration {
-                throw ServiceError.notTypeable(.tooLong(duration, layout: layout?.layout))
+                throw ServiceError.notTypeable(.tooLong(duration, layout: typing?.layout))
             }
         }
         shortcutKeys[caller] = keys.isEmpty ? nil : keys
         return mapped
     }
 
-    private func typed(_ text: String, on layout: GuestKeyboardLayout?) throws -> InputAction {
-        if let layout {
+    private func typed(_ text: String, on typing: GuestTyping?) throws -> InputAction {
+        switch typing {
+        case .windows(let layout)?:
             do {
                 return .keystrokes(try layout.runs(typing: text))
             } catch {
                 throw ServiceError.notTypeable(error)
             }
-        }
-        // Without a map, only a guest installed with US, or one OSMates did not install, takes US keystrokes.
-        if assignment?.spec.guestSystem == .windows, let installed = assignment?.spec.guestKeyboard,
-            installed.caseInsensitiveCompare(WindowsKeyboards.us) != .orderedSame
-        {
-            throw ServiceError.notTypeable(.unknownLayout(installed: installed))
+        case .macOS(let mac)?:
+            if let refusal = mac.text {
+                throw ServiceError.notTypeable(refusal)
+            }
+            if let map = mac.map {
+                do {
+                    return .keystrokes(try map.runs(typing: text))
+                } catch {
+                    throw ServiceError.notTypeable(error)
+                }
+            }
+        case nil:
+            // Without a map, only a Windows guest installed with US, or one OSMates did not install, takes US
+            // keystrokes.
+            if assignment?.spec.guestSystem == .windows, let installed = assignment?.spec.guestKeyboards?.first,
+                installed.caseInsensitiveCompare(WindowsKeyboards.us) != .orderedSame
+            {
+                throw ServiceError.notTypeable(.unknownLayout(installed: .windows(installed)))
+            }
         }
         if let character = text.first(where: { !USKeyboardLayout.canType(String($0)) }) {
             throw ServiceError.notTypeable(.character(String(character), layout: nil))
@@ -100,13 +176,75 @@ extension VirtualMachineRunner {
         return .type(text)
     }
 
-    private static let shortcutModifiers: Set<KeyModifier> = [.control, .option, .command]
-
-    private static func shortcutKey(_ key: Key, on layout: GuestKeyboardLayout) -> Key {
-        GuestKeyboardLayout.virtualKey(of: key).flatMap(layout.key(forVirtualKey:)) ?? key
+    // The key a letter or digit goes to, held with a shortcut's modifier: on Windows by its virtual key with Control,
+    // Alt or the Windows key; on macOS by the character with Command or Control, as menus match it. Nil leaves it.
+    private static func shortcutKey(_ key: Key, holding: Set<KeyModifier>, on typing: GuestTyping?) throws -> Key? {
+        guard key.isLetterOrDigit else { return nil }
+        switch typing {
+        case .windows(let layout)?:
+            guard !holding.isDisjoint(with: [.control, .option, .command]) else { return nil }
+            return GuestKeyboardLayout.virtualKey(of: key).flatMap(layout.key(forVirtualKey:)) ?? key
+        case .macOS(let mac)?:
+            guard !holding.isDisjoint(with: [.control, .command]) else { return nil }
+            if let refusal = mac.shortcuts {
+                throw ServiceError.notTypeable(refusal)
+            }
+            return mac.map.map { $0.shortcutKey(for: key, command: holding.contains(.command)) ?? key }
+        case nil:
+            return nil
+        }
     }
 
     private func heldModifiers(of caller: InputCaller) -> Set<KeyModifier> {
         Set(heldByCallers.keys(heldBy: caller).compactMap(\.modifier))
+    }
+
+    // In the caller's input turn. A macOS guest pastes with the key that gives v under Command on its layout: what the
+    // request asked, else what the guest says now within the layout's wait, as for the window's Edit > Paste.
+    func pressPasteShortcut(on typing: GuestTyping? = nil) async throws {
+        guard case .macOS = assignment?.spec.boot else {
+            return try await send([.press(Keystroke(.v, modifiers: [.control]))])
+        }
+        var key = Key.v
+        var mac: MacTyping?
+        if case .macOS(let asked)? = typing {
+            mac = asked
+        } else if hostLocale != nil, !setsUpMacOS {
+            mac = await macTyping(for: await askGuest(by: .window) { try await $0.locale() })
+        }
+        if let mac {
+            if let refusal = mac.shortcuts {
+                throw ServiceError.notTypeable(refusal)
+            }
+            key = mac.map?.shortcutKey(for: .v, command: true) ?? .v
+        }
+        try await send([.press(Keystroke(key, modifiers: [.command]))])
+    }
+
+    // The keys a macOS set-up presses on a Resume, as its guest's layout gives them; nil when that layout cannot be
+    // read or the Mac lacks it (ADR-0125).
+    func setUpShortcuts(_ keystrokes: [Keystroke], through agent: any GuestAgent) async -> [Keystroke]? {
+        guard let state = try? await Self.withTimeout(InputAction.layoutWait, { try await agent.locale() }),
+            let layout = state.layout
+        else { return nil }
+        guard !MacKeyMap.typesAsUS(layout) else { return keystrokes }
+        guard MacKeyMap.isLayoutID(layout),
+            let map = await hostLocale?.keyMap(of: layout, keyboardType: state.keyboardType)
+        else { return nil }
+        return keystrokes.map { keystroke in
+            var mapped = keystroke
+            mapped.key =
+                map.shortcutKey(for: keystroke.key, command: keystroke.modifiers.contains(.command)) ?? keystroke.key
+            return mapped
+        }
+    }
+}
+
+extension GuestTyping {
+    var layout: TypingLayout? {
+        switch self {
+        case .windows(let layout): .windows(layout.layout)
+        case .macOS(let mac): mac.map.map { .macOS($0.layout) }
+        }
     }
 }

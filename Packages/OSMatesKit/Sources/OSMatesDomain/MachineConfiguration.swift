@@ -192,7 +192,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         spec.sound = engine == .hypervisor ? sound ?? .quiet : sound
         spec.keepsMacAwake = keepsMacAwake
         spec.rosetta = rosetta
-        spec.guestKeyboard = source?.windows?.firstKeyboard
+        spec.guestKeyboards = source?.windows.map { [$0.firstKeyboard] } ?? source?.macOSLocale?.takenKeyboardLayouts
         spec.partitionGrowth = partitionGrowth.flatMap { $0.retries ? $0.diskSize : nil }
         // A throwaway clone ends when it stops, so it has nothing to suspend to (ADR-0064).
         spec.suspension = isEphemeral ? nil : bundle.suspension.url
@@ -361,11 +361,13 @@ public struct ImageSource: Codable, Hashable, Sendable {
     public var virtualSize: UInt64?
     // What Windows was installed with (ADR-0115).
     public var windows: WindowsSetup?
+    // What a macOS machine's set-up set, and what the guest did not take (ADR-0125).
+    public var macOSLocale: MacOSLocale?
 
     public init(
         image: String, digest: String? = nil, build: String? = nil, version: String? = nil, installedOn: String? = nil,
         location: String? = nil, format: DiskImageFormat? = nil, virtualSize: UInt64? = nil,
-        windows: WindowsSetup? = nil
+        windows: WindowsSetup? = nil, macOSLocale: MacOSLocale? = nil
     ) {
         self.image = image
         self.digest = digest
@@ -376,6 +378,7 @@ public struct ImageSource: Codable, Hashable, Sendable {
         self.format = format
         self.virtualSize = virtualSize
         self.windows = windows
+        self.macOSLocale = macOSLocale
     }
 }
 

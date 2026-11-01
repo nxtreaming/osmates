@@ -131,7 +131,8 @@ extension VirtualMachineToolbox {
                 from an IPSW file, or windows for Windows 11 from an ISO image. Resources left out take the image's \
                 defaults. The first machine from an image downloads it; \
                 macos downloads tens of GB and installs for several minutes, then boots once to create the \
-                account and install the guest agent, and ends stopped; windows installs for about 20 minutes. It \
+                account, install the guest agent and set the language, region, time zone and the U.S. keyboard, and \
+                ends stopped; windows installs for about 20 minutes. It \
                 runs as a job: see wait_seconds. A creation that was interrupted, which vm_list shows, \
                 goes on with resume, or goes with vm_delete.
                 """,
@@ -162,13 +163,18 @@ extension VirtualMachineToolbox {
                             + "education or enterprise; the last four install Pro and upgrade at its first sign-in."),
                     "product_key": string(
                         "windows: the user's product key, only when they give one; required for home."),
-                    "language": string("windows: a display language the ISO holds, such as de-DE; default its own."),
-                    "region": string("windows: region formats, such as en-DE; default the Mac's."),
+                    "language": string(
+                        "macos: languages, comma-separated, such as en-GB,fr, the first the menus'; default the Mac's. "
+                            + "windows: a display language the ISO holds, such as de-DE; default the ISO's."),
+                    "region": string(
+                        "macos: a region such as GB, or a locale such as en_GB. windows: region formats, such as "
+                            + "en-DE. Default the Mac's."),
                     "keyboard": string(
-                        "windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr), comma-separated, the "
-                            + "first the default; default US."),
+                        "Comma-separated, the first in use; default US. macos: Apple's layouts, such as Dvorak or "
+                            + "com.apple.keylayout.French. windows: keyboard IDs (0000040C), LANGID:KLID pairs or "
+                            + "languages (fr)."),
                     "time_zone": string(
-                        "windows: a Windows or IANA time zone, such as Europe/Berlin; default the Mac's."),
+                        "An IANA time zone, such as Europe/Berlin, or for windows a Windows one; default the Mac's."),
                     "resume": boolean("Run the interrupted creation of this name again; default false."),
                     "remote_login": boolean("macos: turn on Remote Login (SSH)."),
                     "cpus": integer("The image's default: 4.", 1...32),
@@ -665,11 +671,11 @@ extension VirtualMachineToolbox {
                 and Gemini's computer tools; action lists the names. Key names follow xdotool, browsers and those \
                 tools: Return, ENTER, ctrl, CMD, super, Page_Up, ARROWLEFT, and the W3C codes of keys a US keyboard \
                 lacks: IntlBackslash, IntlYen, IntlRo, Lang1, Lang2. Keys go as named, whatever the window's \
-                shortcuts; on Windows a letter or digit with ctrl, alt or win follows the guest's layout. Text types \
-                on the guest's layout; type_text pastes what it cannot. Keys and buttons a session holds go up when \
-                the session ends. While a person watches the machine's \
-                window, each pointer action waits up to about half a second for your pointer to reach its target, \
-                and a click, scroll or key of the person there pauses this session.
+                shortcuts; a letter or digit with ctrl, alt or win on Windows, or cmd or ctrl on macOS, follows the \
+                guest's layout. Text types on the guest's layout; type_text pastes what it cannot. Keys and buttons \
+                a session holds go up when it ends. While a person watches the machine's window, each pointer \
+                action waits up to half a second for your pointer to reach its target, and a click, scroll or key of \
+                the person there pauses this session.
                 """,
             inputSchema: object(
                 [
@@ -694,7 +700,8 @@ extension VirtualMachineToolbox {
             description: """
                 Types text into the focused field. keys types it as keystrokes on the guest's keyboard layout at the \
                 keyboard's pace, about 40 characters a second, at most 30 seconds of typing a call, and refuses with \
-                nothing typed what that layout cannot type; paste puts it on the guest's clipboard and presses the \
+                nothing typed what that layout cannot type, or anything under a macOS input method; paste puts it on \
+                the guest's clipboard and presses the \
                 paste shortcut, which works with any layout and any characters but needs a signed-in user and the \
                 guest agent in macOS or Windows. auto (the default) types what fits within 30 seconds and pastes what \
                 is longer or the layout cannot type. submit presses Return after it.

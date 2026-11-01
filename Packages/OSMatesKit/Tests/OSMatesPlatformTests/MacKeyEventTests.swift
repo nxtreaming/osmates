@@ -4,8 +4,9 @@ import OSMatesDomain
 import OSMatesPlatform
 import Testing
 
-// A key event's key by its place on the keyboard it came from, and the modifiers the Mac had down (ADR-0054).
-@Suite struct MacKeyEventTests {
+// A key event's key by its place on the keyboard it came from, and the modifiers the Mac had down (ADR-0054). On the
+// main actor, as AppKit's events and Text Input Sources are, which SystemHostLocaleTests calls in the same process.
+@MainActor @Suite struct MacKeyEventTests {
     // A key event as the keyboard of `type` sends it; 40 is an ANSI type, 41 an ISO one and 42 a JIS one.
     static func event(code: UInt16, keyboardType: Int64?, flags: CGEventFlags = []) throws -> MacKeyEvent {
         let made = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true))

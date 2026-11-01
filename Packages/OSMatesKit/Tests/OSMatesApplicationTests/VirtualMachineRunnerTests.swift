@@ -22,7 +22,7 @@ import Testing
         agentPointerLimit: Duration = InputAction.approachLimit, approachBudget: Duration = InputAction.approachBudget,
         approachWindow: Duration = InputAction.maximumTypingDuration, suspendFlush: Duration = .seconds(5),
         snapshotFlush: Duration = .seconds(2), videoRoomCheck: Duration = .seconds(10),
-        videoEndLimit: Duration = .seconds(2)
+        videoEndLimit: Duration = .seconds(2), hostLocale: (any HostLocaleSource)? = nil
     ) -> VirtualMachineRunner {
         VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
@@ -37,7 +37,7 @@ import Testing
                 agentPointerLimit: agentPointerLimit, approachBudget: approachBudget, approachWindow: approachWindow,
                 suspendFlush: suspendFlush, snapshotFlush: snapshotFlush, startNetworkWindow: .zero,
                 videoRoomCheck: videoRoomCheck, videoEndLimit: videoEndLimit),
-            guestAgents: guestAgents, workerLog: { "worker log" }, capacity: capacity)
+            guestAgents: guestAgents, workerLog: { "worker log" }, capacity: capacity, hostLocale: hostLocale)
     }
 
     // Up to 30 seconds, so that a loaded host passes too; the suite's limit ends a wait for what never comes.
@@ -356,7 +356,7 @@ import Testing
         agentPointerLimit: Duration = InputAction.approachLimit, approachBudget: Duration = InputAction.approachBudget,
         approachWindow: Duration = InputAction.maximumTypingDuration, suspendFlush: Duration = .seconds(5),
         snapshotFlush: Duration = .seconds(2), videoRoomCheck: Duration = .seconds(10),
-        videoEndLimit: Duration = .seconds(2)
+        videoEndLimit: Duration = .seconds(2), hostLocale: (any HostLocaleSource)? = nil
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         let spec = spec ?? self.spec
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
@@ -367,7 +367,7 @@ import Testing
             startedProcessKept: startedProcessKept, guestAgents: guestAgents, capacity: capacity,
             programClock: programClock, agentPointerLimit: agentPointerLimit, approachBudget: approachBudget,
             approachWindow: approachWindow, suspendFlush: suspendFlush, snapshotFlush: snapshotFlush,
-            videoRoomCheck: videoRoomCheck, videoEndLimit: videoEndLimit)
+            videoRoomCheck: videoRoomCheck, videoEndLimit: videoEndLimit, hostLocale: hostLocale)
         engine.prepareGuest = start
         let made = engine.machines.count
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }

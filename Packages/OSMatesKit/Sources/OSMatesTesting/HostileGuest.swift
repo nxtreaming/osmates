@@ -38,7 +38,8 @@ public enum HostileGuest {
         "build", "hex", "architecture", "system", "address", "time", "sequence", "ref", "role", "states", "actions",
         "box",
         "depth", "isValueCut", "isCut", "width", "height", "x", "y", "dpi", "scale", "origin", "parts", "isGraphical",
-        "showsLoginScreen", "isLocked", "dialogs", "utcOffset", "isAccessibilityAllowed",
+        "showsLoginScreen", "isLocked", "dialogs", "utcOffset", "isAccessibilityAllowed", "inputSourceKind",
+        "keyboardType", "keyboardKind",
     ]
 
     // An agent whose every answer quotes the hostile text.
@@ -109,10 +110,15 @@ public enum HostileGuest {
             clock: .drifted(offsetMilliseconds: 4000, reason: "it could not be set", setError: hostile))
         var named = identity()
         named.architecture = canary
+        // A macOS guest's locale/get, every string the guest's (ADR-0125).
+        let locale = GuestLocaleState(
+            timeZone: hostile, user: hostile, languages: [hostile, multibyte], locale: hostile, inputSource: hostile,
+            inputSourceKind: .inputMethod, layout: hostile, keyboardType: 40, keyboardKind: .ansi)
         let status = GuestAgentStatus(
             identity: named, guest: guest, session: GuestSessionState(isGraphical: true, user: hostile),
-            update: .failed(reason: hostile), problem: "The guest agent failed: \(guest: hostile)", readiness: readiness
-        )
+            update: .failed(reason: hostile), problem: "The guest agent failed: \(guest: hostile)",
+            readiness: readiness,
+            locale: locale)
         let clipboard = ClipboardStatus(
             sharing: .both, channel: .ready(user: hostile),
             lastCarry: ClipboardTransfer(

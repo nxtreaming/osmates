@@ -275,8 +275,8 @@ struct MachineRequestValidationTests {
         #expect(
             refused == [MachineRequestProblem(.installationFile, .unsuitableMedia(.architecture(9, evaluation: false)))]
         )
-        request.windows = WindowsChoices(
-            edition: "home", region: "xx-YY", keyboards: ["0000FFFF"], timeZone: "Mars/Base")
+        request.windows = WindowsChoices(edition: "home")
+        request.locale = LocaleChoices(region: "xx-YY", keyboards: ["0000FFFF"], timeZone: "Mars/Base")
         let media = WindowsMediaReading.media(
             WindowsMedia(
                 imageFile: .wim,
@@ -290,13 +290,14 @@ struct MachineRequestValidationTests {
         #expect(request.problems(template: .windows, host: host).isEmpty, "the ISO is read by osmatesd")
         // An agent's machine takes US unless its request names keyboards.
         request.windows = WindowsChoices(edition: "pro")
+        request.locale = nil
         request.creator = "claude"
         #expect(request.problems(template: .windows, host: host, media: media).isEmpty)
     }
 
     @Test func windowsChoicesAreForWindows() {
         var request = linux()
-        request.windows = WindowsChoices(timeZone: "UTC")
+        request.windows = WindowsChoices(edition: "pro")
         #expect(
             problems(request, template: MachineTemplate.named("debian-13")!) == [
                 MachineRequestProblem(.edition, .windowsChoicesNotForSystem)

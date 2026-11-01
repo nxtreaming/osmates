@@ -38,9 +38,10 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var sound: SoundSettings?
     // A spec file may leave it out, which lets the Mac sleep (ADR-0109).
     public var keepsMacAwake: Bool?
-    // The KLID of the keyboard Windows was installed with first; nil for a machine made before ADR-0115 or another
-    // system, which the worker types on US for when the guest cannot tell its layout.
-    public var guestKeyboard: String?
+    // The KLID of the keyboard Windows was installed with first (ADR-0115), or the Apple layouts a macOS set-up chose
+    // (ADR-0125); nil for a machine OSMates did not set up, which the worker types on US for when the guest cannot
+    // tell its layout.
+    public var guestKeyboards: [String]?
     // A Windows machine on the engine without its virtio GPU, on Windows' basic display; a spec file may leave it out,
     // which has the GPU (ADR-0114).
     public var basicDisplay: Bool?
@@ -74,7 +75,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         macGuestTools: Bool? = nil,
         sound: SoundSettings? = nil,
         keepsMacAwake: Bool? = nil,
-        guestKeyboard: String? = nil,
+        guestKeyboards: [String]? = nil,
         basicDisplay: Bool? = nil,
         windowsDriverPass: WindowsDriverPass? = nil,
         rosetta: Bool? = nil
@@ -102,7 +103,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.macGuestTools = macGuestTools
         self.sound = sound
         self.keepsMacAwake = keepsMacAwake
-        self.guestKeyboard = guestKeyboard
+        self.guestKeyboards = guestKeyboards
         self.basicDisplay = basicDisplay
         self.windowsDriverPass = windowsDriverPass
         self.rosetta = rosetta
@@ -378,17 +379,22 @@ public struct MacOSBoot: Codable, Hashable, Sendable {
 }
 
 // The account a macOS guest of macOS 27 or later creates on its first boot, which then logs in automatically.
+// The set-up sets the locale through the guest agent; the framework's options take none (ADR-0125).
 public struct GuestProvisioning: Codable, Hashable, Sendable {
     public var fullName: String
     public var user: String
     public var password: String
     public var enablesRemoteLogin: Bool
+    public var locale: MacOSLocale?
 
-    public init(fullName: String, user: String, password: String, enablesRemoteLogin: Bool = false) {
+    public init(
+        fullName: String, user: String, password: String, enablesRemoteLogin: Bool = false, locale: MacOSLocale? = nil
+    ) {
         self.fullName = fullName
         self.user = user
         self.password = password
         self.enablesRemoteLogin = enablesRemoteLogin
+        self.locale = locale
     }
 
     // Virtualization refuses shorter passwords, and the user root.

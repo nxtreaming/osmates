@@ -122,6 +122,7 @@ public enum DaemonRequest: Codable, Sendable {
     case report(WorkerReport, machine: VirtualMachineID)
     case reportProgress(Double, machine: VirtualMachineID)
     case reportStep(CreationStep, worker: Int32, machine: VirtualMachineID)
+    case reportSetUp(MacOSLocale.NotSet, worker: Int32, machine: VirtualMachineID)
     case record(VirtualMachineEvent.Kind, machine: VirtualMachineID)
     // A program's request in the guest, which only the machine's current worker relays (ADR-0131).
     case guestAsks(GuestHostCall, worker: Int32, machine: VirtualMachineID)
@@ -180,7 +181,7 @@ public enum DaemonRequest: Codable, Sendable {
     // Checked for every request before anything else.
     public var allowedCallers: Set<DaemonCaller> {
         switch self {
-        case .checkIn, .rejoin, .report, .reportProgress, .reportStep, .record, .guestAsks:
+        case .checkIn, .rejoin, .report, .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks:
             [.worker]
         case .approvals, .answerApproval, .notices, .handleNotice:
             [.app]

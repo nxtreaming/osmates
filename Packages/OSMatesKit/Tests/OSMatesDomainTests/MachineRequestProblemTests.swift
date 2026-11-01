@@ -1,0 +1,87 @@
+import Foundation
+import OSMatesDomain
+import OSMatesTesting
+import Testing
+
+// A request's languages, region, keyboards and time zone: macOS checks them against the Mac, Windows against its ISO,
+// and Linux takes none yet (ADR-0125).
+struct MachineRequestProblemTests {
+    let host = HostCapacity(
+        processorCount: 10, memorySize: 32 << 30,
+        virtualization: EngineLimits(cpuCounts: 1...10, memorySizes: (128 << 20)...(28 << 30)))
+    let london = LocaleChoices(
+        languages: ["en-US", "en-GB"], region: "GB", keyboards: ["Dvorak"], timeZone: "Europe/London")
+
+    func mac(file: String? = nil) -> MachineRequest {
+        var request = MachineRequest(template: .macOS, name: "mac")
+        request.password = "secret"
+        request.installationFileName = file
+        return request
+    }
+
+    func image(_ version: String) -> RestoreImage {
+        RestoreImage(
+            url: URL(filePath: "/tmp/restore.ipsw"), build: "26A434", version: version, minimumCPUCount: 2,
+            minimumMemorySize: 4 << 30)
+    }
+
+    func problems(_ request: MachineRequest, template: MachineTemplate = .macOS, image: RestoreImage? = nil)
+        -> [MachineRequestProblem]
+    {
+        request.problems(
+            template: template, host: host, restoreImage: image, keyboardLayouts: MacKeyMapSamples.layouts)
+    }
+
+    @Test func everySystemButMacOSAndWindowsTakesNoLocaleYet() {
+        var linux = MachineRequest(template: MachineTemplate.named("debian-13")!, name: "dev")
+        linux.locale = LocaleChoices(timeZone: "Europe/Berlin")
+        #expect(
+            problems(linux, template: MachineTemplate.named("debian-13")!) == [
+                MachineRequestProblem(.language, .localeNotForSystem)
+            ])
+        var request = mac()
+        request.locale = london
+        #expect(problems(request).isEmpty)
+    }
+
+    // Setup Assistant asks an image older than macOS 27: a value given is refused once the copy tells the version.
+    @Test func anIPSWBeforeMacOS27RefusesOnlyGivenValues() {
+        var request = mac(file: "UniversalMac_26.4.ipsw")
+        request.password = nil
+        #expect(problems(request, image: image("26.4")).isEmpty)
+        request.locale = LocaleChoices(timeZone: "Europe/London")
+        #expect(
+            problems(request, image: image("26.4")) == [MachineRequestProblem(.language, .localeNeedsSetUp)])
+        request.password = "secret"
+        #expect(problems(request, image: image("27.2")).isEmpty)
+    }
+
+    @Test func leavingItOutIsNoProblem() {
+        #expect(problems(mac()).isEmpty)
+        var request = mac()
+        request.locale = LocaleChoices()
+        #expect(problems(request).isEmpty)
+        request.locale = LocaleChoices(keyboards: ["Klingon"])
+        #expect(
+            problems(request) == [MachineRequestProblem(.keyboard, .unknownMacKeyboard("Klingon", .notInstalled))])
+        // Without the Mac's layouts, as a client checks before osmatesd, a layout is checked by its shape.
+        #expect(request.problems(template: .macOS, host: host).isEmpty)
+    }
+
+    @Test func describesEveryNewReason() {
+        let reasons: [MachineRequestProblem.Reason] = [
+            .unknownLanguage("xx"), .unknownLanguage(""), .tooManyLanguages(maximum: 16),
+            .oneDisplayLanguage, .unknownMacRegion("Atlantis"), .unknownMacTimeZone("Mars/Base"),
+            .unknownMacKeyboard("Klingon", .notInstalled),
+            .unknownMacKeyboard("com.apple.inputmethod.Kotoeri", .inputMethod),
+            .unknownMacKeyboard("org.example.layout", .otherVendor), .unknownMacKeyboard("", .notInstalled),
+            .keyboardsNeedLatin(maximum: 7), .localeNotForSystem, .localeNeedsSetUp,
+        ]
+        let descriptions = reasons.map { MachineRequestProblem(.language, $0).description }
+        #expect(Set(descriptions).count == reasons.count)
+        for description in descriptions {
+            #expect(description.hasSuffix("."), "\(description)")
+        }
+        #expect(descriptions[0].contains("xx") && descriptions[6].contains("Klingon"))
+    }
+}

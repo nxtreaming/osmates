@@ -132,7 +132,7 @@ public struct GuestKeyboardLayout: Codable, Hashable, Sendable {
                 sealed = true
                 append(space, holding: [])
             } else {
-                throw .character(typed, layout: layout)
+                throw .character(typed, layout: .windows(layout))
             }
         }
         return runs

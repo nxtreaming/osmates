@@ -100,6 +100,15 @@ public final class MachineCreatorModel {
         // One keyboard by its KLID.
         case single(String)
     }
+    // A macOS machine's language, region, time zone and keyboard layout; nil is This Mac's, which sends nothing, so
+    // osmatesd takes the Mac's when the creation begins (ADR-0125).
+    public var macLanguage: String? { didSet { refresh() } }
+    public var macRegion: String? { didSet { refresh() } }
+    public var macTimeZone: String? { didSet { refresh() } }
+    public var macKeyboard: String? { didSet { refresh() } }
+    // The Mac's locale and installed Apple layouts, which the form's This Mac's items name.
+    public private(set) var hostLocale: HostLocale?
+    public private(set) var installedLayouts: [HostKeyboardLayout] = []
     // A disk image: the file above or a URL with its checksum, what inspection found or why it refused the file, and
     // the checksum file osmatesd found beside the URL.
     public var imageInput = ImageInput.file { didSet { refresh() } }
@@ -120,6 +129,7 @@ public final class MachineCreatorModel {
 
     private let service: any VirtualMachineService
     private let jobs: any JobService
+    private let hostLocaleSource: (any HostLocaleSource)?
     private let host: HostCapacity
     private let takenNames: Set<String>
     private let defaultUser: String
@@ -131,10 +141,12 @@ public final class MachineCreatorModel {
 
     public init(
         service: any VirtualMachineService, jobs: any JobService, templates: [MachineTemplate], host: HostCapacity,
-        takenNames: Set<String>, defaultUser: String, availableKeys: [String] = [], timing: Timing = Timing()
+        takenNames: Set<String>, defaultUser: String, availableKeys: [String] = [], timing: Timing = Timing(),
+        hostLocaleSource: (any HostLocaleSource)? = nil
     ) {
         self.service = service
         self.jobs = jobs
+        self.hostLocaleSource = hostLocaleSource
         self.host = host
         self.takenNames = takenNames
         self.defaultUser = defaultUser
@@ -150,8 +162,12 @@ public final class MachineCreatorModel {
         }
     }
 
-    // What the first step shows beside each system.
+    // What the first step shows beside each system, and the Mac's locale the macOS form starts at.
     public func load() async {
+        if let hostLocaleSource {
+            hostLocale = await hostLocaleSource.current()
+            installedLayouts = await hostLocaleSource.installedKeyboardLayouts()
+        }
         do {
             latestRestoreImage = try await service.latestRestoreImage()
         } catch {
@@ -179,6 +195,10 @@ public final class MachineCreatorModel {
         installationFile = nil
         fileInfo = nil
         resetWindows()
+        macLanguage = nil
+        macRegion = nil
+        macTimeZone = nil
+        macKeyboard = nil
         imageInput = .file
         imageURL = ""
         checksum = ""
@@ -258,11 +278,17 @@ public final class MachineCreatorModel {
             request.checksum = try? ImageChecksum(parsing: checksum)
         }
         request.userData = template.takesUserData ? userData?.data : nil
+        if template.system == .macOS {
+            let locale = LocaleChoices(
+                languages: macLanguage.map { [$0] }, region: macRegion, keyboards: macKeyboard.map { [$0] },
+                timeZone: macTimeZone)
+            request.locale = locale.isEmpty ? nil : locale
+        }
         if template.system == .windows, let defaults = windowsDefaults {
-            request.windows = WindowsChoices(
-                edition: edition ?? defaults.edition, language: language ?? defaults.language,
-                region: region.isEmpty ? defaults.region : region, keyboards: keyboardEntries(defaults),
-                timeZone: timeZone.isEmpty ? defaults.timeZone : timeZone)
+            request.windows = WindowsChoices(edition: edition ?? defaults.edition)
+            request.locale = LocaleChoices(
+                languages: [language ?? defaults.language], region: region.isEmpty ? defaults.region : region,
+                keyboards: keyboardEntries(defaults), timeZone: timeZone.isEmpty ? defaults.timeZone : timeZone)
             let key = productKey.trimmingCharacters(in: .whitespaces)
             request.productKey = takesProductKey && !key.isEmpty ? key : nil
         }
@@ -356,6 +382,30 @@ public final class MachineCreatorModel {
         refresh()
     }
 
+    // MARK: - macOS (ADR-0125)
+
+    // The languages macOS shows its menus in, by tag; the view names and orders them.
+    public var macLanguageChoices: [String] {
+        Locale.Language.systemLanguages.map(\.minimalIdentifier)
+    }
+
+    // ISO 3166 codes.
+    public var macRegionChoices: [String] {
+        Locale.Region.isoRegions.map(\.identifier).filter { $0.count == 2 }
+    }
+
+    // Zones by their area, the part before the first slash.
+    public var macTimeZoneAreas: [(area: String, zones: [String])] {
+        let zones = TimeZone.knownTimeZoneIdentifiers.filter { $0.contains("/") }
+        let areas = Dictionary(grouping: zones) { String($0.prefix { $0 != "/" }) }
+        return areas.keys.sorted().map { (area: $0, zones: areas[$0, default: []].sorted()) }
+    }
+
+    // By the Mac's names for them.
+    public var macKeyboardChoices: [HostKeyboardLayout] {
+        installedLayouts.sorted { ($0.name ?? $0.id).localizedStandardCompare($1.name ?? $1.id) == .orderedAscending }
+    }
+
     private var enteredURL: URL? {
         let text = imageURL.trimmingCharacters(in: .whitespaces)
         return text.isEmpty ? nil : URL(string: text)
@@ -388,7 +438,8 @@ public final class MachineCreatorModel {
         var found = request.problems(
             template: template, host: host, media: fileInfo?.windows, restoreImage: restoreImage,
             freeSpace: estimate?.available, takenNames: takenNames,
-            imageSize: imageInput == .file ? imageInfo?.virtualSize : nil)
+            imageSize: imageInput == .file ? imageInfo?.virtualSize : nil,
+            keyboardLayouts: installedLayouts.isEmpty ? nil : installedLayouts)
         if template.source == .diskImage, imageInput == .url {
             if !imageURL.trimmingCharacters(in: .whitespaces).isEmpty, enteredURL == nil {
                 found.append(MachineRequestProblem(.image, .imageNotHTTPS))

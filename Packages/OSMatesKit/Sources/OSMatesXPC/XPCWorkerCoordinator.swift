@@ -52,6 +52,12 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         }
     }
 
+    public func reportSetUp(_ notSet: MacOSLocale.NotSet, worker: Int32, for id: VirtualMachineID) async throws {
+        guard case .done = try await connection.send(.reportSetUp(notSet, worker: worker, machine: id)).reply else {
+            throw XPCTransportError.unexpectedReply("reportSetUp")
+        }
+    }
+
     public func networkObject(for lease: NetworkLease) -> XPCObject? {
         networkObjects.withLock { $0[lease.id] }
     }

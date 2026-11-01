@@ -26,8 +26,10 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     public var imageURL: URL?
     public var checksum: ImageChecksum?
     public var userData: GuestUserData?
-    // A Windows machine's edition, language, region, keyboards and time zone; nil takes the ISO's and the Mac's. The
-    // person's product key, which only the Keychain keeps once the creation is recorded (ADR-0115).
+    // The machine's languages, region, keyboards and time zone; nil takes the Mac's (ADR-0115, ADR-0125).
+    public var locale: LocaleChoices?
+    // A Windows machine's edition; nil takes the ISO's. The person's product key, which only the Keychain keeps once
+    // the creation is recorded (ADR-0115).
     public var windows: WindowsChoices?
     public var productKey: String?
 
@@ -48,6 +50,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         imageURL: URL? = nil,
         checksum: ImageChecksum? = nil,
         userData: GuestUserData? = nil,
+        locale: LocaleChoices? = nil,
         windows: WindowsChoices? = nil,
         productKey: String? = nil
     ) {
@@ -67,8 +70,46 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.imageURL = imageURL
         self.checksum = checksum
         self.userData = userData
+        self.locale = locale
         self.windows = windows
         self.productKey = productKey
+    }
+}
+
+// What a request asks of a new machine's languages, region, keyboards and time zone; nil takes the Mac's. Each system
+// reads the values in its own terms: Windows a display language, a region format, KLIDs and a Windows or IANA zone
+// (ADR-0115), macOS preferred languages, a region, Apple layouts and an IANA zone (ADR-0125).
+public struct LocaleChoices: Codable, Hashable, Sendable {
+    public var languages: [String]?
+    public var region: String?
+    public var keyboards: [String]?
+    public var timeZone: String?
+
+    public init(languages: [String]? = nil, region: String? = nil, keyboards: [String]? = nil, timeZone: String? = nil)
+    {
+        self.languages = languages
+        self.region = region
+        self.keyboards = keyboards
+        self.timeZone = timeZone
+    }
+
+    public var isEmpty: Bool {
+        self == LocaleChoices()
+    }
+
+    // The command line's and MCP's: comma-separated lists, each entry trimmed; nil when nothing is given.
+    public static func parse(language: String?, region: String?, keyboard: String?, timeZone: String?)
+        -> LocaleChoices?
+    {
+        func list(_ text: String?) -> [String]? {
+            text.map { $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }
+        }
+        func value(_ text: String?) -> String? {
+            text.map { $0.trimmingCharacters(in: .whitespaces) }
+        }
+        let choices = LocaleChoices(
+            languages: list(language), region: value(region), keyboards: list(keyboard), timeZone: value(timeZone))
+        return choices.isEmpty ? nil : choices
     }
 }
 

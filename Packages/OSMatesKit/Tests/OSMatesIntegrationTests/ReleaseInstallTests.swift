@@ -285,7 +285,11 @@ extension IntegrationTests {
                     IntegrationEnvironment.run(
                         environment.cli,
                         ["vm", "create", name, "--image", "macos"] + (ipsw == "latest" ? [] : ["--ipsw", ipsw])
-                            + ["--user", user, "--password-stdin", "--json"],
+                            // It reads English text and types at the login window, whatever this Mac's locale (ADR-0125).
+                            + [
+                                "--user", user, "--password-stdin", "--json", "--language", "en-US", "--keyboard",
+                                "ABC",
+                            ],
                         input: password + "\n", timeout: .seconds(ipsw == "latest" ? 7200 : 2700)
                     ).utf8))
             try environment.run(environment.cli, "vm", "start", name)

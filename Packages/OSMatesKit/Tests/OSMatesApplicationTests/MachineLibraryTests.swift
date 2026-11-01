@@ -348,7 +348,9 @@ import Testing
 
         #expect(machine.operatingSystem == .macOS)
         #expect(machine.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
-        #expect(machine.source == ImageSource(image: "macos", build: "26A434", version: "27.0.1"))
+        #expect(
+            machine.source
+                == ImageSource(image: "macos", build: "26A434", version: "27.0.1", macOSLocale: try Self.macLocale()))
         #expect(machine.account == GuestAccount(user: "dat", enablesRemoteLogin: true))
         #expect(await store.staged[machine.id] == machine)
         guard case .macOS(let boot) = install.boot else {
@@ -378,7 +380,114 @@ import Testing
 
         #expect(
             machine.source
-                == ImageSource(image: "macos", build: "26A434", version: "27.0.1", installedOn: "27.0.1 (26A434)"))
+                == ImageSource(
+                    image: "macos", build: "26A434", version: "27.0.1", installedOn: "27.0.1 (26A434)",
+                    macOSLocale: try Self.macLocale()))
+    }
+
+    // MARK: - Language, region, time zone and keyboard (ADR-0125)
+
+    // What osmatesd resolves on this Mac when a request leaves them out.
+    static func macLocale(
+        _ choices: LocaleChoices? = nil, host: HostLocale = FakeHostLocale.vietnam, forAgent: Bool = false
+    ) throws -> MacOSLocale {
+        try MacOSLocale.resolve(choices, host: host, installed: MacKeyMapSamples.layouts, forAgent: forAgent)
+    }
+
+    static let berlin = HostLocale(
+        timeZone: "Europe/Berlin", language: "de", region: "DE",
+        keyboards: [MacKeyMapSamples.layouts[5]], preferredLanguages: ["de-DE"])
+
+    @Test func resolvesTheLocaleOnceAtTheStart() async throws {
+        let creation = try await library.beginCreation(macOSRequest(), file: nil)
+        #expect(creation.macOSLocale == (try Self.macLocale()))
+        #expect(creation.request.locale == nil)
+        #expect(try await library.creations().first?.macOSLocale == creation.macOSLocale)
+    }
+
+    @Test func keepsTheRequestAsGiven() async throws {
+        var request = macOSRequest()
+        request.locale = LocaleChoices(region: "gb", keyboards: ["Dvorak"])
+        let creation = try await library.beginCreation(request, file: nil)
+        #expect(creation.request.locale == LocaleChoices(region: "gb", keyboards: ["Dvorak"]))
+        #expect(creation.macOSLocale?.region == "GB" && creation.macOSLocale?.locale == "en_GB")
+        #expect(creation.macOSLocale?.keyboardLayouts == ["com.apple.keylayout.Dvorak"])
+        #expect(creation.macOSLocale?.timeZone == "Asia/Ho_Chi_Minh")
+        var refused = macOSRequest()
+        refused.name = "mac2"
+        refused.locale = LocaleChoices(keyboards: ["com.apple.inputmethod.Kotoeri"])
+        await #expect(throws: ServiceError.self) { try await library.beginCreation(refused, file: nil) }
+    }
+
+    // A Mac that moved after the creation began does not move the machine.
+    @Test func aResumeKeepsTheLocaleTheMacHadAtTheStart() async throws {
+        _ = try await library.beginCreation(macOSRequest(), file: nil)
+        hostLocale.set(Self.berlin)
+        let recorded = try #require(try await library.creations().first)
+        let (staged, machine, _) = try await library.stageMacOS(recorded) { _ in }
+        #expect(machine.source?.macOSLocale == (try Self.macLocale()))
+        let setUp = try await library.setUpSpec(for: staged, machine: machine)
+        #expect(setUp?.provisioning?.locale?.timeZone == "Asia/Ho_Chi_Minh")
+    }
+
+    // Setup Assistant asks an IPSW older than macOS 27, which takes the Mac's defaults no further.
+    @Test func dropsDefaultsWhenTheCopyIsOlderThan27() async throws {
+        var older = FakeRestoreImageCatalog.latest
+        older.version = "26.4"
+        restoreImages.setFile(older)
+        let file = try FakeHandedFiles.make(Data("IPSW".utf8), named: "UniversalMac_26.4_Restore.ipsw")
+        var creation = try await library.beginCreation(macOSRequest(password: nil), file: file)
+        #expect(creation.macOSLocale != nil, "the version is known once copied")
+        creation = try await library.receiveInstallationFile(file, for: creation) { _ in }
+        let (staged, machine, _) = try await library.stageMacOS(creation) { _ in }
+        #expect(staged.macOSLocale == nil && machine.source?.macOSLocale == nil)
+        #expect(try await library.creations().first?.macOSLocale == nil)
+
+        var given = macOSRequest(password: nil)
+        given.name = "given"
+        given.locale = LocaleChoices(timeZone: "Europe/London")
+        let file2 = try FakeHandedFiles.make(Data("IPSW".utf8), named: "UniversalMac_26.4_Restore.ipsw")
+        var refused = try await library.beginCreation(given, file: file2)
+        refused = try await library.receiveInstallationFile(file2, for: refused) { _ in }
+        await #expect(
+            throws: ServiceError.invalidSpecification(MachineRequestProblem(.language, .localeNeedsSetUp).description)
+        ) {
+            try await library.stageMacOS(refused) { _ in }
+        }
+    }
+
+    @Test func theSetUpBootCarriesTheLocale() async throws {
+        var request = macOSRequest()
+        request.locale = LocaleChoices(
+            languages: ["en-US", "en-GB"], region: "GB", keyboards: ["Dvorak"], timeZone: "Europe/London")
+        let creation = try await library.beginCreation(request, file: nil)
+        let (staged, machine, _) = try await library.stageMacOS(creation) { _ in }
+        let setUp = try #require(try await library.setUpSpec(for: staged, machine: machine))
+        #expect(setUp.provisioning?.locale == FakeHostLocale.london)
+        #expect(setUp.guestKeyboards == ["com.apple.keylayout.Dvorak"])
+    }
+
+    @Test func theMachineRecordsWhatItsSetUpSet() async throws {
+        let creation = try await library.beginCreation(macOSRequest(), file: nil)
+        let (_, machine, _) = try await library.stageMacOS(creation) { _ in }
+        try await library.recordSetUp(
+            MacOSLocale.NotSet(
+                timeZone: "Asia/Ho_Chi_Minh", systemLanguage: "xx",
+                keyboardLayouts: ["com.apple.keylayout.ABC", "com.example.Other"]),
+            of: machine.id)
+        let recorded = try await library.stagedMachine(of: creation).source?.macOSLocale?.notSet
+        #expect(
+            recorded
+                == MacOSLocale.NotSet(timeZone: "Asia/Ho_Chi_Minh", keyboardLayouts: ["com.apple.keylayout.ABC"]),
+            "only values the set-up was given")
+    }
+
+    @Test func anAgentsCreationGetsUS() async throws {
+        var request = macOSRequest()
+        request.creator = "claude"
+        let creation = try await library.beginCreation(request, file: nil)
+        #expect(creation.macOSLocale?.keyboardLayouts == ["com.apple.keylayout.US"])
+        #expect(creation.macOSLocale?.languages == ["en-VN", "vi-VN"])
     }
 
     @Test func checksTheHardwareModelOfAMacOSMachineOnly() async throws {
@@ -496,7 +605,9 @@ import Testing
 
         #expect(
             setUp.provisioning
-                == GuestProvisioning(fullName: "dat", user: "dat", password: "secret", enablesRemoteLogin: true))
+                == GuestProvisioning(
+                    fullName: "dat", user: "dat", password: "secret", enablesRemoteLogin: true,
+                    locale: try Self.macLocale()))
         #expect(setUp.network == machine.network && setUp.network != nil, "the installer had none")
         #expect(setUp.display == machine.display)
         #expect(setUp.id == install.id && setUp.disks == install.disks)

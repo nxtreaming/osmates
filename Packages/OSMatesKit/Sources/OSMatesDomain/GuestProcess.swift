@@ -219,6 +219,62 @@ public struct GuestSessionState: Codable, Hashable, Sendable {
     }
 }
 
+// A macOS guest's time zone and, with a user signed in, the account's languages, region and keyboard, as its agent's
+// locale/get reads them in a new process; every string is the guest's (ADR-0102, ADR-0125).
+public struct GuestLocaleState: Codable, Hashable, Sendable {
+    public enum InputSourceKind: String, Codable, Hashable, Sendable {
+        case layout, inputMethod, inputMode
+    }
+
+    // An IANA zone.
+    public var timeZone: String
+    public var user: String?
+    // CFLocaleCopyPreferredLanguages and CFLocaleCopyCurrent's identifier.
+    public var languages: [String]?
+    public var locale: String?
+    // The input source the account types through, and the layout its keys go through, also under an input method.
+    public var inputSource: String?
+    public var inputSourceKind: InputSourceKind?
+    public var layout: String?
+    // LMGetKbdType, and KBGetLayoutType's kind of it.
+    public var keyboardType: Int?
+    public var keyboardKind: MacKeyboardKind?
+
+    public init(
+        timeZone: String, user: String? = nil, languages: [String]? = nil, locale: String? = nil,
+        inputSource: String? = nil, inputSourceKind: InputSourceKind? = nil, layout: String? = nil,
+        keyboardType: Int? = nil, keyboardKind: MacKeyboardKind? = nil
+    ) {
+        self.timeZone = timeZone
+        self.user = user
+        self.languages = languages
+        self.locale = locale
+        self.inputSource = inputSource
+        self.inputSourceKind = inputSourceKind
+        self.layout = layout
+        self.keyboardType = keyboardType
+        self.keyboardKind = keyboardKind
+    }
+
+    // The bounds a reply must keep; past them the connection closes (ADR-0102).
+    public static let maximumLanguages = 16
+    public static let maximumLanguageBytes = 35
+    public static let maximumLocaleBytes = 64
+    public static let maximumTimeZoneBytes = 64
+    public static let maximumIDBytes = 128
+}
+
+// locale/set's answer: what the guest reads now, and what it did not set because it lacks it.
+public struct GuestLocaleSetting: Codable, Hashable, Sendable {
+    public var state: GuestLocaleState
+    public var notSet: MacOSLocale.NotSet
+
+    public init(state: GuestLocaleState, notSet: MacOSLocale.NotSet = MacOSLocale.NotSet()) {
+        self.state = state
+        self.notSet = notSet
+    }
+}
+
 public enum GuestDialog: String, Codable, Hashable, Sendable {
     // Windows' User Account Control prompt.
     case elevation

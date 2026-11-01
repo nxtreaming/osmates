@@ -314,6 +314,11 @@ import Testing
                 == InputAction.answerBound([.press(Keystroke(.a))]))
         #expect(InputAction.needsGuestLayout([.press(Keystroke(.a, modifiers: [.control]))]))
         #expect(!InputAction.needsGuestLayout([.press(Keystroke(.a)), .press(Keystroke(.f4, modifiers: [.option]))]))
+        // Command held by an earlier key down of the request, or by the caller, counts for a pressed letter.
+        #expect(InputAction.needsGuestLayout([.keyDown(.command), .press(Keystroke(.v))]))
+        #expect(!InputAction.needsGuestLayout([.keyDown(.command), .keyUp(.command), .press(Keystroke(.v))]))
+        #expect(InputAction.needsGuestLayout([.press(Keystroke(.v))], holding: [.command]))
+        #expect(!InputAction.needsGuestLayout([.press(Keystroke(.v))], holding: [.shift]))
     }
 
     @Test func aRequestTypesForAtMostThirtySeconds() throws {

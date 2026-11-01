@@ -157,17 +157,18 @@ import Testing
 
     // Nothing was typed, for one of three reasons; at the sign-in screen, the way out is a password Windows types.
     @Test func notTypeableSaysNothingWasTyped() {
-        let character = ServiceError.notTypeable(.character("ê", layout: "040C040C")).explanation
+        let character = ServiceError.notTypeable(.character("ê", layout: .windows("040C040C"))).explanation
         #expect(
             character.problem.description.contains("Nothing was typed") && character.problem.description.contains("ê"))
-        let unknown = ServiceError.notTypeable(.unknownLayout(installed: "0000040C")).explanation
+        let unknown = ServiceError.notTypeable(.unknownLayout(installed: .windows("0000040C"))).explanation
         #expect(unknown.problem.description.contains("French"))
         let long = ServiceError.notTypeable(.tooLong(.seconds(31), layout: nil)).explanation
         #expect(long.problem.description.contains("31 s") || long.problem.description.contains("31 seconds"))
         let signingIn = ServiceError.notTypeable(.password(layout: nil), signingInTo: "win").explanation
         #expect(signingIn.actions == [.setPassword(machine: "win")])
         // A layout the guest cannot read is no fault of the password.
-        let unread = ServiceError.notTypeable(.unknownLayout(installed: "0000040C"), signingInTo: "win").explanation
+        let unread = ServiceError.notTypeable(.unknownLayout(installed: .windows("0000040C")), signingInTo: "win")
+            .explanation
         #expect(unread.actions.isEmpty && unread.suggestion?.contains("yourself") == true)
     }
 }

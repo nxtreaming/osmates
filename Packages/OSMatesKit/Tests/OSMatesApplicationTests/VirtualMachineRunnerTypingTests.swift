@@ -13,7 +13,7 @@ extension VirtualMachineRunnerTests {
         var spec = spec
         spec.display = DisplaySpec(width: 800, height: 600)
         spec.guestSystem = .windows
-        spec.guestKeyboard = keyboard
+        spec.guestKeyboards = keyboard.map { [$0] }
         let (runner, machine, run, _) = try await runningMachine(spec) {
             $0.identity = FakeGuestAgent.identity(system: .windows)
             $0.setKeyboardLayout(layout)
@@ -102,7 +102,7 @@ extension VirtualMachineRunnerTests {
         await run.value
 
         let (french, frenchMachine, frenchRun) = try await windowsMachine(keyboard: "0000040C", layout: nil)
-        await #expect(throws: ServiceError.notTypeable(.unknownLayout(installed: "0000040C"))) {
+        await #expect(throws: ServiceError.notTypeable(.unknownLayout(installed: .windows("0000040C")))) {
             try await french.perform([.type("hello")], by: .agent)
         }
         #expect(frenchMachine.performed.isEmpty)

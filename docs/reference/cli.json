@@ -359,7 +359,7 @@
                 "valueName": "product-key-stdin"
               },
               {
-                "abstract": "Windows: a display language the ISO holds, such as de-DE; the ISO's own by default.",
+                "abstract": "macOS: languages, comma-separated, such as en-GB,fr, the first the menus'; this Mac's by default. Windows: a display language the ISO holds, such as de-DE; the ISO's own by default.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -378,7 +378,7 @@
                 "valueName": "language"
               },
               {
-                "abstract": "Windows: region formats, such as en-DE; this Mac's by default.",
+                "abstract": "macOS: a region, such as GB, or a locale, such as en_GB. Windows: region formats, such as en-DE. This Mac's by default.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -397,7 +397,7 @@
                 "valueName": "region"
               },
               {
-                "abstract": "Windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr), comma-separated, the first the default; this Mac's layouts by default.",
+                "abstract": "Comma-separated, the first the one in use; this Mac's layouts by default. macOS: Apple's layouts, such as Dvorak or com.apple.keylayout.French. Windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr).",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -416,7 +416,7 @@
                 "valueName": "keyboard"
               },
               {
-                "abstract": "Windows: a Windows time zone, such as \"W. Europe Standard Time\", or an IANA one; this Mac's by default.",
+                "abstract": "An IANA time zone, such as Europe/London, or for Windows a Windows one, such as \"W. Europe Standard Time\"; this Mac's by default.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -518,7 +518,7 @@
               }
             ],
             "commandName": "create",
-            "discussion": "The first machine made from an image downloads the image, which can take a few minutes. A macOS machine downloads Apple's newest restore image for this Mac, tens of gigabytes, unless --ipsw names one, and installs it, which takes several minutes more. macOS 27 or later needs --password-stdin: the first boot creates your account with it and installs the guest agent, and the machine stops. An older IPSW runs Setup Assistant in its window instead. A Windows machine installs from Microsoft's Windows 11 multi-edition ISO for Arm64 that --iso names, which OSMates reads before anything is copied and refuses with the reason when it cannot install it; it takes about 20 minutes and needs --password-stdin for its account. The ISO decides the editions and the display language: Pro by default, Home with your product key (--product-key-stdin), and Pro for Workstations, Pro Education, Education and Enterprise as Pro upgraded at its first sign-in with Microsoft's setup key, which activates nothing. Region formats, keyboards and the time zone follow this Mac unless --region, --keyboard and --time-zone say otherwise. A Linux machine also comes from an arm64 disk image, qcow2, RAW, RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data to OSMates' own. Resources left out take the image's defaults (`osmates vm images`). A creation that was interrupted goes on with --resume, or goes with `osmates vm delete`; Control-C stops a creation and deletes what it made, but keeps what it downloaded.",
+            "discussion": "The first machine made from an image downloads the image, which can take a few minutes. A macOS machine downloads Apple's newest restore image for this Mac, tens of gigabytes, unless --ipsw names one, and installs it, which takes several minutes more. macOS 27 or later needs --password-stdin: the first boot creates your account with it, installs the guest agent, and sets this Mac's languages, region, time zone and keyboard layouts unless --language, --region, --time-zone and --keyboard say otherwise, and the machine stops; one an agent makes types on U.S. An older IPSW runs Setup Assistant in its window instead, which asks for those. A Windows machine installs from Microsoft's Windows 11 multi-edition ISO for Arm64 that --iso names, which OSMates reads before anything is copied and refuses with the reason when it cannot install it; it takes about 20 minutes and needs --password-stdin for its account. The ISO decides the editions and the display language: Pro by default, Home with your product key (--product-key-stdin), and Pro for Workstations, Pro Education, Education and Enterprise as Pro upgraded at its first sign-in with Microsoft's setup key, which activates nothing. Region formats, keyboards and the time zone follow this Mac unless --region, --keyboard and --time-zone say otherwise. A Linux machine also comes from an arm64 disk image, qcow2, RAW, RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data to OSMates' own. Resources left out take the image's defaults (`osmates vm images`). A creation that was interrupted goes on with --resume, or goes with `osmates vm delete`; Control-C stops a creation and deletes what it made, but keeps what it downloaded.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -2552,7 +2552,7 @@
               }
             ],
             "commandName": "type",
-            "discussion": "keys types on the guest's keyboard layout at the keyboard's pace, about 40 characters a second, and sends text that takes more than 30 seconds of typing in parts. A Windows guest's agent tells its layout; Linux and macOS guests, and a Windows machine installed with the US keyboard whose agent cannot tell, type on a US layout. A character the layout types only through a dead key, such as ê on French, is refused before its part is typed; parts typed before it stay typed. Printable ASCII types as its dead key and Space where it needs one. paste puts the text on the clipboard of the user signed in at the guest's screen and presses the paste shortcut, which works with any layout and characters. auto, the default, types what fits within 30 seconds and pastes what the guest's layout cannot type; Linux guests cannot paste yet, so use keys there.",
+            "discussion": "keys types on the guest's keyboard layout at the keyboard's pace, about 40 characters a second, and sends text that takes more than 30 seconds of typing in parts. A Windows or macOS guest's agent tells its layout, and macOS's is read from this Mac's copy of it; Linux guests, and a machine set up with US or ABC whose agent cannot tell, type on a US layout. A character the layout types only through a dead key, such as ê on French, or one it lacks, is refused before its part is typed, as is text under a macOS input method or at the login window of a macOS machine set up with another layout; parts typed before it stay typed. Printable ASCII types as its dead key and Space where it needs one. paste puts the text on the clipboard of the user signed in at the guest's screen and presses the paste shortcut, which works with any layout and characters. auto, the default, types what fits within 30 seconds and pastes what the guest's layout cannot type; Linux guests cannot paste yet, so use keys there.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

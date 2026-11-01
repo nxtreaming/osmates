@@ -65,6 +65,9 @@ struct CreationDetailView: View {
             if let setup = item.creation?.windowsSetup {
                 WindowsSetupSection(setup: setup)
             }
+            if let locale = item.creation?.macOSLocale {
+                MacOSLocaleSection(locale: locale)
+            }
             if let request = item.creation?.request {
                 Section("Resources") {
                     LabeledContent("CPUs", value: request.cpuCount.formatted())
@@ -189,6 +192,31 @@ extension DropConfiguration {
         var configuration = DropConfiguration(operation: .copy)
         configuration.acceptedItemCount = 1
         return configuration
+    }
+}
+
+// What a macOS set-up set or sets, with this Mac's names for its layouts and region (ADR-0125).
+struct MacOSLocaleSection: View {
+    @Environment(LibraryModel.self) private var library
+    let locale: MacOSLocale
+
+    var body: some View {
+        let names = library.keyboardLayoutNames
+        Section("Language & Region") {
+            LabeledContent(
+                "Languages", value: locale.languages.map(CreationText.language).formatted(.list(type: .and)))
+            LabeledContent("Region", value: CreationText.region(locale.locale))
+            LabeledContent("Time Zone", value: locale.timeZone)
+            LabeledContent(
+                "Keyboard",
+                value: locale.keyboardLayouts.map { names[$0] ?? $0 }.formatted(.list(type: .and)))
+            if let notSet = locale.notSet, !notSet.isEmpty {
+                Text(verbatim: CreationText.notSet(notSet, names: names))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .task { await library.loadKeyboardLayoutNames() }
     }
 }
 

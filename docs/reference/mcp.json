@@ -235,7 +235,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Performs keyboard and pointer actions in order, stops at the first that fails, and says whether the screen changed. Pass the frame_id of the screenshot you took coordinates from; without it the call holds to the display it finds first. Actions take the names and arguments of Anthropic's, OpenAI's and Gemini's computer tools; action lists the names. Key names follow xdotool, browsers and those tools: Return, ENTER, ctrl, CMD, super, Page_Up, ARROWLEFT, and the W3C codes of keys a US keyboard lacks: IntlBackslash, IntlYen, IntlRo, Lang1, Lang2. Keys go as named, whatever the window's shortcuts; on Windows a letter or digit with ctrl, alt or win follows the guest's layout. Text types on the guest's layout; type_text pastes what it cannot. Keys and buttons a session holds go up when the session ends. While a person watches the machine's window, each pointer action waits up to about half a second for your pointer to reach its target, and a click, scroll or key of the person there pauses this session.",
+      "description": "Performs keyboard and pointer actions in order, stops at the first that fails, and says whether the screen changed. Pass the frame_id of the screenshot you took coordinates from; without it the call holds to the display it finds first. Actions take the names and arguments of Anthropic's, OpenAI's and Gemini's computer tools; action lists the names. Key names follow xdotool, browsers and those tools: Return, ENTER, ctrl, CMD, super, Page_Up, ARROWLEFT, and the W3C codes of keys a US keyboard lacks: IntlBackslash, IntlYen, IntlRo, Lang1, Lang2. Keys go as named, whatever the window's shortcuts; a letter or digit with ctrl, alt or win on Windows, or cmd or ctrl on macOS, follows the guest's layout. Text types on the guest's layout; type_text pastes what it cannot. Keys and buttons a session holds go up when it ends. While a person watches the machine's window, each pointer action waits up to half a second for your pointer to reach its target, and a click, scroll or key of the person there pauses this session.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -907,7 +907,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Types text into the focused field. keys types it as keystrokes on the guest's keyboard layout at the keyboard's pace, about 40 characters a second, at most 30 seconds of typing a call, and refuses with nothing typed what that layout cannot type; paste puts it on the guest's clipboard and presses the paste shortcut, which works with any layout and any characters but needs a signed-in user and the guest agent in macOS or Windows. auto (the default) types what fits within 30 seconds and pastes what is longer or the layout cannot type. submit presses Return after it.",
+      "description": "Types text into the focused field. keys types it as keystrokes on the guest's keyboard layout at the keyboard's pace, about 40 characters a second, at most 30 seconds of typing a call, and refuses with nothing typed what that layout cannot type, or anything under a macOS input method; paste puts it on the guest's clipboard and presses the paste shortcut, which works with any layout and any characters but needs a signed-in user and the guest agent in macOS or Windows. auto (the default) types what fits within 30 seconds and pastes what is longer or the layout cannot type. submit presses Return after it.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1004,7 +1004,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Creates a virtual machine from an image without starting it: a Linux image such as debian-13, an arm64 Linux disk image by https URL with checksum or by path, macos for the newest macOS this Mac runs or one from an IPSW file, or windows for Windows 11 from an ISO image. Resources left out take the image's defaults. The first machine from an image downloads it; macos downloads tens of GB and installs for several minutes, then boots once to create the account and install the guest agent, and ends stopped; windows installs for about 20 minutes. It runs as a job: see wait_seconds. A creation that was interrupted, which vm_list shows, goes on with resume, or goes with vm_delete.",
+      "description": "Creates a virtual machine from an image without starting it: a Linux image such as debian-13, an arm64 Linux disk image by https URL with checksum or by path, macos for the newest macOS this Mac runs or one from an IPSW file, or windows for Windows 11 from an ISO image. Resources left out take the image's defaults. The first machine from an image downloads it; macos downloads tens of GB and installs for several minutes, then boots once to create the account, install the guest agent and set the language, region, time zone and the U.S. keyboard, and ends stopped; windows installs for about 20 minutes. It runs as a job: see wait_seconds. A creation that was interrupted, which vm_list shows, goes on with resume, or goes with vm_delete.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1066,11 +1066,11 @@
             "type": "string"
           },
           "keyboard": {
-            "description": "windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr), comma-separated, the first the default; default US.",
+            "description": "Comma-separated, the first in use; default US. macos: Apple's layouts, such as Dvorak or com.apple.keylayout.French. windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr).",
             "type": "string"
           },
           "language": {
-            "description": "windows: a display language the ISO holds, such as de-DE; default its own.",
+            "description": "macos: languages, comma-separated, such as en-GB,fr, the first the menus'; default the Mac's. windows: a display language the ISO holds, such as de-DE; default the ISO's.",
             "type": "string"
           },
           "memory_gib": {
@@ -1092,7 +1092,7 @@
             "type": "string"
           },
           "region": {
-            "description": "windows: region formats, such as en-DE; default the Mac's.",
+            "description": "macos: a region such as GB, or a locale such as en_GB. windows: region formats, such as en-DE. Default the Mac's.",
             "type": "string"
           },
           "remote_login": {
@@ -1104,7 +1104,7 @@
             "type": "boolean"
           },
           "time_zone": {
-            "description": "windows: a Windows or IANA time zone, such as Europe/Berlin; default the Mac's.",
+            "description": "An IANA time zone, such as Europe/Berlin, or for windows a Windows one; default the Mac's.",
             "type": "string"
           },
           "user_data": {
