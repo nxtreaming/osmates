@@ -4,6 +4,7 @@ SCHEME        := OSMates
 CONFIGURATION ?= Debug
 DERIVED_DATA  := .build/xcode
 APP           := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)/OSMates.app
+RUNNER        := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)/OSMatesUITests-Runner.app
 PACKAGE       := Packages/OSMatesKit
 TEST_GUEST    := .cache/guest-images/test-guest
 LIBTPMS       := $(PACKAGE)/Frameworks/CLibTPMS.xcframework
@@ -32,6 +33,9 @@ CLIENTS       ?= claude,codex,gemini,cursor,hermes
 
 # What `make integration` runs: a suite or a test, such as IntegrationTests/Windows/checksWindows.
 INTEGRATION_FILTER ?= OSMatesIntegrationTests
+
+# What `make uitest` runs: classes or tests, such as OSMatesUITests/AcknowledgmentsUITests; empty runs the whole plan.
+UITEST_FILTER ?=
 
 # An installed release that `make soak` and `make windows-base` run instead of this tree's build; its version must be
 # MARKETING_VERSION (ADR-0118).
@@ -254,7 +258,8 @@ macos-base-locked: build
 ## and OSMATES_UITEST_WINDOWS_MACHINE a stopped Windows machine, such as the Windows base, that the menu bar extra's test
 ## clones and suspends (ADR-0111) and the engine's pointer tests clone (ADR-0113). Registering runs the login job, which
 ## in a login session that had no login run yet starts the library's machines set to start at login, so the run refuses
-## while one is (ADR-0123).
+## while one is (ADR-0123). It stops before registering if Xcode signed the test runner with App Sandbox, and
+## UITEST_FILTER runs some classes or tests of the plan.
 uitest-locked: build
 	@if automationmodetool | grep -q "requires user authentication"; then \
 		echo "Automation Mode asks for authentication, which hangs the test runner. Once, as an administrator:"; \
@@ -267,6 +272,16 @@ uitest-locked: build
 		if [ -n "$$names" ]; then \
 		echo "$$names start at login, and registering osmatesd here can start them. Turn Start at Login off for this run."; \
 		exit 1; fi
+	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -testPlan UITests -configuration $(CONFIGURATION) \
+		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" $(XCODEBUILD_FLAGS) -quiet \
+		build-for-testing
+	@entitlements=$$(codesign -d --entitlements - --xml "$(RUNNER)" 2>/dev/null) || { \
+		echo "No signed UI test runner at $(RUNNER)."; exit 1; }; \
+		if printf '%s' "$$entitlements" | plutil -convert xml1 -o - - | \
+		grep -A1 '<key>com.apple.security.app-sandbox</key>' | grep -q '<true/>'; then \
+		echo "The UI test runner is signed with App Sandbox, so every command it starts would run in its sandbox."; \
+		echo "OSMatesUITests/OSMatesUITests.entitlements turns it off; check that Xcode still applies it."; \
+		exit 1; fi
 	"$(APP)/Contents/MacOS/OSMates" --register-daemon
 	launchctl kickstart -k gui/$$(id -u)/com.osmates.OSMates.Daemon
 	TEST_RUNNER_OSMATES_WINDOWS_ISO="$(OSMATES_WINDOWS_ISO)" TEST_RUNNER_OSMATES_MACOS_IPSW="$(OSMATES_MACOS_IPSW)" \
@@ -275,7 +290,8 @@ uitest-locked: build
 		TEST_RUNNER_OSMATES_UITEST_MACOS_MACHINE="$(OSMATES_UITEST_MACOS_MACHINE)" \
 		TEST_RUNNER_OSMATES_UITEST_WINDOWS_MACHINE="$(OSMATES_UITEST_WINDOWS_MACHINE)" \
 		xcodebuild -project $(PROJECT) -scheme $(SCHEME) -testPlan UITests -configuration $(CONFIGURATION) \
-		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" $(XCODEBUILD_FLAGS) test; \
+		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" $(XCODEBUILD_FLAGS) \
+		$(foreach test,$(UITEST_FILTER),-only-testing:$(test)) test-without-building; \
 		status=$$?; "$(APP)/Contents/MacOS/OSMates" --unregister-daemon; exit $$status
 
 ## The release soak of Windows on the engine, one night, on a clone of the base make windows-base names: this tree's
