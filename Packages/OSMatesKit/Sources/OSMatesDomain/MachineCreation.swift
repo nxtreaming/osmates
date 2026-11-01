@@ -16,6 +16,9 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
     // A macOS creation's set-up boot (ADR-0080).
     case startingMacOS
     case installingGuestAgent
+    // Another app's machine: its files read, then its disk written (ADR-0117).
+    case readingMachine
+    case convertingDisk(written: UInt64, total: UInt64)
     case finishing
     // The creation was cancelled, deleted or failed, and its install worker ends first (ADR-0063).
     case stopping
@@ -24,9 +27,14 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
         switch self {
         case .downloading(let received, let total?) where total > 0: min(1, Double(received) / Double(total))
         case .copyingInstallationFile(let copied, let total) where total > 0: min(1, Double(copied) / Double(total))
+        case .convertingDisk(let written, let total) where total > 0: min(1, Double(written) / Double(total))
         case .installingMacOS(let fraction): Self.clamped(fraction)
         default: nil
         }
+    }
+
+    private static func gigabytes(_ bytes: UInt64) -> String {
+        (Double(bytes) / 1e9).formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "en_US_POSIX")))
     }
 
     // A fraction that is not a number counts as none.
@@ -48,6 +56,9 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
         case .installingWindows: "Installing Windows"
         case .startingMacOS: "Starting macOS for the first time"
         case .installingGuestAgent: "Installing the guest agent"
+        case .readingMachine: "Reading the machine"
+        case .convertingDisk(let written, let total):
+            "Converting the disk, \(Self.gigabytes(written)) of \(Self.gigabytes(total)) GB"
         case .finishing: "Finishing"
         case .stopping: "Stopping the installation"
         }
@@ -136,12 +147,14 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
     // What a macOS creation's set-up sets, resolved once from the request and the Mac when it began; dropped once the
     // restore image is older than macOS 27, whose Setup Assistant asks (ADR-0125).
     public var macOSLocale: MacOSLocale?
+    // What an import read of the other app's machine when it began (ADR-0117).
+    public var importSurvey: ImportSurvey?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(), request: MachineRequest, startedAt: Date = .now,
         phase: CreationPhase = .download, installationFile: InstallationFileRecord? = nil, mediaStaged: Bool = false,
         restoreImage: RestoreImage? = nil, failure: Explanation? = nil, imageDigest: FileDigest? = nil,
-        windowsSetup: WindowsSetup? = nil, macOSLocale: MacOSLocale? = nil
+        windowsSetup: WindowsSetup? = nil, macOSLocale: MacOSLocale? = nil, importSurvey: ImportSurvey? = nil
     ) {
         self.id = id
         var request = request
@@ -158,6 +171,7 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
         self.imageDigest = imageDigest
         self.windowsSetup = windowsSetup
         self.macOSLocale = macOSLocale
+        self.importSurvey = importSurvey
     }
 
     public var name: String { request.name }

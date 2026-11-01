@@ -70,6 +70,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     // The latest revert and the latest restart programs in the guest asked for, which the guest agent hears of;
     // absent is none (ADR-0131).
     public var guestNotice: GuestNotice?
+    // A Windows machine another app made, which a clone does not take (ADR-0117).
+    public var imported: ImportRecord?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -109,7 +111,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         windowsDrivers: WindowsDriverRecord? = nil,
         windowsDriversUndone: String? = nil,
         rosetta: Bool? = nil,
-        guestNotice: GuestNotice? = nil
+        guestNotice: GuestNotice? = nil,
+        imported: ImportRecord? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -152,6 +155,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.windowsDriversUndone = windowsDriversUndone
         self.rosetta = rosetta
         self.guestNotice = guestNotice
+        self.imported = imported
         self.processor = processor ?? ProcessorModel.standard(for: engine)
     }
 
@@ -196,9 +200,17 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         spec.partitionGrowth = partitionGrowth.flatMap { $0.retries ? $0.diskSize : nil }
         // A throwaway clone ends when it stops, so it has nothing to suspend to (ADR-0064).
         spec.suspension = isEphemeral ? nil : bundle.suspension.url
-        // Its agent installs from the share; once it answers, a machine boots without it (ADR-0093 point 13).
-        spec.macGuestTools = operatingSystem == .macOS ? agentAnsweredInLastRun != true : nil
+        // A macOS machine's agent installs from the share, an imported Windows machine's from its disc; once it
+        // answered in a run, the next cold boot is without them (ADR-0093 point 13, ADR-0117).
+        if operatingSystem == .windows, imported != nil {
+            spec.guestToolsDisc = bundle.agentDisc
+        }
+        spec.setGuestTools(carriesGuestTools ? agentAnsweredInLastRun != true : nil)
         return spec
+    }
+
+    public var carriesGuestTools: Bool {
+        operatingSystem == .macOS || (operatingSystem == .windows && imported != nil)
     }
 
     private func bootSpec(in bundle: MachineBundle) -> VirtualMachineSpec {
@@ -415,6 +427,8 @@ public struct MachineBundle: Hashable, Sendable {
     public var tpmState: URL { url.appending(path: "tpm", directoryHint: .isDirectory) }
     // A Windows machine's real-time clock, as its offset from the Mac's UTC clock (ADR-0065).
     public var realTimeClock: URL { url.appending(path: "clock") }
+    // An imported Windows machine's OSMATES disc, written once at its import and never changed (ADR-0117).
+    public var agentDisc: URL { url.appending(path: "agent.iso") }
     // In the bundle only while Windows installs.
     public var installationMedia: URL { url.appending(path: "install.iso") }
     public var answerFile: URL { url.appending(path: "unattend.iso") }

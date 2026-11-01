@@ -22,6 +22,8 @@ public enum MachineSource: String, Codable, Hashable, Sendable {
     case installationMedia
     // An arm64 disk image the person hands over or names by an https URL (ADR-0090).
     case diskImage
+    // A Windows machine another Mac app made, whose folder or disk the person hands over (ADR-0117).
+    case otherApp
 }
 
 // What a machine can be made from, with what a new one gets and what it needs at least (ADR-0047).
@@ -67,8 +69,9 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         system != .linux
     }
 
+    // An imported Windows machine keeps its account, whose password OSMates may know for signing in.
     public var needsPassword: Bool {
-        system == .windows
+        system == .windows && source != .otherApp
     }
 
     // cloud-init's user-data, which every Linux machine's seed can carry (ADR-0090).
@@ -77,7 +80,7 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     }
 
     public static func catalog(images: [GuestImage] = GuestImage.catalog) -> [MachineTemplate] {
-        images.map(cloudImage) + [linuxImage, macOS, windows]
+        images.map(cloudImage) + [linuxImage, macOS, windows, windowsImport]
     }
 
     public static func named(_ id: String, in catalog: [MachineTemplate] = catalog()) -> MachineTemplate? {
@@ -130,6 +133,16 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
             diskSize: WindowsInstallation.minimumDiskSize),
         display: DisplaySpec(width: 2880, height: 1800, scale: 2), downloadSize: 0, unpackedSize: 0,
         installedSize: 24 << 30)
+
+    // The Windows template's defaults and minimums; the disk is the source's (ADR-0117).
+    public static let windowsImport = MachineTemplate(
+        id: "windows-import", title: "Windows from Another App", system: .windows, engine: .hypervisor,
+        source: .otherApp, defaults: windows.defaults,
+        minimums: MachineResources(
+            cpuCount: windows.minimums.cpuCount, memorySize: windows.minimums.memorySize,
+            diskSize: MachineConfiguration.minimumDiskSize),
+        display: windows.display,
+        downloadSize: 0, unpackedSize: 0, installedSize: 0)
 }
 
 extension MachineRequest {

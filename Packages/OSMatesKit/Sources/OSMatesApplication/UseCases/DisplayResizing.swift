@@ -160,6 +160,12 @@ actor DisplayResizing {
         agentConnected()
     }
 
+    // The device and the guest step for the size the machine has, once, as after a display driver came: a guest step
+    // without a desktop waits for one, as a change at the sign-in screen does (ADR-0117).
+    func applyOnce() {
+        enqueue(.change(target), waiter: nil)
+    }
+
     // The session shows a user's desktop, as after a sign-in's welcome, an unlock or a prompt that closed.
     func desktopReturned() {
         guard guestWaits == .noDesktop, !isWorking, queued == nil else { return }

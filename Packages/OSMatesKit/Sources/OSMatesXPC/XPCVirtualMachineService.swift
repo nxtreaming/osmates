@@ -12,9 +12,11 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
 
     private func send<Value>(
         _ request: DaemonRequest, _ operation: String, attaching file: HandedFile? = nil,
-        _ extract: (DaemonReply) -> Value?
+        handing source: HandedSource? = nil, _ extract: (DaemonReply) -> Value?
     ) async throws -> Value {
-        let attachment = try file.map { XPCObject(try MessageEnvelope.attachment(for: $0)) }
+        let attachment =
+            try source.map { XPCObject(try MessageEnvelope.attachment(for: $0)) }
+            ?? file.map { XPCObject(try MessageEnvelope.attachment(for: $0)) }
         guard let value = extract(try await connection.send(request, attachment: attachment).reply) else {
             throw XPCTransportError.unexpectedReply(operation)
         }
@@ -193,6 +195,20 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         }
     }
 
+    public func surveyImport(_ source: HandedSource) async throws -> ImportSurvey {
+        try await send(.surveyImport(HandedSourceShape(source)), "surveyImport", handing: source) {
+            if case .importSurvey(let survey) = $0 { survey } else { nil }
+        }
+    }
+
+    // `file` is open for writing.
+    public func writePreparationDisc(into file: FileHandle) async throws {
+        let handed = HandedFile(handle: file, name: WindowsAgentDisc.defaultSaveName)
+        try await send(.writePreparationDisc, "writePreparationDisc", attaching: handed) {
+            if case .done = $0 { () } else { nil }
+        }
+    }
+
     public func offeredChecksum(for url: URL) async throws -> URL? {
         try await send(.offeredChecksum(url), "offeredChecksum") {
             if case .offeredChecksum(let offered) = $0 { .some(offered) } else { nil }
@@ -344,8 +360,8 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         try await send(.machineAccess, "machineAccess") { if case .access(let access) = $0 { access } else { nil } }
     }
 
-    public func startJob(_ request: JobRequest, media: HandedFile?) async throws -> JobStatus {
-        try await send(.startJob(request, file: media?.name), "startJob", attaching: media) {
+    public func startJob(_ request: JobRequest, media: HandedSource?) async throws -> JobStatus {
+        try await send(.startJob(request, source: media.map(HandedSourceShape.init)), "startJob", handing: media) {
             if case .job(let status) = $0 { status } else { nil }
         }
     }

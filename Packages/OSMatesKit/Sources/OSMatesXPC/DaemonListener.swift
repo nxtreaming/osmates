@@ -254,9 +254,9 @@ struct Router: Sendable {
 
     private func handleOurs(_ pending: PendingReply, from peer: Peer) {
         let isFirst = peer.receive()
-        let request: Result<(DaemonRequest, HandedFile?), any Error> = Result {
+        let request: Result<(DaemonRequest, HandedSource?), any Error> = Result {
             let (body, attachment) = try MessageEnvelope.decode(DaemonRequest.self, from: pending.message)
-            return (body, try Self.handedFile(for: body, attachment: attachment))
+            return (body, try Self.handed(for: body, attachment: attachment))
         }
         // Counted here, before the task: nothing orders the task against the session's end.
         let isInput = if case .success((.perform, _)) = request { true } else { false }
@@ -284,11 +284,16 @@ struct Router: Sendable {
         }
     }
 
-    // Only a request that names a file carries one, as a descriptor (ADR-0047).
-    private static func handedFile(for request: DaemonRequest, attachment: xpc_object_t?) throws -> HandedFile? {
+    // Only a request that names files carries them, as descriptors (ADR-0047, ADR-0117).
+    private static func handed(for request: DaemonRequest, attachment: xpc_object_t?) throws -> HandedSource? {
         switch request {
-        case .startJob(_, let name?), .inspectInstallationFile(_, let name), .inspectDiskImage(let name):
-            return try MessageEnvelope.handedFile(from: attachment, name: name)
+        case .startJob(_, let shape?), .surveyImport(let shape):
+            return try MessageEnvelope.handedSource(from: attachment, shape: shape)
+        case .inspectInstallationFile(_, let name), .inspectDiskImage(let name):
+            return HandedSource(try MessageEnvelope.handedFile(from: attachment, name: name))
+        case .writePreparationDisc:
+            return HandedSource(
+                try MessageEnvelope.handedFile(from: attachment, name: WindowsAgentDisc.defaultSaveName))
         default:
             guard attachment == nil else {
                 throw XPCTransportError.malformedMessage("the request carries an attachment it does not take")
@@ -300,7 +305,7 @@ struct Router: Sendable {
     // A recorded request's call is written before it is served and its result after; an agent's call that cannot be
     // written is refused before anything acts on it (ADR-0098 points 6 and 7).
     func respond(
-        to request: Result<(DaemonRequest, HandedFile?), any Error>,
+        to request: Result<(DaemonRequest, HandedSource?), any Error>,
         from peer: Peer, isFirst: Bool, tool: AuditToolCall? = nil, process: Int32? = nil
     ) async -> (DaemonReply, xpc_object_t?) {
         guard let audit, case .success((let body, _)) = request else {
@@ -415,11 +420,12 @@ struct Router: Sendable {
     }
 
     private func serve(
-        _ request: Result<(DaemonRequest, HandedFile?), any Error>,
+        _ request: Result<(DaemonRequest, HandedSource?), any Error>,
         from peer: Peer, isFirst: Bool
     ) async -> (DaemonReply, xpc_object_t?) {
         do {
-            let (request, file) = try request.get()
+            let (request, source) = try request.get()
+            let file = source?.file
             let caller = peer.caller
             guard request.allowedCallers.contains(caller) else { throw Self.refusal(of: request, by: caller) }
             if case .openAgentSession(let hello) = request {
@@ -544,7 +550,14 @@ struct Router: Sendable {
             case .events(let sequence, let machine, let wait):
                 return (.events(try await service.events(after: sequence, of: machine, waiting: wait)), nil)
             case .startJob(let request, _):
-                return (.job(try await jobs.startJob(request, media: file)), nil)
+                return (.job(try await jobs.startJob(request, media: source)), nil)
+            case .surveyImport:
+                guard let source else { throw XPCTransportError.malformedMessage("the request carries no files") }
+                return (.importSurvey(try await service.surveyImport(source)), nil)
+            case .writePreparationDisc:
+                guard let file else { throw XPCTransportError.malformedMessage("the request carries no file") }
+                try await service.writePreparationDisc(into: file.handle)
+                return (.done, nil)
             case .job(let id, let wait):
                 return (.job(try await jobs.job(id, waiting: wait)), nil)
             case .jobOutput(let id, let stream, let offset, let length, let wait):

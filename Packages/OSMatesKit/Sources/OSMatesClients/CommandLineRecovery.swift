@@ -61,6 +61,8 @@ public enum CommandLineRecovery {
         case .startFromDisk(let machine):
             "osmates vm stop \(word(machine)) --discard && osmates vm start \(word(machine))"
         case .shutDown(let machine): "osmates vm stop \(word(machine))"
+        case .resumeCreation(let name, .machine?):
+            "osmates vm import --resume \(word(name)) <path>"
         case .resumeCreation(let name, let file):
             "osmates vm create \(word(name)) --resume" + (file.map { " \(option(for: $0)) <file>" } ?? "")
         case .delete(let name): "osmates vm delete \(word(name))"
@@ -90,6 +92,7 @@ public enum CommandLineRecovery {
         case .iso: "--iso"
         case .ipsw: "--ipsw"
         case .diskImage: "--image"
+        case .machine: "--path"
         }
     }
 

@@ -123,6 +123,32 @@ enum MessageEnvelope {
         return handle
     }
 
+    // Handed files travel as an array of descriptors in their entries' order (ADR-0117).
+    static func attachment(for source: HandedSource) throws -> xpc_object_t {
+        let array = xpc_array_create_empty()
+        for file in source.files {
+            xpc_array_append_value(array, try attachment(for: file))
+        }
+        return array
+    }
+
+    // An array of exactly the shape's descriptors, within the bounds both ends check.
+    static func handedSource(from attachment: xpc_object_t?, shape: HandedSourceShape) throws -> HandedSource {
+        guard shape.files.count <= ImportProblem.maximumFiles, shape.entries.count <= ImportProblem.maximumEntries
+        else { throw XPCTransportError.malformedMessage("the request hands more files than osmatesd takes") }
+        guard let attachment, xpc_get_type(attachment) == XPC_TYPE_ARRAY,
+            xpc_array_get_count(attachment) == shape.files.count
+        else { throw XPCTransportError.malformedMessage("the request's attachment is not its handed files") }
+        var files: [HandedFile] = []
+        for (index, name) in shape.files.enumerated() {
+            guard let object = xpc_array_get_value(attachment, index) as xpc_object_t?,
+                xpc_get_type(object) == XPC_TYPE_FD
+            else { throw XPCTransportError.malformedMessage("the request's attachment is not its handed files") }
+            files.append(try handedFile(from: object, name: name))
+        }
+        return HandedSource(folder: shape.folder, chosen: shape.chosen, entries: shape.entries, files: files)
+    }
+
     // Any attachment but a file descriptor is refused.
     static func handedFile(from attachment: xpc_object_t?, name: String) throws -> HandedFile {
         guard let attachment else {

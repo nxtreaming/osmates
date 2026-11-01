@@ -232,6 +232,8 @@ public struct FileMachineStore: MachineStore {
         guard !exists(bundle(for: creation.id).url) else {
             throw StorageError.bundleExists(bundle(for: creation.id).url.path)
         }
+        // An imported machine's identifier is its system UUID, so a creation under it may be another's (ADR-0117).
+        guard !exists(staging.creationRecord) else { throw StorageError.bundleExists(staging.url.path) }
         do {
             try? FileManager.default.removeItem(at: staging.url)
             try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: true)
@@ -423,6 +425,83 @@ public struct FileMachineStore: MachineStore {
             throw StorageError.writeFailed(staging.url.path, reason)
         }
         return staging
+    }
+
+    // MARK: - Imports (ADR-0117)
+
+    // The disc stays in the bundle for the machine's life, so a saved state always finds the one it was saved with.
+    public func stageImport(
+        _ configuration: MachineConfiguration, firmware: UEFIFirmware, boot: WindowsBoot, clock: RealTimeClockOffset
+    ) async throws -> MachineBundle {
+        let staging = try await stage(configuration)
+        let written = [
+            staging.rootDisk, staging.configuration, staging.firmwareCode, staging.variableStore, staging.tpmState,
+            staging.realTimeClock, staging.agentDisc,
+        ]
+        do {
+            discard(Array(written.dropFirst(2)), of: staging)
+            try DiskImageFile.copy(firmware.code, to: staging.firmwareCode)
+            var variables = try FirmwareVariableStore(image: Data(contentsOf: firmware.variables))
+            variables.enrollSecureBoot()
+            variables.bootFirst(.windowsBootManager(boot), number: 0)
+            try variables.image().write(to: staging.variableStore)
+            // An empty folder: libtpms makes a new TPM at the first start.
+            try FileManager.default.createDirectory(at: staging.tpmState, withIntermediateDirectories: true)
+            try clock.encoded.write(to: staging.realTimeClock, options: .atomic)
+            try writeAgentDisc(to: staging.agentDisc)
+        } catch {
+            abandon(staging, written: written)
+            if let error = error as? StorageError { throw error }
+            let reason: String
+            switch error {
+            case let error as DiscImageError: reason = error.reason
+            case let error as FirmwareVariableStoreError: reason = error.description
+            default: reason = error.localizedDescription
+            }
+            throw StorageError.writeFailed(staging.url.path, reason)
+        }
+        return staging
+    }
+
+    // This build's agent and the two scripts, volume OSMATES.
+    func writeAgentDisc(to iso: URL) throws {
+        let agent = windowsGuestAgent
+        try DiscImage.write(to: iso, volumeName: WindowsAgentDisc.volumeName) { folder in
+            if let agent {
+                try FileManager.default.copyItem(at: agent, to: folder.appending(path: WindowsAgentDisc.agentFileName))
+            }
+            for (name, contents) in WindowsAgentDisc.scripts {
+                try contents.write(to: folder.appending(path: name))
+            }
+        }
+    }
+
+    // Built in osmatesd's temporary folder and copied into the descriptor: osmatesd never opens the person's path.
+    public func writeAgentDisc(into file: FileHandle) async throws {
+        let iso = FileManager.default.temporaryDirectory.appending(path: "osmates-preparation-\(UUID().uuidString).iso")
+        defer { try? FileManager.default.removeItem(at: iso) }
+        do {
+            try writeAgentDisc(to: iso)
+            let contents = try Data(contentsOf: iso)
+            try file.truncate(atOffset: 0)
+            try file.write(contentsOf: contents)
+            try file.synchronize()
+        } catch let error as DiscImageError {
+            throw StorageError.writeFailed(WindowsAgentDisc.defaultSaveName, error.reason)
+        } catch {
+            throw StorageError.writeFailed(WindowsAgentDisc.defaultSaveName, error.localizedDescription)
+        }
+    }
+
+    // By the path the descriptor has, against the library's real path, both in the kernel's form.
+    public func isInLibrary(_ file: HandedFile) -> Bool {
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        guard fcntl(file.handle.fileDescriptor, F_GETPATH, &buffer) == 0,
+            let root = realpath(library.path(percentEncoded: false), nil)
+        else { return false }
+        defer { Darwin.free(root) }
+        let path = String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+        return path.hasPrefix(String(cString: root) + "/")
     }
 
     // The person's user-data is theirs alone to read (ADR-0090).

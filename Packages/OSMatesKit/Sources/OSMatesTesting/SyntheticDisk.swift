@@ -61,10 +61,11 @@ public enum SyntheticDisk {
     public static let arm64Loader = File("EFI/BOOT/BOOTAA64.EFI", program(machine: 0xAA64))
     public static let x86Loader = File("EFI/BOOT/BOOTX64.EFI", program(machine: 0x8664))
 
-    // `extraEntries` adds that many empty files to the root directory.
+    // `extraEntries` adds that many empty files to the root directory. `longNames` writes each name that is not an
+    // upper-case 8.3 name as long-name entries before a short name, as Windows does (ADR-0117).
     public static func fat(
         sectors: Int, kind: FATKind, files: [File], lowercase: Bool = false, extraEntries: Int = 0,
-        fats: Int = 2, sectorsPerCluster requested: Int? = nil
+        fats: Int = 2, sectorsPerCluster requested: Int? = nil, longNames: Bool = false
     ) -> FATVolume {
         let sectorsPerCluster =
             requested
@@ -141,6 +142,9 @@ public enum SyntheticDisk {
                 let suffix = Array((lowercase ? parts[1].lowercased() : parts[1].uppercased()).utf8.prefix(3))
                 entry.replaceSubrange(8..<8 + suffix.count, with: suffix)
             }
+            if longNames, let short = shortName(of: name) {
+                entry = Data(short)
+            }
             entry.append(Data(count: 21))
             entry[11] = attributes
             put(&entry, UInt16(cluster >> 16), at: 20)
@@ -160,9 +164,23 @@ public enum SyntheticDisk {
                 }
             }
         }
+        // Long names written before their short entries.
+        func entries(_ name: String, attributes: UInt8, cluster: UInt32, size: Int) -> Data {
+            let short = entry(name, attributes: attributes, cluster: cluster, size: size)
+            guard longNames, shortName(of: name) != nil else { return short }
+            return longNameEntries(name, checksum: longNameChecksum([UInt8](short.prefix(11)))) + short
+        }
+        func entryCount(of path: String) -> Int {
+            let children =
+                files.filter { $0.path.dropLast().joined(separator: "/") == path }.map { $0.path.last ?? "" }
+                + order.dropFirst().filter {
+                    $0.split(separator: "/").dropLast().joined(separator: "/") == path
+                }.map { String($0.split(separator: "/").last ?? "") }
+            return 2 + children.reduce(0) { count, name in count + 1 + (longNames ? longNameCount(name) : 0) }
+        }
         let rootCluster: UInt32? = kind == .fat32 ? allocate(1) : nil
         for path in order.dropFirst() {
-            volume.clusters[path] = allocate(1)
+            volume.clusters[path] = allocate(max(1, (entryCount(of: path) * 32 + clusterBytes - 1) / clusterBytes))
         }
         for file in files {
             let cluster = allocate((file.contents.count + clusterBytes - 1) / clusterBytes)
@@ -171,13 +189,13 @@ public enum SyntheticDisk {
             write(file.contents, from: cluster)
             let parent = file.path.dropLast().joined(separator: "/")
             directories[parent]?.append(
-                entry(file.path.last ?? "", attributes: 0x20, cluster: cluster, size: file.contents.count))
+                entries(file.path.last ?? "", attributes: 0x20, cluster: cluster, size: file.contents.count))
         }
         for path in order.dropFirst() {
             let components = path.split(separator: "/").map(String.init)
             let parent = components.dropLast().joined(separator: "/")
             let cluster = volume.clusters[path] ?? 0
-            directories[parent]?.append(entry(components.last ?? "", attributes: 0x10, cluster: cluster, size: 0))
+            directories[parent]?.append(entries(components.last ?? "", attributes: 0x10, cluster: cluster, size: 0))
             let dot = entry(".", attributes: 0x10, cluster: cluster, size: 0)
             let dotdot = entry("..", attributes: 0x10, cluster: volume.clusters[parent] ?? 0, size: 0)
             directories[path] = dot + dotdot + (directories[path] ?? Data())
@@ -204,6 +222,104 @@ public enum SyntheticDisk {
             volume.bytes.replaceSubrange(start..<start + length, with: root.prefix(length))
         }
         return volume
+    }
+
+    // The short name Windows gives a name that is not an upper-case 8.3 name, nil for one that is: its upper-case 8.3
+    // form, or the first six letters of its base and ~1.
+    static func shortName(of name: String) -> [UInt8]? {
+        guard name != ".", name != ".." else { return nil }
+        let parts = name.split(separator: ".", maxSplits: 1).map(String.init)
+        let base = parts[0]
+        let suffix = parts.count == 2 ? parts[1] : ""
+        let valid = { (text: String) in text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } }
+        if name == name.uppercased(), base.count <= 8, suffix.count <= 3, valid(base), valid(suffix) { return nil }
+        var short: [UInt8]
+        if base.count <= 8, suffix.count <= 3, valid(base), valid(suffix) {
+            short = Array(base.uppercased().utf8)
+        } else {
+            short =
+                Array(base.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.utf8.prefix(6))
+                + Array("~1".utf8)
+        }
+        short += [UInt8](repeating: 0x20, count: 8 - short.count)
+        let extensionBytes = Array(suffix.uppercased().utf8.prefix(3))
+        return short + extensionBytes + [UInt8](repeating: 0x20, count: 3 - extensionBytes.count)
+    }
+
+    static func longNameCount(_ name: String) -> Int {
+        guard shortName(of: name) != nil else { return 0 }
+        return (name.utf16.count + 12) / 13
+    }
+
+    // Microsoft's FAT specification's checksum of an 11-byte short name.
+    public static func longNameChecksum(_ short: [UInt8]) -> UInt8 {
+        short.prefix(11).reduce(UInt8(0)) { ((($0 & 1) << 7) &+ ($0 >> 1)) &+ $1 }
+    }
+
+    // The long-name entries of `name`, last part first, each of 13 UTF-16 units.
+    public static func longNameEntries(_ name: String, checksum: UInt8, ordinalMask: UInt8 = 0) -> Data {
+        var units = Array(name.utf16)
+        let count = (units.count + 12) / 13
+        if units.count % 13 != 0 {
+            units.append(0)
+        }
+        units += [UInt16](repeating: 0xFFFF, count: count * 13 - units.count)
+        let offsets = [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30]
+        var data = Data()
+        for ordinal in stride(from: count, through: 1, by: -1) {
+            var entry = Data(count: 32)
+            entry[0] = UInt8(ordinal) | (ordinal == count ? 0x40 : 0) | ordinalMask
+            entry[11] = 0x0F
+            entry[13] = checksum
+            for (index, offset) in offsets.enumerated() {
+                let unit = units[(ordinal - 1) * 13 + index]
+                entry[offset] = UInt8(unit & 0xFF)
+                entry[offset + 1] = UInt8(unit >> 8)
+            }
+            data.append(entry)
+        }
+        return data
+    }
+
+    // A Windows 11 EFI system partition as Windows writes it: \EFI\Microsoft\Boot\bootmgfw.efi under long names, and the
+    // removable-media loader beside it unless `removable` is false.
+    public static func windowsESP(machine: UInt16 = 0xAA64, removable: Bool = true, sectors: Int = 2048) -> Data {
+        var files = [File("EFI/Microsoft/Boot/bootmgfw.efi", program(machine: machine))]
+        if removable {
+            files.append(File("EFI/Boot/BOOTAA64.EFI", program(machine: machine)))
+        }
+        return fat(sectors: sectors, kind: .fat12, files: files, sectorsPerCluster: 1, longNames: true).bytes
+    }
+
+    // A volume whose first sector says BitLocker: '-FVE-FS-' at offset 3.
+    public static func bitLockerVolume(sectors: Int = 64) -> Data {
+        var volume = Data(count: sectors * sector)
+        volume.replaceSubrange(0..<3, with: [0xEB, 0x58, 0x90])
+        volume.replaceSubrange(3..<11, with: Data("-FVE-FS-".utf8))
+        volume[510] = 0x55
+        volume[511] = 0xAA
+        return volume
+    }
+
+    // A disk Windows 11 for Arm starts from: its EFI system partition, Microsoft's reserved partition, the Windows
+    // volume, BitLocker's or an NTFS-like one, and its recovery partition, in that order (ADR-0117).
+    public static func windowsDisk(
+        size: Int = 4 << 20, machine: UInt16 = 0xAA64, bitLocker: Bool = true, removable: Bool = true
+    ) -> Data {
+        var windows = bitLocker ? bitLockerVolume() : Data(count: 64 * sector)
+        if !bitLocker {
+            windows.replaceSubrange(3..<11, with: Data("NTFS    ".utf8))
+        }
+        return gpt(
+            size: size,
+            partitions: [
+                Partition(
+                    type: PartitionType.efiSystem, start: 64, volume: windowsESP(machine: machine, removable: removable)
+                ),
+                Partition(type: PartitionType.microsoftReserved, start: 2112, volume: Data(count: 64 * sector)),
+                Partition(type: PartitionType.basicData, start: 2176, volume: windows),
+                Partition(type: PartitionType.windowsRecovery, start: 2240, volume: Data(count: 64 * sector)),
+            ])
     }
 
     public struct Partition: Sendable {
@@ -307,7 +423,7 @@ public enum SyntheticDisk {
     }
 
     // The same disk every time a test builds it.
-    static func fixedUUID(_ seed: UInt8) -> UUID {
+    public static func fixedUUID(_ seed: UInt8) -> UUID {
         UUID(uuid: (0x05, 0x5A, 0x7E, seed, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, seed))
     }
 

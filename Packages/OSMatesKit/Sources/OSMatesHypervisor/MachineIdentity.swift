@@ -41,10 +41,4 @@ extension UUID {
         bytes[8] = bytes[8] & 0x3F | 0x80
         self = bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
     }
-
-    // As UEFI, ACPI's ToUUID and SMBIOS store a UUID: the first three fields little-endian.
-    var mixedEndianBytes: [UInt8] {
-        let bytes = withUnsafeBytes(of: uuid, Array.init)
-        return [bytes[3], bytes[2], bytes[1], bytes[0], bytes[5], bytes[4], bytes[7], bytes[6]] + bytes[8...]
-    }
 }

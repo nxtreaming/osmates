@@ -15,6 +15,8 @@ public actor MachineLibrary {
     private let settings: any LibrarySettings
     // What a Windows machine's region, keyboards and time zone start from (ADR-0115).
     private let hostLocale: any HostLocaleSource
+    // Reads another app's machine in a process of its own (ADR-0117).
+    private let importer: any MachineImporter
     // A switch waits for the switch before it and for staging bundles under way, and a staging bundle for a switch.
     private var backupSwitch: Task<Void, Never>?
     private var bundlesStaging: [UUID: Task<Void, Never>] = [:]
@@ -36,6 +38,9 @@ public actor MachineLibrary {
     private var servedSSH: (write: Int, names: [VirtualMachineID: SSHNames]) = (0, [:])
     // A name from its check until a creation's record holds it, or while a clone is made.
     private var reservedNames: Set<String> = []
+    // An imported system UUID from its check until its creation's record holds it, with that import's name: two
+    // imports of one machine started together would share a staging bundle (ADR-0117).
+    private var reservedIdentifiers: [VirtualMachineID: String] = [:]
     private var latest: (image: RestoreImage, at: ContinuousClock.Instant)?
     private var downloadSizes: [URL: UInt64] = [:]
     // The digest each disk image download of a creation fetches, whose partial file a delete removes (ADR-0090).
@@ -60,6 +65,7 @@ public actor MachineLibrary {
         bundleLock: any BundleLock,
         settings: any LibrarySettings,
         hostLocale: any HostLocaleSource,
+        importer: any MachineImporter,
         catalog: [GuestImage] = GuestImage.catalog,
         host: HostCapacity,
         defaultUser: String,
@@ -92,6 +98,7 @@ public actor MachineLibrary {
         self.bundleLock = bundleLock
         self.settings = settings
         self.hostLocale = hostLocale
+        self.importer = importer
         self.catalog = catalog
         templates = MachineTemplate.catalog(images: catalog)
         self.host = host
@@ -253,7 +260,18 @@ public actor MachineLibrary {
     // Keychain and its user-data in the staging bundle, before anything is downloaded or copied. A disk image by URL
     // without a checksum is refused with the checksum file found beside it (ADR-0090). A Windows ISO is read first, and
     // what Windows installs resolved from it and the Mac, with the product key in the Keychain (ADR-0115).
-    public func beginCreation(_ request: MachineRequest, file: HandedFile?) async throws -> MachineCreation {
+    public func beginCreation(_ request: MachineRequest, source: HandedSource?) async throws -> MachineCreation {
+        let candidate = try template(named: request.image)
+        if candidate.source == .otherApp {
+            return try await beginImport(request, template: candidate, source: source)
+        }
+        guard source.map({ $0.file != nil }) ?? true else {
+            throw ServiceError.invalidSpecification("\(candidate.title) is made from one file.")
+        }
+        let file = source?.file
+        if let file, candidate.source == .diskImage, store.isInLibrary(file) {
+            throw ServiceError.importRefused(.librarySource)
+        }
         var request = request
         request.installationFileName = file?.name
         let template: MachineTemplate
@@ -703,6 +721,7 @@ public actor MachineLibrary {
         case .cloudImage: nil
         case .restoreImage: .ipsw
         case .installationMedia: .iso
+        case .otherApp: .machine
         }
     }
 
@@ -859,7 +878,7 @@ public actor MachineLibrary {
             } else {
                 download = template.downloadSize
             }
-        case .restoreImage, .installationMedia:
+        case .restoreImage, .installationMedia, .otherApp:
             break
         }
         return StorageEstimate(
@@ -872,6 +891,9 @@ public actor MachineLibrary {
     public func checkSpace(for creation: MachineCreation) async throws {
         // Its system is on its disk already.
         guard creation.phase != .setUp else { return }
+        if let survey = creation.importSurvey {
+            return try await checkImportRoom(survey)
+        }
         let staged = creation.installationFile.map { InstallationFileInfo(name: $0.name, size: $0.size) }
         try await checkSpace(
             template(named: creation.request.image), diskSize: creation.request.diskSize, file: staged,
@@ -1002,6 +1024,229 @@ public actor MachineLibrary {
         reservedNames.insert(name)
     }
 
+    // MARK: - Imports (ADR-0117)
+
+    // What the import child reads of another app's machine, before anything is recorded.
+    public func surveyImport(_ source: HandedSource) async throws -> ImportSurvey {
+        try refuseLibrarySource(source)
+        try await gate.allowLaunch()
+        return try await importing { try await importer.survey(source) }
+    }
+
+    // The OSMATES disc, into a file the client opened for writing: osmatesd never opens the person's path.
+    public func writePreparationDisc(into file: FileHandle) async throws {
+        try await gate.allowLaunch()
+        try await storing { try await store.writeAgentDisc(into: file) }
+    }
+
+    // A file of a library machine or a staging bundle is cloned with `vm clone`, which has its own permission.
+    private func refuseLibrarySource(_ source: HandedSource) throws {
+        if source.files.contains(where: store.isInLibrary) {
+            throw ServiceError.importRefused(.librarySource)
+        }
+    }
+
+    // Read, identified and checked for room before anything is recorded; the identifier is the system UUID Windows saw,
+    // or the person's, or a new one. A Keychain item a delete left under it goes first.
+    private func beginImport(_ request: MachineRequest, template: MachineTemplate, source: HandedSource?)
+        async throws -> MachineCreation
+    {
+        guard let source else {
+            throw ServiceError.invalidSpecification(
+                MachineRequestProblem(.installationFile, .machineRequired).description)
+        }
+        try refuseLibrarySource(source)
+        try await gate.allowLaunch()
+        let survey = try await importing { try await importer.survey(source) }
+        var request = request
+        request.installationFileName = source.name
+        if request.name.isEmpty {
+            let taken = try await Set(machines().map(\.name) + creations().map(\.name)).union(reservedNames)
+            request.name = MachineImportName.unique(survey.suggestedName, taken: taken)
+        }
+        let limits = ResourceLimits(of: template, host: host)
+        if request.cpuCount == 0 {
+            request.cpuCount = Self.clamp(survey.cpuCount ?? template.defaults.cpuCount, to: limits.cpuCounts)
+        }
+        if request.memorySize == 0 {
+            let memory =
+                (survey.memorySize ?? template.defaults.memorySize) / ResourceLimits.mebibyte
+                * ResourceLimits.mebibyte
+            request.memorySize = Self.clamp(memory, to: limits.memorySizes)
+        }
+        request.diskSize = max(survey.disk.virtualSize, MachineConfiguration.minimumDiskSize)
+        try validate(request)
+        // Reserved before the library is read, so that another import of the machine sees it at once.
+        let id = try Self.importedIdentifier(request.importIdentity ?? .keep, survey: survey)
+        if let other = reservedIdentifiers[id] {
+            throw ServiceError.importRefused(.identityInUse(machine: other))
+        }
+        reservedIdentifiers[id] = request.name
+        defer { reservedIdentifiers[id] = nil }
+        try await refuseIdentityInUse(id)
+        try await reserve(request.name)
+        defer { reservedNames.remove(request.name) }
+        try await checkImportRoom(survey)
+        let creation = MachineCreation(
+            id: id, request: request, phase: .copy,
+            installationFile: InstallationFileRecord(name: source.name, size: survey.disk.estimate),
+            importSurvey: survey)
+        try await storing {
+            try await stagingBundle { outOfBackups in
+                try await store.beginCreation(creation, outOfBackups: outOfBackups)
+            }
+        }
+        do {
+            try? secrets.removeSecret(for: id.description)
+            if let password = request.password, !password.isEmpty {
+                try secrets.store(password, for: id.description)
+            }
+        } catch {
+            await store.discardStaged(id)
+            throw ServiceError.storageFailed(String(describing: error))
+        }
+        return creation
+    }
+
+    private static func clamp<Value: Comparable>(_ value: Value, to range: ClosedRange<Value>) -> Value {
+        min(max(value, range.lowerBound), range.upperBound)
+    }
+
+    private static func importedIdentifier(_ identity: ImportIdentity, survey: ImportSurvey) throws
+        -> VirtualMachineID
+    {
+        switch identity {
+        case .keep:
+            guard let found = survey.systemUUID else { throw ServiceError.importRefused(.systemUUIDUnknown) }
+            return VirtualMachineID(found)
+        case .systemUUID(let pasted):
+            guard pasted.isUsableSystemUUID else {
+                throw ServiceError.invalidSpecification(
+                    MachineRequestProblem(.identity, .systemUUIDNotUsable).description)
+            }
+            return VirtualMachineID(pasted)
+        case .new:
+            return VirtualMachineID()
+        }
+    }
+
+    // One PC per library: a UUID a machine, a staging bundle or a creation has is refused.
+    private func refuseIdentityInUse(_ id: VirtualMachineID) async throws {
+        if let machine = try await machines().first(where: { $0.id == id }) {
+            throw ServiceError.importRefused(.identityInUse(machine: machine.name))
+        }
+        if let creation = try await creations().first(where: { $0.id == id }) {
+            throw ServiceError.importRefused(.identityInUse(machine: creation.name))
+        }
+    }
+
+    // A source of sparse extents takes what its grains and clusters hold, which is refused up front when it does not
+    // fit; one with flat, plain or RAW data skips its zeros and the copy's own bound decides (ADR-0104).
+    private func checkImportRoom(_ survey: ImportSurvey) async throws {
+        guard survey.disk.sparseOnly else { return }
+        var volume = try await storing { try await store.libraryVolume() }
+        if survey.disk.estimate > volume.available, await store.settleDeletes(within: Self.deleteWait) {
+            volume = try await storing { try await store.libraryVolume() }
+        }
+        guard survey.disk.estimate <= volume.available else {
+            throw ServiceError.insufficientSpace(
+                needed: survey.disk.estimate, available: volume.available, volume: volume.name, purpose: .creation)
+        }
+    }
+
+    // The machine in its staging bundle, with the firmware, its variables naming Windows Boot Manager, a new TPM, the
+    // Mac's local time and the OSMATES disc, and then its disk's current state from the handed files; it joins the
+    // library once the files read the same at the end.
+    public func finishImport(
+        _ creation: MachineCreation, source: HandedSource?, progress: @escaping ImageProgress
+    ) async throws -> MachineConfiguration {
+        let template = try template(named: creation.request.image)
+        guard let recorded = creation.importSurvey else {
+            throw ServiceError.invalidSpecification("\(creation.name) has no import recorded.")
+        }
+        guard let source else {
+            throw ServiceError.installationFileNeeded(
+                file: creation.installationFile?.name ?? creation.name, creation: creation.name, kind: .machine)
+        }
+        try refuseLibrarySource(source)
+        let firmware = try await fetching { try await images.firmware(.edk2SecureBoot) }
+        let machine = try newImport(for: creation, template: template, survey: recorded)
+        let zone = TimeZone(identifier: await hostLocale.current().timeZone) ?? .current
+        let clock = RealTimeClockOffset(zoneOffset: zone.secondsFromGMT(for: .now)) ?? RealTimeClockOffset(seconds: 0)
+        try await gate.allowLaunch()
+        let bundle = try await storing {
+            try await store.stageImport(machine, firmware: firmware, boot: recorded.boot, clock: clock)
+        }
+        let volume = try await storing { try await store.libraryVolume() }
+        let limit = volume.available - min(volume.available, roomToRun())
+        // The child surveys the files again before it writes the disk's first bytes.
+        progress(.readingMachine)
+        let total = recorded.disk.estimate
+        let converted = try await resumable(creation, file: .machine) {
+            try await importing {
+                try await importer.convert(source, into: bundle.url, limit: limit) { written in
+                    if written > 0 {
+                        progress(.convertingDisk(written: min(written, total), total: total))
+                    }
+                }
+            }
+        }
+        guard converted.disk.file == recorded.disk.file else {
+            throw ServiceError.importRefused(.changedWhileRead(file: recorded.disk.file))
+        }
+        guard Self.isSameMachine(converted, as: recorded) else { throw ServiceError.importRefused(.otherMachine) }
+        progress(.finishing)
+        try await storing { try await store.commitStaged(machine.id) }
+        await joinedLibrary(machine)
+        return machine
+    }
+
+    // A resume takes whatever files are handed, so they must read as the machine surveyed when the import began: its
+    // disk, its EFI system partition and, when its settings gave one, its system UUID. A renamed folder still is.
+    private static func isSameMachine(_ converted: ImportSurvey, as recorded: ImportSurvey) -> Bool {
+        converted.disk.format == recorded.disk.format && converted.disk.virtualSize == recorded.disk.virtualSize
+            && converted.boot.partition == recorded.boot.partition
+            && converted.boot.firstLBA == recorded.boot.firstLBA && converted.boot.sectors == recorded.boot.sectors
+            && converted.boot.partitionGUID == recorded.boot.partitionGUID
+            && (recorded.systemUUID == nil || converted.systemUUID == recorded.systemUUID)
+    }
+
+    // The account's name comes from the agent's first signed-in user; what Windows sees beside the UUID is OSMates'.
+    private func newImport(for creation: MachineCreation, template: MachineTemplate, survey: ImportSurvey) throws
+        -> MachineConfiguration
+    {
+        let request = creation.request
+        var machine = MachineConfiguration(
+            id: creation.id, name: request.name, operatingSystem: .windows, cpuCount: request.cpuCount,
+            memorySize: request.memorySize,
+            diskSize: max(survey.disk.virtualSize, MachineConfiguration.minimumDiskSize),
+            network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
+            display: request.display ?? template.display, account: GuestAccount(user: ""),
+            clipboard: request.clipboard ?? .standard(for: .windows), creator: request.creator, lastBuild: appBuild,
+            imported: ImportRecord(survey, identity: request.importIdentity == .new ? .new : .kept))
+        machine.sound = Self.newSound(muted: request.creator != nil)
+        do {
+            try machine.validate()
+        } catch {
+            throw ServiceError.invalidSpecification(String(describing: error))
+        }
+        return machine
+    }
+
+    private func importing<Result: Sendable>(_ operation: () async throws -> Result) async throws -> Result {
+        do {
+            return try await operation()
+        } catch let problem as ImportProblem {
+            throw ServiceError.importRefused(problem)
+        } catch let exceeded as ImportRoomExceeded {
+            let volume = try await storing { try await store.libraryVolume() }
+            throw ServiceError.insufficientSpace(
+                needed: exceeded.needed, available: exceeded.available, volume: volume.name, purpose: .creation)
+        } catch {
+            return try await examining { throw error }
+        }
+    }
+
     // MARK: - Thumbnails (ADR-0047)
 
     public func saveThumbnail(_ png: Data, for id: VirtualMachineID) async {
@@ -1050,7 +1295,18 @@ public actor MachineLibrary {
         return true
     }
 
-    // Whether its agent answered in the run that ends or starts, for a macOS machine's tools share (ADR-0093 point 13).
+    // An imported machine's empty account name, once, which its ssh block then names (ADR-0117).
+    public func recordAccountUser(_ user: String, of id: VirtualMachineID) async throws {
+        guard var current = try await machines().first(where: { $0.id == id }), current.account.user.isEmpty else {
+            return
+        }
+        current.account.user = user
+        try await storing { [current] in try await store.update(current) }
+        _ = try? await writeSSHConfiguration()
+    }
+
+    // Whether its agent answered in the run that ends or starts, for its first-run tools: a macOS machine's share or an
+    // imported Windows machine's disc (ADR-0093 point 13, ADR-0117).
     public func recordAgentAnsweredInLastRun(_ answered: Bool, of id: VirtualMachineID) async throws {
         guard var current = try await machines().first(where: { $0.id == id }),
             current.agentAnsweredInLastRun != answered
@@ -1221,6 +1477,8 @@ public actor MachineLibrary {
         clone.guestNotice = nil
         // A workspace belongs to the machine it was pushed to (ADR-0082).
         clone.workspace = nil
+        // A clone is a new PC, without the import's disc (ADR-0117).
+        clone.imported = nil
         clone.id = VirtualMachineID()
         clone.name = name
         clone.createdAt = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))

@@ -73,6 +73,66 @@ public enum EFIBootCheck {
         throw DiskImageProblem.noLoader
     }
 
+    // Where Windows Boot Manager is for machine 0xAA64: the EFI system partition of a valid GPT that holds
+    // \EFI\Microsoft\Boot\bootmgfw.efi, names compared without case and read through their long names (ADR-0117).
+    public static func windowsBoot(size: UInt64, read: @escaping Read) throws(DiskImageProblem) -> WindowsBoot {
+        let reader = DiskReader(size: size, read: read)
+        let volumes: [Volume]
+        do {
+            volumes = try gptVolumes(reader)
+        } catch let problem as DiskImageProblem {
+            throw problem
+        } catch {
+            throw .malformed(String(describing: error))
+        }
+        var found: (volume: Volume, machine: UInt16, fallback: Bool)?
+        var other: UInt16?
+        for volume in volumes where volume.isEFISystem {
+            guard let fat = try? FATVolume(reader, volume),
+                let finding = try? fat.windowsBootManager()
+            else { continue }
+            if finding.machine == machineArm64 {
+                found = (volume, finding.machine, finding.hasRemovableLoader)
+                break
+            }
+            other = other ?? finding.machine
+        }
+        guard let found, let entry = found.volume.entry else {
+            if let other { throw .windowsForMachine(other) }
+            throw .notWindows
+        }
+        let bitLocker = volumes.compactMap { volume -> UInt32? in
+            guard let entry = volume.entry, entry.type == PartitionType.basicData, volume.length >= 512,
+                let sector = try? reader.read(volume.start, 512),
+                sector[sector.startIndex + 3..<sector.startIndex + 11]
+                    .elementsEqual(Array("-FVE-FS-".utf8))
+            else { return nil }
+            return UInt32(entry.index + 1)
+        }
+        return WindowsBoot(
+            machine: found.machine, partition: UInt32(entry.index + 1), firstLBA: found.volume.start / 512,
+            sectors: found.volume.length / 512, partitionGUID: entry.unique, hasRemovableLoader: found.fallback,
+            bitLockerPartitions: bitLocker)
+    }
+
+    // A GPT under its protective record, whose header's checksum holds, and its partitions in the table's order.
+    private static func gptVolumes(_ reader: DiskReader) throws -> [Volume] {
+        let head = try reader.read(0, Int(min(UInt64(GUIDPartitionTable.headLength), reader.size)))
+        let bytes = [UInt8](head)
+        guard bytes.count >= 1024, bytes[510] == 0x55, bytes[511] == 0xAA else {
+            throw DiskImageProblem.noPartitionTable
+        }
+        let guarded = (0..<4).contains { index in
+            bytes[446 + index * 16 + 4] == 0xEE && GUIDPartitionTable.read32(bytes, 446 + index * 16 + 8) == 1
+        }
+        guard guarded else { throw DiskImageProblem.noPartitionTable }
+        do {
+            return try gpt(reader, header: Array(bytes[512..<1024]))
+        } catch let error as InvalidGPT {
+            throw DiskImageProblem.damagedPrimaryGPT(error.reason)
+        }
+    }
+
     enum Finding: Hashable {
         case loader(machine: UInt16)
         case notPE
@@ -86,6 +146,19 @@ public enum EFIBootCheck {
         var length: UInt64
         var name: String
         var isEFISystem: Bool
+        // A GPT entry's place, counted from 0, and its type and unique GUIDs.
+        var entry: (index: Int, type: UUID, unique: UUID)?
+
+        static func == (lhs: Volume, rhs: Volume) -> Bool {
+            lhs.start == rhs.start && lhs.length == rhs.length && lhs.name == rhs.name
+                && lhs.isEFISystem == rhs.isEFISystem && lhs.entry?.index == rhs.entry?.index
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(start)
+            hasher.combine(length)
+            hasher.combine(entry?.index)
+        }
     }
 
     // EFI system partitions first, then the others in their table's order, then the whole disk. As EDK2's Gpt.c, a
@@ -157,7 +230,9 @@ public enum EFIBootCheck {
         }
         let firstUsable = read64(40)
         let lastUsable = read64(48)
-        var entries: [(index: Int, type: UUID, first: UInt64, last: UInt64, osSpecific: Bool, overlaps: Bool)] = []
+        var entries:
+            [(index: Int, type: UUID, unique: UUID, first: UInt64, last: UInt64, osSpecific: Bool, overlaps: Bool)] =
+                []
         for index in 0..<Int(count) {
             let entry = Array(array[index * Int(entrySize)..<index * Int(entrySize) + 128])
             guard entry[0..<16].contains(where: { $0 != 0 }) else { continue }
@@ -165,7 +240,11 @@ public enum EFIBootCheck {
             let last = GUIDPartitionTable.read64(entry, 40)
             guard first <= last, first >= firstUsable, last <= lastUsable else { continue }
             let osSpecific = GUIDPartitionTable.read64(entry, 48) & 0b10 != 0
-            entries.append((index, GUIDPartitionTable.uuid(entry, 0), first, last, osSpecific, false))
+            entries.append(
+                (
+                    index, GUIDPartitionTable.uuid(entry, 0), GUIDPartitionTable.uuid(entry, 16), first, last,
+                    osSpecific, false
+                ))
         }
         // Both of two entries in range that overlap are dropped: each is checked against the one before it that ends
         // last. EDK2 also drops an entry that overlaps an out-of-range one after it in the array.
@@ -187,7 +266,8 @@ public enum EFIBootCheck {
             return Volume(
                 start: start, length: length,
                 name: "partition \(entry.index + 1) (\(PartitionType.name(of: entry.type)))",
-                isEFISystem: entry.type == PartitionType.efiSystem)
+                isEFISystem: entry.type == PartitionType.efiSystem,
+                entry: (entry.index, entry.type, entry.unique))
         }
     }
 
@@ -401,6 +481,14 @@ struct FATVolume {
         var attributes: UInt8
         var cluster: UInt32
         var size: UInt32
+        // From the long-name entries before it, when their run is whole and its checksum matches (ADR-0117).
+        var longName: String?
+
+        // By its long name or its 8.3 name, without regard to case.
+        func isNamed(_ wanted: String) -> Bool {
+            let wanted = wanted.lowercased()
+            return longName?.lowercased() == wanted || name.lowercased() == wanted
+        }
 
         var isDirectory: Bool { attributes & 0x10 != 0 }
         var isDot: Bool { shortName[0] == UInt8(ascii: ".") }
@@ -430,16 +518,18 @@ struct FATVolume {
     private func root() throws -> [Entry] {
         guard kind != .fat32 else { return try entries(of: rootCluster) }
         let data = try reader.read(rootStart, rootEntries * 32)
-        return parse([UInt8](data), limit: rootEntries).entries
+        var run = LongNameRun()
+        return parse([UInt8](data), limit: rootEntries, run: &run).entries
     }
 
     // A directory's entries, read cluster by cluster to its end or the first free entry.
     private func entries(of first: UInt32) throws -> [Entry] {
         var found: [Entry] = []
+        var run = LongNameRun()
         let clusters = EFIBootCheck.maximumDirectoryEntries * 32 / clusterSize
         let ended = try walk(from: first, steps: clusters) { cluster in
             let block = [UInt8](try reader.read(offset(of: cluster), clusterSize))
-            let (entries, ended) = parse(block, limit: block.count / 32)
+            let (entries, ended) = parse(block, limit: block.count / 32, run: &run)
             found += entries
             return !ended
         }
@@ -450,21 +540,100 @@ struct FATVolume {
         return found
     }
 
-    private func parse(_ block: [UInt8], limit: Int) -> (entries: [Entry], ended: Bool) {
+    // Long-name entries by Microsoft's FAT specification: ordinals 1 to 20 counting down to the short entry, the first
+    // with 0x40, 13 UTF-16 units each, and the checksum of the short name. A run may cross clusters.
+    struct LongNameRun {
+        static let longest = 20
+        var parts: [Int: [UInt16]] = [:]
+        var next = 0
+        var checksum: UInt8 = 0
+
+        mutating func take(_ entry: [UInt8]) {
+            let ordinal = Int(entry[0] & 0x3F)
+            if entry[0] & 0x40 != 0 {
+                guard (1...Self.longest).contains(ordinal) else {
+                    self = LongNameRun()
+                    return
+                }
+                parts = [:]
+                checksum = entry[13]
+            } else if ordinal != next || entry[13] != checksum {
+                self = LongNameRun()
+                return
+            }
+            let offsets = [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30]
+            parts[ordinal] = offsets.map { UInt16(entry[$0]) | UInt16(entry[$0 + 1]) << 8 }
+            next = ordinal - 1
+        }
+
+        // The run's name for this short entry, which ends the run either way.
+        mutating func name(for shortName: [UInt8]) -> String? {
+            defer { self = LongNameRun() }
+            guard next == 0, !parts.isEmpty, checksum == Self.checksum(of: shortName) else { return nil }
+            var units: [UInt16] = []
+            for ordinal in 1...parts.count {
+                guard let part = parts[ordinal] else { return nil }
+                units += part
+            }
+            if let end = units.firstIndex(of: 0) {
+                units = Array(units[..<end])
+            }
+            units.removeAll { $0 == 0xFFFF }
+            guard !units.isEmpty else { return nil }
+            return String(decoding: units, as: UTF16.self)
+        }
+
+        static func checksum(of shortName: [UInt8]) -> UInt8 {
+            shortName.prefix(11).reduce(UInt8(0)) { sum, byte in
+                ((sum & 1) << 7) &+ (sum >> 1) &+ byte
+            }
+        }
+    }
+
+    private func parse(_ block: [UInt8], limit: Int, run: inout LongNameRun) -> (entries: [Entry], ended: Bool) {
         var entries: [Entry] = []
         for index in 0..<min(limit, block.count / 32) {
             let entry = Array(block[index * 32..<(index + 1) * 32])
             if entry[0] == 0x00 { return (entries, true) }
             let attributes = entry[11]
-            // Deleted entries, long-name entries and the volume's label.
-            guard entry[0] != 0xE5, attributes & 0x0F != 0x0F, attributes & 0x08 == 0 else { continue }
+            guard entry[0] != 0xE5 else {
+                run = LongNameRun()
+                continue
+            }
+            if attributes & 0x3F == 0x0F {
+                run.take(entry)
+                continue
+            }
+            // Other entries with the label's bit, and the volume's label.
+            guard attributes & 0x0F != 0x0F, attributes & 0x08 == 0 else {
+                run = LongNameRun()
+                continue
+            }
             let high = kind == .fat32 ? UInt32(Self.read16(entry, 20)) << 16 : 0
+            let shortName = Array(entry[0..<11])
             entries.append(
                 Entry(
-                    shortName: Array(entry[0..<11]), attributes: attributes,
-                    cluster: high | UInt32(Self.read16(entry, 26)), size: Self.read32(entry, 28)))
+                    shortName: shortName, attributes: attributes, cluster: high | UInt32(Self.read16(entry, 26)),
+                    size: Self.read32(entry, 28), longName: run.name(for: shortName)))
         }
         return (entries, false)
+    }
+
+    // \EFI\Microsoft\Boot\bootmgfw.efi's PE machine, and whether \EFI\BOOT\BOOTAA64.EFI is beside it; nil without it.
+    func windowsBootManager() throws -> (machine: UInt16, hasRemovableLoader: Bool)? {
+        guard let efi = try root().first(where: { $0.isNamed("EFI") && $0.isDirectory }) else { return nil }
+        let folders = try entries(of: efi.cluster)
+        let removable = try folders.first(where: { $0.isNamed("BOOT") && $0.isDirectory }).map {
+            try entries(of: $0.cluster).contains { $0.isNamed("BOOTAA64.EFI") && !$0.isDirectory }
+        }
+        guard let microsoft = folders.first(where: { $0.isNamed("Microsoft") && $0.isDirectory }),
+            let boot = try entries(of: microsoft.cluster).first(where: { $0.isNamed("Boot") && $0.isDirectory }),
+            let loader = try entries(of: boot.cluster).first(where: { $0.isNamed("bootmgfw.efi") && !$0.isDirectory })
+        else { return nil }
+        guard case .loader(let machine) = try machine(of: loader) else {
+            throw DiskImageProblem.malformed("its \\EFI\\Microsoft\\Boot\\bootmgfw.efi is not a PE program")
+        }
+        return (machine, removable ?? false)
     }
 
     private func machine(of loader: Entry) throws -> EFIBootCheck.Finding {

@@ -18,9 +18,9 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
     public var withoutNetwork: Bool
     // A growth its guest had yet to make, which a revert and a clone of it take with its disk size (ADR-0088).
     public var partitionGrowth: PartitionGrowth?
-    // Whether a macOS machine's memory was saved from a run with the tools share, which its restore needs; nil had it
-    // (ADR-0093 point 13).
-    public var macGuestTools: Bool?
+    // Whether its memory was saved from a run with the first-run tools, a macOS machine's share or an imported Windows
+    // machine's disc, which its restore needs; nil had them (ADR-0093 point 13, ADR-0117).
+    public var guestTools: Bool?
     // The machine's Windows driver record, which a revert and a clone of it take (ADR-0114).
     public var windowsDrivers: WindowsDriverRecord?
     // Whether a Linux machine's memory was saved from a run with Rosetta's share, which its restore has too; nil had

@@ -292,19 +292,24 @@ public struct WindowsAnswerFile: Hashable, Sendable {
         setup.upgradeKey.map { ["changepk.exe /ProductKey \($0)"] } ?? []
     }
 
+    static let bootAndPowerSettings = [
+        "bcdedit.exe /set {globalsettings} highestmode on",
+        // A start that fails before the sign-in screen fails over to Windows RE, which Setup leaves on (ADR-0060).
+        "bcdedit.exe /set {default} bootstatuspolicy DisplayBootFailures",
+        // The power button shuts Windows down instead of hibernating it for Fast Startup, which flushes the shares'
+        // volume and would resume their service with a session the host no longer has (ADR-0043).
+        "powercfg.exe /hibernate off",
+        // On battery Windows does nothing at its critical level: the Mac's own low-battery sleep holds the machine
+        // (ADR-0050).
+        "powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_BATTERY BATACTIONCRIT 0",
+    ]
+
+    // The first logon's settings of the machine itself, which the OSMATES disc's scripts apply too (ADR-0117).
+    public static let machineSettings = bootAndPowerSettings + [secureBootServicing]
+
     var firstLogonCommands: String {
         let commands =
-            [
-                "bcdedit.exe /set {globalsettings} highestmode on",
-                // A start that fails before the sign-in screen fails over to Windows RE, which Setup leaves on (ADR-0060).
-                "bcdedit.exe /set {default} bootstatuspolicy DisplayBootFailures",
-                // The power button shuts Windows down instead of hibernating it for Fast Startup, which flushes the
-                // shares' volume and would resume their service with a session the host no longer has (ADR-0043).
-                "powercfg.exe /hibernate off",
-                // On battery Windows does nothing at its critical level: the Mac's own low-battery sleep holds the
-                // machine (ADR-0050).
-                "powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_BATTERY BATACTIONCRIT 0",
-            ] + WindowsDriverSet.current.steps.flatMap(Self.installation(of:))
+            Self.bootAndPowerSettings + WindowsDriverSet.current.steps.flatMap(Self.installation(of:))
             + [Self.installAgent, showDisplay, Self.secureBootServicing] + upgrade + ["shutdown.exe /s /t 0"]
         return commands.enumerated().map { index, command in
             """

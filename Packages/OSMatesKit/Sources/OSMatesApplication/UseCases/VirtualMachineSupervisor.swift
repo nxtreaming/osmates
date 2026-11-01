@@ -603,6 +603,7 @@ public actor VirtualMachineSupervisor {
             else { continue }
             records[id] = nil
             thumbnails[id] = nil
+            agentWaitsEnded.remove(id)
             forgetControl(of: id)
         }
     }
@@ -697,6 +698,8 @@ public actor VirtualMachineSupervisor {
         try await library.delete(machine)
         records[machine.id] = nil
         thumbnails[machine.id] = nil
+        // An imported machine's identifier comes back when it is imported again (ADR-0117).
+        agentWaitsEnded.remove(machine.id)
         ownerGone.remove(machine.id)
         forgetLayout(of: machine.id)
         if let lease = leases.end(machine.id, because: .machineDeleted) {
@@ -1306,10 +1309,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         endTurn(turn)
     }
 
-    // A macOS machine's next cold boot leaves the tools share out once its agent answered in this run (ADR-0093 point
-    // 13).
+    // A machine's next cold boot leaves its first-run tools out once its agent answered in this run (ADR-0093 point 13,
+    // ADR-0117).
     private func recordAnswerInRun(of id: VirtualMachineID) async {
-        guard let record = records[id], !record.agentAnswered, record.spec.macGuestTools != nil else { return }
+        guard let record = records[id], !record.agentAnswered, record.spec.guestTools != nil else { return }
         records[id]?.agentAnswered = true
         let turn = Turn(machine: id, kind: .settings)
         await waitForTurn(turn)
@@ -1317,10 +1320,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         endTurn(turn)
     }
 
-    // A Linux machine whose agent never answered, once a wait for it ended or it has run a start's timeout without it
-    // in this osmatesd's run (ADR-0090).
+    // A Linux machine, or an imported Windows machine, whose agent never answered, once a wait for it ended or it has
+    // run a start's timeout without it in this osmatesd's run (ADR-0090, ADR-0117).
     private func neverAnswered(_ machine: MachineConfiguration) -> Bool {
-        guard machine.operatingSystem == .linux, machine.firstAgentAnswer == nil else { return false }
+        guard Self.isToldOfTheAgent(machine), machine.firstAgentAnswer == nil else { return false }
         if agentWaitsEnded.contains(machine.id) { return true }
         guard let record = records[machine.id], record.status.state == .running, record.control != nil else {
             return false
@@ -1328,15 +1331,20 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return SuspendingClock.now - record.launchedAt >= timing.agentHintDelay
     }
 
-    // A readiness wait for the agent that ended without it: a Linux machine whose agent never answered is told how to
-    // install it.
+    // A readiness wait for the agent that ended without it: a Linux machine or an imported Windows machine whose agent
+    // never answered is told how to install it.
     public func agentWaitEnded(_ id: VirtualMachineID, _ error: ServiceError) async -> ServiceError {
         // A machine that stopped or failed meanwhile keeps the error that says so.
         guard records[id]?.status.state == .running, let machine = await library.machine(id: id),
-            machine.operatingSystem == .linux, machine.firstAgentAnswer == nil
+            Self.isToldOfTheAgent(machine), machine.firstAgentAnswer == nil
         else { return error }
         agentWaitsEnded.insert(id)
-        return .guestAgentNeverAnswered(machine: machine.name)
+        return .guestAgentNeverAnswered(machine: machine.name, system: machine.operatingSystem)
+    }
+
+    // Its agent comes from its seed or its disc, which the person may need to run.
+    private static func isToldOfTheAgent(_ machine: MachineConfiguration) -> Bool {
+        machine.operatingSystem == .linux || (machine.operatingSystem == .windows && machine.imported != nil)
     }
 
     private static func stopped(_ forwards: [PortForward]?) -> [ForwardStatus]? {
@@ -1961,9 +1969,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         switch before?.isSignedIn {
         case true?:
             let who = Self.who(before?.user, account: account)
-            return Verification(
-                .verified,
-                "\(who == account ? who : "Another account (the machine's info names it)") is already signed in.")
+            let subject = who == account ? who : who.prefix(1).uppercased() + who.dropFirst()
+            return Verification(.verified, "\(subject) is already signed in.")
         case nil where before != nil && !assumingLocked:
             return Verification(
                 .unverified,
@@ -2037,6 +2044,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // Evidence is OSMates' words: it names the machine's account when the guest reports that one, and otherwise sends
     // the reader to the machine's info, which marks what the guest says (ADR-0102), naming no tool (ADR-0104).
     static func who(_ user: String?, account: String) -> String {
+        // An imported machine has no account name until its agent reports one (ADR-0117).
+        guard !account.isEmpty else { return "an account (the machine's info names it)" }
         guard let user, user.caseInsensitiveCompare(account) != .orderedSame else { return account }
         return "another account (the machine's info names it)"
     }
@@ -2062,6 +2071,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             guard record != nil else { throw ServiceError.noSuchMachine(name) }
             throw ServiceError.sshUnavailable(
                 "\(name) was started from a spec file; ssh reaches the library's machines only.")
+        }
+        if user == nil, machine.account.user.isEmpty {
+            throw ServiceError.invalidInput("\(machine.name) has no account name yet: name the user to connect as.")
         }
         let user = user ?? machine.account.user
         guard Self.isAccountName(user) else {
@@ -2150,6 +2162,24 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     public func offeredChecksum(for url: URL) async throws -> URL? {
         try await library.offeredChecksum(for: url)
+    }
+
+    public func surveyImport(_ source: HandedSource) async throws -> ImportSurvey {
+        defer { source.closeAll() }
+        return try await library.surveyImport(try checked(source))
+    }
+
+    public func writePreparationDisc(into file: FileHandle) async throws {
+        defer { try? file.close() }
+        try await library.writePreparationDisc(into: file)
+    }
+
+    private func checked(_ source: HandedSource) throws -> HandedSource {
+        do {
+            return try source.checked()
+        } catch {
+            throw ServiceError.importRefused(error)
+        }
     }
 
     public func storageEstimate(
@@ -2247,12 +2277,18 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // Runs a new creation to its machine; only JobQueue calls it, so that a creation is always a job.
-    public func createMachine(_ request: MachineRequest, media: HandedFile? = nil, job: JobID? = nil) async throws
+    public func createMachine(_ request: MachineRequest, media: HandedSource? = nil, job: JobID? = nil) async throws
         -> MachineConfiguration
     {
         // Every creation ends in a process or a file of the bundle (ADR-0093 point 5).
         try await gate.allowLaunch()
-        let creation = try await namingCreations { try await library.beginCreation(request, file: media) }
+        let creation: MachineCreation
+        do {
+            creation = try await namingCreations { try await library.beginCreation(request, source: media) }
+        } catch {
+            media?.closeAll()
+            throw error
+        }
         return try await run(creation, media: media, job: job)
     }
 
@@ -2273,7 +2309,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // Runs a recorded creation again: a download goes on from its partial file, an installation starts over, and a
     // copy that was cut takes the file again. A file that was refused stays refused until another comes (ADR-0104).
-    public func resumeCreation(named name: String, media: HandedFile? = nil, job: JobID? = nil) async throws
+    public func resumeCreation(named name: String, media: HandedSource? = nil, job: JobID? = nil) async throws
         -> MachineConfiguration
     {
         guard let creation = try await library.creation(named: name) else { throw ServiceError.noSuchMachine(name) }
@@ -2308,7 +2344,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // The creation's work runs in a task of its own, which a cancelled job and a deleted creation both cancel.
-    private func run(_ creation: MachineCreation, media: HandedFile?, job: JobID?, resuming: Bool = false)
+    private func run(_ creation: MachineCreation, media: HandedSource?, job: JobID?, resuming: Bool = false)
         async throws -> MachineConfiguration
     {
         let (steps, reporter) = AsyncStream.makeStream(of: CreationStep.self, bufferingPolicy: .bufferingNewest(16))
@@ -2353,7 +2389,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     private func perform(
-        _ creation: MachineCreation, media: HandedFile?, resuming: Bool, progress: @escaping ImageProgress
+        _ creation: MachineCreation, media: HandedSource?, resuming: Bool, progress: @escaping ImageProgress
     ) async throws -> MachineConfiguration {
         let id = creation.id
         do {
@@ -2415,10 +2451,20 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     private func make(
-        _ creation: MachineCreation, media: HandedFile?, resuming: Bool, progress: @escaping ImageProgress
+        _ creation: MachineCreation, media source: HandedSource?, resuming: Bool, progress: @escaping ImageProgress
     ) async throws -> MachineConfiguration {
         var creation = creation
         let template = try library.template(named: creation.request.image)
+        // Another app's machine is read from the handed files until its disk is written (ADR-0117).
+        if template.source == .otherApp {
+            defer { source?.closeAll() }
+            return try await library.finishImport(creation, source: source, progress: progress)
+        }
+        if let source, source.file == nil {
+            source.closeAll()
+            throw ServiceError.invalidSpecification("\(template.title) is made from one file.")
+        }
+        let media = source?.file
         if resuming, creation.phase == .install {
             await endInstallWorker(of: creation.id, name: creation.name)
             try await library.restage(creation)
@@ -3063,8 +3109,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if suspension.withoutNetwork {
                 spec.network = nil
             }
-            if spec.macGuestTools != nil {
-                spec.macGuestTools = suspension.macGuestTools ?? true
+            if spec.guestTools != nil {
+                spec.setGuestTools(suspension.guestTools ?? true)
+                await resetAnswerInRun(of: machine)
             }
             spec.rosetta = suspension.rosetta
             return try await launch(
@@ -3090,12 +3137,29 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             spec.basicDisplay = true
         }
         spec.windowsDriverPass = drivers
-        if machine.operatingSystem == .macOS, machine.agentAnsweredInLastRun != false {
-            _ = try? await library.recordAgentAnsweredInLastRun(false, of: machine.id)
-        }
+        await resetAnswerInRun(of: machine)
         return try await launch(
             spec, installation: nil, lock: library.machineLock(of: machine.id), opensWindow: options.opensWindow,
             startNote: startNote, afterUpdate: marked, savedFirst: savedFirst)
+    }
+
+    // An imported machine's account, and a clone's made before its first sign-in, is the first user its agent reports
+    // signed in, once, when it is a Windows user name (ADR-0117).
+    private func fillAccount(of id: VirtualMachineID, with user: String) async {
+        guard WindowsAccountName.isValid(user), let machine = await library.machine(id: id),
+            machine.operatingSystem == .windows, machine.account.user.isEmpty
+        else { return }
+        let turn = Turn(machine: id, kind: .settings)
+        await waitForTurn(turn)
+        _ = try? await library.recordAccountUser(user, of: id)
+        endTurn(turn)
+    }
+
+    // Every launch of a machine that carries first-run tools begins a run, which its agent's answer then marks
+    // (ADR-0093 point 13, ADR-0117).
+    private func resetAnswerInRun(of machine: MachineConfiguration) async {
+        guard machine.carriesGuestTools, machine.agentAnsweredInLastRun != false else { return }
+        _ = try? await library.recordAgentAnsweredInLastRun(false, of: machine.id)
     }
 
     // The worker saves the machine and turns it off; its report of the suspension comes before the worker ends
@@ -3174,6 +3238,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         interruptions[id] = nil
         pendingInstalls.remove(id)
         thumbnails[id] = nil
+        agentWaitsEnded.remove(id)
         let discarded = await library.discardCreation(id, removingPartial: true)
         deleting.remove(id)
         guard discarded else {
@@ -3248,7 +3313,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             // the run had (ADR-0093).
             snapshot.withoutNetwork =
                 includingMemory && records[machine.id]?.spec.network == nil && machine.network != nil
-            snapshot.macGuestTools = includingMemory ? records[machine.id]?.spec.macGuestTools : nil
+            snapshot.guestTools = includingMemory ? records[machine.id]?.spec.guestTools : nil
             snapshot.rosetta = includingMemory ? records[machine.id]?.spec.rosetta : nil
             do {
                 snapshot.isCrashConsistent = try await !control.snapshot(
@@ -3271,7 +3336,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 if includingMemory, let suspension = held.suspension {
                     snapshot.hostBuild = suspension.hostBuild
                     snapshot.withoutNetwork = suspension.withoutNetwork && machine.network != nil
-                    snapshot.macGuestTools = suspension.macGuestTools
+                    snapshot.guestTools = suspension.guestTools
                     snapshot.rosetta = suspension.rosetta
                 } else {
                     // A record that cannot be read does not say whether the agent flushed the disks.
@@ -3428,9 +3493,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if target.withoutNetwork {
                 spec.network = nil
             }
-            // Its memory was saved with the tools share the run had (ADR-0093 point 13).
-            if spec.macGuestTools != nil {
-                spec.macGuestTools = target.macGuestTools ?? true
+            // Its memory was saved with the first-run tools the run had (ADR-0093 point 13, ADR-0117).
+            if spec.guestTools != nil {
+                spec.setGuestTools(target.guestTools ?? true)
+                await resetAnswerInRun(of: reverted)
             }
             spec.rosetta = target.rosetta
             status = try await launch(spec, installation: nil, lock: lock, opensWindow: run?.opensWindow ?? true)
@@ -4429,6 +4495,9 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             agentWaitsEnded.remove(id)
             await recordFirstAnswer(of: id)
             await recordAnswerInRun(of: id)
+        }
+        if case .signedIn(let user) = event {
+            await fillAccount(of: id, with: user)
         }
         if case .personTookControl = event {
             await pauseControl(of: id)

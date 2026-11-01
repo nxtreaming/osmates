@@ -23,6 +23,10 @@ public enum ImageError: Error, Equatable, Sendable {
     case fileChanged(String)
     case unpackerFailed(String)
     case windowsMediaUnread(String)
+    // How the import's child ended, in OSMates' words only (ADR-0117).
+    case importFailed(String)
+    // A child of osmatesd that could not start, by its name.
+    case childFailed(String, String)
 }
 
 extension ImageError: CustomStringConvertible {
@@ -68,6 +72,10 @@ extension ImageError: CustomStringConvertible {
             "The image could not be unpacked: \(reason)"
         case .windowsMediaUnread(let reason):
             "The Windows ISO could not be read: \(reason)"
+        case .importFailed(let reason):
+            "The machine's reader failed: it \(reason)."
+        case .childFailed(let name, let reason):
+            "OSMates could not start \(name): \(reason)."
         }
     }
 }

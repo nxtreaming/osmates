@@ -110,8 +110,13 @@ public enum DaemonRequest: Codable, Sendable {
     case log(MachineLogSource, machine: String, limit: Int)
     case events(after: UInt64?, machine: String?, wait: Duration)
 
-    // With `file`, the installation file travels as the message's attachment.
-    case startJob(JobRequest, file: String?)
+    // With `source`, the handed files travel as the message's attachment, an array of descriptors in its files' order
+    // (ADR-0047, ADR-0117).
+    case startJob(JobRequest, source: HandedSourceShape?)
+    // Another app's machine, read before anything is recorded; and the OSMATES disc into a file the client opened for
+    // writing, its attachment (ADR-0117).
+    case surveyImport(HandedSourceShape)
+    case writePreparationDisc
     case job(JobID, wait: Duration)
     case jobOutput(JobID, stream: GuestOutputStream, offset: UInt64, length: Int, wait: Duration)
     case cancelJob(JobID)
@@ -205,8 +210,11 @@ public enum DaemonRequest: Codable, Sendable {
             .library, .thumbnail, .inspectInstallationFile, .inspectDiskImage, .offeredChecksum, .storageEstimate,
             .cloneMachine, .startMachine,
             .deleteMachine, .createSnapshot, .listSnapshots, .revertSnapshot, .deleteSnapshot, .snapshotScreen,
-            .resourceLimits, .log, .events, .changeForwards, .startJob, .job, .jobOutput, .cancelJob, .listJobs:
+            .resourceLimits, .log, .events, .changeForwards, .startJob, .job, .jobOutput, .cancelJob, .listJobs,
+            .surveyImport:
             [.app, .person, .worker, .agent]
+        case .writePreparationDisc:
+            [.app, .person]
         }
     }
 }
@@ -236,6 +244,7 @@ public enum DaemonReply: Codable, Sendable {
     case thumbnail(MachineThumbnail?)
     case installationFile(InstallationFileInfo)
     case diskImage(DiskImageInfo)
+    case importSurvey(ImportSurvey)
     case offeredChecksum(URL?)
     case estimate(StorageEstimate)
     case machine(MachineConfiguration)
@@ -340,4 +349,25 @@ public enum WorkerReply: Codable, Sendable {
     case done
     case failure(ServiceError)
     case rejected(String)
+}
+
+// What a client hands with a request beside the descriptors, which travel in `files`' order: the entries of the folder
+// it walked, the file the person chose, and the folder's path (ADR-0117).
+public struct HandedSourceShape: Codable, Hashable, Sendable {
+    public var folder: String?
+    public var chosen: String?
+    public var entries: [String]
+    public var files: [String]
+
+    public init(folder: String?, chosen: String?, entries: [String], files: [String]) {
+        self.folder = folder
+        self.chosen = chosen
+        self.entries = entries
+        self.files = files
+    }
+
+    public init(_ source: HandedSource) {
+        self.init(
+            folder: source.folder, chosen: source.chosen, entries: source.entries, files: source.files.map(\.name))
+    }
 }

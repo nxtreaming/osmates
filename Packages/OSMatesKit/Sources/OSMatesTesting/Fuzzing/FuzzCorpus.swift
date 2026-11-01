@@ -38,8 +38,10 @@ public enum FuzzCorpus {
         "GuestAgentFuzzTests": ["agent-frames", "agent-replies"],
         "DomainFuzzTests": [
             "workspace-stream", "ssh-host-key", "gpt", "cast-text", "udf", "wim-image-list", "crash-summary",
+            "efi-boot-check",
         ],
         "MCPFuzzTests": ["guest-data"],
+        "ImagesFuzzTests": ["vmdk", "expanding-disk", "machine-bundle"],
     ]
 
     // The folders no suite names.

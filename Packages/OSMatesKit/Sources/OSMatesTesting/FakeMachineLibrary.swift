@@ -232,6 +232,40 @@ public actor FakeMachineStore: MachineStore {
         return try await stage(configuration)
     }
 
+    // Imports' stagings, by machine: the boot option and the clock (ADR-0117).
+    public struct ImportStaging: Hashable, Sendable {
+        public var boot: WindowsBoot
+        public var clock: RealTimeClockOffset
+    }
+
+    public private(set) var importStagings: [VirtualMachineID: ImportStaging] = [:]
+    public private(set) var agentDiscsWritten = 0
+    public static let agentDisc = Data("OSMATES preparation disc".utf8)
+    private nonisolated let libraryNames = Mutex<Set<String>>([])
+
+    // A handed file of this name counts as a library machine's.
+    public nonisolated func placeInLibrary(_ name: String) {
+        libraryNames.withLock { _ = $0.insert(name) }
+    }
+
+    public func stageImport(
+        _ configuration: MachineConfiguration, firmware: UEFIFirmware, boot: WindowsBoot, clock: RealTimeClockOffset
+    ) async throws -> MachineBundle {
+        if let failure { throw failure }
+        importStagings[configuration.id] = ImportStaging(boot: boot, clock: clock)
+        return try await stage(configuration)
+    }
+
+    public func writeAgentDisc(into file: FileHandle) async throws {
+        if let failure { throw failure }
+        agentDiscsWritten += 1
+        try file.write(contentsOf: Self.agentDisc)
+    }
+
+    public nonisolated func isInLibrary(_ file: HandedFile) -> Bool {
+        libraryNames.withLock { $0.contains(file.name) }
+    }
+
     // The person's user-data by machine, which a creation writes and a clone does not take.
     public private(set) var userData: [VirtualMachineID: GuestUserData] = [:]
 
@@ -294,6 +328,7 @@ public actor FakeMachineStore: MachineStore {
         }
         discarding(id)
         staged[id] = nil
+        importStagings[id] = nil
         if configurations[id] == nil {
             userData[id] = nil
         }
@@ -1397,11 +1432,13 @@ extension MachineLibrary {
         macName: String = "dats-mac", bundleLock: FakeBundleLock = FakeBundleLock(), appBuild: AppBuild? = nil,
         hostBuild: String? = nil, gate: UpdateGate = UpdateGate(), protecting: [URL] = [],
         settings: FakeLibrarySettings = FakeLibrarySettings(), hostLocale: FakeHostLocale = FakeHostLocale(),
+        importer: FakeMachineImporter = FakeMachineImporter(),
         log: @escaping @Sendable (String) -> Void = { _ in }
     ) -> MachineLibrary {
         MachineLibrary(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
-            bundleLock: bundleLock, settings: settings, hostLocale: hostLocale, host: host, defaultUser: defaultUser,
+            bundleLock: bundleLock, settings: settings, hostLocale: hostLocale, importer: importer, host: host,
+            defaultUser: defaultUser,
             sshCommand: FakeSSHKeys.command,
             personSSH: personSSH, macName: macName, hostBuild: hostBuild, appBuild: appBuild, gate: gate,
             protecting: protecting, log: log)

@@ -67,6 +67,10 @@ public struct WorkspaceSync: Sendable {
             }
         }
         let name = URL(filePath: folder).lastPathComponent
+        // An imported machine has no account name until its agent reports a signed-in user (ADR-0117).
+        if request.guestPath == nil, machine.account.user.isEmpty {
+            throw ServiceError.invalidInput("Name the folder in Windows: the machine has no account name yet.")
+        }
         let guestPath =
             request.guestPath
             ?? WorkspaceRequest.defaultGuestPath(for: machine.operatingSystem, user: machine.account.user, name: name)
@@ -331,11 +335,12 @@ public struct WorkspaceSync: Sendable {
         let archive = try host.archive(baseline, as: name)
         let request: GuestProcessRequest
         if machine.operatingSystem == .windows {
+            // An imported machine's account is empty until its agent reports one; the files then keep the folder's
+            // inherited access (ADR-0117).
+            let owner = machine.account.user.isEmpty ? [] : ["--owner", machine.account.user]
             request = GuestProcessRequest(
-                [
-                    GuestAgentPackage.program(for: .windows), "archive", "extract", "--links-as-files", "--owner",
-                    machine.account.user, parent,
-                ], takesInput: true)
+                [GuestAgentPackage.program(for: .windows), "archive", "extract", "--links-as-files"] + owner + [parent],
+                takesInput: true)
         } else {
             request = GuestProcessRequest(
                 FileTransfers.tar(["-x", "-f", "-", "-C", parent], windows: false), user: machine.account.user,
