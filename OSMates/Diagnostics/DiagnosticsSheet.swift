@@ -63,7 +63,7 @@ struct DiagnosticsSheet: View {
                 .accessibilityIdentifier("diagnostics.hidePersonalDetails")
             } footer: {
                 Text(
-                    "Never in the archive: images of any kind, disks, memory, TPM and NVRAM, clipboard and typed text, workspace and share contents, keys, tokens, passwords and the license file."
+                    "Never in the archive: images of any kind, disks, memory, TPM and NVRAM, clipboard and typed text, workspace and share contents, keys, tokens and passwords."
                 )
                 .accessibilityIdentifier("diagnostics.never")
             }

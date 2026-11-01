@@ -12,7 +12,6 @@ import Testing
     }
 
     @Test func anArgvRunsItsCommandOrItsDefaultSubcommand() {
-        #expect(vocabulary.command(of: ["license", "--json"]) == ["license", "show"])
         #expect(vocabulary.command(of: ["audit", "--json"]) == ["audit", "show"])
         #expect(vocabulary.command(of: ["agents", "--json"]) == ["agents", "list"])
         #expect(vocabulary.command(of: ["vm", "exec", "dev", "--detach", "--json", "--", "true"]) == ["vm", "exec"])

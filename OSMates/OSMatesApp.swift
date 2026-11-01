@@ -3,7 +3,6 @@ import OSMatesApplication
 import OSMatesClients
 import OSMatesContracts
 import OSMatesDomain
-import OSMatesLicensing
 import OSMatesPlatform
 import OSMatesPresentation
 import OSMatesReports
@@ -45,7 +44,6 @@ struct OSMatesApp: App {
     @State private var requests = WindowRequests()
     @State private var update: UpdateModel
     @AppStorage(MenuBarPreference.key) private var showsMenuBarExtra = false
-    @State private var license: LicenseModel
     @State private var commandLine: CommandLineModel
     @State private var reports: ReportsModel
     private let daemon: DaemonServices
@@ -128,15 +126,8 @@ struct OSMatesApp: App {
         if !Self.runsCommand, let reporter {
             Task { await reporter.run() }
         }
-        // The app's own defaults hold the file; only the app and the CLI read it (ADR-0095).
-        let license = LicenseModel(
-            licensing: Licensing(
-                store: PreferencesLicenseStore(suite: nil, domain: PreferencesLicenseStore.appDomain),
-                verifier: SignedLicenseVerifier()),
-            read: LicenseFileReader.read)
-        _license = State(initialValue: license)
         AppLifetime.current = AppLifetime(
-            library: library, approvals: approvals, update: update, license: license, registration: registration,
+            library: library, approvals: approvals, update: update, registration: registration,
             commandLine: commandLine, askToFinishUpdate: { notifications.update.askToFinish() })
     }
 
@@ -288,8 +279,7 @@ struct OSMatesApp: App {
 
     // The library is the primary scene: closing it quits the app, which stops no machine and no creation, unless the
     // menu bar extra is on (ADR-0111). It takes every link of the app's scheme and every file opened with the app; the
-    // machines' windows match none and keep no File > New Window, so none opens without a machine (ADR-0079, ADR-0095,
-    // ADR-0122).
+    // machines' windows match none and keep no File > New Window, so none opens without a machine (ADR-0079, ADR-0122).
     var body: some Scene {
         Window("OSMates", id: Self.libraryWindow) {
             // A finish without a window asks osmatesd nothing beside its own (ADR-0093 point 16).
@@ -304,7 +294,6 @@ struct OSMatesApp: App {
                     .environment(\.notificationAuthorization, notifications.authorization)
                     .environment(approvals)
                     .environment(update)
-                    .environment(license)
                     .environment(reports)
                     .sheet(item: Binding(get: { approvals.current }, set: { _ in })) { question in
                         ApprovalSheet(question: question)
@@ -312,8 +301,8 @@ struct OSMatesApp: App {
                             .id(question.id)
                     }
                     // osmates://approval/<id> brings that question forward in this window, osmates://update the
-                    // update's sheet, osmates://machine/<id>/… opens that machine's window, a license file opened
-                    // from Finder is installed and any other file opens the creator; LibraryView takes them all.
+                    // update's sheet, osmates://machine/<id>/… opens that machine's window and a file opens the
+                    // creator; LibraryView takes them all.
                     .handlesExternalEvents(
                         preferring: [AppLink.scheme, Self.openedFiles], allowing: [AppLink.scheme, Self.openedFiles])
             }
@@ -390,7 +379,6 @@ struct OSMatesApp: App {
                 .environment(library)
                 .environment(registration)
                 .environment(Self.updater)
-                .environment(license)
                 .environment(commandLine)
                 .environment(reports)
         }
