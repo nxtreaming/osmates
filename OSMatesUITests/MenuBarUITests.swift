@@ -130,7 +130,7 @@ final class MenuBarUITests: XCTestCase {
         let toggle = app.descendants(matching: .any)["settings.menuBarExtra"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         toggle.click()
-        XCTAssertTrue(app.statusItems["OSMates"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.statusItems["OSMates"].waitForExistence(timeout: 2), UITestSupport.statusItemHidden)
         toggle.click()
         XCTAssertTrue(app.statusItems["OSMates"].waitForNonExistence(timeout: 2))
     }
@@ -221,7 +221,7 @@ final class MenuBarUITests: XCTestCase {
         closeLibrary()
         Thread.sleep(forTimeInterval: 5)
         XCTAssertTrue([.runningForeground, .runningBackground].contains(app.state))
-        XCTAssertTrue(app.statusItems["OSMates"].exists)
+        XCTAssertTrue(app.statusItems["OSMates"].exists, UITestSupport.statusItemHidden)
 
         let name = try machine()
         try UITestSupport.osmates("vm", "start", name)
@@ -406,7 +406,7 @@ final class MenuBarUITests: XCTestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.status(of: name) != nil })
 
         XCTAssertTrue(openMachine(name))
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
         closeMenu()
     }
 

@@ -106,7 +106,7 @@ final class ReportsUITests: XCTestCase {
         row.click()
         let json = element("reports.json").staticTexts.firstMatch
         XCTAssertTrue(json.waitForExistence(timeout: 10))
-        return json.value as? String ?? json.label
+        return UITestSupport.text(of: json)
     }
 
     @MainActor
@@ -150,7 +150,7 @@ final class ReportsUITests: XCTestCase {
         element("settings.reports.crash").click()
         let waiting = element("settings.reports.waiting")
         XCTAssertTrue(waiting.waitForExistence(timeout: 30))
-        XCTAssertTrue((waiting.value as? String ?? waiting.label).contains("osmates.com doesn't take reports yet"))
+        XCTAssertTrue(UITestSupport.text(of: waiting).contains("osmates.com doesn't take reports yet"))
         XCTAssertEqual(outbox.count, 1)
         XCTAssertTrue(posted.isEmpty)
     }
@@ -173,8 +173,8 @@ final class ReportsUITests: XCTestCase {
         launch(accepts: "none")
         element("settings.reports.crash").click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !self.outbox.isEmpty })
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
         _ = showReports()
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
     }
 }

@@ -377,7 +377,7 @@ final class VirtualizationRoomWindowUITests: MachineWindowUITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .paused })
         XCTAssertTrue(worker.staticTexts["Paused: the Mac’s disk is nearly full"].waitForExistence(timeout: 5))
         let detail = worker.staticTexts.matching(
-            NSPredicate(format: "value CONTAINS %@", "Finder’s figure also counts purgeable space."))
+            UITestSupport.texts("CONTAINS", "Finder’s figure also counts purgeable space."))
         XCTAssertTrue(detail.firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(worker.descendants(matching: .any)["paused.resume"].exists, "the person cannot lift it")
         worker.menuBars.menuBarItems["Machine"].click()
@@ -408,8 +408,7 @@ final class EngineWindowUITests: EngineWindowUITestCase {
         XCTAssertTrue(worker.staticTexts[try UITestSupport.aboutVersion()].waitForExistence(timeout: 5))
         XCTAssertTrue(worker.staticTexts["OSMates"].exists)
         XCTAssertFalse(worker.staticTexts["OSMatesWorker"].exists)
-        XCTAssertFalse(
-            worker.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "(\(version))")).firstMatch.exists)
+        XCTAssertFalse(worker.staticTexts.matching(UITestSupport.texts("CONTAINS", "(\(version))")).firstMatch.exists)
         XCTAssertTrue(worker.staticTexts["Copyright © 2026 Ngo Quoc Dat. Released under the MIT License."].exists)
         worker.typeKey("w", modifierFlags: .command)
     }

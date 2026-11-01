@@ -64,9 +64,78 @@ enum UITestSupport {
     @discardableResult
     static func openMenuBarExtra(_ app: XCUIApplication) -> XCUIElement {
         let item = app.statusItems["OSMates"].firstMatch
-        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        XCTAssertTrue(item.waitForExistence(timeout: 5), statusItemHidden)
         item.click()
         return item
+    }
+
+    // System Settings > Menu Bar can hide the extra's status item (ADR-0111).
+    static let statusItemHidden = "the status item did not show: is OSMates allowed in System Settings > Menu Bar?"
+
+    // MARK: - The app as macOS exposes it
+
+    // macOS puts a static text's string in its value; label stays empty.
+    @MainActor
+    static func text(of element: some XCUIElementAttributes) -> String {
+        (element.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? element.label
+    }
+
+    // Only a static text's value is compared: a predicate's string operator throws on a switch's number.
+    static func texts(_ comparison: String, _ words: String) -> NSPredicate {
+        NSPredicate(
+            format: "label \(comparison) %@ OR (elementType == %@ AND value \(comparison) %@)", words,
+            NSNumber(value: XCUIElement.ElementType.staticText.rawValue), words)
+    }
+
+    // An element that reads `name`, or begins with it as a row combined with its version reads "name, version".
+    static func named(_ name: String) -> NSPredicate {
+        NSCompoundPredicate(orPredicateWithSubpredicates: [texts("==", name), texts("BEGINSWITH", "\(name), ")])
+    }
+
+    // A grouped Form makes no rows below its fold.
+    @MainActor
+    static func reveal(
+        _ element: XCUIElement, in sheet: XCUIElement, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let form = sheet.scrollViews.firstMatch
+        var steps = 0
+        while !(element.exists && element.isHittable), steps < 15 {
+            form.scroll(byDeltaX: 0, deltaY: -120)
+            steps += 1
+        }
+        XCTAssertTrue(element.exists && element.isHittable, "\(element) is not on the sheet", file: file, line: line)
+    }
+
+    // Every issue of the audit in one failure; without a handler the audit stops at its first.
+    @MainActor
+    static func audit(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) throws {
+        let windows = app.windows.allElementsBoundByIndex.map(\.frame)
+        var issues: [String] = []
+        try app.performAccessibilityAudit { issue in
+            issues.append(describe(issue, windows: windows))
+            return true
+        }
+        XCTAssertTrue(issues.isEmpty, issues.joined(separator: "\n"), file: file, line: line)
+    }
+
+    @MainActor
+    private static func describe(_ issue: XCUIAccessibilityAuditIssue, windows: [CGRect]) -> String {
+        let types: [(XCUIAccessibilityAuditType, String)] = [
+            (.contrast, "contrast"), (.elementDetection, "element detection"), (.hitRegion, "hit region"),
+            (.sufficientElementDescription, "element description"), (.action, "action"), (.parentChild, "parent child"),
+        ]
+        let type = types.first { $0.0 == issue.auditType }?.1 ?? "audit \(issue.auditType.rawValue)"
+        guard let element = issue.element, element.exists else {
+            return "\(type): \(issue.compactDescription), no element"
+        }
+        let elementTypes: [XCUIElement.ElementType: String] = [
+            .group: "group", .other: "other", .staticText: "static text", .image: "image", .button: "button",
+            .window: "window", .scrollView: "scroll view", .table: "table", .cell: "cell",
+        ]
+        let elementType = elementTypes[element.elementType] ?? "element type \(element.elementType.rawValue)"
+        let frame = element.frame
+        return "\(type): \(issue.compactDescription): \(elementType), identifier '\(element.identifier)', label "
+            + "'\(element.label)', frame \(frame)\(windows.contains(frame) ? " (its window)" : "")"
     }
 
     static let defaults = URL(filePath: "/usr/bin/defaults")

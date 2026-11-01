@@ -93,10 +93,10 @@ final class UpdateSheetUITests: XCTestCase {
     @MainActor
     func testTheSheetAndThePendingViewPassAnAccessibilityAudit() throws {
         XCTAssertTrue(element("update.sheet").waitForExistence(timeout: 20))
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(element("update.pending").waitForExistence(timeout: 10))
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
     }
 
     // The choices the fixture's drain wrote.

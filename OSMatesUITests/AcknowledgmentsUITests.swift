@@ -44,7 +44,7 @@ final class AcknowledgmentsUITests: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
 
         let window = openAcknowledgments()
-        XCTAssertTrue(windowMenuItem().exists)
+        XCTAssertTrue(windowMenuItem().exists, "the Window menu lists \(windowMenuTitles())")
         app.typeKey(.escape, modifierFlags: [])
 
         window.typeKey("w", modifierFlags: .command)
@@ -61,7 +61,7 @@ final class AcknowledgmentsUITests: XCTestCase {
             XCTAssertTrue(sidebar.staticTexts[section].exists, section)
         }
         for component in ["OpenSSL libcrypto", "libtpms", "Sparkle", "Rust standard library", "WinFsp", "virtio-win"] {
-            XCTAssertTrue(sidebar.staticTexts[component].exists, component)
+            XCTAssertTrue(row(component, in: sidebar).exists, "\(component) is not in \(texts(of: sidebar))")
         }
     }
 
@@ -72,12 +72,13 @@ final class AcknowledgmentsUITests: XCTestCase {
         let search = window.searchFields.firstMatch
         search.click()
         search.typeText("winfsp")
-        window.outlines["acknowledgments.list"].staticTexts["WinFsp"].click()
+        row("WinFsp", in: window.outlines["acknowledgments.list"]).click()
 
         let copyright = window.staticTexts["copyright"]
         XCTAssertTrue(copyright.waitForExistence(timeout: 5))
-        XCTAssertEqual(copyright.label, "WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos")
-        XCTAssertEqual(window.links["website"].label, "github.com/winfsp/winfsp")
+        XCTAssertEqual(
+            UITestSupport.text(of: copyright), "WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos")
+        XCTAssertEqual(UITestSupport.text(of: window.links["website"]), "github.com/winfsp/winfsp")
         let notice = window.textViews["notice"]
         XCTAssertTrue(notice.waitForExistence(timeout: 10))
         XCTAssertTrue((notice.value as? String)?.contains("As a special exception to GPLv3") == true)
@@ -91,7 +92,7 @@ final class AcknowledgmentsUITests: XCTestCase {
         search.typeText("no such component")
 
         XCTAssertTrue(
-            window.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'No Results'")).firstMatch
+            window.staticTexts.matching(UITestSupport.texts("BEGINSWITH", "No Results")).firstMatch
                 .waitForExistence(timeout: 5))
         XCTAssertFalse(window.outlines["acknowledgments.list"].staticTexts["OSMates"].exists)
     }
@@ -118,8 +119,7 @@ final class AcknowledgmentsUITests: XCTestCase {
         menu.menuItems["About OSMates"].click()
 
         XCTAssertTrue(app.staticTexts[try UITestSupport.aboutVersion()].waitForExistence(timeout: 5))
-        XCTAssertFalse(
-            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "(\(version))")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts.matching(UITestSupport.texts("CONTAINS", "(\(version))")).firstMatch.exists)
         app.typeKey("w", modifierFlags: .command)
     }
 
@@ -139,5 +139,26 @@ final class AcknowledgmentsUITests: XCTestCase {
         let menu = app.menuBars.menuBarItems["Window"]
         menu.click()
         return menu.menuItems["Acknowledgments"]
+    }
+
+    @MainActor
+    private func windowMenuTitles() -> [String] {
+        let items = app.menuBars.menuBarItems["Window"].menus.firstMatch.children(matching: .menuItem)
+        return items.allElementsBoundByIndex.map(\.title)
+    }
+
+    // A component's row, which reads its name and version as one.
+    @MainActor
+    private func row(_ component: String, in sidebar: XCUIElement) -> XCUIElement {
+        sidebar.descendants(matching: .any).matching(UITestSupport.named(component)).firstMatch
+    }
+
+    @MainActor
+    private func texts(of sidebar: XCUIElement) -> String {
+        guard let snapshot = try? sidebar.snapshot() else { return "no sidebar" }
+        func strings(_ element: any XCUIElementSnapshot) -> [String] {
+            [UITestSupport.text(of: element)].filter { !$0.isEmpty } + element.children.flatMap(strings)
+        }
+        return strings(snapshot).prefix(16).joined(separator: " | ")
     }
 }

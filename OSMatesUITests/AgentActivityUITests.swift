@@ -29,9 +29,7 @@ final class AgentActivityUITests: XCTestCase {
 
     @MainActor
     private func table() -> XCUIElement {
-        let table = app.tables["agents.activity.table"]
-        XCTAssertTrue(table.waitForExistence(timeout: 20))
-        return table
+        UITestSupport.activityTable(of: app, timeout: 20)
     }
 
     @MainActor
@@ -46,7 +44,7 @@ final class AgentActivityUITests: XCTestCase {
         try session.call("screen_capture", ["vm": name])
         let start = Date.now
         try session.call("input_actions", ["vm": name, "actions": [["action": "mouse_move", "x": 10, "y": 10]]])
-        let row = table.cells.containing(NSPredicate(format: "value == %@", "input_actions")).firstMatch
+        let row = table.cells.containing(UITestSupport.texts("==", "input_actions")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 3), "the tail shows the call within 3 seconds")
         XCTAssertLessThan(Date.now.timeIntervalSince(start), 3.5)
 
@@ -54,7 +52,7 @@ final class AgentActivityUITests: XCTestCase {
         app.typeKey(",", modifierFlags: .command)
         XCTAssertTrue(app.toolbars.buttons["General"].waitForExistence(timeout: 10))
         try session.call("input_actions", ["vm": name, "actions": [["action": "mouse_move", "x": 20, "y": 20]]])
-        let calls = table.cells.containing(NSPredicate(format: "value == %@", "input_actions"))
+        let calls = table.cells.containing(UITestSupport.texts("==", "input_actions"))
         XCTAssertTrue(
             calls.element(boundBy: 1).waitForExistence(timeout: 3), "the tail runs on with another window in front")
         app.typeKey("w", modifierFlags: .command)
@@ -64,14 +62,14 @@ final class AgentActivityUITests: XCTestCase {
         XCTAssertTrue(table.staticTexts["Asked"].waitForExistence(timeout: 10))
         window.checkBoxes["agents.activity.problems"].click()
 
-        let otherRow = table.cells.containing(NSPredicate(format: "value == %@", other)).firstMatch
+        let otherRow = table.cells.containing(UITestSupport.texts("==", other)).firstMatch
         XCTAssertTrue(otherRow.waitForExistence(timeout: 10))
         window.menuButtons["agents.activity.machine"].click()
         app.menuItems[name].click()
         XCTAssertTrue(otherRow.waitForNonExistence(timeout: 5), "the other machine's call goes")
         XCTAssertTrue(row.exists, "the machine's own call stays")
 
-        let person = table.cells.containing(NSPredicate(format: "value == %@", "You, on the command line")).firstMatch
+        let person = table.cells.containing(UITestSupport.texts("==", "You, on the command line")).firstMatch
         XCTAssertTrue(person.waitForExistence(timeout: 10), "vm start, which the person typed")
         let from = window.menuButtons["agents.activity.from"]
         from.click()
@@ -85,7 +83,7 @@ final class AgentActivityUITests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)["agents.activity.inspector"].staticTexts["JSON-RPC ID"].waitForExistence(
                 timeout: 5))
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
     }
 
     @MainActor
@@ -102,7 +100,7 @@ final class AgentActivityUITests: XCTestCase {
         let sheet = app.sheets.firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
         XCTAssertTrue(sheet.staticTexts[name].waitForExistence(timeout: 20))
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
         sheet.buttons["Cancel"].click()
     }
 
@@ -111,7 +109,7 @@ final class AgentActivityUITests: XCTestCase {
         let window = UITestSupport.openAgents(app, section: "activity")
         window.buttons["agents.activity.verify"].click()
         XCTAssertTrue(app.descendants(matching: .any)["agents.verify.noProblem"].waitForExistence(timeout: 120))
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
         app.sheets.firstMatch.buttons["Done"].click()
     }
 

@@ -81,7 +81,7 @@ final class MachineSettingsUITests: XCTestCase {
         window.radioButtons["Shared with other machines"].click()
 
         XCTAssertTrue(
-            window.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "new addresses")).firstMatch
+            window.staticTexts.containing(UITestSupport.texts("CONTAINS", "new addresses")).firstMatch
                 .waitForExistence(timeout: 10))
     }
 
@@ -145,7 +145,7 @@ final class MachineSettingsUITests: XCTestCase {
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 30) { (try? self.configuration(of: name))??.diskSize == 9 << 30 })
         XCTAssertTrue(
-            window.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "at its next start")).firstMatch
+            window.staticTexts.containing(UITestSupport.texts("CONTAINS", "at its next start")).firstMatch
                 .waitForExistence(timeout: 10))
     }
 
@@ -186,7 +186,7 @@ final class MachineSettingsUITests: XCTestCase {
         window.typeKey(.upArrow, modifierFlags: [])
         window.typeKey(.downArrow, modifierFlags: [])
         XCTAssertTrue(window.descendants(matching: .any)["settings.agents.row"].waitForExistence(timeout: 10))
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
     }
 
     // AG-24: Programs in This Machine grants the machine's programs snapshots always, which `vm info` and `agents list`
@@ -198,7 +198,7 @@ final class MachineSettingsUITests: XCTestCase {
         let toggle = window.descendants(matching: .any)["settings.agents.guest"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertTrue(
-            window.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "run osmates-agent host")).firstMatch
+            window.staticTexts.containing(UITestSupport.texts("CONTAINS", "run osmates-agent host")).firstMatch
                 .exists)
         XCTAssertTrue(
             try UITestSupport.osmates("vm", "info", name).contains(
@@ -216,7 +216,7 @@ final class MachineSettingsUITests: XCTestCase {
             UITestSupport.waitUntil(timeout: 10) {
                 (try? UITestSupport.osmates("vm", "info", name))?.contains("may not ask") == true
             })
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
     }
 
     // WE-08: the Power pane's toggle reaches the machine, says while it holds, and its footer says what still sleeps
@@ -229,7 +229,7 @@ final class MachineSettingsUITests: XCTestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         let footer = window.staticTexts["settings.keepAwakeFooter"]
         XCTAssertTrue(
-            (footer.value as? String ?? footer.label).contains(
+            UITestSupport.text(of: footer).contains(
                 "Closing the lid, choosing Sleep from the Apple menu or a low battery still puts the Mac to sleep"))
 
         toggle.click()
@@ -251,7 +251,7 @@ final class MachineSettingsUITests: XCTestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         let footer = window.staticTexts["settings.startAtLoginFooter"]
         XCTAssertTrue(
-            (footer.value as? String ?? footer.label).contains("With FileVault on, macOS can’t log in by itself"))
+            UITestSupport.text(of: footer).contains("With FileVault on, macOS can’t log in by itself"))
 
         toggle.click()
         XCTAssertTrue(

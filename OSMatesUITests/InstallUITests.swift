@@ -54,6 +54,8 @@ final class InstallUITests: XCTestCase {
         name.typeText(machine)
 
         // The open panel's Go to Folder takes the file's path.
+        let sheet = app.sheets.firstMatch
+        UITestSupport.reveal(app.buttons["creator.chooseFile"], in: sheet)
         app.buttons["creator.chooseFile"].click()
         XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
         app.typeKey("g", modifierFlags: [.command, .shift])
@@ -63,11 +65,12 @@ final class InstallUITests: XCTestCase {
         // osmatesd learns the file's size through the descriptor the app hands it; it checks an IPSW once copied.
         let info = app.descendants(matching: .any)["creator.fileInfo"]
         XCTAssertTrue(info.waitForExistence(timeout: 30))
-        XCTAssertTrue(info.label.contains("copied first"), info.label)
-        app.secureTextFields["creator.password"].click()
-        app.secureTextFields["creator.password"].typeText(password)
-        app.secureTextFields["creator.confirmation"].click()
-        app.secureTextFields["creator.confirmation"].typeText(password)
+        XCTAssertTrue(UITestSupport.text(of: info).contains("copied first"), UITestSupport.text(of: info))
+        for field in ["creator.password", "creator.confirmation"] {
+            UITestSupport.reveal(app.secureTextFields[field], in: sheet)
+            app.secureTextFields[field].click()
+            app.secureTextFields[field].typeText(password)
+        }
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.app.buttons["creator.create"].isEnabled })
         app.buttons["creator.create"].click()
         XCTAssertTrue(app.row(machine).waitForExistence(timeout: 10))
@@ -125,18 +128,20 @@ final class InstallUITests: XCTestCase {
         let info = app.descendants(matching: .any)["creator.fileInfo"]
         XCTAssertTrue(info.waitForExistence(timeout: 30))
         for words in ["26300.9457", "Arm64", "Windows 11 Pro", "Windows 11 Home", "English"] {
-            XCTAssertTrue(info.label.contains(words), "\(words) in \(info.label)")
+            XCTAssertTrue(UITestSupport.text(of: info).contains(words), "\(words) in \(UITestSupport.text(of: info))")
         }
         XCTAssertTrue(app.descendants(matching: .any)["creator.region"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["creator.timeZone"].exists)
         let edition = app.popUpButtons["creator.edition"]
         XCTAssertTrue(edition.waitForExistence(timeout: 5))
+        UITestSupport.reveal(edition, in: app.sheets.firstMatch)
         edition.click()
         app.menuItems.matching(NSPredicate(format: "title BEGINSWITH %@", "Windows 11 Education")).firstMatch.click()
-        app.secureTextFields["creator.password"].click()
-        app.secureTextFields["creator.password"].typeText("Osmates-UI-1")
-        app.secureTextFields["creator.confirmation"].click()
-        app.secureTextFields["creator.confirmation"].typeText("Osmates-UI-1")
+        for field in ["creator.password", "creator.confirmation"] {
+            UITestSupport.reveal(app.secureTextFields[field], in: app.sheets.firstMatch)
+            app.secureTextFields[field].click()
+            app.secureTextFields[field].typeText("Osmates-UI-1")
+        }
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.app.buttons["creator.create"].isEnabled })
         app.buttons["creator.create"].click()
         XCTAssertTrue(app.row(machine).waitForExistence(timeout: 10))

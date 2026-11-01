@@ -61,7 +61,7 @@ final class AgentPermissionsUITests: XCTestCase {
         sheet.popUpButtons["grant.target"].click()
         app.menuItems[name].click()
         sheet.checkBoxes["scope.observe"].click()
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
         sheet.buttons["grant.save"].click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.grants(on: name))?.isEmpty == false })
         XCTAssertEqual(try grants(on: name).map(\.scopes), [[.observe]])
@@ -103,7 +103,7 @@ final class AgentPermissionsUITests: XCTestCase {
         creator.click()
         XCTAssertFalse(window.buttons["agents.permissions.edit"].isEnabled)
         XCTAssertFalse(window.buttons["agents.permissions.revoke"].isEnabled)
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
     }
 
     @MainActor

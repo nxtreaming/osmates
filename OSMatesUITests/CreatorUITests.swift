@@ -85,10 +85,12 @@ final class CreatorUITests: XCTestCase {
             app.staticTexts["Use lowercase letters, digits and hyphens, not at the start or the end."].waitForExistence(
                 timeout: 2))
         name(UITestSupport.uniqueName())
-        app.secureTextFields["creator.password"].click()
-        app.secureTextFields["creator.password"].typeText("secret")
-        app.secureTextFields["creator.confirmation"].click()
-        app.secureTextFields["creator.confirmation"].typeText("secrets")
+        let sheet = app.sheets.firstMatch
+        for (field, text) in [("creator.password", "secret"), ("creator.confirmation", "secrets")] {
+            UITestSupport.reveal(app.secureTextFields[field], in: sheet)
+            app.secureTextFields[field].click()
+            app.secureTextFields[field].typeText(text)
+        }
 
         XCTAssertTrue(app.staticTexts["The passwords differ."].waitForExistence(timeout: 2))
         XCTAssertFalse(app.buttons["creator.create"].isEnabled)
@@ -130,15 +132,22 @@ final class CreatorUITests: XCTestCase {
         openCreator()
         choose("linux")
         name(machine)
-        app.descendants(matching: .any)["creator.imageInput"].buttons["URL"].click()
+        let sheet = app.sheets.firstMatch
+        let imageInput = app.descendants(matching: .any)["creator.imageInput"]
+        UITestSupport.reveal(imageInput, in: sheet)
+        imageInput.descendants(matching: .any)["URL"].click()
         let url = app.textFields["creator.imageURL"]
+        UITestSupport.reveal(url, in: sheet)
         url.click()
         url.typeText(
             "https://download.opensuse.org/distribution/leap/16.0/appliances/Leap-16.0-Minimal-VM.aarch64-Cloud.qcow2")
+        UITestSupport.reveal(app.textFields["creator.checksum"], in: sheet)
         let use = app.buttons["creator.useChecksum"]
         XCTAssertTrue(use.waitForExistence(timeout: 30))
+        UITestSupport.reveal(use, in: sheet)
         use.click()
 
+        UITestSupport.reveal(app.buttons["creator.chooseUserData"], in: sheet)
         app.buttons["creator.chooseUserData"].click()
         XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
         app.typeKey("g", modifierFlags: [.command, .shift])
@@ -203,26 +212,32 @@ final class CreatorUITests: XCTestCase {
         openCreator()
         choose("windows")
         name(machine)
-        for field in ["creator.password", "creator.confirmation"] {
-            app.secureTextFields[field].click()
-            app.secureTextFields[field].typeText("Wrong-media-1")
-        }
+        // The form scrolls down only, so its fields are filled from the top.
+        let sheet = app.sheets.firstMatch
+        UITestSupport.reveal(app.buttons["creator.chooseFile"], in: sheet)
         app.buttons["creator.chooseFile"].click()
         XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
         app.typeKey("g", modifierFlags: [.command, .shift])
         app.typeText(iso.path + "\n")
         app.typeKey(.return, modifierFlags: [])
+        for field in ["creator.password", "creator.confirmation"] {
+            UITestSupport.reveal(app.secureTextFields[field], in: sheet)
+            app.secureTextFields[field].click()
+            app.secureTextFields[field].typeText("Wrong-media-1")
+        }
 
         create(machine)
         app.row(machine).click()
 
         let interruption = app.descendants(matching: .any)["creation.interruption"]
         XCTAssertTrue(interruption.waitForExistence(timeout: 120))
-        XCTAssertTrue(interruption.label.contains("win.iso is not Microsoft's ISO image"), interruption.label)
+        XCTAssertTrue(
+            UITestSupport.text(of: interruption).contains("win.iso is not Microsoft's ISO image"),
+            UITestSupport.text(of: interruption))
         XCTAssertTrue(app.buttons["creation.downloadPage"].exists)
         XCTAssertEqual(app.buttons["creation.resume"].label, "Choose the File and Resume…")
         XCTAssertEqual(UITestSupport.status(of: machine)?.workerProcessIdentifier, nil)
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
 
         app.buttons["creation.delete"].click()
         let alert = app.sheets.firstMatch
@@ -261,7 +276,7 @@ final class CreatorUITests: XCTestCase {
         XCTAssertTrue(survey.waitForExistence(timeout: 30))
         XCTAssertTrue(app.staticTexts["B6D43842-9000-753E-9406-B310EAFA2B1E"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["creator.import.staysBehind"].exists)
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
         let field = app.textFields["creator.import.name"]
         field.click()
         field.typeKey("a", modifierFlags: .command)
@@ -278,9 +293,9 @@ final class CreatorUITests: XCTestCase {
     @MainActor
     func testPassesTheAccessibilityAudit() throws {
         openCreator()
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
         choose("windows")
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
         app.typeKey(.escape, modifierFlags: [])
     }
 }
