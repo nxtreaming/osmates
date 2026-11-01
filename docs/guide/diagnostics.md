@@ -38,7 +38,7 @@ An AI agent with a shell can run it for you. No MCP tool collects diagnostics.
 
 ## What never goes in
 
-No image of any kind: no screenshot, thumbnail or snapshot screen. No disk, memory, TPM state or NVRAM. No clipboard, typed text, or what's in workspaces and shares. No job's command line, no SSH key, token or password, and no license file.
+No image of any kind: no screenshot, thumbnail or snapshot screen. No disk, memory, TPM state or NVRAM. No clipboard, typed text, or what's in workspaces and shares. No job's command line, and no SSH key, token or password.
 
 ## Personal details
 

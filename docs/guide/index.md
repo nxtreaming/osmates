@@ -8,7 +8,6 @@ You make and run machines in the app, or script them with the `osmates` command.
 
 - [Requirements](requirements.md): the Mac you need, and what each machine gets.
 - [Install OSMates](install.md): download it, open it, update it or remove it.
-- [License](license.md): who pays, and the license file on a company's Macs.
 - [What isn't there yet](not-yet.md), and the limits Apple sets.
 - [Known issues](known-issues.md), each with what to do about it.
 - [FAQ](faq.md)

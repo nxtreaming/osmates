@@ -1,6 +1,6 @@
 # FAQ
 
-The questions people ask first, about the Mac it needs, 3D, QEMU, Windows licenses, money and data.
+The questions people ask first, about the Mac it needs, 3D, QEMU, Windows licenses and data.
 
 ## Does it run on Linux or on an Intel Mac?
 
@@ -25,10 +25,6 @@ No. Every guest is an Arm64 system: Windows 11 on Arm, and arm64 Linux and macOS
 ## How many macOS machines can I run?
 
 Two at a time. That's Apple's limit. A third can wait for one to stop: [macOS machines](macos.md#run-two-macos-machines-at-once) says how.
-
-## Will it cost money?
-
-Not for personal, non-commercial use, non-profits or public and non-profit schools. Companies, government and self-employed people who use it for paid work pay per user, per year: see the [pricing](https://osmates.com/pricing). The app never nags you about a license.
 
 ## What does OSMates collect?
 

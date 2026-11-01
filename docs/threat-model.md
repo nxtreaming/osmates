@@ -30,7 +30,7 @@ document against the fuzz corpus.
 
 | Process | Runs as | Sandbox and entitlements | Untrusted bytes it reads | A crash costs | Code execution gives |
 |---|---|---|---|---|---|
-| `OSMates.app` | the person | hardened runtime; no App Sandbox | `osmates://` links any app opens, license files, files opened with it or dropped on it, Sparkle's signed feed, a recording's casts, trees, screens and videos, which the guest made ([ADR-0107](adr/0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md)) | its windows; machines go on ([ADR-0005](adr/0005-process-model.md)) | the person's account |
+| `OSMates.app` | the person | hardened runtime; no App Sandbox | `osmates://` links any app opens, files opened with it or dropped on it, Sparkle's signed feed, a recording's casts, trees, screens and videos, which the guest made ([ADR-0107](adr/0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md)) | its windows; machines go on ([ADR-0005](adr/0005-process-model.md)) | the person's account |
 | `osmatesd` | the person | hardened runtime, `com.apple.security.virtualization`; no App Sandbox | signatures and checksum lists of downloads, the agent's workspace stream, a macOS disk's GPT, a guest's SSH host keys | requests and jobs in flight and their handles ([ADR-0031](adr/0031-jobs.md) point 9); machines go on and their workers rejoin ([ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md)); downloads resume | the person's account |
 | `osmatesd --unpack-image` | the person | as `osmatesd`; no sandbox ([ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)) | a downloaded or handed disk image: qcow2, tar, xz, raw, and its EFI boot files | one creation | the person's account |
 | `osmatesd --import-machine` | the person | as `osmatesd`; no sandbox; only the handed descriptors from 3 on and its pipes, through posix_spawn with `POSIX_SPAWN_CLOEXEC_DEFAULT` ([ADR-0117](adr/0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)) | another app's machine folder: VMDK descriptors, extents and grains, expanding images and their DiskDescriptor.xml, qcow2, RAW, a VMX file, config.plist, and the disk's EFI boot files | one import | the person's account |
@@ -216,9 +216,9 @@ document against the fuzz corpus.
 
 ### Other local users and processes
 
-- What crosses: `osmates://` links any app may open, license files and other files any app may hand the app, files
-  dropped on it, connections to port forwards on loopback, and, once the person turns reports on, crash reports in the
-  person's report folder and the files of the reports' outbox
+- What crosses: `osmates://` links any app may open, files any app may hand the app, files dropped on it, connections
+  to port forwards on loopback, and, once the person turns reports on, crash reports in the person's report folder and
+  the files of the reports' outbox
   ([ADR-0126](adr/0126-crash-reports-and-usage-statistics-stay-off-until-the-person-turns-them-on.md)). XPC to `osmatesd` takes only OSMates' signed programs.
   The login job's service takes `osmatesd`'s own signature, which its children `--unpack-image`,
   `--latest-restore-image` and `--login` also hold, and one request without input, `startAtLogin`, that only that
@@ -226,19 +226,17 @@ document against the fuzz corpus.
   nothing new
   ([ADR-0123](adr/0123-a-machine-can-start-when-the-person-logs-in.md) point 6).
 - Entry points: `OSMatesContracts/AppLink.swift`, `OSMatesDomain/Approval.swift` (`ApprovalID.init?(url:)`),
-  `OSMatesPresentation/UpdateModel.swift` (`UpdateModel.isLink`), `OSMatesLicensing/SignedLicenseVerifier.swift`,
-  `OSMatesPlatform/LoopbackListeners.swift`, `OSMatesDomain/CrashSummary.swift`, `OSMatesReports/FileReportOutbox.swift`;
-  `LibraryView.open(_:)` and `ChosenFiles.opened(_:as:)` in the app for files.
-- Process: the app for links and licenses; the worker for forwards.
+  `OSMatesPresentation/UpdateModel.swift` (`UpdateModel.isLink`), `OSMatesPlatform/LoopbackListeners.swift`,
+  `OSMatesDomain/CrashSummary.swift`, `OSMatesReports/FileReportOutbox.swift`; `LibraryView.open(_:)` and
+  `ChosenFiles.opened(_:as:)` in the app for files.
+- Process: the app for links and files; the worker for forwards.
 - A crash costs the app's windows, or one forward.
 - Code execution runs as the person, in the app or the worker.
 - Controls: the app takes only the links a machine window makes, a question's link and `osmates://update`, which only
   opens the library with the update's sheet, where the person chooses
-  ([ADR-0111](adr/0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md)); a license
-  ([ADR-0095](adr/0095-companies-pay-per-user-for-official-builds-and-a-license-file-locks-nothing.md)) is a JWS checked
-  against OSMates' keys; forwards listen on loopback only
-  ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)). The app reads no byte of a file opened with it or
-  dropped on it: it tells an ISO or IPSW by its type once an alias or a symlink is followed and opens only those,
+  ([ADR-0111](adr/0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md)); forwards listen on loopback
+  only ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)). The app reads no byte of a file opened with it
+  or dropped on it: it tells an ISO or IPSW by its type once an alias or a symlink is followed and opens only those,
   `osmatesd` reads an ISO in WG-06's child, and nothing is created before the person presses Create; a waiting file
   holds its descriptor until the creator takes it, a newer one replaces it or the app quits
   ([ADR-0122](adr/0122-a-file-opened-with-osmates-or-dropped-on-its-library-opens-the-creator-of-its-kind.md)).
@@ -389,9 +387,9 @@ Notices reach the app's service alone, never the command line or an agent's sess
 - **SF-10** part 3: qcow2, tar and xz in the unpacker (`QCOW2Reader.swift`, `TarReader.swift`, `ByteSource.swift`),
   which `UnpackerFuzzTests` mutate until then; OpenPGP (`OpenPGP.swift`); checksums, InRelease and Packages
   (`ImageChecksum.swift`, `DebianArchive.swift`); MCP messages (`MCPServer.swift`);
-  user-data (`GuestUserData.swift`); `osmates://` links (`AppLink.swift`, `Approval.swift`); license files
-  (`SignedLicenseVerifier.swift`); in the agent, its frames (`protocol.rs`), the helper's wire (`helper/wire.rs`),
-  gitignore (`gitignore.rs`), DIB bitmaps (`clipboard/formats.rs`) and programs' requests (`host.rs`,
+  user-data (`GuestUserData.swift`); `osmates://` links (`AppLink.swift`, `Approval.swift`); in the agent, its frames
+  (`protocol.rs`), the helper's wire (`helper/wire.rs`), gitignore (`gitignore.rs`), DIB bitmaps
+  (`clipboard/formats.rs`) and programs' requests (`host.rs`,
   `agent_host_request`); ImageIO held to PNG for an MCP client's
   image; and the parsers of items merged before it: SF-08's control-string filter of the asciicast writer
   (`Asciicast.swift`) and its recording index lines (`SessionRecording.swift`), UI-10's cut of the console tail
