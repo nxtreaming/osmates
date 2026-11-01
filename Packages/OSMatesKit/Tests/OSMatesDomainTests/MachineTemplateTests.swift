@@ -54,17 +54,15 @@ struct MachineTemplateTests {
 
     // Apple's Content-Length for 27.0.1 (26A434) and 27.2 (26B123) on 2026-10-31.
     static let macOSImages: [UInt64] = [26_637_307_067, 25_595_669_503]
-    // A new 27.2 machine's disk after its set-up boot (group run 4); FX-30's 27.0.1 bundles held at most 26.51 GiB.
-    static let installedDisk: UInt64 = 28_497_457_152
-    // 27.0.1's deflated entries unpacked, the room an install also took until it ended (27.2's: 9,619,890,716 bytes).
-    static let unpackedEntries: UInt64 = 10_860_874_764
+    // A 27.2 base's bundle as its install ended and the installer's files still in the temporary folder (2026-11-01).
+    static let installPeak: UInt64 = 35_074_187_071
     // macbase-603f742's disk as it joined the library, after its install's unpacked entries were gone (2026-10-31).
     static let setUpDisk: UInt64 = 31_808_606_208
 
     // ADR-0047 point 9: macOS's estimates are the largest measured, rounded up to a whole GiB.
     @Test func macOSEstimatesCoverTheMeasuredImagesAndInstalls() {
         let image = Self.macOSImages.reduce(0, max)
-        let peak = max(Self.installedDisk + Self.unpackedEntries, Self.setUpDisk)
+        let peak = max(Self.installPeak, Self.setUpDisk)
         for (estimate, measured) in [
             (MachineTemplate.macOS.downloadSize, image), (MachineTemplate.macOS.installedSize, peak),
         ] {
