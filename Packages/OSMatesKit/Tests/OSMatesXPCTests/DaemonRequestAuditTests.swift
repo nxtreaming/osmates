@@ -49,7 +49,9 @@ import Testing
         .editSnapshot(machine: "dev", snapshot: "s", SnapshotEdit(isKept: true)),
         .snapshotScreen(machine: "dev", snapshot: "s"), .resourceLimits(machine: "dev"),
         .log(.console, machine: "dev", limit: 10), .events(after: nil, machine: "dev", wait: .zero),
-        .startJob(.deleteMachine("dev"), file: nil), .job(job, wait: .zero),
+        .startJob(.deleteMachine("dev"), source: nil),
+        .surveyImport(HandedSourceShape(folder: "/m", chosen: nil, entries: ["a.vmx"], files: ["a.vmx"])),
+        .writePreparationDisc, .job(job, wait: .zero),
         .jobOutput(job, stream: .standardOutput, offset: 0, length: 1, wait: .zero), .cancelJob(job), .listJobs,
         .checkIn(id, worker: 7),
         .rejoin(MachineAssignment(spec: spec), state: .running, worker: 7),
@@ -109,7 +111,8 @@ import Testing
             case .writeInput, .readOutput, .waitForProcess, .releaseProcess: .none
             }
         case .status, .listVirtualMachines, .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent,
-            .listTemplates, .latestRestoreImage, .library, .inspectInstallationFile, .inspectDiskImage,
+            .listTemplates, .latestRestoreImage, .library, .inspectInstallationFile, .inspectDiskImage, .surveyImport,
+            .writePreparationDisc,
             .offeredChecksum, .storageEstimate, .events, .job, .jobOutput, .listJobs, .checkIn, .rejoin, .report,
             .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks, .openAgentSession, .machineAccess,
             .approvals,
@@ -125,7 +128,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 78, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 80, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 18)
     }
 
@@ -167,7 +170,7 @@ import Testing
 
     @Test func namesAJobByItsKindAndTheMachine() throws {
         let call = try #require(
-            DaemonRequest.startJob(.execute(machine: "dev", process: Self.process, input: nil), file: nil)
+            DaemonRequest.startJob(.execute(machine: "dev", process: Self.process, input: nil), source: nil)
                 .auditCall(by: .person))
         #expect(call.op == "exec" && call.startsJob && !call.keepsErrorText)
         #expect(call.machine == AuditMachine(name: "dev"))
@@ -177,7 +180,7 @@ import Testing
 
         // A throwaway run names its source, which `audit show <source>` finds it by.
         let run = try #require(
-            DaemonRequest.startJob(.run(RunRequest(source: "dev", process: Self.process)), file: nil)
+            DaemonRequest.startJob(.run(RunRequest(source: "dev", process: Self.process)), source: nil)
                 .auditCall(by: .agent))
         #expect(run.op == "run" && run.startsJob && run.machine == AuditMachine(name: "dev"))
         let network = try #require(
@@ -195,7 +198,7 @@ import Testing
                 "window": false, "network": true, "basicDisplay": true, "installsDrivers": true,
             ])
         let job = try #require(
-            DaemonRequest.startJob(.startMachine(name: "dev", readiness: .running, options: options), file: nil)
+            DaemonRequest.startJob(.startMachine(name: "dev", readiness: .running, options: options), source: nil)
                 .auditCall(by: .person))
         #expect(job.detail == direct.detail.merging(["readiness": "running"]) { _, new in new })
         let plain = try #require(DaemonRequest.startMachine(named: "dev", options: StartOptions()).auditCall(by: .app))
@@ -214,14 +217,14 @@ import Testing
 
     @Test func keepsNoErrorTextOfRequestsThatCarrySecrets() {
         let secret: [DaemonRequest] = [
-            .startJob(.execute(machine: "dev", process: Self.process, input: nil), file: nil),
-            .startJob(.run(RunRequest(source: "dev", process: Self.process)), file: nil),
+            .startJob(.execute(machine: "dev", process: Self.process, input: nil), source: nil),
+            .startJob(.run(RunRequest(source: "dev", process: Self.process)), source: nil),
             .startJob(
                 .createMachine(
                     MachineRequest(name: "x", image: "debian-13", cpuCount: 1, memorySize: 1, diskSize: 1)),
-                file: nil),
-            .startJob(.resumeCreation("x"), file: nil),
-            .startJob(.clipboard(ClipboardFileTransfer(machine: "dev", direction: .toGuest, paths: [])), file: nil),
+                source: nil),
+            .startJob(.resumeCreation("x"), source: nil),
+            .startJob(.clipboard(ClipboardFileTransfer(machine: "dev", direction: .toGuest, paths: [])), source: nil),
             .perform([.type("x")], machine: Self.id, frame: nil), .setPassword("x", machine: "dev"),
             .signIn(machine: "dev", assumingLocked: false),
         ]

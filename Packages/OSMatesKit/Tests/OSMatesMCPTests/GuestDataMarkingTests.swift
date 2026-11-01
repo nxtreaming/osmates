@@ -99,8 +99,8 @@ import Testing
     // Tools whose results hold no text the guest made: OSMates' own words about what it did, and the guest's values
     // only as their errors, which `GuestData.text(of:)` marks as every tool's are.
     static let noGuestText: Set<String> = [
-        "control_acquire", "control_release", "job_cancel", "vm_create", "vm_delete", "vm_grow_disk", "vm_pull",
-        "vm_push", "vm_stop", "vm_suspend", "vm_workspace_push", "vm_write_file",
+        "control_acquire", "control_release", "job_cancel", "vm_create", "vm_delete", "vm_grow_disk", "vm_import",
+        "vm_pull", "vm_push", "vm_stop", "vm_suspend", "vm_workspace_push", "vm_write_file",
     ]
 
     // Scanned by their own tests below, as they need a job, a workspace or a machine of the library.
@@ -491,7 +491,7 @@ import Testing
                 readiness: readiness, workspace: diff))
         let toolbox = VirtualMachineToolbox(
             service: harness.supervisor, jobs: harness.jobs, recognizer: FakeTextRecognizer(), session: 1,
-            openFile: { _ in throw ToolError("no files") })
+            openFile: { _ in throw ToolError("no files") }, openSource: { _ in throw ToolError("no files") })
         let run = try await toolbox.render(status)
         let json = try Self.foundation(run.json)
         problems += GuestMarkupScan.problems(inResult: json).map { "vm_run: \($0)" }

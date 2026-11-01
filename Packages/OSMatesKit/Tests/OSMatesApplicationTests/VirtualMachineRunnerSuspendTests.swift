@@ -77,15 +77,15 @@ import Testing
     // A macOS machine's memory resumes with the tools share its run had (ADR-0093 point 13).
     @Test func recordsWhetherTheRunHadTheMacToolsShare() async throws {
         var spec = self.spec
-        spec.macGuestTools = false
+        spec.guestTools = false
         let (runner, _, run, _) = try await running(spec)
         try await eventually { await runner.agentStatus().guest != nil }
 
         let suspension = try await runner.suspend(keepingWindow: false)
         await run.value
 
-        #expect(suspension.macGuestTools == false)
-        #expect(suspensions.suspensions[place.url]?.macGuestTools == false)
+        #expect(suspension.guestTools == false)
+        #expect(suspensions.suspensions[place.url]?.guestTools == false)
     }
 
     @Test func flushesTheGuestsDisksFirstWithinItsBound() async throws {

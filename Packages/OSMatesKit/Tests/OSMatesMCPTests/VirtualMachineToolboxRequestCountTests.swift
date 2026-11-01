@@ -27,7 +27,7 @@ import Testing
             recognizer: FakeTextRecognizer(), session: 99,
             openFile: { path in
                 HandedFile(handle: try FileHandle(forReadingFrom: URL(filePath: path)), name: path)
-            })
+            }, openSource: { _ in throw CancellationError() })
     }
 
     func startMachine() async throws {

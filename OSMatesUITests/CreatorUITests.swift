@@ -1,4 +1,5 @@
 import OSMatesDomain
+import OSMatesTesting
 import XCTest
 
 // The creator sheet against the build's daemon (ADR-0047).
@@ -228,6 +229,50 @@ final class CreatorUITests: XCTestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         alert.buttons["Delete"].click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !self.app.row(machine).exists })
+    }
+
+    // ADR-0117: a tiny VMX folder of a synthetic Windows disk comes in from the creator's Windows from Another App….
+    @MainActor
+    func testImportsAMachineFolder() throws {
+        let machine = UITestSupport.uniqueName()
+        made.append(machine)
+        let folder = FileManager.default.temporaryDirectory.appending(path: machine, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let disk = SyntheticDisk.windowsDisk()
+        try ImportFixtures.sparseVMDK(disk, name: "Windows 11.vmdk").write(
+            to: folder.appending(path: "Windows 11.vmdk"))
+        try ImportFixtures.vmx(uuidBIOS: "42 38 d4 b6 00 90 3e 75-94 06 b3 10 ea fa 2b 1e")
+            .write(to: folder.appending(path: "Windows 11.vmx"))
+
+        openCreator()
+        let row = app.sheets.firstMatch.descendants(matching: .any)["creator.choice.windows-import"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.click()
+        app.buttons["creator.continue"].click()
+        XCTAssertTrue(app.buttons["creator.import.saveDisc"].waitForExistence(timeout: 5))
+        app.buttons["creator.import.choose"].click()
+        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        app.typeText(folder.path + "\n")
+        app.typeKey(.return, modifierFlags: [])
+
+        let survey = app.descendants(matching: .any)["creator.import.survey"]
+        XCTAssertTrue(survey.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["B6D43842-9000-753E-9406-B310EAFA2B1E"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["creator.import.staysBehind"].exists)
+        try app.performAccessibilityAudit()
+        let field = app.textFields["creator.import.name"]
+        field.click()
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText(machine)
+        XCTAssertEqual(app.buttons["creator.create"].label, "Import")
+        create(machine)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 120) { UITestSupport.status(of: machine) != nil })
+        XCTAssertTrue(app.row(machine).waitForExistence(timeout: 10))
+        app.row(machine).click()
+        XCTAssertTrue(app.descendants(matching: .any)["library.imported"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["library.staysBehind"].exists)
     }
 
     @MainActor

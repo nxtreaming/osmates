@@ -19,7 +19,7 @@ import Testing
     }
 
     @Test func namesItsIdThreadAndCategory() {
-        let ready = notice(.ready(machine: Self.machine, name: "win11", system: .windows))
+        let ready = notice(.ready(machine: Self.machine, name: "win11", kind: .installed(.windows)))
         #expect(NoticeID.ready(Self.machine).rawValue == "ready-\(Self.machine)")
         #expect(NoticeID.creation(Self.machine).rawValue == "creation-\(Self.machine)")
         #expect(NoticeID.hang(Self.machine).rawValue == "hang-\(Self.machine)")
@@ -50,7 +50,7 @@ import Testing
 
     @Test func titlesInTitleCaseWithoutEndingPunctuation() {
         let titles = [
-            notice(.ready(machine: Self.machine, name: "win11", system: .windows)).title,
+            notice(.ready(machine: Self.machine, name: "win11", kind: .installed(.windows))).title,
             stopped([]).title,
             notice(.notResponding(machine: Self.machine, name: "dev", hasDisplay: true, worker: nil)).title,
             notice(.roomRunningLow(volume: "Macintosh HD", free: 1)).title,
@@ -67,11 +67,16 @@ import Testing
 
     @Test func wordsItsBodiesWithTheirFigures() {
         #expect(
-            notice(.ready(machine: Self.machine, name: "w", system: .windows)).body == "Windows finished installing.")
-        #expect(notice(.ready(machine: Self.machine, name: "m", system: .macOS)).body == "macOS finished installing.")
+            notice(.ready(machine: Self.machine, name: "w", kind: .installed(.windows))).body
+                == "Windows finished installing.")
         #expect(
-            notice(.ready(machine: Self.machine, name: "d", system: .linux)).body
+            notice(.ready(machine: Self.machine, name: "m", kind: .installed(.macOS))).body
+                == "macOS finished installing.")
+        #expect(
+            notice(.ready(machine: Self.machine, name: "d", kind: .downloaded)).body
                 == "Its disk image finished downloading.")
+        #expect(
+            notice(.ready(machine: Self.machine, name: "i", kind: .imported)).body == "Its disk finished converting.")
         #expect(
             notice(.notResponding(machine: Self.machine, name: "dev", hasDisplay: true, worker: 7)).body
                 == "Its guest agent has not answered for 2 minutes and its screen has not changed.")
@@ -137,7 +142,7 @@ import Testing
     }
 
     @Test func aReadyNoticeOffersStart() {
-        let ready = notice(.ready(machine: Self.machine, name: "win11", system: .windows))
+        let ready = notice(.ready(machine: Self.machine, name: "win11", kind: .installed(.windows)))
         #expect(ready.actions == [.start(machine: "win11", withoutNetwork: false, queue: false)])
         #expect(NoticeAction(ready.actions[0]) == .start)
     }
@@ -163,7 +168,7 @@ import Testing
     @Test func onlyTheVolumeMakesASound() {
         #expect(notice(.roomRunningLow(volume: "V", free: 1), id: .room).makesSound)
         #expect(notice(.pausedForRoom(volume: "V", names: ["a"], full: true, resumesAt: nil), id: .room).makesSound)
-        #expect(!notice(.ready(machine: Self.machine, name: "a", system: .linux)).makesSound)
+        #expect(!notice(.ready(machine: Self.machine, name: "a", kind: .downloaded)).makesSound)
         #expect(!notice(.notResponding(machine: Self.machine, name: "a", hasDisplay: true, worker: 1)).makesSound)
     }
 
@@ -180,7 +185,7 @@ import Testing
     }
 
     @Test(arguments: [
-        NoticeSubject.ready(machine: machine, name: "w", system: .windows),
+        NoticeSubject.ready(machine: machine, name: "w", kind: .installed(.windows)),
         .creationStopped(
             machine: machine, name: "w",
             explanation: Explanation(

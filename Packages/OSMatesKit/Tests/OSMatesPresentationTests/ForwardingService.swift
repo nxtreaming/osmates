@@ -233,6 +233,14 @@ final class ForwardingService: VirtualMachineService {
         }
         return try await current("inspectDiskImage").inspectDiskImage(file)
     }
+    func surveyImport(_ source: HandedSource) async throws -> ImportSurvey {
+        try await current("surveyImport").surveyImport(source)
+    }
+
+    func writePreparationDisc(into file: FileHandle) async throws {
+        try await current("writePreparationDisc").writePreparationDisc(into: file)
+    }
+
     func offeredChecksum(for url: URL) async throws -> URL? {
         try await current("offeredChecksum").offeredChecksum(for: url)
     }

@@ -52,7 +52,7 @@ import Testing
 
         #expect(
             model.choices.map(\.id) == [
-                "debian-13", "ubuntu-26.04", "fedora-44", "linux", "macos", "macos-file", "windows",
+                "debian-13", "ubuntu-26.04", "fedora-44", "linux", "macos", "macos-file", "windows", "windows-import",
             ])
         #expect(model.choices.filter(\.takesFile).map(\.template.id) == ["macos", "windows"])
         #expect(model.latestRestoreImage == FakeRestoreImageCatalog.latest)
@@ -280,5 +280,115 @@ import Testing
 
         try await until { model.estimate != nil }
         #expect(model.estimate?.isEnough == false && !model.canCreate)
+    }
+}
+
+// Windows from Another App: the survey fills the form, the identity decides Import, and the disc is saved through
+// osmatesd (ADR-0117).
+extension MachineCreatorModelTests {
+    func source() throws -> HandedSource {
+        HandedSource(
+            folder: "/Users/dat/VMs/Windows 11", chosen: nil, entries: ["Windows 11.vmx"],
+            files: [try FakeHandedFiles.make(Data("displayName = \"Windows 11\"\n".utf8), named: "Windows 11.vmx")])
+    }
+
+    @Test func theImportReadsASurveyAndFillsTheForm() async throws {
+        let model = try await makeModel(taken: ["windows-11"])
+        try choose("windows-import", in: model)
+        #expect(model.isImport && !model.canCreate)
+        await model.chooseImport(try source(), at: URL(filePath: "/Users/dat/VMs/Windows 11"))
+        #expect(model.importSurvey == .sample() && model.importRefusal == nil)
+        #expect(model.name == "windows-11-2" && model.cpuCount == 4 && model.memorySize == 6 << 30)
+        #expect(model.importIdentity == .keep && model.canCreate)
+        model.identityChoice = .new
+        #expect(model.importIdentity == .new && model.canCreate)
+    }
+
+    @Test func importWaitsForAUsableIdentity() async throws {
+        let importer = FakeMachineImporter(.sample(systemUUID: nil))
+        let library = MachineLibrary.fake(store: store, importer: importer)
+        let supervisor = VirtualMachineSupervisor(
+            networks: FakeNetworkProvider(), launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
+            processes: FakeProcessMonitor(), processIdentifier: 1, version: "1")
+        let model = MachineCreatorModel(
+            service: ForwardingService(supervisor), jobs: jobs, templates: try await supervisor.templates(),
+            host: .fake,
+            takenNames: [], defaultUser: "dat")
+        try choose("windows-import", in: model)
+        await model.chooseImport(try source(), at: nil)
+        #expect(model.importIdentity == nil && !model.canCreate)
+        #expect(model.problems(for: .identity).map(\.reason) == [.identityRequired])
+        model.pastedUUID = "not a uuid"
+        #expect(model.problems(for: .identity).map(\.reason) == [.systemUUIDNotUsable] && !model.canCreate)
+        model.pastedUUID = "B6D43842-9000-753E-9406-B310EAFA2B1E"
+        #expect(model.importIdentity == .systemUUID(UUID(uuidString: "B6D43842-9000-753E-9406-B310EAFA2B1E")!))
+        #expect(model.canCreate)
+    }
+
+    @Test func aRefusedSurveyKeepsImportDisabled() async throws {
+        let importer = FakeMachineImporter()
+        importer.refuse(.encrypted)
+        let library = MachineLibrary.fake(store: store, importer: importer)
+        let supervisor = VirtualMachineSupervisor(
+            networks: FakeNetworkProvider(), launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
+            processes: FakeProcessMonitor(), processIdentifier: 1, version: "1")
+        let model = MachineCreatorModel(
+            service: ForwardingService(supervisor), jobs: jobs, templates: try await supervisor.templates(),
+            host: .fake,
+            takenNames: [], defaultUser: "dat")
+        try choose("windows-import", in: model)
+        await model.chooseImport(try source(), at: nil)
+        #expect(model.importRefusal?.description.contains("encrypts the machine's disk") == true && !model.canCreate)
+    }
+
+    // The library's drop hands a machine's folder to the first step, which opens the import's form with it; a form of
+    // another kind lets it wait (ADR-0117, ADR-0122).
+    @Test func aDroppedMachineOpensTheImportsForm() async throws {
+        let model = try await makeModel()
+        let location = URL(filePath: "/Users/dat/VMs/Windows 11")
+        let dropped = OpenedFile(name: "Windows 11", content: .machine(try source(), location))
+        #expect(model.takes(dropped))
+        await model.open(dropped)
+        #expect(model.isImport && model.step == .configure && model.importLocation == location)
+        #expect(model.importSurvey == .sample() && model.canCreate)
+
+        try choose("windows", in: model)
+        #expect(!model.takes(dropped))
+    }
+
+    // The preparation's notes for the machine read: its disk on another controller than NVMe, and BitLocker.
+    @Test func thePreparationNotesFollowTheSurvey() async throws {
+        var sata = ImportSurvey.sample()
+        sata.disk.controller = .sata
+        var plain = ImportSurvey.sample()
+        plain.boot.bitLockerPartitions = []
+        let cases: [(ImportSurvey, [ImportSurvey.PreparationNote])] = [
+            (.sample(), [.bitLocker]), (sata, [.controller, .bitLocker]), (plain, []),
+        ]
+        for (survey, notes) in cases {
+            let library = MachineLibrary.fake(store: store, importer: FakeMachineImporter(survey))
+            let supervisor = VirtualMachineSupervisor(
+                networks: FakeNetworkProvider(), launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
+                processes: FakeProcessMonitor(), processIdentifier: 1, version: "1")
+            let model = MachineCreatorModel(
+                service: ForwardingService(supervisor), jobs: jobs, templates: try await supervisor.templates(),
+                host: .fake, takenNames: [], defaultUser: "dat")
+            try choose("windows-import", in: model)
+            #expect(model.importPreparationNotes.isEmpty)
+            await model.chooseImport(try source(), at: nil)
+            #expect(model.importPreparationNotes == notes)
+        }
+        #expect(ImportSurvey.PreparationNote.bitLocker.text == ImportSurvey.bitLockerText)
+    }
+
+    @Test func savesThePreparationDiscThroughOsmatesd() async throws {
+        let model = try await makeModel()
+        try choose("windows-import", in: model)
+        let url = FileManager.default.temporaryDirectory.appending(path: "osmates-prep-\(UUID().uuidString).iso")
+        FileManager.default.createFile(atPath: url.path, contents: nil)
+        defer { try? FileManager.default.removeItem(at: url) }
+        await model.savePreparationDisc(to: try FileHandle(forWritingTo: url))
+        #expect(model.failure == nil)
+        #expect(try Data(contentsOf: url) == FakeMachineStore.agentDisc)
     }
 }

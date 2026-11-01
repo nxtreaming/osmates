@@ -50,7 +50,7 @@ extension VirtualMachineRunnerTests {
     func windowsMachine(
         system: GuestOperatingSystem = .windows, recognizer: FakeTextRecognizer = FakeTextRecognizer(),
         timing: VirtualMachineRunner.Timing = windowsTiming(), installation: MachineAssignment.Installation? = nil,
-        before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
+        guestToolsDisc: URL? = nil, before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         var spec = spec
         spec.boot = .firmware(
@@ -59,6 +59,10 @@ extension VirtualMachineRunnerTests {
                 processor: .standard))
         spec.guestSystem = system
         spec.display = DisplaySpec(width: 800, height: 600)
+        if let guestToolsDisc {
+            spec.guestToolsDisc = guestToolsDisc
+            spec.setGuestTools(true)
+        }
         let assignment = MachineAssignment(spec: spec, installation: installation)
         let coordinator = FakeWorkerCoordinator(assignment: assignment)
         let runner = VirtualMachineRunner(
@@ -655,6 +659,19 @@ extension VirtualMachineRunnerTests {
                     state: .failed,
                     detail: "Windows restarted 5 times in a row, each within 3 minutes of starting, so OSMates turned "
                         + "it off. Its screen showed stop code 0x7B; vm events names it."))
+    }
+
+    // ADR-0117: an imported Windows that stops at 0x7B before its agent ever answered was not prepared.
+    @Test(.timeLimit(.minutes(1))) func anImportThatStopsAt0x7BBeforeItsAgentIsToldOfThePreparation() async throws {
+        let (_, machine, run, coordinator) = try await windowsMachine(
+            recognizer: FakeTextRecognizer(Self.stopCode), guestToolsDisc: URL(filePath: "/machine/agent.iso")
+        ) { $0.isReachable = false }
+
+        try await restart(machine, times: 5)
+        await run.value
+
+        #expect(coordinator.reports.last?.state == .failed)
+        #expect(coordinator.reports.last?.detail?.hasSuffix(WindowsAgentDisc.inaccessibleBootDeviceHint) == true)
     }
 
     // OSMates' cut is no stop the window's Shut Down asked for, and keeps the loop's detail (ADR-0072).

@@ -48,12 +48,13 @@ struct Harness {
     init(
         control: FakeMachineControl = FakeMachineControl(), recognizer: FakeTextRecognizer = FakeTextRecognizer(),
         profile: AgentProfile = .full, store: FakeMachineStore = FakeMachineStore(),
-        images: FakeImageProvider = FakeImageProvider(), instructions: String = "Test server."
+        images: FakeImageProvider = FakeImageProvider(), importer: FakeMachineImporter = FakeMachineImporter(),
+        instructions: String = "Test server."
     ) {
         let client = client
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(),
-            library: .fake(store: store, images: images),
+            library: .fake(store: store, images: images, importer: importer),
             hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(running: [99]), processIdentifier: 1,
             version: "1",
             timing: VirtualMachineSupervisor.Timing(
@@ -67,6 +68,12 @@ struct Harness {
                     HandedFile(
                         handle: try FileHandle(forReadingFrom: URL(filePath: path)),
                         name: URL(filePath: path).lastPathComponent)
+                },
+                openSource: { path in
+                    HandedSource(
+                        HandedFile(
+                            handle: try FileHandle(forReadingFrom: URL(filePath: path)),
+                            name: URL(filePath: path).lastPathComponent))
                 }),
             name: "osmates", version: "1.0", instructions: instructions, send: { await client.send($0) })
     }

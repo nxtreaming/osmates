@@ -58,7 +58,8 @@ struct GatedHarness {
         server = MCPServer(
             toolbox: VirtualMachineToolbox(
                 service: gate, jobs: gate, access: gate, recognizer: FakeTextRecognizer(), profile: profile,
-                session: 500, openFile: { _ in throw CancellationError() }),
+                session: 500, openFile: { _ in throw CancellationError() },
+                openSource: { _ in throw CancellationError() }),
             name: "osmates", version: "1.0", instructions: "Test server.",
             clientName: { name in reported.names.withLock { $0.append(name) } }, send: { await client.send($0) })
     }

@@ -806,3 +806,97 @@ extension FileMachineStoreTests {
         #expect(FileManager.default.fileExists(atPath: staging.creationRecord.path))
     }
 }
+
+// ADR-0117: an imported machine's staging, its OSMATES disc and the files of the library an import refuses.
+extension FileMachineStoreTests {
+    static let importBoot = WindowsBoot(
+        machine: 0xAA64, partition: 1, firstLBA: 2048, sectors: 204_800,
+        partitionGUID: UUID(uuidString: "6F2B2E2A-11D8-4C2E-9A1B-3D6C0F5B7E41")!, hasRemovableLoader: true,
+        bitLockerPartitions: [])
+
+    func importingStore() throws -> (FileMachineStore, Data) {
+        let agent = root.appending(path: "osmates-agent-windows-arm64.exe")
+        let executable = Data("MZ a recognisable executable".utf8)
+        try executable.write(to: agent)
+        let store = FileMachineStore(
+            library: library, sshConfiguration: root.appending(path: "SSH/config"), windowsGuestAgent: agent)
+        return (store, executable)
+    }
+
+    @Test func stagesAnImportWithWindowsBootManagerFirstAndItsDisc() async throws {
+        let firmware = UEFIFirmware(
+            code: root.appending(path: "code.fd"), variables: root.appending(path: "variables.fd"), version: "1")
+        try Data("CODE".utf8).write(to: firmware.code)
+        var template = try FirmwareVariableStore(image: Self.blankVariables())
+        let global = SecureBoot.globalVariable
+        template.set(
+            FirmwareVariableStore.Variable(name: "BootOrder", vendor: global, attributes: 0x7, data: Data([1, 0])))
+        try template.image().write(to: firmware.variables)
+        let (store, executable) = try importingStore()
+        var machine = configuration(name: "imported")
+        machine.operatingSystem = .windows
+        try await store.beginCreation(
+            MachineCreation(
+                id: machine.id,
+                request: MachineRequest(
+                    name: "imported", image: MachineTemplate.windowsImport.id, cpuCount: 2, memorySize: 4 << 30,
+                    diskSize: 8 << 30)))
+
+        let staging = try await store.stageImport(
+            machine, firmware: firmware, boot: Self.importBoot, clock: RealTimeClockOffset(seconds: 25200))
+
+        #expect(try await store.machines().isEmpty, "not in the library yet")
+        let variables = try FirmwareVariableStore(image: Data(contentsOf: staging.variableStore))
+        #expect(variables["Boot0000", global]?.data == UEFIBootOption.windowsBootManager(Self.importBoot).loadOption)
+        #expect(variables["BootOrder", global]?.data == Data([0, 0, 1, 0]))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: staging.tpmState.path).isEmpty)
+        #expect(try RealTimeClockOffset(Data(contentsOf: staging.realTimeClock))?.seconds == 25200)
+        let disc = try Data(contentsOf: staging.agentDisc)
+        #expect(disc.range(of: Data(WindowsAgentDisc.volumeName.utf8)) != nil)
+        #expect(disc.range(of: executable) != nil)
+        for (_, contents) in WindowsAgentDisc.scripts {
+            #expect(disc.range(of: contents) != nil)
+        }
+    }
+
+    @Test func writesThePreparationDiscOverALongerFile() async throws {
+        let (store, executable) = try importingStore()
+        let saved = root.appending(path: "OSMates Preparation.iso")
+        try Data(repeating: 0xA5, count: 8 << 20).write(to: saved)
+        let file = try FileHandle(forUpdating: saved)
+
+        try await store.writeAgentDisc(into: file)
+        try file.close()
+
+        let disc = try Data(contentsOf: saved)
+        #expect(disc.count < 8 << 20)
+        #expect(disc.range(of: executable) != nil)
+        #expect(disc.last != 0xA5)
+    }
+
+    @Test func tellsAFileOfTheLibraryByItsRealPath() async throws {
+        let id = VirtualMachineID()
+        let staging = store.stagingBundle(for: id)
+        let bundle = library.appending(path: "dev.osmatesvm", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+        let beside = root.appending(path: "Machines.vmdk")
+        let inside = [staging.url.appending(path: "disk.img"), bundle.appending(path: "disk.img")]
+        for file in inside + [beside] {
+            try Data("disk".utf8).write(to: file)
+        }
+        func handed(_ file: URL) throws -> HandedFile {
+            HandedFile(handle: try FileHandle(forReadingFrom: file), name: file.lastPathComponent)
+        }
+        let linked = root.appending(path: "Linked", directoryHint: .isDirectory)
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: library)
+        let throughLink = FileMachineStore(library: linked, sshConfiguration: root.appending(path: "SSH/config"))
+
+        for file in inside {
+            #expect(store.isInLibrary(try handed(file)))
+            #expect(throughLink.isInLibrary(try handed(file)))
+        }
+        #expect(!store.isInLibrary(try handed(beside)))
+        #expect(!throughLink.isInLibrary(try handed(beside)))
+    }
+}

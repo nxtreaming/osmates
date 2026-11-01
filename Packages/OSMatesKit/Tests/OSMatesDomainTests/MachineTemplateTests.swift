@@ -5,14 +5,16 @@ import Testing
 struct MachineTemplateTests {
     let catalog = MachineTemplate.catalog()
 
-    // Linux from a disk image follows the catalog's cloud images (ADR-0090).
+    // Linux from a disk image follows the catalog's cloud images (ADR-0090), and Windows from another app comes last
+    // (ADR-0117).
     @Test func listsTheCloudImagesADiskImageMacOSAndWindows() {
-        #expect(catalog.map(\.id) == GuestImage.catalog.map(\.id) + ["linux", "macos", "windows"])
-        #expect(catalog.map(\.system) == [.linux, .linux, .linux, .linux, .macOS, .windows])
+        #expect(catalog.map(\.id) == GuestImage.catalog.map(\.id) + ["linux", "macos", "windows", "windows-import"])
+        #expect(catalog.map(\.system) == [.linux, .linux, .linux, .linux, .macOS, .windows, .windows])
         #expect(
             catalog.map(\.source)
-                == [.cloudImage, .cloudImage, .cloudImage, .diskImage, .restoreImage, .installationMedia])
-        #expect(catalog.map(\.takesUserData) == [true, true, true, true, false, false])
+                == [.cloudImage, .cloudImage, .cloudImage, .diskImage, .restoreImage, .installationMedia, .otherApp])
+        #expect(catalog.map(\.takesUserData) == [true, true, true, true, false, false, false])
+        #expect(MachineTemplate.windowsImport.takesPassword && !MachineTemplate.windowsImport.needsPassword)
         #expect(MachineTemplate.linuxImage.minimums.diskSize == MachineConfiguration.minimumDiskSize)
     }
 

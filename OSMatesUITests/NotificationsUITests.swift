@@ -129,7 +129,7 @@ final class NotificationsUITests: XCTestCase {
         try launch([
             Step(
                 waitsFor: gate("launched"),
-                notice: Self.notice(.ready(other), .ready(machine: other, name: "other", system: .windows))),
+                notice: Self.notice(.ready(other), .ready(machine: other, name: "other", kind: .installed(.windows)))),
             Step(
                 notice: Self.notice(
                     .creation(other),
@@ -137,7 +137,7 @@ final class NotificationsUITests: XCTestCase {
             Step(notice: Self.notice(.room, .roomRunningLow(volume: "Macintosh HD", free: 12 << 30))),
             Step(
                 waitsFor: gate("finder"),
-                notice: Self.notice(.ready(id), .ready(machine: id, name: name, system: .macOS))),
+                notice: Self.notice(.ready(id), .ready(machine: id, name: name, kind: .installed(.macOS)))),
         ])
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
         try open("launched")
@@ -220,7 +220,7 @@ final class NotificationsUITests: XCTestCase {
         try launch([
             Step(
                 waitsFor: gate("finder"),
-                notice: Self.notice(.ready(id), .ready(machine: id, name: name, system: .linux))),
+                notice: Self.notice(.ready(id), .ready(machine: id, name: name, kind: .downloaded))),
             Step(waitsFor: gate("start"), respond: Response(id: .ready(id), action: "start")),
         ])
         bringFinderForward()
