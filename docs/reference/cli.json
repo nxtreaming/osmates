@@ -5287,119 +5287,6 @@
         ]
       },
       {
-        "abstract": "Show, install or remove this Mac's OSMates license file.",
-        "arguments": [],
-        "commandName": "license",
-        "defaultSubcommand": "show",
-        "discussion": "Companies, government and self-employed people who use OSMates for paid work pay per user for the builds from osmates.com, and get a license file by email. OSMates works the same with or without one.",
-        "shouldDisplay": true,
-        "subcommands": [
-          {
-            "abstract": "Show the license file on this Mac: who it's for, how many people and its dates.",
-            "arguments": [
-              {
-                "abstract": "Print machine-readable JSON.",
-                "isOptional": true,
-                "isRepeating": false,
-                "kind": "flag",
-                "names": [
-                  {
-                    "kind": "long",
-                    "name": "json"
-                  }
-                ],
-                "parsingStrategy": "default",
-                "preferredName": {
-                  "kind": "long",
-                  "name": "json"
-                },
-                "shouldDisplay": true,
-                "valueName": "json"
-              }
-            ],
-            "commandName": "show",
-            "shouldDisplay": true,
-            "superCommands": [
-              "osmates",
-              "license"
-            ]
-          },
-          {
-            "abstract": "Install a license file, as opening it in Finder does.",
-            "arguments": [
-              {
-                "abstract": "The .osmateslicense file.",
-                "isOptional": false,
-                "isRepeating": false,
-                "kind": "positional",
-                "parsingStrategy": "default",
-                "shouldDisplay": true,
-                "valueName": "file"
-              },
-              {
-                "abstract": "Print machine-readable JSON.",
-                "isOptional": true,
-                "isRepeating": false,
-                "kind": "flag",
-                "names": [
-                  {
-                    "kind": "long",
-                    "name": "json"
-                  }
-                ],
-                "parsingStrategy": "default",
-                "preferredName": {
-                  "kind": "long",
-                  "name": "json"
-                },
-                "shouldDisplay": true,
-                "valueName": "json"
-              }
-            ],
-            "commandName": "install",
-            "discussion": "The file replaces the one on this Mac, unless it's an older file of the same license. A file that isn't valid changes nothing.",
-            "shouldDisplay": true,
-            "superCommands": [
-              "osmates",
-              "license"
-            ]
-          },
-          {
-            "abstract": "Remove the license file from this Mac.",
-            "arguments": [
-              {
-                "abstract": "Print machine-readable JSON.",
-                "isOptional": true,
-                "isRepeating": false,
-                "kind": "flag",
-                "names": [
-                  {
-                    "kind": "long",
-                    "name": "json"
-                  }
-                ],
-                "parsingStrategy": "default",
-                "preferredName": {
-                  "kind": "long",
-                  "name": "json"
-                },
-                "shouldDisplay": true,
-                "valueName": "json"
-              }
-            ],
-            "commandName": "remove",
-            "shouldDisplay": true,
-            "superCommands": [
-              "osmates",
-              "license"
-            ]
-          }
-        ],
-        "superCommands": [
-          "osmates"
-        ]
-      },
-      {
         "abstract": "Show and check the audit trail of what agents and you did with machines.",
         "arguments": [],
         "commandName": "audit",
@@ -5909,7 +5796,7 @@
           }
         ],
         "commandName": "diagnostics",
-        "discussion": "Gathers the same archive as Help > Collect Diagnostics… in the app: OSMates' logs, crash, resource, panic and memory reports of OSMates' processes, versions, the machines and, for the machine you name while it runs, its guest agent's log. Names of your account, Mac, machines, folders and public addresses are replaced unless you pass --keep-personal-details; secrets always are. It never holds an image, a disk, memory, clipboard, typed text or the license file, and stays under 20 MiB. Agent activity from the audit trail goes in only with --audit.",
+        "discussion": "Gathers the same archive as Help > Collect Diagnostics… in the app: OSMates' logs, crash, resource, panic and memory reports of OSMates' processes, versions, the machines and, for the machine you name while it runs, its guest agent's log. Names of your account, Mac, machines, folders and public addresses are replaced unless you pass --keep-personal-details; secrets always are. It never holds an image, a disk, memory, clipboard or typed text, and stays under 20 MiB. Agent activity from the audit trail goes in only with --audit.",
         "shouldDisplay": true,
         "superCommands": [
           "osmates"

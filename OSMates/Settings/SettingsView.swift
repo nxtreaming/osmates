@@ -14,9 +14,6 @@ struct SettingsView: View {
             Tab("Privacy", systemImage: "hand.raised", value: .privacy) {
                 PrivacySettingsView()
             }
-            Tab("License", systemImage: "checkmark.seal", value: .license) {
-                LicenseSettingsView()
-            }
         }
         .frame(width: 480)
     }

@@ -1,6 +1,8 @@
 # ADR-0095: Companies pay per user for the official builds, and a license file shows it without locking anything
 
-- Status: accepted. Roadmap RL-03. Amends:
+- Status: superseded by
+  [ADR-0141](0141-the-license-file-is-withdrawn-and-osmates-says-nothing-about-payment-until-paid-editions-are-decided.md),
+  which keeps point 7's Settings window that keeps the tab it shows. Roadmap RL-03. Amends:
   - [ADR-0006](0006-project-structure-and-tooling.md): `OSMates/Info.plist` also holds the license file's exported
     type and the app's document type, which no `INFOPLIST_KEY_*` setting carries, and `make release` checks that only
     the app and `osmates` carry `OSMatesLicensing` and that no Release binary carries the test key;

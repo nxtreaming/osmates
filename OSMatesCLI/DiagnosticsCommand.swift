@@ -19,8 +19,8 @@ struct DiagnosticsCommand: AsyncParsableCommand, JSONCommand {
             and memory reports of OSMates' processes, versions, the machines and, for the machine you name while it \
             runs, its guest agent's log. Names of your account, Mac, machines, folders and public addresses are \
             replaced unless you pass --keep-personal-details; secrets always are. It never holds an image, a disk, \
-            memory, clipboard, typed text or the license file, and stays under 20 MiB. Agent activity from the audit \
-            trail goes in only with --audit.
+            memory, clipboard or typed text, and stays under 20 MiB. Agent activity from the audit trail goes in only \
+            with --audit.
             """)
 
     enum Part: String, ExpressibleByArgument, CaseIterable {

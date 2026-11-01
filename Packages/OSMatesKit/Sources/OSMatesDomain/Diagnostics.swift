@@ -252,7 +252,7 @@ public struct DiagnosticsManifest: Codable, Hashable, Sendable {
         "clipboard, typed or pasted text, workspace and share contents, copied files",
         "output of guest programs beyond the guest logs",
         "job summaries and progress, and failure text of jobs whose requests can carry a secret",
-        "SSH keys, tokens, passwords, Keychain items, proxy credentials, the license file",
+        "SSH keys, tokens, passwords, Keychain items, proxy credentials",
         "sound",
         "egress records",
     ]

@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
     Only what has no INFOPLIST_KEY_ build setting: the osmates URL scheme, whose links bring a question for the person
-    forward (ADR-0077) or open a machine's Snapshots or Settings window (ADR-0079) and do nothing else, the license file's
-    type, which the app owns as a viewer (ADR-0095), ISO images and IPSW files, which the app takes to create a machine
-    (ADR-0122), Sparkle's feed, its key and its checks (ADR-0083), the release's channel, which makes a build a beta
-    (ADR-0092), and where a release sends the reports the person turns on, empty in any other build (ADR-0126).
+    forward (ADR-0077) or open a machine's Snapshots or Settings window (ADR-0079) and do nothing else, ISO images and
+    IPSW files, which the app takes to create a machine (ADR-0122), Sparkle's feed, its key and its checks (ADR-0083),
+    the release's channel, which makes a build a beta (ADR-0092), and where a release sends the reports the person turns
+    on, empty in any other build (ADR-0126).
 -->
 <plist version="1.0">
 <dict>
@@ -20,27 +20,6 @@
             <array>
                 <string>osmates</string>
             </array>
-        </dict>
-    </array>
-    <key>UTExportedTypeDeclarations</key>
-    <array>
-        <dict>
-            <key>UTTypeIdentifier</key>
-            <string>com.osmates.license</string>
-            <key>UTTypeDescription</key>
-            <string>OSMates License</string>
-            <key>UTTypeConformsTo</key>
-            <array>
-                <string>public.data</string>
-                <string>public.content</string>
-            </array>
-            <key>UTTypeTagSpecification</key>
-            <dict>
-                <key>public.filename-extension</key>
-                <array>
-                    <string>osmateslicense</string>
-                </array>
-            </dict>
         </dict>
     </array>
     <key>UTImportedTypeDeclarations</key>
@@ -83,18 +62,6 @@
     </array>
     <key>CFBundleDocumentTypes</key>
     <array>
-        <dict>
-            <key>CFBundleTypeName</key>
-            <string>OSMates License</string>
-            <key>CFBundleTypeRole</key>
-            <string>Viewer</string>
-            <key>LSHandlerRank</key>
-            <string>Owner</string>
-            <key>LSItemContentTypes</key>
-            <array>
-                <string>com.osmates.license</string>
-            </array>
-        </dict>
         <dict>
             <key>CFBundleTypeName</key>
             <string>Installation File</string>

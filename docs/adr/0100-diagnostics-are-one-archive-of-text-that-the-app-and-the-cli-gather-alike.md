@@ -22,6 +22,9 @@
   Point 5 is amended by [ADR-0126](0126-crash-reports-and-usage-statistics-stay-off-until-the-person-turns-them-on.md):
   the reading of an `.ips` file, `IPSReport.parse`, serves diagnostics and crash summaries alike; the archive does
   not change and never reads the reports' outbox.
+  Point 9 is amended by
+  [ADR-0141](0141-the-license-file-is-withdrawn-and-osmates-says-nothing-about-payment-until-paid-editions-are-decided.md):
+  the license file is withdrawn and leaves the list of secrets.
 - Date: 2026-10-28
 - Evidence: `DiagnosticsArchiveTests`, `ImageMarkersTests`, `RedactionTests`, `DiagnosticReportTests`,
   `DiagnosticsMachineTests`, `DiagnosticsRequestTests`, `SystemLogEntryTests`, `DiagnosticsCollectorTests`,

@@ -13,12 +13,9 @@ struct LibraryView: View {
     @Environment(WindowRequests.self) private var requests
     @Environment(ApprovalModel.self) private var approvals
     @Environment(UpdateModel.self) private var update
-    @Environment(LicenseModel.self) private var license
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
-    @Environment(\.openSettings) private var openSettings
     @Environment(\.diagnostics) private var diagnosticsFactory
-    @AppStorage(SettingsPane.storageKey) private var settingsPane = SettingsPane.general
     @Environment(\.scenePhase) private var scenePhase
     @SceneStorage("library.selection") private var storedSelection = ""
     @State private var showsCreator = false
@@ -291,18 +288,9 @@ struct LibraryView: View {
     }
 
     // A question's link brings it forward (ADR-0077), the update's its sheet (ADR-0111); a machine's link only opens its
-    // window (ADR-0079), or the Agents window for it (ADR-0107); a license file is installed and Settings shows the
-    // result (ADR-0095); any other file, opened or dropped, waits for the creator (ADR-0122), another app's machine
-    // for its import (ADR-0117). Anything else is dropped.
+    // window (ADR-0079), or the Agents window for it (ADR-0107); a file, opened or dropped, waits for the creator
+    // (ADR-0122), another app's machine for its import (ADR-0117). Anything else is dropped.
     private func open(_ url: URL) {
-        if url.isFileURL, url.pathExtension.lowercased() == LicenseFile.pathExtension {
-            Task {
-                await license.install(fileAt: url)
-                settingsPane = .license
-                openSettings()
-            }
-            return
-        }
         if url.isFileURL {
             requests.requestCreation(ChosenFiles.opened(url))
             return

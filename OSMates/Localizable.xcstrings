@@ -598,9 +598,6 @@
     "Add Key…" : {
 
     },
-    "Add License File…" : {
-
-    },
     "Add Shared Folder" : {
 
     },
@@ -1719,9 +1716,6 @@
     "License" : {
 
     },
-    "Licensed to" : {
-
-    },
     "Line" : {
 
     },
@@ -1873,7 +1867,7 @@
     "Never" : {
 
     },
-    "Never in the archive: images of any kind, disks, memory, TPM and NVRAM, clipboard and typed text, workspace and share contents, keys, tokens, passwords and the license file." : {
+    "Never in the archive: images of any kind, disks, memory, TPM and NVRAM, clipboard and typed text, workspace and share contents, keys, tokens and passwords." : {
 
     },
     "New Identity" : {
@@ -1913,9 +1907,6 @@
 
     },
     "No Component Selected" : {
-
-    },
-    "No license file on this Mac." : {
 
     },
     "No Machine Selected" : {
@@ -2116,9 +2107,6 @@
     "OSMates Help" : {
 
     },
-    "OSMates is free for personal, non-commercial use, non-profits and public or non-profit schools. Companies, government and self-employed people who use it for paid work pay per user for the builds from osmates.com." : {
-
-    },
     "OSMates is open from a disk image or a temporary copy, so it can't link osmates. Move OSMates to the Applications folder and open it from there." : {
 
     },
@@ -2188,9 +2176,6 @@
     "OSMates was updated. Choose what happens to what still runs." : {
 
     },
-    "OSMates works the same with or without a license file, and never sends anything about it." : {
-
-    },
     "OSMatesWorker may ask for access to a folder you add." : {
 
     },
@@ -2239,9 +2224,6 @@
     "Output" : {
 
     },
-    "Paid through" : {
-
-    },
     "Panic and memory reports" : {
 
     },
@@ -2258,9 +2240,6 @@
 
     },
     "Paused" : {
-
-    },
-    "People" : {
 
     },
     "Permissions" : {
@@ -2291,9 +2270,6 @@
 
     },
     "Previous" : {
-
-    },
-    "Pricing" : {
 
     },
     "Privacy Policy" : {
@@ -2450,13 +2426,7 @@
     "Remove" : {
 
     },
-    "Remove License" : {
-
-    },
     "Remove Shared Folder" : {
-
-    },
-    "Remove the license file from this Mac?" : {
 
     },
     "Removed: %@" : {
@@ -2665,9 +2635,6 @@
 
     },
     "Session started" : {
-
-    },
-    "Set by your organization." : {
 
     },
     "Settings Can’t Be Read" : {
@@ -3030,16 +2997,7 @@
     "The display language's region, as this Mac's region has no format in Windows." : {
 
     },
-    "The file can’t be read: %@" : {
-
-    },
     "The file is copied to %@ first." : {
-
-    },
-    "The file is over 16 KiB, so it isn’t a license file." : {
-
-    },
-    "The file isn’t a license file." : {
 
     },
     "The first time an agent uses a machine, OSMates asks you. Allow one ahead with Allow an Agent…." : {
@@ -3118,18 +3076,6 @@
 
     },
     "The last hour" : {
-
-    },
-    "The license file is signed by an unknown key." : {
-
-    },
-    "The license file isn’t valid: %@." : {
-
-    },
-    "The license file’s header isn’t one OSMates reads." : {
-
-    },
-    "The license file’s signature doesn’t match its contents." : {
 
     },
     "The machine could not be created" : {
@@ -3264,9 +3210,6 @@
 
     },
     "This line’s hash does not match it: it was changed." : {
-
-    },
-    "This Mac already has a newer file for this license." : {
 
     },
     "This Mac doesn’t support Rosetta for Linux." : {
@@ -3536,9 +3479,6 @@
 
     },
     "Using the microphone" : {
-
-    },
-    "Valid until" : {
 
     },
     "Verify the Audit Trail" : {

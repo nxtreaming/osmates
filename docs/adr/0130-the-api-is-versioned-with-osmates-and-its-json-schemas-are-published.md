@@ -31,6 +31,10 @@
   - with part 2, point 16 of [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md):
     `vm import --check --json` prints `ImportSurvey` as a declared alternative, `vm_import`'s check gives it as
     structured content, and `--preparation-disc` takes no `--json`.
+  Point 5 and the amendment of ADR-0095's point 9 are amended by
+  [ADR-0141](0141-the-license-file-is-withdrawn-and-osmates-says-nothing-about-payment-until-paid-editions-are-decided.md):
+  `osmates license` is withdrawn, and with it `license --json`: 32 commands take `--json` and the repository holds
+  115 schema files.
 - Date: 2026-10-31; part 2 2026-11-01
 - Evidence, part 1: `CommandLineFailureTests` (every failure in text and JSON, its status, the error object as one line,
   a guest's U+2028, `namesEveryExitStatus`, `aProgramsEndFitsAnExitStatus` with 256, 381, a negative status, signal 40

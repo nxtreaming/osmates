@@ -537,7 +537,6 @@ into the app's Info.plist by the last build phase), and the engine refuses memor
 | Wiring, argument parsing, process lifetime | the executable target |
 | A UI model: its state, its rules and the requests it makes | `OSMatesPresentation`, an `@MainActor @Observable` model that returns typed values, tested with fakes in `Packages/OSMatesKit/Tests` |
 | Views, their text and the AppKit they need | the `OSMates` app target; text goes in `OSMates/Localizable.xcstrings` |
-| The license file | `License` and its rules in `OSMatesDomain`, the `Licensing` use case, `OSMatesLicensing` (the check, the issuer's keys, the store and the file's read), which only the app and the CLI link, and `LicenseModel` in `OSMatesPresentation` ([ADR-0095](docs/adr/0095-companies-pay-per-user-for-official-builds-and-a-license-file-locks-nothing.md)) |
 | Crash reports and usage statistics | the summaries and `ReportEnvelope` in `OSMatesDomain`, whose checks match the site's, with `Fixtures/Reports` as the contract both repositories test against; the `Reporter` use case; `OSMatesReports` (outbox, transport, MetricKit, switches), which only the app links; and `ReportsModel` in `OSMatesPresentation` ([ADR-0126](docs/adr/0126-crash-reports-and-usage-statistics-stay-off-until-the-person-turns-them-on.md)) |
 
 Rules:

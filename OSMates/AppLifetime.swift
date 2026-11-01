@@ -3,7 +3,7 @@ import OSMatesApplication
 import OSMatesPresentation
 
 // What follows osmatesd for as long as the app runs, with or without a window: the library's and the questions' models,
-// the license, the update's checks and its call to finish (ADR-0111).
+// the update's checks and its call to finish (ADR-0111).
 @MainActor
 final class AppLifetime {
     static var current: AppLifetime?
@@ -11,7 +11,6 @@ final class AppLifetime {
     private let library: LibraryModel
     private let approvals: ApprovalModel
     private let update: UpdateModel
-    private let license: LicenseModel
     private let registration: ServiceRegistration
     private let commandLine: CommandLineModel
     private let askToFinishUpdate: @MainActor () -> Void
@@ -19,14 +18,12 @@ final class AppLifetime {
     private var activations: (any NSObjectProtocol)?
 
     init(
-        library: LibraryModel, approvals: ApprovalModel, update: UpdateModel, license: LicenseModel,
-        registration: ServiceRegistration, commandLine: CommandLineModel,
-        askToFinishUpdate: @escaping @MainActor () -> Void
+        library: LibraryModel, approvals: ApprovalModel, update: UpdateModel, registration: ServiceRegistration,
+        commandLine: CommandLineModel, askToFinishUpdate: @escaping @MainActor () -> Void
     ) {
         self.library = library
         self.approvals = approvals
         self.update = update
-        self.license = license
         self.registration = registration
         self.commandLine = commandLine
         self.askToFinishUpdate = askToFinishUpdate
@@ -53,7 +50,6 @@ final class AppLifetime {
     // update's check.
     private func becameActive() {
         registration.refresh()
-        license.reload()
         Task { await library.appBecameActive() }
         Task { await update.check() }
         Task { await commandLine.refresh() }

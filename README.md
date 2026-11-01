@@ -88,9 +88,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## License
 
-OSMates is released under the [MIT License](LICENSE), in source and in its official builds. Companies pay per user for
-the official builds from osmates.com: [pricing](https://osmates.com/pricing). Nothing in the app is locked without a
-license.
+OSMates is released under the [MIT License](LICENSE), in source and in its official builds.
 
 Help > Acknowledgments in the app lists every component OSMates links, carries or downloads, with its license, where
 OSMates uses it and its notices, from the SPDX 2.3 document the build writes into the app. Each release puts its SBOM,

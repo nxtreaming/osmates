@@ -14,7 +14,7 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(2))) func theHostsOutputs() throws {
             let environment = try #require(environment)
             for command in [
-                ["status"], ["vm", "list"], ["vm", "images"], ["job", "list"], ["agents", "list"], ["license"],
+                ["status"], ["vm", "list"], ["vm", "images"], ["job", "list"], ["agents", "list"],
                 ["audit", "machines"], ["mcp", "clients"], ["recordings", "list"], ["diagnostics", "--list"],
             ] {
                 let ended = try IntegrationEnvironment.finished(environment.cli, command + ["--json"])

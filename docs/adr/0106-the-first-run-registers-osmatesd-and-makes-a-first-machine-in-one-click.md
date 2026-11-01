@@ -25,6 +25,9 @@
   welcome says OSMates goes online for updates and for the systems you install, and sends crash reports and usage
   statistics only if the person turns them on, with both switches, off, under the update switch, or "This build
   doesn't send reports."
+  Point 9 and the License pane in its addition to ADR-0095's point 7 are withdrawn by
+  [ADR-0141](0141-the-license-file-is-withdrawn-and-osmates-says-nothing-about-payment-until-paid-editions-are-decided.md)
+  with the pane; the welcome's link to the terms of service stays.
 - Date: 2026-10-29
 - Evidence: `LaunchAgentRegistrationTests`, `BackgroundServiceProblemTests`, `ServiceRegistrationTests`,
   `WelcomeModelTests`, `WelcomePreferenceTests`, the first machine's tests in `LibraryModelTests`
