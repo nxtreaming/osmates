@@ -334,16 +334,21 @@ struct ImportCrossCheckTests {
     static let folder = ImportCrossCheck.folder
     static let qemuImg = ImportCrossCheck.qemuImg
 
-    static func named(_ folder: URL) throws -> NamedFiles {
+    static func named(_ folder: URL) throws -> (files: NamedFiles, handles: [FileHandle]) {
         let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter {
             $0.hasSuffix(".vmdk") || $0.hasSuffix(".qcow2")
         }.sorted()
         var inputs: [String: ImageInput] = [:]
+        var handles: [FileHandle] = []
+        // ImageInput reads through the descriptor alone, which a FileHandle closes once released.
         for name in names {
-            inputs[name] = try ImageInput(FileHandle(forReadingFrom: folder.appending(path: name)))
+            let handle = try FileHandle(forReadingFrom: folder.appending(path: name))
+            handles.append(handle)
+            inputs[name] = try ImageInput(handle)
         }
-        return NamedFiles(
+        let files = NamedFiles(
             folder: folder.path, sourceName: folder.lastPathComponent, chosen: nil, entries: names, inputs: inputs)
+        return (files, handles)
     }
 
     static func sha256(of file: URL) throws -> String {
@@ -358,7 +363,8 @@ struct ImportCrossCheckTests {
 
     @Test(.timeLimit(.minutes(10))) func everyImageConvertsToWhatQEMUConvertsItTo() throws {
         let folder = try #require(Self.folder)
-        let files = try Self.named(folder)
+        let (files, handles) = try Self.named(folder)
+        defer { for handle in handles { try? handle.close() } }
         let text = try String(contentsOf: folder.appending(path: "checksums.txt"), encoding: .utf8)
         let output = FileManager.default.temporaryDirectory.appending(path: "osmates-crosscheck-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: output) }
@@ -389,7 +395,9 @@ struct ImportCrossCheckTests {
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
         let raw = work.appending(path: "disk.raw")
-        let (disk, _) = try MachineImportSurveyor.open("sparse.vmdk", try Self.named(folder))
+        let (files, handles) = try Self.named(folder)
+        defer { for handle in handles { try? handle.close() } }
+        let (disk, _) = try MachineImportSurveyor.open("sparse.vmdk", files)
         try disk.copy(into: try SparseFileWriter(creating: raw, stop: nil, limit: .max))
         let image = work.appending(path: "disk.hds")
         try ImportFixtures.writeExpandingImage(fromRAW: raw, to: image)

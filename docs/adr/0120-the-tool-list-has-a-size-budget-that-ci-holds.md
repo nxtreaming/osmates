@@ -4,7 +4,9 @@
   in for CI's. Amends point 7 of [ADR-0036](0036-mcp-surface.md): a description, of a tool or of a node in its schema,
   is at most 1,024 UTF-16 code units, not under 2,048 characters; the instructions are at most 4,096 and open with what
   the server does and when to use it; `tools/list` keeps within 8,000 bytes a tool and 64,000 in all. The tool count
-  was 39; it is 40 since `vm_import`, which roadmap FX-74 brings into this ADR and the tests. Amends point 5 of
+  was 39; it is 40 since `vm_import` (roadmap FX-74): the unit tests count 40, and
+  `IntegrationTests.Recording.keepsRecordingsAwayFromAgents` takes the count and the names from
+  `docs/reference/mcp.json`. Amends point 5 of
   [ADR-0077](0077-agent-permissions-approvals-and-leases.md): each MCP tool declares one kind of operation, `vm_run`
   two (run and copy), and tools are not merged into one that takes an `action`. The `tools/list` sizes and digests in
   the evidence of
@@ -86,8 +88,8 @@ Gemini CLI's `includeTools`, Claude Code's permissions) name tools.
    either, since profiles and the clients' allow lists name them. `everyToolDeclaresItsOperations` holds the kinds;
    review holds the rest.
 6. **CI.** The unit tests in `make test`, which CI's Unit tests step runs, hold all of it. `toolsListFitsItsBudget`
-   prints a line a profile, such as `::notice title=tools/list budget::full: 53332 of 64000 bytes, 39 tools; largest
-   input_actions 5482 of 8000`, which GitHub Actions shows as an annotation of the run. Past a ceiling the line
+   prints a line a profile, such as `::notice title=tools/list budget::full: 57117 of 64000 bytes, 40 tools; largest
+   input_actions 5695 of 8000`, which GitHub Actions shows as an annotation of the run. Past a ceiling the line
    starts `::error` and the test fails, so the pull request's check fails. No job or script is added.
 7. **Moving a limit.** A ceiling or a character limit moves only by amending this ADR with the reason. Near one,
    descriptions get shorter and how-to text moves to a parameter or `osmates://guide`; tools are not merged.

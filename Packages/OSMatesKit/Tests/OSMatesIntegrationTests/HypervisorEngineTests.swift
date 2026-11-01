@@ -622,7 +622,7 @@ extension IntegrationTests {
                 Set(report.filter { $0.hasPrefix("usb 1209:") }) == [
                     "usb 1209:0001 OSMates USB Keyboard", "usb 1209:0002 OSMates USB Tablet",
                     "usb 1209:0003 OSMates DVD-ROM Drive", "usb 1209:0004 OSMates Audio",
-                    "usb 1209:0005 OSMates Serial Port",
+                    "usb 1209:0005 OSMates Serial Port", "usb 1209:0006 OSMates USB Mouse",
                 ], "\(report)")
             #expect(report.contains("sr0 OSMates"), "\(report)")
         }

@@ -583,9 +583,11 @@ extension IntegrationEnvironment {
     }
 
     // osmatesd gives a worker 5 seconds to turn its machine off and a force-quit one 15 seconds to exit (ADR-0060), and
-    // a worker exits within 10 seconds of a stop (ADR-0063); the rest is room for a loaded host.
+    // a worker exits within 10 seconds of a stop (ADR-0063); a revert stops and starts a machine in seconds. The rest is
+    // room for a loaded host.
     static let powerOffBound = Duration.seconds(60)
     static let workerExitBound = Duration.seconds(30)
+    static let deleteBound = Duration.seconds(120)
 
     // Now, or at the test's end with OSMATES_KEEP_FAILED_MACHINES=1, which keeps it when the test failed.
     func remove(_ name: String) {
@@ -636,11 +638,18 @@ extension IntegrationEnvironment {
             Issue.record("\(name) was not deleted: the machines could not be listed: \(error)")
             return
         }
-        guard let machine = machines.first(where: { $0.name == name }), powerOff(machine.id, named: name) else {
-            return
-        }
-        if let failure = failure(["vm", "delete", name]) {
-            Issue.record("\(name) was not deleted: \(failure)")
+        guard let machine = machines.first(where: { $0.name == name }) else { return }
+        // A revert or restart in flight starts the machine again after its forced stop, and refuses the delete until it
+        // ends.
+        let deadline = ContinuousClock.now + Self.deleteBound
+        while powerOff(machine.id, named: name), let refused = failure(["vm", "delete", name]) {
+            guard ContinuousClock.now < deadline else {
+                powerOff(machine.id, named: name)
+                Issue.record("\(name) was not deleted: \(refused)")
+                return
+            }
+            print("\(name) was not deleted yet: \(refused)")
+            Thread.sleep(forTimeInterval: 1)
         }
     }
 

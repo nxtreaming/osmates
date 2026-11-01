@@ -28,7 +28,7 @@ extension IntegrationTests.Windows {
                 return text == french
             }, "\(text)")
         let pressed = try hooked(name, in: environment).filter { !$0.isUp && !$0.isModifier }.map(\.scanCode)
-        #expect(Array(pressed.prefix(4)) == [0x10, 0x1E, 0x11, 0x2C], "a, q, z and w at AZERTY's places: \(pressed)")
+        #expect(Array(pressed.prefix(4)) == [0x10, 0x11, 0x1E, 0x2C], "a, z, q and w at AZERTY's places: \(pressed)")
         try environment.run(environment.cli, "vm", "type", name, "êß")
         #expect(
             try await environment.eventually(timeout: .seconds(10)) {
@@ -93,7 +93,7 @@ extension IntegrationTests.Windows {
         let name = "wg05-choices"
         // a, q, z, w, m and 1 sit elsewhere on AZERTY than on US.
         let password = "Aqzwm1-osm"
-        defer { _ = try? environment.run(environment.cli, "vm", "delete", name) }
+        defer { environment.remove(name) }
 
         // Home needs the person's key: refused before anything is recorded or copied.
         do {

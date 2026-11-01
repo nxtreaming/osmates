@@ -134,7 +134,8 @@ at Login on; turn it off for the run ([ADR-0123](docs/adr/0123-a-machine-can-sta
 record, which stands in for a new login. A registration or a kickstart only starts the job's run, so a test reads its
 exit code once launchd counts the run and holds no process for it (`loginJobEnded(after:)`). A test process you start
 without make, such as `swift test --filter IntegrationTests/DisplayControl` with the variables `make integration` sets,
-takes the same lock. A test ends its machines with `vm stop --force` and fails when one does not end stopped.
+takes the same lock. A test ends its machines with `vm stop --force` and fails when one does not end stopped. A delete
+that a revert or restart in flight refuses is tried again, the machine forced off each time, for up to 2 minutes.
 Tests run one guest at a time ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md) point 11): a test stops a
 machine before it starts another, such as its clone or a throwaway run of it; the Windows suite's own rule is below. A
 test whose check needs two guests running at once has the trait `.requiresTwoGuests` with its reason and runs only with
