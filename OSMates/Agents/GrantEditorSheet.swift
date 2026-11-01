@@ -81,6 +81,7 @@ struct GrantEditorSheet: View {
         }
         .padding(20)
         .frame(width: 520, height: 600)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("grant.sheet")
         .onChange(of: editor.client) { editor = model.loaded(editor) }
         .onChange(of: editor.target) { editor = model.loaded(editor) }

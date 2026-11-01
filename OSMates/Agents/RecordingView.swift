@@ -169,6 +169,7 @@ private struct RecordingBanner: View {
         .font(.callout)
         .padding(10)
         .background(.yellow.opacity(0.15))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("agents.recording.banner")
     }
 }

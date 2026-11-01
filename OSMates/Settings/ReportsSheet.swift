@@ -50,6 +50,7 @@ struct ReportsSheet: View {
             .padding(16)
         }
         .frame(width: 760, height: 480)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reports.sheet")
         .task { await reports.reload() }
     }

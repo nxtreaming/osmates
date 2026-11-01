@@ -23,6 +23,7 @@ struct DiagnosticsSheet: View {
         }
         .frame(width: 540)
         .task { await model.load() }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("diagnostics.sheet")
     }
 

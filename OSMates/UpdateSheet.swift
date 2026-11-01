@@ -34,6 +34,7 @@ struct UpdateSheet: View {
         }
         .padding(20)
         .frame(width: 580, height: 440)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("update.sheet")
     }
 }

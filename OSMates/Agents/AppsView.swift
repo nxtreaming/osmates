@@ -60,6 +60,7 @@ private struct AppRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .accessibilityElement(children: .combine)
             Spacer()
             Button(app.isConnected ? "Change…" : "Connect…") {
                 Task { await app.isConnected ? model.change(app) : model.connect(app) }
@@ -67,7 +68,6 @@ private struct AppRow: View {
             .disabled(!model.canConnect)
             .accessibilityIdentifier("agents.apps.\(app.id).connect")
         }
-        .accessibilityElement(children: .combine)
         .contextMenu {
             Button("Disconnect…") { Task { await model.disconnect(app) } }
                 .disabled(!app.isConnected || !model.canConnect)
