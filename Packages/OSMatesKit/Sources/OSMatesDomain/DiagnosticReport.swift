@@ -76,7 +76,7 @@ public enum DiagnosticReport {
     // MARK: - Crash reports (bug type 309)
 
     public static func crash(_ report: String, hidesPersonalDetails: Bool, timeZone: TimeZone) -> Reduction {
-        let (header, parsed) = parse(report)
+        let (header, parsed) = IPSReport.parse(report)
         guard let header, header["bug_type"] as? String != nil else { return .problem("its header has no bug_type") }
         guard header["bug_type"] as? String == "309" else { return .notOurs }
         guard var body = parsed else { return .problem("its body does not parse") }
@@ -98,7 +98,7 @@ public enum DiagnosticReport {
     // MARK: - Panics (bug type 210)
 
     public static func panic(_ report: String, timeZone: TimeZone) -> Reduction {
-        let (header, parsed) = parse(report)
+        let (header, parsed) = IPSReport.parse(report)
         guard let header, let type = header["bug_type"] as? String else {
             return .problem("its header has no bug_type")
         }
@@ -125,7 +125,7 @@ public enum DiagnosticReport {
     // A row is OSMates' by its name, or by the coalition of osmatesd or a worker, which launchd starts in coalitions of
     // their own. The app's and the command line's can be a shell's, with other programs in it.
     public static func memory(_ report: String, timeZone: TimeZone) -> Reduction {
-        let (header, parsed) = parse(report)
+        let (header, parsed) = IPSReport.parse(report)
         guard let header, let type = header["bug_type"] as? String else {
             return .problem("its header has no bug_type")
         }
@@ -201,15 +201,6 @@ public enum DiagnosticReport {
     }
 
     // MARK: - Parsing
-
-    // An .ips is a JSON header line and a JSON body.
-    private static func parse(_ report: String) -> ([String: Any]?, [String: Any]?) {
-        let parts = report.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
-        let object = { (text: Substring) in
-            try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
-        }
-        return (parts.first.flatMap(object), parts.count > 1 ? object(parts[1]) : nil)
-    }
 
     // 2026-10-26 23:13:29.00 +0700
     static func date(_ value: Any?) -> Date? {

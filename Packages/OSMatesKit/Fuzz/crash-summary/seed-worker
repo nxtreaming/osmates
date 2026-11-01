@@ -1,0 +1,2121 @@
+{"app_name":"OSMatesWorker","timestamp":"2026-10-27 22:15:01.00 +0700","app_version":"0.1.0","slice_uuid":"4a6a588d-1afd-30f5-a64d-6304eb79be0b","build_version":"1","platform":1,"bundleID":"com.osmates.OSMates.Worker","share_with_app_devs":1,"is_first_party":1,"bug_type":"309","os_version":"macOS 27.0.1 (26A434)","roots_installed":0,"name":"OSMatesWorker","incident_id":"C0FFEE00-1234-4567-89AB-CDEF01234567"}
+{
+  "bootSessionUUID": "11111111-2222-4333-8444-555555555555",
+  "bug_type": "309",
+  "buildInfo": {
+    "BuildVersion": "62",
+    "ProjectName": "Virtualization",
+    "SourceVersion": "308001007000000"
+  },
+  "bundleInfo": {
+    "CFBundleIdentifier": "com.osmates.OSMates.Worker",
+    "CFBundleShortVersionString": "0.1.0",
+    "CFBundleVersion": "1"
+  },
+  "captureTime": "2026-10-27 22:15:01.1224 +0700",
+  "chargingStatus": {
+    "externalSourceConnected": true
+  },
+  "coalitionID": 76948,
+  "coalitionName": "com.osmates.OSMates.Worker",
+  "codeSigningAuxiliaryInfo": 4398046511104,
+  "codeSigningFlags": 570522385,
+  "codeSigningID": "com.osmates.OSMates.Worker",
+  "codeSigningMonitor": 2,
+  "codeSigningTeamID": "",
+  "codeSigningTrustLevel": 4294967295,
+  "codeSigningValidationCategory": 1,
+  "cpuType": "ARM-64",
+  "crashReporterKey": "8D2E6F0A-1B3C-4D5E-8F90-A1B2C3D4E5F6",
+  "deployVersion": 210,
+  "developerMode": 1,
+  "exception": {
+    "codes": "0x0000000000000000, 0x0000000000000000",
+    "rawCodes": [
+      0,
+      0
+    ],
+    "signal": "SIGKILL",
+    "type": "EXC_CRASH"
+  },
+  "extMods": {
+    "caller": {
+      "task_for_pid": 0,
+      "thread_create": 0,
+      "thread_set_state": 0
+    },
+    "system": {
+      "task_for_pid": 3248,
+      "thread_create": 0,
+      "thread_set_state": 482
+    },
+    "targeted": {
+      "task_for_pid": 0,
+      "thread_create": 0,
+      "thread_set_state": 0
+    },
+    "warnings": 0
+  },
+  "faultingThread": 1,
+  "incident": "C0FFEE00-1234-4567-89AB-CDEF01234567",
+  "instructionByteStream": {
+    "atPC": "AwEAVH8jA9X9e7+p/QMAkQjk/5e/AwCR/XvBqP8PX9bAA1/WMACA0g==",
+    "beforePC": "FuT/l78DAJH9e8Go/w9f1sADX9ZAAAC0AABAuQEAABRQM4DSARAA1A=="
+  },
+  "legacyInfo": {
+    "threadTriggered": {}
+  },
+  "logWritingSignature": "0000000000000000000000000000000000000000",
+  "modelCode": "Mac16,11",
+  "osVersion": {
+    "build": "26A434",
+    "releaseType": "User",
+    "train": "macOS 27.0.1"
+  },
+  "parentPid": 1,
+  "parentProc": "launchd",
+  "pid": 28986,
+  "procExitAbsTime": 2500205741137,
+  "procLaunch": "2026-10-28 03:48:01.9645 +0700",
+  "procName": "OSMatesWorker",
+  "procPath": "/Applications/OSMates.app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker",
+  "procRole": "Default",
+  "procStartAbsTime": 2499964625750,
+  "responsiblePid": 28980,
+  "roots_installed": 0,
+  "sharedCache": {
+    "base": 6905249792,
+    "size": 7410368512,
+    "uuid": "c284a291-b68b-3d0d-a1a0-3f866f87efdc"
+  },
+  "sip": "enabled",
+  "sleepWakeUUID": "66666666-7777-4888-9999-AAAAAAAAAAAA",
+  "termination": {
+    "code": 20,
+    "flags": 6,
+    "namespace": "GUARD"
+  },
+  "threads": [
+    {
+      "frames": [
+        {
+          "imageIndex": 1,
+          "imageOffset": 10996,
+          "symbol": "__ulock_wait",
+          "symbolLocation": 8
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 36924,
+          "symbol": "_pthread_join",
+          "symbolLocation": 620
+        },
+        {
+          "imageIndex": 3,
+          "imageOffset": 167684,
+          "symbol": "std::__1::thread::join()",
+          "symbolLocation": 36
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 4050352
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 3616244
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 112032,
+          "symbol": "_dispatch_client_callout",
+          "symbolLocation": 16
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 40896,
+          "symbol": "_dispatch_lane_serial_drain",
+          "symbolLocation": 744
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 43708,
+          "symbol": "_dispatch_lane_invoke",
+          "symbolLocation": 392
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 85848,
+          "symbol": "_dispatch_root_queue_drain_deferred_wlh",
+          "symbolLocation": 284
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 84060,
+          "symbol": "_dispatch_workloop_worker_thread",
+          "symbolLocation": 720
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 12188,
+          "symbol": "_pthread_wqthread",
+          "symbolLocation": 292
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 7392,
+          "symbol": "start_wqthread",
+          "symbolLocation": 8
+        }
+      ],
+      "id": 14232949,
+      "queue": "com.apple.virtualization.virtio.block-device:0",
+      "threadState": {
+        "cpsr": {
+          "value": 1073741824
+        },
+        "esr": {
+          "description": "(Syscall)",
+          "value": 1442840704
+        },
+        "far": {
+          "value": 0
+        },
+        "flavor": "ARM_THREAD_STATE64",
+        "fp": {
+          "value": 6165178416
+        },
+        "lr": {
+          "value": 6914228284
+        },
+        "pc": {
+          "value": 6913944308
+        },
+        "sp": {
+          "value": 6165178320
+        },
+        "x": [
+          {
+            "value": 18446744073709551612
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 19971
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 1111606255941632
+          },
+          {
+            "value": 1117108109047808
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 132097
+          },
+          {
+            "value": 19971
+          },
+          {
+            "value": 16908290
+          },
+          {
+            "value": 17
+          },
+          {
+            "value": 510679433776
+          },
+          {
+            "value": 1280
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 260096
+          },
+          {
+            "value": 258816
+          },
+          {
+            "value": 515
+          },
+          {
+            "value": 8650028472
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 6168621056
+          },
+          {
+            "value": 2
+          },
+          {
+            "value": 6168621108
+          },
+          {
+            "value": 16908290
+          },
+          {
+            "value": 6165180640
+          },
+          {
+            "symbol": "_pthread_list_lock",
+            "symbolLocation": 0,
+            "value": 8620490860
+          },
+          {
+            "value": 17
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 260
+          }
+        ]
+      }
+    },
+    {
+      "frames": [
+        {
+          "imageIndex": 1,
+          "imageOffset": 34224,
+          "symbol": "__sigsuspend_nocancel",
+          "symbolLocation": 8
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 86504,
+          "symbol": "_dispatch_sigsuspend",
+          "symbolLocation": 48
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 86456,
+          "symbol": "_dispatch_sig_thread",
+          "symbolLocation": 52
+        }
+      ],
+      "id": 14232961,
+      "threadState": {
+        "cpsr": {
+          "value": 536870912
+        },
+        "esr": {
+          "description": "(Syscall)",
+          "value": 1442840704
+        },
+        "far": {
+          "value": 0
+        },
+        "flavor": "ARM_THREAD_STATE64",
+        "fp": {
+          "value": 6165753760
+        },
+        "lr": {
+          "value": 6912459240
+        },
+        "pc": {
+          "matchesCrashFrame": 1,
+          "value": 6913967536
+        },
+        "sp": {
+          "value": 6165753744
+        },
+        "x": [
+          {
+            "value": 4
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 6165753792
+          },
+          {
+            "value": 6165753920
+          },
+          {
+            "value": 419432703
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 6165753792
+          },
+          {
+            "symbol": "_main_thread",
+            "symbolLocation": 0,
+            "value": 8620425088
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 410
+          },
+          {
+            "value": 8650032832
+          },
+          {
+            "value": 0
+          },
+          {
+            "symbol": "_dispatch_sigsuspend.mask",
+            "symbolLocation": 0,
+            "value": 6912628080
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          }
+        ]
+      },
+      "triggered": true
+    },
+    {
+      "frames": [
+        {
+          "imageIndex": 1,
+          "imageOffset": 17676,
+          "symbol": "__psynch_cvwait",
+          "symbolLocation": 8
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 29180,
+          "symbol": "_pthread_cond_wait",
+          "symbolLocation": 1024
+        },
+        {
+          "imageIndex": 6,
+          "imageOffset": 242216,
+          "symbol": "HvCore::VirtualClock::thread_body()",
+          "symbolLocation": 312
+        },
+        {
+          "imageIndex": 6,
+          "imageOffset": 242864,
+          "symbol": "void* std::__1::__thread_proxy[abi:fqe220106]<std::__1::tuple<std::__1::unique_ptr<std::__1::__thread_struct, std::__1::default_delete<std::__1::__thread_struct>>, void (HvCore::VirtualClock::*)(), HvCore::VirtualClock*>>(void*)",
+          "symbolLocation": 92
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 27904,
+          "symbol": "_pthread_start",
+          "symbolLocation": 136
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 7404,
+          "symbol": "thread_start",
+          "symbolLocation": 8
+        }
+      ],
+      "id": 14232963,
+      "name": "com.apple.virtualization.thread.virtual-clock",
+      "threadState": {
+        "cpsr": {
+          "value": 2684354560
+        },
+        "esr": {
+          "description": "(Syscall)",
+          "value": 1442840704
+        },
+        "far": {
+          "value": 0
+        },
+        "flavor": "ARM_THREAD_STATE64",
+        "fp": {
+          "value": 6166900480
+        },
+        "lr": {
+          "value": 6914220540
+        },
+        "pc": {
+          "value": 6913950988
+        },
+        "sp": {
+          "value": 6166900336
+        },
+        "x": [
+          {
+            "value": 260
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 32768
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 160
+          },
+          {
+            "value": 3600
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 33025
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 512
+          },
+          {
+            "value": 2199023256066
+          },
+          {
+            "value": 2199023256066
+          },
+          {
+            "value": 512
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 2199023256064
+          },
+          {
+            "value": 305
+          },
+          {
+            "value": 8650028240
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 510690085264
+          },
+          {
+            "value": 510690085216
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 3600
+          },
+          {
+            "value": 32768
+          },
+          {
+            "value": 33280
+          },
+          {
+            "value": 33025
+          },
+          {
+            "value": 19342813113834067
+          },
+          {
+            "value": 18446744072709551616
+          }
+        ]
+      }
+    },
+    {
+      "frames": [
+        {
+          "imageIndex": 1,
+          "imageOffset": 10864,
+          "symbol": "kevent_id",
+          "symbolLocation": 8
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 150404,
+          "symbol": "_dispatch_kq_poll",
+          "symbolLocation": 220
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 152928,
+          "symbol": "_dispatch_event_loop_wait_for_ownership",
+          "symbolLocation": 384
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 71644,
+          "symbol": "__DISPATCH_WAIT_FOR_QUEUE__",
+          "symbolLocation": 432
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 70440,
+          "symbol": "_dispatch_sync_f_slow",
+          "symbolLocation": 144
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 3603380
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 3618308
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 4049940
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 4051576
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 27904,
+          "symbol": "_pthread_start",
+          "symbolLocation": 136
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 7404,
+          "symbol": "thread_start",
+          "symbolLocation": 8
+        }
+      ],
+      "id": 14232966,
+      "name": "com.apple.virtualization.thread.raw-disk-image-io-2",
+      "threadState": {
+        "cpsr": {
+          "value": 0
+        },
+        "esr": {
+          "description": "(Syscall)",
+          "value": 1442840704
+        },
+        "far": {
+          "value": 0
+        },
+        "flavor": "ARM_THREAD_STATE64",
+        "fp": {
+          "value": 6168619648
+        },
+        "lr": {
+          "value": 6912523140
+        },
+        "pc": {
+          "value": 6913944176
+        },
+        "sp": {
+          "value": 6168619552
+        },
+        "x": [
+          {
+            "value": 1
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 6168619672
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 1027
+          },
+          {
+            "value": 1024
+          },
+          {
+            "symbol": "_dispatch_mgr_q",
+            "symbolLocation": 0,
+            "value": 8620444224
+          },
+          {
+            "value": 1024
+          },
+          {
+            "value": 6168619672
+          },
+          {
+            "value": 2303
+          },
+          {
+            "value": 27021756678028545
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 375
+          },
+          {
+            "value": 8650029784
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 1027
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 6168619672
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 6168619672
+          },
+          {
+            "value": 510681894144
+          },
+          {
+            "symbol": "_dispatch_mgr_q",
+            "symbolLocation": 0,
+            "value": 8620444224
+          },
+          {
+            "value": 132096
+          }
+        ]
+      }
+    },
+    {
+      "frames": [
+        {
+          "imageIndex": 1,
+          "imageOffset": 17676,
+          "symbol": "__psynch_cvwait",
+          "symbolLocation": 8
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 29136,
+          "symbol": "_pthread_cond_wait",
+          "symbolLocation": 980
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 3173596
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 726260
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 728952
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 27904,
+          "symbol": "_pthread_start",
+          "symbolLocation": 136
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 7404,
+          "symbol": "thread_start",
+          "symbolLocation": 8
+        }
+      ],
+      "id": 14232976,
+      "name": "com.apple.virtualization.thread.cpu-0",
+      "threadState": {
+        "cpsr": {
+          "value": 1610612736
+        },
+        "esr": {
+          "description": "(Syscall)",
+          "value": 1442840704
+        },
+        "far": {
+          "value": 0
+        },
+        "flavor": "ARM_THREAD_STATE64",
+        "fp": {
+          "value": 6174355056
+        },
+        "lr": {
+          "value": 6914220496
+        },
+        "pc": {
+          "value": 6913950988
+        },
+        "sp": {
+          "value": 6174354912
+        },
+        "x": [
+          {
+            "value": 4
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 535025592200
+          },
+          {
+            "value": 1099511628288
+          },
+          {
+            "value": 4256
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 6174354936
+          },
+          {
+            "value": 256
+          },
+          {
+            "value": 512
+          },
+          {
+            "value": 514
+          },
+          {
+            "value": 514
+          },
+          {
+            "value": 256
+          },
+          {
+            "value": 512
+          },
+          {
+            "value": 1099511628288
+          },
+          {
+            "value": 305
+          },
+          {
+            "value": 8650028240
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 535025592200
+          },
+          {
+            "value": 535025592264
+          },
+          {
+            "value": 6174355680
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 256
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "frames": [
+        {
+          "imageIndex": 1,
+          "imageOffset": 17676,
+          "symbol": "__psynch_cvwait",
+          "symbolLocation": 8
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 29136,
+          "symbol": "_pthread_cond_wait",
+          "symbolLocation": 980
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 3173596
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 726260
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 728952
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 27904,
+          "symbol": "_pthread_start",
+          "symbolLocation": 136
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 7404,
+          "symbol": "thread_start",
+          "symbolLocation": 8
+        }
+      ],
+      "id": 14232977,
+      "name": "com.apple.virtualization.thread.cpu-1",
+      "threadState": {
+        "cpsr": {
+          "value": 1610612736
+        },
+        "esr": {
+          "description": "(Syscall)",
+          "value": 1442840704
+        },
+        "far": {
+          "value": 0
+        },
+        "flavor": "ARM_THREAD_STATE64",
+        "fp": {
+          "value": 6174928496
+        },
+        "lr": {
+          "value": 6914220496
+        },
+        "pc": {
+          "value": 6913950988
+        },
+        "sp": {
+          "value": 6174928352
+        },
+        "x": [
+          {
+            "value": 4
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 160
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 6174928376
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 512
+          },
+          {
+            "value": 2199023256066
+          },
+          {
+            "value": 2199023256066
+          },
+          {
+            "value": 512
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 2199023256064
+          },
+          {
+            "value": 305
+          },
+          {
+            "value": 8650028240
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 535025592200
+          },
+          {
+            "value": 535025592264
+          },
+          {
+            "value": 6174929120
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 768
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "frames": [
+        {
+          "imageIndex": 1,
+          "imageOffset": 17676,
+          "symbol": "__psynch_cvwait",
+          "symbolLocation": 8
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 29136,
+          "symbol": "_pthread_cond_wait",
+          "symbolLocation": 980
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 3173596
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 726260
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 728952
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 27904,
+          "symbol": "_pthread_start",
+          "symbolLocation": 136
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 7404,
+          "symbol": "thread_start",
+          "symbolLocation": 8
+        }
+      ],
+      "id": 14232978,
+      "name": "com.apple.virtualization.thread.cpu-2",
+      "threadState": {
+        "cpsr": {
+          "value": 1610612736
+        },
+        "esr": {
+          "description": "(Syscall)",
+          "value": 1442840704
+        },
+        "far": {
+          "value": 0
+        },
+        "flavor": "ARM_THREAD_STATE64",
+        "fp": {
+          "value": 6175501936
+        },
+        "lr": {
+          "value": 6914220496
+        },
+        "pc": {
+          "value": 6913950988
+        },
+        "sp": {
+          "value": 6175501792
+        },
+        "x": [
+          {
+            "value": 4
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 160
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 6175501816
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 512
+          },
+          {
+            "value": 2199023256066
+          },
+          {
+            "value": 2199023256066
+          },
+          {
+            "value": 512
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 2199023256064
+          },
+          {
+            "value": 305
+          },
+          {
+            "value": 8650028240
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 535025592200
+          },
+          {
+            "value": 535025592264
+          },
+          {
+            "value": 6175502560
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 1024
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "frames": [
+        {
+          "imageIndex": 1,
+          "imageOffset": 17676,
+          "symbol": "__psynch_cvwait",
+          "symbolLocation": 8
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 29136,
+          "symbol": "_pthread_cond_wait",
+          "symbolLocation": 980
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 3173596
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 726260
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 728952
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 27904,
+          "symbol": "_pthread_start",
+          "symbolLocation": 136
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 7404,
+          "symbol": "thread_start",
+          "symbolLocation": 8
+        }
+      ],
+      "id": 14232979,
+      "name": "com.apple.virtualization.thread.cpu-3",
+      "threadState": {
+        "cpsr": {
+          "value": 1610612736
+        },
+        "esr": {
+          "description": "(Syscall)",
+          "value": 1442840704
+        },
+        "far": {
+          "value": 0
+        },
+        "flavor": "ARM_THREAD_STATE64",
+        "fp": {
+          "value": 6176075376
+        },
+        "lr": {
+          "value": 6914220496
+        },
+        "pc": {
+          "value": 6913950988
+        },
+        "sp": {
+          "value": 6176075232
+        },
+        "x": [
+          {
+            "value": 260
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 535025592200
+          },
+          {
+            "value": 2199023256064
+          },
+          {
+            "value": 4256
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 6176075256
+          },
+          {
+            "value": 512
+          },
+          {
+            "value": 512
+          },
+          {
+            "value": 1099511628290
+          },
+          {
+            "value": 1099511628290
+          },
+          {
+            "value": 512
+          },
+          {
+            "value": 256
+          },
+          {
+            "value": 2199023256064
+          },
+          {
+            "value": 305
+          },
+          {
+            "value": 8650028240
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 535025592200
+          },
+          {
+            "value": 535025592264
+          },
+          {
+            "value": 6176076000
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 512
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "frames": [
+        {
+          "imageIndex": 1,
+          "imageOffset": 17676,
+          "symbol": "__psynch_cvwait",
+          "symbolLocation": 8
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 29180,
+          "symbol": "_pthread_cond_wait",
+          "symbolLocation": 1024
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 3992784
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 3993432
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 27904,
+          "symbol": "_pthread_start",
+          "symbolLocation": 136
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 7404,
+          "symbol": "thread_start",
+          "symbolLocation": 8
+        }
+      ],
+      "id": 14232980,
+      "name": "com.apple.virtualization.thread.virtual-clock",
+      "threadState": {
+        "cpsr": {
+          "value": 2684354560
+        },
+        "esr": {
+          "description": "(Syscall)",
+          "value": 1442840704
+        },
+        "far": {
+          "value": 0
+        },
+        "flavor": "ARM_THREAD_STATE64",
+        "fp": {
+          "value": 6176648960
+        },
+        "lr": {
+          "value": 6914220540
+        },
+        "pc": {
+          "value": 6913950988
+        },
+        "sp": {
+          "value": 6176648816
+        },
+        "x": [
+          {
+            "value": 260
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 160
+          },
+          {
+            "value": 3600
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 2
+          },
+          {
+            "value": 2
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 305
+          },
+          {
+            "value": 8650028240
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 4317151704
+          },
+          {
+            "value": 4317151656
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 3600
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 256
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 19342813113834067
+          },
+          {
+            "value": 18446744072709551616
+          }
+        ]
+      }
+    },
+    {
+      "frames": [],
+      "id": 14232981,
+      "threadState": {
+        "cpsr": {
+          "value": 0
+        },
+        "esr": {
+          "description": "(Syscall)",
+          "value": 1442840704
+        },
+        "far": {
+          "value": 0
+        },
+        "flavor": "ARM_THREAD_STATE64",
+        "fp": {
+          "value": 0
+        },
+        "lr": {
+          "value": 0
+        },
+        "pc": {
+          "value": 6914198744
+        },
+        "sp": {
+          "value": 6177222656
+        },
+        "x": [
+          {
+            "value": 6177222656
+          },
+          {
+            "value": 31491
+          },
+          {
+            "value": 6176686080
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 409604
+          },
+          {
+            "value": 18446744073709551615
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "frames": [
+        {
+          "imageIndex": 1,
+          "imageOffset": 10996,
+          "symbol": "__ulock_wait",
+          "symbolLocation": 8
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 14548,
+          "symbol": "_dlock_wait",
+          "symbolLocation": 56
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 15424,
+          "symbol": "_dispatch_group_wait_slow",
+          "symbolLocation": 56
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 3171188
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 3071604
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 3098600
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 3111228
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 112032,
+          "symbol": "_dispatch_client_callout",
+          "symbolLocation": 16
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 70800,
+          "symbol": "_dispatch_lane_barrier_sync_invoke_and_complete",
+          "symbolLocation": 56
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 68764
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 247520
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 33380
+        },
+        {
+          "imageIndex": 0,
+          "imageOffset": 393984
+        },
+        {
+          "imageIndex": 7,
+          "imageOffset": 61468,
+          "symbol": "_xpc_connection_call_event_handler",
+          "symbolLocation": 112
+        },
+        {
+          "imageIndex": 7,
+          "imageOffset": 54280,
+          "symbol": "_xpc_connection_mach_event",
+          "symbolLocation": 1140
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 112104,
+          "symbol": "_dispatch_client_callout4",
+          "symbolLocation": 16
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 122756,
+          "symbol": "_dispatch_mach_msg_invoke",
+          "symbolLocation": 480
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 40484,
+          "symbol": "_dispatch_lane_serial_drain",
+          "symbolLocation": 332
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 126172,
+          "symbol": "_dispatch_mach_invoke",
+          "symbolLocation": 472
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 40484,
+          "symbol": "_dispatch_lane_serial_drain",
+          "symbolLocation": 332
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 43764,
+          "symbol": "_dispatch_lane_invoke",
+          "symbolLocation": 448
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 85848,
+          "symbol": "_dispatch_root_queue_drain_deferred_wlh",
+          "symbolLocation": 284
+        },
+        {
+          "imageIndex": 4,
+          "imageOffset": 84060,
+          "symbol": "_dispatch_workloop_worker_thread",
+          "symbolLocation": 720
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 12188,
+          "symbol": "_pthread_wqthread",
+          "symbolLocation": 292
+        },
+        {
+          "imageIndex": 2,
+          "imageOffset": 7392,
+          "symbol": "start_wqthread",
+          "symbolLocation": 8
+        }
+      ],
+      "id": 14232982,
+      "queue": "com.apple.virtualization.virtual-machine",
+      "threadState": {
+        "cpsr": {
+          "value": 1073741824
+        },
+        "esr": {
+          "description": "(Syscall)",
+          "value": 1442840704
+        },
+        "far": {
+          "value": 0
+        },
+        "flavor": "ARM_THREAD_STATE64",
+        "fp": {
+          "value": 6177792096
+        },
+        "lr": {
+          "value": 6912387284
+        },
+        "pc": {
+          "value": 6913944308
+        },
+        "sp": {
+          "value": 6177792064
+        },
+        "x": [
+          {
+            "value": 18446744073709551612
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 4
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 18446744072367376383
+          },
+          {
+            "value": 9223372036854775808
+          },
+          {
+            "value": 4294967264
+          },
+          {
+            "value": 4294967264
+          },
+          {
+            "value": 4294967265
+          },
+          {
+            "value": 510679580880
+          },
+          {
+            "value": 18014398509481983
+          },
+          {
+            "value": 4445986816
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 515
+          },
+          {
+            "value": 8650028472
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 510679580884
+          },
+          {
+            "value": 510690106504
+          },
+          {
+            "value": 510690099680
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 62
+          },
+          {
+            "value": 97
+          },
+          {
+            "value": 96
+          }
+        ]
+      }
+    },
+    {
+      "frames": [],
+      "id": 14232983,
+      "threadState": {
+        "cpsr": {
+          "value": 0
+        },
+        "esr": {
+          "value": 0
+        },
+        "far": {
+          "value": 0
+        },
+        "flavor": "ARM_THREAD_STATE64",
+        "fp": {
+          "value": 0
+        },
+        "lr": {
+          "value": 0
+        },
+        "pc": {
+          "value": 6914198744
+        },
+        "sp": {
+          "value": 6178369536
+        },
+        "x": [
+          {
+            "value": 6178369536
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 6177832960
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 278532
+          },
+          {
+            "value": 18446744073709551615
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          },
+          {
+            "value": 0
+          }
+        ]
+      }
+    }
+  ],
+  "throttleTimeout": 10,
+  "translated": false,
+  "trmStatus": 8192,
+  "uptime": 100000,
+  "usedImages": [
+    {
+      "CFBundleIdentifier": "com.apple.Virtualization.VirtualMachine",
+      "CFBundleShortVersionString": "1.0",
+      "CFBundleVersion": "308.1.7",
+      "arch": "arm64e",
+      "base": 4302831616,
+      "name": "com.apple.Virtualization.VirtualMachine",
+      "path": "/System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine",
+      "size": 4866048,
+      "source": "P",
+      "uuid": "4a6a588d-1afd-30f5-a64d-6304eb79be0b"
+    },
+    {
+      "arch": "arm64e",
+      "base": 6913933312,
+      "name": "libsystem_kernel.dylib",
+      "path": "/usr/lib/system/libsystem_kernel.dylib",
+      "size": 256428,
+      "source": "P",
+      "uuid": "f63bf418-8f75-34a4-aaf1-8caf2b9b6a05"
+    },
+    {
+      "arch": "arm64e",
+      "base": 6914191360,
+      "name": "libsystem_pthread.dylib",
+      "path": "/usr/lib/system/libsystem_pthread.dylib",
+      "size": 51484,
+      "source": "P",
+      "uuid": "5a1828c3-cbc2-3b85-bd07-c8ed10021a41"
+    },
+    {
+      "arch": "arm64e",
+      "base": 6913212416,
+      "name": "libc++.1.dylib",
+      "path": "/usr/lib/libc++.1.dylib",
+      "size": 610356,
+      "source": "P",
+      "uuid": "1e9ba4aa-b5da-3cf3-80ac-4b880049573f"
+    },
+    {
+      "arch": "arm64e",
+      "base": 6912372736,
+      "name": "libdispatch.dylib",
+      "path": "/usr/lib/system/libdispatch.dylib",
+      "size": 287136,
+      "source": "P",
+      "uuid": "022bf08f-0b3a-3225-9e65-16d1553ce90d"
+    },
+    {
+      "base": 0,
+      "size": 0,
+      "source": "A",
+      "uuid": "00000000-0000-0000-0000-000000000000"
+    },
+    {
+      "CFBundleIdentifier": "com.apple.Hypervisor",
+      "CFBundleShortVersionString": "1.0",
+      "CFBundleVersion": "1",
+      "arch": "arm64e",
+      "base": 9560342528,
+      "name": "Hypervisor",
+      "path": "/System/Library/Frameworks/Hypervisor.framework/Versions/A/Hypervisor",
+      "size": 606224,
+      "source": "P",
+      "uuid": "1b4f3a6a-0558-36c6-850d-886311584afc"
+    },
+    {
+      "arch": "arm64e",
+      "base": 6910795776,
+      "name": "libxpc.dylib",
+      "path": "/usr/lib/system/libxpc.dylib",
+      "size": 348384,
+      "source": "P",
+      "uuid": "0791121f-b5fc-3f84-bf04-115e86d2d882"
+    }
+  ],
+  "userID": 501,
+  "version": 2,
+  "vmSummary": "ReadOnly portion of Libraries: Total=2.0G resident=0K(0%) swapped_out_or_unallocated=2.0G(100%)\nWritable regions: Total=2.2G written=961K(0%) resident=961K(0%) swapped_out=0K(0%) unallocated=2.2G(100%)\n\n                                VIRTUAL   REGION \nREGION TYPE                        SIZE    COUNT (non-coalesced) \n===========                     =======  ======= \nActivity Tracing                   256K        1 \nApp-Specific Tag 1                 2.0G       16 \nDeferred Reclaim                  64.0M        1 \nDispatch Continuations            96.0M        1 \nDyld Private Memory                172K        5 \nGuard                            385.0G        1 \nMalloc                            41.5M       16 \nMalloc Guard Page                 3408K        4 \nOS Alloc Once                       32K        1 \nStack                             6656K       16 \nStack Guard                       64.2M       14 \nUntagged                           560K        4 \nVM_MEMORY_28                       128K        8 \n__AUTH                            2091K      237 \n__AUTH_CONST                      35.7M      421 \n__CTF                               824        1 \n__DATA                            9806K      429 \n__DATA_CONST                      24.1M      419 \n__DATA_DIRTY                      2184K      364 \n__FONT_DATA                        2352        1 \n__LINKEDIT                         1.6G        2 \n__OBJC_RO                        118.0M        1 \n__OBJC_RW                         2735K        1 \n__TEXT                           426.4M      495 \n__TPRO_CONST                       132K        4 \nmapped file                       35.1M        7 \npage table in kernel               961K        1 \nshared memory                     1328K       13 \n===========                     =======  ======= \nTOTAL                            389.5G     2484 \n",
+  "wakeTime": 102926
+}

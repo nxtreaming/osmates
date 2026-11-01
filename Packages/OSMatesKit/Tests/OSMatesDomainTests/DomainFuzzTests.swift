@@ -7,12 +7,13 @@ import Testing
 @testable import OSMatesDomain
 
 // What osmatesd reads of a guest: the agent's workspace stream and the patch made of it, a guest's SSH host keys, a
-// macOS disk's GPT; what the app reads of a recording: a cast's output as text (ADR-0103); and what the reader child
-// reads of a handed Windows ISO: its UDF volume and its WIM's image list (ADR-0115).
+// macOS disk's GPT; what the app reads of a recording: a cast's output as text (ADR-0103); what the reader child
+// reads of a handed Windows ISO: its UDF volume and its WIM's image list (ADR-0115); and what the app reads of the
+// person's crash reports for a summary (ADR-0126).
 enum DomainFuzzTargets {
     static let all: [FuzzTarget] = [
         WorkspaceStreamFuzz.target, SSHHostKeyFuzz.target, GPTFuzz.target, AsciicastTextFuzz.target, UDFFuzz.target,
-        WIMListFuzz.target,
+        WIMListFuzz.target, CrashSummaryFuzz.target,
     ]
     static let names = all.map(\.name)
 
@@ -518,5 +519,59 @@ enum AsciicastTextFuzz {
                 "markers", cast([("o", "out"), ("m", "output cut"), ("m", "exit 1, 3 control strings left out")])),
             FuzzSeed("reader-cut", cutProgram.bytes),
         ]
+    }
+}
+
+// A crash report of any process of the person, mutated: a summary it makes passes the envelope's check, fits in 64 KiB
+// and holds no path or name of planted.ips that the charset refuses. A name of letters can reach a summary only as a
+// symbol or a name of an image under Apple's folders, which a real report takes from Apple's binaries.
+enum CrashSummaryFuzz {
+    static let refused = [
+        "/Users/", "/Volumes/", "/private/", "~/", "Jane Appleseed's MacBook Pro",
+        "/Users/janeappleseed/Projects/acme/secrets.txt",
+    ]
+
+    static let target = FuzzTarget(
+        name: "crash-summary", maximumSize: 65536,
+        tokens: [
+            "\"bug_type\":\"309\"", "\"procName\":", "\"coalitionName\":", "\"usedImages\":", "\"imageIndex\":",
+            "\"imageOffset\":", "\"symbol\":", "\"faultingThread\":", "\"lastExceptionBacktrace\":", "\"rawCodes\":",
+            "\"subtype\":", "\"termination\":", "\"path\":\"/System/", "\"name\":\"OSMates\"", " at 0x", "0x00001075f",
+            "com.osmates.OSMates.Worker", "com.apple.Virtualization.", "\\u0000", "\\/",
+        ].map { Array($0.utf8) },
+        seeds: seeds
+    ) { bytes in
+        let text = String(decoding: bytes, as: UTF8.self)
+        guard case .summary(let summary, let mac, _) = CrashSummary.make(ips: text, appVersion: "0.1.0") else {
+            return
+        }
+        let envelope = ReportEnvelope(
+            id: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)),
+            app: ReportApp(version: "0.1.0", channel: .release), mac: mac, crash: summary)
+        do {
+            try envelope.check()
+        } catch {
+            fatalError("crash-summary: a summary that fails its check: \(error)")
+        }
+        guard let data = try? envelope.encoded() else { fatalError("crash-summary: a summary past 64 KiB") }
+        let encoded = String(decoding: data, as: UTF8.self)
+        for planted in refused where encoded.contains(planted) {
+            fatalError("crash-summary: a summary holds \(planted)")
+        }
+    }
+
+    static var seeds: [FuzzSeed] {
+        [
+            ("planted", "Fixtures/Reports/planted.ips"),
+            (
+                "virtualization",
+                "Fixtures/Diagnostics/user/com.apple.Virtualization.VirtualMachine-2026-10-28-034812.ips"
+            ),
+            ("worker", "Fixtures/Diagnostics/user/OSMatesWorker-2026-10-27-221501.ips"),
+        ].compactMap { label, path in
+            Bundle.module.url(forResource: path, withExtension: nil).flatMap { try? Data(contentsOf: $0) }.map {
+                FuzzSeed(label, [UInt8]($0))
+            }
+        }
     }
 }
