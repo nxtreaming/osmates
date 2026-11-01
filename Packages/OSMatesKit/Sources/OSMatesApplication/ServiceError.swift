@@ -204,6 +204,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case rosettaNeededBySavedMemory(machine: String, availability: RosettaAvailability)
     // Another app's machine that cannot come in (ADR-0117).
     case importRefused(ImportProblem)
+    // A request's own problem that osmatesd found, with its field (ADR-0130 point 6).
+    case machineRequestRefused(MachineRequestProblem)
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -572,6 +574,8 @@ extension ServiceError: CustomStringConvertible {
             Self.said("\(machine): \(CloudInitSeed.neverAnsweredHint)")
         case .importRefused(let problem):
             problem.explanation
+        case .machineRequestRefused(let problem):
+            Explanation(problem: problem.description, kind: .wrongInput)
         case .mediaUnreadable(let reason):
             Self.said("The installation file cannot be read: \(reason)")
         case .diskBeingCompacted(let name, let job):

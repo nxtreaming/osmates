@@ -30,11 +30,15 @@
     the lint hold what tools/list carries, and output schemas are not in it;
   - with part 2, point 16 of [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md):
     `vm import --check --json` prints `ImportSurvey` as a declared alternative, `vm_import`'s check gives it as
-    structured content, and `--preparation-disc` takes no `--json`.
+    structured content, and `--preparation-disc` takes no `--json`;
+  - point 1 of [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): `wrongInput` is
+    what was given that is wrong, a machine request's value among it (roadmap FX-79).
   Point 5 and the amendment of ADR-0095's point 9 are amended by
   [ADR-0141](0141-the-license-file-is-withdrawn-and-osmates-says-nothing-about-payment-until-paid-editions-are-decided.md):
   `osmates license` is withdrawn, and with it `license --json`: 32 commands take `--json` and the repository holds
   115 schema files.
+  Roadmap FX-72 and FX-79 amend points 6 and 7 in place (2026-11-01): help exits 0 as ArgumentParser's, and a
+  machine request's problem is `machineRequestRefused`, 65, on both surfaces.
 - Date: 2026-10-31; part 2 2026-11-01
 - Evidence, part 1: `CommandLineFailureTests` (every failure in text and JSON, its status, the error object as one line,
   a guest's U+2028, `namesEveryExitStatus`, `aProgramsEndFitsAnExitStatus` with 256, 381, a negative status, signal 40
@@ -54,7 +58,14 @@
   `otherBuild`, `GuideTests.siteLinkProblemsAreTheSitesPages` with a schema link. `make docs-reference` writes the same
   files twice without `osmatesd`. In the group run on the host, `IntegrationTests.APIErrors` reads the error objects of
   a missing machine from `vm info` and `vm exec`, of a stopped machine, of a refusal while running (65, `wrongInput`),
-  the usage text of a wrong command line (64), and the events of a machine it makes as JSON Lines.
+  the usage text of a wrong command line (64), and the events of a machine it makes as JSON Lines. Roadmap FX-72 and
+  FX-79: `scripts/docs-reference.sh` runs every command's `--help`, `-h`, `help`, `--version` and a wrong command line
+  against the built `osmates`; `CommandLineFailureTests` (`eachFailureExitsWithItsStatus`,
+  `aMachineRequestsProblemIsWrongInputWithItsCode`),
+  `ExplanationTextTests.kindsSayWhetherToTryAgainOrHandOverAnotherFile`,
+  `MachineLibraryTests.refusesARequestsLocaleAsWrongInput`,
+  `SupervisorCreationRefusalTests.aRequestRefusedAfterTheCopyKeepsTheFile` and `VirtualMachineToolboxCreationTests`
+  (`vmCreateRefusesTheRequestBeforeTheJob`, `vmCreateTakesTheLocale`).
 - Evidence, part 2, unit tests: `TypeSchemaTests` (required and optional properties, nested types as `$defs` by name, a
   tree as a `$ref`, sets, maps with a `CaseIterable` key, formats, a described `JobID` inside a synthesized struct, an
   `EncodedCases` enum as `oneOf` with labels, `_0` and `{}`, `HostText` in both forms, and each refusal with its type
@@ -201,7 +212,12 @@ schemas and declarations of points 3, 5, 7 and 10, and ADR-0120's amendment. Poi
      check that failed and the lines a JSON Lines command printed before it failed.
    - A usage error ArgumentParser finds before the command runs prints its text and exits 64, with or without
      `--json`; a check that reads only the command line is in the command's `validate()`, so it is one of them. A
-     refusal found while the command runs is `wrongInput`, 65.
+     refusal found while the command runs is `wrongInput`, 65. Help (`help`, and `-h`, `--help` or `--help-hidden`
+     on any command) and `--version` are ArgumentParser's too: they print on standard output and exit 0, with or
+     without `--json`.
+   - A problem of a machine request that `osmatesd` finds, in `MachineRequest.problems` with what an IPSW asks, in
+     the Windows or macOS locale, the image's URL or an import's source and identity, is `machineRequestRefused`,
+     the problem its words: `wrongInput`, 65.
    - A machine that does not exist is `noSuchMachine`; one that is stopped, `machineNotRunning`, with the action to
      start it. An `osmatesd` that cannot be reached is `serviceUnreachable`. A followed job that is cancelled is
      `jobCancelled`: 130 when the command's Control-C cancelled it, 1 otherwise, or 125 from `osmates run`. After
@@ -220,8 +236,9 @@ schemas and declarations of points 3, 5, 7 and 10, and ADR-0120's amendment. Poi
      is left of it; `vm exec --json` gives it whole. The host takes signals 1 to 64 from the agent, Linux's real-time
      ones included, so `signal` is 129 to 192, and a reply with another signal is a protocol violation.
 7. **MCP.** Every `isError` result carries `error`; `MCPToolResult.failure` takes an explanation. Bad arguments are
-   `wrongInput` without a code; approvals use `approvalPending`, `approvalRefused` and `approvalExpired`; a cancelled
-   job is `jobCancelled`; a failed check keeps its fields and adds `error`; `null` is left out.
+   `wrongInput` without a code, and a machine request's problem is `machineRequestRefused` before the job as in it;
+   approvals use `approvalPending`, `approvalRefused` and `approvalExpired`; a cancelled job is `jobCancelled`; a
+   failed check keeps its fields and adds `error`; `null` is left out.
    - Each tool's output schema comes from the same types, in `ToolOutputs` (part 2): `vm_info` is `MachineInfo` in the
      agents' form, with the paths of `GuestFields.machineInfo` as `{"guest_data": ...}`, plus `failure`; a job tool is
      an object, `anyOf` its running handle and its result with `job`; `vm_stop`, `screen_capture`, `input_actions` and
@@ -319,3 +336,7 @@ Not chosen:
 - The repository holds the generated schema files, 118 with part 2 (1.3 MB); a change to a shared type rewrites each
   file that embeds it.
 - MCP clients see no change in tools/list.
+- `osmates --help`, `help` and every command's `--help` exit 0, where part 1 printed ArgumentParser's internal
+  error and exited 1. A machine request's problem found while `vm create` runs exits 65 with
+  `machineRequestRefused`, where it exited 1 with `invalidSpecification`, and MCP's refusals of a request gain
+  that code.

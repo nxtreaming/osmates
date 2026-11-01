@@ -48,10 +48,10 @@
     [ADR-0125](0125-a-new-macos-machine-takes-its-language-region-time-zone-and-keyboard-in-its-set-up.md):
     `notTypeable` gains macOS's refusals, and a request's language, region, keyboard and time zone problems are
     explanations.
-  - Points 5 and 6 are amended by
+  - Points 1, 5 and 6 are amended by
     [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md):
     with `--json` a failure's last line on standard error is its error object, a refusal found while a command runs
-    is `wrongInput`, and every `isError` result carries `error`.
+    is `wrongInput`, a machine request's value among it, and every `isError` result carries `error`.
   - Amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): `ImportProblem` has one
     explanation per reason, and `InstallationFileKind.machine` names another app's machine for a resume.
 - Date: 2026-10-28
@@ -152,8 +152,9 @@ What the platforms give:
      guest piece of it, which `osmates mcp` marks and the app and the command line escape and cut;
    - `suggestion`: what to do, when there is something;
    - `actions`: up to two steps OSMates can take for the reader, the likeliest first;
-   - `kind`: `failed`, `temporary` (the same request can work later with nothing changed) or `wrongInput` (a file or
-     image handed over is the wrong one).
+   - `kind`: `failed`, `temporary` (the same request can work later with nothing changed) or `wrongInput` (what
+     was given is wrong: a file or image handed over, or a value of the request; the same request fails until it
+     changes. Amended by ADR-0130 for roadmap FX-79).
 
    Its `text` is the problem and the suggestion, and `ServiceError.text`, which ADR-0102's surfaces mark, is its
    service error's. Its `description` is that text as logs, events, a machine's `detail` and `String(describing:)`

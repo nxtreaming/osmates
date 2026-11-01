@@ -593,7 +593,9 @@ arguments and structured content, and the error codes are one API, versioned by 
 - A command that takes `--json` conforms to `JSONCommand` and holds `@OptionGroup var output: OutputOptions<T>`, `T`
   the Codable type it prints, with `form` `.lines` when it prints one value a line; a second type it prints with a
   flag is `JSONOutput<T, A>` with `alternativeFlag`. A command that exits with statuses beyond the common ones
-  conforms to `CommandExitStatuses`. `make docs-reference` fails on a `--json` command that doesn't conform.
+  conforms to `CommandExitStatuses`. `make docs-reference` fails on a `--json` command that doesn't conform, on a
+  `--help`, `-h`, `help` or `--version` of the built `osmates` that does not exit 0 with its text on standard output
+  alone, and on a wrong command line that does not exit 64.
 - A new MCP tool gets a case in `ToolOutputs`, the schema of its structured content from the types it encodes;
   `ToolOutputsTests` fails until it has one, and every MCP test validates the tool's results against it.
 - The schemas come from the Codable types (`TypeSchema`): a new raw enum under an output is `CaseIterable`, an enum

@@ -46,7 +46,8 @@ public enum ProblemKind: String, CaseIterable, Codable, Hashable, Sendable {
     case failed
     // The same request can work later with nothing changed.
     case temporary
-    // A file, an image, or a frame the display has left (ADR-0108): the same request fails until it changes.
+    // What was given is wrong: a file, an image, a request's value or a frame the display has left (ADR-0108); the
+    // same request fails until it changes.
     case wrongInput
 }
 

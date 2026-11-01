@@ -25,7 +25,7 @@ extension ServiceError: EncodedCases {
         case guestConnectFailed, noSuchGuestTunnel, workspaceRefused, noWorkspace, gitUnavailable, updatePending
         case otherBuild, serviceUnreachable, machineInUse, auditUnavailable, macOSMachineLimit, installationMediaRefused
         case notTypeable, restoreImageRefused, volumeFilled, suspensionNotRestored, hardwareModelUnsupported
-        case rosettaNotOnThisMachine, rosettaNeededBySavedMemory, importRefused
+        case rosettaNotOnThisMachine, rosettaNeededBySavedMemory, importRefused, machineRequestRefused
     }
 
     public var encodedCase: EncodedCase {
@@ -147,6 +147,7 @@ extension ServiceError: EncodedCases {
         case .rosettaNotOnThisMachine: .rosettaNotOnThisMachine
         case .rosettaNeededBySavedMemory: .rosettaNeededBySavedMemory
         case .importRefused: .importRefused
+        case .machineRequestRefused: .machineRequestRefused
         }
     }
 }
