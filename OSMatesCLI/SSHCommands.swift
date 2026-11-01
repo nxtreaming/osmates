@@ -8,7 +8,9 @@ import OSMatesSSH
 import OSMatesXPC
 
 // `osmates ssh`, ssh's hidden `osmates ssh-proxy`, and `osmates ssh-config` (ADR-0056).
-struct SSHCommand: AsyncParsableCommand {
+struct SSHCommand: AsyncParsableCommand, CommandExitStatuses {
+    static let exitStatuses = [ExitStatus.ssh]
+
     static let configuration = CommandConfiguration(
         commandName: "ssh",
         abstract: "Open a shell in a machine with ssh, or run a command there.",
@@ -50,7 +52,7 @@ struct SSHCommand: AsyncParsableCommand {
         execv("/usr/bin/ssh", &pointers)
         let reason = String(cString: strerror(errno))
         for pointer in pointers { free(pointer) }
-        throw ValidationError("/usr/bin/ssh could not be run: \(reason)")
+        throw CommandLineFailure.explained(Explanation(problem: "/usr/bin/ssh could not be run: \(reason)."))
     }
 }
 
@@ -68,17 +70,10 @@ struct SSHProxyCommand: AsyncParsableCommand {
     func run() async throws {
         var status = stat()
         guard fstat(STDOUT_FILENO, &status) == 0, status.st_mode & S_IFMT == S_IFSOCK else {
-            printError("osmates: ssh-proxy is ssh's ProxyCommand; run `osmates ssh <machine>` instead.")
-            throw ExitCode(2)
+            throw ValidationError("ssh-proxy is ssh's ProxyCommand; run `osmates ssh <machine>` instead.")
         }
         let service = makeService()
-        let endpoint: SSHEndpoint
-        do {
-            endpoint = try await service.sshEndpoint(of: machine, user: user, renewHostKey: false)
-        } catch {
-            printError("osmates: \(error)")
-            throw ExitCode.failure
-        }
+        let endpoint = try await service.sshEndpoint(of: machine, user: user, renewHostKey: false)
         let path: SSHProxyRoute.Path
         do throws(SSHProxyRoute.Failure) {
             path = try await SSHProxyRoute.path(
@@ -96,8 +91,7 @@ struct SSHProxyCommand: AsyncParsableCommand {
                     }
                 })
         } catch {
-            printError("osmates: \(error.message)")
-            throw ExitCode.failure
+            throw CommandLineFailure.explained(Explanation(problem: error.message))
         }
         if let note = path.note {
             printError("osmates: \(note)")
@@ -109,8 +103,8 @@ struct SSHProxyCommand: AsyncParsableCommand {
         do {
             try SSHDialer.send(socket, over: STDOUT_FILENO)
         } catch {
-            printError("osmates: the connection could not be handed to ssh: \(error)")
-            throw ExitCode.failure
+            throw CommandLineFailure.explained(
+                Explanation(problem: "The connection could not be handed to ssh: \(error)."))
         }
     }
 }

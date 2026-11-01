@@ -1,0 +1,17 @@
+{
+  "resourceTemplates": [{"mimeType": "application/json", "name": "info", "uriTemplate": "osmates://{vm}/info"}],
+  "tools": [
+    {
+      "annotations": {"readOnlyHint": true},
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {"vm": {"type": "string"}, "wait_seconds": {"maximum": 300, "minimum": 0, "type": "integer"}},
+        "required": ["vm"],
+        "type": "object"
+      },
+      "name": "vm_info",
+      "profiles": ["read-only", "operator", "full"],
+      "taskSupport": "forbidden"
+    }
+  ]
+}

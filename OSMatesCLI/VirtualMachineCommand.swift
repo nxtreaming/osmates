@@ -1,5 +1,6 @@
 import ArgumentParser
 import Foundation
+import OSMatesAPI
 import OSMatesApplication
 import OSMatesClients
 import OSMatesDomain
@@ -138,7 +139,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         }
     }
 
-    struct List: AsyncParsableCommand {
+    struct List: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "List virtual machines, and the machines being created with their progress or why they stopped.",
             discussion: """
@@ -194,7 +195,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         }
     }
 
-    struct Info: AsyncParsableCommand {
+    struct Info: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract:
                 "Describe a machine: its state, system, guest agent, addresses, whether macOS lets the agent use "
@@ -281,7 +282,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         }
     }
 
-    struct Suspend: AsyncParsableCommand {
+    struct Suspend: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "Save a running machine's memory and devices to its bundle and turn it off.",
             discussion: """
@@ -481,7 +482,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         }
     }
 
-    struct SignIn: AsyncParsableCommand {
+    struct SignIn: AsyncParsableCommand, CommandExitStatuses {
+        static let exitStatuses = [ExitStatus.checkFailed]
+
         static let configuration = CommandConfiguration(
             commandName: "sign-in",
             abstract: "Type the account's password at a macOS or Windows machine's login or lock screen.",
@@ -500,7 +503,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         func run() async throws {
             let verification = try await makeService().signIn(machine, assumingLocked: locked)
             print(verification)
-            if verification.status == .failed { throw ExitCode.failure }
+            if verification.status == .failed {
+                throw CommandLineFailure.checkFailed(Explanation(problem: verification.evidence))
+            }
         }
     }
 
@@ -529,20 +534,19 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         var machine: String
 
         @Option(help: "console, worker or events.")
-        var source = "console"
+        var source = LogSourceArgument(.console)
 
         @Option(help: "How much of the end to print, in bytes.")
         var bytes = 64 * 1024
 
         func run() async throws {
-            guard let source = MachineLogSource(rawValue: source) else {
-                throw ValidationError("The source is console, worker or events.")
-            }
-            print(try await makeService().log(source, of: machine, limit: bytes))
+            print(try await makeService().log(source.source, of: machine, limit: bytes))
         }
     }
 
-    struct Events: AsyncParsableCommand {
+    struct Events: AsyncParsableCommand, JSONCommand {
+        static let form = JSONForm.lines
+
         static let configuration = CommandConfiguration(
             abstract:
                 "Print machines' events: state changes, resumes from saved memory, the guest agent, the login screen, "
@@ -569,7 +573,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 }
                 for event in events {
                     if output.json {
-                        try output.printJSON(event)
+                        try output.printLine(event)
                     } else {
                         printNow("#\(event.sequence)  \(event.date.formatted(.iso8601))  \(event.name)  \(event.kind)")
                     }
@@ -585,7 +589,7 @@ func addresses(of info: GuestInfo) -> String {
 }
 
 // A suspended machine is refused, naming how it resumes or its memory is discarded, unless `includingSuspended`
-// (ADR-0064).
+// (ADR-0064); a stopped one with the action that starts it (ADR-0130).
 func runningMachine(_ text: String, in service: any VirtualMachineService, includingSuspended: Bool = false)
     async throws -> VirtualMachineStatus
 {
@@ -598,5 +602,23 @@ func runningMachine(_ text: String, in service: any VirtualMachineService, inclu
     if let refusal = named.lazy.compactMap(\.suspendedRefusal).first {
         throw ServiceFailure(explanation: refusal)
     }
-    throw ValidationError("No running virtual machine matches \"\(text)\".")
+    guard let stopped = named.first else { throw ServiceError.noSuchMachine(text) }
+    throw ServiceError.machineNotRunning(stopped.name)
+}
+
+struct LogSourceArgument: ExpressibleByArgument {
+    var source: MachineLogSource
+
+    init(_ source: MachineLogSource) {
+        self.source = source
+    }
+
+    init?(argument: String) {
+        guard let source = MachineLogSource(rawValue: argument) else { return nil }
+        self.source = source
+    }
+
+    static var allValueStrings: [String] { MachineLogSource.allCases.map(\.rawValue) }
+
+    var defaultValueDescription: String { source.rawValue }
 }

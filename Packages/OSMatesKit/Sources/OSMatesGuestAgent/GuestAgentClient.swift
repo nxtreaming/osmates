@@ -92,6 +92,9 @@ public final class GuestAgentClient: GuestAgent {
         let state: ProcessState = try await channel.call(
             "process/wait", WaitParams(process: process, waitMs: Self.milliseconds(wait)),
             timeout: wait + GuestRequest.waitMargin)
+        if let signal = state.signal, !GuestProcessLimits.signals.contains(signal) {
+            throw channel.violation("The agent named signal \(signal).")
+        }
         return GuestProcessState(
             isRunning: state.running, exitCode: state.exitCode, signal: state.signal, timedOut: state.timedOut)
     }

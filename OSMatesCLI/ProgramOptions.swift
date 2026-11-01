@@ -46,6 +46,10 @@ struct ProgramOptions: ParsableArguments {
         help: "Which code of a program built for several architectures runs.")
     var architecture: Architecture?
 
+    func validate() throws {
+        _ = try variables()
+    }
+
     func variables() throws -> [String: String] {
         var variables: [String: String] = [:]
         for entry in environment {

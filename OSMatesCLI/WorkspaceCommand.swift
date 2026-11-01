@@ -11,7 +11,7 @@ struct WorkspaceCommand: AsyncParsableCommand {
         abstract: "Copy a folder into a machine, and take the guest's changes to it back as a git patch.",
         subcommands: [Push.self, Diff.self])
 
-    struct Push: AsyncParsableCommand {
+    struct Push: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "Copy a folder of the Mac into a running machine as its workspace.",
             discussion: """
@@ -59,7 +59,7 @@ struct WorkspaceCommand: AsyncParsableCommand {
         }
     }
 
-    struct Diff: AsyncParsableCommand {
+    struct Diff: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "Take what the guest changed in the machine's workspace as a git patch and a report.",
             discussion: """
@@ -74,18 +74,19 @@ struct WorkspaceCommand: AsyncParsableCommand {
         @Argument(help: "The machine's name or identifier.")
         var machine: String
 
-        @Option(help: "Where the patch goes; default <machine>-<time>.patch here.")
-        var output: String?
+        @Option(
+            name: .customLong("output"), help: "Where the patch goes; default <machine>-<time>.patch here.")
+        var destination: String?
 
-        @OptionGroup var options: OutputOptions
+        @OptionGroup var output: OutputOptions
 
         func run() async throws {
-            let path = VirtualMachineCommand.Copy.absolute(output ?? WorkspaceDiffResult.defaultName(for: machine))
+            let path = VirtualMachineCommand.Copy.absolute(destination ?? WorkspaceDiffResult.defaultName(for: machine))
             let service = makeService()
             let job = try await service.startJob(.workspaceDiff(machine: machine, output: path))
             guard case .workspaceDiff(let diff) = try result(of: try await follow(job, in: service)) else { return }
-            if options.json {
-                try options.printJSON(diff)
+            if output.json {
+                try output.printJSON(diff)
                 return
             }
             print(VirtualMachineToolbox.describe(diff))

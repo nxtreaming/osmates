@@ -39,7 +39,9 @@ extension VirtualMachineToolbox {
         -> MCPToolOutcome
     {
         guard let id = ApprovalID(state) else {
-            return .result(.failure("The retry's requestState names no question of OSMates."))
+            return .result(
+                .failure(
+                    Explanation(problem: "The retry's requestState names no question of OSMates.", kind: .wrongInput)))
         }
         if let action = context.inputResponses[MCPInputRequired.key]?["action"]?.stringValue, action != "accept" {
             return .result(.failure(Self.notOpened(id)))
@@ -51,12 +53,12 @@ extension VirtualMachineToolbox {
         _ id: ApprovalID, _ name: String, _ arguments: [String: JSONValue], _ context: MCPCallContext,
         waiting wait: Duration, pending ticket: ApprovalTicket?
     ) async -> MCPToolOutcome {
-        guard let access else { return .result(.failure(Self.pendingText(ticket, id))) }
+        guard let access else { return .result(.failure(Self.pending(ticket, id))) }
         let outcome: ApprovalOutcome
         do {
             outcome = try await access.waitForApproval(id, waiting: wait)
         } catch {
-            return .result(.failure(GuestData.text(of: error)))
+            return .result(.failure(Explanation(error)))
         }
         var plain = context
         plain.requestState = nil
@@ -68,30 +70,41 @@ extension VirtualMachineToolbox {
             return .inputRequired(
                 MCPInputRequired(url: nil, message: Self.approvalMessage(current), requestState: id.description))
         case .pending(let current):
-            return .result(.failure(Self.pendingText(current, id)))
+            return .result(.failure(Self.pending(current, id)))
         case .denied:
             return .result(
                 .failure(
-                    "The person did not allow it. OSMates does not ask again about it for 10 minutes; ask the person "
-                        + "in your conversation instead."))
+                    Explanation(
+                        code: ServiceError.EncodedCase.approvalRefused.rawValue,
+                        problem: "The person did not allow it. OSMates does not ask again about it for 10 minutes.",
+                        suggestion: "Ask the person in your conversation instead.")))
         case .expired:
             return .result(
-                .failure("Nobody answered within 10 minutes. Call again with the same arguments to ask again."))
+                .failure(
+                    Explanation(
+                        code: ServiceError.EncodedCase.approvalExpired.rawValue,
+                        problem: "Nobody answered within 10 minutes.",
+                        suggestion: "Call again with the same arguments to ask again.", kind: .temporary)))
         }
     }
 
-    static func pendingText(_ ticket: ApprovalTicket?, _ id: ApprovalID) -> String {
+    // The ticket's words when the call has it; a retry knows only the question's id.
+    static func pending(_ ticket: ApprovalTicket?, _ id: ApprovalID) -> Explanation {
         guard let ticket else {
-            return "OSMates is asking the person on the Mac (question \(id)). Call again with the same arguments once "
-                + "they answered."
+            return Explanation(
+                code: ServiceError.EncodedCase.approvalPending.rawValue,
+                problem: "OSMates is asking the person on the Mac (question \(id)).",
+                suggestion: "Call again with the same arguments once they answered.", kind: .temporary)
         }
-        return ServiceError.approvalPending(ticket).description
+        return ServiceError.approvalPending(ticket).explanation
     }
 
     // A decline only means the link was not opened: the question stays (ADR-0077 point 8).
-    static func notOpened(_ id: ApprovalID) -> String {
-        "The link to OSMates' question was not opened. The question (\(id)) stays open in OSMates on this Mac for up "
-            + "to 10 minutes, and the person can answer it there; call again with the same arguments then."
+    static func notOpened(_ id: ApprovalID) -> Explanation {
+        Explanation(
+            problem: "The link to OSMates' question was not opened. The question (\(id)) stays open in OSMates on this "
+                + "Mac for up to 10 minutes, and the person can answer it there.",
+            suggestion: "Call again with the same arguments then.", kind: .temporary)
     }
 
     func acquireControl(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {

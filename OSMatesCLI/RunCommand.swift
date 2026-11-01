@@ -5,7 +5,9 @@ import OSMatesClients
 import OSMatesDomain
 import OSMatesMCP
 
-struct RunCommand: AsyncParsableCommand {
+struct RunCommand: AsyncParsableCommand, CommandExitStatuses {
+    static let exitStatuses: [ExitStatus] = [.program, .timedOut, .signal, .ownFailure]
+
     static let configuration = CommandConfiguration(
         commandName: "run",
         abstract: "Run a program in a throwaway clone of a machine.",
@@ -18,10 +20,11 @@ struct RunCommand: AsyncParsableCommand {
             With --desktop, a clone at its login screen is signed in first with the source's password. The source \
             machine does not change. The program's output streams here as it comes. A clone that boots slowly is \
             waited for while it writes to its disks, up to 10 minutes, and a program whose guest agent does not answer \
-            is followed as `vm exec` follows one. This command exits with the program's exit status, 128 plus the \
-            signal that ended it, 124 when it ran out of time, and 125 when the run failed, with the reason. Control-C \
-            stops it and deletes the clone; one the person took control of stays, without its workspace. A macOS \
-            clone is refused while two macOS machines run, unless --queue has it wait for one of them to stop.
+            is followed as `vm exec` follows one. This command exits with the program's exit status, 1 for one \
+            outside 0 to 255 as a Windows program's can be, 128 plus the signal that ended it, 124 when it ran out \
+            of time, and 125 when the run failed, with the reason. Control-C stops it and deletes the clone; one the \
+            person took control of stays, without its workspace. A macOS clone is refused while two macOS machines \
+            run, unless --queue has it wait for one of them to stop.
             """
     )
 
@@ -60,22 +63,30 @@ struct RunCommand: AsyncParsableCommand {
     @Argument(help: "The program and its arguments, after --.")
     var arguments: [String] = []
 
-    func run() async throws {
+    func validate() throws {
         guard !arguments.isEmpty else { throw ValidationError("Name the program to run after --.") }
         guard diff == nil || workspace != nil else { throw ValidationError("--diff goes with --workspace.") }
-        let request = RunRequest(
+        _ = try runRequest()
+    }
+
+    func runRequest() throws -> RunRequest {
+        RunRequest(
             source: machine, snapshot: snapshot, process: try program.request(arguments),
             copiesIn: try copiesIn.map { try Self.copy($0, guestFirst: false) },
             copiesOut: try copiesOut.map { try Self.copy($0, guestFirst: true) },
             workspace: try workspace.map(Self.workspace), diffOutput: diff.map(VirtualMachineCommand.Copy.absolute),
             queue: queue)
+    }
+
+    func run() async throws {
+        let request = try runRequest()
         try await exitingOnOwnFailure {
             let service = makeService()
             let job = try await service.startJob(.run(request))
             async let output: Void = stream(job.id, from: service)
             let status = try await follow(job, in: service)
             try await output
-            guard case .run(let run) = try result(of: status, failing: CommandLineRecovery.ownFailure) else { return }
+            guard case .run(let run) = try result(of: status) else { return }
             for copied in run.copiedOut {
                 printError("Copied \(copied.bytes) bytes to \(copied.destination). \(copied.verification)")
             }
@@ -86,7 +97,7 @@ struct RunCommand: AsyncParsableCommand {
             if let warning = run.readiness?.warning {
                 printError(warning.description)
             }
-            let code = processExitCode(run.exit)
+            let code = ExitStatus.status(of: run.exit)
             if code != 0 { throw ExitCode(code) }
         }
     }

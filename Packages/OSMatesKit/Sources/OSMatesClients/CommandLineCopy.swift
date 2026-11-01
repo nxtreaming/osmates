@@ -17,37 +17,37 @@ public enum CommandLineCopy {
 
     // Running it again settles an unfinished update at this path (ADR-0093 point 15), never another copy.
     public static func exitStatus(meeting daemon: ServiceIdentity, launchPath: URL, runsAProgram: Bool) -> Int32 {
-        guard isOtherCopy(daemon, launchPath: launchPath) else { return CommandLineRecovery.temporary }
-        return runsAProgram ? CommandLineRecovery.ownFailure : CommandLineRecovery.exitStatus(for: .failed)
+        guard isOtherCopy(daemon, launchPath: launchPath) else { return ExitStatus.temporary.status }
+        return runsAProgram ? ExitStatus.ownFailure.status : ExitStatus.failed.status
     }
 
-    public static func lines(own: (version: String, app: String), daemon: ServiceIdentity, use: Use) -> [String] {
+    // Code otherBuild, as the service error osmatesd answered with; the steps reach the copy that runs the service.
+    public static func failure(own: (version: String, app: String), daemon: ServiceIdentity, use: Use)
+        -> (explanation: Explanation, steps: [CommandLineStep])
+    {
         let other = CommandLineLink.command(ofApp: URL(filePath: daemon.application, directoryHint: .isDirectory))
         let command = CommandLineRecovery.word(other.path(percentEncoded: false))
-        let copies =
-            "osmates is OSMates \(own.version) at \(own.app), and OSMates \(daemon.build.version) at "
-            + "\(daemon.application) runs the service."
-        var lines = [
-            problem((use == .agent ? "This " : "this ") + copies, use: use),
-            "Use the osmates of the copy that runs the service.",
-        ]
+        let explanation = Explanation(
+            code: ServiceError.EncodedCase.otherBuild.rawValue,
+            problem: "This osmates is OSMates \(own.version) at \(own.app), and OSMates \(daemon.build.version) at "
+                + "\(daemon.application) runs the service.",
+            suggestion: "Use the osmates of the copy that runs the service.")
         switch use {
         case .command(let arguments, let link):
-            lines.append(
-                "To run this command with it: \(([command] + arguments.map(CommandLineRecovery.word)).joined(separator: " "))"
-            )
-            if let link {
-                lines.append("To point osmates at it: ln -sfn \(command) \(link)")
+            let run = ([command] + arguments.map(CommandLineRecovery.word)).joined(separator: " ")
+            let point = link.map {
+                CommandLineStep(purpose: "point osmates at it", command: "ln -sfn \(command) \($0)")
             }
+            return (
+                explanation,
+                [CommandLineStep(purpose: "run this command with it", command: run)] + [point].compactMap(\.self)
+            )
         case .agent:
-            lines.append("To register this agent with it: \(command) mcp install <client>")
+            return (
+                explanation,
+                [CommandLineStep(purpose: "register this agent with it", command: "\(command) mcp install <client>")]
+            )
         }
-        return lines
-    }
-
-    // `osmates: ` before a command's first line, as CommandLineRecovery has it; an agent's tool result has none.
-    public static func problem(_ text: String, use: Use) -> String {
-        use == .agent ? text : "osmates: \(text)"
     }
 
     // The link's shell word when `path`, the path the process was started by, is a link in home's .local/bin.

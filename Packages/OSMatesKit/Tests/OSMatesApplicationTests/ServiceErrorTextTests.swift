@@ -163,4 +163,31 @@ import Testing
         let decoding = DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "osmcanary"))
         #expect(ServiceError.text(of: decoding).pieces == [.guest(String(describing: decoding))])
     }
+
+    @Test func aStoppedMachineSaysHowToStartIt() {
+        let explanation = ServiceError.machineNotRunning("dev").explanation
+        #expect(explanation.text.description == "dev is not running. Start it first.")
+        #expect(explanation.actions == [.start(machine: "dev", withoutNetwork: false, queue: false)])
+        #expect(explanation.kind == .failed)
+    }
+
+    @Test func aCancelledJobAndAnUnreachableServiceFail() {
+        let job = JobID()
+        #expect(ServiceError.jobCancelled(job).explanation.text.description == "Job \(job) was cancelled.")
+        let unreachable = ServiceError.serviceUnreachable("Couldn't communicate with a helper application.")
+        #expect(unreachable.explanation.kind == .failed && unreachable.explanation.actions.isEmpty)
+        #expect(unreachable.explanation.problem.quotesGuest, "the transport's words are of unknown origin")
+    }
+
+    // An adapter's error that stands for a service error is explained as that case.
+    @Test func aConvertibleErrorIsExplainedAsItsCase() {
+        struct Unreachable: ServiceErrorConvertible {
+            var serviceError: ServiceError? { .serviceUnreachable("refused") }
+        }
+        struct Other: ServiceErrorConvertible {
+            var serviceError: ServiceError? { nil }
+        }
+        #expect(Explanation(Unreachable()).code == "serviceUnreachable")
+        #expect(Explanation(Other()).code == nil)
+    }
 }

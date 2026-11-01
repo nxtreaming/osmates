@@ -32,6 +32,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case noSuchMachine(String)
     case machineExists(String)
     case machineRunning(String)
+    // The machine exists and is stopped, where the request needs it running.
+    case machineNotRunning(String)
     case imageUnavailable(String)
     case storageFailed(String)
     case noSuchSnapshot(String)
@@ -63,6 +65,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // The ref names no element the guest holds now, and why (ADR-0058).
     case staleElement(ref: String, reason: String)
     case noSuchJob(String)
+    // A followed job someone cancelled, or the command's own Control-C (ADR-0031).
+    case jobCancelled(JobID)
     case noSuchRecording(String)
     // The Keychain has no password for the machine's account.
     case noPassword(machine: String)
@@ -171,6 +175,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case updatePending(String)
     // The other process is of another build and read nothing but the bootstrap (ADR-0093 point 3).
     case otherBuild(ServiceIdentity)
+    // The client could not reach osmatesd at all, and why (ADR-0130).
+    case serviceUnreachable(String)
     // A process other than the machine's worker of this osmatesd holds its bundle (ADR-0093 point 14).
     case machineInUse(String, holder: WorkerLock)
     // An agent's request that the audit trail cannot record, and why (ADR-0098 point 7).
@@ -269,12 +275,9 @@ extension ServiceError: CustomStringConvertible {
         words.description
     }
 
-    // The case's name as its synthesized Codable writes it, the one key of its object, which the audit trail records.
+    // The audit trail records it, and the explanation gives it as its code (ADR-0130).
     public var caseName: String {
-        guard let data = try? JSONEncoder().encode(self),
-            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let name = object.keys.first
-        else { return "error" }
-        return name
+        encodedCase.rawValue
     }
 
     // The machine osmatesd answers for, where the agent's channel could not name it (ADR-0104).
@@ -437,6 +440,10 @@ extension ServiceError: CustomStringConvertible {
             Self.said("A machine named \"\(name)\" already exists.")
         case .machineRunning(let name):
             Explanation(problem: "\(name) is running.", suggestion: "Stop it first.")
+        case .machineNotRunning(let name):
+            Explanation(
+                problem: "\(name) is not running.", suggestion: "Start it first.",
+                actions: [.start(machine: name, withoutNetwork: false, queue: false)])
         case .imageUnavailable(let reason):
             Self.said("The image is unavailable: \(reason)")
         case .storageFailed(let reason):
@@ -499,6 +506,8 @@ extension ServiceError: CustomStringConvertible {
                 suggestion: "Read the elements again.")
         case .noSuchJob(let job):
             Self.said("There is no job \(job); jobs are kept for an hour after they end, and until osmatesd restarts.")
+        case .jobCancelled(let job):
+            Self.said("Job \(job) was cancelled.")
         case .noSuchRecording(let recording):
             Self.said("There is no recording \(recording); each is kept 14 days.")
         case .noPassword(let machine):
@@ -699,6 +708,10 @@ extension ServiceError: CustomStringConvertible {
                 "Open OSMates to finish the update.")
         case .otherBuild(let identity):
             Self.waits("\(identity) is another build of OSMates than this program's.")
+        case .serviceUnreachable(let reason):
+            Explanation(
+                problem: "osmatesd cannot be reached: \(guest: Self.ending(reason)).",
+                suggestion: "Open OSMates if it is not open, then try again.")
         case .machineInUse(let name, let holder):
             Explanation(
                 problem: "\(name) runs in a worker of OSMates \(holder.build ?? "of another build") (process "

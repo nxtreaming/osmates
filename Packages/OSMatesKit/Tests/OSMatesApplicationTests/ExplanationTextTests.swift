@@ -52,9 +52,10 @@ import Testing
         }.joined()
     }
 
-    @Test func eachCaseIsSampledOnce() {
-        let kinds = ServiceErrorSamples.all.map(ServiceErrorSamples.kind(of:))
-        #expect(kinds == ServiceErrorSamples.Kind.allCases)
+    @Test func everyCaseIsSampled() {
+        for code in ServiceError.EncodedCase.allCases {
+            #expect(!ServiceErrorSamples.samples(of: code).isEmpty, "\(code)")
+        }
     }
 
     // decision 4's kinds: what can work later with nothing changed, and a wrong file, image or frame (ADR-0108).

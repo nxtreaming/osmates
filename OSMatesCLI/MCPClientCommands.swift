@@ -74,7 +74,7 @@ extension MCPCommand {
         }
     }
 
-    struct Clients: AsyncParsableCommand {
+    struct Clients: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "List the AI agents osmates can register with, and the profile each has.")
 

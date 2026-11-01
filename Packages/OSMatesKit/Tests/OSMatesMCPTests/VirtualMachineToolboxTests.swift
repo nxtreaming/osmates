@@ -581,6 +581,27 @@ import Testing
         #expect(output["structuredContent"]?["end"] == true)
     }
 
+    // A cancelled job's status fails with jobCancelled and keeps the job and its state (ADR-0130).
+    @Test func aCancelledJobsStatusSaysSo() async throws {
+        try await startMachine()
+        control.guest.endless = ["count"]
+        let started = try await harness.callTool("vm_exec", ["vm": "alpine", "argv": ["count"], "background": true])
+        let job = try #require(started["structuredContent"]?["job"])
+        _ = try await harness.callTool("job_cancel", ["job": job])
+
+        var status = JSONValue.null
+        for _ in 0..<20 where status["structuredContent"]?["state"] != "cancelled" {
+            status = try await harness.callTool("job_status", ["job": job, "wait_seconds": 1])
+        }
+
+        #expect(status["isError"] == true)
+        let fields = try #require(status["structuredContent"])
+        #expect(fields["job"] == job)
+        #expect(fields["state"] == "cancelled")
+        #expect(fields["error"]?["code"] == "jobCancelled")
+        #expect(fields["error"]?["kind"] == "failed")
+    }
+
     @Test func writesGuestFilesAndVerifiesThem() async throws {
         try await startMachine()
 
@@ -590,6 +611,24 @@ import Testing
         #expect(result["isError"] == nil)
         #expect(result["structuredContent"]?["verification"]?["status"] == "verified")
         #expect(control.guest[file: "/etc/motd"] == Data("hello".utf8))
+    }
+
+    // A check that failed keeps the tool's fields and adds `error`, without a code (ADR-0130).
+    @Test func aWriteThatReadsBackOtherBytesFailsWithItsFields() async throws {
+        try await startMachine()
+        control.guest.corrupt(writesTo: "/etc/motd")
+
+        let result = try await harness.callTool(
+            "vm_write_file", ["vm": "alpine", "path": "/etc/motd", "content": "hello"])
+
+        #expect(result["isError"] == true)
+        let fields = try #require(result["structuredContent"])
+        #expect(fields["path"] == "/etc/motd")
+        #expect(fields["bytes"] == 5)
+        #expect(fields["verification"]?["status"] == "failed")
+        #expect(fields["error"]?["kind"] == "failed")
+        #expect(fields["error"]?["code"] == nil)
+        #expect(fields["error"]?["message"]?.stringValue?.contains("another SHA-256") == true, "\(fields)")
     }
 
     @Test func readsTextAndBinaryFiles() async throws {
@@ -854,6 +893,8 @@ import Testing
         #expect(!text(shown).contains("Windows"), "\(text(shown))")
         #expect(refused["isError"] == true && text(refused).contains("without a scale"), "\(text(refused))")
         #expect(failed["isError"] == true, "\(text(failed))")
+        #expect(failed["structuredContent"]?["result"] != nil, "a failed check keeps the tool's fields")
+        #expect(failed["structuredContent"]?["verification"]?["status"] == "failed")
         #expect(text(failed).contains("could not change to 1600 x 1000: \(kept)"), "\(text(failed))")
         #expect(
             control.displayResizes == [DisplaySpec(width: 1280, height: 800), DisplaySpec(width: 1600, height: 1000)])

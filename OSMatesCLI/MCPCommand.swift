@@ -99,7 +99,9 @@ enum Handoff {
         if !resumed, let installed = AppSignature.build(ofApp: CommandBuild.launchPath), installed == daemon.build {
             return .handOver
         }
-        return .result(.failure(await CommandBuild.explain(daemon, use: .agent).joined(separator: "\n")))
+        let (explanation, steps) = await CommandBuild.explain(daemon, use: .agent)
+        let trail = steps.map { "To \($0.purpose): \($0.command)" }.joined(separator: " ")
+        return .result(MCPRecovery.result(explanation, trail: steps.isEmpty ? nil : HostText(host: trail)))
     }
 
     // Returns only when the exec failed, with why.

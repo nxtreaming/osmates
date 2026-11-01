@@ -1,6 +1,7 @@
 import ArgumentParser
 import Foundation
 import OSMatesApplication
+import OSMatesClients
 import OSMatesDomain
 import OSMatesVision
 
@@ -27,6 +28,10 @@ struct PointArguments: ParsableArguments {
 struct ModifierOptions: ParsableArguments {
     @Option(help: "Keys to hold, joined by +, such as shift or ctrl+alt.")
     var holding: String?
+
+    func validate() throws {
+        _ = try modifiers()
+    }
 
     func modifiers() throws -> Set<KeyModifier> {
         guard let holding else { return [] }
@@ -92,7 +97,9 @@ func perform(_ actions: [InputAction], on machine: MachineArgument, frame: Frame
 }
 
 extension VirtualMachineCommand {
-    struct Resize: AsyncParsableCommand {
+    struct Resize: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
+        static let exitStatuses = [ExitStatus.checkFailed]
+
         static let configuration = CommandConfiguration(
             abstract: "Change the size of a machine's display, and a Windows machine's scale.",
             discussion: """
@@ -126,7 +133,9 @@ extension VirtualMachineCommand {
             } else {
                 print(result.verification)
             }
-            if result.verification.status == .failed { throw ExitCode.failure }
+            if result.verification.status == .failed {
+                throw CommandLineFailure.checkFailed(Explanation(problem: result.verification.evidence))
+            }
         }
     }
 
@@ -150,7 +159,7 @@ extension VirtualMachineCommand {
         }
     }
 
-    struct Text: AsyncParsableCommand {
+    struct Text: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "Print the text on a machine's screen, each line with its box in display pixels.")
 
@@ -172,7 +181,9 @@ extension VirtualMachineCommand {
         }
     }
 
-    struct Wait: AsyncParsableCommand {
+    struct Wait: AsyncParsableCommand, CommandExitStatuses {
+        static let exitStatuses = [ExitStatus.checkFailed]
+
         static let configuration = CommandConfiguration(
             abstract: "Wait until a machine's screen changes, or until it is still.",
             discussion: "Prints the frame it ended at, and fails when the time ran out first.")
@@ -215,7 +226,10 @@ extension VirtualMachineCommand {
             if let undrawn = wait.state.undrawn, !wait.isSatisfied {
                 printError("OSMates cannot see the screen: \(undrawn)")
             }
-            if !wait.isSatisfied { throw ExitCode.failure }
+            if !wait.isSatisfied {
+                throw CommandLineFailure.checkFailed(
+                    Explanation(problem: "The display was not \(until.rawValue) within \(timeout) seconds."))
+            }
         }
     }
 
@@ -290,17 +304,21 @@ extension VirtualMachineCommand {
 
         @OptionGroup var target: MachineArgument
 
-        @Argument(help: "Keys to press in order, each a key with optional modifiers joined by +.")
-        var keys: [String]
+        @Argument(
+            help: "Keys to press in order, each a key with optional modifiers joined by +.",
+            transform: VirtualMachineCommand.Key.keystroke)
+        var keys: [Keystroke]
 
         @Option(help: "Times to press them.")
         var repeating = 1
 
+        static func keystroke(_ text: String) throws -> Keystroke {
+            guard let keystroke = Keystroke(text) else { throw ValidationError("\"\(text)\" is not a key.") }
+            return keystroke
+        }
+
         func run() async throws {
-            let keystrokes = try keys.map { text in
-                guard let keystroke = Keystroke(text) else { throw ValidationError("\"\(text)\" is not a key.") }
-                return InputAction.press(keystroke)
-            }
+            let keystrokes = keys.map(InputAction.press)
             try await perform(Array(repeating: keystrokes, count: max(1, repeating)).flatMap { $0 }, on: target)
         }
     }

@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 // A record as one line of the trail, which ends with the hash of the line without it (ADR-0098 point 4).
@@ -39,6 +40,19 @@ import Testing
         let value = try #require(changed.range(of: Data(#""dev""#.utf8))).lowerBound
         changed[value + 1] = UInt8(ascii: "X")
         #expect(try AuditLine.parse(changed).get().intact == false)
+    }
+
+    // Escaped before it is hashed, so the stored line is one line to any splitter and still verifies (ADR-0130).
+    @Test func aLineSeparatorInANameStaysInItsLine() throws {
+        var record = Self.record
+        record.machine = AuditMachine(name: HostileGuest.lineBreaking)
+        let (line, hash) = try AuditLine.encode(record)
+        let text = String(decoding: line, as: UTF8.self)
+        #expect(!text.unicodeScalars.contains { $0.value == 0x2028 || $0.value == 0x2029 })
+        #expect(text.split(whereSeparator: \.isNewline).count == 1)
+        let parsed = try AuditLine.parse(line.dropLast()).get()
+        #expect(parsed.intact && parsed.hash == hash)
+        #expect(parsed.record == record)
     }
 
     @Test func escapesAGuestNewlineAndBidiControl() throws {

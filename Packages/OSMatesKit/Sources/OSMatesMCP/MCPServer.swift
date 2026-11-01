@@ -65,8 +65,9 @@ public struct MCPToolResult: Sendable {
         self.isError = isError
     }
 
-    public static func failure(_ message: String) -> MCPToolResult {
-        MCPToolResult(content: [.text(message)], isError: true)
+    // Every failure carries `error` in its structured content (ADR-0130).
+    public static func failure(_ explanation: Explanation) -> MCPToolResult {
+        MCPRecovery.result(explanation)
     }
 
     var json: JSONValue {
@@ -728,7 +729,10 @@ public actor MCPServer {
             throw HandOver()
         case .handOver:
             let result = MCPToolResult.failure(
-                "OSMates was updated while this session ran; restart the client's OSMates server.")
+                Explanation(
+                    code: ServiceError.EncodedCase.otherBuild.rawValue,
+                    problem: "OSMates was updated while this session ran.",
+                    suggestion: "Restart the client's OSMates server.", kind: .temporary))
             return complete(result.json, isModern: request.isModern, cached: nil)
         case .result(let result):
             return complete(result.json, isModern: request.isModern, cached: nil)
@@ -793,7 +797,12 @@ public actor MCPServer {
             while true {
                 guard let task = await toolbox.task(id) else { throw unknown }
                 if task.state != .running {
-                    let result = task.result ?? .failure("The task was cancelled.")
+                    let result =
+                        task.result
+                        ?? MCPRecovery.result(
+                            JobID(id).map { ServiceError.jobCancelled($0).explanation }
+                                ?? Explanation(problem: "The task was cancelled."),
+                            merging: ["job": .string(id), "state": "cancelled"])
                     return result.json.merging(["_meta": [Self.relatedTaskKey: ["taskId": .string(id)]]])
                 }
                 try await Task.sleep(for: .milliseconds(Self.pollInterval / 4))

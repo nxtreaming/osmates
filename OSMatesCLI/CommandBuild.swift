@@ -18,27 +18,44 @@ enum CommandBuild {
     }
 
     // The app at this command's path was replaced while it started.
-    struct Updated: Error, CustomStringConvertible {
-        var description: String { "OSMates was updated while this command started; run it again." }
+    static let updated = CommandLineFailure.otherBuild(
+        Explanation(
+            code: ServiceError.EncodedCase.otherBuild.rawValue,
+            problem: "OSMates was updated while this command started.", suggestion: "Run it again.",
+            kind: .temporary),
+        steps: [], status: ExitStatus.temporary.status)
+
+    static func failure(meeting daemon: ServiceIdentity, runsAProgram: Bool) async -> CommandLineFailure {
+        let (explanation, steps) = await explain(daemon, use: use)
+        return .otherBuild(
+            explanation, steps: steps,
+            status: CommandLineCopy.exitStatus(meeting: daemon, launchPath: launchPath, runsAProgram: runsAProgram))
     }
 
     // At this path, the daemon is the installed build or the earlier one an update waits to end (ADR-0093 point 15).
-    static func explain(_ daemon: ServiceIdentity, use: CommandLineCopy.Use) async -> [String] {
+    static func explain(_ daemon: ServiceIdentity, use: CommandLineCopy.Use) async
+        -> (explanation: Explanation, steps: [CommandLineStep])
+    {
         if CommandLineCopy.isOtherCopy(daemon, launchPath: launchPath) {
             let version = own.build?.version ?? "unknown"
-            return CommandLineCopy.lines(own: (version, DisplayPath.bare(launchPath)), daemon: daemon, use: use)
+            return CommandLineCopy.failure(own: (version, DisplayPath.bare(launchPath)), daemon: daemon, use: use)
         }
+        let code = ServiceError.EncodedCase.otherBuild.rawValue
         if let installed = AppSignature.build(ofApp: launchPath), installed == daemon.build {
-            let text = "osmatesd was updated to \(daemon.build.version) while this ran; run the command again."
-            return [CommandLineCopy.problem(text, use: use)]
+            let problem = "osmatesd was updated to \(daemon.build.version) while this ran."
+            return (
+                Explanation(code: code, problem: problem, suggestion: "Run the command again.", kind: .temporary), []
+            )
         }
         let plan = try? await XPCUpdateService(connection: .commandLine(build: signature)).plan()
         let holders = plan?.holding.map(\.name) ?? []
         let held = holders.isEmpty ? "" : " It still runs \(holders.joined(separator: ", "))."
-        let text =
-            "OSMates was updated, and osmatesd \(daemon.build.version) still runs from \(daemon.application).\(held) "
-            + "Open OSMates to finish the update."
-        return [CommandLineCopy.problem(text, use: use)]
+        let problem =
+            "OSMates was updated, and osmatesd \(daemon.build.version) still runs from \(daemon.application).\(held)"
+        return (
+            Explanation(
+                code: code, problem: problem, suggestion: "Open OSMates to finish the update.", kind: .temporary), []
+        )
     }
 
     static var use: CommandLineCopy.Use {

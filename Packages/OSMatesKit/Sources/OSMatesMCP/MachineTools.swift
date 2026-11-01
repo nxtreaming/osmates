@@ -372,15 +372,11 @@ extension VirtualMachineToolbox {
     }
 
     private static func describe(_ latency: SoundLatency) -> String {
-        "latency \(milliseconds(latency.osmates)) ms of OSMates' and \(milliseconds(latency.device)) ms of the device's"
+        "latency \(latency.osmates) of OSMates' and \(latency.device) of the device's"
     }
 
     private static func seconds(_ frames: UInt64) -> String {
         String(format: "%.1f", Double(frames) / 48_000)
-    }
-
-    private static func milliseconds(_ duration: Duration) -> Int {
-        Int((Double(duration / .microseconds(1)) / 1000).rounded())
     }
 
     // The agent's identity, its answer, its problem and the screen, whose words are the guest's.
@@ -896,22 +892,24 @@ extension VirtualMachineToolbox {
                 " The guest lays its screen out again for a moment: screen_wait until stable, then take a new "
                 + "screenshot; coordinates are of the new size."
         }
-        return MCPToolResult(
-            content: [.text(text)],
-            structuredContent: [
-                "result": try GuestData.json(result, marking: []),
-                "verification": try JSONValue(encoding: verification),
-            ],
-            isError: verification.status == .failed)
+        return MCPRecovery.checked(
+            MCPToolResult(
+                content: [.text(text)],
+                structuredContent: [
+                    "result": try GuestData.json(result, marking: []),
+                    "verification": try JSONValue(encoding: verification),
+                ]),
+            verification)
     }
 
     func signIn(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let name = try Self.string(arguments, "vm")
         let verification = try await service.signIn(name, assumingLocked: arguments["locked"]?.boolValue ?? false)
-        return MCPToolResult(
-            content: [.text("Sign-in to \(name). \(verification)")],
-            structuredContent: ["verification": try JSONValue(encoding: verification)],
-            isError: verification.status == .failed)
+        return MCPRecovery.checked(
+            MCPToolResult(
+                content: [.text("Sign-in to \(name). \(verification)")],
+                structuredContent: ["verification": try JSONValue(encoding: verification)]),
+            verification)
     }
 
     func snapshot(_ arguments: [String: JSONValue], _ context: MCPCallContext) async throws -> MCPToolOutcome {

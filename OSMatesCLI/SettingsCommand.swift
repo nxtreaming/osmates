@@ -113,7 +113,7 @@ extension PortForward.Key {
 }
 
 extension VirtualMachineCommand {
-    struct Settings: AsyncParsableCommand {
+    struct Settings: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             commandName: "set",
             abstract: "Change a machine's settings, at once when it runs.",

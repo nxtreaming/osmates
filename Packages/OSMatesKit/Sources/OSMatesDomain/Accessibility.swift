@@ -223,11 +223,12 @@ public struct AccessibilityTree: Codable, Hashable, Sendable {
     public var walked: Int
     public var listed: Int
     public var truncation: AccessibilityTruncation?
-    public var elapsed: Duration
+    public var elapsed: Milliseconds
 
     public init(
         displayWidth: Int, displayHeight: Int, scope: AccessibilityScope, elements: [AccessibilityElement],
-        walked: Int, listed: Int? = nil, truncation: AccessibilityTruncation? = nil, elapsed: Duration = .zero
+        walked: Int, listed: Int? = nil, truncation: AccessibilityTruncation? = nil,
+        elapsed: Milliseconds = .milliseconds(0)
     ) {
         self.displayWidth = displayWidth
         self.displayHeight = displayHeight
@@ -291,7 +292,7 @@ public struct AccessibilityTree: Codable, Hashable, Sendable {
         guard truncation != .elements || walked == request.maximumElements else {
             throw AccessibilityError.invalidTree("a cut at \(walked) of \(request.maximumElements) elements")
         }
-        guard elapsed >= .zero, elapsed <= request.timeout + AccessibilityLimits.lateness else {
+        guard elapsed.count >= 0, elapsed.duration <= request.timeout + AccessibilityLimits.lateness else {
             throw AccessibilityError.invalidTree("a walk of \(elapsed)")
         }
         var previous: Int?

@@ -15,7 +15,7 @@ struct AgentsCommand: AsyncParsableCommand {
         subcommands: [List.self, Allow.self, Revoke.self],
         defaultSubcommand: List.self)
 
-    struct List: AsyncParsableCommand {
+    struct List: AsyncParsableCommand, JSONCommand {
         // Named, so that --experimental-dump-help gives it as the default subcommand.
         static let configuration = CommandConfiguration(
             commandName: "list",

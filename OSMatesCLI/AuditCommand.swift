@@ -1,7 +1,9 @@
 import ArgumentParser
 import Darwin
 import Foundation
+import OSMatesAPI
 import OSMatesApplication
+import OSMatesClients
 import OSMatesDomain
 import OSMatesXPC
 
@@ -19,12 +21,16 @@ struct AuditCommand: AsyncParsableCommand {
         subcommands: [Show.self, Machines.self, Verify.self],
         defaultSubcommand: Show.self)
 
-    struct Show: AsyncParsableCommand {
+    struct Show: AsyncParsableCommand, JSONCommand {
+        // The trail's own lines, as stored, one record a line; a line that is no record passes as it is.
+        static let form = JSONForm.lines
+
         static let configuration = CommandConfiguration(
             commandName: "show",
             abstract: "Show the trail, or a machine's records, oldest first, or newest first with --newest-first.",
             discussion: """
-                --newest-first reads the trail from its end back, which takes no machine or session.
+                --newest-first reads the trail from its end back, which takes no machine or session. --json prints \
+                the trail's own lines as stored, one record a line.
                 """)
 
         @Argument(help: "A machine's name or identifier, also once it is deleted.")
@@ -33,8 +39,10 @@ struct AuditCommand: AsyncParsableCommand {
         @Option(help: "Only the records of this session, as `<pid>@<start>` from a record's `by`.")
         var session: String?
 
-        @Option(help: "Only the records from this time on, such as 2026-10-28 or 2026-10-28T07:03:12Z.")
-        var since: String?
+        @Option(
+            help: "Only the records from this time on, such as 2026-10-28 or 2026-10-28T07:03:12Z.",
+            transform: AuditCommand.Show.date)
+        var since: Date?
 
         @Flag(help: "Show the newest records first.")
         var newestFirst = false
@@ -42,8 +50,7 @@ struct AuditCommand: AsyncParsableCommand {
         @Option(help: "Show at most this many records.")
         var limit: Int?
 
-        @Flag(help: "Print the trail's own lines, one JSON object a line.")
-        var json = false
+        @OptionGroup var output: OutputOptions
 
         func validate() throws {
             guard !newestFirst || (machine == nil && session == nil) else {
@@ -55,7 +62,7 @@ struct AuditCommand: AsyncParsableCommand {
         func run() async throws {
             let service = makeService()
             var query = AuditQuery(
-                machine: machine, session: session, since: try since.map(Self.date), newestFirst: newestFirst)
+                machine: machine, session: session, since: since, newestFirst: newestFirst)
             var left = limit ?? .max
             var next: AuditCursor?
             repeat {
@@ -63,7 +70,7 @@ struct AuditCommand: AsyncParsableCommand {
                 let page = try await service.auditRecords(query)
                 next = page.next
                 for entry in page.entries {
-                    if json {
+                    if output.json {
                         printNow(entry.text)
                     } else if case .success(let parsed) = AuditLine.parse(Data(entry.text.utf8)) {
                         printNow(parsed.record.description)
@@ -91,7 +98,7 @@ struct AuditCommand: AsyncParsableCommand {
         }
     }
 
-    struct Machines: AsyncParsableCommand {
+    struct Machines: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "List every machine in the trail, deleted ones and throwaway clones among them.")
 
@@ -126,7 +133,9 @@ struct AuditCommand: AsyncParsableCommand {
         }
     }
 
-    struct Verify: AsyncParsableCommand {
+    struct Verify: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
+        static let exitStatuses = [ExitStatus.checkFailed]
+
         static let configuration = CommandConfiguration(
             abstract: "Check the trail's chain, its heads in the system log and copies kept elsewhere.",
             discussion: """
@@ -183,7 +192,9 @@ struct AuditCommand: AsyncParsableCommand {
                 }
             }
             if count > 0 {
-                throw ExitCode.failure
+                throw CommandLineFailure.checkFailed(
+                    Explanation(
+                        problem: count == 1 ? "The check found a problem." : "The check found \(count) problems."))
             }
         }
 

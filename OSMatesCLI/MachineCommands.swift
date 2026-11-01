@@ -6,7 +6,7 @@ import OSMatesMCP
 import OSMatesXPC
 
 extension VirtualMachineCommand {
-    struct Create: AsyncParsableCommand {
+    struct Create: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "Create a machine from an image.",
             discussion: """
@@ -139,10 +139,10 @@ extension VirtualMachineCommand {
             if iso != nil, ipsw != nil {
                 throw ValidationError("Name one installation file: --iso for Windows or --ipsw for macOS.")
             }
+            let reference = try Self.reference(image)
             if checksum != nil {
-                guard case .url? = try? ImageReference(image) else {
-                    throw ValidationError("--checksum goes with an https --image URL.")
-                }
+                guard case .url = reference else { throw ValidationError("--checksum goes with an https --image URL.") }
+                _ = try Self.checksum(checksum)
             }
             if userData != nil, [RestoreImage.catalogID, WindowsInstallation.catalogID].contains(image) {
                 throw ValidationError("--user-data is for Linux machines.")
@@ -154,12 +154,7 @@ extension VirtualMachineCommand {
 
         func run() async throws {
             let service = makeService()
-            let reference: ImageReference
-            do {
-                reference = try ImageReference(image)
-            } catch {
-                throw ValidationError(MachineRequestProblem(.image, error).description)
-            }
+            let reference = try Self.reference(image)
             var imagePath: String?
             if case .path(let path) = reference {
                 imagePath = path
@@ -194,6 +189,22 @@ extension VirtualMachineCommand {
             }
         }
 
+        static func reference(_ image: String) throws -> ImageReference {
+            do {
+                return try ImageReference(image)
+            } catch {
+                throw ValidationError(MachineRequestProblem(.image, error).description)
+            }
+        }
+
+        static func checksum(_ text: String?) throws -> ImageChecksum? {
+            do {
+                return try text.map(ImageChecksum.init(parsing:))
+            } catch {
+                throw ValidationError(MachineRequestProblem(.image, error).description)
+            }
+        }
+
         // The image's defaults where the options say nothing. A path or a URL makes a Linux machine from a disk image
         // (ADR-0090).
         private func machineRequest(
@@ -208,11 +219,7 @@ extension VirtualMachineCommand {
             if case .url(let url) = reference {
                 request.imageURL = url
             }
-            do {
-                request.checksum = try checksum.map(ImageChecksum.init(parsing:))
-            } catch {
-                throw ValidationError(MachineRequestProblem(.image, error).description)
-            }
+            request.checksum = try Self.checksum(checksum)
             if let userData {
                 let path = URL(filePath: (userData as NSString).expandingTildeInPath)
                 do {
@@ -249,7 +256,7 @@ extension VirtualMachineCommand {
         }
     }
 
-    struct Clone: AsyncParsableCommand {
+    struct Clone: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "Make a new machine from another, or from one of its snapshots, without copying its disk.",
             discussion: """
@@ -334,7 +341,7 @@ extension VirtualMachineCommand {
         }
     }
 
-    struct Compact: AsyncParsableCommand {
+    struct Compact: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract:
                 "Rewrite a stopped machine's disk image in fewer pieces, so snapshots and clones pause it for less time.",
@@ -377,7 +384,7 @@ extension VirtualMachineCommand {
         }
     }
 
-    struct Images: AsyncParsableCommand {
+    struct Images: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "List the images machines can be created from, with their defaults.")
 

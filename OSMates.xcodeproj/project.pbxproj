@@ -53,6 +53,7 @@
 		1B0000000000000000000038 /* OSMatesSSH in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000038 /* OSMatesSSH */; };
 		1B0000000000000000000039 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000039 /* OSMatesPlatform */; };
 		1B000000000000000000003A /* OSMatesLicensing in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000003A /* OSMatesLicensing */; };
+		1B000000000000000000003B /* OSMatesAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 1A000000000000000000003B /* OSMatesAPI */; };
 		1B0000000000000000000041 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000041 /* OSMatesDomain */; };
 		1B0000000000000000000042 /* OSMatesTesting in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000042 /* OSMatesTesting */; };
 		1B0000000000000000000043 /* OSMatesImages in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000043 /* OSMatesImages */; };
@@ -290,6 +291,7 @@
 				1B0000000000000000000038 /* OSMatesSSH in Frameworks */,
 				1B0000000000000000000039 /* OSMatesPlatform in Frameworks */,
 				1B000000000000000000003A /* OSMatesLicensing in Frameworks */,
+				1B000000000000000000003B /* OSMatesAPI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -506,6 +508,7 @@
 				1A0000000000000000000038 /* OSMatesSSH */,
 				1A0000000000000000000039 /* OSMatesPlatform */,
 				1A000000000000000000003A /* OSMatesLicensing */,
+				1A000000000000000000003B /* OSMatesAPI */,
 			);
 			productName = osmates;
 			productReference = 0F0000000000000000000031 /* osmates */;
@@ -1358,6 +1361,10 @@
 		1A000000000000000000003A /* OSMatesLicensing */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesLicensing;
+		};
+		1A000000000000000000003B /* OSMatesAPI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesAPI;
 		};
 		1A0000000000000000000041 /* OSMatesDomain */ = {
 			isa = XCSwiftPackageProductDependency;

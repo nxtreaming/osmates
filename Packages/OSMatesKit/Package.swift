@@ -25,6 +25,8 @@ let package = Package(
         .library(name: "OSMatesPresentation", targets: ["OSMatesPresentation"]),
         .library(name: "OSMatesSSH", targets: ["OSMatesSSH"]),
         .library(name: "OSMatesSBOM", targets: ["OSMatesSBOM"]),
+        // The API's reference, which only `osmates api-reference` and the tests build (ADR-0130).
+        .library(name: "OSMatesAPI", targets: ["OSMatesAPI"]),
         .library(name: "OSMatesAudio", targets: ["OSMatesAudio"]),
         .library(name: "OSMatesVideo", targets: ["OSMatesVideo"]),
         // For the app and the CLI only: no other process reads a license (ADR-0095).
@@ -54,6 +56,7 @@ let package = Package(
         .target(name: "OSMatesPresentation", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesSBOM"]),
         .target(name: "OSMatesSSH", dependencies: ["OSMatesDomain"]),
         .target(name: "OSMatesSBOM", dependencies: ["OSMatesDomain"]),
+        .target(name: "OSMatesAPI", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         // What runs on Core Audio's realtime threads, with function effects checked as errors: the SDK's realtime-safe
         // initializers are C and Objective-C only (ADR-0099).
         .target(
@@ -125,6 +128,9 @@ let package = Package(
             name: "OSMatesGuestAgentTests",
             dependencies: ["OSMatesGuestAgent", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(name: "OSMatesTestingTests", dependencies: ["OSMatesTesting"]),
+        .testTarget(
+            name: "OSMatesAPITests", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesTesting"],
+            resources: [.copy("Fixtures")]),
         .testTarget(
             name: "OSMatesAudioTests", dependencies: ["OSMatesAudio", "OSMatesAudioRealtime", "OSMatesDomain"]),
         .testTarget(name: "OSMatesVideoTests", dependencies: ["OSMatesVideo", "OSMatesApplication", "OSMatesDomain"]),

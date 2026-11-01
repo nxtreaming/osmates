@@ -4,7 +4,7 @@ import OSMatesApplication
 import OSMatesDomain
 import OSMatesXPC
 
-struct StatusCommand: AsyncParsableCommand {
+struct StatusCommand: AsyncParsableCommand, JSONCommand {
     static let configuration = CommandConfiguration(
         commandName: "status",
         abstract: "Show whether osmatesd is running, the build it runs, the shared networks it owns, whether Time "

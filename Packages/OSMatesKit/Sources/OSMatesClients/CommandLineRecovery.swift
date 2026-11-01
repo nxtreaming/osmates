@@ -3,14 +3,45 @@ import OSMatesDomain
 
 // A failure as the command line prints it (ADR-0104): `osmates: <problem>`, with the guest's words escaped and cut
 // (ADR-0102), the suggestion, then `To <purpose>: <command>` per action, with `<placeholders>` for what the reader
-// gives, and the exit status its kind gives.
+// gives, and the exit status its kind gives. With --json, one line instead: the error object (ADR-0130).
 public enum CommandLineRecovery {
-    // sysexits(3): EX_DATAERR, the input data was incorrect; EX_TEMPFAIL, the request can be tried again later.
-    public static let wrongInput: Int32 = 65
-    public static let temporary: Int32 = 75
-    public static let failed: Int32 = 1
-    // As timeout(1): a command that runs a program fails itself with 125, apart from the program's status (ADR-0071).
-    public static let ownFailure: Int32 = 125
+    // Standard error's lines and the status. A failed check printed its result, which says what failed.
+    public static func render(_ failure: CommandLineFailure, json: Bool) -> (lines: [String], status: Int32) {
+        if json {
+            let line = (try? CommandLineJSON.line(error(for: failure))).map { String(decoding: $0, as: UTF8.self) }
+            return ([line ?? #"{"error":{"actions":[],"kind":"failed","message":"osmates failed."}}"#], failure.status)
+        }
+        if case .checkFailed = failure {
+            return ([], failure.status)
+        }
+        let steps = failure.steps.map { "To \($0.purpose): \($0.command)" }
+        return (lines(for: failure.explanation) + steps, failure.status)
+    }
+
+    public static func error(for failure: CommandLineFailure) -> CommandLineError {
+        let explanation = failure.explanation
+        let steps = failure.steps.map {
+            CommandLineError.Action(purpose: $0.purpose, destructive: false, command: $0.command)
+        }
+        return CommandLineError(
+            error: CommandLineError.Body(
+                code: explanation.code, kind: explanation.kind, message: explanation.text.description,
+                actions: explanation.actions.map(action(for:)) + steps))
+    }
+
+    // A page is its URL and Login Items is where the purpose says; anything else is a command.
+    public static func action(for action: RecoveryAction) -> CommandLineError.Action {
+        switch action {
+        case .openPage(let link):
+            CommandLineError.Action(
+                purpose: action.purpose, destructive: action.isDestructive, url: link.url.absoluteString)
+        case .openLoginItems:
+            CommandLineError.Action(purpose: action.purpose, destructive: action.isDestructive)
+        default:
+            CommandLineError.Action(
+                purpose: action.purpose, destructive: action.isDestructive, command: command(for: action))
+        }
+    }
 
     public static func lines(for explanation: Explanation) -> [String] {
         ["osmates: \(explanation.problem)"] + [explanation.suggestion].compactMap(\.self)
@@ -48,9 +79,9 @@ public enum CommandLineRecovery {
 
     public static func exitStatus(for kind: ProblemKind) -> Int32 {
         switch kind {
-        case .temporary: temporary
-        case .wrongInput: wrongInput
-        case .failed: failed
+        case .temporary: ExitStatus.temporary.status
+        case .wrongInput: ExitStatus.wrongInput.status
+        case .failed: ExitStatus.failed.status
         }
     }
 

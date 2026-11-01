@@ -42,7 +42,7 @@ public struct Explanation: Codable, Hashable, Sendable, CustomStringConvertible,
     }
 }
 
-public enum ProblemKind: String, Codable, Hashable, Sendable {
+public enum ProblemKind: String, CaseIterable, Codable, Hashable, Sendable {
     case failed
     // The same request can work later with nothing changed.
     case temporary

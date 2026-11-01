@@ -122,13 +122,14 @@ extension VirtualMachineToolbox {
             digest.sha256 == written
             ? Verification(.verified, "The guest agent reads back \(digest.size) bytes with the same SHA-256.")
             : Verification(.failed, "The guest agent reads back \(digest.size) bytes with another SHA-256.")
-        return MCPToolResult(
-            content: [.text("Wrote \(data.count) bytes to \(path) in \(machine.name). \(verification)")],
-            structuredContent: [
-                "path": .string(path), "bytes": .number(Double(data.count)),
-                "verification": try JSONValue(encoding: verification),
-            ],
-            isError: verification.status == .failed)
+        return MCPRecovery.checked(
+            MCPToolResult(
+                content: [.text("Wrote \(data.count) bytes to \(path) in \(machine.name). \(verification)")],
+                structuredContent: [
+                    "path": .string(path), "bytes": .number(Double(data.count)),
+                    "verification": try JSONValue(encoding: verification),
+                ]),
+            verification)
     }
 
     // MARK: - Clipboard (ADR-0045)

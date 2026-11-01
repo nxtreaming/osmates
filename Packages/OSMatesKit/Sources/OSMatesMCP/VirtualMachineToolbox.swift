@@ -58,7 +58,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
         recognizer: any TextRecognizer, profile: AgentProfile = .full, session: Int32,
         openFile: @escaping @Sendable (String) throws -> HandedFile,
         otherBuild: @escaping @Sendable (ServiceIdentity) async -> MCPToolOutcome = {
-            .result(.failure(ServiceError.otherBuild($0).description))
+            .result(.failure(ServiceError.otherBuild($0).explanation))
         }
     ) {
         self.otherBuild = otherBuild
@@ -77,7 +77,10 @@ public struct VirtualMachineToolbox: MCPToolbox {
 
     public func call(_ name: String, arguments: [String: JSONValue], context: MCPCallContext) async -> MCPToolOutcome {
         guard Self.allows(profile, name) else {
-            return .result(.failure("\(name) is not available to the \(profile.rawValue) profile."))
+            return .result(
+                .failure(
+                    Explanation(
+                        problem: "\(name) is not available to the \(profile.rawValue) profile.", kind: .wrongInput)))
         }
         if let state = context.requestState {
             return await retry(name, arguments, context, state: state)
@@ -135,18 +138,15 @@ public struct VirtualMachineToolbox: MCPToolbox {
             case "job_cancel": return .result(try await cancelJob(arguments))
             case "control_acquire": return .result(try await acquireControl(arguments))
             case "control_release": return .result(try await releaseControl(arguments))
-            default: return .result(.failure("\(name) is not an OSMates tool."))
+            default:
+                return .result(.failure(Explanation(problem: "\(name) is not an OSMates tool.", kind: .wrongInput)))
             }
         } catch ServiceError.approvalPending(let ticket) where asking {
             return await ask(ticket, name, arguments, context)
         } catch ServiceError.otherBuild(let identity) {
             return await otherBuild(identity)
-        } catch let error as ServiceError {
-            return .result(MCPRecovery.result(error.explanation))
-        } catch let failure as ServiceFailure {
-            return .result(MCPRecovery.result(failure.explanation))
         } catch {
-            return .result(.failure(GuestData.text(of: error)))
+            return .result(.failure(Self.explanation(of: error)))
         }
     }
 
@@ -357,11 +357,21 @@ public struct VirtualMachineToolbox: MCPToolbox {
     }
 }
 
+// Arguments a tool cannot take: wrong input, without a code (ADR-0130).
 struct ToolError: Error {
     var message: String
 
     init(_ message: String) {
         self.message = message
+    }
+}
+
+extension VirtualMachineToolbox {
+    static func explanation(of error: any Error) -> Explanation {
+        if let error = error as? ToolError {
+            return Explanation(problem: error.message, kind: .wrongInput)
+        }
+        return Explanation(error)
     }
 }
 

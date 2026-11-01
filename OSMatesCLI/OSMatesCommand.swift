@@ -6,6 +6,7 @@ import OSMatesApplication
 import OSMatesClients
 import OSMatesDomain
 import OSMatesXPC
+import Synchronization
 
 // Entry point of `osmates`, the command-line client of `osmatesd`.
 @main
@@ -19,35 +20,64 @@ struct OSMatesCommand: AsyncParsableCommand {
             StatusCommand.self, VirtualMachineCommand.self, SnapshotCommand.self, JobCommand.self, RunCommand.self,
             WorkspaceCommand.self, SSHCommand.self, SSHConfigCommand.self, SSHProxyCommand.self, MCPCommand.self,
             AgentsCommand.self, LicenseCommand.self, AuditCommand.self, RecordingsCommand.self,
-            DiagnosticsCommand.self, BackupsCommand.self,
+            DiagnosticsCommand.self, BackupsCommand.self, APIReferenceCommand.self,
         ]
     )
 
-    // A command that meets osmatesd of another build, or that started while OSMates was replaced, says what to do
-    // (ADR-0093 point 15, ADR-0127 point 6). osmatesd's failures print their explanation and exit by kind (ADR-0104).
+    // A parse error stays ArgumentParser's text and 64, even with --json; anything else is one failure path (ADR-0130).
     static func main() async {
+        var command: any ParsableCommand
         do {
-            var command = try parseAsRoot()
-            guard CommandBuild.own.build != nil else { throw CommandBuild.Updated() }
+            command = try parseAsRoot()
+        } catch {
+            exit(withError: error)
+        }
+        let json = (command as? any JSONCommand)?.output.json ?? false
+        do {
+            guard CommandBuild.own.build != nil else { throw CommandBuild.updated }
             if var asynchronous = command as? any AsyncParsableCommand {
                 try await asynchronous.run()
             } else {
                 try command.run()
             }
-        } catch ServiceError.otherBuild(let daemon) {
-            await CommandBuild.explain(daemon, use: CommandBuild.use).forEach(printError)
-            Foundation.exit(
-                CommandLineCopy.exitStatus(meeting: daemon, launchPath: CommandBuild.launchPath, runsAProgram: false))
-        } catch let updated as CommandBuild.Updated {
-            printError("osmates: \(updated)")
-            Foundation.exit(CommandLineRecovery.temporary)
-        } catch let error as ServiceError {
-            Foundation.exit(explain(error.explanation))
-        } catch let failure as ServiceFailure {
-            Foundation.exit(explain(failure.explanation))
+        } catch let code as ExitCode {
+            Foundation.exit(code.rawValue)
+        } catch let clean as CleanExit {
+            exit(withError: clean)
         } catch {
-            exit(withError: error)
+            let failure = await failure(of: error)
+            let (lines, status) = CommandLineRecovery.render(failure, json: json)
+            lines.forEach(printError)
+            if case .interrupted = failure {
+                endByInterrupt()
+            }
+            Foundation.exit(status)
         }
+    }
+
+    // A shell that waits on a command goes on after Control-C unless the command died of SIGINT (bash(1), SIGNALS).
+    // raise(3) signals this thread, which may be a pool thread that blocks it.
+    static func endByInterrupt() {
+        fflush(nil)
+        signal(SIGINT, SIG_DFL)
+        var interrupt = sigset_t()
+        sigemptyset(&interrupt)
+        sigaddset(&interrupt, SIGINT)
+        pthread_sigmask(SIG_UNBLOCK, &interrupt, nil)
+        raise(SIGINT)
+    }
+
+    static func failure(of error: any Error) async -> CommandLineFailure {
+        if let failure = error as? CommandLineFailure {
+            return failure
+        }
+        if let refusal = error as? ValidationError {
+            return .refused(refusal.message)
+        }
+        if case .otherBuild(let daemon) = error as? ServiceError {
+            return await CommandBuild.failure(meeting: daemon, runsAProgram: false)
+        }
+        return .explained(Explanation(error))
     }
 }
 
@@ -79,16 +109,12 @@ func printError(_ message: String) {
     printNow(message, to: .standardError)
 }
 
-@discardableResult
-func explain(_ explanation: Explanation) -> Int32 {
-    CommandLineRecovery.lines(for: explanation).forEach(printError)
-    return CommandLineRecovery.exitStatus(for: explanation.kind)
-}
-
-// Follows a job to its end, printing each change of its progress to standard error, and cancels it on Control-C.
+// Prints a job's progress to standard error until it ends; Control-C cancels it, and the command exits 130 (ADR-0031).
 func follow(_ job: JobStatus, in service: XPCVirtualMachineService, quiet: Bool = false) async throws -> JobStatus {
     let id = job.id
+    let interrupted = Mutex(false)
     let interrupt = onInterrupt {
+        interrupted.withLock { $0 = true }
         Task { try? await service.cancelJob(id) }
     }
     defer { interrupt.cancel() }
@@ -105,21 +131,25 @@ func follow(_ job: JobStatus, in service: XPCVirtualMachineService, quiet: Bool 
             }
         }
     }
+    if status.state == .cancelled, interrupted.withLock({ $0 }) {
+        throw CommandLineFailure.interrupted(ServiceError.jobCancelled(id).explanation)
+    }
     return status
 }
 
-// A job that did not succeed ends the command with its explanation, and `failing`, or else its kind's status.
-func result(of status: JobStatus, failing: Int32? = nil) throws -> JobResult {
+// A job that did not succeed ends the command with its explanation; one cancelled elsewhere exits 1.
+func result(of status: JobStatus) throws -> JobResult {
     switch status.state {
     case .succeeded:
-        guard let result = status.result else { throw ValidationError("Job \(status.id) has no result.") }
+        guard let result = status.result else {
+            throw CommandLineFailure.explained(Explanation(problem: "Job \(status.id) has no result."))
+        }
         return result
     case .cancelled:
-        throw CleanExit.message("Job \(status.id) was cancelled.")
+        throw CommandLineFailure.explained(ServiceError.jobCancelled(status.id).explanation)
     case .failed, .running:
-        let explained = explain(
+        throw CommandLineFailure.explained(
             status.failure?.explanation ?? Explanation(problem: "Job \(status.id) did not finish."))
-        throw ExitCode(failing ?? explained)
     }
 }
 
@@ -143,13 +173,7 @@ private func copy(
     }
 }
 
-// 128 plus the signal that ended a program, 124 for one that ran out of time, as timeout(1) has it.
-func processExitCode(_ exit: GuestProcessState) -> Int32 {
-    if exit.timedOut { return 124 }
-    if let signal = exit.signal { return 128 + signal }
-    return exit.exitCode ?? 1
-}
-
+// The command's own failures exit 125, apart from the program's statuses; Control-C and updates keep theirs (ADR-0071).
 func exitingOnOwnFailure(_ body: () async throws -> Void) async throws {
     do {
         try await body()
@@ -158,16 +182,14 @@ func exitingOnOwnFailure(_ body: () async throws -> Void) async throws {
     } catch let error as CleanExit {
         throw error
     } catch ServiceError.otherBuild(let daemon) {
-        guard CommandLineCopy.isOtherCopy(daemon, launchPath: CommandBuild.launchPath) else {
-            throw ServiceError.otherBuild(daemon)
+        throw await CommandBuild.failure(meeting: daemon, runsAProgram: true)
+    } catch let failure as CommandLineFailure {
+        switch failure {
+        case .explained(let explanation), .ownFailure(let explanation): throw CommandLineFailure.ownFailure(explanation)
+        case .refused: throw CommandLineFailure.ownFailure(failure.explanation)
+        case .interrupted, .checkFailed, .otherBuild: throw failure
         }
-        await CommandBuild.explain(daemon, use: CommandBuild.use).forEach(printError)
-        throw ExitCode(
-            CommandLineCopy.exitStatus(meeting: daemon, launchPath: CommandBuild.launchPath, runsAProgram: true))
-    } catch let updated as CommandBuild.Updated {
-        throw updated
     } catch {
-        explain(Explanation(error))
-        throw ExitCode(CommandLineRecovery.ownFailure)
+        throw CommandLineFailure.ownFailure(Explanation(error))
     }
 }

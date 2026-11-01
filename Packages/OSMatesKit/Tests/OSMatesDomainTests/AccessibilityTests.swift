@@ -107,7 +107,7 @@ import Testing
         var display = Self.tree([Self.element()])
         display.displayWidth = 100_000
         var late = Self.tree([Self.element()])
-        late.elapsed = .seconds(9)
+        late.elapsed = .milliseconds(9000)
         var scope = Self.tree([Self.element()])
         scope.scope = .element
         var cut = Self.tree([Self.element()], walked: 10)

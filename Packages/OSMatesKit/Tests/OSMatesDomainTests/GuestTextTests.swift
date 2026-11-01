@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 // Guest text as the host prints it.
@@ -49,6 +50,16 @@ import Testing
         #expect(try JSONDecoder().decode([String: [String]].self, from: json) == ["names": names])
         let plain = try encoder.encode(["name": "OK"])
         #expect(GuestText.escapedJSON(plain) == plain)
+    }
+
+    // A line splitter sees one line per value: U+2028 and U+2029 are \u escapes too (ADR-0130).
+    @Test func escapesLineSeparators() throws {
+        let json = GuestText.escapedJSON(try JSONEncoder().encode(["name": HostileGuest.lineBreaking]))
+        let text = String(decoding: json, as: UTF8.self)
+        #expect(text.contains("\\u2028") && text.contains("\\u2029"))
+        #expect(!text.unicodeScalars.contains { $0.value == 0x2028 || $0.value == 0x2029 })
+        #expect(text.split(whereSeparator: \.isNewline).count == 1)
+        #expect(try JSONDecoder().decode([String: String].self, from: json) == ["name": HostileGuest.lineBreaking])
     }
 
     // A block keeps its lines: LF and tab stay, CR LF is LF, a lone CR is spelled out (ADR-0102).

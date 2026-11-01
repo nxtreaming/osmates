@@ -37,6 +37,17 @@ public enum MCPRecovery {
             structuredContent: .object(content), isError: true)
     }
 
+    // A check that failed keeps the tool's text and fields, and adds `error` with its evidence (ADR-0130).
+    public static func checked(_ result: MCPToolResult, _ verification: Verification) -> MCPToolResult {
+        guard verification.status == .failed else { return result }
+        var checked = result
+        checked.isError = true
+        var fields = result.structuredContent?.objectValue ?? [:]
+        fields["error"] = error(Explanation(problem: verification.evidence))
+        checked.structuredContent = .object(fields)
+        return checked
+    }
+
     public static func error(_ explanation: Explanation) -> JSONValue {
         var error: [String: JSONValue] = [
             "message": .string(GuestData.bounded(explanation.text, limit: GuestMarkup.errorLimit)),

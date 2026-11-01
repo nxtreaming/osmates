@@ -56,10 +56,10 @@ public enum MicrophoneAccess: String, Codable, Hashable, Sendable {
 
 // OSMates' share of the delay, its ring and I/O buffer, beside the Mac device's own.
 public struct SoundLatency: Codable, Hashable, Sendable {
-    public var osmates: Duration
-    public var device: Duration
+    public var osmates: Milliseconds
+    public var device: Milliseconds
 
-    public init(osmates: Duration, device: Duration) {
+    public init(osmates: Milliseconds, device: Milliseconds) {
         self.osmates = osmates
         self.device = device
     }

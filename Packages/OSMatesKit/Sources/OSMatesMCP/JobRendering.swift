@@ -10,9 +10,10 @@ extension VirtualMachineToolbox {
         case .running:
             return pending(status)
         case .cancelled:
-            return MCPToolResult(
-                content: [.text("Job \(status.id) (\(status.summary)) was cancelled.")],
-                structuredContent: ["job": .string(status.id.description), "state": "cancelled"], isError: true)
+            return MCPRecovery.result(
+                ServiceError.jobCancelled(status.id).explanation,
+                merging: ["job": .string(status.id.description), "state": "cancelled"],
+                lead: "\(host: status.summary):")
         case .failed:
             return MCPRecovery.result(
                 status.failure?.explanation ?? Explanation(problem: "It ended without a reason."),
@@ -49,8 +50,8 @@ extension VirtualMachineToolbox {
                 content.append(.text(GuestData.text(warning, budget: &budget)))
             }
             let marked = try GuestData.json(readiness)
-            fields["network"] = marked["network"] ?? .null
-            fields["clock"] = marked["clock"] ?? .null
+            fields["network"] = marked["network"]
+            fields["clock"] = marked["clock"]
         }
         var report: (text: String, json: JSONValue)?
         if let diff = run.workspace {
@@ -143,10 +144,13 @@ extension VirtualMachineToolbox {
                     result, marking: GuestFields.under("savedBefore", GuestFields.snapshot)))
                     ?? [:])
         case .transfer(let transfer):
-            return MCPToolResult(
-                content: [.text("Copied \(transfer.bytes) bytes to \(transfer.destination). \(transfer.verification)")],
-                structuredContent: (try? JSONValue(encoding: transfer)) ?? [:],
-                isError: transfer.verification.status == .failed)
+            return MCPRecovery.checked(
+                MCPToolResult(
+                    content: [
+                        .text("Copied \(transfer.bytes) bytes to \(transfer.destination). \(transfer.verification)")
+                    ],
+                    structuredContent: (try? JSONValue(encoding: transfer)) ?? [:]),
+                transfer.verification)
         case .clipboard(let copy):
             // The files' names are the guest's.
             var budget = GuestMarkup.Budget()
@@ -357,8 +361,8 @@ extension VirtualMachineToolbox {
             "stderr": GuestData.payload(errors), "timed_out": .bool(exit.timedOut),
             "verification": ["status": "verified", "evidence": "The guest agent reported how it ended."],
         ]
-        structured["exit_code"] = exit.exitCode.map { .number(Double($0)) } ?? .null
-        structured["signal"] = exit.signal.map { .number(Double($0)) } ?? .null
+        structured["exit_code"] = exit.exitCode.map { .number(Double($0)) }
+        structured["signal"] = exit.signal.map { .number(Double($0)) }
         return MCPToolResult(content: [.text(text)], structuredContent: .object(structured))
     }
 
