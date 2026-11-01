@@ -155,10 +155,11 @@ extension IntegrationTests {
             let finished = try swap.finish()
             #expect(finished.worked, "\(finished.errors)")
             let next = swap.current
-            let login = try #require(environment.loginJob, "the update registered the login job again")
+            // The finish loaded B's job anew, so launchd counts its runs from 0.
+            let login = try await environment.loginJobEnded(after: 0)
             #expect(login.parentBundleVersion == swap.nextVersion, "registered from B: \(login)")
             #expect(login.programIdentifier?.hasPrefix("Contents/Helpers/osmatesd") == true, "\(login)")
-            #expect(login.runs >= 1 && login.lastExit == "0", "\(login)")
+            #expect(login.lastExit == "0", "\(login)")
             #expect(
                 try await environment.eventually(timeout: .seconds(15)) {
                     try environment.loginLog(since: swapped).contains("already ran in this login session")

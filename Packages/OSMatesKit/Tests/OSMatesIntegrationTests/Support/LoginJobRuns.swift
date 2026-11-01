@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesDomain
 import OSMatesStorage
+import OSMatesTesting
 import Testing
 
 // The login job as launchd runs it at a login, which a test has launchd run with kickstart; removing the session record
@@ -8,30 +9,9 @@ import Testing
 extension IntegrationEnvironment {
     static let loginLabel = "com.osmates.OSMates.Login"
 
-    // What `launchctl print` says of a job. A job SMAppService registered names its program inside the app that
-    // registered it, and that app by its bundle identifier and version, not by its path.
-    struct LaunchdJob {
-        var programIdentifier: String?
-        var parentBundle: String?
-        var parentBundleVersion: String?
-        var runs: Int
-        var lastExit: String?
-        var pid: Int32?
-    }
-
     static func launchdJob(_ label: String) -> LaunchdJob? {
-        guard
-            let printed = try? IntegrationEnvironment.run(
-                URL(filePath: "/bin/launchctl"), ["print", "gui/\(getuid())/\(label)"])
-        else { return nil }
-        func value(_ key: String) -> String? {
-            printed.split(separator: "\n").lazy.map { $0.trimmingCharacters(in: .whitespaces) }
-                .first { $0.hasPrefix("\(key) = ") }.map { String($0.dropFirst(key.count + 3)) }
-        }
-        return LaunchdJob(
-            programIdentifier: value("program identifier"), parentBundle: value("parent bundle identifier"),
-            parentBundleVersion: value("parent bundle version"), runs: value("runs").flatMap { Int($0) } ?? 0,
-            lastExit: value("last exit code"), pid: value("pid").flatMap { Int32($0) })
+        (try? IntegrationEnvironment.run(URL(filePath: "/bin/launchctl"), ["print", "gui/\(getuid())/\(label)"]))
+            .map(LaunchdJob.init(printed:))
     }
 
     var loginJob: LaunchdJob? { Self.launchdJob(Self.loginLabel) }
@@ -50,6 +30,17 @@ extension IntegrationEnvironment {
         try #require(try await eventually(timeout: .seconds(10), every: .milliseconds(200)) { daemonPid == nil })
     }
 
+    // A registration or a kickstart only starts the job's run.
+    func loginJobEnded(after runs: Int) async throws -> LaunchdJob {
+        var last: LaunchdJob?
+        try #require(
+            try await eventually(timeout: .seconds(60), every: .milliseconds(200)) {
+                last = loginJob
+                return last?.hasEnded(after: runs) == true
+            }, "the login job ran and ended: \(last.map { "\($0)" } ?? "not registered")")
+        return try #require(last)
+    }
+
     // launchd runs the job's program with its arguments, as at a login; it has ended when this returns.
     @discardableResult
     func runLoginJob(asANewLogin: Bool) async throws -> LaunchdJob {
@@ -58,12 +49,7 @@ extension IntegrationEnvironment {
         }
         let before = try #require(loginJob, "the login job is registered").runs
         try run(URL(filePath: "/bin/launchctl"), "kickstart", "gui/\(getuid())/\(Self.loginLabel)")
-        try #require(
-            try await eventually(timeout: .seconds(60), every: .milliseconds(200)) {
-                guard let job = loginJob else { return false }
-                return job.runs > before && job.pid == nil
-            }, "the login job ran and ended")
-        return try #require(loginJob)
+        return try await loginJobEnded(after: before)
     }
 
     // The login job's lines since `date`, from the unified log, each outcome with the executable it ran.
