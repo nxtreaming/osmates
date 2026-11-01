@@ -227,8 +227,8 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { openTerminal.exists && openTerminal.isEnabled })
         XCTAssertFalse(app.buttons["toolbar.showWindow"].exists)
         let address = app.staticTexts["detail.ssh.address"]
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { IPv4Address(Self.text(of: address)) != nil })
-        let command = Self.text(of: app.staticTexts["detail.ssh.command"])
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { IPv4Address(UITestSupport.text(of: address)) != nil })
+        let command = UITestSupport.text(of: app.staticTexts["detail.ssh.command"])
         XCTAssertTrue(command == "ssh \(name)" || command.hasSuffix("osmates' ssh \(name)"), command)
     }
 
@@ -249,11 +249,6 @@ final class LibraryUITests: XCTestCase {
                 ((try? UITestSupport.osmates("vm", "exec", name, "--", "who")) ?? "").contains("pts/")
             }, "no ssh session in the guest")
         try UITestSupport.osmates("vm", "stop", name)
-    }
-
-    @MainActor
-    private static func text(of element: XCUIElement) -> String {
-        (element.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? element.label
     }
 
     @MainActor
@@ -347,8 +342,8 @@ final class LibraryUITests: XCTestCase {
         }
 
         XCTAssertTrue(footer.waitForExistence(timeout: 10))
-        XCTAssertEqual(footer.label, "OSMates \(bundle.releaseVersion) beta")
-        XCTAssertEqual(app.links["library.knownIssues"].label, "Known Issues")
+        XCTAssertEqual(UITestSupport.text(of: footer), "OSMates \(bundle.releaseVersion) beta")
+        XCTAssertEqual(UITestSupport.text(of: app.links["library.knownIssues"]), "Known Issues")
     }
 
     // ADR-0104: two macOS guests at once, so it runs only with the owner's exception to one guest at a time.
@@ -372,7 +367,7 @@ final class LibraryUITests: XCTestCase {
         let alert = app.sheets.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10))
         XCTAssertTrue(alert.buttons["OK"].exists)
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
         alert.buttons["library.waitToStart"].click()
         XCTAssertTrue(app.staticTexts["Waiting to Start"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["library.cancelStart"].exists)
@@ -386,6 +381,6 @@ final class LibraryUITests: XCTestCase {
         let name = try machine()
         select(name)
 
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
     }
 }

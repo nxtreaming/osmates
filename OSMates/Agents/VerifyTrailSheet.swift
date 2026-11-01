@@ -34,6 +34,7 @@ struct VerifyTrailSheet: View {
         }
         .padding(20)
         .frame(width: 560, height: 440)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("agents.verify")
         .task {
             await model.verify()

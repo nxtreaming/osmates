@@ -36,6 +36,7 @@ struct UpdatePendingView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("update.pending")
     }
 

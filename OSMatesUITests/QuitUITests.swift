@@ -265,7 +265,7 @@ final class EngineQuitUITests: EngineWindowUITestCase {
         quitFromTheKeyboard()
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
 
-        try worker.performAccessibilityAudit()
+        try UITestSupport.audit(worker)
 
         worker.typeKey(.escape, modifierFlags: [])
     }
@@ -294,7 +294,7 @@ final class TestGuestQuitUITests: TestGuestWindowUITestCase {
 
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
         XCTAssertTrue(sheet.staticTexts["Shut down “\(machineName)”?"].exists)
-        let text = sheet.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", "names no place for its memory"))
+        let text = sheet.staticTexts.matching(UITestSupport.texts("CONTAINS", "names no place for its memory"))
         XCTAssertTrue(text.firstMatch.exists)
         XCTAssertTrue(sheet.buttons["Shut Down"].exists && sheet.buttons["Cancel"].exists)
         XCTAssertFalse(sheet.buttons["Suspend"].exists)
@@ -348,7 +348,7 @@ final class TestGuestMemoryQuitUITests: TestGuestWindowUITestCase {
 
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
         XCTAssertTrue(sheet.staticTexts["Shut down “\(machineName)”?"].exists)
-        let text = sheet.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", "its guest agent has not told"))
+        let text = sheet.staticTexts.matching(UITestSupport.texts("CONTAINS", "its guest agent has not told"))
         XCTAssertTrue(text.firstMatch.exists)
         XCTAssertTrue(sheet.buttons["Shut Down"].exists && sheet.buttons["Cancel"].exists)
         XCTAssertFalse(sheet.buttons["Suspend"].exists)
@@ -461,6 +461,6 @@ final class QuitSettingsUITests: XCTestCase {
     func testGeneralPanePassesTheAccessibilityAudit() throws {
         _ = openGeneral()
 
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
     }
 }

@@ -64,7 +64,7 @@ final class AppLinkUITests: XCTestCase {
         let machine = try machine()
         app.open(try link(machine, "activity"))
 
-        XCTAssertTrue(app.tables["agents.activity.table"].waitForExistence(timeout: 30))
+        _ = UITestSupport.activityTable(of: app, timeout: 30)
         let name = try XCTUnwrap(made.last)
         XCTAssertTrue(app.menuButtons["agents.activity.machine"].label.contains(name))
     }

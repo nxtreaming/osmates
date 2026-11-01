@@ -94,7 +94,7 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.daemonProcess() != nil }, "osmatesd without a click")
         XCTAssertFalse(app.buttons["library.register"].exists)
         let running = app.staticTexts.containing(
-            NSPredicate(format: "value CONTAINS 'keeps them running after you quit OSMates'")
+            UITestSupport.texts("CONTAINS", "keeps them running after you quit OSMates")
         ).firstMatch
         XCTAssertTrue(running.waitForExistence(timeout: 10))
         XCTAssertNotNil(recordedBuild())
@@ -122,8 +122,8 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
         let create = element("welcome.create")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { create.isEnabled })
-        let offer = app.staticTexts.containing(NSPredicate(format: "value CONTAINS 'without a desktop'")).firstMatch
-        let words = try XCTUnwrap(offer.value as? String)
+        let offer = app.staticTexts.containing(UITestSupport.texts("CONTAINS", "without a desktop")).firstMatch
+        let words = UITestSupport.text(of: offer)
         let name = try XCTUnwrap(words.firstMatch(of: #/^([a-z0-9-]+): /#).map { String($0.output.1) }, words)
         made.append(name)
 
@@ -183,7 +183,7 @@ final class OnboardingUITests: XCTestCase {
         defer { copy.terminate() }
 
         let words = copy.staticTexts.containing(
-            NSPredicate(format: "value CONTAINS 'Move OSMates to the Applications folder'")
+            UITestSupport.texts("CONTAINS", "Move OSMates to the Applications folder")
         ).firstMatch
         XCTAssertTrue(copy.descendants(matching: .any)["welcome.sheet"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(words.waitForExistence(timeout: 10))
@@ -252,7 +252,7 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertFalse(element("welcome.updates").exists)
         XCTAssertTrue(element("welcome.noReports").exists, "a Debug build has no OSMatesReportsURL")
         XCTAssertFalse(element("welcome.crashReports").exists)
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
         closeTheWelcome()
     }
 

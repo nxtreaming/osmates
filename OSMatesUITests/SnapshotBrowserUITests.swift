@@ -39,7 +39,7 @@ final class SnapshotBrowserUITests: XCTestCase {
 
     @MainActor
     private func snapshotRow(_ name: String, in window: XCUIElement) -> XCUIElement {
-        window.outlines["snapshots.list"].cells.containing(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        window.outlines["snapshots.list"].cells.containing(UITestSupport.texts("BEGINSWITH", name)).firstMatch
     }
 
     @MainActor
@@ -56,7 +56,7 @@ final class SnapshotBrowserUITests: XCTestCase {
         let warm = snapshotRow("warm", in: window)
         XCTAssertTrue(warm.waitForExistence(timeout: 10))
         XCTAssertTrue(snapshotRow("clean", in: window).exists)
-        XCTAssertTrue(warm.label.contains("Disk"), warm.label)
+        XCTAssertTrue(UITestSupport.text(of: warm).contains("Disk"), UITestSupport.text(of: warm))
     }
 
     @MainActor
@@ -81,7 +81,7 @@ final class SnapshotBrowserUITests: XCTestCase {
         let alert = app.sheets.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         XCTAssertTrue(
-            alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "saves the disk first"))
+            alert.staticTexts.containing(UITestSupport.texts("CONTAINS", "saves the disk first"))
                 .firstMatch.exists)
         alert.buttons["Cancel"].click()
 

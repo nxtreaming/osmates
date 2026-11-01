@@ -635,10 +635,11 @@ that a module never shadows an Apple framework of the same name.
   ([ADR-0055](adr/0055-windows-suite-on-a-base-install.md) point 11). A platform
   limitation is kept as a `withKnownIssue` canary, which fails once Apple fixes it. The app's UI tests use XCTest
   and XCUIAutomation, as Apple advises for UI tests, in `UITests.xctestplan`; `make uitest` runs them against the
-  signed build and needs Automation Mode
-  ([ADR-0047](adr/0047-library-window-and-machine-creator.md)); the machine window's tests need no other machine
-  running ([ADR-0048](adr/0048-the-machine-window.md)). `make contract` runs real MCP clients against a machine; they call models, so it runs
-  on request, and nightly once the repository names a self-hosted runner ([ADR-0036](adr/0036-mcp-surface.md)).
+  signed build, with a test runner signed without App Sandbox, which it checks, and no other test process running,
+  and needs Automation Mode ([ADR-0047](adr/0047-library-window-and-machine-creator.md) point 16); the machine
+  window's tests need no other machine running ([ADR-0048](adr/0048-the-machine-window.md)). `make contract` runs
+  real MCP clients against a machine; they call models, so it runs on request, and nightly once the repository names a
+  self-hosted runner ([ADR-0036](adr/0036-mcp-surface.md)).
 - **Project file:** edit it in Xcode. Source files need no project change, because folders are synchronized and
   the package is a folder of the project ([ADR-0006](adr/0006-project-structure-and-tooling.md),
   [ADR-0038](adr/0038-xcode-test-plan.md)).

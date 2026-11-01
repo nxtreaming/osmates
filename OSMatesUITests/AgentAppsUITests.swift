@@ -54,25 +54,28 @@ final class AgentAppsUITests: XCTestCase {
         window.buttons["agents.apps.cursor.connect"].click()
         let connect = sheet()
         XCTAssertTrue(
-            connect.staticTexts.containing(NSPredicate(format: "value CONTAINS %@", helper)).firstMatch.exists,
+            connect.staticTexts.containing(UITestSupport.texts("CONTAINS", helper)).firstMatch.exists,
             "the + lines name this build's osmates")
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
         connect.buttons["agents.connect.apply"].click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.cursorEntry()) != nil })
         XCTAssertEqual(try cursorEntry()?["command"] as? String, helper)
         XCTAssertEqual(try cursorEntry()?["args"] as? [String], ["mcp"])
-        XCTAssertTrue(window.staticTexts["Connected with Full tools"].waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            window.descendants(matching: .any).matching(UITestSupport.texts("CONTAINS", "Connected with Full tools"))
+                .firstMatch.waitForExistence(timeout: 10))
 
         window.buttons["agents.apps.cursor.connect"].click()
         let change = sheet()
         change.radioButtons["Read Only"].click()
         XCTAssertTrue(
-            change.staticTexts.containing(NSPredicate(format: "value CONTAINS %@", "read-only")).firstMatch
+            change.staticTexts.containing(UITestSupport.texts("CONTAINS", "read-only")).firstMatch
                 .waitForExistence(timeout: 5))
-        let removed = change.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Removed:"))
+        let removed = change.staticTexts.matching(UITestSupport.texts("BEGINSWITH", "Removed:"))
         XCTAssertEqual(removed.count, 1, "only the arguments change")
-        XCTAssertTrue(removed.firstMatch.label.contains("\"args\""), removed.firstMatch.label)
-        XCTAssertEqual(change.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Added:")).count, 1)
+        let line = UITestSupport.text(of: removed.firstMatch)
+        XCTAssertTrue(line.contains("\"args\""), line)
+        XCTAssertEqual(change.staticTexts.matching(UITestSupport.texts("BEGINSWITH", "Added:")).count, 1)
         change.buttons["agents.connect.apply"].click()
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) {
@@ -103,7 +106,7 @@ final class AgentAppsUITests: XCTestCase {
         window.buttons["agents.apps.claude-code.connect"].click()
         let connect = sheet()
         XCTAssertTrue(
-            connect.staticTexts.containing(NSPredicate(format: "value CONTAINS %@", "mcp add-json -s user osmates"))
+            connect.staticTexts.containing(UITestSupport.texts("CONTAINS", "mcp add-json -s user osmates"))
                 .firstMatch.exists)
         connect.buttons["agents.connect.apply"].click()
         XCTAssertTrue(
@@ -124,10 +127,10 @@ final class AgentAppsUITests: XCTestCase {
         let connect = sheet()
         let command = connect.staticTexts["agents.connect.terminal"]
         XCTAssertTrue(command.waitForExistence(timeout: 10))
-        XCTAssertTrue((command.value as? String ?? command.label).hasSuffix("mcp install claude-code"))
+        XCTAssertTrue(UITestSupport.text(of: command).hasSuffix("mcp install claude-code"))
         XCTAssertTrue(connect.buttons["agents.connect.copy"].exists)
         XCTAssertFalse(connect.buttons["agents.connect.apply"].isEnabled)
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
         connect.buttons["Cancel"].click()
     }
 }

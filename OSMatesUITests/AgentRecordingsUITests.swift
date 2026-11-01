@@ -44,7 +44,7 @@ final class AgentRecordingsUITests: XCTestCase {
         app.menuItems["Show Recordings"].click()
         let recordings = app.tables["agents.recordings.table"]
         XCTAssertTrue(recordings.waitForExistence(timeout: 10))
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
         recordings.tableRows.firstMatch.doubleClick()
 
         let steps = app.tables["agents.recording.steps"]
@@ -71,7 +71,7 @@ final class AgentRecordingsUITests: XCTestCase {
         let text = output.value as? String ?? ""
         XCTAssertTrue(text.contains("hello red"), text)
         XCTAssertFalse(text.contains("\u{1B}"), "no escape reaches the text")
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
 
         let folder = FileManager.default.temporaryDirectory.appending(path: "export-\(UUID().uuidString)")
         exports.append(folder)

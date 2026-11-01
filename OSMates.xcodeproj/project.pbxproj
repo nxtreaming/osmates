@@ -1048,6 +1048,7 @@
 		100000000000000000000012 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = OSMatesUITests/OSMatesUITests.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.UITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1058,6 +1059,7 @@
 		100000000000000000000013 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = OSMatesUITests/OSMatesUITests.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.UITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";

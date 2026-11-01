@@ -55,6 +55,7 @@ struct ApprovalSheet: View {
             choices.join(subject, after: earlier)
         }
         .interactiveDismissDisabled()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("approval.sheet")
     }
 

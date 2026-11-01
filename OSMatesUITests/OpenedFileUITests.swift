@@ -75,7 +75,7 @@ final class OpenedFileUITests: XCTestCase {
         XCTAssertTrue(element("creator.fileRow").staticTexts[name].waitForExistence(timeout: timeout))
         let info = element("creator.fileInfo")
         XCTAssertTrue(info.waitForExistence(timeout: 30))
-        XCTAssertTrue(info.label.contains("copied first"), info.label)
+        XCTAssertTrue(UITestSupport.text(of: info).contains("copied first"), UITestSupport.text(of: info))
     }
 
     @MainActor
@@ -164,7 +164,9 @@ final class OpenedFileUITests: XCTestCase {
         app.buttons["Cancel"].firstMatch.click()
         let line = element("creator.openedFile")
         XCTAssertTrue(line.waitForExistence(timeout: 10))
-        XCTAssertTrue(line.label.hasPrefix("notes.txt is neither an ISO image nor an IPSW file"), line.label)
+        XCTAssertTrue(
+            UITestSupport.text(of: line).hasPrefix("notes.txt is neither an ISO image nor an IPSW file"),
+            UITestSupport.text(of: line))
         XCTAssertFalse(welcome.exists)
         app.buttons["Cancel"].firstMatch.click()
         XCTAssertTrue(welcome.waitForExistence(timeout: 10))
@@ -187,7 +189,7 @@ final class OpenedFileUITests: XCTestCase {
         var asked = 0
         while asked < 3, question.waitForExistence(timeout: 5) {
             asked += 1
-            let words = question.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
+            let words = question.staticTexts.allElementsBoundByIndex.map(UITestSupport.text(of:)).joined(separator: " ")
             print("macOS asked before opening the quarantined IPSW: \(words)")
             question.buttons["Open"].firstMatch.click()
             _ = question.waitForNonExistence(timeout: 5)
@@ -234,8 +236,9 @@ final class OpenedFileUITests: XCTestCase {
         name.typeKey("a", modifierFlags: .command)
         name.typeText(machine)
         guard UITestSupport.waitUntil(timeout: 30, { self.app.buttons["creator.create"].isEnabled }) else {
-            let room = app.sheets.firstMatch.staticTexts.containing(NSPredicate(format: "label CONTAINS 'available'"))
-                .firstMatch.label
+            let room = UITestSupport.text(
+                of: app.sheets.firstMatch.staticTexts.containing(UITestSupport.texts("CONTAINS", "available"))
+                    .firstMatch)
             cancelTheCreator()
             throw XCTSkip("This Mac lacks the room to create the machine: \(room)")
         }
@@ -252,7 +255,7 @@ final class OpenedFileUITests: XCTestCase {
         try UITestSupport.drag(try notes(), to: element("creation.interruption"))
         let dropped = element("creation.droppedFile")
         XCTAssertTrue(dropped.waitForExistence(timeout: 5))
-        XCTAssertTrue(dropped.label.contains("is not an IPSW file"), dropped.label)
+        XCTAssertTrue(UITestSupport.text(of: dropped).contains("is not an IPSW file"), UITestSupport.text(of: dropped))
         XCTAssertEqual(try resumes(of: machine), [], "another kind resumes nothing")
 
         // The drop resumes the creation, which copies the file again and refuses it again.
@@ -287,18 +290,19 @@ final class OpenedFileUITests: XCTestCase {
         let info = element("creator.fileInfo")
         XCTAssertTrue(info.waitForExistence(timeout: 3), "the reading within 3 seconds of the open")
         for words in ["26300", "Arm64", "Windows 11 Pro", "Windows 11 Home"] {
-            XCTAssertTrue(info.label.contains(words), "\(words) in \(info.label)")
+            XCTAssertTrue(UITestSupport.text(of: info).contains(words), "\(words) in \(UITestSupport.text(of: info))")
         }
         XCTAssertTrue(element("creator.fileRow").staticTexts[iso.lastPathComponent].exists)
         let name = app.textFields["creator.name"]
         name.click()
         name.typeKey("a", modifierFlags: .command)
         name.typeText(UITestSupport.uniqueName("uiopen"))
-        app.secureTextFields["creator.password"].click()
-        app.secureTextFields["creator.password"].typeText("Osmates-UI-1")
-        app.secureTextFields["creator.confirmation"].click()
-        app.secureTextFields["creator.confirmation"].typeText("Osmates-UI-1")
-        let shortfall = app.sheets.firstMatch.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Free '"))
+        for field in ["creator.password", "creator.confirmation"] {
+            UITestSupport.reveal(app.secureTextFields[field], in: app.sheets.firstMatch)
+            app.secureTextFields[field].click()
+            app.secureTextFields[field].typeText("Osmates-UI-1")
+        }
+        let shortfall = app.sheets.firstMatch.staticTexts.containing(UITestSupport.texts("BEGINSWITH", "Free "))
             .firstMatch
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 60) { self.app.buttons["creator.create"].isEnabled || shortfall.exists })
@@ -318,15 +322,17 @@ final class OpenedFileUITests: XCTestCase {
         let line = element("creator.openedFile")
         XCTAssertTrue(line.waitForExistence(timeout: 10))
         XCTAssertTrue(
-            UITestSupport.waitUntil(timeout: 10) { line.label.contains("is not an ISO image of Windows") }, line.label)
+            UITestSupport.waitUntil(timeout: 10) {
+                UITestSupport.text(of: line).contains("is not an ISO image of Windows")
+            }, UITestSupport.text(of: line))
         XCTAssertTrue(element("creator.choice.debian-13").exists, "the first step stays")
 
         app.open(try notes())
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 5) {
-                line.label.hasPrefix("notes.txt is neither an ISO image nor an IPSW file")
-            }, line.label)
-        try app.performAccessibilityAudit()
+                UITestSupport.text(of: line).hasPrefix("notes.txt is neither an ISO image nor an IPSW file")
+            }, UITestSupport.text(of: line))
+        try UITestSupport.audit(app)
         XCTAssertEqual(try creations(), before.0)
         XCTAssertEqual(stagedBundles(), before.1)
 
@@ -360,7 +366,7 @@ final class OpenedFileUITests: XCTestCase {
         try UITestSupport.drag(ipsw, to: element("creator.fileRow"))
         let refusal = element("creator.fileRowRefusal")
         XCTAssertTrue(refusal.waitForExistence(timeout: 5))
-        XCTAssertTrue(refusal.label.contains("is not an ISO image"), refusal.label)
+        XCTAssertTrue(UITestSupport.text(of: refusal).contains("is not an ISO image"), UITestSupport.text(of: refusal))
         XCTAssertEqual(name.value as? String, "typed")
 
         app.buttons["Previous"].click()

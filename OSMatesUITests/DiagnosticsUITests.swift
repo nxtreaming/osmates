@@ -196,7 +196,7 @@ final class DiagnosticsUITests: XCTestCase {
     @MainActor
     func testSheetPassesTheAccessibilityAudit() throws {
         openSheet()
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
         app.typeKey(.escape, modifierFlags: [])
     }
 }

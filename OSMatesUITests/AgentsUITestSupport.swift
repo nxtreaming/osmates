@@ -14,6 +14,20 @@ extension UITestSupport {
         return app.windows.containing(.any, identifier: "agents.section.\(section)").firstMatch
     }
 
+    // Activity's table, by its identifier alone: macOS may expose a Table as its scroll area.
+    @MainActor
+    static func activityTable(of app: XCUIApplication, timeout: TimeInterval) -> XCUIElement {
+        let table = app.descendants(matching: .any)["agents.activity.table"].firstMatch
+        let problem = app.descendants(matching: .any)["agents.activity.problem"].firstMatch
+        let unavailable = app.staticTexts["OSMates Is Not Running"]
+        XCTAssertTrue(
+            table.waitForExistence(timeout: timeout),
+            problem.exists
+                ? "no table; its footer says \(text(of: problem))"
+                : unavailable.exists ? "no table; OSMates Is Not Running shows" : "no table")
+        return table
+    }
+
     // The runner, which `osmates agents allow` names by its path.
     static var runner: String {
         Bundle.main.executablePath ?? CommandLine.arguments[0]

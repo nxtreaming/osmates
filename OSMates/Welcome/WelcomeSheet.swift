@@ -31,6 +31,7 @@ struct WelcomeSheet: View {
                 .padding(16)
         }
         .frame(width: 540)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("welcome.sheet")
         .onAppear { welcome.appeared() }
         // The click ends before the sheet does.

@@ -72,7 +72,7 @@ final class CommandLineUITests: XCTestCase {
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) { self.linkTarget == self.helper }, "\(linkTarget ?? "none")")
         XCTAssertTrue(
-            app.staticTexts.containing(NSPredicate(format: "value BEGINSWITH %@", "Turn on Add ~/.local/bin"))
+            app.staticTexts.containing(UITestSupport.texts("BEGINSWITH", "Turn on Add ~/.local/bin"))
                 .firstMatch.waitForExistence(timeout: 10), "the link asks for the PATH switch")
         XCTAssertNil(zprofileText, "the link switch writes no PATH line")
 
@@ -105,7 +105,7 @@ final class CommandLineUITests: XCTestCase {
             UITestSupport.waitUntil(timeout: 10) {
                 (path.label + " " + (path.value as? String ?? "")).contains("~/.local/bin also holds claude.")
                     || self.app.staticTexts.containing(
-                        NSPredicate(format: "value CONTAINS %@", "~/.local/bin also holds claude.")
+                        UITestSupport.texts("CONTAINS", "~/.local/bin also holds claude.")
                     )
                     .firstMatch.exists
             }, "the PATH switch names the other command")
@@ -122,6 +122,6 @@ final class CommandLineUITests: XCTestCase {
         openGeneral()
         toggle("settings.commandLine")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.linkTarget != nil })
-        try app.performAccessibilityAudit()
+        try UITestSupport.audit(app)
     }
 }
