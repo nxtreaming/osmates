@@ -432,6 +432,84 @@
     "A file changed meanwhile, so nothing was written to it. This is the change now." : {
 
     },
+    "It sends crash reports and usage statistics only if you turn them on, here or in Settings > Privacy." : {
+
+    },
+    "Last sent" : {
+
+    },
+    "No Report Selected" : {
+
+    },
+    "No Reports" : {
+
+    },
+    "Nothing sent yet" : {
+
+    },
+    "OSMates goes online for updates and for the systems you install." : {
+
+    },
+    "Once a day: versions, the Mac's model and memory, and counts of machines, starts and crashes." : {
+
+    },
+    "Privacy" : {
+
+    },
+    "Reports appear here before and after OSMates sends them." : {
+
+    },
+    "Reports never name your machines, files or accounts, hold nothing from inside your machines, and carry no identifier. Turning a switch off deletes what wasn't sent." : {
+
+    },
+    "Send crash reports" : {
+
+    },
+    "Send usage statistics" : {
+
+    },
+    "Sent" : {
+
+    },
+    "Show Reports…" : {
+
+    },
+    "This build doesn't send reports." : {
+
+    },
+    "Waiting" : {
+
+    },
+    "When an OSMates program crashes or the app stops responding." : {
+
+    },
+    "Your organization turned reports off for this Mac." : {
+
+    },
+    "A machine's window stopped responding for %@ seconds" : {
+
+    },
+    "a machine's Virtualization service" : {
+
+    },
+    "Crash in %@" : {
+
+    },
+    "Not sent yet: osmates.com can't be reached. OSMates tries again tomorrow." : {
+
+    },
+    "Not sent yet: osmates.com doesn't take reports yet. OSMates keeps the newest and tries again tomorrow." : {
+
+    },
+    "OSMates stopped responding for %@ seconds" : {
+
+    },
+    "Report" : {
+
+    },
+    "Usage for %@" : {
+
+    },
     "a Jinja template" : {
 
     },
@@ -1991,9 +2069,6 @@
 
     },
     "OSMates ends what you chose, then starts its new service and brings the machines back." : {
-
-    },
-    "OSMates has no telemetry and sends no crash reports. It goes online for updates and for the systems you install." : {
 
     },
     "OSMates Help" : {

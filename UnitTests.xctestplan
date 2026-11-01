@@ -106,6 +106,13 @@
     {
       "target" : {
         "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesReportsTests",
+        "name" : "OSMatesReportsTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesSBOMTests",
         "name" : "OSMatesSBOMTests"
       }

@@ -12,6 +12,9 @@ MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = $(MARKETING_VERSION)
 // Sparkle's channel of the release, empty for the default one; `make release CHANNEL=beta` sets it (ADR-0092).
 OSMATES_RELEASE_CHANNEL =
+// Where the app sends the reports the person turns on, empty for no build but a release's: `make release` sets it.
+// Without it the app's switches stay off (ADR-0126).
+OSMATES_REPORTS_URL =
 // The app's and the worker's About panels show it.
 OSMATES_COPYRIGHT = Copyright © 2026 Ngo Quoc Dat. Released under the MIT License.
 

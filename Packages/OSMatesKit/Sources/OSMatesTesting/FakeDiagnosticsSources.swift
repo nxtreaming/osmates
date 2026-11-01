@@ -67,8 +67,11 @@ public final class FakeSystemLog: SystemLogReader {
 // Report folders in memory; every read is recorded.
 public final class FakeDiagnosticReports: DiagnosticReports {
     private let state = Mutex<
-        (files: [DiagnosticReportFile: String], unreadable: [DiagnosticReportFile.Folder: String], reads: [String])
-    >(([:], [:], []))
+        (
+            files: [DiagnosticReportFile: String], unreadable: [DiagnosticReportFile.Folder: String], reads: [String],
+            lists: Int
+        )
+    >(([:], [:], [], 0))
 
     public init() {}
 
@@ -86,9 +89,15 @@ public final class FakeDiagnosticReports: DiagnosticReports {
         state.withLock { $0.reads }
     }
 
+    // How often the folders were listed.
+    public var lists: Int {
+        state.withLock { $0.lists }
+    }
+
     public func list(changedSince date: Date) -> DiagnosticReportListing {
         state.withLock { state in
-            DiagnosticReportListing(
+            state.lists += 1
+            return DiagnosticReportListing(
                 files: state.files.keys.filter { $0.modified >= date && state.unreadable[$0.folder] == nil }
                     .sorted { $0.name < $1.name },
                 unreadable: state.unreadable)

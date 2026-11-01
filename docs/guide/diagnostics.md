@@ -49,3 +49,24 @@ It can't hide what OSMates doesn't know: a name a guest wrote in its own log, or
 ## On a standard account
 
 macOS lets only administrators read its unified log and the system's reports. On a standard account the archive has `osmatesd`'s own log instead, with Machines on the running machines' logs too, and no panic or memory report.
+
+## Send crash reports and usage statistics
+
+Settings > Privacy has two switches, both off until you turn one on. The welcome has them too.
+
+- Send crash reports: when an OSMates program crashes or the app stops responding. A report says which program, where in the OSMates or macOS code it stopped, and for a crash the kind of crash and how long the program had run, for a hang how long it stopped responding.
+- Send usage statistics: once a day, for the day before. How much memory your Mac has, how many Linux, macOS and Windows machines you have and, for each Linux machine, whether it came from Debian, Ubuntu, Fedora or another image, then that day's starts, failed starts and OSMates crashes.
+
+Every report also has the OSMates and macOS versions, the model of your Mac, the day, whether it came from a release or a beta build, and a random ID of its own.
+
+Only what happens after you turn a switch on is reported. Turning a switch off deletes what wasn't sent.
+
+Reports never hold machine names, file or folder names, user or account names, the name of your Mac, IP addresses, anything from inside your machines, or an identifier for you or your Mac. Reports from one Mac look alike and can be grouped.
+
+Show Reports… lists what waits and what was sent, each report exactly as it goes. Reports go to osmates.com once a day, and once when a switch goes on. When it can't take them, they wait on your Mac and the pane says why.
+
+Only OSMates downloaded from osmates.com sends reports. A build you made yourself says "This build doesn't send reports."
+
+An organization can turn both off for its Macs: a configuration profile that sets `AllowsReports` to false in the `com.osmates.OSMates` domain. Then the switches are off and can't be changed, and they stay off when the profile is removed.
+
+Diagnostics stay separate: an archive is made only when you ask, saved where you choose, and never sent.

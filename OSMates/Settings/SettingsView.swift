@@ -11,6 +11,9 @@ struct SettingsView: View {
             Tab("Updates", systemImage: "arrow.down.circle", value: .updates) {
                 UpdatesSettingsView()
             }
+            Tab("Privacy", systemImage: "hand.raised", value: .privacy) {
+                PrivacySettingsView()
+            }
             Tab("License", systemImage: "checkmark.seal", value: .license) {
                 LicenseSettingsView()
             }

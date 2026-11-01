@@ -164,7 +164,7 @@ Machine Settings… has these panes:
 - Snapshots: how many to keep, and hourly or daily ones;
 - Agents: the agents that may use the machine, with Edit… and Revoke, what the agent that made it may do, Allow an Agent…, and whether agents' sessions on it are recorded, with a video of the display or without, any time; Show Recordings opens them ([AI agents](agents.md#record-what-agents-do)).
 
-The app's own Settings has the background service, the [menu bar](#use-the-menu-bar), what quitting a machine does, ssh by name, updates and the license file ([License](license.md)).
+The app's own Settings has the background service, the [menu bar](#use-the-menu-bar), what quitting a machine does, ssh by name, updates, the crash reports and usage statistics you turn on in Privacy ([Send crash reports and usage statistics](diagnostics.md#send-crash-reports-and-usage-statistics)) and the license file ([License](license.md)).
 
 ## Agents
 

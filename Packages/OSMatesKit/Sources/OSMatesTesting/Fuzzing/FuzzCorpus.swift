@@ -36,7 +36,9 @@ public enum FuzzCorpus {
         "TPMFuzzTests": ["tpm-commands"],
         "ApplicationFuzzTests": ["console-faults"],
         "GuestAgentFuzzTests": ["agent-frames", "agent-replies"],
-        "DomainFuzzTests": ["workspace-stream", "ssh-host-key", "gpt", "cast-text", "udf", "wim-image-list"],
+        "DomainFuzzTests": [
+            "workspace-stream", "ssh-host-key", "gpt", "cast-text", "udf", "wim-image-list", "crash-summary",
+        ],
         "MCPFuzzTests": ["guest-data"],
     ]
 

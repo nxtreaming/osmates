@@ -209,7 +209,9 @@ document against the fuzz corpus.
 ### Other local users and processes
 
 - What crosses: `osmates://` links any app may open, license files and other files any app may hand the app, files
-  dropped on it, and connections to port forwards on loopback. XPC to `osmatesd` takes only OSMates' signed programs.
+  dropped on it, connections to port forwards on loopback, and, once the person turns reports on, crash reports in the
+  person's report folder and the files of the reports' outbox
+  ([ADR-0126](adr/0126-crash-reports-and-usage-statistics-stay-off-until-the-person-turns-them-on.md)). XPC to `osmatesd` takes only OSMates' signed programs.
   The login job's service takes `osmatesd`'s own signature, which its children `--unpack-image`,
   `--latest-restore-image` and `--login` also hold, and one request without input, `startAtLogin`, that only that
   service may send; each of them already runs as the person and could run the command line, so the service gives them
@@ -217,8 +219,8 @@ document against the fuzz corpus.
   ([ADR-0123](adr/0123-a-machine-can-start-when-the-person-logs-in.md) point 6).
 - Entry points: `OSMatesContracts/AppLink.swift`, `OSMatesDomain/Approval.swift` (`ApprovalID.init?(url:)`),
   `OSMatesPresentation/UpdateModel.swift` (`UpdateModel.isLink`), `OSMatesLicensing/SignedLicenseVerifier.swift`,
-  `OSMatesPlatform/LoopbackListeners.swift`; `LibraryView.open(_:)` and `ChosenFiles.opened(_:as:)` in the app for
-  files.
+  `OSMatesPlatform/LoopbackListeners.swift`, `OSMatesDomain/CrashSummary.swift`, `OSMatesReports/FileReportOutbox.swift`;
+  `LibraryView.open(_:)` and `ChosenFiles.opened(_:as:)` in the app for files.
 - Process: the app for links and licenses; the worker for forwards.
 - A crash costs the app's windows, or one forward.
 - Code execution runs as the person, in the app or the worker.
@@ -344,6 +346,9 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | A recording's screens | ImageIO held to PNG at the index's size, from `OSMatesPlatform/PNGScreen.swift`, after the SHA-256 the index gives | the guest's display, as osmatesd wrote it | `OSMates.app` | its windows | none: Apple's code, held to PNG by `kCGImageSourceAllowableTypes` |
 | A recording's accessibility trees | `JSONDecoder` of `AccessibilityTree`, after the SHA-256 the index gives, held to a capture's shape and outlined without recursion, every string escaped | the guest's agent, as osmatesd wrote it | `OSMates.app` | its windows | none: Apple's code |
 | A recording's videos | AVFoundation, from the Video pane of `OSMates/Agents/StepPane.swift`, after the SHA-256 the video's end gives | the guest's display, as osmatesd encoded it | `OSMates.app` | its windows | none: Apple's code |
+| Crash reports into crash summaries and usage counts | `OSMatesDomain/IPSReport.swift`, `CrashSummary.swift` | any process of the person, through `~/Library/Logs/DiagnosticReports` | `OSMates.app` | its windows | `crash-summary` |
+| Reports waiting in the outbox | `OSMatesReports/FileReportOutbox.swift`, then `ReportEnvelope.decode` | processes of the person | `OSMates.app` | the round | none: `JSONDecoder` into `ReportEnvelope`, then its check, and the file must be what the encoder writes of it |
+| The reports endpoint's discovery answer | `OSMatesReports/URLSessionReportTransport.swift` | osmates.com | `OSMates.app` | the round | none: `JSONDecoder` of a 3-field struct after a 4 KiB cap |
 | Marks, escapes and bounds on the guest's text in MCP results: payload blocks and their pages, inline marks, listings, `HostText`, the JSON form | `OSMatesDomain/GuestMarkup.swift`, `GuestText.swift`, `HostText.swift`, `OSMatesMCP/GuestData.swift` | the guest | `osmates mcp` | the agent's session | `guest-data` |
 | TPM CRB registers and command buffer | `OSMatesHypervisor/TPMCommandResponseBuffer.swift` | the guest | worker, vCPU and the TPM's queue | the machine | `tpm-crb` |
 | Virtualization.framework's devices | Apple's | the guest | `com.apple.Virtualization.VirtualMachine` | the machine | none: Apple's code |

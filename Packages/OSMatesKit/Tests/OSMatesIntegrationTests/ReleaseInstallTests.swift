@@ -53,6 +53,7 @@ extension IntegrationTests {
             if let dmg = Self.dmg {
                 try await passesGatekeeper(dmg, in: guest)
                 try await registersFromApplications(in: guest)
+                try await sendsNothingUntilTurnedOn(in: guest)
                 try await launchesAWorker(in: guest)
                 try await startsAMachineAtARealLogin(in: guest)
                 try await anotherAccountRegistersItsOwnService(in: guest)
@@ -460,6 +461,11 @@ extension IntegrationTests {
                 try !guest.screen.lines().contains { $0.text.contains("without a desktop") },
                 "the welcome offered a machine in a macOS guest: \(guest.screen.textOrError())")
             print("The first machine in a macOS guest: \(guest.firstMachineWords())")
+            let lines = try guest.screen.lines().map(\.text)
+            #expect(
+                lines.contains { $0.contains("Send crash reports") }
+                    && lines.contains { $0.contains("Send usage statistics") },
+                "the welcome's report switches: \(guest.screen.textOrError())")
             try await guest.closesTheWelcome()
             print("Registered without a click: \(status)")
 
@@ -474,6 +480,61 @@ extension IntegrationTests {
                     || lines.contains { $0.text.contains("Don't Check") }
             }
             #expect(!asked, "the second launch showed the welcome or Sparkle's question: \(guest.screen.textOrError())")
+        }
+
+        // ADR-0126: the first launch and the welcome leave the switches off, write none of their keys and make no Reports
+        // folder; the release has OSMatesReportsURL. With OSMATES_RELEASE_FORCES_HANG, set once the probe
+        // metrickit-hangs saw a stopped app's hang reach MetricKit, a stopped app's hang reaches its outbox while
+        // osmates.com resolves to loopback alone in the guest, for IPv4 and IPv6; the step then turns the switch off and
+        // quits the app.
+        func sendsNothingUntilTurnedOn(in guest: Guest) async throws {
+            let reports = "\(guest.home)/Library/Application Support/OSMates/Reports"
+            #expect(try guest.asUser("test -e '\(reports)' && echo present || echo absent") == "absent")
+            for key in ["SendsCrashReports", "CrashReportsSince", "SendsUsageStatistics", "UsageStatisticsSince"] {
+                #expect(
+                    try guest.asUser("defaults read com.osmates.OSMates \(key) 2>/dev/null || echo absent") == "absent",
+                    "\(key)")
+            }
+            #expect(
+                try guest.root(
+                    "/usr/libexec/PlistBuddy -c 'Print :OSMatesReportsURL' \(Self.installed)/Contents/Info.plist")
+                    == "https://osmates.com/api/reports/v1")
+            guard IntegrationEnvironment.setting("OSMATES_RELEASE_FORCES_HANG") != nil else { return }
+            try guest.root(
+                "printf '127.0.0.1 osmates.com\\n::1 osmates.com\\n' >> /etc/hosts && dscacheutil -flushcache"
+                    + "; killall -HUP mDNSResponder; true")
+            let addresses = Set(
+                try guest.root("dscacheutil -q host -a name osmates.com | awk '/address:/ {print $2}'")
+                    .split(whereSeparator: \.isNewline).map(String.init))
+            guard !addresses.isEmpty, addresses.isSubset(of: ["127.0.0.1", "::1"]) else {
+                Issue.record("osmates.com resolves to \(addresses.sorted()) in the guest, not to loopback alone")
+                return
+            }
+            defer {
+                _ = try? guest.root("pkill -x OSMates; true")
+                _ = try? guest.asUser(
+                    "defaults delete com.osmates.OSMates SendsCrashReports; defaults delete com.osmates.OSMates"
+                        + " CrashReportsSince; true")
+            }
+            try guest.asUser(
+                "defaults write com.osmates.OSMates SendsCrashReports -bool YES && defaults write com.osmates.OSMates"
+                    + " CrashReportsSince -date \"$(date -u '+%Y-%m-%d %H:%M:%S +0000')\"")
+            for attempt in 1...2 {
+                try guest.root("pkill -x OSMates; sleep 1; true")
+                try guest.asUser("open -a \(Self.installed)")
+                try await Task.sleep(for: .seconds(10))
+                let app = try guest.appProcess()
+                try guest.root("kill -STOP \(app); sleep 6; kill -CONT \(app)")
+                let reached = try await guest.environment.eventually(timeout: .seconds(300), every: .seconds(10)) {
+                    try guest.asUser(
+                        "ls '\(reports)/outbox' '\(reports)/sent' 2>/dev/null | grep -c '^hang-' || true") != "0"
+                }
+                if reached {
+                    print("A stopped app's hang reached the outbox at launch \(attempt)")
+                    return
+                }
+            }
+            Issue.record("no hang reached the outbox in 10 minutes and two launches")
         }
 
         // A macOS guest runs no machines, so the worker reports Virtualization's failure; Gatekeeper must not ask.

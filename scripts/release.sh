@@ -18,6 +18,9 @@ SPARKLE_ACCOUNT=osmates
 # checks for updates.
 SPARKLE_PUBLIC_ED_KEY=7aqOmDERrZqATEAhDdw0Y4jaxlfOCNY+agqU/E28h1E=
 DOWNLOADS="${OSMATES_DOWNLOADS:-https://downloads.osmates.com/}"
+# Where the app sends the crash reports and usage statistics the person turns on; only a release's build has it
+# (ADR-0126).
+REPORTS_URL=https://osmates.com/api/reports/v1
 # Where osmates.com publishes docs/guide, and the page on the unsigned Windows agent that every release's notes link
 # from its known issue (ADR-0089, ADR-0092).
 GUIDES=https://osmates.com/docs
@@ -130,7 +133,7 @@ archive() {
         -destination "generic/platform=macOS" -derivedDataPath "$DERIVED" -archivePath "$OUT/OSMates.xcarchive" \
         CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$APPLICATION" DEVELOPMENT_TEAM="$TEAM" \
         OSMATES_INSTALLER_IDENTITY="$INSTALLER" SPARKLE_PUBLIC_ED_KEY="$SPARKLE_PUBLIC_ED_KEY" \
-        OSMATES_RELEASE_CHANNEL="$CHANNEL" -quiet
+        OSMATES_RELEASE_CHANNEL="$CHANNEL" OSMATES_REPORTS_URL="$REPORTS_URL" -quiet
     xcodebuild -exportArchive -archivePath "$OUT/OSMates.xcarchive" \
         -exportOptionsPlist "$ROOT/Configs/ExportOptions.plist" -exportPath "$OUT/export" -quiet
     ditto -c -k --keepParent "$OUT/OSMates.xcarchive/dSYMs" "$OUT/OSMates-$VERSION-dSYMs.zip"
@@ -192,6 +195,21 @@ check_license_reach() {
     done
 }
 
+# Only the app sends reports; the app carrying the module shows that the name survives the build (ADR-0126 point 2).
+# `14OSMatesReports` starts the module's mangled and Objective-C class names, which the Info.plist key the app reads,
+# OSMatesReportsURL, cannot match.
+check_reports_reach() {
+    local app="$1" file
+    grep -q 14OSMatesReports "$app/Contents/MacOS/OSMates" ||
+        die "OSMates does not carry OSMatesReports, so its absence elsewhere proves nothing"
+    for file in "$app/Contents/Helpers/osmatesd" "$app/Contents/Helpers/osmates" \
+        "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker"; do
+        if grep -q 14OSMatesReports "$file"; then
+            die "$file carries OSMatesReports: only the app sends reports (ADR-0126)"
+        fi
+    done
+}
+
 verify_app() {
     local app="$1" info="$1/Contents/Info.plist" resources="$1/Contents/Resources" file
     codesign --verify --deep --strict --verbose=2 "$app"
@@ -210,10 +228,12 @@ verify_app() {
     plist_is "$info" SUFeedURL https://downloads.osmates.com/appcast.xml
     plist_is "$info" SUVerifyUpdateBeforeExtraction true
     plist_is "$info" SURequireSignedFeed true
+    plist_is "$info" OSMatesReportsURL "$REPORTS_URL"
     check_channel "$app"
     check_minimum_macos "$app"
     plist_is "$info" UTExportedTypeDeclarations:0:UTTypeIdentifier com.osmates.license
     check_license_reach "$app"
+    check_reports_reach "$app"
 
     local package="$resources/MacGuestTools/OSMates Agent.pkg" expanded="$OUT/agent-package"
     check_package "$package"

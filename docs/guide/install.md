@@ -18,7 +18,7 @@ The first time it opens, OSMates registers `osmatesd`, the background service th
 - Your machines run in the background service, which keeps them running after you quit OSMates. Settings > General turns it off.
 - Create Debian Machine makes a Debian 13 machine without a desktop, reached from Terminal or by agents, and starts it once it's ready. Choose Another System… opens New Machine… instead. Nothing is downloaded before you choose.
 - Connect an Agent opens the [agents guide](agents.md).
-- OSMates has no telemetry and sends no crash reports. It goes online for updates and for the systems you install. The welcome links the privacy policy and the terms of service.
+- OSMates goes online for updates and for the systems you install. It sends crash reports and usage statistics only if you turn them on, with the welcome's two switches or in Settings > Privacy; both start off. The welcome links the privacy policy and the terms of service.
 
 Not Now closes the welcome. Help > Welcome to OSMates opens it again.
 

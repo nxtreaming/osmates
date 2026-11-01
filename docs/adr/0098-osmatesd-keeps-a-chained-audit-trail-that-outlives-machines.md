@@ -46,6 +46,9 @@
   Point 4 is amended by [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md): a
   record's bytes go through the JSON escaping of ADR-0102, U+2028 and U+2029 included, before they are hashed; earlier
   lines verify as they are.
+  Point 10 is amended by [ADR-0126](0126-crash-reports-and-usage-statistics-stay-off-until-the-person-turns-them-on.md):
+  the app also reads the trail to count a day's starts and failed starts, which leave the Mac only as counts once
+  the person turns usage statistics on.
 - Date: 2026-10-28
 - Evidence: `AuditLineTests`, `AuditChainTests` (`namesTheLargestSeqWithoutOverflow`), `AuditDetailTests`,
   `AuditRetentionTests`, `AuditToolCallTests`, `AuditActorTests`,

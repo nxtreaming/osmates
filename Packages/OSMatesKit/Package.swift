@@ -31,6 +31,8 @@ let package = Package(
         .library(name: "OSMatesVideo", targets: ["OSMatesVideo"]),
         // For the app and the CLI only: no other process reads a license (ADR-0095).
         .library(name: "OSMatesLicensing", targets: ["OSMatesLicensing"]),
+        // For the app only: no other process sends reports (ADR-0126).
+        .library(name: "OSMatesReports", targets: ["OSMatesReports"]),
         // For the build tool osmates-sbom and the tests; no shipped target links it (ADR-0087).
         .library(name: "OSMatesThirdParty", targets: ["OSMatesThirdParty"]),
         // The fakes, and what the integration and UI tests read of the system's logs.
@@ -67,6 +69,7 @@ let package = Package(
         // A recording's video, which the worker hands both engines (ADR-0101 point 13).
         .target(name: "OSMatesVideo", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesLicensing", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        .target(name: "OSMatesReports", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesThirdParty", dependencies: ["OSMatesDomain", "OSMatesSBOM"]),
         // libtpms and OpenSSL's libcrypto, which scripts/build-libtpms.sh builds (ADR-0022).
         .binaryTarget(name: "CLibTPMS", path: "Frameworks/CLibTPMS.xcframework"),
@@ -141,6 +144,9 @@ let package = Package(
             name: "OSMatesLicensingTests", dependencies: ["OSMatesLicensing", "OSMatesApplication", "OSMatesDomain"],
             resources: [.copy("Fixtures")]),
         .testTarget(
+            name: "OSMatesReportsTests",
+            dependencies: ["OSMatesReports", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
+        .testTarget(
             name: "OSMatesThirdPartyTests", dependencies: ["OSMatesThirdParty", "OSMatesSBOM", "OSMatesDomain"],
             resources: [.copy("Fixtures")]),
         // Skipped unless OSMATES_APP points at a signed build; `make integration` sets it.
@@ -148,7 +154,8 @@ let package = Package(
             name: "OSMatesIntegrationTests",
             dependencies: [
                 "OSMatesApplication", "OSMatesAudio", "OSMatesClients", "OSMatesDomain", "OSMatesImages",
-                "OSMatesPlatform", "OSMatesSBOM", "OSMatesStorage", "OSMatesTesting", "OSMatesThirdParty",
+                "OSMatesPlatform", "OSMatesReports", "OSMatesSBOM", "OSMatesStorage", "OSMatesTesting",
+                "OSMatesThirdParty",
             ]),
     ]
 )

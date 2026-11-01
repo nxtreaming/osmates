@@ -6,10 +6,12 @@ import OSMatesDomain
 import OSMatesLicensing
 import OSMatesPlatform
 import OSMatesPresentation
+import OSMatesReports
 import OSMatesSSH
 import OSMatesStorage
 import OSMatesXPC
 import SwiftUI
+import os
 
 @main
 struct OSMatesApp: App {
@@ -45,6 +47,7 @@ struct OSMatesApp: App {
     @AppStorage(MenuBarPreference.key) private var showsMenuBarExtra = false
     @State private var license: LicenseModel
     @State private var commandLine: CommandLineModel
+    @State private var reports: ReportsModel
     private let daemon: DaemonServices
     private let diagnostics: DiagnosticsFactory
     private let notifications: AppNotifications
@@ -117,6 +120,13 @@ struct OSMatesApp: App {
             setup: CommandLineFactory.setup(app: Bundle.main.bundleURL, readOnly: Self.installed.isOnReadOnlyVolume),
             situation: { update.situation })
         _commandLine = State(initialValue: commandLine)
+        let switches = Self.reportSwitches()
+        let reporter = Self.reporter(switches: switches, service: service)
+        _reports = State(initialValue: ReportsModel(switches: switches, reporter: reporter))
+        // Its first round a minute after a launch with windows, then a round a day (ADR-0126 point 10).
+        if !Self.runsCommand, let reporter {
+            Task { await reporter.run() }
+        }
         // The app's own defaults hold the file; only the app and the CLI read it (ADR-0095).
         let license = LicenseModel(
             licensing: Licensing(
@@ -203,6 +213,44 @@ struct OSMatesApp: App {
             write: { try DiagnosticsFiles.replace(at: $0, contents: $1) })
     }
 
+    private static func reportSwitches() -> DefaultsReportSwitches {
+        #if DEBUG
+            if let suite = TestReports.switchesSuite {
+                return DefaultsReportSwitches(suite: suite)
+            }
+        #endif
+        return DefaultsReportSwitches()
+    }
+
+    // Only a build whose Info.plist has OSMatesReportsURL sends, which only `make release` sets; a Debug build may send
+    // into TestReports' folder instead (ADR-0126 point 2).
+    private static func reporter(switches: DefaultsReportSwitches, service: XPCVirtualMachineService) -> Reporter? {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? ""
+        var transport: (any ReportTransport)?
+        var outbox = FileReportOutbox.standard
+        var firstRound = ReportLimits.firstRound
+        if let url = (info["OSMatesReportsURL"] as? String).flatMap(URL.init(string:)), url.scheme == "https" {
+            transport = URLSessionReportTransport(url: url, version: version)
+        }
+        #if DEBUG
+            if let test = TestReports.current {
+                transport = test.transport
+                outbox = test.outbox
+                firstRound = .zero
+            }
+        #endif
+        guard let transport else { return nil }
+        let logger = Logger(subsystem: "com.osmates.OSMates", category: "reports")
+        return Reporter(
+            switches: switches, outbox: outbox, transport: transport, reports: FileDiagnosticReports.forThisBuild,
+            host: SystemHostFacts(), library: { try await service.library() }, audit: service,
+            hangs: MetricKitHangs(),
+            app: ReportApp(
+                version: version, channel: ReportChannel(infoPlistValue: info["OSMatesReleaseChannel"] as? String)),
+            firstRound: firstRound, log: { logger.notice("\($0, privacy: .public)") })
+    }
+
     // The library's SSH: ~/.ssh/config's include and the CLI beside the app (ADR-0056).
     private static func ssh() -> SSHSetup {
         let editor = SSHConfigEditor(
@@ -256,6 +304,7 @@ struct OSMatesApp: App {
                     .environment(approvals)
                     .environment(update)
                     .environment(license)
+                    .environment(reports)
                     .sheet(item: Binding(get: { approvals.current }, set: { _ in })) { question in
                         ApprovalSheet(question: question)
                             .environment(approvals)
@@ -342,6 +391,7 @@ struct OSMatesApp: App {
                 .environment(Self.updater)
                 .environment(license)
                 .environment(commandLine)
+                .environment(reports)
         }
     }
 }
