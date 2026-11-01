@@ -48,12 +48,14 @@
     [ADR-0125](0125-a-new-macos-machine-takes-its-language-region-time-zone-and-keyboard-in-its-set-up.md):
     `notTypeable` gains macOS's refusals, and a request's language, region, keyboard and time zone problems are
     explanations.
-  - Points 5 and 6 are amended by
+  - Points 1, 5 and 6 are amended by
     [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md):
     with `--json` a failure's last line on standard error is its error object, a refusal found while a command runs
-    is `wrongInput`, and every `isError` result carries `error`.
+    is `wrongInput`, a machine request's value among it, and every `isError` result carries `error`.
   - Amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): `ImportProblem` has one
     explanation per reason, and `InstallationFileKind.machine` names another app's machine for a resume.
+  - Point 11 is amended in place by roadmap FX-73 (2026-11-01): a handed file's copy stops at its first failed write
+    and removes what it wrote.
 - Date: 2026-10-28
 - Evidence: `ExplanationTextTests`, `ServiceWordsScanTests`, `ExplanationTests`, `ServiceErrorTextTests`,
   `MacOSSlotsTests`, `HostNetworkProblemTests`, `WindowsMediaTests`, `RestoreImageProblemTests`, `MacOSQueueTests`,
@@ -70,8 +72,11 @@
   `anIPSWThisMacCannotRunWaitsForAnother`, `failsAWindowsCreationWhoseFirmwareCannotLoadSetup`,
   `aRefusalWhilePausedForRoomSaysTheMachineContinuesByItself`, `aSetUpBootTheFrameworkRefusesFailsWithItsCause` and
   `aRevertOfARunningMacOSMachineRelaunchesItAlthoughAStartWaits`; in `DiskImageFileTests`
-  `aHandedCopyThatFillsItsVolumeNamesIt`; in `VirtualMachineRunnerNetworkTests`
-  `aStartTheEngineRefusedReportsWhy` and `anAttachmentDisconnectedAtTheStartNamesTheHostsCause`; in
+  `aHandedCopyThatFillsItsVolumeNamesIt`, `aHandedCopyStopsAtTheFirstFailedWrite`,
+  `aCancelledHandedCopyLeavesNothing` and `aCancelAsTheCopyEndsLeavesNothing`;
+  `FileMachineStoreTests.AttachedVolumes.aHandedCopyOntoAFullVolumeStopsAndLeavesNothing`; in
+  `VirtualMachineRunnerNetworkTests` `aStartTheEngineRefusedReportsWhy` and
+  `anAttachmentDisconnectedAtTheStartNamesTheHostsCause`; in
   `ImageUnpackerTests` `theParentTellsAFullVolumeFromTheChildsLine` and `tellsAFullVolumeFromOtherWriteFailures`; in
   `LibraryModelTests` `aRefusedThirdMacOSMachineOffersWaitToStartAndWaitsThen`,
   `aStartFromTheDiskDiscardsTheMemoryThenStarts`, `resumingACreationThatNeedsAFileAsksItsDetailForOneAndDeleteRemovesIt`
@@ -152,8 +157,9 @@ What the platforms give:
      guest piece of it, which `osmates mcp` marks and the app and the command line escape and cut;
    - `suggestion`: what to do, when there is something;
    - `actions`: up to two steps OSMates can take for the reader, the likeliest first;
-   - `kind`: `failed`, `temporary` (the same request can work later with nothing changed) or `wrongInput` (a file or
-     image handed over is the wrong one).
+   - `kind`: `failed`, `temporary` (the same request can work later with nothing changed) or `wrongInput` (what
+     was given is wrong: a file or image handed over, or a value of the request; the same request fails until it
+     changes. Amended by ADR-0130 for roadmap FX-79).
 
    Its `text` is the problem and the suggestion, and `ServiceError.text`, which ADR-0102's surfaces mark, is its
    service error's. Its `description` is that text as logs, events, a machine's `detail` and `String(describing:)`
@@ -239,6 +245,10 @@ What the platforms give:
     action to resume a creation. A request refused while its machine is paused is `temporary`; paused for room, it
     says the machine continues by itself once the volume has room. A Debug osmatesd reads the room a start, a clone
     and a snapshot keep from its defaults key `TestRoomToRun`, for the group run; a release build has no such key.
+    A handed file's copy stops at the first write that fails: its copyfile(3) callback answers `COPYFILE_ERR` with
+    `COPYFILE_QUIT` and keeps the write's errno, since `COPYFILE_CONTINUE` writes the same bytes again, forever on a
+    full volume. A copy that does not finish, failed or cancelled, removes what it wrote, so a resume's room check
+    counts none of it.
 12. **Installation files.** OSMates words what fails today and adds no check: a copy macOS mounts no volume from, a
     copy without a file Setup boots from, a Setup the firmware cannot start (as with an ISO for x64 PCs), and an IPSW
     the framework refuses (10004, 10005, 10006) or this Mac cannot run. Each is `wrongInput`, names the file and what

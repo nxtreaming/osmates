@@ -19,6 +19,13 @@ import Testing
         (result["content"]?.arrayValue ?? []).compactMap { $0["text"]?.stringValue }.joined(separator: "\n")
     }
 
+    // The request's code and kind, before the job as in it (ADR-0130 point 7).
+    func expectRefused(_ result: JSONValue, sourceLocation: SourceLocation = #_sourceLocation) {
+        let error = result["structuredContent"]?["error"]
+        #expect(error?["code"] == "machineRequestRefused", "\(text(result))", sourceLocation: sourceLocation)
+        #expect(error?["kind"] == "wrongInput", "\(text(result))", sourceLocation: sourceLocation)
+    }
+
     func interrupted(_ name: String = "dev") async -> MachineCreation {
         let creation = MachineCreation(
             request: MachineRequest(template: MachineTemplate.named("debian-13")!, name: name))
@@ -60,6 +67,7 @@ import Testing
             let result = try await harness.callTool("vm_create", arguments)
             #expect(result["isError"] == true)
             #expect(text(result) == problem.description)
+            expectRefused(result)
         }
         #expect(try await harness.jobs.jobs().isEmpty)
         #expect(await store.records.isEmpty)
@@ -135,9 +143,11 @@ import Testing
             "vm_create", ["name": "dev", "image": "debian-13", "time_zone": "Europe/Berlin", "wait_seconds": 10])
         #expect(linux["isError"] == true)
         #expect(text(linux).contains("are for macOS and Windows machines"), "\(text(linux))")
+        expectRefused(linux)
         let unknown = try await harness.callTool(
             "vm_create", ["name": "mac2", "image": "macos", "password": "secret", "time_zone": "Mars/Base"])
         #expect(unknown["isError"] == true && text(unknown).contains("Mars/Base"), "\(text(unknown))")
+        expectRefused(unknown)
     }
 
     // A key for an edition reached by an upgrade goes in Settings once Windows runs; nothing is recorded.

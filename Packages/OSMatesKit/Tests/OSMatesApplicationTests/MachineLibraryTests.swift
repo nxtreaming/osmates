@@ -325,13 +325,42 @@ import Testing
     @Test func validatesWithTheSharedRule() async throws {
         var tooMany = request()
         tooMany.cpuCount = 64
-        await #expect(throws: ServiceError.invalidSpecification("This Mac gives a machine at most 10 CPUs.")) {
+        await #expect(
+            throws: ServiceError.machineRequestRefused(MachineRequestProblem(.cpuCount, .tooManyCPUs(maximum: 10)))
+        ) {
             try await library.beginCreation(tooMany, file: nil)
         }
         var windows = windowsRequest()
         windows.password = "pässword"
         let media = try Self.media()
         await #expect(throws: ServiceError.self) { try await library.beginCreation(windows, file: media) }
+        #expect(try await library.creations().isEmpty)
+    }
+
+    // The request's check and the Mac's layouts refuse a value with its field, before anything is recorded: the wrong
+    // input, 65 on the command line (ADR-0130 point 6).
+    @Test func refusesARequestsLocaleAsWrongInput() async throws {
+        var zone = macOSRequest()
+        zone.locale = LocaleChoices(timeZone: "Mars/Base")
+        var debian = request()
+        debian.locale = LocaleChoices(timeZone: "Europe/Berlin")
+        let cyrillic = (1...8).map {
+            HostKeyboardLayout(id: "com.apple.keylayout.Cyrillic\($0)", languages: ["ru"], isASCIICapable: false)
+        }
+        var keyboards = macOSRequest()
+        keyboards.locale = LocaleChoices(keyboards: cyrillic.map(\.id))
+        let russian = MachineLibrary.fake(store: store, hostLocale: FakeHostLocale(installed: cyrillic + [.abc]))
+        let refusals: [(MachineLibrary, MachineRequest, MachineRequestProblem)] = [
+            (library, zone, MachineRequestProblem(.timeZone, .unknownMacTimeZone("Mars/Base"))),
+            (library, debian, MachineRequestProblem(.language, .localeNotForSystem)),
+            (russian, keyboards, MachineRequestProblem(.keyboard, .keyboardsNeedLatin(maximum: 7))),
+        ]
+
+        for (library, request, problem) in refusals {
+            let error = await #expect(throws: ServiceError.self) { try await library.beginCreation(request, file: nil) }
+            #expect(error == .machineRequestRefused(problem))
+            #expect(error?.explanation.kind == .wrongInput && error?.explanation.code == "machineRequestRefused")
+        }
         #expect(try await library.creations().isEmpty)
     }
 
@@ -449,9 +478,7 @@ import Testing
         let file2 = try FakeHandedFiles.make(Data("IPSW".utf8), named: "UniversalMac_26.4_Restore.ipsw")
         var refused = try await library.beginCreation(given, file: file2)
         refused = try await library.receiveInstallationFile(file2, for: refused) { _ in }
-        await #expect(
-            throws: ServiceError.invalidSpecification(MachineRequestProblem(.language, .localeNeedsSetUp).description)
-        ) {
+        await #expect(throws: ServiceError.machineRequestRefused(MachineRequestProblem(.language, .localeNeedsSetUp))) {
             try await library.stageMacOS(refused) { _ in }
         }
     }
@@ -579,7 +606,9 @@ import Testing
         restoreImages.setFile(demanding)
         let file = try FakeHandedFiles.make(Data("IPSW".utf8), named: "Restore.ipsw")
 
-        await #expect(throws: ServiceError.invalidSpecification("The machine needs at least 8 CPUs.")) {
+        await #expect(
+            throws: ServiceError.machineRequestRefused(MachineRequestProblem(.cpuCount, .tooFewCPUs(minimum: 8)))
+        ) {
             try await stageMacOS(macOSRequest(), file: file)
         }
         #expect(await store.staged.isEmpty)
@@ -665,9 +694,9 @@ import Testing
         var creation = try await library.beginCreation(macOSRequest(password: nil), file: file)
         creation = try await library.receiveInstallationFile(file, for: creation) { _ in }
 
-        await #expect(
-            throws: ServiceError.invalidSpecification(MachineRequestProblem(.password, .passwordRequired).description)
-        ) { try await library.stageMacOS(creation) { _ in } }
+        await #expect(throws: ServiceError.machineRequestRefused(MachineRequestProblem(.password, .passwordRequired))) {
+            try await library.stageMacOS(creation) { _ in }
+        }
         #expect(await store.staged.isEmpty)
     }
 

@@ -133,4 +133,30 @@ extension VirtualMachineSupervisorTests {
         #expect(try await supervisor.creations().first?.creation.failure == refusal)
         #expect(launcher.launched.isEmpty)
     }
+
+    // An IPSW's CPU minimum is known after the copy: the request is refused, not the file, and the copy stays.
+    @Test func aRequestRefusedAfterTheCopyKeepsTheFile() async throws {
+        let restoreImages = FakeRestoreImageCatalog()
+        var demanding = FakeRestoreImageCatalog.latest
+        demanding.minimumCPUCount = 8
+        restoreImages.setFile(demanding)
+        let library = MachineLibrary.fake(store: store, restoreImages: restoreImages, secrets: secrets)
+        let supervisor = VirtualMachineSupervisor(
+            networks: networks, launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
+            processes: processes, processIdentifier: 100, version: "1.0")
+        var request = Self.macOSRequest
+        request.installationFileName = "UniversalMac.ipsw"
+        let file = try FakeHandedFiles.make(Data("IPSW".utf8), named: "UniversalMac.ipsw")
+
+        await #expect(
+            throws: ServiceError.machineRequestRefused(MachineRequestProblem(.cpuCount, .tooFewCPUs(minimum: 8)))
+        ) { try await supervisor.createMachine(request, media: file) }
+
+        let refused = try #require(try await supervisor.creations().first?.creation)
+        #expect(refused.mediaStaged)
+        #expect(refused.failure?.code == "machineRequestRefused" && refused.failure?.kind == .wrongInput)
+        #expect(refused.fileRefusal == nil)
+        #expect(await store.discardedInstallationFiles.isEmpty)
+        #expect(launcher.launched.isEmpty)
+    }
 }

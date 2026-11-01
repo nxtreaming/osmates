@@ -139,6 +139,11 @@ public enum ServiceErrorSamples {
                 .importRefused(.tooManyFiles(1500)),
                 .importRefused(.otherMachine),
             ]
+        case .machineRequestRefused:
+            [
+                .machineRequestRefused(MachineRequestProblem(.timeZone, .unknownMacTimeZone("Mars/Base"))),
+                .machineRequestRefused(MachineRequestProblem(.language, .localeNotForSystem)),
+            ]
         case .diskBeingCompacted: [.diskBeingCompacted(machine, job: job)]
         case .machineBeingReverted: [.machineBeingReverted(machine)]
         case .machineBeingDeleted: [.machineBeingDeleted(machine)]

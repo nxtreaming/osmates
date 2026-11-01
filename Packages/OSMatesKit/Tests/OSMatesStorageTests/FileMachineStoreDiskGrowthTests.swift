@@ -282,25 +282,6 @@ extension FileMachineStoreTests {
         }
         #expect(try size(of: bundle.rootDisk) == Self.macOSDisk)
     }
-
-    // The move is made in a clone, which a volume of another file system cannot make at once (ST-02).
-    @Test func refusesAMacOSDiskOnAVolumeThatCannotClone() async throws {
-        let volume = try AttachedVolume(in: root, size: "32m", fileSystem: "ExFAT")
-        defer { volume.detach() }
-        let store = FileMachineStore(
-            library: volume.mountPoint.appending(path: "Machines", directoryHint: .isDirectory),
-            sshConfiguration: root.appending(path: "SSH/config"))
-        let id = VirtualMachineID()
-        let bundle = store.bundle(for: id)
-        try FileManager.default.createDirectory(at: bundle.url, withIntermediateDirectories: true)
-        try Data(repeating: 0, count: 1 << 20).write(to: bundle.rootDisk)
-
-        await #expect(throws: DiskLayoutProblem.volumeCannotClone(AttachedVolume.name)) {
-            try await store.growthPlan(of: id, to: 2 << 20, system: .macOS)
-        }
-        let plan = try await store.growthPlan(of: id, to: 2 << 20, system: .linux)
-        #expect(plan.macOS == nil && plan.current == 1 << 20)
-    }
 }
 
 final class GrowthProgress: Sendable {

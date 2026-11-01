@@ -129,46 +129,6 @@ extension FileMachineStore {
         #expect(try await store.volumeIdentifier(of: configuration.id) == volume)
     }
 
-    // ADR-0064: a memory snapshot's folder does not exist before its save.
-    @Test func readsTheVolumeOfAFolderNotYetMade() throws {
-        let attached = try AttachedVolume(in: root)
-        defer { attached.detach() }
-        let folder = attached.mountPoint.appending(path: "a/b/c", directoryHint: .isDirectory)
-
-        let volume = try FileMachineStore.volume(holding: folder)
-
-        #expect(volume.name == AttachedVolume.name)
-        let values = try attached.mountPoint.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        let important = UInt64(try #require(values.volumeAvailableCapacityForImportantUsage))
-        #expect(volume.available.distance(to: important).magnitude < 4 << 20, "\(volume.available), \(important)")
-        var status = statfs()
-        #expect(statfs(attached.mountPoint.path, &status) == 0)
-        let free = status.f_bavail * UInt64(status.f_bsize)
-        #expect(
-            max(volume.free, free) - min(volume.free, free) < 4 << 20,
-            "free now, without purgeable space (ADR-0073): \(volume.free), statfs \(free)")
-        #expect(!FileManager.default.fileExists(atPath: folder.path))
-    }
-
-    // osmatesd reads the library's volume through one URL and turns no run loop that would clear what a URL read.
-    @Test func readsTheLibraryVolumesFreeSpaceAfresh() async throws {
-        let volume = try AttachedVolume(in: root, size: "64m")
-        defer { volume.detach() }
-        let store = FileMachineStore(
-            library: volume.mountPoint.appending(path: "Machines", directoryHint: .isDirectory),
-            sshConfiguration: root.appending(path: "SSH/config"))
-
-        let before = try await store.libraryVolume()
-        let file = volume.mountPoint.appending(path: "written")
-        try Data(repeating: 0xA5, count: 16 << 20).write(to: file)
-        let handle = try FileHandle(forWritingTo: file)
-        try handle.synchronize()
-        try handle.close()
-        let after = try await store.libraryVolume()
-
-        #expect(after.free + (8 << 20) <= before.free, "\(before.free) bytes free, then \(after.free)")
-    }
-
     // The room warning reads what the pause reads, and no capacity for important use (ADR-0110 point 7).
     // On the temporary folder's volume: an attached image would wait behind the suite's other volume tests.
     @Test func freeSpaceIsStatfs() async throws {

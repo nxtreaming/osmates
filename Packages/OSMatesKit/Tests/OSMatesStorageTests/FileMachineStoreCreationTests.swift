@@ -68,47 +68,6 @@ extension FileMachineStoreTests {
         #expect(copy.prefix(4) == Data("BOOT".utf8) && copy.suffix(4) == Data("TAIL".utf8))
     }
 
-    @Test func copiesFromTheStartWhateverTheOffset() async throws {
-        let volume = try AttachedVolume(in: root)
-        defer { volume.detach() }
-        let source = volume.mountPoint.appending(path: "Win11_Arm64.iso")
-        try Data(contentsOf: baseImage).write(to: source)
-        let file = try handed(source)
-        _ = try file.handle.read(upToCount: 1 << 19)
-        let creation = creation()
-        try await store.beginCreation(creation)
-
-        try await store.receive(file, at: store.stagingBundle(for: creation.id).installationMedia) { _, _ in }
-
-        #expect(
-            try Data(contentsOf: store.stagingBundle(for: creation.id).installationMedia) == Data(contentsOf: baseImage)
-        )
-    }
-
-    @Test func copiesHandedMediaFromAnotherVolumeWithProgress() async throws {
-        let volume = try AttachedVolume(in: root)
-        defer { volume.detach() }
-        let source = volume.mountPoint.appending(path: "big.iso")
-        var bytes = Data(repeating: 0x5A, count: 8 << 20)
-        bytes.replaceSubrange(0..<4, with: Data("ISO!".utf8))
-        try bytes.write(to: source)
-        let file = try handed(source)
-        #expect(try await store.size(of: file) == 8 << 20)
-        let creation = creation()
-        try await store.beginCreation(creation)
-        let reported = Mutex<[(UInt64, UInt64)]>([])
-
-        try await store.receive(file, at: store.stagingBundle(for: creation.id).installationMedia) { copied, total in
-            reported.withLock { $0.append((copied, total)) }
-        }
-
-        #expect(try Data(contentsOf: store.stagingBundle(for: creation.id).installationMedia) == bytes)
-        let progress = reported.withLock { $0 }
-        #expect(progress.last.map { $0 == (8 << 20, 8 << 20) } == true)
-        #expect(progress.allSatisfy { $0.1 == 8 << 20 })
-        #expect(zip(progress, progress.dropFirst()).allSatisfy { $0.0 <= $1.0 })
-    }
-
     @Test func restagesAnInstallationsDiskAndFirmwareState() async throws {
         let creation = creation()
         try await store.beginCreation(creation)

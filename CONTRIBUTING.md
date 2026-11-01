@@ -131,9 +131,11 @@ registration of `osmatesd` runs its login job, which in a login session that had
 set to start at login, so the integration suites and `make uitest` refuse to register while a library machine has Start
 at Login on; turn it off for the run ([ADR-0123](docs/adr/0123-a-machine-can-start-when-the-person-logs-in.md)).
 `IntegrationTests.StartAtLogin` has launchd run the login job with `launchctl kickstart` after it removes the session
-record, which stands in for a new login. A test process you start without make, such as `swift test --filter
-IntegrationTests/DisplayControl` with the variables `make integration` sets, takes the same lock. A test ends its
-machines with `vm stop --force` and fails when one does not end stopped.
+record, which stands in for a new login. A registration or a kickstart only starts the job's run, so a test reads its
+exit code once launchd counts the run and holds no process for it (`loginJobEnded(after:)`). A test process you start
+without make, such as `swift test --filter IntegrationTests/DisplayControl` with the variables `make integration` sets,
+takes the same lock. A test ends its machines with `vm stop --force` and fails when one does not end stopped. A delete
+that a revert or restart in flight refuses is tried again, the machine forced off each time, for up to 2 minutes.
 Tests run one guest at a time ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-install.md) point 11): a test stops a
 machine before it starts another, such as its clone or a throwaway run of it; the Windows suite's own rule is below. A
 test whose check needs two guests running at once has the trait `.requiresTwoGuests` with its reason and runs only with
@@ -593,7 +595,9 @@ arguments and structured content, and the error codes are one API, versioned by 
 - A command that takes `--json` conforms to `JSONCommand` and holds `@OptionGroup var output: OutputOptions<T>`, `T`
   the Codable type it prints, with `form` `.lines` when it prints one value a line; a second type it prints with a
   flag is `JSONOutput<T, A>` with `alternativeFlag`. A command that exits with statuses beyond the common ones
-  conforms to `CommandExitStatuses`. `make docs-reference` fails on a `--json` command that doesn't conform.
+  conforms to `CommandExitStatuses`. `make docs-reference` fails on a `--json` command that doesn't conform, on a
+  `--help`, `-h`, `help` or `--version` of the built `osmates` that does not exit 0 with its text on standard output
+  alone, and on a wrong command line that does not exit 64.
 - A new MCP tool gets a case in `ToolOutputs`, the schema of its structured content from the types it encodes;
   `ToolOutputsTests` fails until it has one, and every MCP test validates the tool's results against it.
 - The schemas come from the Codable types (`TypeSchema`): a new raw enum under an output is `CaseIterable`, an enum

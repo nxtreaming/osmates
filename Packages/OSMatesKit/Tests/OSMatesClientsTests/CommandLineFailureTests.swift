@@ -38,6 +38,7 @@ import Testing
             (.explained(failed), 1),
             (.explained(ServiceError.noSuchMachine("dev").explanation), 1),
             (.explained(ServiceError.unsupportedImage(.vmdk).explanation), 65),
+            (.explained(ServiceError.machineRequestRefused(Self.marsBase).explanation), 65),
             (.explained(ServiceError.updatePending("dev").explanation), 75),
             (.refused("--limit takes a number above 0."), 65),
             (.ownFailure(failed), 125),
@@ -49,6 +50,23 @@ import Testing
             #expect(CommandLineRecovery.render(failure, json: false).status == status, "\(failure)")
             #expect(try Self.object(failure).status == status, "\(failure)")
         }
+    }
+
+    static let marsBase = MachineRequestProblem(.timeZone, .unknownMacTimeZone("Mars/Base"))
+
+    // osmatesd's refusal of a request's value is found while the command runs: 65, with its code (ADR-0130 point 6).
+    @Test func aMachineRequestsProblemIsWrongInputWithItsCode() throws {
+        let failure = CommandLineFailure.explained(ServiceError.machineRequestRefused(Self.marsBase).explanation)
+        let (lines, status) = CommandLineRecovery.render(failure, json: false)
+        #expect(lines == ["osmates: macOS has no time zone Mars/Base: give an IANA zone such as Europe/London."])
+        #expect(status == 65)
+        let (body, jsonStatus) = try Self.object(failure)
+        #expect(body["code"] as? String == "machineRequestRefused")
+        #expect(body["kind"] as? String == "wrongInput")
+        #expect(
+            body["message"] as? String == "macOS has no time zone Mars/Base: give an IANA zone such as Europe/London.")
+        #expect((body["actions"] as? [Any])?.isEmpty == true)
+        #expect(jsonStatus == 65)
     }
 
     @Test func aRefusalWhileRunningIsWrongInputWithoutACode() throws {

@@ -222,7 +222,7 @@ public actor MachineLibrary {
         let problems = request.problems(template: template, host: host, restoreImage: restoreImage)
         if let error = problems.first(where: { $0.severity == .error }) {
             if case .checksumRequired = error.reason { throw ServiceError.imageChecksumRequired(offered: nil) }
-            throw ServiceError.invalidSpecification(error.description)
+            throw ServiceError.machineRequestRefused(error)
         }
         return template
     }
@@ -349,8 +349,8 @@ public actor MachineLibrary {
                 productKey: request.productKey, media: media, host: await hostLocale.current(),
                 forAgent: request.creator != nil)
         } catch {
-            throw ServiceError.invalidSpecification(
-                error.problems.first?.description ?? "The Windows choices cannot be installed from this ISO.")
+            throw error.problems.first.map(ServiceError.machineRequestRefused)
+                ?? ServiceError.invalidSpecification("The Windows choices cannot be installed from this ISO.")
         }
     }
 
@@ -363,8 +363,8 @@ public actor MachineLibrary {
                 installed: await hostLocale.installedKeyboardLayouts(),
                 forAgent: request.creator != nil)
         } catch {
-            throw ServiceError.invalidSpecification(
-                error.problems.first?.description ?? "macOS cannot take these languages, region, keyboards and zone.")
+            throw error.problems.first.map(ServiceError.machineRequestRefused)
+                ?? ServiceError.invalidSpecification("macOS cannot take these languages, region, keyboards and zone.")
         }
     }
 
@@ -543,7 +543,7 @@ public actor MachineLibrary {
         do {
             try ImageURL.check(url)
         } catch {
-            throw ServiceError.invalidSpecification(MachineRequestProblem(.image, error).description)
+            throw ServiceError.machineRequestRefused(MachineRequestProblem(.image, error))
         }
     }
 
@@ -1052,8 +1052,7 @@ public actor MachineLibrary {
         async throws -> MachineCreation
     {
         guard let source else {
-            throw ServiceError.invalidSpecification(
-                MachineRequestProblem(.installationFile, .machineRequired).description)
+            throw ServiceError.machineRequestRefused(MachineRequestProblem(.installationFile, .machineRequired))
         }
         try refuseLibrarySource(source)
         try await gate.allowLaunch()
@@ -1121,8 +1120,7 @@ public actor MachineLibrary {
             return VirtualMachineID(found)
         case .systemUUID(let pasted):
             guard pasted.isUsableSystemUUID else {
-                throw ServiceError.invalidSpecification(
-                    MachineRequestProblem(.identity, .systemUUIDNotUsable).description)
+                throw ServiceError.machineRequestRefused(MachineRequestProblem(.identity, .systemUUIDNotUsable))
             }
             return VirtualMachineID(pasted)
         case .new:

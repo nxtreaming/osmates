@@ -58,7 +58,8 @@ import Testing
         }
     }
 
-    // decision 4's kinds: what can work later with nothing changed, and a wrong file, image or frame (ADR-0108).
+    // decision 4's kinds: what can work later with nothing changed, and a wrong file, image, request value or frame
+    // (ADR-0108, ADR-0130).
     @Test func kindsSayWhetherToTryAgainOrHandOverAnotherFile() {
         let temporary: Set<String> = [
             "macOSMachineLimit", "previousWorkerRunning", "workerNotReady", "machinePaused", "guestAgentBusy",
@@ -67,7 +68,7 @@ import Testing
         ]
         let wrongInput: Set<String> = [
             "installationMediaRefused", "restoreImageRefused", "unsupportedImage", "imageChecksumRequired",
-            "imageChanged", "frameOutdated", "notTypeable",
+            "imageChanged", "frameOutdated", "notTypeable", "machineRequestRefused",
         ]
         for error in ServiceErrorSamples.all {
             let expected: ProblemKind =

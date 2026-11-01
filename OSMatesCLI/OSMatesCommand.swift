@@ -24,7 +24,8 @@ struct OSMatesCommand: AsyncParsableCommand {
         ]
     )
 
-    // A parse error stays ArgumentParser's text and 64, even with --json; anything else is one failure path (ADR-0130).
+    // A parse error stays ArgumentParser's text and 64, and help its page and 0, even with --json; anything else is one
+    // failure path (ADR-0130).
     static func main() async {
         var command: any ParsableCommand
         do {
@@ -42,8 +43,9 @@ struct OSMatesCommand: AsyncParsableCommand {
             }
         } catch let code as ExitCode {
             Foundation.exit(code.rawValue)
-        } catch let clean as CleanExit {
-            exit(withError: clean)
+        } catch let error where exitCode(for: error).isSuccess {
+            // help and --help parse to ArgumentParser's HelpCommand, whose run() throws its help request.
+            exit(withError: error)
         } catch {
             let failure = await failure(of: error)
             let (lines, status) = CommandLineRecovery.render(failure, json: json)

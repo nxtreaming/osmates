@@ -390,7 +390,10 @@ extension IntegrationTests {
             let session = try MCPSession(environment: environment, machine: name)
             defer { session.close() }
             let tools = try session.toolNames()
-            #expect(tools.count == 39 && !tools.contains { $0.contains("record") }, "\(tools)")
+            let expected = try IntegrationEnvironment.reference.get().tools
+            #expect(
+                tools.count == expected.count && Set(tools) == expected && !tools.contains { $0.contains("record") },
+                "\(tools)")
             let target = IntegrationEnvironment.recordingsFolder.appending(path: "x.txt")
             let pulled = try session.call(
                 "vm_pull", ["vm": name, "guest_path": "/etc/hostname", "host_path": target.path, "wait_seconds": 30])

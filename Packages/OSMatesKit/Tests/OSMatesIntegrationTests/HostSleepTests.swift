@@ -155,8 +155,7 @@ extension IntegrationTests {
             #expect(answers.allSatisfy { $0.milliseconds < 5000 && $0.outcome == "held" }, "\(answers)")
             #expect(try await sleeper.ended(within: .seconds(120)) == 0)
             #expect(sleeper.output.contains("done"))
-            let numbers = stream.lines.map(\.sequence)
-            #expect(numbers == Array((numbers.first ?? 1)...(numbers.last ?? 0)), "the stream is unbroken")
+            #expect(stream.isUnbroken, "the stream is unbroken: \(stream.summary)")
             let events = try environment.events(of: name)
             #expect(
                 !events.contains { $0.contains("stopped answering") || $0.contains("is not responding") },
@@ -315,6 +314,19 @@ final class GuestStream: @unchecked Sendable {
 
     var output: String {
         state.withLock { $0.text }
+    }
+
+    // Numbered from the first without a gap; a stream that printed no line is broken too.
+    var isUnbroken: Bool {
+        let numbers = lines.map(\.sequence)
+        guard let first = numbers.first else { return false }
+        return numbers == Array(first..<first + numbers.count)
+    }
+
+    var summary: String {
+        let lines = lines
+        return "\(lines.count) lines, \(lines.first?.sequence ?? 0) to \(lines.last?.sequence ?? 0); its output ends "
+            + String(output.suffix(200)).debugDescription
     }
 
     // The exit status once the command ended, or nil after `limit`.

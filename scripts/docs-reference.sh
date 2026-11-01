@@ -4,6 +4,7 @@ set -euo pipefail
 # Usage: docs-reference.sh <osmates> <folder>
 # Writes cli.json and mcp.json, the CLI and MCP reference that osmates.com renders, from a built osmates (ADR-0092).
 # api.json and schemas/<major>/ hold the API's statuses, codes and schemas (ADR-0130). None needs osmatesd or the home.
+# It also checks that help and --version exit 0 and a wrong command line 64.
 
 die() {
     echo "error: $*" >&2
@@ -100,6 +101,33 @@ jq -r '
           (.arguments[]?.names[]? | select(.kind == "long") | "option \($text) \(.name)"),
           (.subcommands[]? | commands($here));
     .command | commands([])' "$WORK/cli.json" | sort >"$WORK/cli-commands"
+
+# Help and --version are requests: standard output, nothing on standard error, 0, with --json too. A wrong command
+# line is ArgumentParser's 64 (ADR-0130).
+ends() {
+    local want="$1" status=0
+    shift
+    "$OSMATES" ${1+"$@"} </dev/null >"$WORK/ends.out" 2>"$WORK/ends.err" || status=$?
+    [[ $status -eq $want ]] || die "osmates $* exited $status, not $want: $(head -c 400 "$WORK/ends.err")"
+}
+asks() {
+    ends 0 ${1+"$@"}
+    [[ -s "$WORK/ends.out" && ! -s "$WORK/ends.err" ]] || die "osmates $* printed nothing, or wrote to standard error"
+}
+asks
+asks vm
+asks -h
+asks help
+asks help vm create
+asks vm list --json --help
+asks --version
+# A path is its command's names, and the root's has none.
+while read -r -a names; do
+    asks ${names[@]+"${names[@]}"} --help
+done < <(sed -n 's/^command //p' "$WORK/cli-commands")
+ends 64 vm info dev --no-such-flag --json
+[[ ! -s "$WORK/ends.out" ]] || die "a wrong command line wrote to standard output"
+
 grep '^json ' "$WORK/cli-commands" | sed 's/^json //' >"$WORK/json-commands"
 jq -r '.cli.commands[] | select(.form) | .command' "$WORK/api-reference.json" | sort >"$WORK/declared"
 cmp -s "$WORK/json-commands" "$WORK/declared" ||

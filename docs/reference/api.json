@@ -407,6 +407,7 @@
     "machineInUse",
     "machineNotRunning",
     "machinePaused",
+    "machineRequestRefused",
     "machineRunning",
     "machineStopping",
     "machineSuspended",

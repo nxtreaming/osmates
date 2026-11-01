@@ -864,7 +864,7 @@ extension VirtualMachineToolbox {
             if case .checksumRequired = problem.reason { return false }
             return problem.severity == .error
         }
-        if let refusal { throw ToolError(refusal.description) }
+        if let refusal { throw ServiceError.machineRequestRefused(refusal) }
     }
 
     func startRequest(_ arguments: [String: JSONValue]) throws -> JobRequest {

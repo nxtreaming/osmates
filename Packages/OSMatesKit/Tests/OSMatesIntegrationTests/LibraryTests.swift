@@ -100,7 +100,9 @@ extension IntegrationTests {
             try #require(image.count > 0x8048)
             #expect(String(decoding: image[0x8001..<0x8006], as: UTF8.self) == "CD001")
             let volume = String(decoding: image[0x8028..<0x8048], as: UTF8.self)
-            #expect(volume.trimmingCharacters(in: .whitespaces) == WindowsAgentDisc.volumeName, "\(volume)")
+            // hdiutil fills the identifier with (00), not ECMA-119's FILLER (20).
+            #expect(
+                volume.trimmingCharacters(in: .whitespaces.union(["\0"])) == WindowsAgentDisc.volumeName, "\(volume)")
         }
 
         // WG-06: media osmatesd cannot install is refused within 5 seconds, with its reason, exit 65, no creation and
@@ -129,7 +131,8 @@ extension IntegrationTests {
                 let iso = environment.workDirectory.appending(path: "osmates-\(label).iso")
                 try Self.windowsImage(files, at: iso, format: format, in: environment)
                 defer { try? FileManager.default.removeItem(at: iso) }
-                let name = "it-media-\(label)"
+                // A Windows machine's name has at most 15 characters.
+                let name = "it-iso-\(label)"
                 defer { environment.remove(name) }
                 let started = ContinuousClock.now
                 var failure: CommandFailure?
