@@ -1,0 +1,29 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_snapshot/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "include_memory": {
+      "description": "Save memory too, so that reverting resumes the machine; default false.",
+      "type": "boolean"
+    },
+    "name": {
+      "description": "Defaults to the time.",
+      "type": "string"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    },
+    "wait_seconds": {
+      "description": "How long to wait for the operation before answering with a job to follow; default 20.",
+      "maximum": 30,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "vm"
+  ],
+  "type": "object"
+}

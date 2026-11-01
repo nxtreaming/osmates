@@ -1,0 +1,23 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_stop/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "discard_memory": {
+      "description": "Stops a suspended machine by throwing its saved memory away; what it had not written to its disks is lost. Default false.",
+      "type": "boolean"
+    },
+    "force": {
+      "description": "Powers the machine off at once without asking the guest; it loses what it has not written and, while Windows installs updates, can leave Windows unable to start.",
+      "type": "boolean"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm"
+  ],
+  "type": "object"
+}

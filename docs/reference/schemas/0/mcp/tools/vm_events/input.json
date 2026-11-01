@@ -1,0 +1,24 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_events/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "description": "Only events numbered higher.",
+      "maximum": 2147483647,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "vm": {
+      "description": "Only this machine's events, by its name or identifier, also once vm_list no longer shows it.",
+      "type": "string"
+    },
+    "wait_seconds": {
+      "description": "How long to wait for a new event; default 0.",
+      "maximum": 30,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "type": "object"
+}

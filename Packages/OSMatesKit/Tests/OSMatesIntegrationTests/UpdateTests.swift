@@ -390,15 +390,15 @@ extension IntegrationTests {
             let other = IntegrationEnvironment(app: swap.staged, guest: swap.environment.guest)
             let installed = swap.installed.path(percentEncoded: false)
             let copies =
-                "osmates is OSMates \(swap.nextVersion) at \(swap.staged.path(percentEncoded: false)), and OSMates "
-                + "\(swap.earlierVersion) at \(installed) runs the service."
+                "This osmates is OSMates \(swap.nextVersion) at \(swap.staged.path(percentEncoded: false)), and "
+                + "OSMates \(swap.earlierVersion) at \(installed) runs the service."
             let command = "'\(installed)/Contents/Helpers/osmates'"
 
             let list = try IntegrationEnvironment.finished(other.cli, ["vm", "list"])
             #expect(list.status == 1, "\(list.status): \(list.errors)")
             #expect(
                 list.errors.split(separator: "\n").map(String.init) == [
-                    "osmates: this " + copies, "Use the osmates of the copy that runs the service.",
+                    "osmates: " + copies, "Use the osmates of the copy that runs the service.",
                     "To run this command with it: \(command) vm list",
                 ], "\(list.errors)")
 
@@ -412,7 +412,7 @@ extension IntegrationTests {
             defer { session.close() }
             _ = try await session.initialize("2025-06-18")
             let answered = MCPLines.text(of: try await session.call("vm_list", [:], modern: false))
-            #expect(answered.hasPrefix("This " + copies), "\(answered)")
+            #expect(answered.hasPrefix(copies), "\(answered)")
             #expect(answered.contains("To register this agent with it: \(command) mcp install <client>"), "\(answered)")
             #expect(try swap.report().service.build.version == swap.earlierVersion, "A's osmatesd still serves")
         }

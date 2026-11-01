@@ -12,7 +12,7 @@
 - Evidence: `MacICloudTests`, `ServiceErrorTextTests` (`aModelThisMacDoesNotRunIsWordedByTheVersions`,
   `aModelThisMacDoesNotRunComparesVersionsAsNumbersWithoutBuilds`), `ExplanationTextTests`
   (`aModelThisMacDoesNotRunHasNoActionAndNamesTheVersionsThatDiffer`, `everyExplanationIsWordsAndItsStepsAreActions`
-  and `eachCaseIsSampledOnce` over three new samples), `ServiceWordsScanTests`,
+  and `everyCaseIsSampled` over three new samples), `ServiceWordsScanTests`,
   `CommandLineRecoveryTests.aModelThisMacDoesNotRunExitsOneWithNothingToRun`,
   `MCPRecoveryTests.aModelThisMacDoesNotRunIsAnErrorWithNoActions`, `SurfaceParityTests`, `VirtualMachineToolboxTests`
   (`aMacOSCloneSaysICloudMayAskThePerson`, `anEphemeralCloneSaysNothingOfICloud`,

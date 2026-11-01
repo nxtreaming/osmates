@@ -1,6 +1,7 @@
 import ArgumentParser
 import Foundation
 import OSMatesApplication
+import OSMatesClients
 import OSMatesDomain
 import OSMatesPlatform
 import OSMatesXPC
@@ -24,7 +25,7 @@ struct RecordingsCommand: AsyncParsableCommand {
         subcommands: [List.self, Show.self, Export.self],
         defaultSubcommand: List.self)
 
-    struct List: AsyncParsableCommand {
+    struct List: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "List recordings, oldest first, or a machine's.")
 
@@ -52,7 +53,7 @@ struct RecordingsCommand: AsyncParsableCommand {
         }
     }
 
-    struct Show: AsyncParsableCommand {
+    struct Show: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "Show a recording's steps, a line each, without what its programs printed or its trees.",
             discussion: """
@@ -112,7 +113,9 @@ struct RecordingsCommand: AsyncParsableCommand {
         }
     }
 
-    struct Export: AsyncParsableCommand {
+    struct Export: AsyncParsableCommand, CommandExitStatuses {
+        static let exitStatuses = [ExitStatus.checkFailed]
+
         static let configuration = CommandConfiguration(
             abstract: "Export a recording as an ATIF v1.6 trajectory.",
             discussion: """
@@ -148,7 +151,10 @@ struct RecordingsCommand: AsyncParsableCommand {
                 printNow("Note: \(note)")
             }
             if !problems.isEmpty {
-                throw ExitCode.failure
+                throw CommandLineFailure.checkFailed(
+                    Explanation(
+                        problem: problems.count == 1
+                            ? "The export has a problem." : "The export has \(problems.count) problems."))
             }
         }
     }

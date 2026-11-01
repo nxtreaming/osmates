@@ -1,0 +1,121 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_create/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "checksum": {
+      "description": "With an image URL: sha256:<hex>, sha512:<hex>, or the https URL of the vendor's checksum file. Required; a missing one's error names the file found beside the image.",
+      "type": "string"
+    },
+    "cpus": {
+      "description": "The image's default: 4.",
+      "maximum": 32,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "disk_gib": {
+      "description": "The image's default: 32, or 64 for macos and windows.",
+      "maximum": 2048,
+      "minimum": 4,
+      "type": "integer"
+    },
+    "display": {
+      "additionalProperties": false,
+      "description": "windows: 2880x1800 at scale 2 when left out.",
+      "properties": {
+        "height": {
+          "description": "Pixels; on windows at least 720 times the scale.",
+          "maximum": 8192,
+          "minimum": 320,
+          "type": "integer"
+        },
+        "scale": {
+          "description": "windows: 2 draws at 200% in a window of half as many points, 1 at 100%. Default 1.",
+          "maximum": 2,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "width": {
+          "description": "Pixels; on windows a multiple of 8, at least 1024 times the scale.",
+          "maximum": 8192,
+          "minimum": 320,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "type": "object"
+    },
+    "edition": {
+      "description": "windows: pro (default), home, home-single-language, pro-workstations, pro-education, education or enterprise; the last four install Pro and upgrade at its first sign-in.",
+      "type": "string"
+    },
+    "image": {
+      "description": "A catalog image (default debian-13), the https URL of an arm64 Linux disk image (qcow2, RAW, xz or ASIF), or its absolute path on this Mac, which asks the person.",
+      "type": "string"
+    },
+    "installation_media": {
+      "description": "windows: the path of Microsoft's Windows 11 multi-edition ISO for Arm64, read before its copy. macos: an IPSW file instead of the newest macOS. With resume: the file again.",
+      "type": "string"
+    },
+    "keyboard": {
+      "description": "Comma-separated, the first in use; default US. macos: Apple's layouts, such as Dvorak or com.apple.keylayout.French. windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr).",
+      "type": "string"
+    },
+    "language": {
+      "description": "macos: languages, comma-separated, such as en-GB,fr, the first the menus'; default the Mac's. windows: a display language the ISO holds, such as de-DE; default the ISO's.",
+      "type": "string"
+    },
+    "memory_gib": {
+      "description": "The image's default: 4, or 8 for macos and windows.",
+      "maximum": 256,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "name": {
+      "description": "Lowercase letters, digits and hyphens; also the guest's host name.",
+      "type": "string"
+    },
+    "password": {
+      "description": "macos and windows: the account's password, kept in the Keychain for vm_sign_in. Required for windows, and for macos unless an IPSW older than macOS 27 is handed, which runs Setup Assistant on the screen without it.",
+      "type": "string"
+    },
+    "product_key": {
+      "description": "windows: the user's product key, only when they give one; required for home.",
+      "type": "string"
+    },
+    "region": {
+      "description": "macos: a region such as GB, or a locale such as en_GB. windows: region formats, such as en-DE. Default the Mac's.",
+      "type": "string"
+    },
+    "remote_login": {
+      "description": "macos: turn on Remote Login (SSH).",
+      "type": "boolean"
+    },
+    "resume": {
+      "description": "Run the interrupted creation of this name again; default false.",
+      "type": "boolean"
+    },
+    "time_zone": {
+      "description": "An IANA time zone, such as Europe/Berlin, or for windows a Windows one; default the Mac's.",
+      "type": "string"
+    },
+    "user_data": {
+      "description": "Linux: cloud-init user-data, such as a #cloud-config document, applied at the first boot with OSMates' account and agent.",
+      "maxLength": 1048576,
+      "type": "string"
+    },
+    "wait_seconds": {
+      "description": "How long to wait for the operation before answering with a job to follow; default 20.",
+      "maximum": 30,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "type": "object"
+}

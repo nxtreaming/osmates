@@ -1,0 +1,43 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/screen_text/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "coordinate_space": {
+      "description": "display: pixels of what the display shows now (default). screenshot: pixels of a scaled screenshot screenshot_width wide. normalized_1000: 0 to 999 across each side.",
+      "enum": [
+        "display",
+        "screenshot",
+        "normalized_1000"
+      ],
+      "type": "string"
+    },
+    "min_confidence": {
+      "description": "From 0 to 1; default 0.3.",
+      "type": "number"
+    },
+    "region": {
+      "description": "[x0, y0, x1, y1], top-left and bottom-right corners in coordinate_space.",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+    },
+    "screenshot_width": {
+      "description": "The width of the screenshot the coordinates are in.",
+      "maximum": 8192,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm"
+  ],
+  "type": "object"
+}

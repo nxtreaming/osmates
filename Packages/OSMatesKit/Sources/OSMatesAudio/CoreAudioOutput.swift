@@ -93,7 +93,7 @@ public final class CoreAudioOutput: @unchecked Sendable {
         let ours =
             DefaultDevices.duration(frames: Double(buffered()), rate: Self.rate)
             + DefaultDevices.duration(frames: Double(Self.bufferFrames), rate: rate)
-        return SoundLatency(osmates: ours, device: deviceLatency)
+        return SoundLatency(osmates: Milliseconds(ours), device: Milliseconds(deviceLatency))
     }
 
     public func stop() {

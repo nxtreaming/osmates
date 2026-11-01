@@ -141,7 +141,11 @@ public enum GuestText {
     // JSON in which DEL, C1 and hidden characters are \u escapes too, as JSONEncoder writes only C0 that way; one above
     // U+FFFF is a surrogate pair. They occur only inside strings, so the JSON decodes to the same values.
     public static func escapedJSON(_ json: Data) -> Data {
-        let escapes = { (scalar: Unicode.Scalar) in (0x7F...0x9F).contains(scalar.value) || isHidden(scalar) }
+        // U+2028 and U+2029 too: line splitters such as Python's splitlines break on them (ADR-0130).
+        let escapes = { (scalar: Unicode.Scalar) in
+            (0x7F...0x9F).contains(scalar.value) || scalar.value == 0x2028 || scalar.value == 0x2029
+                || isHidden(scalar)
+        }
         let text = String(decoding: json, as: UTF8.self)
         guard text.unicodeScalars.contains(where: escapes) else { return json }
         var result = ""

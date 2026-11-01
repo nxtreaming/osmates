@@ -1,0 +1,39 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_clone/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "bind_to_session": {
+      "description": "Stop the clone when this MCP session ends; default false.",
+      "type": "boolean"
+    },
+    "ephemeral": {
+      "description": "Delete the clone once it stops; default false.",
+      "type": "boolean"
+    },
+    "name": {
+      "description": "The clone's name: lowercase letters, digits and hyphens.",
+      "type": "string"
+    },
+    "preset": {
+      "description": "Settings the clone takes together.",
+      "enum": [
+        "agent-sandbox"
+      ],
+      "type": "string"
+    },
+    "snapshot": {
+      "description": "A snapshot of it to clone instead of its current state.",
+      "type": "string"
+    },
+    "source": {
+      "description": "The machine to clone.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "source",
+    "name"
+  ],
+  "type": "object"
+}

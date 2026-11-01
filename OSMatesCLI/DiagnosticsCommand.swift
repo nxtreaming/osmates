@@ -2,12 +2,13 @@ import ArgumentParser
 import Darwin
 import Foundation
 import OSMatesApplication
+import OSMatesClients
 import OSMatesDomain
 import OSMatesPlatform
 import OSMatesXPC
 
 // Help > Collect Diagnostics…'s archive from the command line, for the person or an agent with a shell (ADR-0100).
-struct DiagnosticsCommand: AsyncParsableCommand {
+struct DiagnosticsCommand: AsyncParsableCommand, JSONCommand {
     static let configuration = CommandConfiguration(
         commandName: "diagnostics",
         abstract: "Save a zip of OSMates' logs, reports and versions to attach to an issue.",
@@ -62,8 +63,10 @@ struct DiagnosticsCommand: AsyncParsableCommand {
     @Argument(help: "A machine whose console and guest agent's log go in more fully.")
     var machine: String?
 
-    @Option(name: .shortAndLong, help: "A file or folder to write into; the current folder by default.")
-    var output: String?
+    @Option(
+        name: [.customLong("output"), .customShort("o")],
+        help: "A file or folder to write into; the current folder by default.")
+    var destination: String?
 
     @Option(help: "How far back logs go, from 1h to 7d, such as 6h or 2d.")
     var last = Window(duration: DiagnosticsRequest.standardWindow)
@@ -80,7 +83,7 @@ struct DiagnosticsCommand: AsyncParsableCommand {
     @Flag(help: "Show what each part would hold, and write nothing.")
     var list = false
 
-    @OptionGroup var outputOptions: OutputOptions
+    @OptionGroup var output: OutputOptions
 
     func run() async throws {
         let request = try DiagnosticsRequest(
@@ -92,7 +95,7 @@ struct DiagnosticsCommand: AsyncParsableCommand {
             try printPlan(await collector.plan(request), parts: request.parts)
             return
         }
-        let destination = try Self.destination(output, fileName: request.fileName)
+        let file = try Self.destination(destination, fileName: request.fileName)
         let task = Task { try await collector.collect(request) { printError($0.description) } }
         let interrupt = onInterrupt { task.cancel() }
         defer { interrupt.cancel() }
@@ -101,14 +104,14 @@ struct DiagnosticsCommand: AsyncParsableCommand {
             outcome = try await task.value
             guard !task.isCancelled else { throw CancellationError() }
         } catch is CancellationError {
-            printError("osmates: cancelled; nothing was written.")
-            throw ExitCode.failure
+            throw CommandLineFailure.interrupted(
+                Explanation(problem: "The diagnostics were cancelled; nothing was written."))
         }
-        try DiagnosticsFiles.createNew(at: destination, contents: outcome.archive)
+        try DiagnosticsFiles.createNew(at: file, contents: outcome.archive)
         var result = outcome.result
-        result.fileName = destination.path(percentEncoded: false)
-        if outputOptions.json {
-            try outputOptions.printJSON(result)
+        result.fileName = file.path(percentEncoded: false)
+        if output.json {
+            try output.printJSON(result)
         } else {
             for leftOut in result.leftOut {
                 printError("Left out \(leftOut)")
@@ -153,8 +156,8 @@ struct DiagnosticsCommand: AsyncParsableCommand {
     }
 
     private func printPlan(_ plan: DiagnosticsPlan, parts: Set<DiagnosticsPart>) throws {
-        if outputOptions.json {
-            try outputOptions.printJSON(plan.rows)
+        if output.json {
+            try output.printJSON(plan.rows)
             return
         }
         printNow("osmatesd \(plan.osmatesd)")

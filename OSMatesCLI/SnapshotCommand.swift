@@ -13,7 +13,7 @@ struct SnapshotCommand: AsyncParsableCommand {
         ]
     )
 
-    struct Create: AsyncParsableCommand {
+    struct Create: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "Snapshot a machine's disk, and its memory with --memory.",
             discussion: """
@@ -50,7 +50,7 @@ struct SnapshotCommand: AsyncParsableCommand {
         }
     }
 
-    struct List: AsyncParsableCommand {
+    struct List: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "List a machine's snapshots, oldest first.",
             discussion: """
@@ -124,7 +124,7 @@ struct SnapshotCommand: AsyncParsableCommand {
         }
     }
 
-    struct Edit: AsyncParsableCommand {
+    struct Edit: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "Rename a snapshot, or keep it from automatic deletion.",
             discussion: "Automatic snapshots beyond the machine's policy go oldest first; a kept one never does.")
@@ -160,7 +160,7 @@ struct SnapshotCommand: AsyncParsableCommand {
         }
     }
 
-    struct Automatic: AsyncParsableCommand {
+    struct Automatic: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             commandName: "auto",
             abstract: "Show or change when a machine is snapshotted by itself.",

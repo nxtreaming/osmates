@@ -152,6 +152,8 @@ public enum GuestSignal: String, Codable, Hashable, Sendable, CaseIterable {
 public enum GuestProcessLimits {
     // What one request to the agent carries, and how long one waits for a stream or the program.
     public static let maximumChunk = 512 * 1024
+    // The signals a guest can end a program with: Linux numbers its real-time ones up to 64, signal(7).
+    public static let signals: ClosedRange<Int32> = 1...64
     public static let maximumWait = Duration.seconds(10)
     // The agent keeps an ended program this long after it was last asked about, longer than a follower follows a
     // silent agent; the worker forgets a program nobody asked about as long (ADR-0071).

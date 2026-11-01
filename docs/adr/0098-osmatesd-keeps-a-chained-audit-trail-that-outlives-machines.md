@@ -43,6 +43,9 @@
   `guest`, with the guest's account and no session; only granted snapshots, reverts and restarts of a guest are
   recorded, refused ones once a minute as a count, and a guest's call that cannot be written is refused as an agent's
   is.
+  Point 4 is amended by [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md): a
+  record's bytes go through the JSON escaping of ADR-0102, U+2028 and U+2029 included, before they are hashed; earlier
+  lines verify as they are.
 - Date: 2026-10-28
 - Evidence: `AuditLineTests`, `AuditChainTests` (`namesTheLargestSeqWithoutOverflow`), `AuditDetailTests`,
   `AuditRetentionTests`, `AuditToolCallTests`, `AuditActorTests`,

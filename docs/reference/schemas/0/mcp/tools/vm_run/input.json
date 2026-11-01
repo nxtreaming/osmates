@@ -1,0 +1,135 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_run/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "architecture": {
+      "description": "Which code of a program built for several architectures runs.",
+      "enum": [
+        "arm64",
+        "x64"
+      ],
+      "type": "string"
+    },
+    "argv": {
+      "description": "The program and its arguments. No shell interprets them: pass [\"sh\", \"-c\", \"...\"].",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "copy_in": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "guest_path": {
+            "description": "An absolute path in the guest.",
+            "type": "string"
+          },
+          "host_path": {
+            "description": "An absolute path on this Mac.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host_path",
+          "guest_path"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "copy_out": {
+      "description": "Copied to the Mac afterwards; what arrives is quarantined, as a download is.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "guest_path": {
+            "description": "An absolute path in the guest.",
+            "type": "string"
+          },
+          "host_path": {
+            "description": "An absolute path on this Mac.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host_path",
+          "guest_path"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "cwd": {
+      "description": "Working directory; default the account's home, C:\\, or the user's profile with desktop.",
+      "type": "string"
+    },
+    "desktop": {
+      "description": "Run as the user signed in at the screen, on their desktop; user then names the account expected there. Default false.",
+      "type": "boolean"
+    },
+    "env": {
+      "description": "Variables to add to the environment, as NAME=value.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "queue": {
+      "description": "A macOS machine waits while two run; false refuses instead. Default true.",
+      "type": "boolean"
+    },
+    "snapshot": {
+      "description": "A snapshot of it to clone instead.",
+      "type": "string"
+    },
+    "source": {
+      "description": "The machine to clone.",
+      "type": "string"
+    },
+    "timeout_seconds": {
+      "description": "Killed after this long; default 600, none in the background.",
+      "maximum": 3600,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "user": {
+      "description": "The guest account to run as; default root; in Windows only with desktop.",
+      "type": "string"
+    },
+    "wait_seconds": {
+      "description": "How long to wait for the operation before answering with a job to follow; default 20.",
+      "maximum": 30,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "workspace": {
+      "additionalProperties": false,
+      "description": "Copied in before copy_in; its diff comes out after copy_out.",
+      "properties": {
+        "diff_path": {
+          "description": "Where the patch goes on this Mac; default OSMates' folder of diffs.",
+          "type": "string"
+        },
+        "guest_path": {
+          "description": "Where it goes in the guest; default the account's home and the folder's name.",
+          "type": "string"
+        },
+        "host_path": {
+          "description": "A folder on this Mac, a git work tree's top or any other.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host_path"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "source",
+    "argv"
+  ],
+  "type": "object"
+}

@@ -59,7 +59,7 @@ SBOM_OUTPUT   ?= $(dir $(DMG))
 
 .PHONY: all build build-tests agent agent-variant update-variant libtpms test fuzz integration windows-base macos-base \
 	uitest contract soak format lint check clean integration-locked windows-base-locked macos-base-locked uitest-locked \
-	contract-locked soak-locked release publish sbom docs-reference cask-check
+	contract-locked soak-locked release publish sbom docs-reference api-baseline cask-check
 
 all: build
 
@@ -78,9 +78,13 @@ build-tests: $(LIBTPMS)
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
 		$(XCODEBUILD_FLAGS) -quiet build-for-testing
 
-## The CLI and MCP reference in docs/reference, from the build's osmates, which CI checks is committed (ADR-0092).
+## docs/reference from the build's osmates, api.json and schemas/ included; CI checks it is committed (ADR-0130).
 docs-reference: build
 	scripts/docs-reference.sh $(APP)/Contents/Helpers/osmates docs/reference
+
+## The reference of the last release, which APIBaselineTests compare docs/reference with (ADR-0130).
+api-baseline:
+	scripts/api-baseline.sh .build/api-baseline
 
 agent:
 	scripts/build-guest-agent.sh .build/agent

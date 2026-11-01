@@ -1,0 +1,38 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_read_clipboard/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "description": "Default png.",
+      "enum": [
+        "png",
+        "jpeg"
+      ],
+      "type": "string"
+    },
+    "max_long_edge": {
+      "description": "Longest side of the image in pixels; default 1280.",
+      "maximum": 2576,
+      "minimum": 256,
+      "type": "integer"
+    },
+    "part": {
+      "description": "Which part to read; default all it holds.",
+      "enum": [
+        "text",
+        "image",
+        "files"
+      ],
+      "type": "string"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm"
+  ],
+  "type": "object"
+}

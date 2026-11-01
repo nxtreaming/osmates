@@ -1,0 +1,41 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_start/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "description": "The name of a machine that vm_list shows.",
+      "type": "string"
+    },
+    "network": {
+      "description": "false starts the machine once without its network device, as after a network failure; default true.",
+      "type": "boolean"
+    },
+    "open_window": {
+      "description": "Default true.",
+      "type": "boolean"
+    },
+    "queue": {
+      "description": "A macOS machine waits while two run; false refuses instead. Default true.",
+      "type": "boolean"
+    },
+    "wait_for": {
+      "description": "Default running.",
+      "enum": [
+        "running",
+        "agent"
+      ],
+      "type": "string"
+    },
+    "wait_seconds": {
+      "description": "How long to wait for the operation before answering with a job to follow; default 20.",
+      "maximum": 30,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "type": "object"
+}

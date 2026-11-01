@@ -58,10 +58,12 @@ import Testing
         let result = RunResult(
             clone: "dev-run-1", exit: GuestProcessState(isRunning: false, exitCode: 0), copiedOut: [],
             readiness: readiness)
-        return try await toolbox.render(
+        let rendered = try await toolbox.render(
             JobStatus(
                 id: JobID(), kind: .run, summary: "Run true in a clone of dev", machine: "dev", state: .succeeded,
                 result: .run(result)))
+        ToolResultCheck.check(rendered)
+        return rendered
     }
 
     @Test func aRunWarnsFirstWhenTheCloneHadNoInternet() async throws {

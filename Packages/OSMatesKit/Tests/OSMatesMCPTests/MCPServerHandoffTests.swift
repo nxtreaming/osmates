@@ -217,7 +217,10 @@ final class HandoffToolbox: MCPToolbox {
         let answer = try await after.response(to: 2)
 
         #expect(answer["result"]?["isError"] == true)
-        #expect(answer["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue?.contains("restart") == true)
+        #expect(
+            answer["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue?.contains(
+                "Restart the client's OSMates server.") == true)
+        #expect(answer["result"]?["structuredContent"]?["error"]?["code"] == "otherBuild")
     }
 
     @Test func answersTheCapturedCallsWhenExecFailsOrTheVersionIsGone() async throws {

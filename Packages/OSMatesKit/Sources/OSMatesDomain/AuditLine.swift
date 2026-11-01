@@ -14,11 +14,12 @@ public enum AuditLine {
     public static func encode(_ record: AuditRecord) throws -> (line: Data, hash: String) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        var body = try encoder.encode(record)
+        // Escaped before it is hashed, so a guest's string holds no line separator (ADR-0130).
+        var body = GuestText.escapedJSON(try encoder.encode(record))
         if body.count > maximum {
             var cut = record
             cut.detail = ["truncated": .integer(Int64(body.count))]
-            body = try encoder.encode(cut)
+            body = GuestText.escapedJSON(try encoder.encode(cut))
         }
         let hash = AuditDigest.sha256Hex(body)
         var line = body.dropLast()

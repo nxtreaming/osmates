@@ -33,8 +33,11 @@ extension VirtualMachineCommand {
                     """)
             var files: String?
 
-            func run() async throws {
+            func validate() throws {
                 guard image == nil || files == nil else { throw ValidationError("Choose --image or --files.") }
+            }
+
+            func run() async throws {
                 let service = makeService()
                 let target = try await runningMachine(machine, in: service)
                 if let files {
@@ -82,10 +85,13 @@ extension VirtualMachineCommand {
             @Option(parsing: .upToNextOption, help: "Files and folders on the Mac to copy there.")
             var files: [String] = []
 
-            func run() async throws {
+            func validate() throws {
                 guard [text != nil, image != nil, !files.isEmpty].filter(\.self).count <= 1 else {
                     throw ValidationError("Choose one of --text, --image and --files.")
                 }
+            }
+
+            func run() async throws {
                 let service = makeService()
                 let target = try await runningMachine(machine, in: service)
                 if !files.isEmpty {

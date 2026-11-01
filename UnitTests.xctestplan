@@ -15,6 +15,13 @@
     {
       "target" : {
         "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesAPITests",
+        "name" : "OSMatesAPITests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesApplicationTests",
         "name" : "OSMatesApplicationTests"
       }

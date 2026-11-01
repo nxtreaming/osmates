@@ -448,7 +448,11 @@ import Testing
         #expect(ContinuousClock.now - start < .seconds(10))
         let records = page.entries.compactMap { try? AuditLine.parse(Data($0.text.utf8)).get().record }
         #expect(records.first?.op == "screenshot")
-        #expect(page.end?.offset == UInt64(store.files[end.file]?.data.count ?? 0))
+        // The reader can wake between the call's line and its result's; the rest follows from the page's end.
+        let pageEnd = try #require(page.end)
+        let rest = try await reader.auditRecords(AuditQuery(after: pageEnd))
+        #expect(page.entries.count + rest.entries.count == 2)
+        #expect(rest.end?.offset == UInt64(store.files[end.file]?.data.count ?? 0))
     }
 
     @Test func answersAtTheWaitsEndWithNothing() async throws {

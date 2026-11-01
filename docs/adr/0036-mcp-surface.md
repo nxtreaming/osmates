@@ -56,6 +56,8 @@
   [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
   `type_text` types on the guest's layout and `auto` pastes what it cannot type; `vm_create` takes `edition`,
   `product_key`, `language`, `region`, `keyboard` and `time_zone`.
+  Point 2 is amended by [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md):
+  structured content never holds `null`, and every `isError` result carries `error`.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests` (with `everyToolWithAnImageTakesItsSizeAndFormat`), `MCPServerTests`,
   `MCPApprovalTests` (`refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`),

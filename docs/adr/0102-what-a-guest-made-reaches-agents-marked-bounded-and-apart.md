@@ -40,6 +40,8 @@
   Point 4 is amended by
   [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md): a guest snapshot's
   name and account, and the snapshot a save before a guest's revert names, are guest fields.
+  Point 3 is amended by [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md): JSON
+  escapes U+2028 and U+2029 too, so a guest's string forges no line.
 - Date: 2026-10-28
 - Evidence: `HostTextTests`, `GuestMarkupTests`, `GuestFieldsTests`, `GuestTextTests`, `ServiceErrorTextTests`,
   `IPv6AddressTests`, `TrajectoryBuilderTests` (`marksAFailuresWords`), `VirtualMachineRunnerTests`

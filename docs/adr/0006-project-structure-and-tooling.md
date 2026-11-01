@@ -23,6 +23,10 @@
   [ADR-0122](0122-a-file-opened-with-osmates-or-dropped-on-its-library-opens-the-creator-of-its-kind.md):
   the Info.plist file imports ISO images and IPSW files and lists them as a document type the app views, at rank
   Alternate.
+  Layout, automation and CI are amended by
+  [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md): the module `OSMatesAPI`,
+  `make api-baseline`, `scripts/check-schemas.py` with `scripts/jsonschema-requirements.txt`, and CI's API baseline step
+  and Schemas job.
 - Date: 2026-10-06
 - Evidence: a survey of the project structure and tooling of open-source macOS apps (2026-10-06)
 

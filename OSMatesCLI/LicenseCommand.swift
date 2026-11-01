@@ -1,6 +1,7 @@
 import ArgumentParser
 import Foundation
 import OSMatesApplication
+import OSMatesClients
 import OSMatesDomain
 import OSMatesLicensing
 
@@ -17,7 +18,7 @@ struct LicenseCommand: AsyncParsableCommand {
         subcommands: [Show.self, Install.self, Remove.self],
         defaultSubcommand: Show.self)
 
-    struct Show: AsyncParsableCommand {
+    struct Show: AsyncParsableCommand, JSONCommand {
         // Named, so that --experimental-dump-help gives it as the default subcommand.
         static let configuration = CommandConfiguration(
             commandName: "show",
@@ -30,7 +31,7 @@ struct LicenseCommand: AsyncParsableCommand {
         }
     }
 
-    struct Install: AsyncParsableCommand {
+    struct Install: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "Install a license file, as opening it in Finder does.",
             discussion: """
@@ -48,14 +49,13 @@ struct LicenseCommand: AsyncParsableCommand {
             do throws(LicenseError) {
                 try licensing.install(contents: await LicenseFileReader.read(URL(filePath: file)))
             } catch {
-                printError("osmates: \(error)")
-                throw ExitCode.failure
+                throw CommandLineFailure.explained(Explanation(problem: error.description))
             }
             try output.show(licensing.state(at: Date()))
         }
     }
 
-    struct Remove: AsyncParsableCommand {
+    struct Remove: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(abstract: "Remove the license file from this Mac.")
 
         @OptionGroup var output: OutputOptions
@@ -65,8 +65,7 @@ struct LicenseCommand: AsyncParsableCommand {
             do throws(LicenseError) {
                 try licensing.remove()
             } catch {
-                printError("osmates: \(error)")
-                throw ExitCode.failure
+                throw CommandLineFailure.explained(Explanation(problem: error.description))
             }
             try output.show(licensing.state(at: Date()))
         }
@@ -81,41 +80,30 @@ func makeLicensing() -> Licensing {
         verifier: SignedLicenseVerifier())
 }
 
-extension OutputOptions {
-    fileprivate struct LicenseOutput: Encodable {
-        struct Details: Encodable {
-            var id: String
-            var licensee: String
-            var seats: Int
-            var paidThrough: Date
-            var validUntil: Date
-            var standing: LicenseStanding?
-        }
-
-        var license: Details?
-        var managed: Bool
-        var problem: String?
-
-        // A missing license and no problem are null, not left out.
-        func encode(to encoder: any Encoder) throws {
-            var container = encoder.container(keyedBy: CodingKeys.self)
-            try container.encode(license, forKey: .license)
-            try container.encode(managed, forKey: .managed)
-            try container.encode(problem, forKey: .problem)
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case license, managed, problem
-        }
+// No output holds null: a missing license and problem are left out (ADR-0130).
+struct LicenseReport: Codable {
+    struct Details: Codable {
+        var id: String
+        var licensee: String
+        var seats: Int
+        var paidThrough: Date
+        var validUntil: Date
+        var standing: LicenseStanding?
     }
 
+    var license: Details?
+    var managed: Bool
+    var problem: String?
+}
+
+extension OutputOptions {
     // Dates, never a count of days.
     fileprivate func show(_ state: LicenseState) throws {
         if json {
             try printJSON(
-                LicenseOutput(
+                LicenseReport(
                     license: state.license.map {
-                        LicenseOutput.Details(
+                        LicenseReport.Details(
                             id: $0.id.uuidString.lowercased(), licensee: $0.licensee, seats: $0.seats,
                             paidThrough: $0.periodEnd, validUntil: $0.expiresAt, standing: state.standing)
                     }, managed: state.isManaged, problem: state.problem?.description))

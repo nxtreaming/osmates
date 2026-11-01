@@ -426,6 +426,33 @@ import Testing
         await #expect(throws: ServiceError.self) { try await client.read("/x", offset: 0, length: 1) }
     }
 
+    // Linux's real-time signals end programs too; a number no guest has would make no exit status (ADR-0130).
+    @Test(arguments: [Int32(0), -1, 65, .max])
+    func refusesASignalNoGuestHas(_ signal: Int32) async throws {
+        let agent = try ScriptedAgent { id, _, _, _ in
+            .send([ScriptedAgent.result(id, ["running": false, "signal": Int(signal), "timedOut": false])])
+        }
+        let client = try await agent.connect()
+
+        await #expect {
+            _ = try await client.waitForProcess("00000000000000aa", upTo: .zero)
+        } throws: { error in
+            if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
+        }
+        #expect(!client.isConnected)
+    }
+
+    @Test func takesALinuxRealTimeSignal() async throws {
+        let agent = try ScriptedAgent { id, _, _, _ in
+            .send([ScriptedAgent.result(id, ["running": false, "signal": 40, "timedOut": false])])
+        }
+        let client = try await agent.connect()
+
+        let state = try await client.waitForProcess("00000000000000aa", upTo: .zero)
+
+        #expect(state == GuestProcessState(isRunning: false, signal: 40))
+    }
+
     @Test func givesUpOnAnAgentThatDoesNotAnswer() async throws {
         let agent = try ScriptedAgent { _, _, _, _ in .silence }
         let client = try await agent.connect(replyTimeout: .milliseconds(200))

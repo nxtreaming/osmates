@@ -86,7 +86,7 @@ public final class CoreAudioInput: @unchecked Sendable {
         let ours =
             DefaultDevices.duration(frames: Double(OSMSampleRingCount(ring)) + Double(buffer), rate: rate)
             + converter.delay
-        return SoundLatency(osmates: ours, device: deviceLatency)
+        return SoundLatency(osmates: Milliseconds(ours), device: Milliseconds(deviceLatency))
     }
 
     public func stop() {

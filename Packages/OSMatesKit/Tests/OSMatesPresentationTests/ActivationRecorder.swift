@@ -7,10 +7,11 @@ final class ActivationRecorder {
     private(set) var broughtForward: [LibraryModel.WindowRequest] = []
     private(set) var attentionAsked = 0
 
+    // The model's event task can outlive the test that made the recorder.
     var activation: LibraryModel.AppActivation {
         LibraryModel.AppActivation(
-            isActive: { [unowned self] in isActive },
-            bringForward: { [unowned self] in broughtForward.append($0) },
-            askForAttention: { [unowned self] in attentionAsked += 1 })
+            isActive: { [weak self] in self?.isActive ?? false },
+            bringForward: { [weak self] in self?.broughtForward.append($0) },
+            askForAttention: { [weak self] in self?.attentionAsked += 1 })
     }
 }

@@ -1,0 +1,28 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_grow_disk/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "size_gib": {
+      "description": "The disk's new size.",
+      "maximum": 2048,
+      "minimum": 4,
+      "type": "integer"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    },
+    "wait_seconds": {
+      "description": "How long to wait for the operation before answering with a job to follow; default 20.",
+      "maximum": 30,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "vm",
+    "size_gib"
+  ],
+  "type": "object"
+}

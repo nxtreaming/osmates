@@ -11,6 +11,11 @@ final class Reported: Sendable {
     let names = Mutex<[String]>([])
 }
 
+// The time AgentAccess reads, which a test moves past a question's lifetime.
+final class Moment: Sendable {
+    let date = Mutex(Date.now)
+}
+
 // osmates mcp in front of an agent's session: questions go to the person on the Mac, never answered in the client
 // (ADR-0077 point 8).
 struct GatedHarness {
@@ -21,7 +26,7 @@ struct GatedHarness {
     let jobs: JobQueue
     let reported = Reported()
 
-    init(profile: AgentProfile = .full) async throws {
+    init(profile: AgentProfile = .full, now: @escaping @Sendable () -> Date = { .now }) async throws {
         let store = FakeMachineStore()
         let processes = FakeProcessMonitor()
         let identities = FakeCodeIdentity()
@@ -30,7 +35,7 @@ struct GatedHarness {
         access = AgentAccess(
             store: FakePermissionStore(), identities: identities, processes: processes,
             presenter: FakeApprovalPresenter(), files: files, library: library,
-            timing: AgentAccess.Timing(poll: .milliseconds(10)))
+            timing: AgentAccess.Timing(poll: .milliseconds(10)), now: now)
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: library,
             hostNetwork: FakeHostNetwork(), processes: processes,
@@ -192,6 +197,33 @@ struct GatedHarness {
         #expect(
             result["content"]?.arrayValue?.first?["text"]?.stringValue?.contains("asking the person on the Mac") == true
         )
+        #expect(result["structuredContent"]?["error"]?["code"] == "approvalPending")
+        #expect(result["structuredContent"]?["error"]?["kind"] == "temporary")
+    }
+
+    // The retry after the person's answer, or after nobody's, fails with its code and kind (ADR-0130).
+    @Test(arguments: [true, false]) func aRefusedOrExpiredQuestionFailsWithItsCode(_ refused: Bool) async throws {
+        let moment = Moment()
+        let harness = try await GatedHarness(now: { moment.date.withLock { $0 } })
+        let first = try #require(
+            try await harness.call(1, "vm_info", ["vm": "dev"], meta: GatedHarness.meta(url: true))["result"])
+        let state = try #require(first["requestState"])
+        let question = try await harness.openQuestion()
+        if refused {
+            try await harness.access.answer(question.id, with: .deny)
+        } else {
+            moment.date.withLock { $0 += ApprovalRequest.lifetime + 1 }
+        }
+
+        let retried = try #require(
+            try await harness.call(
+                2, "vm_info", ["vm": "dev"], meta: GatedHarness.meta(url: true),
+                extra: ["requestState": state, "inputResponses": ["approval": ["action": "accept"]]])["result"])
+
+        #expect(retried["resultType"] == "complete" && retried["isError"] == true)
+        let error = try #require(retried["structuredContent"]?["error"])
+        #expect(error["code"] == (refused ? "approvalRefused" : "approvalExpired"), "\(error)")
+        #expect(error["kind"] == (refused ? "failed" : "temporary"), "\(error)")
     }
 
     @Test func theRetryEchoesStateAndWaits() async throws {

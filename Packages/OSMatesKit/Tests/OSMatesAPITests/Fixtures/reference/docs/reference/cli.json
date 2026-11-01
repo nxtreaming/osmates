@@ -1,0 +1,19 @@
+{
+  "command": {
+    "arguments": [],
+    "commandName": "osmates",
+    "shouldDisplay": true,
+    "subcommands": [
+      {
+        "arguments": [
+          {"isOptional": false, "isRepeating": false, "kind": "positional", "shouldDisplay": true, "valueName": "machine"},
+          {"isOptional": true, "isRepeating": false, "kind": "flag", "names": [{"kind": "long", "name": "json"}],
+           "preferredName": {"kind": "long", "name": "json"}, "shouldDisplay": true, "valueName": "json"}
+        ],
+        "commandName": "info",
+        "shouldDisplay": true
+      }
+    ]
+  },
+  "serializationVersion": 0
+}

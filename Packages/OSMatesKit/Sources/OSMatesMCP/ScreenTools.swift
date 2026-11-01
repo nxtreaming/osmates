@@ -136,6 +136,16 @@ extension VirtualMachineToolbox {
         let block = GuestMarkup.listing(
             listing, jsonSizes: items.map(Self.jsonSize), source: .screenText, budget: &budget)
         let isCut = block.shown < listing.count
+        // What is not known, or not so, is left out: no structured content holds null (ADR-0130).
+        var fields: [String: JSONValue] = [
+            "coordinate_space": .string(space.name), "lines": GuestData.listing(Array(items.prefix(block.shown))),
+        ]
+        if let frame = shot.frame {
+            fields["frame_id"] = .string(frame.description)
+        }
+        if isCut {
+            fields["truncated"] = "budget"
+        }
         return MCPToolResult(
             content: [
                 .text(
@@ -146,12 +156,7 @@ extension VirtualMachineToolbox {
                             ? "\nStopped at \(GuestMarkup.resultBudget >> 10) KiB of text after \(block.shown) of "
                                 + "\(listing.count) lines; pass a region to read the rest." : ""))
             ],
-            structuredContent: [
-                "frame_id": shot.frame.map { .string($0.description) } ?? .null,
-                "coordinate_space": .string(space.name),
-                "lines": GuestData.listing(Array(items.prefix(block.shown))),
-                "truncated": isCut ? "budget" : .null,
-            ])
+            structuredContent: .object(fields))
     }
 
     // Runs the actions in order and stops at the first that fails, as the computer-use tools do. Every action is read
@@ -212,16 +217,10 @@ extension VirtualMachineToolbox {
                     index + 1 < actions.count
                     ? "Actions \(index + 2) to \(actions.count): Not executed: an earlier computer action in this turn "
                         + "failed." : nil
-                let explanation =
-                    (error as? ServiceError)?.explanation ?? (error as? ServiceFailure)?.explanation
-                if let explanation {
-                    var result = MCPRecovery.result(
-                        explanation, lead: HostText(host: lead), trail: rest.map { HostText(host: $0) })
-                    result.content += content
-                    return result
-                }
-                let text = "\(lead) \(GuestData.text(of: error))" + (rest.map { " \($0)" } ?? "")
-                return MCPToolResult(content: [.text(text)] + content, isError: true)
+                var result = MCPRecovery.result(
+                    Self.explanation(of: error), lead: HostText(host: lead), trail: rest.map { HostText(host: $0) })
+                result.content += content
+                return result
             }
         }
         var text = "Performed \(actions.count) action(s) on \(machine.name)."
@@ -252,9 +251,8 @@ extension VirtualMachineToolbox {
     }
 
     private static func notPerformed(index: Int, of count: Int, _ error: any Error) -> MCPToolResult {
-        let reason = GuestData.text(of: error)
-        return MCPToolResult(
-            content: [.text("Action \(index + 1) of \(count) failed: \(reason) Nothing was performed.")], isError: true)
+        MCPRecovery.result(
+            explanation(of: error), lead: "Action \(index + 1) of \(count) failed:", trail: "Nothing was performed.")
     }
 
     private func run(

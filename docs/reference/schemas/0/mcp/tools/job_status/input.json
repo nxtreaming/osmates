@@ -1,0 +1,21 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/job_status/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "job": {
+      "description": "The job's id, such as job-1a2b3c4d5e6f.",
+      "type": "string"
+    },
+    "wait_seconds": {
+      "description": "Default 0.",
+      "maximum": 30,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "job"
+  ],
+  "type": "object"
+}

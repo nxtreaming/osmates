@@ -5,6 +5,6 @@
   },
   {
     "title": "Use",
-    "pages": ["app", "windows", "linux", "macos", "snapshots", "files", "network", "agents", "cli", "windows-guest-agent"]
+    "pages": ["app", "windows", "linux", "macos", "snapshots", "files", "network", "agents", "cli", "api", "windows-guest-agent"]
   }
 ]

@@ -1,11 +1,15 @@
 import ArgumentParser
 import Foundation
 import OSMatesApplication
+import OSMatesClients
 import OSMatesDomain
 import OSMatesXPC
 
 extension VirtualMachineCommand {
-    struct Exec: AsyncParsableCommand {
+    struct Exec: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
+        // With --json it exits 0 once the program ended and its result is printed, which holds its status.
+        static let exitStatuses: [ExitStatus] = [.program, .timedOut, .signal, .ownFailure]
+
         static let configuration = CommandConfiguration(
             abstract: "Run a program in a machine's guest.",
             discussion: """
@@ -18,9 +22,10 @@ extension VirtualMachineCommand {
                 so every 30 seconds and waits up to a minute, and up to 90 seconds from the start for a guest that \
                 writes to its disks before its agent first answers. A program is followed through a silent agent \
                 for up to 10 minutes without an answer or a disk write, and an hour in all; then it is left running \
-                and its PID named. This command exits with the program's exit status, 128 plus the signal that \
-                ended it, 124 when it ran out of time, and 125 when this command or the guest failed, with the \
-                reason; nothing is killed then. --detach runs it as a job instead; follow that with `osmates job`.
+                and its PID named. This command exits with the program's exit status, 1 for one outside 0 to 255 \
+                as a Windows program's can be, which --json gives whole, 128 plus the signal that ended it, 124 \
+                when it ran out of time, and 125 when this command or the guest failed, with the reason; nothing is \
+                killed then. --detach runs it as a job instead; follow that with `osmates job`.
                 """
         )
 
@@ -41,8 +46,11 @@ extension VirtualMachineCommand {
         @Argument(help: "The program and its arguments, after --.")
         var arguments: [String] = []
 
-        func run() async throws {
+        func validate() throws {
             guard !arguments.isEmpty else { throw ValidationError("Name the program to run after --.") }
+        }
+
+        func run() async throws {
             let request = try program.request(arguments, takesInput: passesInput)
             try await exitingOnOwnFailure {
                 let service = makeService()
@@ -79,7 +87,7 @@ extension VirtualMachineCommand {
                 if exit.timedOut {
                     printError("osmates: the program was killed after \(program.timeout ?? 0) seconds.")
                 }
-                let code = processExitCode(exit)
+                let code = ExitStatus.status(of: exit)
                 if code != 0 { throw ExitCode(code) }
             }
         }
@@ -122,7 +130,7 @@ extension VirtualMachineCommand {
             do {
                 channel = try started.get()
             } catch is CancellationError {
-                throw ExitCode(128 + SIGINT)
+                throw CommandLineFailure.interrupted(Explanation(problem: "The program's start was cancelled."))
             }
             let interrupt = onInterrupt {
                 Task { try? await channel.signal(.interrupt) }
@@ -149,7 +157,9 @@ extension VirtualMachineCommand {
         }
     }
 
-    struct Copy: AsyncParsableCommand {
+    struct Copy: AsyncParsableCommand, CommandExitStatuses {
+        static let exitStatuses = [ExitStatus.checkFailed]
+
         static let configuration = CommandConfiguration(
             abstract: "Copy a file or a folder into or out of a machine's guest.",
             discussion: """
@@ -173,29 +183,40 @@ extension VirtualMachineCommand {
         @Option(help: "The guest account that owns what is copied into the guest.")
         var owner: String?
 
+        func validate() throws {
+            _ = try Self.guestSide(source, destination)
+        }
+
         func run() async throws {
+            let (guest, intoGuest) = try Self.guestSide(source, destination)
             let transfer: FileTransfer
-            switch (GuestLocation(source), GuestLocation(destination)) {
-            case (nil, let guest?):
+            if intoGuest {
                 transfer = FileTransfer(
                     machine: guest.machine, direction: .push,
-                    paths: FileCopy(host: Self.absolute(source), guest: guest.path),
-                    owner: owner)
-            case (let guest?, nil):
+                    paths: FileCopy(host: Self.absolute(source), guest: guest.path), owner: owner)
+            } else {
                 var host = Self.absolute(destination)
                 if destination.hasSuffix("/") { host += "/" }
                 transfer = FileTransfer(
                     machine: guest.machine, direction: .pull, paths: FileCopy(host: host, guest: guest.path))
-            case (nil, nil):
-                throw ValidationError("Name the guest side as <machine>:<path>.")
-            case (_?, _?):
-                throw ValidationError("Copy between two guests through this Mac.")
             }
             let service = makeService()
             let job = try await service.startJob(.transfer(transfer))
             guard case .transfer(let copied) = try result(of: try await follow(job, in: service)) else { return }
             print("Copied \(copied.bytes) bytes to \(copied.destination). \(copied.verification)")
-            if copied.verification.status == .failed { throw ExitCode.failure }
+            if copied.verification.status == .failed {
+                throw CommandLineFailure.checkFailed(Explanation(problem: copied.verification.evidence))
+            }
+        }
+
+        // Exactly one side is a guest's, and the copy goes into it when it is the destination.
+        static func guestSide(_ source: String, _ destination: String) throws -> (GuestLocation, intoGuest: Bool) {
+            switch (GuestLocation(source), GuestLocation(destination)) {
+            case (nil, let guest?): (guest, true)
+            case (let guest?, nil): (guest, false)
+            case (nil, nil): throw ValidationError("Name the guest side as <machine>:<path>.")
+            case (_?, _?): throw ValidationError("Copy between two guests through this Mac.")
+            }
         }
 
         // osmatesd copies from its own working directory, and only along a path without a link on the way: realpath(3)

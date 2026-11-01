@@ -1,0 +1,13 @@
+{
+  "cli": {
+    "commands": [{"command": "info", "exitStatuses": [], "form": "value"}],
+    "commonExitStatuses": ["success", "failed"],
+    "exitStatuses": [
+      {"from": 0, "meaning": "", "name": "success", "to": 0},
+      {"from": 1, "meaning": "", "name": "failed", "to": 1}
+    ]
+  },
+  "errorCodes": ["noSuchMachine"],
+  "errorKinds": ["failed", "temporary", "wrongInput"],
+  "major": 1
+}

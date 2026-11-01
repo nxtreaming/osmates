@@ -1,0 +1,590 @@
+{
+  "cli": {
+    "commands": [
+      {
+        "command": "agents list",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "audit machines",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "audit show",
+        "exitStatuses": [],
+        "form": "lines"
+      },
+      {
+        "command": "audit verify",
+        "exitStatuses": [
+          "checkFailed"
+        ],
+        "form": "value"
+      },
+      {
+        "command": "diagnostics",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "job list",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "job status",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "license install",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "license remove",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "license show",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "mcp clients",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "recordings export",
+        "exitStatuses": [
+          "checkFailed"
+        ]
+      },
+      {
+        "command": "recordings list",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "recordings show",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "run",
+        "exitStatuses": [
+          "program",
+          "timedOut",
+          "signal",
+          "ownFailure"
+        ]
+      },
+      {
+        "command": "snapshot auto",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "snapshot create",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "snapshot edit",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "snapshot list",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "ssh",
+        "exitStatuses": [
+          "ssh"
+        ]
+      },
+      {
+        "command": "status",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "vm act",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "vm clone",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "vm compact",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "vm copy",
+        "exitStatuses": [
+          "checkFailed"
+        ]
+      },
+      {
+        "command": "vm create",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "vm elements",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "vm events",
+        "exitStatuses": [],
+        "form": "lines"
+      },
+      {
+        "command": "vm exec",
+        "exitStatuses": [
+          "program",
+          "timedOut",
+          "signal",
+          "ownFailure"
+        ],
+        "form": "value"
+      },
+      {
+        "command": "vm images",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "vm info",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "vm list",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "vm resize",
+        "exitStatuses": [
+          "checkFailed"
+        ],
+        "form": "value"
+      },
+      {
+        "command": "vm set",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "vm sign-in",
+        "exitStatuses": [
+          "checkFailed"
+        ]
+      },
+      {
+        "command": "vm suspend",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "vm text",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "vm wait",
+        "exitStatuses": [
+          "checkFailed"
+        ]
+      },
+      {
+        "command": "workspace diff",
+        "exitStatuses": [],
+        "form": "value"
+      },
+      {
+        "command": "workspace push",
+        "exitStatuses": [],
+        "form": "value"
+      }
+    ],
+    "commonExitStatuses": [
+      "success",
+      "failed",
+      "usage",
+      "wrongInput",
+      "temporary",
+      "interrupted"
+    ],
+    "exitStatuses": [
+      {
+        "from": 0,
+        "meaning": "The command did what it was asked.",
+        "name": "success",
+        "to": 0
+      },
+      {
+        "from": 1,
+        "meaning": "The command failed; with --json, standard error's last line is the error object.",
+        "name": "failed",
+        "to": 1
+      },
+      {
+        "from": 64,
+        "meaning": "The command line is wrong, as ArgumentParser found before the command ran.",
+        "name": "usage",
+        "to": 64
+      },
+      {
+        "from": 65,
+        "meaning": "What was given is wrong, found while the command ran; the same command fails until it changes.",
+        "name": "wrongInput",
+        "to": 65
+      },
+      {
+        "from": 75,
+        "meaning": "The same command can work later with nothing changed, as while an update finishes.",
+        "name": "temporary",
+        "to": 75
+      },
+      {
+        "from": 130,
+        "meaning": "Control-C cancelled what the command started.",
+        "name": "interrupted",
+        "to": 130
+      },
+      {
+        "from": 1,
+        "meaning": "The command printed its result, whose check failed.",
+        "name": "checkFailed",
+        "to": 1
+      },
+      {
+        "from": 0,
+        "meaning": "The program's own status; one outside 0 to 255, as a Windows program's can be, exits 1, and vm exec --json gives it whole.",
+        "name": "program",
+        "to": 255
+      },
+      {
+        "from": 124,
+        "meaning": "The program ran out of time.",
+        "name": "timedOut",
+        "to": 124
+      },
+      {
+        "from": 125,
+        "meaning": "The command failed, apart from the program it runs.",
+        "name": "ownFailure",
+        "to": 125
+      },
+      {
+        "from": 129,
+        "meaning": "128 plus the signal that ended the program, as the guest numbers it.",
+        "name": "signal",
+        "to": 192
+      },
+      {
+        "from": 0,
+        "meaning": "ssh's own status: the remote command's, or 255 when ssh failed.",
+        "name": "ssh",
+        "to": 255
+      }
+    ]
+  },
+  "errorCodes": [
+    "alreadyRunning",
+    "ambiguousSnapshot",
+    "approvalExpired",
+    "approvalPending",
+    "approvalRefused",
+    "auditUnavailable",
+    "cannotSuspend",
+    "clipboardChanged",
+    "clipboardLeftOut",
+    "clipboardNotOnThisGuest",
+    "clipboardWithheld",
+    "compactingRunningMachine",
+    "controlEnded",
+    "controlFailed",
+    "controlHeld",
+    "controlPausedByPerson",
+    "creationExists",
+    "diskBeingCompacted",
+    "diskBeingGrown",
+    "diskGrowsWhileStopped",
+    "diskGrowthNeedsClones",
+    "diskLayoutNotGrowable",
+    "diskNotGrowable",
+    "displayNotDrawn",
+    "displayUnavailable",
+    "forwardUnavailable",
+    "frameOutdated",
+    "gitUnavailable",
+    "guestAccessibilityNotAllowed",
+    "guestAgentBusy",
+    "guestAgentNeverAnswered",
+    "guestAgentSilent",
+    "guestAgentStalled",
+    "guestAgentUnavailable",
+    "guestConnectFailed",
+    "guestFeatureUnavailable",
+    "guestInputClosed",
+    "guestNotSignedIn",
+    "guestOutputDiscarded",
+    "guestProcessLost",
+    "guestPromptShows",
+    "guestRequestFailed",
+    "guestScreenLocked",
+    "hardwareModelUnsupported",
+    "imageChanged",
+    "imageChecksumRequired",
+    "imageUnavailable",
+    "inputNotSent",
+    "installationEnded",
+    "installationFailed",
+    "installationFileNeeded",
+    "installationMediaRefused",
+    "insufficientSpace",
+    "invalidForward",
+    "invalidGuestRequest",
+    "invalidInput",
+    "invalidShare",
+    "invalidSpecification",
+    "jobCancelled",
+    "launchFailed",
+    "macOSMachineLimit",
+    "machineBeingDeleted",
+    "machineBeingReverted",
+    "machineExists",
+    "machineInUse",
+    "machineNotRunning",
+    "machinePaused",
+    "machineRunning",
+    "machineStopping",
+    "machineSuspended",
+    "mediaUnreadable",
+    "memoryNotSaved",
+    "networkUnavailable",
+    "noPassword",
+    "noSuchGuestProcess",
+    "noSuchGuestTunnel",
+    "noSuchJob",
+    "noSuchMachine",
+    "noSuchRecording",
+    "noSuchSnapshot",
+    "noWorkspace",
+    "notPaused",
+    "notPausedByPerson",
+    "notPermitted",
+    "notThisSessionsJob",
+    "notThisSessionsProcess",
+    "notTypeable",
+    "otherBuild",
+    "previousWorkerRunning",
+    "restoreImageRefused",
+    "rosettaNeededBySavedMemory",
+    "rosettaNotOnThisMachine",
+    "serviceUnreachable",
+    "settingNeedsStoppedMachine",
+    "settingOutOfRange",
+    "shareUnavailable",
+    "shortcutsNotOnThisGuest",
+    "snapshotFailed",
+    "snapshotNameInUse",
+    "soundNotOnThisMachine",
+    "sshHostKeyChanged",
+    "sshHostKeysUnreadable",
+    "sshUnavailable",
+    "staleElement",
+    "storageFailed",
+    "suspensionNotRestored",
+    "suspensionUnreadable",
+    "unknownImage",
+    "unknownMachine",
+    "unsupportedImage",
+    "updatePending",
+    "videoRefused",
+    "volumeFilled",
+    "workerNotAnswering",
+    "workerNotReady",
+    "workspaceRefused"
+  ],
+  "errorKinds": [
+    "failed",
+    "temporary",
+    "wrongInput"
+  ],
+  "major": 0,
+  "mcp": {
+    "tools": [
+      {
+        "input": "schemas/0/mcp/tools/control_acquire/input.json",
+        "name": "control_acquire"
+      },
+      {
+        "input": "schemas/0/mcp/tools/control_release/input.json",
+        "name": "control_release"
+      },
+      {
+        "input": "schemas/0/mcp/tools/element_action/input.json",
+        "name": "element_action"
+      },
+      {
+        "input": "schemas/0/mcp/tools/input_actions/input.json",
+        "name": "input_actions"
+      },
+      {
+        "input": "schemas/0/mcp/tools/job_cancel/input.json",
+        "name": "job_cancel"
+      },
+      {
+        "input": "schemas/0/mcp/tools/job_output/input.json",
+        "name": "job_output"
+      },
+      {
+        "input": "schemas/0/mcp/tools/job_status/input.json",
+        "name": "job_status"
+      },
+      {
+        "input": "schemas/0/mcp/tools/screen_capture/input.json",
+        "name": "screen_capture"
+      },
+      {
+        "input": "schemas/0/mcp/tools/screen_elements/input.json",
+        "name": "screen_elements"
+      },
+      {
+        "input": "schemas/0/mcp/tools/screen_text/input.json",
+        "name": "screen_text"
+      },
+      {
+        "input": "schemas/0/mcp/tools/screen_wait/input.json",
+        "name": "screen_wait"
+      },
+      {
+        "input": "schemas/0/mcp/tools/type_text/input.json",
+        "name": "type_text"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_clone/input.json",
+        "name": "vm_clone"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_create/input.json",
+        "name": "vm_create"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_delete/input.json",
+        "name": "vm_delete"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_events/input.json",
+        "name": "vm_events"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_exec/input.json",
+        "name": "vm_exec"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_forward/input.json",
+        "name": "vm_forward"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_grow_disk/input.json",
+        "name": "vm_grow_disk"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_info/input.json",
+        "name": "vm_info"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_list/input.json",
+        "name": "vm_list"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_logs/input.json",
+        "name": "vm_logs"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_pull/input.json",
+        "name": "vm_pull"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_push/input.json",
+        "name": "vm_push"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_read_clipboard/input.json",
+        "name": "vm_read_clipboard"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_read_file/input.json",
+        "name": "vm_read_file"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_resize/input.json",
+        "name": "vm_resize"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_revert/input.json",
+        "name": "vm_revert"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_run/input.json",
+        "name": "vm_run"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_sign_in/input.json",
+        "name": "vm_sign_in"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_snapshot/input.json",
+        "name": "vm_snapshot"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_snapshots/input.json",
+        "name": "vm_snapshots"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_start/input.json",
+        "name": "vm_start"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_stop/input.json",
+        "name": "vm_stop"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_suspend/input.json",
+        "name": "vm_suspend"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_workspace_diff/input.json",
+        "name": "vm_workspace_diff"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_workspace_push/input.json",
+        "name": "vm_workspace_push"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_write_clipboard/input.json",
+        "name": "vm_write_clipboard"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_write_file/input.json",
+        "name": "vm_write_file"
+      }
+    ]
+  }
+}

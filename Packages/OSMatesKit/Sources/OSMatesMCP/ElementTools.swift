@@ -56,16 +56,19 @@ extension VirtualMachineToolbox {
                 "; \(listing.shown) shown, as \(GuestMarkup.resultBudget >> 10) KiB of the guest's text fill a "
                 + "result: read the rest with a region's scope element and the ref of a container"
         }
+        var fields: [String: JSONValue] = [
+            "frame_id": .string(frame.description), "coordinate_space": .string(space.name),
+            "scope": .string(tree.scope.rawValue), "walked": .number(Double(tree.walked)),
+            "listed": .number(Double(tree.listed)), "elapsed_ms": .number(Double(tree.elapsed.count)),
+            "elements": GuestData.listing(Array(items.prefix(listing.shown))),
+        ]
+        // A tree that was not cut has no `truncated`: no structured content holds null (ADR-0130).
+        if let truncated = isCut ? "budget" : tree.truncation?.rawValue {
+            fields["truncated"] = .string(truncated)
+        }
         return MCPToolResult(
             content: [.text(header + ":\n" + (tree.elements.isEmpty ? "(no elements)" : listing.block))],
-            structuredContent: [
-                "frame_id": .string(frame.description), "coordinate_space": .string(space.name),
-                "scope": .string(tree.scope.rawValue), "walked": .number(Double(tree.walked)),
-                "listed": .number(Double(tree.listed)),
-                "truncated": isCut ? "budget" : tree.truncation.map { .string($0.rawValue) } ?? .null,
-                "elapsed_ms": .number(Double(AccessibilityOutline.milliseconds(tree.elapsed))),
-                "elements": GuestData.listing(Array(items.prefix(listing.shown))),
-            ])
+            structuredContent: .object(fields))
     }
 
     func actOnElement(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
@@ -97,14 +100,15 @@ extension VirtualMachineToolbox {
                 "\nNow, boxes in \(space.name) coordinates:\n"
                 + GuestMarkup.listing([outline.line(element)], jsonSizes: [], source: .elements, budget: &budget).block
         }
-        return MCPToolResult(
-            content: [.text(text)],
-            structuredContent: [
-                "pattern": .string(result.pattern.rawValue), "answered": .bool(result.isAnswered),
-                "effect": .string(result.effect.rawValue), "verification": try JSONValue(encoding: verification),
-                "coordinate_space": .string(space.name),
-                "element": result.element.map { GuestData.listing([outline.structured($0)]) } ?? .null,
-            ])
+        var fields: [String: JSONValue] = [
+            "pattern": .string(result.pattern.rawValue), "answered": .bool(result.isAnswered),
+            "effect": .string(result.effect.rawValue), "verification": try JSONValue(encoding: verification),
+            "coordinate_space": .string(space.name),
+        ]
+        if let element = result.element {
+            fields["element"] = GuestData.listing([outline.structured(element)])
+        }
+        return MCPToolResult(content: [.text(text)], structuredContent: .object(fields))
     }
 }
 
@@ -154,11 +158,6 @@ public struct AccessibilityOutline: Sendable {
         self.actionName = actionName
     }
 
-    public static func milliseconds(_ duration: Duration) -> Int64 {
-        let (seconds, attoseconds) = duration.components
-        return seconds * 1000 + attoseconds / 1_000_000_000_000_000
-    }
-
     // A quote or a backslash in the guest's text is escaped too, so a name cannot end its quotes and forge the rest
     // of the line.
     static func quoted(_ text: String) -> String {
@@ -170,7 +169,7 @@ public struct AccessibilityOutline: Sendable {
     public func summary(of tree: AccessibilityTree) -> String {
         var text =
             "scope \(tree.scope.rawValue): \(tree.listed) listed of \(tree.walked) walked in "
-            + "\(Self.milliseconds(tree.elapsed)) ms"
+            + "\(tree.elapsed)"
         switch tree.truncation {
         case nil: break
         case .depth?: text += "; cut at the depth limit, where an element says so"

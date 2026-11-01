@@ -7,7 +7,7 @@ import OSMatesMCP
 // The controls of a machine's windows, through UI Automation in Windows and AX in macOS, and actions on them by ref
 // (ADR-0058, ADR-0081).
 extension VirtualMachineCommand {
-    struct Elements: AsyncParsableCommand {
+    struct Elements: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "Print the controls of a Windows or macOS machine, each with its ref and box in display pixels.",
             discussion: """
@@ -44,17 +44,23 @@ extension VirtualMachineCommand {
 
         @OptionGroup var output: OutputOptions
 
-        func run() async throws {
-            guard (1...20).contains(timeout) else { throw ValidationError("--timeout is 1 to 20 seconds.") }
-            let request = AccessibilityTreeRequest(
+        var request: AccessibilityTreeRequest {
+            AccessibilityTreeRequest(
                 scope: ref == nil ? (scope == .screen ? .screen : .focused) : .element, ref: ref,
                 maximumDepth: depth, maximumElements: elements, includesOffscreen: offscreen,
                 timeout: .seconds(timeout))
+        }
+
+        func validate() throws {
+            guard (1...20).contains(timeout) else { throw ValidationError("--timeout is 1 to 20 seconds.") }
             do {
                 try request.validate()
             } catch {
                 throw ValidationError(String(describing: error))
             }
+        }
+
+        func run() async throws {
             let service = makeService()
             let machine = try await runningMachine(target.machine, in: service)
             let tree = try await service.accessibilityTree(request, of: machine.id)
@@ -70,7 +76,7 @@ extension VirtualMachineCommand {
         }
     }
 
-    struct Act: AsyncParsableCommand {
+    struct Act: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "Act on a control of a Windows or macOS machine by the ref `osmates vm elements` printed.",
             discussion: """
@@ -95,8 +101,12 @@ extension VirtualMachineCommand {
 
         @OptionGroup var output: OutputOptions
 
-        func run() async throws {
+        func validate() throws {
             guard (1...20).contains(timeout) else { throw ValidationError("--timeout is 1 to 20 seconds.") }
+        }
+
+        // The value may come from standard input, so the action is checked once it is read.
+        func run() async throws {
             var text = value
             if value == "-" {
                 text = String(decoding: try FileHandle.standardInput.readToEnd() ?? Data(), as: UTF8.self)
