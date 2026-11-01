@@ -15,6 +15,10 @@
     point 10: the file row takes a file of its form's kind and refuses another under the row; the reading decides
     whether an ISO opens the Windows form;
   - the [threat model](../threat-model.md): any app may hand the app a file, which only opens the creator.
+  Points 3 and 6 are amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): a
+  folder, a package or a disk file an import reads is another app's machine, which opens the import's form, and a
+  creation waiting for one takes it dropped on its detail; the form's file row still takes only installation files.
+  Point 2's document types stay ISO images and IPSW files, so such a machine comes by a drop.
 - Date: 2026-10-31
 - Evidence: `OpenedFileProblemTests`, `WindowsMediaTests.holdsWindows`, `MachineCreatorOpenedFileTests`,
   `MachineCreatorModelTests.aDroppedFileIsReadAsAChosenOne`, `MachineSettingsModelTests`

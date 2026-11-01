@@ -467,8 +467,37 @@ Windows guest:
   - Xong khi: ADR ghi kết quả của dxdiag, WebView2 trong WPF, Edge và app x64 dùng OpenGL, kèm phiên bản OpenGL app đó thấy; nếu lớp OpenGL trên D3D12 không có cho Arm64 hay không tới được app x64 thì ADR ghi vậy; bước `graphics` của `IntegrationTests.Windows` kiểm lại phần ổn định (D3D11, D3D12 trên Microsoft Basic Render Driver có ô màu trong screenshot, dxdiag nêu viogpudo, WebView2 và Edge thấy `1414:008C`, hai bản `gl-probe` tạo được context); API không chạy có dòng GP hoặc FX và mục trong known issues.
   - Đã làm ([ADR-0114](adr/0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md)): `scripts/graphics-probe` (`graphics-probe`, `gl-probe` x64 và Arm64, `probe.html`, `webview2-wpf.ps1`, `edge-gpu.ps1`), `make-graphics-probes.sh`, `fetch-test-tools.sh webview2` (SDK 1.0.4314.35 có SHA-256), bước `graphics`. Đo ngày 0, ghi trong ADR: D3D9Ex tạo được trên Basic Render Driver cả khi có viogpudo, D3D11 và D3D12 ở 12_1; dxdiag nêu Red Hat VirtIO GPU DOD controller và `viogpudo.sys`; WebView2 và Edge thấy `1414:008C`, WebGL chạy phần mềm, WebGPU không có adapter; OpenGL x64 và Arm64 là 1.1 GDI Generic trước Compatibility Pack, 4.6 Core Mesa trên D3D12 sau khi cài, cả x64 lẫn Arm64. Known issues: WebGPU và OpenGL 1.1.
   - Còn lại: bước `graphics` qua trong lượt chạy nhóm trên main.
-- [ ] **WG-11** (P1, M) Import Windows từ máy ảo có sẵn: reader VMDK và định dạng đĩa của các app phổ biến trên Mac, giữ SMBIOS UUID để không mất activation.
-  - Xong khi: máy Windows 11 Arm64 từ VMDK và từ định dạng của hai app phổ biến khác import rồi boot được; `Win32_ComputerSystemProduct` giữ UUID cũ và `slmgr /dli` báo cùng trạng thái license trước và sau import.
+- [ ] **WG-11** (P1, L) Import máy Windows 11 Arm64 từ app máy ảo khác trên Mac ([ADR-0117](adr/0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)):
+  - Đọc VMDK (monolithicSparse, monolithicFlat, twoGbMaxExtentSparse, twoGbMaxExtentFlat, streamOptimized, chuỗi delta), thư mục `.hdd` (`DiskDescriptor.xml` với ảnh expanding và plain, chuỗi snapshot), bundle có `config.plist` với qcow2 hoặc RAW trong `Data/`. Chỉ đọc trong `osmatesd --import-machine`, process chỉ có các descriptor client giao; mọi field có giới hạn; fuzz target `vmdk`, `expanding-disk`, `machine-bundle`, `efi-boot-check`.
+  - File VMX mã hóa một phần thì chỉ đọc phần không mã hóa. Đĩa có dữ liệu bị mã hóa thì từ chối và nói cách sửa trong app cũ. File nằm trong thư viện của OSMates thì từ chối, kể cả ảnh đĩa của `vm create`.
+  - Trạng thái hiện tại của đĩa Windows chép ra `disk.img` RAW thưa. Kiểm chỗ trước; ổ đầy giữa chừng thì dừng và cho resume khi giao lại file.
+  - Định danh của máy là UUID SMBIOS mà Windows đã thấy: `uuid.bios` của file VMX, `Information.UUID` của `config.plist`, hoặc người dán. Đã có máy cùng UUID thì từ chối; chọn định danh mới thì Windows thấy một PC khác. OSMates không kích hoạt hộ.
+  - Đĩa OSMATES có agent, `Prepare for OSMates.cmd` và `Install OSMates.cmd`. Người lưu đĩa từ form hay `osmates vm import --preparation-disc`, gắn vào máy cũ trong app cũ rồi chạy Prepare. Prepare làm các việc sau:
+    - cài agent;
+    - stornvme khởi động cùng boot;
+    - tắt hibernation;
+    - tạm ngưng BitLocker một lần khởi động;
+    - in và chép UUID;
+    - tắt hẳn máy.
+  - Lần khởi động đầu trên OSMates, agent trả lời ngay ở màn hình đăng nhập và pass của WG-09 cài driver, nên có mạng trước khi ai đăng nhập.
+  - Máy chưa chuẩn bị nhận cùng đĩa đó ở mỗi lần khởi động nguội tới khi agent trả lời. Cơ chế điểm 13 của ADR-0093 mở rộng cho Windows, nên suspend và snapshot có bộ nhớ giữ đúng đĩa.
+  - Không mang theo, và nói rõ trước và sau khi import: TPM (PIN Windows Hello, passkey, key BitLocker trong TPM), biến firmware, snapshot, đĩa khác và tool của app cũ. Trước: form, `--check`, `vm_import` với `check`; sau: kết quả của job, `vm info`, `vm_info` và mục Origin, Stays Behind của thư viện, từ danh sách `ImportRecord` giữ.
+  - File > Import Machine…, Windows from Another App… trong trình tạo máy, thả thư mục hay file đĩa lên thư viện hoặc bước đầu của trình tạo máy (qua `open(_:)` của UI-14; Open With và icon Dock không nhận máy của app khác, ADR-0117 ghi lý do), `osmates vm import`, `vm_import`; lỗi qua `Explanation`; thông báo xong riêng cho import.
+  - Từ M lên L theo thiết kế: 13 ngày.
+  - Xong khi:
+    - plan UnitTests và `make test` pass;
+    - reader cho cùng byte với `qemu-img convert -O raw` trên mọi dạng VMDK và qcow2 mà qemu-img viết được;
+    - `make fuzz FUZZ_SECONDS=60` của bốn target không crash;
+    - `IntegrationTests.WindowsImport` chạy trên clone của base Windows (tên trong file bases của lượt chạy) đã gỡ driver virtio và agent. Ba máy đều import rồi boot được: VMDK chia 2 GB có delta kèm file VMX (đã chạy Prepare), thư mục `.hdd` không chuẩn bị (UUID dán tay, agent cài từ đĩa OSMATES bằng phím), và bundle `config.plist` với qcow2 nén đã chạy dưới QEMU (`-uuid`, swtpm);
+    - máy đã chuẩn bị có agent trả lời trước khi đăng nhập;
+    - `Win32_ComputerSystemProduct.UUID` giữ UUID cũ (với bundle: đúng UUID Windows thấy dưới QEMU);
+    - `slmgr /dli` báo cùng License Status, cùng partial product key và `ClientMachineID` trước và sau import;
+    - BitLocker bật lại với TPM mới, không hỏi recovery key qua một lần khởi động lại;
+    - pass của WG-09 cài (không phải giữ) viogpudo, netkvm, viofs và có mạng;
+    - suspend rồi resume sau khi agent trả lời, và revert về snapshot có bộ nhớ chụp trước khi có agent, đều chạy lại với đúng đĩa.
+  - Còn lại (chủ dự án, nếu có): máy do chính từng app viết (trước hết máy Windows 11 có file cấu hình mã hóa một phần), một Windows đăng nhập bằng tài khoản Microsoft chỉ cho Windows Hello, và một Windows đã kích hoạt trong app đó. Mỗi máy import rồi kiểm UUID, đăng nhập và `slmgr /dli`.
+  - Đã làm ([ADR-0117](adr/0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)): reader VMDK, ảnh expanding với `DiskDescriptor.xml`, file VMX và `config.plist` trong `OSMatesImages`, `MachineImportSurveyor`, `osmatesd --import-machine` qua `ImageChild` với `POSIX_SPAWN_CLOEXEC_DEFAULT`; `HandedSource` và `HandedFiles.openSource`; `EFIBootCheck.windowsBoot` (tên dài VFAT, CRC header GPT, BitLocker); Boot0000 Windows Boot Manager; `WindowsAgentDisc` và `agent.iso`; `guestTools`/`guestToolsDisc` thay `macGuestTools`; `MachineLibrary.beginImport`/`finishImport`, `ImportProblem`, `CreationKind`; File > Import Machine…, Windows from Another App…, `osmates vm import`, `vm_import`; bốn fuzz target; fixture qemu-img 11.1.2 cùng SHA-256 với `qemu-img convert -O raw`; `IntegrationTests.WindowsImport` (ba test) và `QEMURun` đã viết, chỉ mới biên dịch.
+  - Còn lại (lượt chạy nhóm trên main): `IntegrationTests.WindowsImport` (danh sách ở TRAIN của item), `make fuzz` 60 giây cho bốn target, kiểm chéo trên host với RAW 2 GiB, `CreatorUITests.testImportsAMachineFolder` (chủ dự án chạy); rồi tick và ghi Kết quả.
 - [ ] **WG-12** (P2, S) Ghi rõ về activation: OSMates không kích hoạt hộ; clone và di chuyển ảnh hưởng ra sao.
   - Guide và ADR: restart, revert, di chuyển bundle, sang Mac khác, đổi CPU hay RAM và clone đổi gì trong cái Windows thấy, trích Microsoft; clone là PC khác, cần license riêng; Microsoft không công bố activation dựa vào phần cứng nào. `vm clone` máy Windows nói clone cần license riêng.
   - Xong khi: `IntegrationTests.Windows` thấy UUID, serial, processor, `LicenseStatus` và client machine ID giữ nguyên qua revert và di chuyển bundle; clone có UUID và serial khác, `LicenseStatus` và client machine ID của clone đúng như đo ở ngày 0 và ghi trong ADR; không test nào kích hoạt Windows.

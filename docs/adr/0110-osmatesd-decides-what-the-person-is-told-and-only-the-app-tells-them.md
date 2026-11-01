@@ -14,6 +14,8 @@
     guest still silent after it is reported unresponsive again.
   Point 4 is amended by [ADR-0123](0123-a-machine-can-start-when-the-person-logs-in.md): a machine left out of the
   person's login, or not running after a second try, is notified, `login-<id>`, until it runs or is deleted.
+  - Amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): a ready notice carries how
+    the machine came, and an import's says its disk finished converting.
 - Date: 2026-10-29
 - Evidence: `NoticeTests`, `HostRoomTests.warnsUnderFourteenAndClearsAtSixteen`, `NoticesTests`, `NoticeModelTests`,
   `SupervisorNoticeSourceTests`, `VirtualMachineRunnerTests.recordsUnresponsiveAgainAfterAHold`,

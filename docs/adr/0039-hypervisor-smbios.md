@@ -9,6 +9,9 @@
   by [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md): type 4's maker, name, ID and
   speeds are the machine's processor, from `config.json`, its speeds known, and `SMBIOSTables` takes that processor
   instead of vCPU 0's MIDR_EL1.
+  - Its consequence that left a machine made elsewhere to a later ADR is amended by
+    [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): an imported Windows machine's
+    identifier is the system UUID Windows saw in the other app.
 - Date: 2026-10-09
 - Evidence: `SMBIOSTablesTests`, `VirtualMachineSpecTests.refusesAFirmwareMachineWithoutAUsableIdentifier`,
   `IntegrationTests.HypervisorEngine` (`describesTheMachineWithSMBIOS`, `bootsLinuxWithSecureBootAndATPM`),

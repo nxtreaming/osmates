@@ -13,6 +13,8 @@
   snapshot's memory.
   Point 3 is amended by [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): a Setup the
   firmware cannot start is a wrong installation file, which the creation discards to wait for another.
+  - Its store is amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): an imported
+    machine's variables hold Boot0000 Windows Boot Manager first in BootOrder.
 - Date: 2026-10-13
 - Evidence: `FirmwareVariableStoreTests` (`startsWindowsSetupOnce`), `WindowsAnswerFileTests`
   (`readsWhetherTheFirmwareStartedSetup`), `FileMachineStoreTests` (`revertsTheTPMStateWhole`,

@@ -60,11 +60,14 @@ New Machine… (⌘N) asks which system you want:
 - Debian, Ubuntu or Fedora;
 - Linux from a disk image: a file you choose or drop, or an https URL with its checksum;
 - macOS from Apple, or from an IPSW file;
-- Windows 11 for Arm, from Microsoft's ISO image.
+- Windows 11 for Arm, from Microsoft's ISO image;
+- Windows from Another App…, which imports a Windows 11 for Arm machine from another Mac app. File > Import Machine… opens the same form. [Windows machines](windows.md#move-windows-from-another-app) has the steps.
 
 The form takes the name, CPUs, memory, disk, display and account. It says what's wrong as you type. It also shows how much room the machine needs on the library's volume.
 
 You can also drag an ISO or IPSW file onto the library window or OSMates' Dock icon, or open it with OSMates from Finder's Open With. The creator opens at that system's form with the file. An ISO without Windows, such as a Linux ISO, stays at the first step, which says why. A creation that waits for its file takes one dropped on it the same way. Nothing is made until you click Create.
+
+A machine folder or disk file from another app, dropped on the library window or the creator's first step, opens the import's form. Finder's Open With and the Dock don't take one.
 
 Where no other app opens IPSW files, double-clicking one opens OSMates. IPSW files for iPhone and iPad are refused once they're copied.
 

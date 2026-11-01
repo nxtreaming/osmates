@@ -168,6 +168,14 @@ nocloud machine's console
 `diskutil image create` and attach nothing, and `VendorImageTests` compares vendor images with QEMU's when
 `OSMATES_VENDOR_IMAGES` names a folder of them. `Tests/OSMatesImagesTests/Fixtures/make-qcow2-fixtures.sh` makes the
 qcow2 fixtures with Homebrew's `qemu-img` and `qemu-io`; the fixtures are committed, so the tests need no QEMU.
+`scripts/make-import-fixtures.sh` makes the import's committed VMDK and qcow2 fixtures with `qemu-img` 11 and refuses
+another major version; with a folder and a size in MiB it makes the host cross-check's set outside the repository,
+which `ImportCrossCheckTests` reads when `OSMATES_IMPORT_CROSSCHECK` names that folder.
+`IntegrationTests.WindowsImport` makes another app's Windows machine from a throwaway clone of the base
+`OSMATES_WINDOWS_BASE` names, with the virtio drivers and the agent removed, deletes the clone before its import and the
+import at its end: a prepared VMDK folder with a VMX file, an unprepared `.hdd` folder, and with `OSMATES_IMPORT_QEMU=1`
+a `config.plist` bundle that Homebrew's QEMU and `swtpm` run first. It needs Homebrew's `qemu-img` 11 and about 60 GB
+free ([ADR-0117](docs/adr/0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)).
 FX-20's probe runs only on request, overnight: `OSMATES_MEMORY_PROBE=1 INTEGRATION_FILTER=IntegrationTests/GuestMemory
 make integration`. It makes an 8 GiB machine of each Linux image, and a control one of Ubuntu whose disks are attached
 as the framework does by default, one at a time, runs each 8 times (`OSMATES_MEMORY_PROBE_RUNS`), and pushes about 3 GiB

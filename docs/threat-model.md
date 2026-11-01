@@ -33,6 +33,7 @@ document against the fuzz corpus.
 | `OSMates.app` | the person | hardened runtime; no App Sandbox | `osmates://` links any app opens, license files, files opened with it or dropped on it, Sparkle's signed feed, a recording's casts, trees, screens and videos, which the guest made ([ADR-0107](adr/0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md)) | its windows; machines go on ([ADR-0005](adr/0005-process-model.md)) | the person's account |
 | `osmatesd` | the person | hardened runtime, `com.apple.security.virtualization`; no App Sandbox | signatures and checksum lists of downloads, the agent's workspace stream, a macOS disk's GPT, a guest's SSH host keys | requests and jobs in flight and their handles ([ADR-0031](adr/0031-jobs.md) point 9); machines go on and their workers rejoin ([ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md)); downloads resume | the person's account |
 | `osmatesd --unpack-image` | the person | as `osmatesd`; no sandbox ([ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)) | a downloaded or handed disk image: qcow2, tar, xz, raw, and its EFI boot files | one creation | the person's account |
+| `osmatesd --import-machine` | the person | as `osmatesd`; no sandbox; only the handed descriptors from 3 on and its pipes, through posix_spawn with `POSIX_SPAWN_CLOEXEC_DEFAULT` ([ADR-0117](adr/0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)) | another app's machine folder: VMDK descriptors, extents and grains, expanding images and their DiskDescriptor.xml, qcow2, RAW, a VMX file, config.plist, and the disk's EFI boot files | one import | the person's account |
 | `osmatesd --latest-restore-image` | the person | as `osmatesd` | Apple's restore image catalog, read by Virtualization.framework ([ADR-0068](adr/0068-the-newest-restore-image-is-looked-up-in-a-process-of-its-own.md)) | one lookup | the person's account |
 | `osmatesd --login`, the login job | the person | as `osmatesd` | no guest bytes: its own session record and the library's `config.json` files, which `osmatesd` wrote ([ADR-0123](adr/0123-a-machine-can-start-when-the-person-logs-in.md)) | that login's start of the machines set to start at login | the person's account |
 | `OSMatesWorker.app` | the person | hardened runtime, `com.apple.security.hypervisor`, `com.apple.security.virtualization` and `com.apple.security.device.audio-input`; no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; FUSE requests; an MCP client's clipboard PNG | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement |
@@ -177,7 +178,8 @@ document against the fuzz corpus.
 ### Images and discs the person hands over
 
 - What crosses: disk images the person opens or names by an https URL with a checksum they give, ISOs, IPSWs, and
-  user-data files ([ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)).
+  user-data files ([ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)); other apps' machine folders and
+  disks ([ADR-0117](adr/0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)).
 - Entry points: the unpacker and boot check of the boundary above; `OSMatesDomain/GuestUserData.swift`; a Windows
   ISO's UDF volume and WIM image list, `OSMatesDomain/UDFVolume.swift` and `WindowsImageFile.swift`, in
   `osmatesd --read-windows-media`; `diskutil` and `hdiutil` for ASIF images and the ISO's copy, which the answer disc
@@ -189,6 +191,12 @@ document against the fuzz corpus.
   bounds every size and count, refuses a list with a DTD, keeps only edition IDs and language tags of letters, digits
   and hyphens, and prints one line, which `osmatesd` decodes with the same checks; no text from the ISO reaches a
   surface ([ADR-0115](adr/0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md)).
+  Another app's machine is read in `osmatesd --import-machine`, which holds only the descriptors the client opened
+  without following a link, at most 1,024, bounds every field, refuses a DiskDescriptor.xml other than UTF-8 or with
+  a DOCTYPE, and prints one line, whose names `osmatesd` keeps only when they are entries it sent; the child's own
+  words never reach a surface. A file inside the library is refused. The OSMATES disc's agent, once the person
+  installs it in another app's Windows, opens only OSMates' USB serial port, which that app does not have
+  ([ADR-0117](adr/0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)).
 
 ### MCP clients to osmatesd
 
@@ -342,6 +350,10 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | A macOS disk's GPT and the plan to grow it | `OSMatesDomain/GUIDPartitionTable.swift` | the guest's disk | `osmatesd` | requests in flight | `gpt` |
 | A Windows ISO's UDF volume: recognition sequence, anchor, volume descriptors, partition map, file set, file entries, allocation descriptors and file identifiers | `OSMatesDomain/UDFVolume.swift`, through `WindowsMedia.read` | the person, a handed file | `osmatesd --read-windows-media` | one inspection or creation | `udf` |
 | A WIM's or ESD's header and its XML image list | `OSMatesDomain/WindowsImageFile.swift`, and `WindowsMediaReading`'s decoder in `osmatesd` | the person, a handed file | `osmatesd --read-windows-media`, then `osmatesd` | one inspection or creation | `wim-image-list` |
+| A VMDK's descriptor, sparse extent header, grain directory and tables, compressed grains' markers and zlib headers, and delta chain | `OSMatesImages/VMDKDescriptor.swift`, `VMDKSparseExtent.swift`, `VMDKDisk.swift` | the person, another app's machine | `osmatesd --import-machine` | one import | `vmdk` |
+| An expanding image's header and block table, and the DiskDescriptor.xml that chains them | `OSMatesImages/ExpandingImage.swift`, `DiskDescriptorXML.swift` | the person, another app's machine | `osmatesd --import-machine` | one import | `expanding-disk` |
+| A VMX file and a config.plist beside a disk, the folder's layout and state, and the survey's line | `OSMatesImages/VMXFile.swift`, `MachinePlist.swift`, `MachineImportSurvey.swift`, and `MachineImportReader`'s decoder in `osmatesd` | the person, another app's machine | `osmatesd --import-machine`, then `osmatesd` | one import | `machine-bundle` |
+| A disk's GPT, FAT long names, Windows Boot Manager and BitLocker sectors | `OSMatesDomain/EFIBootCheck.swift` (`windowsBoot`) | the person, another app's machine | `osmatesd --import-machine` | one import | `efi-boot-check` |
 | A recording's casts as the Output pane's text: escape and control sequences, carriage returns, backspaces and tabs | `OSMatesDomain/AsciicastText.swift`, through `RecordingFileReader` | the guest, through the recorded output | `OSMates.app` | its windows | `cast-text` |
 | A recording's screens | ImageIO held to PNG at the index's size, from `OSMatesPlatform/PNGScreen.swift`, after the SHA-256 the index gives | the guest's display, as osmatesd wrote it | `OSMates.app` | its windows | none: Apple's code, held to PNG by `kCGImageSourceAllowableTypes` |
 | A recording's accessibility trees | `JSONDecoder` of `AccessibilityTree`, after the SHA-256 the index gives, held to a capture's shape and outlined without recursion, every string escaped | the guest's agent, as osmatesd wrote it | `OSMates.app` | its windows | none: Apple's code |
@@ -355,7 +367,9 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | The interrupt controller | Hypervisor.framework's GIC, in the kernel | the guest | macOS | the machine | none: Apple's code |
 | PSCI calls, trapped system registers, data abort syndromes | `OSMatesHypervisor/VirtualCPU.swift` | the guest | worker, vCPU | the machine | none: a fixed decode that needs a vCPU; anything else fails the machine |
 | An MCP client's clipboard image | ImageIO, from `OSMatesGuestAgent/ClipboardPixels.swift` | an MCP client | worker | the machine | none: Apple's code |
-| xz, gzip and zlib streams | Compression's LZMA and zlib | downloads, handed images, user-data | unpacker, `osmates mcp` | one creation, or the session | none: Apple's code |
+| xz, gzip and zlib streams | Compression's LZMA and zlib | downloads, handed images, user-data, a VMDK's compressed grains | unpacker, the import's child, `osmates mcp` | one creation, or the session | none: Apple's code |
+| A DiskDescriptor.xml | Foundation's `XMLParser`, on UTF-8 only, without external entities, after a DOCTYPE was refused and stopping at any declaration | another app's machine | `osmatesd --import-machine` | one import | none: Apple's code |
+| A config.plist | Foundation's `PropertyListSerialization`, at most 1 MiB | another app's machine | `osmatesd --import-machine` | one import | none: Apple's code |
 | Folder pulls, clipboard files and drags | `/usr/bin/tar`, from `OSMatesPlatform/HostFilesFromGuest.swift` | the guest | `bsdtar`, a child of `osmatesd` or the worker | the pull | none: Apple's code |
 | SSH sessions | `/usr/bin/ssh` | the guest's sshd | `ssh` | the person's session | none: Apple's code |
 | ASIF images and ISOs | `diskutil`, `hdiutil` | the person, downloads | their own processes | that image | none: Apple's code |
@@ -373,8 +387,8 @@ Notices reach the app's service alone, never the command line or an agent's sess
 ## Not yet fuzzed
 
 - **SF-10** part 3: qcow2, tar and xz in the unpacker (`QCOW2Reader.swift`, `TarReader.swift`, `ByteSource.swift`),
-  which `UnpackerFuzzTests` mutate until then; the EFI boot check (`EFIBootCheck.swift`); OpenPGP (`OpenPGP.swift`);
-  checksums, InRelease and Packages (`ImageChecksum.swift`, `DebianArchive.swift`); MCP messages (`MCPServer.swift`);
+  which `UnpackerFuzzTests` mutate until then; OpenPGP (`OpenPGP.swift`); checksums, InRelease and Packages
+  (`ImageChecksum.swift`, `DebianArchive.swift`); MCP messages (`MCPServer.swift`);
   user-data (`GuestUserData.swift`); `osmates://` links (`AppLink.swift`, `Approval.swift`); license files
   (`SignedLicenseVerifier.swift`); in the agent, its frames (`protocol.rs`), the helper's wire (`helper/wire.rs`),
   gitignore (`gitignore.rs`), DIB bitmaps (`clipboard/formats.rs`) and programs' requests (`host.rs`,
@@ -385,8 +399,8 @@ Notices reach the app's service alone, never the command line or an agent's sess
   agent's wildmatch backtracking exponentially.
 - **SF-05**: DNS, TLS ClientHello and HTTP in the worker's egress filter.
 - **WE-16**: real devices' USB descriptors, the request policy, the asynchronous xHCI path.
-- **WG-11**: VMDK and other apps' disk formats.
-- **ST-05**: VMDK and other apps' machine bundles.
+- **ST-05**: the readers it adds for other apps' Linux and macOS machines; WG-11's VMDK, expanding disk and settings
+  readers have `vmdk`, `expanding-disk` and `machine-bundle`.
 - **LX-02**: autoinstall, kickstart and preseed ISOs.
 - **LX-04**: X11 and Wayland clipboard data in the agent.
 - **LX-05**: AT-SPI trees in the agent.

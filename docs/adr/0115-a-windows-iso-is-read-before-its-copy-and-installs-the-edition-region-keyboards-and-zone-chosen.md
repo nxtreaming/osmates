@@ -36,6 +36,8 @@
   the Mac's layouts are Apple's alone, at most 8 (point 5); the request's language, region, keyboards and time zone
   move to `LocaleChoices`, which macOS shares, and Windows takes one language of it (points 7 and 10); macOS machines
   type on their own layout too (point 8).
+  Amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): the reader child starts
+  through the runner `ImageChild` with posix_spawn, as the import's child does.
 - Date: 2026-10-31
 - Evidence: `UDFVolumeTests`, `WindowsImageFileTests`, `WindowsEditionTests`, `WindowsSetupTests`,
   `WindowsKeyboardsTests`, `WindowsLocalesTests`, `WindowsTimeZonesTests`, `GuestKeyboardLayoutTests`,

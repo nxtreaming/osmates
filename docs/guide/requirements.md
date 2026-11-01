@@ -21,10 +21,11 @@ Every guest is an Arm64 system. A new machine gets the defaults below unless you
 | Linux from a Disk Image | 4 CPUs, 4 GiB memory, 32 GiB disk | 1 CPU, 512 MiB memory, 4 GiB disk |
 | macOS | 4 CPUs, 8 GiB memory, 64 GiB disk | 2 CPUs, 4 GiB memory, 32 GiB disk |
 | Windows 11 for Arm | 4 CPUs, 8 GiB memory, 64 GiB disk | 2 CPUs, 4 GiB memory, 64 GiB disk |
+| Windows from Another App | 4 CPUs, 8 GiB memory, 64 GiB disk | 2 CPUs, 4 GiB memory, 4 GiB disk |
 
 `osmates vm images` prints the same defaults.
 
-A machine's CPUs and memory also stay within what your Mac has. A macOS machine needs at least what its restore image asks for, too. A Linux machine's disk is at least the size of its disk image.
+A machine's CPUs and memory also stay within what your Mac has. A macOS machine needs at least what its restore image asks for, too. A Linux machine's disk is at least the size of its disk image. A Windows machine from another app keeps its disk's size, and takes its old settings' CPUs and memory within these limits.
 
 ## Know what to download
 

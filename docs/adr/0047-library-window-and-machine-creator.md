@@ -55,6 +55,9 @@
   the library's scene takes every file opened with OSMates; a file opened or dropped on the library opens the creator
   at the form of its system, and the first step takes a drop; such a file is handed as a chosen one and keeps its
   descriptor open while it waits for the creator; the grey area covers a file the person drops or opens with OSMates.
+  Point 11 is amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): a client hands
+  another app's machine folder as its entries and descriptors with the file the person chose; the creator has Windows
+  from Another App… and File has Import Machine….
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,

@@ -52,6 +52,8 @@
     [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md):
     with `--json` a failure's last line on standard error is its error object, a refusal found while a command runs
     is `wrongInput`, and every `isError` result carries `error`.
+  - Amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): `ImportProblem` has one
+    explanation per reason, and `InstallationFileKind.machine` names another app's machine for a resume.
 - Date: 2026-10-28
 - Evidence: `ExplanationTextTests`, `ServiceWordsScanTests`, `ExplanationTests`, `ServiceErrorTextTests`,
   `MacOSSlotsTests`, `HostNetworkProblemTests`, `WindowsMediaTests`, `RestoreImageProblemTests`, `MacOSQueueTests`,

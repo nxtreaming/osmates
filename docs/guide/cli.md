@@ -83,7 +83,18 @@ osmates vm delete dev
 - Pass `--iso`, `--ipsw` or `--image` with its path again with `--resume` when `osmatesd` needs that file again.
 - Stopping an installing machine, with `vm stop` or from its window, fails the creation the same way.
 
-The command line opens the file `--iso`, `--ipsw` or `--image` names, and hands it to `osmatesd`, which reads a Windows ISO before it copies it. [Windows machines](windows.md#choose-the-edition-language-region-keyboards-and-time-zone) has `--edition`, `--product-key-stdin`, `--language`, `--region`, `--keyboard` and `--time-zone`, and [macOS machines](macos.md#language-region-time-zone-and-keyboard) has the last four for macOS. [Linux machines](linux.md#make-one-from-any-disk-image) has `--image` with a file or a URL, and `--user-data`.
+`vm import` brings in a Windows 11 for Arm machine from another Mac app: [Windows machines](windows.md#move-windows-from-another-app) has the preparation and what stays behind.
+
+```sh
+osmates vm import --preparation-disc ~/Desktop/OSMates.iso
+osmates vm import --check ~/Machines/Windows-11
+osmates vm import ~/Machines/Windows-11 --name win11 --cpus 4 --memory 8G --password-stdin
+osmates vm import ~/Machines/Windows-11.hdd --system-uuid B6D43842-9000-753E-9406-B310EAFA2B1E
+osmates vm import ~/Machines/Windows-11 --new-identity
+osmates vm import --resume win11 ~/Machines/Windows-11
+```
+
+The command line opens the file `--iso`, `--ipsw` or `--image` names, and hands it to `osmatesd`, which reads a Windows ISO before it copies it. `vm import` hands the machine's folder the same way: what it holds, and the files the import reads. [Windows machines](windows.md#choose-the-edition-language-region-keyboards-and-time-zone) has `--edition`, `--product-key-stdin`, `--language`, `--region`, `--keyboard` and `--time-zone`, and [macOS machines](macos.md#language-region-time-zone-and-keyboard) has the last four for macOS. [Linux machines](linux.md#make-one-from-any-disk-image) has `--image` with a file or a URL, and `--user-data`.
 
 `vm list` gives each machine's disk size, what its bundle takes on your Mac and its snapshots' part. `vm info` adds what the disk itself takes. They count as `du` does, so a snapshot's blocks it shares with the disk count in both. `--json` gives the bytes.
 

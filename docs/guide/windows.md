@@ -20,6 +20,43 @@ You need your own license: OSMates installs Windows without activating it. See [
 
 OSMates reads the ISO before it copies anything, through the file you handed it, in about a second. A file it can't install from is refused right away, with the reason and Microsoft's page: one with no UDF volume, no `install.wim` or `install.esd`, Windows split into several files, Windows for x64 PCs (Microsoft's Enterprise evaluation is x64 only), a build older than 26100, or no Windows 11 edition OSMates installs. Nothing is recorded, and the command exits 65. The creator shows the reason under the Installation File row. A file that passes and still can't start Setup is refused once it's copied, and the creation waits for another file: Choose the File and Resume…, or `osmates vm create win --resume --iso <file>`. A file handed again on resume is read again, and must hold the same edition in the same language.
 
+## Move Windows from another app
+
+Bring a Windows 11 for Arm machine over from another Mac app, with its programs, files and system UUID. OSMates reads VMDK disks with a VMX file, `.hdd` folders, and bundles with a `config.plist` and qcow2 or RAW disks. It converts the disk's current state and never changes the original.
+
+Prepare the old machine first:
+
+1. Uninstall the other app's tools in Windows.
+2. Save the OSMATES disc: Save Preparation Disc… in the import form, or `osmates vm import --preparation-disc ~/Desktop/OSMates.iso`. Attach it to the machine in its app and start Windows.
+3. Open the OSMATES drive and run Prepare for OSMates. It installs OSMates' agent, has the NVMe driver start at boot, turns hibernation off, suspends BitLocker for one start, prints the system UUID and copies it, then shuts Windows down.
+4. Don't start the machine in its app again.
+
+Then import it with File > Import Machine…, Windows from Another App… in New Machine…, by dropping its folder on the library, or:
+
+```sh
+osmates vm import --check ~/Machines/Windows-11
+echo "$PASSWORD" | osmates vm import ~/Machines/Windows-11 --password-stdin
+osmates vm start windows-11
+```
+
+- `--check` says what OSMates found and what stays behind, and imports nothing.
+- The machine keeps the system UUID Windows saw: from the VMX file or `config.plist`, or the one you paste with `--system-uuid`, which Prepare for OSMates printed. A `.hdd` folder never says it, so paste it. `--new-identity` gives the machine a new one, and Windows sees another PC.
+- A library holds one machine per system UUID. Import a second copy with a new identity.
+- Processors and memory come from the old machine's settings, within what your Mac gives a machine.
+- The password is optional. OSMates keeps it in your Keychain to sign in. The account's name shows once the agent reports who signed in.
+
+At the first start the agent answers at the sign-in screen. OSMates saves the machine as a snapshot, then installs its drivers, so the network works before you sign in. A machine you didn't prepare gets the OSMATES disc at each start until its agent answers: sign in to Windows, open the OSMATES drive and run Install OSMates.
+
+What stays behind. The form and `--check` list it before the import, and the import's result, `osmates vm info` and the library after it:
+
+- The other app's TPM, with Windows Hello's PIN, face and fingerprint, passkeys and work or school keys. Windows asks you to set the PIN up again, which a Microsoft account does online.
+- BitLocker's key, sealed to that TPM. Prepare for OSMates suspends BitLocker for one start; without it, Windows asks for the 48-digit recovery key, which a Microsoft account keeps at [aka.ms/myrecoverykey](https://aka.ms/myrecoverykey).
+- The firmware's settings, the other app's snapshots and saved states, other disks, its tools, shares and network settings.
+
+A Microsoft account set to Windows Hello sign-in only has no password to sign in with on a new TPM, so prepare that machine first. An app that encrypts the whole disk, not only the TPM's files, has to stop encrypting it before the import. A Windows that started from SATA and wasn't prepared can stop with 0x7B; prepare it and import it again.
+
+Windows may ask to be activated again: OSMates keeps the system UUID, but the rest of the hardware is new. See [Activation](#activation). Smart App Control blocks OSMates' agent, which [isn't signed](windows-guest-agent.md); Prepare for OSMates says so and goes on. Remove the other app's tools with Settings > Apps if you didn't before.
+
 ## Choose the edition, language, region, keyboards and time zone
 
 The creator's Windows section, `vm create`'s options and `vm_create` take the same choices. Each starts at what the ISO holds and your Mac's settings:
@@ -171,6 +208,7 @@ What Windows sees when you change the machine:
 | Run it on another Mac | The processor's name, maker and ID stay; its caches and features follow that Mac. |
 | Change its CPUs or memory | The processor and memory Windows reads change. |
 | Clone it | A new machine ID, SMBIOS serial numbers, MAC address, disk IDs and VM Generation ID, with the source's disk and its serial number, TPM, computer name and KMS client machine ID. Windows sees another PC, which needs a license of its own. |
+| [Import it from another app](#move-windows-from-another-app) | The system UUID stays. The maker, serial numbers, TPM, MAC address and firmware are new. |
 
 `vm clone` of a Windows machine says so too. OSMates never changes a machine's ID, serial numbers, MAC address or processor after it's made. Whether an activated Windows stays activated after a revert, a move on the same volume or to another volume, on another Mac, with a retail or volume key, or at a KMS renewal hasn't been tested.
 

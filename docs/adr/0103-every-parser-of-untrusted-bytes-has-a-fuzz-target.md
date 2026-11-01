@@ -38,6 +38,8 @@
   [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md): the agent's target
   `agent_host_request`, among part 3's; until then `cargo test` replays its corpus, and `agent-replies` gains
   `host/next` replies.
+  Point 7 is amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): targets `vmdk`,
+  `expanding-disk` and `machine-bundle` in `ImagesFuzzTests`, and `efi-boot-check` in `DomainFuzzTests`.
 - Date: 2026-10-28
 - Evidence:
   - Xcode 27.1 (27A9275): its toolchain's `usr/lib/clang/21.0.0/lib/darwin` has no `libclang_rt.fuzzer_osx.a`, and
