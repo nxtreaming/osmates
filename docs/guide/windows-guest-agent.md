@@ -2,7 +2,7 @@
 
 The Windows guest agent isn't signed, so Smart App Control may block it. Here's what you'll see and how to allow it, on your own PC, in a domain or with Intune.
 
-OSMates works in a Windows machine through its guest agent, `osmates-agent.exe`. It runs commands, copies files, reads the screen's controls and shuts Windows down for the app. Setup installs it from the machine's answer disc as the service `OSMatesAgent`, in `C:\Program Files\OSMates`. When a machine starts with another build, the app replaces it with its own ([ADR-0028](../adr/0028-windows-guest-agent.md), [ADR-0040](../adr/0040-guest-agent-updates-itself.md)).
+OSMates works in a Windows machine through its guest agent, `osmates-agent.exe`. It runs commands, copies files, reads the screen's controls, installs OSMates' drivers and shuts Windows down for the app. Setup installs it from the machine's answer disc as the service `OSMatesAgent`, in `C:\Program Files\OSMates`. A machine imported from another app gets it from Prepare for OSMates or Install OSMates on the OSMATES disc. When a machine starts with another build, the app replaces it with its own ([ADR-0028](../adr/0028-windows-guest-agent.md), [ADR-0040](../adr/0040-guest-agent-updates-itself.md)).
 
 Why it ships unsigned is in [ADR-0089](../adr/0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md).
 
@@ -50,7 +50,7 @@ The guest agent reaches Windows from the answer disc and from the app, never as 
 
 If Defender ever reports the guest agent, `Get-MpThreatDetection` names the detection. Send the file to Microsoft as a false positive at [Microsoft Security Intelligence](https://www.microsoft.com/wdsi/filesubmission).
 
-Microsoft warns that "Every exclusion is a protection gap that lowers your defenses" ([Exclusions in Microsoft Defender Antivirus](https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-antivirus-exclusions-overview)). If you still want one, exclude the folder `C:\Program Files\OSMates`. It holds only the guest agent, the copies an update makes and the update's log. Only administrators can write to it. In PowerShell run as administrator:
+Microsoft warns that "Every exclusion is a protection gap that lowers your defenses" ([Exclusions in Microsoft Defender Antivirus](https://learn.microsoft.com/en-us/defender-endpoint/microsoft-defender-antivirus-exclusions-overview)). If you still want one, exclude the folder `C:\Program Files\OSMates`. It holds only the guest agent, the copies an update makes and the record of an update that failed. Only administrators can write to it. In PowerShell run as administrator:
 
 ```powershell
 Add-MpPreference -ExclusionPath 'C:\Program Files\OSMates'

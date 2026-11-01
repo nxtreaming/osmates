@@ -1,6 +1,6 @@
 # What isn't there yet
 
-Some things OSMates doesn't do yet, and some limits come from Apple. Read it before you install.
+What OSMates doesn't do yet, what's planned and the limits Apple sets. Read it before you install.
 
 ## OSMates doesn't do these yet
 
@@ -10,6 +10,24 @@ Some things OSMates doesn't do yet, and some limits come from Apple. Read it bef
 - Linux machines have no 3D. Windows has none on the GPU: see the [FAQ](faq.md#does-windows-get-3d).
 - Linux and macOS machines share no clipboard with your Mac.
 - Machines get NAT or a network they share. Bridged and host-only networks aren't there from the app or `vm set`, and neither is IPv6 on NAT.
+- Agents read and use controls in Windows and macOS only. A Linux guest has no accessibility tree for `screen_elements`, `vm elements` or `vm act`.
+- The library's Linux images have no desktop.
+- Nothing limits which hosts a guest connects to over its network.
+- A key or token a program in the guest uses has to be in the guest.
+- The `agent-sandbox` preset keeps the source's network, and the guest's own screen lock.
+- An agent that runs the `osmates` command acts as you. It gets no agent session: no profile, none of the permissions you gave that agent, no lease and no recording.
+
+## Also planned
+
+- A Linux desktop image, and its accessibility tree in `screen_elements` and `vm elements`, as in Windows and macOS.
+- Leaner reads of the accessibility tree: only the controls an agent can use, a shallow outline to read further by ref, or what changed since an earlier read, each measured in tokens.
+- A command group of `osmates` for agents. It opens a real agent session, as the MCP server does: your permissions for that agent, its profile, the lease, the audit trail and the recording.
+- A recipe for running an accessibility driver of your choice in the guest through `vm_exec` with `desktop`, checked on Windows, macOS and a Linux desktop.
+- An egress allowlist: domains, addresses and ports a machine may reach. On Linux and macOS, only a machine with an allowlist, or one made with the `agent-sandbox` preset, goes through OSMates' relay. The others keep NAT at full speed.
+- A credential proxy: the guest holds placeholders, and the proxy puts in the real values from your Keychain, for hosts on the allowlist only. The values never reach the guest or a tool result.
+- The `agent-sandbox` preset with the egress allowlist, and the guest's screen lock off.
+- 3D on the GPU after 1.0, for Linux machines and for Windows.
+- Free, Pro and Team editions.
 
 ## Apple sets these limits
 

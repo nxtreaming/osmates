@@ -1,6 +1,6 @@
 # AI agents
 
-Let your agent drive. It runs programs, moves files and reads the screen, through OSMates' MCP tools or the `osmates` command.
+Let your agent drive. It runs programs, moves files and reads the screen through OSMates' MCP tools. The `osmates` command acts as you, not as an agent.
 
 ## Register OSMates with your agent
 
@@ -23,7 +23,7 @@ A client that keeps its settings in a file gets the change there. It keeps the o
 
 For Hermes Agent, that's the `config.yaml` of the profile you picked with `hermes profile use`, or the one in `HERMES_HOME` if you set it. For another profile, run `HERMES_HOME=~/.hermes/profiles/<name> osmates mcp install hermes`. The profile has to exist already; `hermes profile create <name>` makes it. OSMates changes only its own values in the `osmates` entry, so the tools you picked with `hermes mcp configure` stay.
 
-Claude Code can also take the plugin in `plugins/osmates`, which adds a skill:
+Claude Code can also take the plugin in `plugins/osmates`, which registers OSMates with the `full` profile and adds a skill:
 
 ```sh
 claude plugin marketplace add osmates/osmates
@@ -51,6 +51,7 @@ These ask each time:
 - a copy between your Mac and a machine, unless you allowed copies in that folder;
 - an installation file or a disk image an agent hands over;
 - another app's machine folder or disk that `vm_import` reads;
+- a new forward of one of your Mac's ports;
 - deleting a machine the agent didn't make.
 
 You can also allow an agent ahead, change what it may do, or take it back. In the app, Window > Agents > Permissions lists each agent's program by its signature, the questions waiting for you, and what each agent may do on each machine. Allow an Agent… picks a program you've seen or one on disk, a machine and what it may do; if the agent may already do something there, it starts from that. Edit… changes one agent's permissions on one machine in one go, and unticking everything revokes them. A machine's own Settings window has the same in its Agents pane. From Terminal:
@@ -153,7 +154,7 @@ The tools cover machines, snapshots, programs, files, workspaces and the clipboa
 - An agent passes the `frame_id` of the screenshot its coordinates come from. Once the display has shown another size, or the machine started again, its clicks are refused instead of landing in the wrong place, and it takes a new screenshot.
 - Verified means the screen changed. Unverified means the input arrived but the screen didn't change within a second.
 - In a Windows or macOS guest, `screen_elements` lists the controls of its windows, with refs and boxes. `element_action` acts on a ref.
-- Anything that takes longer than 30 seconds comes back as a job.
+- A long call waits up to its `wait_seconds`, 20 by default and at most 30, then comes back as a job.
 - An error result says what failed and what to do, in its text and as `error.message`. Its `error` lists `actions`: the calls that may fix it, with the arguments the agent gives itself as `needs`. One marked `destructive` discards something, such as saved memory, so agents run it only when you asked.
 - A macOS machine's `vm_start` and `vm_run` wait while two macOS machines run, and the job's progress says for which. `queue: false` refuses instead.
 - One call types for at most 30 seconds.

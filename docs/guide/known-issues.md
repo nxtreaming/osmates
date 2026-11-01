@@ -34,6 +34,12 @@ Machines on Virtualization.framework don't see the battery of your Mac. Windows 
 
 No workaround yet.
 
+## Windows' battery hasn't been checked on a Mac with a battery
+
+A Windows machine mirrors your Mac's battery and charging. That has only been tested on a Mac without a battery, where Windows sees none.
+
+Workaround: if Windows' battery or charging differs from your Mac's, [send diagnostics](diagnostics.md) with your Mac's model.
+
 ## USB devices from your Mac don't reach a machine
 
 A USB device you plug into your Mac, such as a webcam, a microphone or a drive, stays with your Mac. No machine sees it.

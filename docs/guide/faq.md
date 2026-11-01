@@ -1,6 +1,6 @@
 # FAQ
 
-The questions people ask first, about the Mac it needs, 3D, QEMU, Windows licenses and data.
+The questions people ask first, about the Mac it needs, 3D, QEMU, Windows licenses, x64 systems, macOS machines and data.
 
 ## Does it run on Linux or on an Intel Mac?
 
@@ -8,7 +8,7 @@ No. OSMates needs macOS 27 or later on a Mac with Apple silicon.
 
 ## Does Windows get 3D?
 
-Not on the GPU yet. Windows draws 3D with WARP, its own software renderer, and GPU 3D comes after 1.0. On WARP, Direct3D 9, 11 and 12 programs run, Direct3D 11 and 12 at feature level 12_1, and WebView2, also in a WPF window, and Edge draw WebGL in software. WebGPU finds no adapter. OpenGL programs get Windows' OpenGL 1.1 until you install Microsoft's OpenCL, OpenGL and Vulkan Compatibility Pack from the Microsoft Store; then x64 and Arm64 programs alike get OpenGL 4.6 on Direct3D 12. macOS machines get Metal through Virtualization.framework's GPU. Linux machines have no 3D yet. These results are from Windows 11 build 26300, Edge 156 and the Compatibility Pack's 1.2608.3.0; a later Windows, Edge or pack can change them.
+Not on the GPU yet. Windows draws 3D with WARP, its own software renderer. On WARP, Direct3D 9, 11 and 12 programs run, Direct3D 11 and 12 at feature level 12_1, and WebView2, also in a WPF window, and Edge draw WebGL in software. WebGPU finds no adapter. OpenGL programs get Windows' OpenGL 1.1 until you install Microsoft's OpenCL, OpenGL and Vulkan Compatibility Pack from the Microsoft Store; then x64 and Arm64 programs alike get OpenGL 4.6 on Direct3D 12. macOS machines get Metal through Virtualization.framework's GPU. Linux machines have no 3D yet. These results are from Windows 11 build 26300, Edge 156 and the Compatibility Pack's 1.2608.3.0; a later Windows, Edge or pack can change them.
 
 ## Does OSMates use QEMU?
 

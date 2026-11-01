@@ -99,7 +99,7 @@ sudo osmates-agent host status --json
 - `status` says whether programs may ask, the machine's last revert, by anyone, and the last restart a program asked for. With the switch off it says only when the machine was reverted.
 - Exit codes: 0 done, 1 refused with the reason, 3 the machine was reverted while the command waited, 64 a mistake in the command, 69 the guest agent or OSMates did not answer. `--json` prints one object.
 - A program that waits in `snapshot --memory` comes back with exit 3 and the snapshot's name when you revert to that snapshot later.
-- A snapshot a program asks for needs room on your Mac for the machine's disk as it is now, and its memory with `--memory`, beside the 6 GB that starts need. Without it, the command says how much there is.
+- A snapshot a program asks for needs room on your Mac for the machine's disk as it is now, and its memory with `--memory`, beside the 6 GiB that starts need. Without it, the command says how much there is.
 - Programs in a machine get 10 requests a minute, one at a time. A revert or restart is refused while an agent's session holds the machine, and while OSMates updates.
 - Their snapshots and the saves before their reverts are kept like automatic ones, Keep of each, apart from yours.
 - On Windows, programs started in a session that was signed in before the agent was installed or updated find `osmates-agent` at the next sign-in; use the full path meanwhile. On macOS, programs launchd starts may not have `/usr/local/bin` on their path.
@@ -159,6 +159,8 @@ osmates vm start dev
 These machines can't be suspended:
 
 - an ephemeral machine, which ends when it stops;
+- a machine that's still starting;
+- a machine OSMates holds paused, as when your Mac's volume is nearly full;
 - a Linux machine with a display whose guest has no driver for the USB controller of its keyboard and pointer.
 
 `vm suspend` says why. Quitting such a machine can only shut it down, and logging out of your Mac does the same.

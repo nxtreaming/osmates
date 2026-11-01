@@ -4,7 +4,7 @@ The library lists your machines and creates new ones. Each running machine also 
 
 ## Get started
 
-The first time OSMates opens, a welcome sits on the library. It says what runs your machines, offers a first machine, shows how agents connect and what OSMates sends.
+The first time OSMates opens, a welcome sits on the library. It says what runs your machines, offers a first machine, shows how agents connect and what OSMates sends, with the switches for update checks, crash reports and usage statistics.
 
 - Create Debian Machine makes a Debian 13 machine with 4 CPUs, 4 GB of memory and a 32 GB disk, with an account named after you and the public keys in your `~/.ssh`. It's the default button while you have no machine. The sheet closes at once, the machine's row shows the download, and OSMates starts the machine once it's ready, while OSMates is open. If the Mac lacks room for it, the welcome says how much to free.
 - Choose Another System… opens New Machine… at its first step.
@@ -17,20 +17,24 @@ Help > Welcome to OSMates opens it again. Create Debian Machine is off, with the
 Each machine shows its system, its state and the newest picture of its screen. A stopped machine keeps its last picture.
 
 - Search the sidebar by name, system or state.
-- Start (⌘R), Shut Down (⇧⌘R), Show Window and Delete… (⌘⌫) act on the selected machine. They're in the Machine menu, the toolbar and the machine's context menu.
+- Start (⌘R), Shut Down (⇧⌘R) and Show Window act on the selected machine. They're in the Machine menu, the toolbar and the machine's context menu. For a headless machine the toolbar has Open in Terminal instead of Show Window.
+- Delete… (⌘⌫) is in the Machine menu and the context menu.
 - Return, or a double-click, starts a stopped machine. On a running one it brings the window forward, or opens a terminal if the machine is headless.
 
-A machine without a display is marked Headless. Every library machine has an SSH section with its address and the command that reaches it:
+The sidebar marks a machine Headless when it has no display, Temporary when it's deleted as it stops, and Not in Library when it was started from a spec file. Every library machine has an SSH section with its address and the command that reaches it:
 
 - Copy copies the command.
 - Open in Terminal runs `osmates ssh <name>` in your default terminal.
-- Open in VS Code opens the account's home over Remote-SSH. It first offers to add OSMates' Include to your ssh configuration, when it's missing.
+- Open in VS Code, when VS Code is installed, opens the account's home over Remote-SSH. It first offers to add OSMates' Include to your ssh configuration, when it's missing.
+- Set Up…, while ssh by Name is off, adds that Include ([Reach machines by name](network.md#reach-machines-by-name)).
 
 While a Windows machine runs, its detail shows how busy the guest keeps its CPUs. It also shows the CPU and power the machine takes on your Mac.
 
 A machine that's shutting down keeps Show Window and gets Force Stop…, which warns you while Windows installs updates.
 
 When something fails, the alert says what happened and what to do. Its buttons, such as Start Without Network, Wait to Start or Open Download Page, do it; OK just closes it. Start From Disk… and Delete… ask again first. A failed machine's detail keeps the same words and buttons.
+
+Help > OSMates Help opens these docs, and Help > Acknowledgments lists every component OSMates links, carries or downloads, with its license and notices.
 
 Help > Known Issues opens the [known issues](known-issues.md). Before 1.0, and on the beta channel, About OSMates says beta after the version, and the sidebar ends with the version and a Known Issues link.
 
@@ -63,7 +67,7 @@ New Machine… (⌘N) asks which system you want:
 - Windows 11 for Arm, from Microsoft's ISO image;
 - Windows from Another App…, which imports a Windows 11 for Arm machine from another Mac app. File > Import Machine… opens the same form. [Windows machines](windows.md#move-windows-from-another-app) has the steps.
 
-The form takes the name, CPUs, memory, disk, display and account. It says what's wrong as you type. It also shows how much room the machine needs on the library's volume.
+The form takes the name, CPUs, memory, disk, display and account. A macOS or Windows machine also takes its language, region, keyboard and time zone, and Windows its edition ([macOS machines](macos.md#language-region-time-zone-and-keyboard), [Windows machines](windows.md#choose-the-edition-language-region-keyboards-and-time-zone)). It says what's wrong as you type. It also shows how much room the machine needs on the library's volume.
 
 You can also drag an ISO or IPSW file onto the library window or OSMates' Dock icon, or open it with OSMates from Finder's Open With. The creator opens at that system's form with the file. An ISO without Windows, such as a Linux ISO, stays at the first step, which says why. A creation that waits for its file takes one dropped on it the same way. Nothing is made until you click Create.
 
@@ -75,15 +79,15 @@ Every Linux choice has a User Data row, for your own cloud-init user-data. For a
 
 The installation file or disk image can stay in Downloads. The app hands it to the background service, which reads it without asking for access to the folder.
 
-A file that can't install its system, such as an ISO for x64 PCs, is refused once it's copied. The creation waits for another file, with Open Download Page beside Choose the File and Resume….
+OSMates reads a Windows ISO before it copies anything. One it can't install from, such as an ISO for x64 PCs, is refused right away, with the reason under the Installation File row. A file that passes and still can't install its system is refused once it's copied, and so is an IPSW that doesn't fit. The creation then waits for another file, with Open Download Page beside Choose the File and Resume….
 
 The new machine's row shows its progress. Quitting the app doesn't stop a creation, and a download carries on by itself after the service restarts. An installation's window closes when the installation ends. Start then opens the new machine in a window of its own.
 
 ## Use a machine's window
 
-The window has the machine's menus and a toolbar: Start, Pause or Resume, Shut Down, Take Snapshot, Keys and, for Windows, Clipboard and Sound. Sound, and Machine > Sound, mute the machine and turn its microphone on or off ([Windows machines](windows.md#hear-and-record-sound)).
+The window has the machine's menus and a toolbar: Start, Pause or Resume, Shut Down, Take Snapshot, Keys and, for Windows, Clipboard and Sound. Sound, and Machine > Sound, mute the machine and turn its microphone on or off ([Windows machines](windows.md#hear-and-record-sound)). View > Customize Toolbar… adds Force Stop and Keyboard.
 
-Click into the display and every key goes to the guest, ⌘Q and ⌘W too. ⌘V still pastes from your Mac into a Windows guest, and on OSMates' own engine ⌃⌘P still [captures the pointer](#capture-the-pointer-for-games). Control-Option, or Machine > Release Keyboard, gives the keyboard back to your Mac.
+Click into the display and every key goes to the guest, ⌘Q and ⌘W too. ⌘V still pastes from your Mac into a Windows guest that takes your Mac's clipboard, and on OSMates' own engine ⌃⌘P still [captures the pointer](#capture-the-pointer-for-games). Control-Option, or Machine > Release Keyboard, gives the keyboard back to your Mac.
 
 In a Windows or Linux machine with Mac Style shortcuts, Control-click is a right click, as on your Mac. Control with a key, a scroll or another button is Ctrl.
 
@@ -127,7 +131,7 @@ Start, or Resume in the library, brings a suspended machine back where it was, e
 
 Running machines pause when your Mac goes to sleep and continue when it wakes, with their clock set again and their network as it was. While the Mac sleeps, programs in the guest and requests already sent to it wait; a new request is refused until the Mac wakes. Resume or Shut Down in the machine's window, or Resume in the [menu bar](#use-the-menu-bar), ends the pause at once.
 
-To keep your Mac from going to sleep on its own while a machine runs, as for a server or a CI runner, turn on Prevent automatic sleeping while this machine runs in the machine's Power pane, or run `osmates vm set dev --keep-awake`. Closing the lid, choosing Sleep from the Apple menu or a low battery still puts the Mac to sleep, and the display still turns off. Clones of the machine and `osmates run` keep the setting.
+To keep your Mac from going to sleep on its own while a machine runs, as for a server or a CI runner, turn on Prevent automatic sleeping while this machine runs in the machine's Power pane, or run `osmates vm set dev --keep-awake`. Closing the lid, choosing Sleep from the Apple menu or a low battery still puts the Mac to sleep, and the display still turns off. Clones of the machine and `osmates run` keep the setting. Machines that agents make or clone don't.
 
 ## Start a machine when you log in
 
@@ -159,15 +163,19 @@ Machine Settings… has these panes:
 
 - Hardware: processors, memory, a Windows machine's processor name, and whether a Linux machine runs x86_64 programs with Rosetta ([Linux machines](linux.md#run-x86_64-programs-with-rosetta)), while the machine is shut down;
 - Storage: the disk's size, while the machine is shut down;
-- Display, any time;
+- Display: its size, and Retina on Windows, unless the machine is suspended;
 - Sound: a Windows machine's mute and microphone, and where it plays, any time;
 - Power: whether the machine keeps the Mac awake while it runs ([When the Mac sleeps](#when-the-mac-sleeps)), and whether it starts when you log in ([Start a machine when you log in](#start-a-machine-when-you-log-in)), any time;
-- Network, while the machine is shut down;
+- Network: NAT or a shared network, while the machine is shut down, and its MAC address, addresses and forwarded ports;
 - Sharing: shared folders, and a Windows machine's clipboard, any time;
-- Snapshots: how many to keep, and hourly or daily ones;
-- Agents: the agents that may use the machine, with Edit… and Revoke, what the agent that made it may do, Allow an Agent…, and whether agents' sessions on it are recorded, with a video of the display or without, any time; Show Recordings opens them ([AI agents](agents.md#record-what-agents-do)).
+- Snapshots: automatic snapshots before a revert, hourly or daily ones, with memory or without, and how many of each to keep;
+- Agents: the agents that may use the machine, with Edit… and Revoke, what the agent that made it may do, Allow an Agent…, whether programs in the machine may snapshot, revert and restart it ([From inside the machine](snapshots.md#from-inside-the-machine)), and whether agents' sessions on it are recorded, with a video of the display or without, any time; Show Recordings opens them ([AI agents](agents.md#record-what-agents-do)).
 
-The app's own Settings has the background service, the [menu bar](#use-the-menu-bar), what quitting a machine does, ssh by name, updates and the crash reports and usage statistics you turn on in Privacy ([Send crash reports and usage statistics](diagnostics.md#send-crash-reports-and-usage-statistics)).
+The app's own Settings has three tabs:
+
+- General: the background service, the [menu bar](#use-the-menu-bar), what quitting a machine does, [Time Machine backups](#back-up-machines-with-time-machine), ssh by name and the `osmates` command in Terminal ([Add the command line](install.md#add-the-command-line));
+- Updates: automatic checks and downloads, beta versions and Check Now ([Update OSMates](install.md#update-osmates));
+- Privacy: the crash reports and usage statistics you turn on ([Send crash reports and usage statistics](diagnostics.md#send-crash-reports-and-usage-statistics)).
 
 ## Agents
 
@@ -184,7 +192,7 @@ The library's Machine menu has Show Agent Activity, Show Recordings and Agent Pe
 
 OSMates tells you about what happens while you're not looking:
 
-- A machine you created is ready, when its creation took 2 minutes or more. Windows and macOS installations always do, a Linux machine when its download was slow. Start starts it.
+- A machine you created is ready, when its creation took 2 minutes or more. Windows and macOS installations always do, a Linux machine when its download was slow, an import when its disk's conversion was. Start starts it.
 - A creation you started stopped after 2 minutes or more, with Resume or Open Download Page when they help.
 - A machine is not responding: its guest agent hasn't answered for about 2 minutes and its screen hasn't changed. Click to see its window. Machines an agent created don't notify; the agent reads their events.
 - The volume that holds your machines has less than 14 GiB free, with a sound, and machines that paused for room.
@@ -211,7 +219,7 @@ A disk never shrinks. At its next start, the guest grows its system volume to fi
 - Windows by making its recovery partition again at the disk's end and extending C:;
 - macOS with `diskutil`, once `osmatesd` has moved its recovery container to the end.
 
-Until then, `osmates vm info` shows the growth and why it waits. `osmates vm events` says when the volume grew. A snapshot keeps the size it was taken with.
+Until then, `osmates vm info` shows the growth and why it waits, and so does the Storage pane, with Try Again at Next Start when the guest couldn't grow it. `osmates vm events` says when the volume grew. A snapshot keeps the size it was taken with.
 
 ## Keep room on your Mac
 
@@ -229,6 +237,6 @@ A machine's details show its disk's size, what the disk takes on your Mac, and T
 
 ## Back up machines with Time Machine
 
-Machines stay out of Time Machine until you turn Back up machines with Time Machine on in Settings > General > Backups. Their disks are large and change while machines run. Turning it on includes every machine, even one you left out with `tmutil addexclusion`; folders you exclude in Time Machine's settings stay excluded. Backups made before keep their copies.
+Machines stay out of Time Machine until you turn Back up machines with Time Machine on in Settings > General > Backups. Their disks are large and change while machines run. Turning it on includes every machine, even one you left out with `tmutil addexclusion`; folders you exclude in Time Machine's settings stay excluded. Backups made before keep their copies. `osmates backups include` and `osmates backups exclude` do the same, and `osmates status` shows the setting.
 
 Snapshots stay on this Mac, so they don't replace a backup. Time Machine's local snapshots of the volume can still hold blocks a running machine rewrote, as purgeable space, until macOS removes them.

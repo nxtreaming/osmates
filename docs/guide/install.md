@@ -101,4 +101,4 @@ osmates status
 3. In Settings > General, turn off both switches under Command Line, and choose Unregister. Remove a link you made with `sudo` yourself: `sudo rm /usr/local/bin/osmates`.
 4. Quit OSMates and move it to the Trash.
 
-Machines you kept, agents' permissions, SSH keys and the audit trail stay in `~/Library/Application Support/OSMates`. Downloaded images stay in `~/Library/Caches/OSMates`. Delete both folders to remove them too. The audit trail's files are locked: run `chflags -R nouchg,nouappnd ~/Library/Application\ Support/OSMates/Audit` first.
+Machines you kept, agents' permissions, SSH keys, the audit trail and recordings stay in `~/Library/Application Support/OSMates`. Downloaded images stay in `~/Library/Caches/OSMates`. Delete both folders to remove them too. The audit trail's files are locked: run `chflags -R nouchg,nouappnd ~/Library/Application\ Support/OSMates/Audit` first.
