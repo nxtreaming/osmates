@@ -8,8 +8,9 @@ You make and run machines in the app, or script them with the `osmates` command.
 
 - [Requirements](requirements.md): the Mac you need, and what each machine gets.
 - [Install OSMates](install.md): download it, open it, update it or remove it.
-- [What isn't there yet](not-yet.md), and the limits Apple sets.
+- [What isn't there yet](not-yet.md): what's missing, what's planned and the limits Apple sets.
 - [Known issues](known-issues.md), each with what to do about it.
+- [Report a problem](diagnostics.md): the diagnostics archive, and the crash reports and usage statistics you can turn on.
 - [FAQ](faq.md)
 
 ## Use it
@@ -21,6 +22,7 @@ You make and run machines in the app, or script them with the `osmates` command.
 - [Network, forwarded ports and SSH](network.md)
 - [AI agents](agents.md)
 - [The command line](cli.md)
+- [Scripts and agents](api.md): what a script or an agent can rely on from one release to the next.
 - [The Windows guest agent](windows-guest-agent.md): what Windows does with it, and how to allow it.
 
 ## Look something up

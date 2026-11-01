@@ -15,7 +15,7 @@ document against the fuzz corpus.
 - The person's account on the Mac: their files, Keychain items, `~/.ssh`, and anything that runs as them.
 - Other machines: their disks, memory, shares and saved states.
 - The Mac's loopback services and the networks the Mac reaches (SF-12, SF-05).
-- Secrets kept out of guests (SF-06).
+- Secrets kept out of guests, which SF-06's credential proxy is to hold for them.
 - The audit trail ([ADR-0098](adr/0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md)).
 - The integrity of the images OSMates downloads and boots ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md),
   [ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)).
@@ -31,8 +31,9 @@ document against the fuzz corpus.
 | Process | Runs as | Sandbox and entitlements | Untrusted bytes it reads | A crash costs | Code execution gives |
 |---|---|---|---|---|---|
 | `OSMates.app` | the person | hardened runtime; no App Sandbox | `osmates://` links any app opens, files opened with it or dropped on it, Sparkle's signed feed, a recording's casts, trees, screens and videos, which the guest made ([ADR-0107](adr/0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md)) | its windows; machines go on ([ADR-0005](adr/0005-process-model.md)) | the person's account |
-| `osmatesd` | the person | hardened runtime, `com.apple.security.virtualization`; no App Sandbox | signatures and checksum lists of downloads, the agent's workspace stream, a macOS disk's GPT, a guest's SSH host keys | requests and jobs in flight and their handles ([ADR-0031](adr/0031-jobs.md) point 9); machines go on and their workers rejoin ([ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md)); downloads resume | the person's account |
-| `osmatesd --unpack-image` | the person | as `osmatesd`; no sandbox ([ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)) | a downloaded or handed disk image: qcow2, tar, xz, raw, and its EFI boot files | one creation | the person's account |
+| `osmatesd` | the person | hardened runtime, `com.apple.security.virtualization`; no App Sandbox | signatures and checksum lists of downloads, the agent's workspace stream, a macOS disk's GPT, a guest's SSH host keys, the line each of its readers prints, programs' requests a worker relays from its guest ([ADR-0131](adr/0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md)) | requests and jobs in flight and their handles ([ADR-0031](adr/0031-jobs.md) point 9); machines go on and their workers rejoin ([ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md)); downloads resume | the person's account |
+| `osmatesd --unpack-image` | the person | as `osmatesd`; no sandbox ([ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)) | a downloaded or handed disk image: qcow2, tar, xz, raw, ASIF through `diskutil`, and its EFI boot files | one creation | the person's account |
+| `osmatesd --read-windows-media` | the person | as `osmatesd`; no sandbox; only its standard input and pipes, through posix_spawn with `POSIX_SPAWN_CLOEXEC_DEFAULT` ([ADR-0115](adr/0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md)) | a handed Windows ISO: its UDF volume, `install.wim` or `install.esd` and their XML image list | one inspection or creation | the person's account |
 | `osmatesd --import-machine` | the person | as `osmatesd`; no sandbox; only the handed descriptors from 3 on and its pipes, through posix_spawn with `POSIX_SPAWN_CLOEXEC_DEFAULT` ([ADR-0117](adr/0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)) | another app's machine folder: VMDK descriptors, extents and grains, expanding images and their DiskDescriptor.xml, qcow2, RAW, a VMX file, config.plist, and the disk's EFI boot files | one import | the person's account |
 | `osmatesd --latest-restore-image` | the person | as `osmatesd` | Apple's restore image catalog, read by Virtualization.framework ([ADR-0068](adr/0068-the-newest-restore-image-is-looked-up-in-a-process-of-its-own.md)) | one lookup | the person's account |
 | `osmatesd --login`, the login job | the person | as `osmatesd` | no guest bytes: its own session record and the library's `config.json` files, which `osmatesd` wrote ([ADR-0123](adr/0123-a-machine-can-start-when-the-person-logs-in.md)) | that login's start of the machines set to start at login | the person's account |
@@ -156,7 +157,9 @@ document against the fuzz corpus.
 - A crash costs the machine.
 - Code execution runs as the person, with the hypervisor entitlement.
 - Controls: frame and header lengths checked before a header is read.
-- Left: the egress filter of SF-05 reads DNS, TLS and HTTP in the worker; port forwards listen on loopback, where
+- Left: SF-05's egress filter is to read DNS, TLS and HTTP in the worker: in virtio-net on the engine, and on
+  Virtualization.framework through its file-handle attachment, only for a machine with an egress allowlist or the agent
+  sandbox preset (SF-09); other Virtualization.framework machines keep its NAT. Port forwards listen on loopback, where
   any local process can connect ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)).
 
 ### Downloaded images and signatures
@@ -203,11 +206,13 @@ document against the fuzz corpus.
 - What crosses: JSON-RPC from the client that runs `osmates mcp`: tool calls with machine names, paths, text,
   user-data, and base64 PNGs for the clipboard.
 - Entry points: `OSMatesMCP/StdioTransport.swift`, `JSONRPC.swift`, `MCPServer.swift`, `MachineTools.swift`,
-  `GuestTools.swift`; a clipboard PNG reaches `ClipboardPixels.bgra(fromPNG:)` in the worker, which hands it to
-  ImageIO.
+  `GuestTools.swift`, `ScreenTools.swift` with `InputVocabulary.swift`, `ElementTools.swift` and `AccessTools.swift`;
+  a clipboard PNG reaches `ClipboardPixels.bgra(fromPNG:)` in the worker, which hands it to ImageIO.
 - Process: `osmates mcp`, the agent's own process; its requests reach `osmatesd` as binary plists over XPC
   ([ADR-0007](adr/0007-ipc-contracts-and-wire-format.md)), where an `AgentGate` holds each to the person's grants,
-  the profile and the lease ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)).
+  the profile and the lease ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)). The profile,
+  `read-only`, `operator` or `full`, lists 13, 35 or 40 tools, and `osmatesd` holds the session to it whatever
+  reaches it (`ToolOperations.swift`).
 - A crash costs that agent's session; in ImageIO, the machine.
 - Code execution runs as the person, in `osmates mcp`, or in the worker with the hypervisor entitlement for ImageIO.
 - Controls: XPC peer requirements on OSMates' team and each program's signing identifier; approvals and leases;
@@ -221,9 +226,9 @@ document against the fuzz corpus.
   the files of the reports' outbox
   ([ADR-0126](adr/0126-crash-reports-and-usage-statistics-stay-off-until-the-person-turns-them-on.md)). XPC to `osmatesd` takes only OSMates' signed programs.
   The login job's service takes `osmatesd`'s own signature, which its children `--unpack-image`,
-  `--latest-restore-image` and `--login` also hold, and one request without input, `startAtLogin`, that only that
-  service may send; each of them already runs as the person and could run the command line, so the service gives them
-  nothing new
+  `--read-windows-media`, `--import-machine`, `--latest-restore-image` and `--login` also hold, and one request without
+  input, `startAtLogin`, that only that service may send; each of them already runs as the person and could run the
+  command line, so the service gives them nothing new
   ([ADR-0123](adr/0123-a-machine-can-start-when-the-person-logs-in.md) point 6).
 - Entry points: `OSMatesContracts/AppLink.swift`, `OSMatesDomain/Approval.swift` (`ApprovalID.init?(url:)`),
   `OSMatesPresentation/UpdateModel.swift` (`UpdateModel.isLink`), `OSMatesPlatform/LoopbackListeners.swift`,
@@ -395,7 +400,8 @@ Notices reach the app's service alone, never the command line or an agent's sess
   (`Asciicast.swift`) and its recording index lines (`SessionRecording.swift`), UI-10's cut of the console tail
   (`Diagnostics.swift`), image markers (`ImageMarkers.swift`) and redaction (`Redaction.swift`). Reading found the
   agent's wildmatch backtracking exponentially.
-- **SF-05**: DNS, TLS ClientHello and HTTP in the worker's egress filter.
+- **SF-05**: DNS, TLS ClientHello and HTTP in the worker's egress filter, and the frames the file-handle relay hands
+  the worker for a Virtualization.framework machine with an egress allowlist or the agent sandbox preset.
 - **WE-16**: real devices' USB descriptors, the request policy, the asynchronous xHCI path.
 - **ST-05**: the readers it adds for other apps' Linux and macOS machines; WG-11's VMDK, expanding disk and settings
   readers have `vmdk`, `expanding-disk` and `machine-bundle`.

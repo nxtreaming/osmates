@@ -8,17 +8,22 @@ behind the rules are in [`docs/architecture.md`](docs/architecture.md) and [`doc
 You need macOS 27 on an Apple silicon Mac, Xcode 27.1 or later, [rustup](https://rustup.rs) for the guest agent, and
 autoconf, automake and libtool (`brew install autoconf automake libtool`), with which the first build makes libtpms
 for the engine's TPM ([ADR-0022](docs/adr/0022-hypervisor-tpm.md)). The first build downloads llvm-mingw, about
-130 MB, into `.build/` to link the agent for Windows; `make lint` fetches it too, since the agent's build script
+125 MB, into `.build/` to link the agent for Windows; `make lint` fetches it too, since the agent's build script
 compiles its version resource with llvm-mingw's `windres` and takes the product version from `MARKETING_VERSION` in
 `Configs/Shared.xcconfig`
 ([ADR-0089](docs/adr/0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md)). Formatting uses
-`swift format` from the Xcode toolchain and `cargo fmt`. Package dependencies are resolved by Xcode and SwiftPM, and
-the agent's by Cargo from `osmates-agent/Cargo.lock`; rustup installs the Rust toolchain that
+`xcrun swift-format` from the Xcode toolchain and `cargo fmt`. Package dependencies are resolved by Xcode and
+SwiftPM, and the agent's by Cargo from `osmates-agent/Cargo.lock`; rustup installs the Rust toolchain that
 `osmates-agent/rust-toolchain.toml` pins on first use.
 
 ```sh
 make build          # build and sign OSMates.app
-make check          # lint and unit tests; run before every push
+make test           # unit tests, the fuzz corpus, the agent's cargo test, scripts/test-appcast.sh and test-cask.sh
+make lint           # swift-format lint, cargo fmt --check and clippy
+make format         # swift-format and cargo fmt in place
+make check          # make lint, then make test; run before every push
+make build-tests    # the unit and UI tests built through the scheme's two test plans, as Xcode builds them
+make libtpms        # libtpms and libcrypto for the engine's TPM; every target that builds Swift makes it first
 make integration    # end-to-end tests with real VMs
 make update-variant # the next build of this tree, which IntegrationTests.Update swaps in
 make windows-base   # the Windows suite's base install, made once per change of what it installs from
@@ -541,7 +546,9 @@ into the app's Info.plist by the last build phase), and the engine refuses memor
 
 Rules:
 
-- Domain and Application never import a system framework other than Foundation.
+- Domain and Application never import a system framework other than Foundation, except the domain's Compression
+  ([ADR-0100](docs/adr/0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md)) and CryptoKit
+  ([ADR-0098](docs/adr/0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md)).
 - Adapters do not import each other.
 - Add a port only when it has a second implementation, and a fake counts.
 
@@ -803,6 +810,8 @@ detached worktree of this tree with `ProcessorModel.standard` edited, by
   `make build`, `make docs-reference` and a check that `docs/reference` is committed, `make build-tests`,
   `scripts/check-schemas.py` with the pinned `jsonschema`, and lychee on the guides' links on every pull request,
   `make cask-check` when the cask's files change, and a release on every `v*` tag.
+- GitHub Actions has started no job since about 2026-10-11. Until it does, run `make check` on your Mac before a
+  merge; its `::notice` lines stand in for CI's, and a release comes from `make release` on a Mac.
 
 ## License
 

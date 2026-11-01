@@ -85,11 +85,12 @@ The last command lets the server's firewall rule cover OSMates' network, which W
 
 ```sh
 osmates ssh-config install
+osmates ssh-config show
 ssh dev
 scp notes.txt dev:
 osmates ssh-config uninstall
 ```
 
-`ssh-config install` puts a marked Include at the top of `~/.ssh/config`, after a backup in `~/.ssh/config.osmates-backup`. Then ssh, scp, rsync and editors reach a machine as `<name>` and `<name>.osmates`. A name your ssh configuration, localhost or this Mac already uses works as `<name>.osmates` only.
+`ssh-config install` puts a marked Include at the top of `~/.ssh/config`, after a backup in `~/.ssh/config.osmates-backup`. Then ssh, scp, rsync and editors reach a machine as `<name>` and `<name>.osmates`. A name your ssh configuration, localhost or this Mac already uses works as `<name>.osmates` only. `ssh-config show` says whether the Include is there, and each machine's names.
 
 When the file is read-only, as a configuration manager's can be, it gives you the line to add yourself. `uninstall` removes exactly what `install` added. The ssh by Name switch in Settings > General does the same.

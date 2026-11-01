@@ -96,11 +96,12 @@ osmates workspace diff sbx
 
 `workspace diff` writes a patch that `git apply` takes on the folder as it was pushed. Beside the patch, a report lists the changed files that can run something on your Mac once applied:
 
-- git hooks;
-- `.mcp.json` and `CLAUDE.md`;
+- git hooks, and git settings such as `.gitattributes`;
+- agents' settings, such as `.mcp.json` and `CLAUDE.md`;
 - CI workflows and build scripts;
+- editor tasks and shell settings, such as `.vscode/tasks.json` and `.envrc`;
 - links, executables and names that are one file on your Mac.
 
-The `agent-sandbox` preset makes an ephemeral clone with no shares and the clipboard off. When an ephemeral machine with a workspace stops, OSMates takes its diff first. One whose diff can't be taken stays, until `workspace diff` or `vm delete`.
+The `agent-sandbox` preset makes an ephemeral clone with no shares, the clipboard off and agents' sessions recorded. A Windows clone is muted too. It keeps the source's network. When an ephemeral machine with a workspace stops, OSMates takes its diff first. One whose diff can't be taken stays, until `workspace diff` or `vm delete`.
 
 `osmates run --workspace` does the same around one command. Agents use `vm_workspace_push` and `vm_workspace_diff`.

@@ -52,7 +52,7 @@ A command that reaches the earlier osmatesd exits 75 while an update of OSMates 
 
 A command of another copy of OSMates than the one that runs the background service, of another version, names both copies and exits 1, or 125 from `vm exec` and `osmates run`. Running it again changes nothing. It prints the same command with the other copy's `osmates`, and when you started it through `~/.local/bin`, the `ln -sfn` line that points the link there. `osmates mcp` answers each call with the `mcp install` command to run with that copy.
 
-A program keeps running through a guest agent that's slow or silent for a while. `vm exec` and jobs say so, and wait up to 10 minutes without an answer or a disk write. Then they leave the program running, and name its PID.
+A program keeps running through a guest agent that's slow or silent for a while. `vm exec` and jobs say so, and wait up to 10 minutes without an answer or a disk write, and an hour in all. Then they leave the program running, and name its PID.
 
 ## Run long work as a job
 
