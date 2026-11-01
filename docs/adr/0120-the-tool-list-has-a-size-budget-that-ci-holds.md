@@ -9,6 +9,10 @@
   `vm_run` two (run and copy), and tools are not merged into one that takes an `action`. The `tools/list` sizes and
   digests in the evidence of [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md) are those
   after this ADR.
+  Points 1 and 8 are amended by
+  [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md): the budget and the lint hold
+  what tools/list carries, which holds no output schema; the reference publishes the output schemas, and
+  `ToolSchemaTests.outputSchemasStayOutOfToolsList` holds it.
 - Date: 2026-10-30
 - Evidence: `ToolSchemaTests` (`everyClientTakesTheTool`, `theInstructionsFitInClaudeCode`,
   `theInstructionsOpenWithWhatAndWhen`, `everyToolDeclaresItsOperations`, `theRulesCatchWhatClientsReject`,
@@ -59,7 +63,8 @@ Gemini CLI's `includeTools`, Claude Code's permissions) name tools.
    forms the server writes: 2026-07-28's, whose envelope carries the server's name and cache fields, and
    2025-11-25's, whose long tools carry `execution`. Earlier versions get 2025-11-25's tools without it. The larger
    form counts, and a tool is its object in the 2025-11-25 form. Bytes, not tokens: each model tokenizes JSON its own
-   way, and bytes need no tokenizer.
+   way, and bytes need no tokenizer. A tool's object holds no `outputSchema`: the output schemas are in
+   `docs/reference/schemas`, and `MCPTool` has none to list (ADR-0130).
 2. **Ceilings.** A tool takes at most 8,000 bytes and a listing at most 64,000. They are Codex's numbers for Agent
    Plugins, the one byte budget for a server's tools that a client OSMates registers with keeps. They bind OSMates in
    no client today; they keep the list at a size a client plans for. Every profile is held to the same 64,000: the
@@ -88,7 +93,8 @@ Gemini CLI's `includeTools`, Claude Code's permissions) name tools.
    descriptions get shorter and how-to text moves to a parameter or `osmates://guide`; tools are not merged.
 8. **Not used.** `_meta` with `anthropic/alwaysLoad`, which makes Claude Code load a tool up front, the cost this
    budget bounds; a ceiling on the number of tools, which VS Code counts across servers and the profiles already
-   narrow; ceilings per profile below full's; a second check over `docs/reference/mcp.json`.
+   narrow; ceilings per profile below full's; a second check over `docs/reference/mcp.json`; `outputSchema` in
+   tools/list, whose output schemas with their `$defs` would take full's list far past 64,000 bytes (ADR-0130).
 
 ## Consequences
 

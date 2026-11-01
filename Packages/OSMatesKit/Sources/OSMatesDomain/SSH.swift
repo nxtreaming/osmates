@@ -476,3 +476,17 @@ public enum SSHConfiguration {
         "'\(text.replacing("'", with: "'\\''"))'"
     }
 }
+
+extension SSHHostNames.Conflict: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case pattern, reserved, madeByAgent
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .pattern: .pattern
+        case .reserved: .reserved
+        case .madeByAgent: .madeByAgent
+        }
+    }
+}

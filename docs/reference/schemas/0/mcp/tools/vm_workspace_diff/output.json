@@ -1,0 +1,283 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_workspace_diff/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "properties": {
+        "job": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "running"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "job",
+        "state"
+      ],
+      "title": "running",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "job": {
+          "type": "string"
+        },
+        "patch": {
+          "properties": {
+            "bytes": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "encoding": {
+              "enum": [
+                "base64"
+              ],
+              "type": "string"
+            },
+            "guest_data": {
+              "type": "string"
+            },
+            "shown": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "bytes",
+            "guest_data",
+            "shown"
+          ],
+          "type": "object"
+        },
+        "patch_bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "patch_path": {
+          "type": "string"
+        },
+        "report": {
+          "properties": {
+            "added": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "collisions": {
+              "items": {
+                "properties": {
+                  "by": {
+                    "enum": [
+                      "case",
+                      "normalization"
+                    ],
+                    "type": "string"
+                  },
+                  "paths": {
+                    "items": {
+                      "properties": {
+                        "guest_data": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "guest_data"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "by",
+                  "paths"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "cut": {
+              "type": "boolean"
+            },
+            "deleted": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "executables": {
+              "items": {
+                "properties": {
+                  "guest_data": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "guest_data"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "leftOut": {
+              "items": {
+                "properties": {
+                  "path": {
+                    "properties": {
+                      "guest_data": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "guest_data"
+                    ],
+                    "type": "object"
+                  },
+                  "reason": {
+                    "properties": {
+                      "guest_data": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "guest_data"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "path",
+                  "reason"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "links": {
+              "items": {
+                "properties": {
+                  "change": {
+                    "enum": [
+                      "added",
+                      "modified",
+                      "deleted"
+                    ],
+                    "type": "string"
+                  },
+                  "path": {
+                    "properties": {
+                      "guest_data": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "guest_data"
+                    ],
+                    "type": "object"
+                  },
+                  "target": {
+                    "properties": {
+                      "guest_data": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "guest_data"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "change",
+                  "path",
+                  "target"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "modified": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "returnPaths": {
+              "items": {
+                "properties": {
+                  "change": {
+                    "enum": [
+                      "added",
+                      "modified",
+                      "deleted"
+                    ],
+                    "type": "string"
+                  },
+                  "group": {
+                    "enum": [
+                      "hooks",
+                      "git",
+                      "agents",
+                      "ci",
+                      "editor-and-shell",
+                      "build"
+                    ],
+                    "type": "string"
+                  },
+                  "path": {
+                    "properties": {
+                      "guest_data": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "guest_data"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "change",
+                  "group",
+                  "path"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "scanned": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "added",
+            "collisions",
+            "cut",
+            "deleted",
+            "executables",
+            "leftOut",
+            "links",
+            "modified",
+            "returnPaths",
+            "scanned"
+          ],
+          "type": "object"
+        },
+        "report_path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "job",
+        "patch",
+        "patch_bytes",
+        "patch_path",
+        "report",
+        "report_path"
+      ],
+      "title": "workspaceDiff",
+      "type": "object"
+    }
+  ],
+  "type": "object"
+}

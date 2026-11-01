@@ -1,0 +1,83 @@
+{
+  "$defs": {
+    "Verification": {
+      "properties": {
+        "evidence": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Verification.Status"
+        }
+      },
+      "required": [
+        "evidence",
+        "status"
+      ],
+      "type": "object"
+    },
+    "Verification.Status": {
+      "enum": [
+        "verified",
+        "unverified",
+        "failed"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_pull/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "properties": {
+        "job": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "running"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "job",
+        "state"
+      ],
+      "title": "running",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "destination": {
+          "type": "string"
+        },
+        "files": {
+          "type": "integer"
+        },
+        "job": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "verification": {
+          "$ref": "#/$defs/Verification"
+        }
+      },
+      "required": [
+        "bytes",
+        "destination",
+        "files",
+        "job",
+        "verification"
+      ],
+      "title": "transfer",
+      "type": "object"
+    }
+  ],
+  "type": "object"
+}

@@ -1,0 +1,131 @@
+{
+  "$defs": {
+    "DisplaySpec": {
+      "properties": {
+        "height": {
+          "type": "integer"
+        },
+        "pixelsPerInch": {
+          "type": "integer"
+        },
+        "scale": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "height",
+        "scale",
+        "width"
+      ],
+      "type": "object"
+    },
+    "GuestOperatingSystem": {
+      "enum": [
+        "linux",
+        "macOS",
+        "windows"
+      ],
+      "type": "string"
+    },
+    "MachineResources": {
+      "properties": {
+        "cpuCount": {
+          "type": "integer"
+        },
+        "diskSize": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "memorySize": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cpuCount",
+        "diskSize",
+        "memorySize"
+      ],
+      "type": "object"
+    },
+    "MachineSource": {
+      "enum": [
+        "cloudImage",
+        "restoreImage",
+        "installationMedia",
+        "diskImage",
+        "otherApp"
+      ],
+      "type": "string"
+    },
+    "MachineTemplate": {
+      "properties": {
+        "defaults": {
+          "$ref": "#/$defs/MachineResources"
+        },
+        "display": {
+          "$ref": "#/$defs/DisplaySpec"
+        },
+        "downloadSize": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "engine": {
+          "$ref": "#/$defs/VirtualMachineEngineKind"
+        },
+        "id": {
+          "type": "string"
+        },
+        "installedSize": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "minimums": {
+          "$ref": "#/$defs/MachineResources"
+        },
+        "source": {
+          "$ref": "#/$defs/MachineSource"
+        },
+        "system": {
+          "$ref": "#/$defs/GuestOperatingSystem"
+        },
+        "title": {
+          "type": "string"
+        },
+        "unpackedSize": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "defaults",
+        "downloadSize",
+        "engine",
+        "id",
+        "installedSize",
+        "minimums",
+        "source",
+        "system",
+        "title",
+        "unpackedSize"
+      ],
+      "type": "object"
+    },
+    "VirtualMachineEngineKind": {
+      "enum": [
+        "virtualization",
+        "hypervisor"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/vm/images.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "$ref": "#/$defs/MachineTemplate"
+  },
+  "type": "array"
+}

@@ -584,9 +584,16 @@ arguments and structured content, and the error codes are one API, versioned by 
 - From 1.0.0, a breaking change (a command, option, tool, status, code or field removed, made required or narrowed)
   waits for the next major, and an addition needs a minor release; CI fails otherwise. Within a major, a new output
   property is optional.
-- A command that takes `--json` conforms to `JSONCommand`, with `form` `.lines` when it prints one value a line; a
-  command that exits with statuses beyond the common ones conforms to `CommandExitStatuses`. `make docs-reference`
-  fails on a `--json` command that doesn't conform.
+- A command that takes `--json` conforms to `JSONCommand` and holds `@OptionGroup var output: OutputOptions<T>`, `T`
+  the Codable type it prints, with `form` `.lines` when it prints one value a line; a second type it prints with a
+  flag is `JSONOutput<T, A>` with `alternativeFlag`. A command that exits with statuses beyond the common ones
+  conforms to `CommandExitStatuses`. `make docs-reference` fails on a `--json` command that doesn't conform.
+- A new MCP tool gets a case in `ToolOutputs`, the schema of its structured content from the types it encodes;
+  `ToolOutputsTests` fails until it has one, and every MCP test validates the tool's results against it.
+- The schemas come from the Codable types (`TypeSchema`): a new raw enum under an output is `CaseIterable`, an enum
+  with associated values conforms to `EncodedCases` in its own file, and a type with hand-written Codable conforms to
+  `SchemaDescribed` (`OSMatesAPI`): a Domain type in `DomainSchemas.swift`, an adapter's type in its own module.
+  `make docs-reference` stops naming the type and the path until it does.
 - A new `ServiceError` case is listed in `ServiceError.EncodedCase` and has a sample in `ServiceErrorSamples`; the
   build fails until it is.
 - A command fails by throwing: a `ServiceError`, a `CommandLineFailure` for a failed check (`checkFailed`) or a

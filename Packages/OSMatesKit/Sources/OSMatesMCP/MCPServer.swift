@@ -9,7 +9,6 @@ public struct MCPTool: Sendable {
     public var title: String
     public var description: String
     public var inputSchema: JSONValue
-    public var outputSchema: JSONValue?
     // `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`.
     public var annotations: JSONValue
     // A long tool, which may answer with a task.
@@ -20,7 +19,6 @@ public struct MCPTool: Sendable {
         title: String,
         description: String,
         inputSchema: JSONValue,
-        outputSchema: JSONValue? = nil,
         annotations: JSONValue,
         supportsTasks: Bool = false
     ) {
@@ -28,7 +26,6 @@ public struct MCPTool: Sendable {
         self.title = title
         self.description = description
         self.inputSchema = inputSchema
-        self.outputSchema = outputSchema
         self.annotations = annotations
         self.supportsTasks = supportsTasks
     }
@@ -38,9 +35,6 @@ public struct MCPTool: Sendable {
             "name": .string(name), "title": .string(title), "description": .string(description),
             "inputSchema": inputSchema, "annotations": annotations,
         ]
-        if let outputSchema {
-            members["outputSchema"] = outputSchema
-        }
         if listingTasks, supportsTasks {
             members["execution"] = ["taskSupport": "optional"]
         }

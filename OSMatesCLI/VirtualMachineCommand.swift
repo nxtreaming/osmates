@@ -148,7 +148,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 its snapshots' part of that.
                 """)
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<LibraryListing>
 
         func run() async throws {
             let listing = try await makeService().library(includingSpace: true)
@@ -206,7 +206,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         @Argument(help: "The machine's name or identifier.")
         var machine: String
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<MachineInfo>
 
         func run() async throws {
             let info = try await makeService().info(of: machine, includingSpace: true)
@@ -298,7 +298,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         @Argument(help: "The machine's identifier or name.")
         var machine: String
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<VirtualMachineStatus>
 
         func run() async throws {
             let service = makeService()
@@ -559,7 +559,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         @Flag(help: "Keep printing new events until interrupted.")
         var follow = false
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<VirtualMachineEvent>
 
         func run() async throws {
             let service = makeService()

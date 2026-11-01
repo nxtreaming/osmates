@@ -14,7 +14,7 @@ struct JobCommand: AsyncParsableCommand {
     struct List: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(abstract: "List the jobs, oldest first.")
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<[JobStatus]>
 
         func run() async throws {
             let jobs = try await makeService().jobs()
@@ -38,7 +38,7 @@ struct JobCommand: AsyncParsableCommand {
         @Flag(help: "Wait for the job to end, showing its progress.")
         var wait = false
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<JobStatus>
 
         func run() async throws {
             let service = makeService()

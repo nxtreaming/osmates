@@ -1,0 +1,52 @@
+{
+  "$defs": {
+    "DiagnosticsLeftOut": {
+      "properties": {
+        "what": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "what",
+        "why"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/diagnostics.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "bytes": {
+      "type": "integer"
+    },
+    "entries": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "fileName": {
+      "type": "string"
+    },
+    "leftOut": {
+      "items": {
+        "$ref": "#/$defs/DiagnosticsLeftOut"
+      },
+      "type": "array"
+    },
+    "osmatesd": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "bytes",
+    "entries",
+    "fileName",
+    "leftOut",
+    "osmatesd"
+  ],
+  "type": "object"
+}

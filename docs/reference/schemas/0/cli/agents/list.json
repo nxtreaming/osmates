@@ -1,0 +1,615 @@
+{
+  "$defs": {
+    "AgentClient": {
+      "properties": {
+        "executable": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/AgentClient.Kind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "organization": {
+          "type": "string"
+        },
+        "reportedName": {
+          "type": "string"
+        },
+        "signer": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "kind",
+        "name"
+      ],
+      "type": "object"
+    },
+    "AgentClient.Kind": {
+      "enum": [
+        "team",
+        "apple",
+        "ad-hoc",
+        "unsigned",
+        "unidentified",
+        "guest"
+      ],
+      "type": "string"
+    },
+    "AgentScope": {
+      "enum": [
+        "observe",
+        "input",
+        "exec_user",
+        "exec_admin",
+        "guest_files",
+        "host_transfer",
+        "snapshots",
+        "lifecycle",
+        "network"
+      ],
+      "type": "string"
+    },
+    "ApprovalID": {
+      "type": "string"
+    },
+    "ApprovalRequest": {
+      "properties": {
+        "client": {
+          "$ref": "#/$defs/AgentClient"
+        },
+        "createdAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "expiresAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/ApprovalID"
+        },
+        "sequence": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session": {
+          "$ref": "#/$defs/MachineOwner"
+        },
+        "state": {
+          "$ref": "#/$defs/ApprovalState"
+        },
+        "subject": {
+          "$ref": "#/$defs/ApprovalSubject"
+        }
+      },
+      "required": [
+        "client",
+        "createdAt",
+        "expiresAt",
+        "id",
+        "sequence",
+        "session",
+        "state",
+        "subject"
+      ],
+      "type": "object"
+    },
+    "ApprovalState": {
+      "enum": [
+        "pending",
+        "allowed",
+        "denied",
+        "expired"
+      ],
+      "type": "string"
+    },
+    "ApprovalSubject": {
+      "oneOf": [
+        {
+          "properties": {
+            "grant": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/GrantQuestion"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "grant"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "copy": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/CopyQuestion"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "copy"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "hostFile": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "purpose": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "purpose"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hostFile"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "deleteMachine": {
+              "properties": {
+                "machine": {
+                  "$ref": "#/$defs/VirtualMachineID"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "snapshots": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "machine",
+                "name",
+                "snapshots"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "deleteMachine"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "useAgain": {
+              "properties": {
+                "machine": {
+                  "$ref": "#/$defs/VirtualMachineID"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "machine",
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "useAgain"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "forward": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/ForwardQuestion"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "forward"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CopyQuestion": {
+      "properties": {
+        "direction": {
+          "$ref": "#/$defs/CopyQuestion.Direction"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "guestPath": {
+          "type": "string"
+        },
+        "hostPath": {
+          "type": "string"
+        },
+        "machine": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "machineName": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "direction",
+        "guestPath",
+        "hostPath",
+        "machine",
+        "machineName"
+      ],
+      "type": "object"
+    },
+    "CopyQuestion.Direction": {
+      "enum": [
+        "to-guest",
+        "to-mac"
+      ],
+      "type": "string"
+    },
+    "CreatorAccess": {
+      "properties": {
+        "client": {
+          "type": "string"
+        },
+        "machine": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "origin": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "scopes": {
+          "items": {
+            "$ref": "#/$defs/AgentScope"
+          },
+          "type": "array",
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "client",
+        "machine",
+        "scopes"
+      ],
+      "type": "object"
+    },
+    "FolderAllowance": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "readOnly": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "readOnly"
+      ],
+      "type": "object"
+    },
+    "ForwardQuestion": {
+      "properties": {
+        "forwards": {
+          "items": {
+            "$ref": "#/$defs/PortForward"
+          },
+          "type": "array"
+        },
+        "machine": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "machineName": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "forwards",
+        "machine",
+        "machineName"
+      ],
+      "type": "object"
+    },
+    "ForwardTarget": {
+      "type": "string"
+    },
+    "ForwardTransport": {
+      "enum": [
+        "tcp",
+        "udp"
+      ],
+      "type": "string"
+    },
+    "GrantQuestion": {
+      "properties": {
+        "administrator": {
+          "type": "string"
+        },
+        "machineName": {
+          "type": "string"
+        },
+        "needed": {
+          "items": {
+            "$ref": "#/$defs/AgentScope"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "offered": {
+          "items": {
+            "$ref": "#/$defs/AgentScope"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "shares": {
+          "items": {
+            "$ref": "#/$defs/SharedFolder"
+          },
+          "type": "array"
+        },
+        "target": {
+          "$ref": "#/$defs/PermissionTarget"
+        }
+      },
+      "required": [
+        "needed",
+        "offered",
+        "shares",
+        "target"
+      ],
+      "type": "object"
+    },
+    "KnownClient": {
+      "properties": {
+        "client": {
+          "$ref": "#/$defs/AgentClient"
+        },
+        "firstSeen": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "lastSeen": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client",
+        "firstSeen",
+        "lastSeen"
+      ],
+      "type": "object"
+    },
+    "MachineOwner": {
+      "properties": {
+        "processIdentifier": {
+          "type": "integer"
+        },
+        "startedAt": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "processIdentifier",
+        "startedAt"
+      ],
+      "type": "object"
+    },
+    "PermissionGrant": {
+      "properties": {
+        "clientKey": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "folders": {
+          "items": {
+            "$ref": "#/$defs/FolderAllowance"
+          },
+          "type": "array"
+        },
+        "grantedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "needsConfirmation": {
+          "type": "boolean"
+        },
+        "scopes": {
+          "items": {
+            "$ref": "#/$defs/AgentScope"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "session": {
+          "$ref": "#/$defs/MachineOwner"
+        },
+        "target": {
+          "$ref": "#/$defs/PermissionTarget"
+        }
+      },
+      "required": [
+        "clientKey",
+        "folders",
+        "grantedAt",
+        "id",
+        "needsConfirmation",
+        "scopes",
+        "target"
+      ],
+      "type": "object"
+    },
+    "PermissionTarget": {
+      "oneOf": [
+        {
+          "properties": {
+            "machine": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/VirtualMachineID"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "machine"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "newMachines": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "newMachines"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PortForward": {
+      "properties": {
+        "guest": {
+          "$ref": "#/$defs/ForwardTarget"
+        },
+        "guestPort": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hostPort": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "transport": {
+          "$ref": "#/$defs/ForwardTransport"
+        }
+      },
+      "required": [
+        "guest",
+        "guestPort",
+        "hostPort",
+        "transport"
+      ],
+      "type": "object"
+    },
+    "SharedFolder": {
+      "properties": {
+        "events": {
+          "type": "boolean"
+        },
+        "folder": {
+          "format": "uri",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "readOnly": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "events",
+        "folder",
+        "name",
+        "readOnly"
+      ],
+      "type": "object"
+    },
+    "VirtualMachineID": {
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/agents/list.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "clients": {
+      "items": {
+        "$ref": "#/$defs/KnownClient"
+      },
+      "type": "array"
+    },
+    "creatorAccess": {
+      "items": {
+        "$ref": "#/$defs/CreatorAccess"
+      },
+      "type": "array"
+    },
+    "grants": {
+      "items": {
+        "$ref": "#/$defs/PermissionGrant"
+      },
+      "type": "array"
+    },
+    "machineNames": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "questions": {
+      "items": {
+        "$ref": "#/$defs/ApprovalRequest"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "clients",
+    "creatorAccess",
+    "grants",
+    "machineNames",
+    "questions"
+  ],
+  "type": "object"
+}

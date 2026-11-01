@@ -73,7 +73,7 @@ public struct TrajectoryClient: Codable, Hashable, Sendable {
 }
 
 public struct TrajectoryStep: Codable, Hashable, Sendable {
-    public enum Source: String, Codable, Hashable, Sendable {
+    public enum Source: String, Codable, Hashable, Sendable, CaseIterable {
         case system, user, agent
     }
 
@@ -148,7 +148,7 @@ public struct TrajectoryResult: Codable, Hashable, Sendable {
 }
 
 public struct TrajectoryContent: Codable, Hashable, Sendable {
-    public enum Kind: String, Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
         case text, image
     }
 

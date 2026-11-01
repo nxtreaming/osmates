@@ -24,7 +24,7 @@ struct LicenseCommand: AsyncParsableCommand {
             commandName: "show",
             abstract: "Show the license file on this Mac: who it's for, how many people and its dates.")
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<LicenseReport>
 
         func run() async throws {
             try output.show(makeLicensing().state(at: Date()))
@@ -42,7 +42,7 @@ struct LicenseCommand: AsyncParsableCommand {
         @Argument(help: "The .osmateslicense file.")
         var file: String
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<LicenseReport>
 
         func run() async throws {
             let licensing = makeLicensing()
@@ -58,7 +58,7 @@ struct LicenseCommand: AsyncParsableCommand {
     struct Remove: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(abstract: "Remove the license file from this Mac.")
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<LicenseReport>
 
         func run() async throws {
             let licensing = makeLicensing()
@@ -96,7 +96,7 @@ struct LicenseReport: Codable {
     var problem: String?
 }
 
-extension OutputOptions {
+extension JSONOutput where Output == LicenseReport {
     // Dates, never a count of days.
     fileprivate func show(_ state: LicenseState) throws {
         if json {

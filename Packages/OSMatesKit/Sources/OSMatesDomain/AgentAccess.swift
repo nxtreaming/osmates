@@ -61,7 +61,7 @@ public enum AgentProfile: String, Codable, Hashable, Sendable, CaseIterable {
 
 // A program that runs `osmates mcp`, known by its signature (ADR-0077 point 2).
 public struct AgentClient: Codable, Hashable, Sendable {
-    public enum Kind: String, Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
         // Valid code of a team, or of Apple outside macOS itself, keyed by its designated requirement.
         case team
         case apple
@@ -486,6 +486,19 @@ extension AgentAccessError: CustomStringConvertible {
             "The permissions file cannot be read: \(reason)"
         case .guestGrant(let reason):
             reason
+        }
+    }
+}
+
+extension PermissionTarget: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case machine, newMachines
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .machine: .machine
+        case .newMachines: .newMachines
         }
     }
 }

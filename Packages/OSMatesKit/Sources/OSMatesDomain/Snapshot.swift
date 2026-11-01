@@ -350,3 +350,7 @@ extension SnapshotError: CustomStringConvertible {
         }
     }
 }
+
+extension SnapshotOrigin: EncodedCases {
+    public var encodedCase: Kind { kind }
+}

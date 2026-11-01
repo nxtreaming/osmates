@@ -53,7 +53,7 @@ public enum AccessibilityState: String, Codable, Hashable, Sendable, CaseIterabl
     case blocked
 }
 
-public enum AccessibilityTruncation: String, Codable, Hashable, Sendable {
+public enum AccessibilityTruncation: String, Codable, Hashable, Sendable, CaseIterable {
     case depth, elements, time, size
 }
 
@@ -348,7 +348,7 @@ public struct ElementAction: Codable, Hashable, Sendable {
 }
 
 // The pattern an action ran, by UIA's name for it, which AX's calls report too (ADR-0081).
-public enum ElementPattern: String, Codable, Hashable, Sendable {
+public enum ElementPattern: String, Codable, Hashable, Sendable, CaseIterable {
     case invoke = "Invoke"
     case toggle = "Toggle"
     case selectionItem = "SelectionItem"
@@ -372,7 +372,7 @@ public enum ElementPattern: String, Codable, Hashable, Sendable {
     }
 }
 
-public enum ElementActionEffect: String, Codable, Hashable, Sendable {
+public enum ElementActionEffect: String, Codable, Hashable, Sendable, CaseIterable {
     case changed, unchanged, gone
     // Nothing to compare, as after an invoke, or the call did not return in time.
     case unknown

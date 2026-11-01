@@ -2001,7 +2001,7 @@ public actor MachineLibrary {
         let after = try await layout(of: machine)
         let compaction = DiskCompaction(
             extentsBefore: before.extents, extentsAfter: after.extents, bytesWritten: written,
-            seconds: (clock.now - started) / .seconds(1))
+            elapsed: Milliseconds(clock.now - started))
         return (compaction, after)
     }
 
@@ -2027,7 +2027,7 @@ public actor MachineLibrary {
         if kind == .askGuestAgain {
             try await storing { [grown] in try await store.update(grown) }
             let result = DiskGrowthResult(
-                before: size, after: size, askedGuestAgain: true, seconds: (clock.now - started) / .seconds(1))
+                before: size, after: size, askedGuestAgain: true, elapsed: Milliseconds(clock.now - started))
             return (result, grown)
         }
         let plan = try await storing { [current] in
@@ -2048,7 +2048,7 @@ public actor MachineLibrary {
         }
         let result = DiskGrowthResult(
             before: current.diskSize, after: size, movedRecovery: plan.macOS?.move.map { _ in plan.hostWrites },
-            askedGuestAgain: false, seconds: (clock.now - started) / .seconds(1))
+            askedGuestAgain: false, elapsed: Milliseconds(clock.now - started))
         return (result, grown)
     }
 

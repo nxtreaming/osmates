@@ -46,7 +46,7 @@ import Testing
         else {
             throw NoResult()
         }
-        ToolResultCheck.check(result)
+        ToolResultCheck.check(result, tool: tool)
         return result
     }
 

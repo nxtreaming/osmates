@@ -237,7 +237,7 @@ public struct DisplayState: Codable, Hashable, Sendable {
 
 // The engine's two framebuffers: the firmware's ramfb, which Windows' basic display draws on, and the virtio GPU's
 // scanout (ADR-0030, ADR-0114).
-public enum DisplaySource: String, Codable, Hashable, Sendable {
+public enum DisplaySource: String, Codable, Hashable, Sendable, CaseIterable {
     case firmware
     case gpu
 }
@@ -512,5 +512,34 @@ extension DisplayPreset {
         return points.filter { $0.0 <= width && $0.1 <= height }
             .map { DisplaySpec(width: $0.0 * scale, height: $0.1 * scale, scale: scale) }
             .filter { (try? $0.validate(engine: engine, system: system)) != nil }
+    }
+}
+
+extension DisplayResizePending: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case noDriver, noAgent, noDesktop, machineStopped
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .noDriver: .noDriver
+        case .noAgent: .noAgent
+        case .noDesktop: .noDesktop
+        case .machineStopped: .machineStopped
+        }
+    }
+}
+
+extension DisplayResizeResult.Outcome: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case shown, pending, failed
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .shown: .shown
+        case .pending: .pending
+        case .failed: .failed
+        }
     }
 }

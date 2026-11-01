@@ -91,7 +91,7 @@ extension MachineBundle {
 // A machine that resumed from saved memory: when the memory was saved, and on the engine how its GIC came back
 // (ADR-0064).
 public struct RestoredMemory: Codable, Hashable, Sendable, CustomStringConvertible {
-    public enum InterruptController: String, Codable, Hashable, Sendable {
+    public enum InterruptController: String, Codable, Hashable, Sendable, CaseIterable {
         // The framework's own data of the GIC, through hv_gic_set_state.
         case frameworkState = "hv_gic_set_state"
         // Its distributor's and redistributors' registers, when the framework refused its data.

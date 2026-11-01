@@ -1,0 +1,43 @@
+{
+  "$defs": {
+    "DiagnosticsPart": {
+      "enum": [
+        "logs",
+        "reports",
+        "panics",
+        "machines",
+        "guest",
+        "audit"
+      ],
+      "type": "string"
+    },
+    "DiagnosticsPlan.Row": {
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "isAvailable": {
+          "type": "boolean"
+        },
+        "part": {
+          "$ref": "#/$defs/DiagnosticsPart"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "detail",
+        "isAvailable",
+        "part"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/diagnostics.list.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "$ref": "#/$defs/DiagnosticsPlan.Row"
+  },
+  "type": "array"
+}

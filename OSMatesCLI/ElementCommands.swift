@@ -42,7 +42,7 @@ extension VirtualMachineCommand {
         @Option(help: "Seconds the guest may take, 1 to 20.")
         var timeout = 5
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<AccessibilityTree>
 
         var request: AccessibilityTreeRequest {
             AccessibilityTreeRequest(
@@ -99,7 +99,7 @@ extension VirtualMachineCommand {
         @Option(help: "Seconds the guest may take, 1 to 20.")
         var timeout = 5
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<ElementActionOutcome>
 
         func validate() throws {
             guard (1...20).contains(timeout) else { throw ValidationError("--timeout is 1 to 20 seconds.") }

@@ -64,3 +64,16 @@ public enum RosettaError: Error, Equatable, Sendable, CustomStringConvertible {
         }
     }
 }
+
+extension RosettaGuest: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case registered, failed
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .registered: .registered
+        case .failed: .failed
+        }
+    }
+}

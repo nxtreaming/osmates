@@ -54,7 +54,7 @@ public enum AuditRecordType: String, Codable, Hashable, Sendable, CaseIterable {
 // Who asked: a program of OSMates, osmatesd itself, an agent's session with its client (ADR-0098 point 3), or a program
 // in a guest by its account there (ADR-0131).
 public struct AuditActor: Codable, Hashable, Sendable {
-    public enum Kind: String, Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
         case app, cli, window, osmatesd, agent, guest
     }
 
@@ -155,7 +155,7 @@ public struct AuditToolCall: Codable, Hashable, Sendable {
 }
 
 public struct AuditOutcome: Codable, Hashable, Sendable {
-    public enum Result: String, Codable, Hashable, Sendable {
+    public enum Result: String, Codable, Hashable, Sendable, CaseIterable {
         case ok, refused, asked, failed, cancelled
     }
 

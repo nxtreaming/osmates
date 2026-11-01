@@ -67,12 +67,12 @@ public struct DiskCompaction: Codable, Hashable, Sendable {
     public var extentsBefore: Int
     public var extentsAfter: Int
     public var bytesWritten: UInt64
-    public var seconds: Double
+    public var elapsed: Milliseconds
 
-    public init(extentsBefore: Int, extentsAfter: Int, bytesWritten: UInt64, seconds: Double) {
+    public init(extentsBefore: Int, extentsAfter: Int, bytesWritten: UInt64, elapsed: Milliseconds) {
         self.extentsBefore = extentsBefore
         self.extentsAfter = extentsAfter
         self.bytesWritten = bytesWritten
-        self.seconds = seconds
+        self.elapsed = elapsed
     }
 }

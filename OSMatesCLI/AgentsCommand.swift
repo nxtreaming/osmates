@@ -21,7 +21,7 @@ struct AgentsCommand: AsyncParsableCommand {
             commandName: "list",
             abstract: "List the agents' programs OSMates has seen, their grants and the questions open now.")
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<AgentPermissions>
 
         func run() async throws {
             let permissions = try await makeService().permissions()

@@ -5,7 +5,7 @@ import OSMatesDomain
 // that run it, and the same under `error` in the structured content. An action no tool takes asks the person. The
 // guest's words are marked in both forms, and each form stays within an error's bound (ADR-0102).
 public enum MCPRecovery {
-    public struct Call: Hashable, Sendable {
+    public struct Call: Codable, Hashable, Sendable {
         public var tool: String
         public var arguments: [String: JSONValue]
 
@@ -48,16 +48,32 @@ public enum MCPRecovery {
         return checked
     }
 
-    public static func error(_ explanation: Explanation) -> JSONValue {
-        var error: [String: JSONValue] = [
-            "message": .string(GuestData.bounded(explanation.text, limit: GuestMarkup.errorLimit)),
-            "kind": .string(explanation.kind.rawValue),
-            "actions": .array(explanation.actions.compactMap(structured)),
-        ]
-        if let code = explanation.code {
-            error["code"] = .string(code)
+    // The `error` member of a failed call's structured content, which mcp/error.json describes (ADR-0130).
+    public struct ErrorObject: Codable, Hashable, Sendable {
+        public struct Action: Codable, Hashable, Sendable {
+            public var purpose: String
+            public var destructive: Bool
+            public var calls: [Call]
+            // The arguments the calls need that only the person can give.
+            public var needs: [String]
+            public var url: String?
         }
-        return .object(error)
+
+        public var code: String?
+        public var kind: ProblemKind
+        public var message: String
+        public var actions: [Action]
+
+        public init(_ explanation: Explanation) {
+            code = explanation.code
+            kind = explanation.kind
+            message = GuestData.bounded(explanation.text, limit: GuestMarkup.errorLimit)
+            actions = explanation.actions.compactMap(MCPRecovery.action)
+        }
+    }
+
+    public static func error(_ explanation: Explanation) -> JSONValue {
+        (try? JSONValue(encoding: ErrorObject(explanation))) ?? [:]
     }
 
     public static func calls(for action: RecoveryAction) -> (calls: [Call], needs: [String]) {
@@ -120,18 +136,15 @@ public enum MCPRecovery {
         return "To \(action.purpose), \(steps.joined(separator: ", "))\(giving)\(discards)."
     }
 
-    private static func structured(_ action: RecoveryAction) -> JSONValue? {
+    private static func action(_ action: RecoveryAction) -> ErrorObject.Action? {
         if case .listImages = action { return nil }
         let (calls, needs) = calls(for: action)
-        var fields: [String: JSONValue] = [
-            "purpose": .string(action.purpose), "destructive": .bool(action.isDestructive),
-            "calls": .array(calls.map { ["tool": .string($0.tool), "arguments": .object($0.arguments)] }),
-            "needs": .array(needs.map(JSONValue.string)),
-        ]
+        var url: String?
         if case .openPage(let link) = action {
-            fields["url"] = .string(link.url.absoluteString)
+            url = link.url.absoluteString
         }
-        return .object(fields)
+        return ErrorObject.Action(
+            purpose: action.purpose, destructive: action.isDestructive, calls: calls, needs: needs, url: url)
     }
 
     private static func arguments(_ arguments: [String: JSONValue]) -> String {

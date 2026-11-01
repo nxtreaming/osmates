@@ -1,0 +1,558 @@
+{
+  "$defs": {
+    "AuditOutcome": {
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/$defs/AuditOutcome.Result"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "type": "object"
+    },
+    "AuditOutcome.Result": {
+      "enum": [
+        "ok",
+        "refused",
+        "asked",
+        "failed",
+        "cancelled"
+      ],
+      "type": "string"
+    },
+    "AuditValue": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/AuditValue"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/AuditValue"
+          },
+          "type": "object"
+        }
+      ]
+    },
+    "FrameID": {
+      "type": "string"
+    },
+    "GuestOperatingSystem": {
+      "enum": [
+        "linux",
+        "macOS",
+        "windows"
+      ],
+      "type": "string"
+    },
+    "MouseButton": {
+      "enum": [
+        "left",
+        "right",
+        "middle",
+        "back",
+        "forward"
+      ],
+      "type": "string"
+    },
+    "RecordedMachine": {
+      "properties": {
+        "engine": {
+          "$ref": "#/$defs/VirtualMachineEngineKind"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "id": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "name": {
+          "type": "string"
+        },
+        "setting": {
+          "$ref": "#/$defs/RecordingSetting"
+        },
+        "system": {
+          "$ref": "#/$defs/GuestOperatingSystem"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "engine",
+        "id",
+        "name",
+        "setting",
+        "system"
+      ],
+      "type": "object"
+    },
+    "RecordedPointer": {
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/RecordedPointer.Action"
+        },
+        "button": {
+          "$ref": "#/$defs/MouseButton"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "deltaX": {
+          "type": "number"
+        },
+        "deltaY": {
+          "type": "number"
+        },
+        "endX": {
+          "type": "integer"
+        },
+        "endY": {
+          "type": "integer"
+        },
+        "points": {
+          "type": "integer"
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "action",
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "RecordedPointer.Action": {
+      "enum": [
+        "move",
+        "click",
+        "buttonDown",
+        "buttonUp",
+        "scroll",
+        "drag"
+      ],
+      "type": "string"
+    },
+    "RecordingID": {
+      "type": "string"
+    },
+    "RecordingSetting": {
+      "enum": [
+        "off",
+        "on",
+        "video"
+      ],
+      "type": "string"
+    },
+    "TrajectoryAgent": {
+      "properties": {
+        "extra": {
+          "$ref": "#/$defs/TrajectoryExtra-TrajectoryClient"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "type": "object"
+    },
+    "TrajectoryClient": {
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "organization": {
+          "type": "string"
+        },
+        "reportedName": {
+          "type": "string"
+        },
+        "signer": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "TrajectoryContent": {
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/TrajectoryImage"
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/TrajectoryContent.Kind"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "TrajectoryContent.Kind": {
+      "enum": [
+        "text",
+        "image"
+      ],
+      "type": "string"
+    },
+    "TrajectoryExtra-TrajectoryClient": {
+      "properties": {
+        "osmates": {
+          "$ref": "#/$defs/TrajectoryClient"
+        }
+      },
+      "required": [
+        "osmates"
+      ],
+      "type": "object"
+    },
+    "TrajectoryExtra-TrajectoryRecordingExtra": {
+      "properties": {
+        "osmates": {
+          "$ref": "#/$defs/TrajectoryRecordingExtra"
+        }
+      },
+      "required": [
+        "osmates"
+      ],
+      "type": "object"
+    },
+    "TrajectoryExtra-TrajectoryStepExtra": {
+      "properties": {
+        "osmates": {
+          "$ref": "#/$defs/TrajectoryStepExtra"
+        }
+      },
+      "required": [
+        "osmates"
+      ],
+      "type": "object"
+    },
+    "TrajectoryImage": {
+      "properties": {
+        "media_type": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "media_type",
+        "path"
+      ],
+      "type": "object"
+    },
+    "TrajectoryObservation": {
+      "properties": {
+        "results": {
+          "items": {
+            "$ref": "#/$defs/TrajectoryResult"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "type": "object"
+    },
+    "TrajectoryRecordingExtra": {
+      "properties": {
+        "casts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "firstSeq": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lastSeq": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "machine": {
+          "$ref": "#/$defs/RecordedMachine"
+        },
+        "problems": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "recording": {
+          "$ref": "#/$defs/RecordingID"
+        },
+        "trees": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "videos": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "casts",
+        "problems",
+        "recording",
+        "trees"
+      ],
+      "type": "object"
+    },
+    "TrajectoryRequest": {
+      "properties": {
+        "detail": {
+          "additionalProperties": {
+            "$ref": "#/$defs/AuditValue"
+          },
+          "type": "object"
+        },
+        "op": {
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/AuditOutcome"
+        },
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "detail",
+        "op",
+        "seq"
+      ],
+      "type": "object"
+    },
+    "TrajectoryResult": {
+      "properties": {
+        "content": {
+          "items": {
+            "$ref": "#/$defs/TrajectoryContent"
+          },
+          "type": "array"
+        },
+        "source_call_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "content"
+      ],
+      "type": "object"
+    },
+    "TrajectoryStep": {
+      "properties": {
+        "extra": {
+          "$ref": "#/$defs/TrajectoryExtra-TrajectoryStepExtra"
+        },
+        "message": {
+          "type": "string"
+        },
+        "observation": {
+          "$ref": "#/$defs/TrajectoryObservation"
+        },
+        "source": {
+          "$ref": "#/$defs/TrajectoryStep.Source"
+        },
+        "step_id": {
+          "type": "integer"
+        },
+        "timestamp": {
+          "type": "string"
+        },
+        "tool_calls": {
+          "items": {
+            "$ref": "#/$defs/TrajectoryToolCall"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "message",
+        "source",
+        "step_id"
+      ],
+      "type": "object"
+    },
+    "TrajectoryStep.Source": {
+      "enum": [
+        "system",
+        "user",
+        "agent"
+      ],
+      "type": "string"
+    },
+    "TrajectoryStepExtra": {
+      "properties": {
+        "casts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "detail": {
+          "additionalProperties": {
+            "$ref": "#/$defs/AuditValue"
+          },
+          "type": "object"
+        },
+        "event": {
+          "type": "string"
+        },
+        "frames": {
+          "items": {
+            "$ref": "#/$defs/FrameID"
+          },
+          "type": "array"
+        },
+        "machine": {
+          "$ref": "#/$defs/RecordedMachine"
+        },
+        "morePointer": {
+          "type": "integer"
+        },
+        "pointer": {
+          "items": {
+            "$ref": "#/$defs/RecordedPointer"
+          },
+          "type": "array"
+        },
+        "recording": {
+          "$ref": "#/$defs/RecordingID"
+        },
+        "requests": {
+          "items": {
+            "$ref": "#/$defs/TrajectoryRequest"
+          },
+          "type": "array"
+        },
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trees": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "unchanged": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "TrajectoryToolCall": {
+      "properties": {
+        "arguments": {
+          "additionalProperties": {
+            "$ref": "#/$defs/AuditValue"
+          },
+          "type": "object"
+        },
+        "function_name": {
+          "type": "string"
+        },
+        "tool_call_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "arguments",
+        "function_name",
+        "tool_call_id"
+      ],
+      "type": "object"
+    },
+    "VirtualMachineEngineKind": {
+      "enum": [
+        "virtualization",
+        "hypervisor"
+      ],
+      "type": "string"
+    },
+    "VirtualMachineID": {
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/recordings/show.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "agent": {
+      "$ref": "#/$defs/TrajectoryAgent"
+    },
+    "extra": {
+      "$ref": "#/$defs/TrajectoryExtra-TrajectoryRecordingExtra"
+    },
+    "schema_version": {
+      "type": "string"
+    },
+    "session_id": {
+      "type": "string"
+    },
+    "steps": {
+      "items": {
+        "$ref": "#/$defs/TrajectoryStep"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "agent",
+    "schema_version",
+    "session_id",
+    "steps"
+  ],
+  "type": "object"
+}

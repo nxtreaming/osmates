@@ -1,7 +1,7 @@
 import Foundation
 
 // The layout kind of the Mac keyboard an event came from, as HIToolbox's KBGetLayoutType tells it.
-public enum MacKeyboardKind: String, Codable, Hashable, Sendable {
+public enum MacKeyboardKind: String, Codable, Hashable, Sendable, CaseIterable {
     case ansi, iso, jis
 }
 

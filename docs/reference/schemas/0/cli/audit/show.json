@@ -1,0 +1,202 @@
+{
+  "$defs": {
+    "AuditActor": {
+      "properties": {
+        "client": {
+          "type": "string"
+        },
+        "clientKind": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/AuditActor.Kind"
+        },
+        "organization": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "AuditActor.Kind": {
+      "enum": [
+        "app",
+        "cli",
+        "window",
+        "osmatesd",
+        "agent",
+        "guest"
+      ],
+      "type": "string"
+    },
+    "AuditMachine": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "AuditOutcome": {
+      "properties": {
+        "error": {
+          "type": "string"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/$defs/AuditOutcome.Result"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "type": "object"
+    },
+    "AuditOutcome.Result": {
+      "enum": [
+        "ok",
+        "refused",
+        "asked",
+        "failed",
+        "cancelled"
+      ],
+      "type": "string"
+    },
+    "AuditRecordType": {
+      "enum": [
+        "file",
+        "session",
+        "call",
+        "result",
+        "job",
+        "event",
+        "gap",
+        "prune"
+      ],
+      "type": "string"
+    },
+    "AuditToolCall": {
+      "properties": {
+        "call": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "call",
+        "name"
+      ],
+      "type": "object"
+    },
+    "AuditValue": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/AuditValue"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/AuditValue"
+          },
+          "type": "object"
+        }
+      ]
+    },
+    "JobID": {
+      "type": "string"
+    },
+    "VirtualMachineID": {
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/audit/show.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "by": {
+      "$ref": "#/$defs/AuditActor"
+    },
+    "detail": {
+      "additionalProperties": {
+        "$ref": "#/$defs/AuditValue"
+      },
+      "type": "object"
+    },
+    "hash": {
+      "type": "string"
+    },
+    "job": {
+      "$ref": "#/$defs/JobID"
+    },
+    "machine": {
+      "$ref": "#/$defs/AuditMachine"
+    },
+    "op": {
+      "type": "string"
+    },
+    "outcome": {
+      "$ref": "#/$defs/AuditOutcome"
+    },
+    "prev": {
+      "type": "string"
+    },
+    "ref": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "seq": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "time": {
+      "type": "string"
+    },
+    "tool": {
+      "$ref": "#/$defs/AuditToolCall"
+    },
+    "type": {
+      "$ref": "#/$defs/AuditRecordType"
+    }
+  },
+  "required": [
+    "detail",
+    "hash",
+    "prev",
+    "seq",
+    "time",
+    "type"
+  ],
+  "type": "object"
+}

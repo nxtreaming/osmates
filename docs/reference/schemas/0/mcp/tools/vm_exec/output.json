@@ -1,0 +1,133 @@
+{
+  "$defs": {
+    "Verification": {
+      "properties": {
+        "evidence": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Verification.Status"
+        }
+      },
+      "required": [
+        "evidence",
+        "status"
+      ],
+      "type": "object"
+    },
+    "Verification.Status": {
+      "enum": [
+        "verified",
+        "unverified",
+        "failed"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_exec/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "properties": {
+        "job": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "running"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "job",
+        "state"
+      ],
+      "title": "running",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "exit_code": {
+          "type": "integer"
+        },
+        "job": {
+          "type": "string"
+        },
+        "signal": {
+          "type": "integer"
+        },
+        "stderr": {
+          "properties": {
+            "bytes": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "encoding": {
+              "enum": [
+                "base64"
+              ],
+              "type": "string"
+            },
+            "guest_data": {
+              "type": "string"
+            },
+            "shown": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "bytes",
+            "guest_data",
+            "shown"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "properties": {
+            "bytes": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "encoding": {
+              "enum": [
+                "base64"
+              ],
+              "type": "string"
+            },
+            "guest_data": {
+              "type": "string"
+            },
+            "shown": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "bytes",
+            "guest_data",
+            "shown"
+          ],
+          "type": "object"
+        },
+        "timed_out": {
+          "type": "boolean"
+        },
+        "verification": {
+          "$ref": "#/$defs/Verification"
+        }
+      },
+      "required": [
+        "job",
+        "stderr",
+        "stdout",
+        "timed_out",
+        "verification"
+      ],
+      "title": "process",
+      "type": "object"
+    }
+  ],
+  "type": "object"
+}

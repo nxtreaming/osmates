@@ -1708,7 +1708,9 @@ extension IntegrationTests {
             #expect(idleBusy < 0.3 && abs(idleBusy - idleShare) <= 0.1, "\(idle)")
             #expect(busyBusy > 0.8 && abs(busyBusy - busyShare) <= 0.1, "\(busy)")
             #expect(busyCPU >= 3.0, "\(busy)")
-            #expect((idle + busy).allSatisfy { (4...7).contains($0.seconds) && $0.guestCPUs == 4 }, "\(readings)")
+            #expect(
+                (idle + busy).allSatisfy { (4_000...7_000).contains($0.elapsed.count) && $0.guestCPUs == 4 },
+                "\(readings)")
             // ADR-0002's canary: ri_energy_nj counts the worker's energy, or no watts show.
             #expect(busy.allSatisfy { $0.watts != nil } && busyWatts >= idleWatts + 1, "\(idle) \(busy)")
         }

@@ -72,14 +72,16 @@ public struct DiskGrowthResult: Codable, Hashable, Sendable {
     // The bytes of macOS' recovery container written at the disk's new end.
     public var movedRecovery: UInt64?
     public var askedGuestAgain: Bool
-    public var seconds: Double
+    public var elapsed: Milliseconds
 
-    public init(before: UInt64, after: UInt64, movedRecovery: UInt64? = nil, askedGuestAgain: Bool, seconds: Double) {
+    public init(
+        before: UInt64, after: UInt64, movedRecovery: UInt64? = nil, askedGuestAgain: Bool, elapsed: Milliseconds
+    ) {
         self.before = before
         self.after = after
         self.movedRecovery = movedRecovery
         self.askedGuestAgain = askedGuestAgain
-        self.seconds = seconds
+        self.elapsed = elapsed
     }
 }
 

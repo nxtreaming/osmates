@@ -32,7 +32,7 @@ struct OSMatesCommand: AsyncParsableCommand {
         } catch {
             exit(withError: error)
         }
-        let json = (command as? any JSONCommand)?.output.json ?? false
+        let json = (command as? any JSONCommand)?.printsJSON ?? false
         do {
             guard CommandBuild.own.build != nil else { throw CommandBuild.updated }
             if var asynchronous = command as? any AsyncParsableCommand {

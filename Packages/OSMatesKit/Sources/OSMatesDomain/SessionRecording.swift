@@ -122,7 +122,7 @@ public enum RecordingFiles {
 
 // One pointer action of a `perform`, in display pixels: never a key or text (ADR-0101 point 3).
 public struct RecordedPointer: Codable, Hashable, Sendable {
-    public enum Action: String, Codable, Hashable, Sendable {
+    public enum Action: String, Codable, Hashable, Sendable, CaseIterable {
         case move, click, buttonDown, buttonUp, scroll, drag
     }
 
@@ -202,7 +202,7 @@ public struct RecordingIndexLine: Codable, Hashable, Sendable {
         case open, screen, tree, input, cast, castEnd, video, videoEnd, missed, capped, close
     }
 
-    public enum Cause: String, Codable, Hashable, Sendable {
+    public enum Cause: String, Codable, Hashable, Sendable, CaseIterable {
         // A screenshot osmatesd gave the agent.
         case agent
         // The session's lease of the machine started.

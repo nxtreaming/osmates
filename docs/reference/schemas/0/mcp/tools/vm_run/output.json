@@ -1,0 +1,633 @@
+{
+  "$defs": {
+    "GuestNetwork": {
+      "oneOf": [
+        {
+          "properties": {
+            "connected": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "connected"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "noAddress": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "noAddress"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "noDNS": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "noDNS"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "isolated": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "isolated"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "tunnelUnchecked": {
+              "properties": {
+                "interface": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "interface"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "tunnelUnchecked"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "lost": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "lost"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "off": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "off"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "unchecked": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unchecked"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TransferResult": {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "destination": {
+          "type": "string"
+        },
+        "files": {
+          "type": "integer"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "verification": {
+          "$ref": "#/$defs/Verification"
+        }
+      },
+      "required": [
+        "bytes",
+        "destination",
+        "files",
+        "verification"
+      ],
+      "type": "object"
+    },
+    "Verification": {
+      "properties": {
+        "evidence": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Verification.Status"
+        }
+      },
+      "required": [
+        "evidence",
+        "status"
+      ],
+      "type": "object"
+    },
+    "Verification.Status": {
+      "enum": [
+        "verified",
+        "unverified",
+        "failed"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_run/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "properties": {
+        "job": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "running"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "job",
+        "state"
+      ],
+      "title": "running",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "clock": {
+          "oneOf": [
+            {
+              "properties": {
+                "synced": {
+                  "properties": {
+                    "offsetMilliseconds": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "offsetMilliseconds"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "synced"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "drifted": {
+                  "properties": {
+                    "offsetMilliseconds": {
+                      "type": "integer"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "setError": {
+                      "properties": {
+                        "guest_data": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "guest_data"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "drifted"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "unchecked": {
+                  "properties": {
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "unchecked"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "clone": {
+          "type": "string"
+        },
+        "copied_out": {
+          "items": {
+            "$ref": "#/$defs/TransferResult"
+          },
+          "type": "array"
+        },
+        "exit_code": {
+          "type": "integer"
+        },
+        "job": {
+          "type": "string"
+        },
+        "network": {
+          "$ref": "#/$defs/GuestNetwork"
+        },
+        "signal": {
+          "type": "integer"
+        },
+        "stderr": {
+          "properties": {
+            "bytes": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "encoding": {
+              "enum": [
+                "base64"
+              ],
+              "type": "string"
+            },
+            "guest_data": {
+              "type": "string"
+            },
+            "shown": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "bytes",
+            "guest_data",
+            "shown"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "properties": {
+            "bytes": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "encoding": {
+              "enum": [
+                "base64"
+              ],
+              "type": "string"
+            },
+            "guest_data": {
+              "type": "string"
+            },
+            "shown": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "bytes",
+            "guest_data",
+            "shown"
+          ],
+          "type": "object"
+        },
+        "timed_out": {
+          "type": "boolean"
+        },
+        "verification": {
+          "$ref": "#/$defs/Verification"
+        },
+        "workspace": {
+          "properties": {
+            "patch": {
+              "properties": {
+                "bytes": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "encoding": {
+                  "enum": [
+                    "base64"
+                  ],
+                  "type": "string"
+                },
+                "guest_data": {
+                  "type": "string"
+                },
+                "shown": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "bytes",
+                "guest_data",
+                "shown"
+              ],
+              "type": "object"
+            },
+            "patch_bytes": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "patch_path": {
+              "type": "string"
+            },
+            "report": {
+              "properties": {
+                "added": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "collisions": {
+                  "items": {
+                    "properties": {
+                      "by": {
+                        "enum": [
+                          "case",
+                          "normalization"
+                        ],
+                        "type": "string"
+                      },
+                      "paths": {
+                        "items": {
+                          "properties": {
+                            "guest_data": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "guest_data"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "by",
+                      "paths"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "cut": {
+                  "type": "boolean"
+                },
+                "deleted": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "executables": {
+                  "items": {
+                    "properties": {
+                      "guest_data": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "guest_data"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "leftOut": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "properties": {
+                          "guest_data": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "guest_data"
+                        ],
+                        "type": "object"
+                      },
+                      "reason": {
+                        "properties": {
+                          "guest_data": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "guest_data"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "reason"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "links": {
+                  "items": {
+                    "properties": {
+                      "change": {
+                        "enum": [
+                          "added",
+                          "modified",
+                          "deleted"
+                        ],
+                        "type": "string"
+                      },
+                      "path": {
+                        "properties": {
+                          "guest_data": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "guest_data"
+                        ],
+                        "type": "object"
+                      },
+                      "target": {
+                        "properties": {
+                          "guest_data": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "guest_data"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "change",
+                      "path",
+                      "target"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "modified": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "returnPaths": {
+                  "items": {
+                    "properties": {
+                      "change": {
+                        "enum": [
+                          "added",
+                          "modified",
+                          "deleted"
+                        ],
+                        "type": "string"
+                      },
+                      "group": {
+                        "enum": [
+                          "hooks",
+                          "git",
+                          "agents",
+                          "ci",
+                          "editor-and-shell",
+                          "build"
+                        ],
+                        "type": "string"
+                      },
+                      "path": {
+                        "properties": {
+                          "guest_data": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "guest_data"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "change",
+                      "group",
+                      "path"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "scanned": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "added",
+                "collisions",
+                "cut",
+                "deleted",
+                "executables",
+                "leftOut",
+                "links",
+                "modified",
+                "returnPaths",
+                "scanned"
+              ],
+              "type": "object"
+            },
+            "report_path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "patch",
+            "patch_bytes",
+            "patch_path",
+            "report",
+            "report_path"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "clone",
+        "copied_out",
+        "job",
+        "stderr",
+        "stdout",
+        "timed_out",
+        "verification"
+      ],
+      "title": "run",
+      "type": "object"
+    }
+  ],
+  "type": "object"
+}

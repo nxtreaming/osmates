@@ -345,8 +345,12 @@ import XPC
             Issue.record("Decoded \(request.body)")
             return
         }
-        let activity = MachineActivity(seconds: 5.02, guestCPUs: 4, guestBusy: 0.034, macCPU: 0.123, watts: 0.42)
-        for sent in [activity, nil, MachineActivity(seconds: 5, guestCPUs: 1, guestBusy: 1, macCPU: 1, watts: nil)] {
+        let activity = MachineActivity(
+            elapsed: .milliseconds(5_020), guestCPUs: 4, guestBusy: 0.034, macCPU: 0.123, watts: 0.42)
+        for sent in [
+            activity, nil,
+            MachineActivity(elapsed: .milliseconds(5_000), guestCPUs: 1, guestBusy: 1, macCPU: 1, watts: nil),
+        ] {
             let reply = try MessageEnvelope.decode(
                 WorkerReply.self, from: MessageEnvelope.encode(WorkerReply.activity(sent)))
             guard case .activity(let decoded) = reply.body else {

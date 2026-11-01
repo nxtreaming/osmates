@@ -224,7 +224,7 @@ public struct GuestSessionState: Codable, Hashable, Sendable {
 // A macOS guest's time zone and, with a user signed in, the account's languages, region and keyboard, as its agent's
 // locale/get reads them in a new process; every string is the guest's (ADR-0102, ADR-0125).
 public struct GuestLocaleState: Codable, Hashable, Sendable {
-    public enum InputSourceKind: String, Codable, Hashable, Sendable {
+    public enum InputSourceKind: String, Codable, Hashable, Sendable, CaseIterable {
         case layout, inputMethod, inputMode
     }
 
@@ -277,7 +277,7 @@ public struct GuestLocaleSetting: Codable, Hashable, Sendable {
     }
 }
 
-public enum GuestDialog: String, Codable, Hashable, Sendable {
+public enum GuestDialog: String, Codable, Hashable, Sendable, CaseIterable {
     // Windows' User Account Control prompt.
     case elevation
     // macOS asking for an administrator's password. Its other prompts, as when an app asks to use protected

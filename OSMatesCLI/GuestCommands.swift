@@ -9,6 +9,7 @@ extension VirtualMachineCommand {
     struct Exec: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
         // With --json it exits 0 once the program ended and its result is printed, which holds its status.
         static let exitStatuses: [ExitStatus] = [.program, .timedOut, .signal, .ownFailure]
+        static let alternativeFlag: String? = "detach"
 
         static let configuration = CommandConfiguration(
             abstract: "Run a program in a machine's guest.",
@@ -41,7 +42,7 @@ extension VirtualMachineCommand {
         @Flag(help: "Run it as a job and print the job's id.")
         var detach = false
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: JSONOutput<GuestCommandResult, JobStatus>
 
         @Argument(help: "The program and its arguments, after --.")
         var arguments: [String] = []
@@ -60,7 +61,7 @@ extension VirtualMachineCommand {
                     let job = try await service.startJob(
                         .execute(machine: target.name, process: request, input: input))
                     if output.json {
-                        try output.printJSON(job)
+                        try output.printJSON(alternative: job)
                     } else {
                         print("Started job \(job.id): \(job.summary).")
                     }

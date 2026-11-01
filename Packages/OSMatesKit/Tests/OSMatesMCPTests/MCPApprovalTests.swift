@@ -76,6 +76,7 @@ struct GatedHarness {
         let message: JSONValue = [
             "jsonrpc": "2.0", "id": .number(Double(id)), "method": .string(method), "params": params,
         ]
+        await client.asked(message)
         await server.receive(try JSONEncoder().encode(message))
         return try await client.response(to: id)
     }

@@ -146,7 +146,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
     }
 }
 
-public enum InstallationFileKind: String, Codable, Hashable, Sendable {
+public enum InstallationFileKind: String, Codable, Hashable, Sendable, CaseIterable {
     case iso, ipsw, diskImage
     // Another app's machine (ADR-0117).
     case machine
@@ -162,7 +162,7 @@ public enum InstallationFileKind: String, Codable, Hashable, Sendable {
 }
 
 // A page OSMates sends the reader to.
-public enum OSMatesLink: String, Codable, Hashable, Sendable {
+public enum OSMatesLink: String, Codable, Hashable, Sendable, CaseIterable {
     case windowsArm64Download
 
     public var url: URL {
@@ -177,4 +177,8 @@ public enum OSMatesLink: String, Codable, Hashable, Sendable {
         case .windowsArm64Download: "download Windows 11 for Arm from Microsoft"
         }
     }
+}
+
+extension RecoveryAction: EncodedCases {
+    public var encodedCase: Kind { kind }
 }

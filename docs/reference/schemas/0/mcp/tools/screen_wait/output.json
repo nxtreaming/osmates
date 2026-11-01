@@ -1,0 +1,17 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/screen_wait/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "frame_id": {
+      "type": "string"
+    },
+    "satisfied": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "frame_id",
+    "satisfied"
+  ],
+  "type": "object"
+}

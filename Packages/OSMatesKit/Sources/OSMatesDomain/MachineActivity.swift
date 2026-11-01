@@ -1,7 +1,7 @@
 // What a running machine on the Hypervisor.framework engine did over its last few seconds (ADR-0076).
 public struct MachineActivity: Codable, Hashable, Sendable {
     // How long the figures cover.
-    public var seconds: Double
+    public var elapsed: Milliseconds
     public var guestCPUs: Int
     // The share of its vCPUs' time the guest did not spend waiting, from 0 to 1.
     public var guestBusy: Double
@@ -10,8 +10,8 @@ public struct MachineActivity: Codable, Hashable, Sendable {
     // What the machine's process draws on the Mac; nil when the Mac does not tell.
     public var watts: Double?
 
-    public init(seconds: Double, guestCPUs: Int, guestBusy: Double, macCPU: Double, watts: Double?) {
-        self.seconds = seconds
+    public init(elapsed: Milliseconds, guestCPUs: Int, guestBusy: Double, macCPU: Double, watts: Double?) {
+        self.elapsed = elapsed
         self.guestCPUs = guestCPUs
         self.guestBusy = guestBusy
         self.macCPU = macCPU

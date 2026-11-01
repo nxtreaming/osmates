@@ -29,7 +29,7 @@ import Testing
         let activity = try #require(ActivityMeter.activity(from: start, to: end, timebase: Self.timebase))
         #expect(activity.guestCPUs == 2)
         #expect(abs(activity.guestBusy - 0.4) < 1e-9)
-        #expect(abs(activity.seconds - 5) < 1e-9)
+        #expect(activity.elapsed == .milliseconds(5_000))
     }
 
     // Off, at a trapped WFI, or held: the wait counts as idle as of the read, and once it ends the record is dated

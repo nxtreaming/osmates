@@ -14,7 +14,7 @@ public enum ImportIdentity: Codable, Hashable, Sendable {
 }
 
 // Where the identity and resources come from.
-public enum ImportLayout: String, Codable, Hashable, Sendable {
+public enum ImportLayout: String, Codable, Hashable, Sendable, CaseIterable {
     // A folder with one VMX file beside its VMDK disks.
     case vmx
     // A folder with config.plist and its disks in Data/.
@@ -25,7 +25,7 @@ public enum ImportLayout: String, Codable, Hashable, Sendable {
     case disk
 }
 
-public enum ImportFormat: String, Codable, Hashable, Sendable {
+public enum ImportFormat: String, Codable, Hashable, Sendable, CaseIterable {
     case vmdkSparse, vmdkFlat, vmdkSplitSparse, vmdkSplitFlat, vmdkStream, vmdkVMFS
     case hddExpanding, hddPlain
     case qcow2, raw
@@ -51,7 +51,7 @@ public enum ImportFormat: String, Codable, Hashable, Sendable {
     }
 }
 
-public enum ImportController: String, Codable, Hashable, Sendable {
+public enum ImportController: String, Codable, Hashable, Sendable, CaseIterable {
     case nvme, sata, scsi, ide, virtio
 
     // A Windows that started from it needs stornvme set to start at boot before it starts from NVMe.
@@ -60,7 +60,7 @@ public enum ImportController: String, Codable, Hashable, Sendable {
     }
 }
 
-public enum UUIDOrigin: String, Codable, Hashable, Sendable {
+public enum UUIDOrigin: String, Codable, Hashable, Sendable, CaseIterable {
     // uuid.bios of a VMX file.
     case vmx
     // Information.UUID of config.plist.
@@ -302,7 +302,7 @@ public struct ImportSurvey: Codable, Hashable, Sendable {
 
 // What the import's result, `vm info` and the library say of an imported machine, kept from its survey.
 public struct ImportRecord: Codable, Hashable, Sendable {
-    public enum Identity: String, Codable, Hashable, Sendable {
+    public enum Identity: String, Codable, Hashable, Sendable, CaseIterable {
         // Windows sees the same PC.
         case kept
         case new
@@ -589,5 +589,37 @@ public enum WindowsAccountName {
     public static func isValid(_ name: String) -> Bool {
         (1...20).contains(name.count) && !name.contains(where: forbidden.contains)
             && !GuestText.hasControlCharacters(name) && !name.allSatisfy({ $0 == "." || $0 == " " })
+    }
+}
+
+extension ImportIdentity: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case keep, systemUUID, new
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .keep: .keep
+        case .systemUUID: .systemUUID
+        case .new: .new
+        }
+    }
+}
+
+extension LeftBehind: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case tpm, firmwareVariables, snapshots, savedStates, otherDisks, guestTools, appSettings
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .tpm: .tpm
+        case .firmwareVariables: .firmwareVariables
+        case .snapshots: .snapshots
+        case .savedStates: .savedStates
+        case .otherDisks: .otherDisks
+        case .guestTools: .guestTools
+        case .appSettings: .appSettings
+        }
     }
 }

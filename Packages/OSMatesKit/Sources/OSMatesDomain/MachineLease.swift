@@ -93,7 +93,7 @@ public enum PersonControl: String, Codable, Hashable, Sendable, CaseIterable {
     case end
 }
 
-public enum LeaseEnd: String, Codable, Hashable, Sendable {
+public enum LeaseEnd: String, Codable, Hashable, Sendable, CaseIterable {
     case released
     case expired
     case sessionEnded = "session-ended"

@@ -22,7 +22,7 @@ public struct WindowsChoices: Codable, Hashable, Sendable {
 // What Windows installs, resolved once when the creation begins and recorded, so that a resume installs the same and
 // vm info and the worker know it (ADR-0115).
 public struct WindowsSetup: Codable, Hashable, Sendable {
-    public enum RegionSource: String, Codable, Hashable, Sendable {
+    public enum RegionSource: String, Codable, Hashable, Sendable, CaseIterable {
         case chosen
         // The Mac's own locale, which Windows lists.
         case macLocale
@@ -31,13 +31,13 @@ public struct WindowsSetup: Codable, Hashable, Sendable {
         case displayLanguage
     }
 
-    public enum KeyboardSource: String, Codable, Hashable, Sendable {
+    public enum KeyboardSource: String, Codable, Hashable, Sendable, CaseIterable {
         case chosen, mac
         // An agent's key names are US positions (ADR-0077).
         case agent
     }
 
-    public enum TimeZoneSource: String, Codable, Hashable, Sendable {
+    public enum TimeZoneSource: String, Codable, Hashable, Sendable, CaseIterable {
         case chosen, mac
         // CLDR maps no Windows zone to the Mac's.
         case unmapped

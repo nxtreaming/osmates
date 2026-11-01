@@ -245,7 +245,7 @@ public struct WindowsDriverResult: Codable, Hashable, Sendable {
         }
     }
 
-    public enum Outcome: String, Codable, Hashable, Sendable {
+    public enum Outcome: String, Codable, Hashable, Sendable, CaseIterable {
         // pnputil installed it on its device; the device already had it or a newer one, or virtiofs.exe was the set's
         // already; the run has no device for it and the store keeps it; Windows finishes at its next restart.
         case installed, kept, staged, installedAtRestart

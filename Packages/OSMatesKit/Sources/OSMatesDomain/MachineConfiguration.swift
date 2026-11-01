@@ -352,7 +352,7 @@ public struct MachineOrigin: Codable, Hashable, Sendable {
     }
 }
 
-public enum GuestOperatingSystem: String, Codable, Hashable, Sendable {
+public enum GuestOperatingSystem: String, Codable, Hashable, Sendable, CaseIterable {
     case linux
     case macOS
     case windows

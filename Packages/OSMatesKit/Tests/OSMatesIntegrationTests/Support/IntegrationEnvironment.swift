@@ -843,32 +843,75 @@ extension IntegrationEnvironment {
             status: process.terminationStatus, outputData: data, errorData: errorData, took: took,
             timedOut: process.terminationReason == .uncaughtSignal && took >= timeout)
         if executable.lastPathComponent == "osmates" {
-            expectErrorObject(ended, arguments)
+            expectOutput(ended, arguments)
         }
         return ended
     }
 
-    // The checks that print their result before they fail, and the JSON Lines commands, whose lines printed before a
-    // failure stay (ADR-0130).
-    static let checks: [[String]] = [["vm", "resize"], ["audit", "verify"]]
-    static let lines: [[String]] = [["vm", "events"], ["audit", "show"]]
+    // docs/reference of the checkout, whose schemas every --json output meets (ADR-0130).
+    static let reference = Result { try ReferenceVocabulary(repository: repository) }
 
-    // Standard output holds nothing on a failure but a check's result or the lines before it (ADR-0130).
-    static func expectErrorObject(_ ended: Finished, _ arguments: [String]) {
+    // A command with --json prints what its schema says, strictly: its output, its alternative when the flag is given,
+    // or each line. On a failure but a usage error, standard error's last line is the error object, and standard output
+    // holds nothing but a check's result or the lines before it (ADR-0130).
+    static func expectOutput(_ ended: Finished, _ arguments: [String]) {
         let own = Array(arguments.prefix { $0 != "--" })
-        guard own.contains("--json"), !ended.timedOut, ended.status != 0, ended.status != 64 else { return }
+        guard own.contains("--json"), !ended.timedOut, ended.status != 64 else { return }
         let command = "osmates \(arguments.joined(separator: " "))"
-        let last = ended.errors.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
-        let object = (try? JSONSerialization.jsonObject(with: Data(last.utf8))) as? [String: Any]
-        guard let error = object?["error"] as? [String: Any], object?.count == 1 else {
-            Issue.record("`\(command)` exited \(ended.status) without an error object last: \(ended.errors)")
+        let reference: ReferenceVocabulary
+        do {
+            reference = try Self.reference.get()
+        } catch {
+            Issue.record("docs/reference cannot be read: \(error)")
             return
         }
-        #expect(error["message"] is String && error["actions"] is [Any], "`\(command)`: \(last)")
-        #expect(
-            ["failed", "temporary", "wrongInput"].contains(error["kind"] as? String ?? ""), "`\(command)`: \(last)")
-        if !(checks + lines).contains(where: { own.starts(with: $0) }) {
+        let path = reference.command(of: own)
+        guard let declared = reference.jsonCommands[path] else {
+            Issue.record("`\(command)` takes --json, which api.json does not list for \(path.joined(separator: " "))")
+            return
+        }
+        if ended.status == 0 || (declared.checks && !ended.outputData.isEmpty) || declared.lines {
+            let alternative = declared.alternative.flatMap { own.contains("--\($0.flag)") ? $0.output : nil }
+            expect(
+                ended.outputData, meets: alternative ?? declared.output, lines: declared.lines,
+                stored: path == ["audit", "show"], command, reference)
+        }
+        guard ended.status != 0 else { return }
+        let last = ended.errors.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
+        if let error = reference.cliError {
+            expect(Data(last.utf8), meets: error, lines: false, command, reference)
+        }
+        if !declared.checks && !declared.lines {
             #expect(ended.outputData.isEmpty, "`\(command)` printed a result and failed: \(ended.output)")
+        }
+    }
+
+    // A line of `audit show` that is no record passes as it is stored (ADR-0098); any other line is JSON.
+    static func expect(
+        _ data: Data, meets path: String, lines: Bool, stored: Bool = false, _ command: String,
+        _ reference: ReferenceVocabulary
+    ) {
+        do {
+            let validator = try reference.schema(at: path)
+            var values: [Any] = []
+            if lines {
+                for line in data.split(separator: UInt8(ascii: "\n")) {
+                    if let value = try? JSONSerialization.jsonObject(with: Data(line), options: .fragmentsAllowed) {
+                        values.append(value)
+                    } else if !stored {
+                        Issue.record(
+                            "`\(command)` printed a line that is no JSON: \(String(decoding: line, as: UTF8.self))")
+                    }
+                }
+            } else {
+                values = [try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)]
+            }
+            for value in values {
+                let violations = validator.violations(of: value, mode: .strict)
+                #expect(violations.isEmpty, "`\(command)` against \(path): \(violations)")
+            }
+        } catch {
+            Issue.record("`\(command)` printed no JSON for \(path): \(error)")
         }
     }
 }

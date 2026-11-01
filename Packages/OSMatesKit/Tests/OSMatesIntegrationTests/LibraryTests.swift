@@ -89,6 +89,9 @@ extension IntegrationTests {
             let extra = try IntegrationEnvironment.finished(
                 environment.cli, ["vm", "import", "--preparation-disc", "/dev/null", "--check", "/tmp"])
             #expect(extra.status == 64, "\(extra.errors)")
+            let json = try IntegrationEnvironment.finished(
+                environment.cli, ["vm", "import", "--preparation-disc", "/dev/null", "--json"])
+            #expect(json.status == 64, "\(json.errors)")
 
             let disc = environment.workDirectory.appending(path: "preparation-\(UUID().uuidString.prefix(6)).iso")
             defer { try? FileManager.default.removeItem(at: disc) }

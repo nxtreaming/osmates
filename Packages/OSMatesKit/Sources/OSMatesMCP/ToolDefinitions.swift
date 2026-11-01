@@ -56,8 +56,7 @@ extension VirtualMachineToolbox {
         "How long to wait for the operation before answering with a job to follow; default 20.", 0...30)
     private static let coordinateSpace = string(
         "display: pixels of what the display shows now (default). screenshot: pixels of a scaled screenshot "
-            + "screenshot_width wide. normalized_1000: 0 to 999 across each side.",
-        ["display", "screenshot", "normalized_1000"])
+            + "screenshot_width wide. normalized_1000: 0 to 999 across each side.", CoordinateSpace.Kind.names)
     private static let screenshotWidth = integer("The width of the screenshot the coordinates are in.", 1...8192)
     private static let maxLongEdge = integer("Longest side of the image in pixels; default 1280.", 256...2576)
     private static let format = string("Default jpeg.", ["jpeg", "png"])

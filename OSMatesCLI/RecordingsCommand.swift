@@ -32,7 +32,7 @@ struct RecordingsCommand: AsyncParsableCommand {
         @Argument(help: "A machine's name or identifier, also once it is deleted.")
         var machine: String?
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<[RecordingSummary]>
 
         func run() async throws {
             let recordings = try await makeService().recordings(machine: machine)
@@ -64,14 +64,14 @@ struct RecordingsCommand: AsyncParsableCommand {
         @Argument(help: "The recording, such as rec-0123456789ab.", transform: RecordingsCommand.recording)
         var recording: RecordingID
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<TrajectoryDocument>
 
         func run() async throws {
             let service = makeService()
             let export = try await RecordingTrajectory(recordings: service, audit: service).build(
                 recording, paths: .absolute)
             if output.json {
-                FileHandle.standardOutput.write(GuestText.escapedJSON(try export.document.json))
+                try output.printDocument(export.document)
                 return
             }
             let machine = export.machine

@@ -257,7 +257,7 @@ extension VirtualMachineCommand {
         @Flag(inversion: .prefixedNo, help: "Run x86_64 Linux programs with Rosetta, from the machine's next start.")
         var rosetta: Bool?
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<MachineInfo>
 
         func validate() throws {
             guard
@@ -291,21 +291,13 @@ extension VirtualMachineCommand {
                     rosetta.map { MachineSettingChange.rosetta($0) },
                 ].compactMap(\.self)
             let service = makeService()
-            var info: MachineInfo?
             if let disk {
                 let growth = try await growDisk(to: disk.bytes, in: service)
-                guard !changes.isEmpty || !forward.isEmpty || !unforward.isEmpty else {
-                    if output.json {
-                        try output.printJSON(growth)
-                    } else {
-                        print(describe(growth))
-                    }
-                    return
-                }
                 if !output.json {
                     print(describe(growth))
                 }
             }
+            var info: MachineInfo?
             for change in changes {
                 info = try await service.change(change, of: machine)
             }
@@ -313,21 +305,27 @@ extension VirtualMachineCommand {
             if !forward.isEmpty || !unforward.isEmpty {
                 forwards = try await service.changeForwards(of: machine, adding: forward, removing: unforward)
             }
-            if info == nil, let forwards {
-                if output.json {
-                    try output.printJSON(forwards)
+            // The machine's info after every change: its new size, a growth its guest still owes and its forwards.
+            if output.json {
+                var latest: MachineInfo
+                if let info {
+                    latest = info
                 } else {
-                    print(VirtualMachineToolbox.describeForwards(forwards))
+                    latest = try await service.info(of: machine)
                 }
+                if let forwards {
+                    latest.forwards = forwards
+                }
+                try output.printJSON(latest)
+                return
+            }
+            if info == nil, let forwards {
+                print(VirtualMachineToolbox.describeForwards(forwards))
                 return
             }
             guard var info else { return }
             if let forwards {
                 info.forwards = forwards
-            }
-            if output.json {
-                try output.printJSON(info)
-                return
             }
             var lines: [String] = []
             if clipboard != nil, let status = info.clipboard {

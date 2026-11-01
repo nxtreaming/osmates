@@ -1,7 +1,7 @@
 import Foundation
 
 // Where a virtual machine is in its life.
-public enum VirtualMachineState: String, Codable, Sendable {
+public enum VirtualMachineState: String, Codable, Sendable, CaseIterable {
     // A worker has been asked to run the machine and has not reported it running yet.
     case starting
     case running
@@ -202,5 +202,21 @@ public struct StartOptions: Codable, Hashable, Sendable {
         self.queue = queue
         self.basicDisplay = basicDisplay
         self.installsDrivers = installsDrivers
+    }
+}
+
+extension PauseReason: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case person, volumeFull, volumeLow, tpmStateUnsaved, hostAsleep
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .person: .person
+        case .volumeFull: .volumeFull
+        case .volumeLow: .volumeLow
+        case .tpmStateUnsaved: .tpmStateUnsaved
+        case .hostAsleep: .hostAsleep
+        }
     }
 }

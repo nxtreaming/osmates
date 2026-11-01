@@ -32,6 +32,9 @@ struct CoordinateSpace {
             case .normalized1000: "normalized_1000"
             }
         }
+
+        // In this order in tools/list.
+        static let names = [Kind.display, .screenshot(width: 1), .normalized1000].map(\.name)
     }
 
     let width: Int

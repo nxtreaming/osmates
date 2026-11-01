@@ -1,0 +1,297 @@
+{
+  "$defs": {
+    "ImportController": {
+      "enum": [
+        "nvme",
+        "sata",
+        "scsi",
+        "ide",
+        "virtio"
+      ],
+      "type": "string"
+    },
+    "ImportFormat": {
+      "enum": [
+        "vmdkSparse",
+        "vmdkFlat",
+        "vmdkSplitSparse",
+        "vmdkSplitFlat",
+        "vmdkStream",
+        "vmdkVMFS",
+        "hddExpanding",
+        "hddPlain",
+        "qcow2",
+        "raw"
+      ],
+      "type": "string"
+    },
+    "ImportLayout": {
+      "enum": [
+        "vmx",
+        "machinePlist",
+        "hddFolder",
+        "disk"
+      ],
+      "type": "string"
+    },
+    "ImportedDisk": {
+      "properties": {
+        "controller": {
+          "$ref": "#/$defs/ImportController"
+        },
+        "estimate": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "file": {
+          "type": "string"
+        },
+        "format": {
+          "$ref": "#/$defs/ImportFormat"
+        },
+        "snapshotsBelow": {
+          "type": "integer"
+        },
+        "sparseOnly": {
+          "type": "boolean"
+        },
+        "virtualSize": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "estimate",
+        "file",
+        "format",
+        "snapshotsBelow",
+        "sparseOnly",
+        "virtualSize"
+      ],
+      "type": "object"
+    },
+    "LeftBehind": {
+      "oneOf": [
+        {
+          "properties": {
+            "tpm": {
+              "properties": {
+                "known": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "known"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "tpm"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "firmwareVariables": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "firmwareVariables"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "snapshots": {
+              "properties": {
+                "_0": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "snapshots"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "savedStates": {
+              "properties": {
+                "_0": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "savedStates"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "otherDisks": {
+              "properties": {
+                "_0": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "otherDisks"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "guestTools": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "guestTools"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "appSettings": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "appSettings"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "UUIDOrigin": {
+      "enum": [
+        "vmx",
+        "settingsPlist"
+      ],
+      "type": "string"
+    },
+    "WindowsBoot": {
+      "properties": {
+        "bitLockerPartitions": {
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "firstLBA": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hasRemovableLoader": {
+          "type": "boolean"
+        },
+        "machine": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "partition": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "partitionGUID": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "sectors": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bitLockerPartitions",
+        "firstLBA",
+        "hasRemovableLoader",
+        "machine",
+        "partition",
+        "partitionGUID",
+        "sectors"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/vm/import.check.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "boot": {
+      "$ref": "#/$defs/WindowsBoot"
+    },
+    "cpuCount": {
+      "type": "integer"
+    },
+    "disk": {
+      "$ref": "#/$defs/ImportedDisk"
+    },
+    "layout": {
+      "$ref": "#/$defs/ImportLayout"
+    },
+    "leftBehind": {
+      "items": {
+        "$ref": "#/$defs/LeftBehind"
+      },
+      "type": "array"
+    },
+    "memorySize": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "savedStates": {
+      "type": "integer"
+    },
+    "settingsEncrypted": {
+      "type": "boolean"
+    },
+    "sourceName": {
+      "type": "string"
+    },
+    "suggestedName": {
+      "type": "string"
+    },
+    "systemUUID": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "uuidOrigin": {
+      "$ref": "#/$defs/UUIDOrigin"
+    }
+  },
+  "required": [
+    "boot",
+    "disk",
+    "layout",
+    "leftBehind",
+    "savedStates",
+    "settingsEncrypted",
+    "sourceName",
+    "suggestedName"
+  ],
+  "type": "object"
+}

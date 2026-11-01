@@ -9,6 +9,22 @@ public struct ReferenceVocabulary: Sendable {
     public var tools: Set<String> = []
     public var arguments: [String: Set<String>] = [:]
 
+    // What api.json says of a command with --json (ADR-0130): paths are under docs/reference.
+    public struct JSONCommand: Sendable {
+        public var lines: Bool
+        public var output: String
+        public var alternative: (flag: String, output: String)?
+        // It prints its result before it fails a check.
+        public var checks: Bool
+    }
+
+    public var reference: URL
+    // Each command's subcommands by name, and the one it runs when given none, keyed by its path.
+    public var commands: [[String]: Set<String>] = [:]
+    public var defaultSubcommands: [[String]: String] = [:]
+    public var jsonCommands: [[String]: JSONCommand] = [:]
+    public var cliError: String?
+
     // The repository that holds docs/reference, from a test file's #filePath under Packages/OSMatesKit/Tests.
     public static func repository(of testFile: String) -> URL {
         var url = URL(filePath: testFile)
@@ -20,9 +36,25 @@ public struct ReferenceVocabulary: Sendable {
 
     public init(repository: URL) throws {
         let reference = repository.appending(path: "docs/reference")
+        self.reference = reference
         let cli = try JSONSerialization.jsonObject(with: Data(contentsOf: reference.appending(path: "cli.json")))
         if let command = (cli as? [String: Any])?["command"] as? [String: Any] {
             collect(command)
+            collect(path: [], command)
+        }
+        let api = try JSONSerialization.jsonObject(with: Data(contentsOf: reference.appending(path: "api.json")))
+        let commandLine = (api as? [String: Any])?["cli"] as? [String: Any]
+        cliError = commandLine?["error"] as? String
+        for entry in commandLine?["commands"] as? [[String: Any]] ?? [] {
+            guard let command = entry["command"] as? String, let output = entry["output"] as? String else { continue }
+            let alternative = (entry["alternative"] as? [String: Any]).flatMap { alternative in
+                (alternative["flag"] as? String).flatMap { flag in
+                    (alternative["output"] as? String).map { (flag: flag, output: $0) }
+                }
+            }
+            jsonCommands[command.split(separator: " ").map(String.init)] = JSONCommand(
+                lines: entry["form"] as? String == "lines", output: output, alternative: alternative,
+                checks: (entry["exitStatuses"] as? [String] ?? []).contains("checkFailed"))
         }
         let mcp = try JSONSerialization.jsonObject(with: Data(contentsOf: reference.appending(path: "mcp.json")))
         for tool in (mcp as? [String: Any])?["tools"] as? [[String: Any]] ?? [] {
@@ -31,6 +63,39 @@ public struct ReferenceVocabulary: Sendable {
             let schema = tool["inputSchema"] as? [String: Any]
             arguments[name] = Set(((schema?["properties"] as? [String: Any]) ?? [:]).keys)
         }
+    }
+
+    private mutating func collect(path: [String], _ command: [String: Any]) {
+        if let name = command["defaultSubcommand"] as? String {
+            defaultSubcommands[path] = name
+        }
+        var names: Set<String> = []
+        for subcommand in command["subcommands"] as? [[String: Any]] ?? [] {
+            guard let name = subcommand["commandName"] as? String else { continue }
+            names.insert(name)
+            collect(path: path + [name], subcommand)
+        }
+        commands[path] = names
+    }
+
+    // The command an argv runs, below `osmates`: its words while they name subcommands, options skipped, then the
+    // default subcommands, so `audit --json` is audit show.
+    public func command(of argv: [String]) -> [String] {
+        var path: [String] = []
+        for word in argv.prefix(while: { $0 != "--" }) {
+            if word.hasPrefix("-") { continue }
+            guard commands[path]?.contains(word) == true else { break }
+            path.append(word)
+        }
+        while let next = defaultSubcommands[path] {
+            path.append(next)
+        }
+        return path
+    }
+
+    // A schema file api.json names.
+    public func schema(at path: String) throws -> SchemaValidator {
+        try SchemaValidator(file: reference.appending(path: path))
     }
 
     private mutating func collect(_ command: [String: Any]) {

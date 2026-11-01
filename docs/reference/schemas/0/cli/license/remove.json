@@ -1,0 +1,61 @@
+{
+  "$defs": {
+    "LicenseReport.Details": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "licensee": {
+          "type": "string"
+        },
+        "paidThrough": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "seats": {
+          "type": "integer"
+        },
+        "standing": {
+          "$ref": "#/$defs/LicenseStanding"
+        },
+        "validUntil": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "licensee",
+        "paidThrough",
+        "seats",
+        "validUntil"
+      ],
+      "type": "object"
+    },
+    "LicenseStanding": {
+      "enum": [
+        "paid",
+        "grace",
+        "ended"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/license/remove.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "license": {
+      "$ref": "#/$defs/LicenseReport.Details"
+    },
+    "managed": {
+      "type": "boolean"
+    },
+    "problem": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "managed"
+  ],
+  "type": "object"
+}

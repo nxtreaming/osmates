@@ -87,7 +87,7 @@ public enum APICompatibility {
         return changes
     }
 
-    // Keys nest by " " for commands and by "." "[]" "{}" "<case>" "|n" for schema paths.
+    // Keys nest by " " for commands and by "." "[]" "{}" "<case>" "|branch" for schema paths.
     static func hasAncestor(_ key: String, in keys: Set<String>) -> Bool {
         var parent = key
         while let cut = parent.lastIndex(where: { " .[{<|".contains($0) }) {

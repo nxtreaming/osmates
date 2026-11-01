@@ -339,3 +339,36 @@ public enum VirtualizationNAT: String, Codable, Hashable, Sendable {
         }
     }
 }
+
+extension GuestClock: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case synced, drifted, unchecked
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .synced: .synced
+        case .drifted: .drifted
+        case .unchecked: .unchecked
+        }
+    }
+}
+
+extension GuestNetwork: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case connected, noAddress, noDNS, isolated, tunnelUnchecked, lost, off, unchecked
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .connected: .connected
+        case .noAddress: .noAddress
+        case .noDNS: .noDNS
+        case .isolated: .isolated
+        case .tunnelUnchecked: .tunnelUnchecked
+        case .lost: .lost
+        case .off: .off
+        case .unchecked: .unchecked
+        }
+    }
+}

@@ -1,0 +1,236 @@
+{
+  "$defs": {
+    "AuditCommand.Verify.CopyReport": {
+      "properties": {
+        "files": {
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "problems": {
+          "items": {
+            "$ref": "#/$defs/AuditProblem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "files",
+        "path",
+        "problems"
+      ],
+      "type": "object"
+    },
+    "AuditGapNote": {
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "from": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "count",
+        "from",
+        "reason",
+        "to"
+      ],
+      "type": "object"
+    },
+    "AuditHeadSummary": {
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "hash": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file",
+        "hash",
+        "line",
+        "seq"
+      ],
+      "type": "object"
+    },
+    "AuditProblem": {
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/AuditProblem.Kind"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "detail",
+        "file",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "AuditProblem.Kind": {
+      "enum": [
+        "changed",
+        "rewritten",
+        "missing",
+        "repeated",
+        "moved",
+        "incomplete",
+        "fileMissing",
+        "notInChain",
+        "headMismatch",
+        "unnamedWriter",
+        "prunedTooEarly",
+        "differsFromTrail",
+        "missingFromTrail"
+      ],
+      "type": "string"
+    },
+    "AuditPruneNote": {
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "first": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "time": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "first",
+        "last",
+        "reason",
+        "time"
+      ],
+      "type": "object"
+    },
+    "AuditVerification": {
+      "properties": {
+        "files": {
+          "type": "integer"
+        },
+        "first": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "from": {
+          "type": "string"
+        },
+        "gaps": {
+          "items": {
+            "$ref": "#/$defs/AuditGapNote"
+          },
+          "type": "array"
+        },
+        "head": {
+          "$ref": "#/$defs/AuditHeadSummary"
+        },
+        "headsChecked": {
+          "type": "integer"
+        },
+        "headsMatched": {
+          "type": "integer"
+        },
+        "headsPruned": {
+          "type": "integer"
+        },
+        "last": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "problems": {
+          "items": {
+            "$ref": "#/$defs/AuditProblem"
+          },
+          "type": "array"
+        },
+        "prunes": {
+          "items": {
+            "$ref": "#/$defs/AuditPruneNote"
+          },
+          "type": "array"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "files",
+        "gaps",
+        "headsChecked",
+        "headsMatched",
+        "headsPruned",
+        "notes",
+        "problems",
+        "prunes"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/audit/verify.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "copies": {
+      "items": {
+        "$ref": "#/$defs/AuditCommand.Verify.CopyReport"
+      },
+      "type": "array"
+    },
+    "problems": {
+      "type": "integer"
+    },
+    "trail": {
+      "$ref": "#/$defs/AuditVerification"
+    }
+  },
+  "required": [
+    "copies",
+    "problems",
+    "trail"
+  ],
+  "type": "object"
+}

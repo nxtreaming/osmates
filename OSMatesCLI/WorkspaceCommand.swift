@@ -36,7 +36,7 @@ struct WorkspaceCommand: AsyncParsableCommand {
         @Flag(help: "Forget the machine's workspace first.")
         var replace = false
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<WorkspaceRecord>
 
         func run() async throws {
             let service = makeService()
@@ -78,7 +78,7 @@ struct WorkspaceCommand: AsyncParsableCommand {
             name: .customLong("output"), help: "Where the patch goes; default <machine>-<time>.patch here.")
         var destination: String?
 
-        @OptionGroup var output: OutputOptions
+        @OptionGroup var output: OutputOptions<WorkspaceDiffResult>
 
         func run() async throws {
             let path = VirtualMachineCommand.Copy.absolute(destination ?? WorkspaceDiffResult.defaultName(for: machine))

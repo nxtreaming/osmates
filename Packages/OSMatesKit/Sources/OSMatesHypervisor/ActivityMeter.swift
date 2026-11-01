@@ -182,7 +182,7 @@ final class ActivityMeter: @unchecked Sendable {
             watts = Double(last >= first ? last - first : 0) / wall
         }
         return MachineActivity(
-            seconds: wall / 1e9, guestCPUs: start.cpus.count, guestBusy: Double(busy) / Double(span),
-            macCPU: Double(cpuTime) / wall, watts: watts)
+            elapsed: Milliseconds(.nanoseconds(Int64(wall))), guestCPUs: start.cpus.count,
+            guestBusy: Double(busy) / Double(span), macCPU: Double(cpuTime) / wall, watts: watts)
     }
 }

@@ -491,7 +491,7 @@ extension VirtualMachineToolbox {
         let moved = growth.movedRecovery.map {
             " after moving its recovery container to the disk's end (\(DiskGrowth.spoken($0)) written)"
         }
-        return "Grew the disk of \(machine) to \(DiskGrowth.spoken(growth.after)) in \(Int(growth.seconds.rounded())) s"
+        return "Grew the disk of \(machine) to \(DiskGrowth.spoken(growth.after)) in \(growth.elapsed.wholeSeconds) s"
             + (moved ?? "") + ". Its guest grows its system volume to fill it at its next start; " + follow
     }
 
@@ -519,7 +519,7 @@ extension VirtualMachineToolbox {
         func percent(_ share: Double) -> String { "\(Int((share * 100).rounded()))%" }
         let cpus = activity.guestCPUs == 1 ? "CPU was" : "\(activity.guestCPUs) CPUs were"
         let power = activity.watts.map { String(format: " and %.1f W", $0) } ?? ""
-        return "In the last \(Int(activity.seconds.rounded())) s the guest's \(cpus) \(percent(activity.guestBusy)) "
+        return "In the last \(activity.elapsed.wholeSeconds) s the guest's \(cpus) \(percent(activity.guestBusy)) "
             + "busy, and the machine took \(percent(activity.macCPU)) CPU\(power) on the Mac."
     }
 
@@ -813,7 +813,9 @@ extension VirtualMachineToolbox {
         }
         if arguments["check"]?.boolValue == true {
             let survey = try await service.surveyImport(source)
-            return .result(MCPToolResult(content: [.text(Self.describe(survey))]))
+            return .result(
+                MCPToolResult(
+                    content: [.text(Self.describe(survey))], structuredContent: try JSONValue(encoding: survey)))
         }
         var request = MachineRequest(template: .windowsImport, name: arguments["name"]?.stringValue ?? "")
         request.cpuCount = arguments["cpus"]?.intValue ?? 0

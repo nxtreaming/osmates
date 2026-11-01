@@ -7,7 +7,8 @@ import Testing
 
 // What a worker tells of its running machine's guest and process (ADR-0076).
 extension VirtualMachineRunnerTests {
-    static let activity = MachineActivity(seconds: 5, guestCPUs: 4, guestBusy: 0.25, macCPU: 1.5, watts: 3.2)
+    static let activity = MachineActivity(
+        elapsed: .milliseconds(5_000), guestCPUs: 4, guestBusy: 0.25, macCPU: 1.5, watts: 3.2)
 
     @Test(.timeLimit(.minutes(1))) func reportsTheMachinesActivity() async throws {
         let (runner, machine, run, _) = try await runningMachine()
