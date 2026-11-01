@@ -19,6 +19,9 @@
   2026-10-28T16:36:29.450Z: it is larger than 4 MiB": logd's 9,568,637-byte report, read whole before its header could
   say whose it was, so the archive named another program's report as one of OSMates' missing. The collector now reads a
   resource report's first MiB, which holds the header and all the archive keeps of it.
+  Point 5 is amended by [ADR-0126](0126-crash-reports-and-usage-statistics-stay-off-until-the-person-turns-them-on.md):
+  the reading of an `.ips` file, `IPSReport.parse`, serves diagnostics and crash summaries alike; the archive does
+  not change and never reads the reports' outbox.
 - Date: 2026-10-28
 - Evidence: `DiagnosticsArchiveTests`, `ImageMarkersTests`, `RedactionTests`, `DiagnosticReportTests`,
   `DiagnosticsMachineTests`, `DiagnosticsRequestTests`, `SystemLogEntryTests`, `DiagnosticsCollectorTests`,

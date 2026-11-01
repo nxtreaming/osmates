@@ -32,7 +32,7 @@ Not for personal, non-commercial use, non-profits or public and non-profit schoo
 
 ## What does OSMates collect?
 
-Nothing. The app has no telemetry and sends no crash reports.
+Nothing unless you turn it on. Settings > Privacy has two switches, both off: Send crash reports and Send usage statistics. [Send crash reports and usage statistics](diagnostics.md#send-crash-reports-and-usage-statistics) says what each sends and what never goes.
 
 - It checks downloads.osmates.com for updates, which sees your IP address and the app's version.
 - It downloads Linux images straight from Debian, Ubuntu and Fedora, or from the URL you give it, and macOS from Apple.

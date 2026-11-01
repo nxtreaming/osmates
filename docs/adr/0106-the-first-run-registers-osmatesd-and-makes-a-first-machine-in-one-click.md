@@ -21,6 +21,10 @@
   [ADR-0122](0122-a-file-opened-with-osmates-or-dropped-on-its-library-opens-the-creator-of-its-kind.md):
   the welcome yields to a creator opened for a file as to the other sheets, without `WelcomeShown`, and comes back
   after it.
+  Point 7 is amended by [ADR-0126](0126-crash-reports-and-usage-statistics-stay-off-until-the-person-turns-them-on.md): the
+  welcome says OSMates goes online for updates and for the systems you install, and sends crash reports and usage
+  statistics only if the person turns them on, with both switches, off, under the update switch, or "This build
+  doesn't send reports."
 - Date: 2026-10-29
 - Evidence: `LaunchAgentRegistrationTests`, `BackgroundServiceProblemTests`, `ServiceRegistrationTests`,
   `WelcomeModelTests`, `WelcomePreferenceTests`, the first machine's tests in `LibraryModelTests`

@@ -35,6 +35,9 @@
   Point 8 is amended by [ADR-0127](0127-osmates-goes-on-the-path-through-a-link-and-a-homebrew-cask.md):
   `make release` also writes the Homebrew cask of a release on the default channel, beside `feed/` and not in it, and
   the release workflow commits it to the tap once the tap is set up.
+  Points 3 and 8 are amended by [ADR-0126](0126-crash-reports-and-usage-statistics-stay-off-until-the-person-turns-them-on.md):
+  `make release` builds the app with `OSMatesReportsURL`, checks it in the built app as it checks Sparkle's keys,
+  and fails when `osmatesd`, `osmates` or the worker carries `OSMatesReports`.
 - Date: 2026-10-25
 - Evidence: `LaunchAgentRegistrationTests`, `scripts/test-appcast.sh` (in `make test`), `UpdatesUITests` (compiled; it
   runs with `make uitest`), `FinderListTests` (the disk image's rows `ReleaseInstall` drags between, as group run 1
