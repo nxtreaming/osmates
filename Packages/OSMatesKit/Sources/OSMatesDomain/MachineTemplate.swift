@@ -121,7 +121,7 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         defaults: MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30),
         minimums: MachineResources(cpuCount: 2, memorySize: 4 << 30, diskSize: 32 << 30),
         display: DisplaySpec(width: 2880, height: 1800, scale: 2), downloadSize: 25 << 30, unpackedSize: 0,
-        installedSize: 37 << 30)
+        installedSize: 33 << 30)
 
     // A Retina window of 1440 x 900 points, one guest pixel to a screen pixel, at 200% (ADR-0044).
     public static let windows = MachineTemplate(
