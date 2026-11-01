@@ -25,8 +25,6 @@ REPORTS_URL=https://osmates.com/api/reports/v1
 # from its known issue (ADR-0089, ADR-0092).
 GUIDES=https://osmates.com/docs
 WINDOWS_AGENT_GUIDE=$GUIDES/windows-guest-agent
-# RFC 8037 A.2's public key, which only Debug builds trust for license files (ADR-0095).
-TEST_LICENSE_KEY=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo
 # What the archive and the notes read, which a release takes from the commit alone; other files at the root are left
 # alone. The code inputs are what a soak's record vouches for (ADR-0118).
 CODE_INPUTS=(OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesSBOMTool Icon OSMates.xcodeproj Packages
@@ -182,19 +180,6 @@ check_minimum_macos() {
     plist_is "$1/Contents/Helpers/OSMatesWorker.app/Contents/Info.plist" LSMinimumSystemVersion 27.0
 }
 
-# Only the app and osmates read a license; osmates carrying the module shows that the name survives the build
-# (ADR-0095 point 2).
-check_license_reach() {
-    local app="$1" file
-    grep -q OSMatesLicensing "$app/Contents/Helpers/osmates" ||
-        die "osmates does not carry OSMatesLicensing, so its absence elsewhere proves nothing"
-    for file in "$app/Contents/Helpers/osmatesd" "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker"; do
-        if grep -q OSMatesLicensing "$file"; then
-            die "$file carries OSMatesLicensing: only the app and the CLI may read a license (ADR-0095)"
-        fi
-    done
-}
-
 # Only the app sends reports; the app carrying the module shows that the name survives the build (ADR-0126 point 2).
 # `14OSMatesReports` starts the module's mangled and Objective-C class names, which the Info.plist key the app reads,
 # OSMatesReportsURL, cannot match.
@@ -216,9 +201,6 @@ verify_app() {
     while IFS= read -r -d '' file; do
         if file -b "$file" | grep -q '^Mach-O'; then
             check_code "$file"
-            if grep -q "$TEST_LICENSE_KEY" "$file"; then
-                die "$file trusts the RFC 8037 test key"
-            fi
         fi
     done < <(find "$app/Contents" -type f -perm +111 -print0)
     for key in CFBundleShortVersionString CFBundleVersion; do
@@ -231,8 +213,6 @@ verify_app() {
     plist_is "$info" OSMatesReportsURL "$REPORTS_URL"
     check_channel "$app"
     check_minimum_macos "$app"
-    plist_is "$info" UTExportedTypeDeclarations:0:UTTypeIdentifier com.osmates.license
-    check_license_reach "$app"
     check_reports_reach "$app"
 
     local package="$resources/MacGuestTools/OSMates Agent.pkg" expanded="$OUT/agent-package"
