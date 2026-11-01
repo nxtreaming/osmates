@@ -107,6 +107,11 @@ document against the fuzz corpus.
   patch quoted; host key types and lengths fixed. A `host/next` reply out of shape closes the connection; the
   worker relays at most 10 calls a minute, one at a time, and `osmatesd` takes them only from the machine's current
   worker, checks the person's grant before anything is written, and answers with its own words.
+  A macOS guest's `locale/get` strings are bounded and kept as the
+  guest's; a layout ID reaches the Mac's Text Input Sources only as a filter value, and only once it is letters,
+  digits, dots, hyphens and underscores, at most 128 bytes, of Apple's prefix. A key map is read only for a layout the
+  Mac has installed, and the worker keeps the last 8, whatever layout and keyboard type the guest names
+  ([ADR-0125](adr/0125-a-new-macos-machine-takes-its-language-region-time-zone-and-keyboard-in-its-set-up.md)).
 - Left: what the replies say to people and models, which [Guest text to people and models](#guest-text-to-people-and-models)
   covers.
 
@@ -329,7 +334,7 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | TPM commands, into libtpms as OSMates links it | `OSMatesTPM/TPM.swift` | the guest | worker, the TPM's queue | the machine | `tpm-commands` |
 | Console lines and the kernel faults they tell of | `OSMatesApplication/ConsoleFaults.swift`, `OSMatesDomain/GuestKernelFault.swift` | the guest | worker, vCPU or the console's reader | the machine | `console-faults` |
 | The agent's frames | `OSMatesGuestAgent/GuestAgentChannel.swift` | the guest's agent | worker | the machine | `agent-frames` |
-| The agent's hello and replies: guest info, files, processes, clipboard text and BGRA images, accessibility trees, tunnels, shares, disks, network checks, USB controllers, sessions, drags, keyboard layouts, Rosetta's registration | `OSMatesGuestAgent/GuestAgentChannel.swift`, `GuestAgentClient.swift`, `ClipboardPixels.swift` | the guest's agent | worker | the machine | `agent-replies` |
+| The agent's hello and replies: guest info, files, processes, clipboard text and BGRA images, accessibility trees, tunnels, shares, disks, network checks, USB controllers, sessions, drags, keyboard layouts, Rosetta's registration, a macOS guest's locale | `OSMatesGuestAgent/GuestAgentChannel.swift`, `GuestAgentClient.swift`, `ClipboardPixels.swift` | the guest's agent | worker | the machine | `agent-replies` |
 | The workspace stream and the patch made of it | `OSMatesDomain/WorkspaceStream.swift`, `GitPatch.swift` | the guest's agent | `osmatesd` | requests in flight | `workspace-stream` |
 | A guest's SSH host keys | `OSMatesDomain/SSH.swift`, through `SSHAccess.readHostKeys` | the guest | `osmatesd` | requests in flight | `ssh-host-key` |
 | A macOS disk's GPT and the plan to grow it | `OSMatesDomain/GUIDPartitionTable.swift` | the guest's disk | `osmatesd` | requests in flight | `gpt` |

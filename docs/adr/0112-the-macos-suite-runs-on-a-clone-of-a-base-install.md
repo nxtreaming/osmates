@@ -7,6 +7,10 @@
   - point 8: each system's retention sees only its own bases.
   The manifest also drops `usedAt`, which no point named and nothing read. A Windows run still writes into its base's
   manifest to mark it for other devices (ADR-0055 point 5); a macOS run never writes into a base.
+  Point 3 is amended by
+  [ADR-0125](0125-a-new-macos-machine-takes-its-language-region-time-zone-and-keyboard-in-its-set-up.md):
+  the set-up's inputs gain the locale, which the base pins as en-US and en-GB, GB, Europe/London and Dvorak, and
+  `MacOSLocale.swift`, `locale.rs`, `locale/macos.rs` and the macOS session helper join the install code.
 - Date: 2026-10-29
 - Evidence: `MacOSBaseManifestTests` (`namesABaseAfterItsInputs`, `fingerprintsTheSetUp`, `readsTheRestorePlist`,
   `matchesAcrossSources`, `namesWhatMakesABaseStale`, `choosesWithoutTheLookup`, `listsInstallCodeThatExists`),

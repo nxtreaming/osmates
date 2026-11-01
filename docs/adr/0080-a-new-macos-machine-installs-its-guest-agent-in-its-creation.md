@@ -18,6 +18,11 @@
   the screen read then, or none. It was amended a third time the same day, after group run 4: the set-up ends a
   Terminal that does not quit through the agent, checks that Finder's Utilities window closed, and gives Finder 20
   seconds to save its windows before the shutdown.
+  Points 9 and 10 are amended by
+  [ADR-0125](0125-a-new-macos-machine-takes-its-language-region-time-zone-and-keyboard-in-its-set-up.md):
+  the set-up presses cmd+q and cmd+w first, on provisioning's layout, then runs its guest steps, the locale's, then
+  the settle; a Resume whose agent answers at the start maps those two keys through the guest's layout, or presses
+  neither and ends Terminal through the agent.
 - Date: 2026-10-24
 - Evidence: `RestoreImageTests.providesAnAccountFromMacOS27`, `MachineRequestValidationTests`
   (`theNewestMacOSNeedsAPassword`, `aHandedIPSWIsCheckedOnceItsVersionIsKnown`, `refusesALineBreakInThePassword`),

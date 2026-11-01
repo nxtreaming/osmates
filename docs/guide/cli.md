@@ -81,7 +81,7 @@ osmates vm delete dev
 - Pass `--iso`, `--ipsw` or `--image` with its path again with `--resume` when `osmatesd` needs that file again.
 - Stopping an installing machine, with `vm stop` or from its window, fails the creation the same way.
 
-The command line opens the file `--iso`, `--ipsw` or `--image` names, and hands it to `osmatesd`, which reads a Windows ISO before it copies it. [Windows machines](windows.md#choose-the-edition-language-region-keyboards-and-time-zone) has `--edition`, `--product-key-stdin`, `--language`, `--region`, `--keyboard` and `--time-zone`. [Linux machines](linux.md#make-one-from-any-disk-image) has `--image` with a file or a URL, and `--user-data`.
+The command line opens the file `--iso`, `--ipsw` or `--image` names, and hands it to `osmatesd`, which reads a Windows ISO before it copies it. [Windows machines](windows.md#choose-the-edition-language-region-keyboards-and-time-zone) has `--edition`, `--product-key-stdin`, `--language`, `--region`, `--keyboard` and `--time-zone`, and [macOS machines](macos.md#language-region-time-zone-and-keyboard) has the last four for macOS. [Linux machines](linux.md#make-one-from-any-disk-image) has `--image` with a file or a URL, and `--user-data`.
 
 `vm list` gives each machine's disk size, what its bundle takes on your Mac and its snapshots' part. `vm info` adds what the disk itself takes. They count as `du` does, so a snapshot's blocks it shares with the disk count in both. `--json` gives the bytes.
 
@@ -120,7 +120,7 @@ osmates vm elements win
 osmates vm act win kqzxw41 set-value "hello"
 ```
 
-Coordinates are guest pixels from the top-left corner, as in screenshots. `vm scroll` turns whole notches one detent each; on OSMates' own engine a part of a notch scrolls that part, in a guest that scrolls by parts. With `--frame`, the frame `vm screenshot` printed, a click is refused once the display has shown another size, or the machine started again, since that screenshot. `vm type` types at the keyboard's pace, on a Windows machine on the layout Windows uses ([Windows machines](windows.md#type-on-the-guests-keyboard-layout)), and `--method paste` goes through the guest's clipboard. `vm elements` and `vm act` read and use the controls of a Windows or macOS machine.
+Coordinates are guest pixels from the top-left corner, as in screenshots. `vm scroll` turns whole notches one detent each; on OSMates' own engine a part of a notch scrolls that part, in a guest that scrolls by parts. With `--frame`, the frame `vm screenshot` printed, a click is refused once the display has shown another size, or the machine started again, since that screenshot. `vm type` types at the keyboard's pace, on a Windows or macOS machine on the layout the guest uses ([Windows machines](windows.md#type-on-the-guests-keyboard-layout), [macOS machines](macos.md#language-region-time-zone-and-keyboard)), and `vm key` sends a letter held with ⌘ or Control on macOS to the key that gives it there. `--method paste` goes through the guest's clipboard, and `auto` pastes what the layout cannot type. `vm elements` and `vm act` read and use the controls of a Windows or macOS machine.
 
 `vm start --no-window` starts a machine with its window closed. Screenshots and input still work, and its Dock icon opens the window. A snapshot revert that starts the machine again keeps the window closed.
 

@@ -44,6 +44,10 @@
     [ADR-0132](0132-a-macos-machine-starts-only-where-its-hardware-model-runs-and-says-when-icloud-may-ask-again.md):
     `hardwareModelUnsupported` joins the service errors and the worker's start failures, worded with the Mac's macOS
     at the installation and now.
+  - Points 1 and 16 are amended by
+    [ADR-0125](0125-a-new-macos-machine-takes-its-language-region-time-zone-and-keyboard-in-its-set-up.md):
+    `notTypeable` gains macOS's refusals, and a request's language, region, keyboard and time zone problems are
+    explanations.
 - Date: 2026-10-28
 - Evidence: `ExplanationTextTests`, `ServiceWordsScanTests`, `ExplanationTests`, `ServiceErrorTextTests`,
   `MacOSSlotsTests`, `HostNetworkProblemTests`, `WindowsMediaTests`, `RestoreImageProblemTests`, `MacOSQueueTests`,
