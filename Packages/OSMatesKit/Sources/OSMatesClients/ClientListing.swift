@@ -3,7 +3,7 @@ import Foundation
 // What `osmates mcp clients` prints, its clients as JSON or as its table: each client, whether it is installed, and the
 // profile of each file's registration.
 public struct ClientListing: Equatable, Sendable {
-    public struct Client: Encodable, Equatable, Sendable {
+    public struct Client: Codable, Equatable, Sendable {
         public let id: String
         public let name: String
         // Nil when osmates cannot read the client's files.
@@ -11,13 +11,13 @@ public struct ClientListing: Equatable, Sendable {
         public let files: [File]
     }
 
-    public struct File: Encodable, Equatable, Sendable {
+    public struct File: Codable, Equatable, Sendable {
         public let path: String
         // Nil when the file has no osmates entry, or osmates cannot read the file.
         public let registered: Registered?
     }
 
-    public struct Registered: Encodable, Equatable, Sendable {
+    public struct Registered: Codable, Equatable, Sendable {
         // full, read-only or operator; the arguments when they name no profile; nil when the entry has no command
         // osmates can read.
         public let profile: String?

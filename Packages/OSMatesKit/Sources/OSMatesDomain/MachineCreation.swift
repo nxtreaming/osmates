@@ -73,7 +73,7 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
 }
 
 // Where a creation is, which says how it goes on after osmatesd restarts.
-public enum CreationPhase: String, Codable, Hashable, Sendable {
+public enum CreationPhase: String, Codable, Hashable, Sendable, CaseIterable {
     // Downloading, verifying or unpacking an image: it resumes by itself.
     case download
     // Copying a handed file into the staging bundle: cut by a restart, it needs the file again.
@@ -239,4 +239,59 @@ public struct CreationStatus: Codable, Hashable, Sendable, Identifiable {
 
     public var id: VirtualMachineID { creation.id }
     public var name: String { creation.name }
+}
+
+extension CreationInterruption: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case installationFileNeeded, installerStopped, setUpStopped, failed
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .installationFileNeeded: .installationFileNeeded
+        case .installerStopped: .installerStopped
+        case .setUpStopped: .setUpStopped
+        case .failed: .failed
+        }
+    }
+}
+
+extension CreationState: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case inProgress, interrupted
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .inProgress: .inProgress
+        case .interrupted: .interrupted
+        }
+    }
+}
+
+extension CreationStep: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case preparing, downloading, verifying, unpacking, copyingInstallationFile, waitingForMacOS, installingMacOS
+        case installingWindows, startingMacOS, installingGuestAgent, readingMachine, convertingDisk, finishing
+        case stopping
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .preparing: .preparing
+        case .downloading: .downloading
+        case .verifying: .verifying
+        case .unpacking: .unpacking
+        case .copyingInstallationFile: .copyingInstallationFile
+        case .waitingForMacOS: .waitingForMacOS
+        case .installingMacOS: .installingMacOS
+        case .installingWindows: .installingWindows
+        case .startingMacOS: .startingMacOS
+        case .installingGuestAgent: .installingGuestAgent
+        case .readingMachine: .readingMachine
+        case .convertingDisk: .convertingDisk
+        case .finishing: .finishing
+        case .stopping: .stopping
+        }
+    }
 }

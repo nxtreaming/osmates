@@ -13,7 +13,7 @@ public struct MachineResources: Codable, Hashable, Sendable {
 }
 
 // Where a template's system comes from.
-public enum MachineSource: String, Codable, Hashable, Sendable {
+public enum MachineSource: String, Codable, Hashable, Sendable, CaseIterable {
     // A vendor's cloud image, downloaded into the image cache (ADR-0015).
     case cloudImage
     // Apple's newest restore image for this Mac, or an IPSW file the person hands over (ADR-0017).

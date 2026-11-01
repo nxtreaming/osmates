@@ -130,7 +130,7 @@ public enum ApprovalSubject: Codable, Hashable, Sendable {
     }
 }
 
-public enum ApprovalState: String, Codable, Hashable, Sendable {
+public enum ApprovalState: String, Codable, Hashable, Sendable, CaseIterable {
     case pending
     case allowed
     case denied
@@ -212,4 +212,21 @@ public enum ApprovalOutcome: Codable, Hashable, Sendable {
     case allowed
     case denied
     case expired
+}
+
+extension ApprovalSubject: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case grant, copy, hostFile, deleteMachine, useAgain, forward
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .grant: .grant
+        case .copy: .copy
+        case .hostFile: .hostFile
+        case .deleteMachine: .deleteMachine
+        case .useAgain: .useAgain
+        case .forward: .forward
+        }
+    }
 }

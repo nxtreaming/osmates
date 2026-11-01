@@ -81,7 +81,7 @@ public struct License: Hashable, Sendable {
     }
 }
 
-public enum LicenseStanding: String, Codable, Hashable, Sendable {
+public enum LicenseStanding: String, Codable, Hashable, Sendable, CaseIterable {
     case paid
     // After the paid period, while a renewed file finds its way to the Mac.
     case grace

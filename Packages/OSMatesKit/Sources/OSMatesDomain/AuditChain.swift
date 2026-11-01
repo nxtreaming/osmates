@@ -70,7 +70,7 @@ public struct AuditHead: Codable, Hashable, Sendable {
 }
 
 public struct AuditProblem: Codable, Hashable, Sendable, CustomStringConvertible {
-    public enum Kind: String, Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
         case changed, rewritten, missing, repeated, moved, incomplete, fileMissing, notInChain, headMismatch,
             unnamedWriter, prunedTooEarly, differsFromTrail, missingFromTrail
     }

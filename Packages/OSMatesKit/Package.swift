@@ -46,7 +46,7 @@ let package = Package(
         .target(name: "OSMatesVmnet", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesVirtualization", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesPlatform", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
-        .target(name: "OSMatesMCP", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        .target(name: "OSMatesMCP", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesClients", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesStorage", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesImages", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
@@ -73,7 +73,7 @@ let package = Package(
         .target(name: "OSMatesThirdParty", dependencies: ["OSMatesDomain", "OSMatesSBOM"]),
         // libtpms and OpenSSL's libcrypto, which scripts/build-libtpms.sh builds (ADR-0022).
         .binaryTarget(name: "CLibTPMS", path: "Frameworks/CLibTPMS.xcframework"),
-        .target(name: "OSMatesTesting", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        .target(name: "OSMatesTesting", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain"]),
         // Saves and restores a small machine's vCPUs and GIC across two processes with the engine's code (ADR-0064).
         // It imports OSMatesHypervisor for testing, so it builds in Debug; `make integration` signs it.
         .executableTarget(

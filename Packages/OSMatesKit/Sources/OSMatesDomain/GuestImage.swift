@@ -39,7 +39,7 @@ public struct GuestImage: Codable, Hashable, Sendable, Identifiable {
     public var fileName: String { url.lastPathComponent }
 }
 
-public enum DigestAlgorithm: String, Codable, Hashable, Sendable {
+public enum DigestAlgorithm: String, Codable, Hashable, Sendable, CaseIterable {
     case sha256, sha512
 }
 

@@ -5,7 +5,7 @@ import Foundation
 // start, and with the format the kernel prints after it. Text a process chooses, a path or a task name of 15
 // characters at most, cannot make one.
 public struct GuestKernelFault: Codable, Hashable, Sendable, CustomStringConvertible, HostTextConvertible {
-    public enum Kind: String, Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
         case panic
         // The panic's end line, which the kernel prints only when it stays down.
         case panicHalted

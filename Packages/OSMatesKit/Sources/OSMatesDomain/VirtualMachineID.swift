@@ -1,6 +1,6 @@
 import Foundation
 
-/// Identifies a virtual machine for its whole life, across restarts and processes.
+// Identifies a virtual machine for its whole life, across restarts and processes.
 public struct VirtualMachineID: Hashable, Sendable, Codable, CustomStringConvertible {
     public let rawValue: UUID
 
@@ -24,5 +24,29 @@ public struct VirtualMachineID: Hashable, Sendable, Codable, CustomStringConvert
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.singleValueContainer()
         try container.encode(rawValue)
+    }
+}
+
+// A dictionary keyed by machine encodes as an object keyed by the identifier, not as an array of pairs (ADR-0130).
+extension VirtualMachineID: CodingKeyRepresentable {
+    private struct Key: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+
+        init(stringValue: String) {
+            self.stringValue = stringValue
+        }
+
+        init?(intValue: Int) {
+            nil
+        }
+    }
+
+    public var codingKey: any CodingKey {
+        Key(stringValue: description)
+    }
+
+    public init?<T: CodingKey>(codingKey: T) {
+        self.init(codingKey.stringValue)
     }
 }

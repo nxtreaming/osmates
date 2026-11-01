@@ -269,7 +269,7 @@ public enum BootMethod: Hashable, Sendable {
     }
 }
 
-public enum VirtualMachineEngineKind: String, Codable, Hashable, Sendable {
+public enum VirtualMachineEngineKind: String, Codable, Hashable, Sendable, CaseIterable {
     // Apple's Virtualization framework.
     case virtualization
     // OSMates' engine on Hypervisor.framework.
@@ -462,7 +462,7 @@ public enum NetworkAttachment: Codable, Hashable, Sendable {
     }
 }
 
-public enum NetworkOwnership: String, Codable, Sendable {
+public enum NetworkOwnership: String, Codable, Sendable, CaseIterable {
     case daemon
     case worker
 }
@@ -546,6 +546,19 @@ extension VirtualMachineSpecError: CustomStringConvertible {
             error.description
         case .guestToolsDiscNotHere:
             "Only a machine on OSMates' engine carries the guest tools' disc."
+        }
+    }
+}
+
+extension NetworkAttachment: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case nat, vmnet
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .nat: .nat
+        case .vmnet: .vmnet
         }
     }
 }

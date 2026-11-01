@@ -350,7 +350,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     }
 }
 
-public enum BasicDisplayCause: String, Codable, Hashable, Sendable {
+public enum BasicDisplayCause: String, Codable, Hashable, Sendable, CaseIterable {
     case startedWithoutGPU
     case fellBack
 }
@@ -476,6 +476,111 @@ extension VirtualMachineEvent.Kind {
             .shareReplayOff, .soundUnavailable, .displayFellBack, .displayRecovered, .windowsDriversNotInstalled,
             .rosettaUnavailable, .rosettaRegistered, .rosettaNotRegistered:
             nil
+        }
+    }
+}
+
+extension GuestAgentUpdate: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case updating, failed
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .updating: .updating
+        case .failed: .failed
+        }
+    }
+}
+
+extension VirtualMachineEvent.Kind: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case state, agentConnected, agentUpdating, agentUpdateFailed, agentLost, guestUnresponsive, loginScreen
+        case signedIn, locked, unlocked, dialogShown, dialogClosed, displayChanged, shareUnavailable, created, deleted
+        case creationStarted, creationInterrupted, compactionStarted, compactionEnded, diskGrowthStarted
+        case diskGrowthEnded, diskGrown, partitionGrown, partitionGrowthWaits, partitionGrowthFailed, diskCounted
+        case restarted, resumedFromMemory, suspensionDiscarded, stopCodeShown, snapshotsChanged, settingsChanged
+        case automaticSnapshotFailed, automaticSnapshotWithoutMemory, retentionFailed, controlStarted, controlPaused
+        case controlResumed, controlEnded, personTookControl, keptCloneUnseen, networkChanged, clockChanged
+        case forwardUnavailable, forwardRefused, sharesMounted, sharesNotMounted, shareReplayCollapsed, shareReplayOff
+        case workspacePushed, workspaceDiffTaken, workspaceKept, workspaceForgotten, guestKernelFault, microphone
+        case soundUnavailable, suspendable, notStartedAtLogin, displayFellBack, displayRecovered
+        case windowsDriversInstalling, windowsDriversInstalled, windowsDriversNotInstalled, rosettaUnavailable
+        case rosettaRegistered, rosettaNotRegistered, guestRequest, guestRequestsRefused, guestRequestsLimited
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .state: .state
+        case .agentConnected: .agentConnected
+        case .agentUpdating: .agentUpdating
+        case .agentUpdateFailed: .agentUpdateFailed
+        case .agentLost: .agentLost
+        case .guestUnresponsive: .guestUnresponsive
+        case .loginScreen: .loginScreen
+        case .signedIn: .signedIn
+        case .locked: .locked
+        case .unlocked: .unlocked
+        case .dialogShown: .dialogShown
+        case .dialogClosed: .dialogClosed
+        case .displayChanged: .displayChanged
+        case .shareUnavailable: .shareUnavailable
+        case .created: .created
+        case .deleted: .deleted
+        case .creationStarted: .creationStarted
+        case .creationInterrupted: .creationInterrupted
+        case .compactionStarted: .compactionStarted
+        case .compactionEnded: .compactionEnded
+        case .diskGrowthStarted: .diskGrowthStarted
+        case .diskGrowthEnded: .diskGrowthEnded
+        case .diskGrown: .diskGrown
+        case .partitionGrown: .partitionGrown
+        case .partitionGrowthWaits: .partitionGrowthWaits
+        case .partitionGrowthFailed: .partitionGrowthFailed
+        case .diskCounted: .diskCounted
+        case .restarted: .restarted
+        case .resumedFromMemory: .resumedFromMemory
+        case .suspensionDiscarded: .suspensionDiscarded
+        case .stopCodeShown: .stopCodeShown
+        case .snapshotsChanged: .snapshotsChanged
+        case .settingsChanged: .settingsChanged
+        case .automaticSnapshotFailed: .automaticSnapshotFailed
+        case .automaticSnapshotWithoutMemory: .automaticSnapshotWithoutMemory
+        case .retentionFailed: .retentionFailed
+        case .controlStarted: .controlStarted
+        case .controlPaused: .controlPaused
+        case .controlResumed: .controlResumed
+        case .controlEnded: .controlEnded
+        case .personTookControl: .personTookControl
+        case .keptCloneUnseen: .keptCloneUnseen
+        case .networkChanged: .networkChanged
+        case .clockChanged: .clockChanged
+        case .forwardUnavailable: .forwardUnavailable
+        case .forwardRefused: .forwardRefused
+        case .sharesMounted: .sharesMounted
+        case .sharesNotMounted: .sharesNotMounted
+        case .shareReplayCollapsed: .shareReplayCollapsed
+        case .shareReplayOff: .shareReplayOff
+        case .workspacePushed: .workspacePushed
+        case .workspaceDiffTaken: .workspaceDiffTaken
+        case .workspaceKept: .workspaceKept
+        case .workspaceForgotten: .workspaceForgotten
+        case .guestKernelFault: .guestKernelFault
+        case .microphone: .microphone
+        case .soundUnavailable: .soundUnavailable
+        case .suspendable: .suspendable
+        case .notStartedAtLogin: .notStartedAtLogin
+        case .displayFellBack: .displayFellBack
+        case .displayRecovered: .displayRecovered
+        case .windowsDriversInstalling: .windowsDriversInstalling
+        case .windowsDriversInstalled: .windowsDriversInstalled
+        case .windowsDriversNotInstalled: .windowsDriversNotInstalled
+        case .rosettaUnavailable: .rosettaUnavailable
+        case .rosettaRegistered: .rosettaRegistered
+        case .rosettaNotRegistered: .rosettaNotRegistered
+        case .guestRequest: .guestRequest
+        case .guestRequestsRefused: .guestRequestsRefused
+        case .guestRequestsLimited: .guestRequestsLimited
         }
     }
 }

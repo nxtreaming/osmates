@@ -2,7 +2,7 @@ import Foundation
 
 // Cut there, Windows can be left unable to start (ADR-0060).
 public struct ShutdownWait: Codable, Hashable, Sendable {
-    public enum Work: String, Codable, Sendable {
+    public enum Work: String, Codable, Sendable, CaseIterable {
         // Windows took the shutdown or restarted in it; the screen shows no update work.
         case shuttingDown
         case installingUpdates

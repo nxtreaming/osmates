@@ -70,6 +70,27 @@ public struct AuditParsedLine: Hashable, Sendable {
     public var intact: Bool
 }
 
+// A line of the trail as `audit show --json` prints it: the record's members and its hash (ADR-0130).
+public struct AuditTrailLine: Codable, Hashable, Sendable {
+    public var record: AuditRecord
+    public var hash: String
+
+    private enum CodingKeys: String, CodingKey {
+        case hash
+    }
+
+    public init(from decoder: any Decoder) throws {
+        record = try AuditRecord(from: decoder)
+        hash = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .hash)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        try record.encode(to: encoder)
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(hash, forKey: .hash)
+    }
+}
+
 public enum AuditLineProblem: Error, Hashable, Sendable {
     // No hash member at its end: a line cut short.
     case incomplete

@@ -5,7 +5,7 @@ import Foundation
 //
 // A spec is immutable once a network has been created from it; changing a reservation means creating a new network.
 public struct NetworkSpec: Codable, Hashable, Sendable {
-    public enum Mode: String, Codable, Sendable {
+    public enum Mode: String, Codable, Sendable, CaseIterable {
         // VMs reach each other, the host and, through NAT, the outside world.
         case shared
         // VMs reach each other and the host only.

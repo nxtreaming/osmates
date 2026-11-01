@@ -50,7 +50,7 @@ extension MicrophoneState {
 }
 
 // macOS's answer for the machine's worker.
-public enum MicrophoneAccess: String, Codable, Hashable, Sendable {
+public enum MicrophoneAccess: String, Codable, Hashable, Sendable, CaseIterable {
     case undetermined, granted, denied
 }
 

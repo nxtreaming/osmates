@@ -335,3 +335,17 @@ public struct ForwardStatus: Codable, Hashable, Sendable {
         self.dropped = dropped
     }
 }
+
+extension ForwardStatus.State: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case listening, unavailable, stopped
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .listening: .listening
+        case .unavailable: .unavailable
+        case .stopped: .stopped
+        }
+    }
+}

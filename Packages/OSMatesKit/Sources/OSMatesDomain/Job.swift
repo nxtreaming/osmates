@@ -143,7 +143,7 @@ extension GuestProcessRequest {
     }
 }
 
-public enum JobKind: String, Codable, Hashable, Sendable {
+public enum JobKind: String, Codable, Hashable, Sendable, CaseIterable {
     case createMachine = "create"
     case resumeCreation = "resume"
     case cloneMachine = "clone"
@@ -169,7 +169,7 @@ public enum MachineReadiness: String, Codable, Hashable, Sendable, CaseIterable 
     case agent
 }
 
-public enum JobState: String, Codable, Hashable, Sendable {
+public enum JobState: String, Codable, Hashable, Sendable, CaseIterable {
     case running, succeeded, failed, cancelled
 
     public var isFinal: Bool { self != .running }
@@ -404,7 +404,7 @@ public struct TransferResult: Codable, Hashable, Sendable {
 
 // Whether an operation is known to have had its effect, and how.
 public struct Verification: Codable, Hashable, Sendable, CustomStringConvertible {
-    public enum Status: String, Codable, Hashable, Sendable {
+    public enum Status: String, Codable, Hashable, Sendable, CaseIterable {
         case verified, unverified, failed
     }
 
@@ -429,5 +429,31 @@ extension StartOptions {
         ].compactMap(\.self)
         let drivers = installsDrivers ? ", installing Windows drivers," : ""
         return drivers + (parts.isEmpty ? "" : " without " + parts.joined(separator: " and "))
+    }
+}
+
+extension JobResult: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case machine, deleted, started, suspended, snapshot, reverted, process, run, transfer, clipboard, compaction
+        case diskGrowth, workspace, workspaceDiff
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .machine: .machine
+        case .deleted: .deleted
+        case .started: .started
+        case .suspended: .suspended
+        case .snapshot: .snapshot
+        case .reverted: .reverted
+        case .process: .process
+        case .run: .run
+        case .transfer: .transfer
+        case .clipboard: .clipboard
+        case .compaction: .compaction
+        case .diskGrowth: .diskGrowth
+        case .workspace: .workspace
+        case .workspaceDiff: .workspaceDiff
+        }
     }
 }

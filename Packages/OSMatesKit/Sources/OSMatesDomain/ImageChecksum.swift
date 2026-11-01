@@ -108,3 +108,16 @@ public enum ImageReference: Hashable, Sendable {
         }
     }
 }
+
+extension ImageChecksum: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case digest, list
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .digest: .digest
+        case .list: .list
+        }
+    }
+}

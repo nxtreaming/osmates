@@ -19,17 +19,36 @@ public struct APIDocument: Codable, Hashable, Sendable {
         }
     }
 
+    // What a command prints with --json and the flag it names.
+    public struct Alternative: Codable, Hashable, Sendable {
+        public var flag: String
+        public var output: JSONSchema
+
+        public init(flag: String, output: JSONSchema) {
+            self.flag = flag
+            self.output = output
+        }
+    }
+
     public struct Command: Codable, Hashable, Sendable {
         // Its path below `osmates`, such as "vm exec".
         public var command: String
         // Nil for a command without --json.
         public var form: JSONForm?
+        // One line's for a command whose form is lines.
+        public var output: JSONSchema?
+        public var alternative: Alternative?
         // The statuses it adds to the common ones, by name.
         public var exitStatuses: [String]
 
-        public init(command: String, form: JSONForm?, exitStatuses: [String]) {
+        public init(
+            command: String, form: JSONForm?, output: JSONSchema? = nil, alternative: Alternative? = nil,
+            exitStatuses: [String]
+        ) {
             self.command = command
             self.form = form
+            self.output = output
+            self.alternative = alternative
             self.exitStatuses = exitStatuses
         }
     }
@@ -39,16 +58,56 @@ public struct APIDocument: Codable, Hashable, Sendable {
         public var exitStatuses: [ExitStatusEntry]
         // The names every command may exit with.
         public var commonExitStatuses: [String]
+        // What a failure with --json prints last on standard error.
+        public var error: JSONSchema
 
-        public init(commands: [Command], exitStatuses: [ExitStatusEntry], commonExitStatuses: [String]) {
+        public init(
+            commands: [Command], exitStatuses: [ExitStatusEntry], commonExitStatuses: [String], error: JSONSchema
+        ) {
             self.commands = commands
             self.exitStatuses = exitStatuses
             self.commonExitStatuses = commonExitStatuses
+            self.error = error
+        }
+    }
+
+    public struct Tool: Codable, Hashable, Sendable {
+        public var name: String
+        // Nil for a tool that answers with text or images only (ADR-0130 point 7).
+        public var output: JSONSchema?
+
+        public init(name: String, output: JSONSchema?) {
+            self.name = name
+            self.output = output
+        }
+    }
+
+    public struct Resource: Codable, Hashable, Sendable {
+        public var uriTemplate: String
+        public var schema: JSONSchema
+
+        public init(uriTemplate: String, schema: JSONSchema) {
+            self.uriTemplate = uriTemplate
+            self.schema = schema
+        }
+    }
+
+    public struct MCP: Codable, Hashable, Sendable {
+        public var tools: [Tool]
+        // A failed call's structured content.
+        public var error: JSONSchema
+        public var resources: [Resource]
+
+        public init(tools: [Tool], error: JSONSchema, resources: [Resource]) {
+            self.tools = tools
+            self.error = error
+            self.resources = resources
         }
     }
 
     public var major: Int
     public var cli: CLI
+    public var mcp: MCP
     public var errorCodes: [String]
     public var errorKinds: [String]
 
@@ -62,11 +121,14 @@ public struct APIDocument: Codable, Hashable, Sendable {
         }
     }
 
-    public init(version: String, cli: CLI) throws {
+    public init(version: String, cli: CLI, mcp: MCP) throws {
         major = try Self.major(of: version)
         var cli = cli
         cli.commands.sort { $0.command < $1.command }
         self.cli = cli
+        var mcp = mcp
+        mcp.tools.sort { $0.name < $1.name }
+        self.mcp = mcp
         errorCodes = ServiceError.EncodedCase.allCases.map(\.rawValue).sorted()
         errorKinds = ProblemKind.allCases.map(\.rawValue)
     }

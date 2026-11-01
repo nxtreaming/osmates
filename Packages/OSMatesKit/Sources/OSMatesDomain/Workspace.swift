@@ -37,7 +37,7 @@ public struct WorkspaceRequest: Codable, Hashable, Sendable {
     }
 }
 
-public enum GitObjectFormat: String, Codable, Hashable, Sendable {
+public enum GitObjectFormat: String, Codable, Hashable, Sendable, CaseIterable {
     case sha1, sha256
 
     public var nameLength: Int {
@@ -129,7 +129,7 @@ public struct WorkspaceEntry: Codable, Hashable, Sendable {
 
 // A path the guest's copy changed against the manifest, as the agent reports it.
 public struct WorkspaceChange: Codable, Hashable, Sendable {
-    public enum Change: String, Codable, Hashable, Sendable {
+    public enum Change: String, Codable, Hashable, Sendable, CaseIterable {
         case added, modified, deleted
     }
 
@@ -209,7 +209,7 @@ public struct WorkspaceReport: Codable, Hashable, Sendable {
     }
 
     public struct Collision: Codable, Hashable, Sendable {
-        public enum Kind: String, Codable, Hashable, Sendable {
+        public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
             case `case`, normalization
         }
 

@@ -206,7 +206,7 @@ public struct GuestHostAnswer: Codable, Hashable, Sendable {
 // The machine's latest revert, whoever asked, and the latest restart its guest asked for (ADR-0131 point 11).
 public struct GuestNotice: Codable, Hashable, Sendable {
     public struct Revert: Codable, Hashable, Sendable {
-        public enum Who: String, Codable, Hashable, Sendable {
+        public enum Who: String, Codable, Hashable, Sendable, CaseIterable {
             case person, agent, guest
         }
 

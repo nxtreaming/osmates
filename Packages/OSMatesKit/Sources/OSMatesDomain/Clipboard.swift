@@ -22,7 +22,7 @@ public enum ClipboardSharing: String, Codable, Hashable, Sendable, CaseIterable 
 }
 
 // Who put what the guest's clipboard holds there: a program in the guest, the host's tools or the Mac's pasteboard.
-public enum ClipboardOrigin: String, Codable, Hashable, Sendable {
+public enum ClipboardOrigin: String, Codable, Hashable, Sendable, CaseIterable {
     case guest, host, mac
 }
 
@@ -30,7 +30,7 @@ public enum ClipboardPart: String, Codable, Hashable, Sendable, CaseIterable {
     case text, image, files
 }
 
-public enum ClipboardDirection: String, Codable, Hashable, Sendable {
+public enum ClipboardDirection: String, Codable, Hashable, Sendable, CaseIterable {
     case toGuest = "to-guest"
     case toMac = "to-mac"
 }
@@ -578,6 +578,25 @@ extension ClipboardError: CustomStringConvertible {
             "\(name.debugDescription) cannot be a file name in Windows; rename it on the Mac first."
         case .malformed(let reason):
             "The clipboard's content does not fit the protocol: \(reason)."
+        }
+    }
+}
+
+extension ClipboardChannel: EncodedCases {
+    public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case off, connecting, ready, waitingForSignIn, locked, unavailable, copying, failed
+    }
+
+    public var encodedCase: EncodedCase {
+        switch self {
+        case .off: .off
+        case .connecting: .connecting
+        case .ready: .ready
+        case .waitingForSignIn: .waitingForSignIn
+        case .locked: .locked
+        case .unavailable: .unavailable
+        case .copying: .copying
+        case .failed: .failed
         }
     }
 }

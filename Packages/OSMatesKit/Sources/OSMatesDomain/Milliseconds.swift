@@ -21,6 +21,11 @@ public struct Milliseconds: Codable, Hashable, Comparable, Sendable, CustomStrin
         .milliseconds(count)
     }
 
+    // As a sentence says it.
+    public var wholeSeconds: Int64 {
+        Int64((Double(count) / 1000).rounded())
+    }
+
     public init(from decoder: any Decoder) throws {
         count = try decoder.singleValueContainer().decode(Int64.self)
     }

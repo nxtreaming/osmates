@@ -347,7 +347,7 @@ public struct ForwardQuestion: Codable, Hashable, Sendable {
 
 // A copy across the Mac's boundary, which asks unless an allowed folder covers it.
 public struct CopyQuestion: Codable, Hashable, Sendable {
-    public enum Direction: String, Codable, Hashable, Sendable {
+    public enum Direction: String, Codable, Hashable, Sendable, CaseIterable {
         case toGuest = "to-guest"
         case toMac = "to-mac"
     }

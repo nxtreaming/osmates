@@ -1,7 +1,7 @@
 import Foundation
 
 // What a disk image the person hands over or names by URL holds, told by its content, never by its name (ADR-0090).
-public enum DiskImageFormat: String, Codable, Hashable, Sendable {
+public enum DiskImageFormat: String, Codable, Hashable, Sendable, CaseIterable {
     case qcow2, raw, asif, xz
 
     // How much of the file's start and end `detect` reads: ISO 9660's descriptor sits at 32 KiB, and the footers of VHD
