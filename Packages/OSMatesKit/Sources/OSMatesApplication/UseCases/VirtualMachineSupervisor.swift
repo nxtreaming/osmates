@@ -1643,9 +1643,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         } catch is DeadlineExceeded {
             throw notAnswering(id, call: call, after: bound, isInput: isInput)
         } catch let error as ServiceError {
-            // The agent's channel names no machine; its actions need the one this is (ADR-0104).
-            guard let name = records[id]?.status.name else { throw error }
-            throw error.naming(name)
+            // The agent's channel names no machine; its actions need the one this is, and its words the system that
+            // osmatesd's record gives (ADR-0104, ADR-0146).
+            guard let record = records[id] else { throw error }
+            throw error.naming(record.status.name, system: record.spec.guestSystem)
         }
     }
 

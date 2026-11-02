@@ -13,9 +13,9 @@ public struct VirtualMachineToolbox: MCPToolbox {
         it with job_cancel. Job ids, frame ids and names stay valid across calls and restarts of this server. \
         vm_exec runs programs as root (LocalSystem in Windows); vm_run does it in a throwaway clone. See the screen \
         with screen_capture (frame_id, zoom with region), screen_wait and screen_text (OCR with boxes), and drive it \
-        with input_actions and type_text; in Windows and macOS, screen_elements lists the controls with refs and \
-        boxes, and element_action acts on a ref. Coordinates are display pixels of what the display shows now, from \
-        the top-left corner, unless you pass coordinate_space "screenshot" with screenshot_width, or \
+        with input_actions and type_text; in Windows, macOS and a Linux desktop, screen_elements lists the controls \
+        with refs and boxes, and element_action acts on a ref. Coordinates are display pixels of what the display \
+        shows now, from the top-left corner, unless you pass coordinate_space "screenshot" with screenshot_width, or \
         "normalized_1000"; pass the frame_id of the screenshot they come from, and input_actions refuses a pointer \
         action once the display has shown another size since; after vm_resize or a "display shows" event, take a new \
         screenshot. Results say whether an effect was verified. A machine needs the person's permission, which \

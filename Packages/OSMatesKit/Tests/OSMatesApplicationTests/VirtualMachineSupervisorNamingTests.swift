@@ -5,19 +5,28 @@ import OSMatesTesting
 import Testing
 
 // ADR-0104: the agent's channel knows no machine; osmatesd names the one it answers for, so that the action can. The
-// agent said the screen is locked, which a macOS guest cannot tell a sign-in by itself, so the action says so.
+// agent said the screen is locked, which a macOS guest cannot tell a sign-in by itself, so the action says so. The
+// system comes from osmatesd's record of the machine, and a Linux guest's words say what a person does (ADR-0146).
 extension VirtualMachineSupervisorTests {
+    private func runWindows(in supervisor: VirtualMachineSupervisor) async throws -> VirtualMachineID {
+        var spec = Fixtures.spec(name: "dev")
+        spec.guestSystem = .windows
+        _ = try await supervisor.start(spec)
+        _ = try await supervisor.checkIn(spec.id, worker: 7, control: control)
+        try await supervisor.report(.running, detail: nil, for: spec.id)
+        return spec.id
+    }
+
     @Test func aLockedScreenReachesTheCallerWithTheMachinesName() async throws {
         let supervisor = makeSupervisor()
-        let machine = try await createMachine(in: supervisor)
-        _ = try await runMachine(machine, in: supervisor)
+        let machine = try await runWindows(in: supervisor)
         control.guest.session = GuestSessionState(isGraphical: true, user: "alice", isLocked: true)
 
         do {
-            _ = try await supervisor.guest(.clipboardState, in: machine.id)
+            _ = try await supervisor.guest(.clipboardState, in: machine)
             Issue.record("the clipboard was read")
         } catch let error as ServiceError {
-            #expect(error == .guestScreenLocked(machine: "dev", user: "alice"))
+            #expect(error == .guestScreenLocked(machine: "dev", user: "alice", system: .windows))
             let explanation = error.explanation
             #expect(explanation.actions == [.signIn(machine: "dev", locked: true)])
             #expect(
@@ -30,18 +39,46 @@ extension VirtualMachineSupervisorTests {
 
     @Test func aProgramForTheDesktopWithNobodySignedInNamesTheMachine() async throws {
         let supervisor = makeSupervisor()
-        let machine = try await createMachine(in: supervisor)
-        _ = try await runMachine(machine, in: supervisor)
+        let machine = try await runWindows(in: supervisor)
         control.guest.session = GuestSessionState(isGraphical: true, user: nil, showsLoginScreen: true)
 
-        await #expect(throws: ServiceError.guestNotSignedIn(machine: "dev", atScreen: nil, reason: nil)) {
+        await #expect(
+            throws: ServiceError.guestNotSignedIn(machine: "dev", atScreen: nil, reason: nil, system: .windows)
+        ) {
             _ = try await supervisor.guest(
                 .startProcess(
                     GuestProcessRequest(["notepad.exe"], runsOnDesktop: true), id: "00000000000000aa", again: false),
-                in: machine.id)
+                in: machine)
         }
         let actions = ServiceError.guestNotSignedIn(machine: "dev", atScreen: nil).explanation.actions
         #expect(actions == [.signIn(machine: "dev", locked: false)])
+    }
+
+    @Test func anAgentErrorIsNamedWithTheMachinesSystem() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await createMachine(in: supervisor)
+        _ = try await runMachine(machine, in: supervisor)
+        control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: true)
+
+        do {
+            _ = try await supervisor.guest(.clipboardState, in: machine.id)
+            Issue.record("the clipboard was read")
+        } catch let error as ServiceError {
+            #expect(error == .guestScreenLocked(machine: "dev", user: "dat", system: .linux))
+            #expect(error.explanation.suggestion == "Unlock it at the machine's window.")
+            #expect(error.explanation.actions.isEmpty)
+        }
+        control.guest.session = GuestSessionState(isGraphical: true, user: nil, showsLoginScreen: true)
+        do {
+            _ = try await supervisor.guest(.clipboardState, in: machine.id)
+            Issue.record("the clipboard was read")
+        } catch let error as ServiceError {
+            #expect(error == .guestNotSignedIn(machine: "dev", atScreen: nil, reason: nil, system: .linux))
+            #expect(error.explanation.actions.isEmpty)
+        }
+        #expect(
+            ServiceError.guestNotSignedIn(machine: nil, atScreen: nil).naming("dev", system: .linux)
+                == .guestNotSignedIn(machine: "dev", atScreen: nil, system: .linux))
     }
 
     // The worker refuses a frame its display has left without the machine's name; an agent's session gets it, and

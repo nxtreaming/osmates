@@ -671,14 +671,14 @@ public final class GuestAgentClient: GuestAgent {
         }
     }
 
-    // MARK: - Accessibility (ADR-0058, ADR-0081)
+    // MARK: - Accessibility (ADR-0058, ADR-0081, ADR-0146)
 
     // The agent answers by the request's timeout, and its helper gives up on a stuck provider 2 seconds after it.
     static let accessibilityMargin = Duration.seconds(15)
 
-    public func accessibilityTree(_ request: AccessibilityTreeRequest, epoch: UInt64) async throws
-        -> AccessibilityTree
-    {
+    public func accessibilityTree(
+        _ request: AccessibilityTreeRequest, epoch: UInt64, display: (width: Int, height: Int)
+    ) async throws -> AccessibilityTree {
         let params = TreeParams(
             scope: request.scope.rawValue, ref: request.ref, maxDepth: request.maximumDepth,
             maxElements: request.maximumElements, offscreen: request.includesOffscreen,
@@ -695,8 +695,13 @@ public final class GuestAgentClient: GuestAgent {
                 }
                 return truncation
             }
+            // A Wayland desktop gives no screen positions: no box, and the size shown.
+            if message.display == nil, message.elements.contains(where: { $0.box != nil }) {
+                throw AccessibilityError.invalidTree("a box without a display")
+            }
+            let shown = message.display.map { ($0.width, $0.height) } ?? display
             let tree = AccessibilityTree(
-                displayWidth: message.display.width, displayHeight: message.display.height, scope: scope,
+                displayWidth: shown.0, displayHeight: shown.1, scope: scope,
                 elements: try message.elements.map { try $0.element() }, walked: message.walked,
                 listed: message.listed, truncation: truncation, elapsed: .milliseconds(message.elapsedMs))
             try tree.validate(against: request)
@@ -1338,7 +1343,7 @@ private struct TreeMessage: Decodable {
         let height: Int
     }
 
-    let display: Display
+    let display: Display?
     let scope: String
     let elements: [ElementMessage]
     let walked: Int

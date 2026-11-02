@@ -78,8 +78,17 @@ public enum ServiceErrorSamples {
             [
                 .guestNotSignedIn(machine: machine, atScreen: nil, reason: "no one is signed in"),
                 .guestNotSignedIn(machine: machine, atScreen: user, reason: nil),
+                .guestNotSignedIn(
+                    machine: machine, atScreen: nil, reason: "no one is signed in at the screen", system: .linux),
+                .guestNotSignedIn(
+                    machine: machine, atScreen: nil, reason: "the login screen shows", system: .linux, loginScreen: true
+                ),
             ]
-        case .guestScreenLocked: [.guestScreenLocked(machine: machine, user: user)]
+        case .guestScreenLocked:
+            [
+                .guestScreenLocked(machine: machine, user: user),
+                .guestScreenLocked(machine: machine, user: user, system: .linux),
+            ]
         case .guestPromptShows: [.guestPromptShows(machine: machine, user: user)]
         case .guestAccessibilityNotAllowed: [.guestAccessibilityNotAllowed(.accessibility)]
         case .staleElement: [.staleElement(ref: "kqzxw41", reason: "the window closed")]

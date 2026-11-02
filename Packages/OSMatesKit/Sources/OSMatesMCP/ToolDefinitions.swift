@@ -754,16 +754,16 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "screen_elements", title: "List the controls on a virtual machine's screen",
             description: """
-                Lists the controls of a guest's windows, through UI Automation in Windows and AX in macOS, one line \
-                per element indented by depth: its role, name, value, ref, box [x0, y0, x1, y1] in coordinate_space, \
-                states and actions. Each read gives new refs, which act with element_action until their element \
-                changes or goes, the guest agent connects again, 10 minutes pass with no element request, or 4096 \
-                newer refs push them out; boxes go to input_actions as they are. A window out of reach (elevated in \
-                Windows, another user's in macOS) shows as denied and a hung one as unresponsive, without their \
-                controls; a User Account Control prompt or a locked screen fails the call. macOS asks a person once \
-                to allow OSMates Agent, and clones of the machine keep it; until then the call fails saying so while \
-                macOS shows its request on the machine's screen, which you leave to the person: do not click or type \
-                into it. Linux guests do not have it yet.
+                Lists the controls of a guest's windows, through UI Automation in Windows, AX in macOS and AT-SPI on a \
+                Linux desktop, one line per element indented by depth: its role, name, value, ref, box [x0, y0, x1, \
+                y1] in coordinate_space, states and actions. Each read gives new refs, which act with element_action \
+                until their element changes or goes, the guest agent connects again, 10 minutes pass with no element \
+                request, or 4096 newer refs push them out; boxes go to input_actions as they are. A window out of \
+                reach (elevated in Windows, another user's in macOS) shows as denied and a hung one as unresponsive, \
+                without their controls; a User Account Control prompt or a locked screen fails the call. macOS asks a \
+                person once to allow OSMates Agent, and clones of the machine keep it; until then the call fails \
+                saying so while macOS shows its request on the machine's screen, which you leave to the person: do not \
+                click or type into it. A Linux Wayland desktop gives no boxes.
                 """,
             inputSchema: object(
                 [
@@ -794,12 +794,12 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "element_action", title: "Act on a control of a virtual machine",
             description: """
-                Acts on an element by a ref from screen_elements, through UI Automation in Windows and AX in macOS, \
-                without keys or clicks: invoke presses a button or a menu item, or else toggles, selects or expands \
-                it; toggle, expand, collapse and select use their own pattern; set_value puts value in a field, or a \
-                number in a slider; focus gives it the keyboard focus; scroll_into_view scrolls it into view. It says \
-                whether the effect was verified, and shows the element after. A ref whose element changed or went \
-                fails as stale: read the elements again.
+                Acts on an element by a ref from screen_elements, through UI Automation in Windows, AX in macOS and \
+                AT-SPI on a Linux desktop, without keys or clicks: invoke presses a button or a menu item, or else \
+                toggles, selects or expands it; toggle, expand, collapse and select use their own pattern; set_value \
+                puts value in a field, or a number in a slider; focus gives it the keyboard focus; scroll_into_view \
+                scrolls it into view. It says whether the effect was verified, and shows the element after. A ref \
+                whose element changed or went fails as stale: read the elements again.
                 """,
             inputSchema: object(
                 [

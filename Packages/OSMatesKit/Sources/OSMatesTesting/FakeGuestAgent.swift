@@ -1625,7 +1625,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         }
     }
 
-    // MARK: - Accessibility (ADR-0058)
+    // MARK: - Accessibility (ADR-0058, ADR-0146)
 
     // The tree the agent answers, with the display size of each answer in turn, the last for every later one.
     public var accessibilityTree: AccessibilityTree {
@@ -1644,8 +1644,15 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         set { state.withLock { $0.accessibility.results = newValue } }
     }
 
-    // Both methods answer this, as -32007 in Linux, -32008 while a prompt shows, or -32011 before macOS allows
-    // OSMates Agent.
+    // A Linux Wayland desktop, which gives no screen positions: the tree comes without a display or boxes, and takes the
+    // size the worker shows (ADR-0146).
+    public var accessibilityWithoutPositions: Bool {
+        get { state.withLock { $0.accessibility.withoutPositions } }
+        set { state.withLock { $0.accessibility.withoutPositions = newValue } }
+    }
+
+    // Both methods answer this, as -32007 in a Linux guest without a desktop, -32008 while a prompt shows, or -32011
+    // before macOS allows OSMates Agent.
     public var accessibilityRefusal: ServiceError? {
         get { state.withLock { $0.accessibility.refusal } }
         set { state.withLock { $0.accessibility.refusal = newValue } }
@@ -1679,16 +1686,21 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         state.withLock { $0.accessibility.acts }
     }
 
-    public func accessibilityTree(_ request: AccessibilityTreeRequest, epoch: UInt64) async throws
-        -> AccessibilityTree
-    {
+    public func accessibilityTree(
+        _ request: AccessibilityTreeRequest, epoch: UInt64, display shown: (width: Int, height: Int)
+    ) async throws -> AccessibilityTree {
         try checkConnected()
         return try state.withLock { state in
             if let refusal = state.accessibility.refusal { throw refusal }
             state.accessibility.trees.append((request, epoch))
             state.accessibility.epoch = epoch
             var tree = state.accessibility.tree.listing(for: request)
-            if let display = state.accessibility.displays.first {
+            if state.accessibility.withoutPositions {
+                (tree.displayWidth, tree.displayHeight) = shown
+                for index in tree.elements.indices {
+                    tree.elements[index].box = nil
+                }
+            } else if let display = state.accessibility.displays.first {
                 (tree.displayWidth, tree.displayHeight) = display
                 if state.accessibility.displays.count > 1 {
                     state.accessibility.displays.removeFirst()
@@ -1805,6 +1817,7 @@ struct FakeAccessibility: Sendable {
     var displays: [(width: Int, height: Int)] = []
     var results: [ElementActionKind: ElementActionResult] = [:]
     var refusal: ServiceError?
+    var withoutPositions = false
     var holdsActs = false
     var held: [CheckedContinuation<Void, Never>] = []
     var heldCount = 0

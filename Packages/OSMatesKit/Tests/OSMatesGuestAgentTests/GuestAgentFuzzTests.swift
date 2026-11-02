@@ -310,7 +310,8 @@ enum AgentRepliesFuzz {
         case .tree:
             [
                 Call(name: "accessibility/tree") {
-                    let tree = try await $0.accessibilityTree(AccessibilityTreeRequest(), epoch: 1)
+                    let tree = try await $0.accessibilityTree(
+                        AccessibilityTreeRequest(), epoch: 1, display: (width: 1280, height: 800))
                     // The worker's reads of a checked tree, and comparisons that pair, add, remove and change
                     // (ADR-0142).
                     let interactive = tree.interactive()
@@ -420,6 +421,15 @@ enum AgentRepliesFuzz {
             bytes.bytes([UInt8](message.data))
         }
         return bytes.bytes
+    }
+
+    static func withoutDisplay(_ tree: [String: Any], boxes: Bool) -> [String: Any] {
+        var tree = tree
+        tree["display"] = nil
+        if !boxes, let elements = tree["elements"] as? [[String: Any]] {
+            tree["elements"] = elements.map { element in element.filter { $0.key != "box" } }
+        }
+        return tree
     }
 
     static var seeds: [FuzzSeed] {
@@ -557,6 +567,9 @@ enum AgentRepliesFuzz {
                         result(4, ["total": pixels.count, "sha256": sha256(pixels)], pixels),
                     ])),
             FuzzSeed("tree", program(.tree, [result(2, tree)])),
+            // A Wayland desktop's tree, which has no display; with a box it breaks the protocol (ADR-0146).
+            FuzzSeed("tree-without-display", program(.tree, [result(2, withoutDisplay(tree, boxes: false))])),
+            FuzzSeed("tree-without-display-with-box", program(.tree, [result(2, withoutDisplay(tree, boxes: true))])),
             FuzzSeed(
                 "tunnel",
                 program(

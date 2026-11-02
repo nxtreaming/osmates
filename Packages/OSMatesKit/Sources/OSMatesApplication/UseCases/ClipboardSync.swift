@@ -385,7 +385,7 @@ public actor ClipboardSync {
         case ServiceError.guestNotSignedIn:
             user = nil
             followWindow()
-        case ServiceError.guestScreenLocked(_, let user):
+        case ServiceError.guestScreenLocked(_, let user, _):
             self.user = user
             isLocked = true
             followWindow()

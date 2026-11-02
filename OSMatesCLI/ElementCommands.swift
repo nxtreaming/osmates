@@ -4,12 +4,14 @@ import OSMatesApplication
 import OSMatesDomain
 import OSMatesMCP
 
-// The controls of a machine's windows, through UI Automation in Windows and AX in macOS, and actions on them by ref
-// (ADR-0058, ADR-0081).
+// The controls of a machine's windows, through UI Automation in Windows, AX in macOS and AT-SPI on a Linux desktop, and
+// actions on them by ref (ADR-0058, ADR-0081, ADR-0146).
 extension VirtualMachineCommand {
     struct Elements: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Print the controls of a Windows or macOS machine, each with its ref and box in display pixels.",
+            abstract:
+                "Print the controls of a Windows, macOS or Linux desktop machine, each with its ref and box in display "
+                + "pixels.",
             discussion: """
                 Each line is an element, indented by depth: its role, name, value, ref, box [x0, y0, x1, y1], states \
                 and actions. Refs are new at every read; act on them with `osmates vm act`. --mode interactive lists \
@@ -17,7 +19,8 @@ extension VirtualMachineCommand {
                 read further with --ref, and --since a read id lists only what changed since that read: + added, ~ \
                 changed, - removed. The guest's text is printed with its control characters escaped. Windows reads \
                 them through UI Automation, macOS through AX once a person at the machine allows OSMates Agent in its \
-                Privacy & Security settings, which clones of the machine keep.
+                Privacy & Security settings, which clones of the machine keep, and a Linux desktop through AT-SPI, \
+                without boxes on Wayland.
                 """)
 
         enum Scope: String, ExpressibleByArgument, CaseIterable {
@@ -102,7 +105,9 @@ extension VirtualMachineCommand {
 
     struct Act: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Act on a control of a Windows or macOS machine by the ref `osmates vm elements` printed.",
+            abstract:
+                "Act on a control of a Windows, macOS or Linux desktop machine by the ref `osmates vm elements` "
+                + "printed.",
             discussion: """
                 invoke presses a button or a menu item, or else toggles, selects or expands it; set-value takes the \
                 value, or - to read it from standard input. It sends no keys or clicks, and prints whether the effect \

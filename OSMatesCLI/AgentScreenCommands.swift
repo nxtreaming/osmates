@@ -172,7 +172,8 @@ struct AgentReadText: AgentToolCommand {
 
 struct AgentElements: AgentToolCommand {
     static let configuration = CommandConfiguration(
-        commandName: "elements", abstract: "List the controls on the screen, with refs and boxes, in Windows and macOS."
+        commandName: "elements",
+        abstract: "List the controls on the screen, with refs and boxes, in Windows, macOS and a Linux desktop."
     )
     static let tool: String? = "screen_elements"
 
