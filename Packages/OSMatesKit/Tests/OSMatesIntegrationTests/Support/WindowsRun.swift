@@ -117,6 +117,7 @@ final class WindowsRun {
     private(set) var name: String
     private(set) var base: WindowsBase?
     private(set) var origin: WindowsBaseManifest?
+    // As the run first saw it, for its id.
     private(set) var machine: MachineConfiguration?
     private(set) var madeHere = false
     private(set) var eventsBefore: UInt64 = 0
@@ -146,12 +147,17 @@ final class WindowsRun {
         self.name = name ?? "it-win-\(id)"
     }
 
+    // As config.json holds it now: osmatesd and the steps write it while the run goes on.
     func configuration() throws -> MachineConfiguration {
-        try #require(machine, "\(name) has no configuration: install did not run")
+        try MachineConfiguration.decode(Data(contentsOf: try bundle.configuration))
     }
 
     var bundle: MachineBundle {
-        get throws { MachineBundle(library: WindowsLibrary.folder, id: try configuration().id) }
+        get throws {
+            MachineBundle(
+                library: WindowsLibrary.folder,
+                id: try #require(machine, "\(name) has no configuration: install did not run").id)
+        }
     }
 
     var spec: VirtualMachineSpec {
@@ -173,10 +179,6 @@ final class WindowsRun {
         machine = configuration
         madeHere = true
         madeStamp = try WindowsLibrary.stamp(of: try bundle.rootDisk)
-    }
-
-    func reload() throws {
-        machine = try MachineConfiguration.decode(Data(contentsOf: try bundle.configuration))
     }
 
     // When the installation ended on the Mac's clock: the end of `vm create`'s disk, or of the base's. A kept clone
@@ -515,28 +517,41 @@ final class WindowsRun {
         }
     }
 
-    // The user's desktop is on the screen: signed in at the login or the locked screen, and the display woken, which
-    // the power plan turns off after 5 minutes without input.
+    // The user's desktop is on the screen: signed in at the login or the locked screen, the shell up and the screen
+    // awake, which the power plan turns off after 5 minutes without input. A pointer move wakes it: Shift five times
+    // in a row asks for Sticky Keys.
     func showsTheDesktop(within limit: Duration = .seconds(300)) async throws {
         let deadline = SuspendingClock.now + limit
         var signedIn = false
         var signIns = 0
         var woken = SuspendingClock.now
+        var moves = 0
         while SuspendingClock.now < deadline {
-            if (try? environment.screenText(of: name).contains("Search")) == true { return }
             let screen = (try? environment.run(environment.cli, "vm", "info", name)) ?? ""
             if !signedIn, screen.contains("Screen: the login screen shows") || screen.contains("screen is locked") {
                 signIns += 1
                 signedIn = try signsIn(attempt: signIns)
-            } else if screen.contains(" is signed in"), SuspendingClock.now - woken > .seconds(20) {
-                _ = try? environment.run(environment.cli, "vm", "key", name, "shift")
-                woken = SuspendingClock.now
+            } else if screen.contains(" is signed in") {
+                if (try? environment.screenText(of: name).isEmpty) == false, hasTheShell() { return }
+                if SuspendingClock.now - woken > .seconds(20) {
+                    _ = try? environment.run(environment.cli, "vm", "move", name, moves % 2 == 0 ? "200" : "210", "200")
+                    moves += 1
+                    woken = SuspendingClock.now
+                }
             }
             try await Task.sleep(for: .seconds(2), clock: .suspending)
         }
         let screen = (try? environment.screenText(of: name)) ?? ""
         throw CommandFailure(
             command: "vm text \(name)", output: "the desktop did not show in \(Int(limit.seconds)) s: \(screen)")
+    }
+
+    private func hasTheShell() -> Bool {
+        (try? environment.guestOutput(
+            name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
+            "@(Get-Process explorer -ErrorAction SilentlyContinue | ? SessionId -eq (Get-Process -Id $PID).SessionId)"
+                + ".Count"))
+            .flatMap { Int($0) }.map { $0 > 0 } ?? false
     }
 
     private func signsIn(attempt: Int) throws -> Bool {

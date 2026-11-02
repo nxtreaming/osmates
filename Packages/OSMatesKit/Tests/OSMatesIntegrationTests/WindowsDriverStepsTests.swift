@@ -260,7 +260,8 @@ extension IntegrationTests.Windows {
             try environment.guestOutput(
                 name, "powershell.exe", "-NoProfile", "-Command",
                 "@(Get-PnpDevice -PresentOnly | ? InstanceId -like 'PCI\\VEN_1AF4&DEV_1050*').Count") == "0")
-        let resize = environment.failure(["vm", "resize", name, "1600x1000"])
+        // The machine's own size passes the size rule, so only the basic display can refuse it.
+        let resize = environment.failure(["vm", "resize", name, "\(display.width)x\(display.height)"])
         #expect(
             resize?.contains("runs on its basic display, which keeps the firmware's size") == true, "\(resize ?? "")")
         let suspend = environment.failure(["vm", "suspend", name])

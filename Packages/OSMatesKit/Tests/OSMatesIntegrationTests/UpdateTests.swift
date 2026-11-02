@@ -453,19 +453,8 @@ extension IntegrationTests {
             } else {
                 #expect(installed == nil, "\(startEvents)")
             }
-            // `--wait agent` answers once the base's clone has the app's driver set, whose pass that first start's
-            // restart can cut and the next hand-out finishes (ADR-0114); then the account signs in by itself
-            // (ADR-0055 point 1).
-            try #require(
-                try await earlier.eventually(timeout: .seconds(600), every: .seconds(2)) {
-                    let events = try earlier.events(of: name, after: cloned)
-                    guard let restarted = events.lastIndex(where: { $0.contains("the guest restarted") }) else {
-                        return false
-                    }
-                    return events[restarted...].contains { $0.contains(" is signed in") }
-                        && (try? earlier.guestOutput(name, options: ["--desktop"], "whoami.exe")) != nil
-                }, "the clone's first start restarts Windows, signs in and runs a desktop program")
             let windows = IntegrationTests.Windows()
+            try await windows.settlesAfterItsFirstStart(name, after: cloned, in: earlier)
             func power(_ script: String, in copy: IntegrationEnvironment) throws -> String {
                 try copy.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", script)
             }
@@ -481,20 +470,23 @@ extension IntegrationTests {
             try earlier.run(earlier.cli, "vm", "type", name, "--method", "keys", text)
             #expect(try await windows.settledText(of: document, in: name, environment: earlier) == text)
             try UpdateSwap.writeMarker(name, value: "before", system: .windows, in: earlier)
-            let sleeper = try power(
-                "(Start-Process -PassThru -WindowStyle Hidden powershell.exe -ArgumentList '-NoProfile','-Command',"
-                    + "'Start-Sleep 3600').Id", in: earlier)
+            let sleeper = try windows.startsAProcess("Start-Sleep 3600", in: name, earlier)
+            #expect(
+                try power("(Get-Process -Id \(sleeper)).Id", in: earlier) == sleeper,
+                "the sleeper outlives the exec that started it")
             // Uptime, as SuspendTests checks a resume: LastBootUpTime moves when the clock is set after the resume.
             let uptime = try #require(Int64(try power("[Environment]::TickCount", in: earlier)))
             let suspending = ContinuousClock.now
             let (earlierAgent, nextAgent) = (
                 try environment.appAgent(for: .windows), try swap.next.appAgent(for: .windows)
             )
-            let report = try swap.report()
-            #expect(report.plan.items.contains { $0.name == name })
 
             let beforeSwap = try earlier.lastEvent(of: name)
             let swapped = try swap.swap()
+            let report = try swap.report()
+            #expect(
+                report.plan.items.contains { $0.name == name && $0.kind == "machine" && $0.holds },
+                "the plan once B is in place: \(report.plan.items)")
             let started = ContinuousClock.now
             let finished = try swap.finish()
             print("The Windows clone's update took \(ContinuousClock.now - started).")
@@ -505,7 +497,7 @@ extension IntegrationTests {
             let later = try #require(Int64(try power("[Environment]::TickCount", in: next)))
             let since = Int64((ContinuousClock.now - suspending) / .milliseconds(1))
             #expect(later >= uptime && later - uptime < since + 30_000, "uptime \(uptime) ms, then \(later) ms")
-            #expect(try power("(Get-Process -Id \(sleeper)).Id", in: next) == sleeper)
+            #expect(try power("(Get-Process -Id \(sleeper)).Id", in: next) == sleeper, "the sleeper after the resume")
             let kept = try await windows.settledText(
                 of: try await windows.notepadsDocument(name, in: next), in: name, environment: next)
             #expect(kept == text, "Notepad after the update: \(IntegrationTests.Windows.firstDifference(kept, text))")
