@@ -123,8 +123,13 @@ document against the fuzz corpus.
   ([ADR-0088](adr/0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md)); files a guest hands the
   Mac: folder pulls, clipboard files, files dragged out of the window ([ADR-0043](adr/0043-shared-folders.md),
   [ADR-0045](adr/0045-clipboard.md)), writes into shares, and applied workspace patches
-  ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md)).
+  ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md)); the console log of a desktop creation's set-up
+  boot, whose tail `osmatesd` reads at most once a second
+  ([ADR-0136](adr/0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md)).
 - Entry points: `OSMatesDomain/GUIDPartitionTable.swift` through `FileMachineStore.growthPlan`;
+  `OSMatesDomain/DesktopSetUpReport.swift`, which takes only whole `OSMATES-DESKTOP ` lines of the last 16 KiB, a
+  progress clamped to 100 and failure words of printable ASCII cut at 200, which the creation's failure keeps as the
+  guest's;
   `OSMatesPlatform/HostFilesFromGuest.swift`, which unpacks a guest's tar with `/usr/bin/tar -x` without `-P` in a
   staging folder and moves it in, and `OSMatesPlatform/GuestFileQuarantine.swift`.
 - Process: `osmatesd` for pulls, `run --copy-out` and `vm clipboard read --files`, the worker for drags and the
@@ -373,6 +378,7 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | The TPM's FIFO interface | `OSMatesHypervisor/TPMInterface.swift` | the guest | worker, vCPU and the TPM's queue | the machine | `tpm-fifo` |
 | TPM commands, into libtpms as OSMates links it | `OSMatesTPM/TPM.swift` | the guest | worker, the TPM's queue | the machine | `tpm-commands` |
 | Console lines and the kernel faults they tell of | `OSMatesApplication/ConsoleFaults.swift`, `OSMatesDomain/GuestKernelFault.swift` | the guest | worker, vCPU or the console's reader | the machine | `console-faults` |
+| The console lines of a desktop creation's set-up: progress, installed, the failure's words | `OSMatesDomain/DesktopSetUpReport.swift` | the guest | `osmatesd` | the creation | `desktop-setup-console` |
 | The agent's frames | `OSMatesGuestAgent/GuestAgentChannel.swift` | the guest's agent | worker | the machine | `agent-frames` |
 | The agent's hello and replies: guest info, files, processes, clipboard text and BGRA images, accessibility trees, tunnels, shares, disks, network checks, USB controllers, sessions, drags, keyboard layouts, Rosetta's registration, a macOS guest's locale | `OSMatesGuestAgent/GuestAgentChannel.swift`, `GuestAgentClient.swift`, `ClipboardPixels.swift` | the guest's agent | worker | the machine | `agent-replies` |
 | The workspace stream and the patch made of it | `OSMatesDomain/WorkspaceStream.swift`, `GitPatch.swift` | the guest's agent | `osmatesd` | requests in flight | `workspace-stream` |

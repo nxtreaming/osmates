@@ -92,7 +92,7 @@ Gemini CLI's `includeTools`, Claude Code's permissions) name tools.
    either, since profiles and the clients' allow lists name them. `everyToolDeclaresItsOperations` holds the kinds;
    review holds the rest.
 6. **CI.** The unit tests in `make test`, which CI's Unit tests step runs, hold all of it. `toolsListFitsItsBudget`
-   prints a line a profile, such as `::notice title=tools/list budget::full: 57117 of 64000 bytes, 40 tools; largest
+   prints a line a profile, such as `::notice title=tools/list budget::full: 57308 of 64000 bytes, 40 tools; largest
    input_actions 5695 of 8000`, which GitHub Actions shows as an annotation of the run. Past a ceiling the line
    starts `::error` and the test fails, so the pull request's check fails. No job or script is added.
 7. **Moving a limit.** A ceiling or a character limit moves only by amending this ADR with the reason. Near one,

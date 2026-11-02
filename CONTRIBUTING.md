@@ -179,6 +179,12 @@ qcow2 fixtures with Homebrew's `qemu-img` and `qemu-io`; the fixtures are commit
 `scripts/make-import-fixtures.sh` makes the import's committed VMDK and qcow2 fixtures with `qemu-img` 11 and refuses
 another major version; with a folder and a size in MiB it makes the host cross-check's set outside the repository,
 which `ImportCrossCheckTests` reads when `OSMATES_IMPORT_CROSSCHECK` names that folder.
+`IntegrationTests.LinuxDesktop` makes desktop machines one at a time and deletes each at its end: `debian-13-desktop`
+from the catalog, with Xfce on X11, in about 25 minutes, and GNOME on Ubuntu 26.04 and KDE Plasma on Fedora 44, both on
+Wayland, from the plain images with the user-data fixtures in `Tests/OSMatesIntegrationTests/Fixtures`, about 45 minutes
+each, about 115 in all. Each creation downloads its packages from Debian's, Ubuntu's or Fedora's mirror. Its MCP rows
+read the screen with text recognition and click and type in the guest only, never on the Mac
+([ADR-0136](docs/adr/0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md)).
 `IntegrationTests.WindowsImport` makes another app's Windows machine from a throwaway clone of the base
 `OSMATES_WINDOWS_BASE` names, with BitLocker protecting C: and the virtio drivers and the agent removed, deletes the
 clone before its import and the import at its end: a prepared VMDK folder with a VMX file, an unprepared `.hdd` folder,

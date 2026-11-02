@@ -16,6 +16,26 @@ The images are Debian 13, Ubuntu 26.04 LTS and Fedora 44. Debian 13 is the defau
 - cloud-init adds an account named after you, with sudo and the SSH keys you pass. `--user` picks another name.
 - `--wait agent` returns once the guest agent answers. It prints the guest's addresses, and whether it reaches the internet, resolves names and has its clock set.
 
+## Create a desktop machine
+
+`debian-13-desktop` is Debian 13 with the Xfce desktop on X11, Firefox ESR and a terminal. It's made for agents that work through the screen, and for you:
+
+```sh
+osmates vm create desk --image debian-13-desktop
+osmates vm start desk
+```
+
+- Its creation downloads Debian's image, then boots the machine once to install the desktop: a few minutes, and about 331 MB of packages from Debian's mirror. The creator shows Installing the desktop with how far it is. Without a network the creation fails, with the guest's words.
+- It always has a display, which a desktop needs, and is never Headless. It starts at 1280 x 800; `--display` picks another size.
+- It signs in by itself at every start. The account has no password, as on every library Linux machine, and SSH keys work as usual.
+- It never locks and never sleeps. Lock Screen and Ctrl+Alt+L do nothing, the screen doesn't blank, and Suspend is greyed in the Log Out dialog. The power button, and `vm stop`, shut it down.
+- Log Out and Switch User leave it at the login screen, which the account can't pass. `osmates vm info` then says the login screen shows. Stop and start the machine, or run `osmates vm exec desk -- systemctl restart lightdm`, and it signs in again.
+- `osmates vm exec desk --desktop -- firefox-esr` runs a program on the desktop, as the signed-in user, with the session's display. A program that hands its window to one already open, such as a second Firefox, exits at once.
+- `osmates vm resize desk 1600x900`, and resizing its window, change the desktop's mode. Widths go in steps of 8.
+- A second desktop is fastest as a clone: `osmates vm clone desk desk-2` takes seconds and installs nothing.
+
+Your user-data runs before the desktop is installed. To undo what the image sets, as root in the guest: `rm /etc/apt/preferences.d/osmates-desktop` lets a screen locker install, and `systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target` brings sleep back.
+
 ## Make one from any disk image
 
 `--image` also takes the path of an arm64 disk image, or its https URL:
@@ -108,11 +128,13 @@ osmates ssh dev
 
 ## Give it a display
 
-Library Linux machines are servers with a console, marked Headless. `--display` gives a new machine a screen, a keyboard and a pointer:
+The plain library images, `debian-13`, `ubuntu-26.04` and `fedora-44`, make servers with a console, marked Headless. `--display` gives a new machine a screen, a keyboard and a pointer:
 
 ```sh
 osmates vm create desk --display 1600x900
 ```
+
+A console keeps the mode it chose at its start: after `vm resize`, it shows inside the new size with bars around it. A [desktop machine](#create-a-desktop-machine) changes its mode, and widths on a Linux display go in steps of 8.
 
 A Linux machine with a display saves its memory only while its guest drives the USB controller of that keyboard and pointer. The library's images do. Without that driver, Suspend shuts the machine down, and snapshots keep its disks only.
 

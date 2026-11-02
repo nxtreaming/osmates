@@ -13,6 +13,9 @@
   comes from a disk image the person hands over or names by an https URL with a checksum, every image unpacks in a
   process of its own with every field bounded, a machine's disk is at least its image's size, rounded up to a MiB,
   and the seed joins the person's user-data to OSMates' own.
+  Points 1 and 7 are amended by [ADR-0136](0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md): a
+  catalog template names the image it downloads, so `debian-13-desktop` takes Debian's, and a desktop template adds its
+  parts to OSMates' part of the seed.
 - Date: 2026-10-07
 - Evidence: probe [P1](../spikes/probes/p1), `IntegrationTests.CloudImages`, `OSMatesImagesTests` (with
   `VendorImageTests` on Debian's archive and Ubuntu's qcow2 image, and `OpenPGPTests` on Ubuntu's and Fedora's

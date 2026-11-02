@@ -207,6 +207,7 @@ The tools cover machines, snapshots, programs, files, workspaces and the clipboa
 - Agents sign in with the password in your Keychain, through `vm_sign_in`. It never appears in a tool result.
 - Keys and buttons a session holds go up when its program exits, `osmates mcp` or the agent above `osmates agent`, even when it's killed. An action that's still on its way then is dropped. An `osmates agent` command stopped with Control-C, `SIGTERM` or `SIGHUP` lets its held keys go first.
 - `vm_create` also makes a Linux machine from an arm64 disk image: an https URL with its `checksum`, or a file on your Mac. `user_data` takes cloud-init user-data.
+- For computer use on Linux, `vm_create` with image `debian-13-desktop` makes a desktop that signs in by itself and never locks or sleeps. `vm_exec` with `desktop` runs a program there as the signed-in user, and `vm_resize` changes its mode. See [Linux machines](linux.md#create-a-desktop-machine).
 - `vm_import` brings in a Windows machine from another Mac app, in the full profile only. `check` reads it without creating anything. You approve its path each time.
 
 ## What the guest returns
