@@ -71,9 +71,9 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
 | M7 | 1 | 9 | 1 | 4 | 0 | 15 |
 | M8 | 1 | 0 | 8 | 4 | 0 | 13 |
 | M9 | 0 | 0 | 0 | 4 | 0 | 4 |
-| Lỗi và nợ kỹ thuật | 25 | 20 | 2 | 10 | 3 | 60 |
+| Lỗi và nợ kỹ thuật | 25 | 21 | 2 | 10 | 3 | 61 |
 | Chân trời | 0 | 0 | 0 | 16 | 0 | 16 |
-| Tổng | 62 | 87 | 23 | 77 | 3 | 252 |
+| Tổng | 62 | 88 | 23 | 77 | 3 | 253 |
 
 - Task tạm dừng tính vào "Chưa làm".
 
@@ -85,7 +85,7 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
   - PR #133 hiện stderr của CLI khi lệnh của UI test lỗi, nên lượt sau sẽ nêu nguyên nhân.
   - Khoảng 35 task còn chờ UI test hay kiểm tay của chủ dự án.
 - Kiểm guest macOS chưa pass từ lượt chạy nhóm 4.
-  - Lượt 6 và 7 bị chặn ở host; ở lượt 8, `IntegrationTests.MacOS` dừng ở bước Accessibility trên macOS 27.2 vì agent không đặt tên cho hàng sidebar của System Settings (MG-04).
+  - Lượt 6 và 7 bị chặn ở host; ở lượt 8, `IntegrationTests.MacOS` dừng ở bước Accessibility trên macOS 27.2 vì agent không đặt tên cho hàng sidebar của System Settings (MG-04, sửa ở FX-102).
   - Khoảng 30 task còn bước kiểm trên macOS, trong đó MG-01 và MG-04 nằm trên đường găng.
 - GitHub Actions không bắt đầu job nào từ khoảng 2026-10-11.
   - Merge dựa vào gate local trên host.
@@ -93,7 +93,7 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
   - Còn chờ Actions: CI của docs và osmates.com (RL-04), `cask.yml` (RL-10), license policy trong CI và attestation (RL-06).
 - Lượt chạy nhóm 8 chạy ngày 2026-11-01 và 02 trên main `64cf02b`: 164 bước kiểm, 80 qua, 48 hỏng, 16 chưa chạy, 6 bị chặn, 14 là kiểm tay của chủ dự án; bước hỏng nào cũng đã có hướng sửa.
   - Tick ST-04, WG-10, WG-12 và FX-42; PR nào trong #125 tới #141 cũng còn bước hỏng, bị chặn, chưa chạy hay chờ kiểm tay.
-  - Lỗi lộ ra có mã FX-72 tới FX-79 và FX-90.
+  - Lỗi lộ ra có mã FX-72 tới FX-79, FX-90 và FX-102.
   - ISO Windows mất từ 2026-11-01 21:29, nên các bước cài từ ISO và các hold soak của WE-14 chưa chạy.
   - PR #142 (DV-09 phần 2) và #143 (ước lượng dung lượng cài macOS) chờ lượt chạy nhóm 9.
   - Mac kiểm có 24 GiB nên mỗi lúc chỉ chạy một guest.
@@ -2232,6 +2232,14 @@ FX-47 tới FX-61 được giữ chỗ cho các lượt implement và không dù
   - Xong khi: `make test` qua với `HostFilesFromGuestTests.complaintsPastAPipesRoomDoNotHoldTheCopy`: luồng 3.000 member có `..`, thêm một member tên có byte 0xFF không phải UTF-8, kết thúc trong 30 giây với `tarFailed` có "Path contains '..'" và đúng 65.536 byte đầu của lời, byte 0xFF thành U+FFFD, không còn staging; và `complaintsPastAPipesRoomDoNotHoldThePacking`: `archive(items:under:)` với 1.500 tên không có trên đĩa kết thúc trong 30 giây với `tarFailed` có "Cannot stat" và đúng 65.536 byte lời; với code của main lần chép và lần gói hết 30 giây và hai test hỏng; bước `clipboard` của bộ Windows qua ở lượt chạy nhóm kế trên main (lần chép về Mac đi qua `TarProcess`).
   - Đã kiểm (2026-11-02, trước khi merge): `complaintsPastAPipesRoomDoNotHoldTheCopy` qua sau 0,19 giây, `complaintsPastAPipesRoomDoNotHoldThePacking` sau 0,11 giây; đọc stderr sau khi bsdtar thoát như main (thử tạm) thì cả hai hỏng sau 32 giây vì `DeadlineExceeded`; bỏ giới hạn 64 KiB thì test chép hỏng vì lời dài 184.939 byte; đọc lời bằng `String(data:encoding:)` như main thì test chép hỏng vì lời thành "wait status 256".
   - Còn lại: bước `clipboard` của bộ Windows trên clone của base Windows ở lượt chạy nhóm kế trên main.
+- [ ] **FX-102** (P1, M, chờ kiểm) Trên macOS 27.2 (26B123, base `macbase-57775c1`), mỗi hàng ở sidebar của System Settings (`AXRow:AXOutlineRow`) không có tên, còn tên pane, như "Appearance", là tên của `AXButton` duy nhất bên dưới hàng. Agent chỉ đặt tên cho hàng không tên theo text đầu tiên bên dưới ([ADR-0081](adr/0081-macos-accessibility-tree.md) điểm 9), nên `vm elements` và `screen_elements` liệt kê `treeitem` không tên và không hàng nào tên "Appearance".
+  - Lượt chạy nhóm 8, ba lần (base hai lần, cài từ `latest` một lần): `actsOnSystemSettings` hỏng ở `MacOSAccessibilityTests.swift:135` và `:145`, `checksMacOS` dừng ở đó, nên FX-45 M3 và M4, MG-06 M1, RL-10 H3 (a), MG-01 và MG-04 M1, NW M0, SF-13 G2, AG-24 bước 5 và MG-11 bước 3 không chạy tới. Banner "App Background Activity" của Notification Center không phải nguyên nhân: cây vẫn có cửa sổ và sidebar của System Settings.
+  - Cửa sổ System Settings trên 27.2 không có tên (ba lần đọc, đều khi General đang chọn), nên kiểm sau `invoke`, đòi cửa sổ tên "Appearance", cũng sẽ hỏng.
+  - Đã làm (ADR-0081 điểm 9 sửa đổi): hàng, tree item, list item hay tab không tên mà con của nó đọc hết vẫn không có text trong ba tầng bên dưới thì lấy tên của button hay link có tên đầu tiên ở đó. Text vẫn thắng; hàng mà lần đọc dừng giữa chừng bên trong nó (vì giới hạn thời gian, số phần tử, kích thước hay bị từ chối), hay đọc lỗi hoặc bị cắt ở `max_depth` trong ba tầng bên dưới (kể cả trong cell không được liệt kê), không lấy tên button. Ref giữ tên gốc của hàng nên thao tác trên hàng không stale. Chỉ AX bật luật này: UI Automation tự đặt tên cho list item và tree item; AT-SPI của LX-05 dùng chung `walk.rs` nên có luôn. Test kiểm hàng "Appearance" có `selected` thay vì tên cửa sổ. Không thêm case lỗi, schema hay lời tool nào.
+  - Cùng item, script kiểm của lượt chạy nhóm (ngoài repo): `millis()` của probe MG-04 đọc `elapsed` là số mili giây (DV-09); kiểm UI-04/05 so "shut down" không phân biệt hoa thường, đọc `status.sharedNetworks` và chờ không còn share công cụ sau lần start nguội ([ADR-0093](adr/0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) điểm 13); P2 của LX-06 chờ `vm info --json` báo stopped, tối đa 120 giây, rồi mới `vm set --rosetta`; probe SF-13 chạy `hello` của Back ở nền với `vm exec --timeout 60`, đọc màn hình ở giây thứ 10, bấm Done, chờ tối đa 90 giây rồi đọc exit; bước 0 của MG-11 chờ exit 1 cho lần tạo bị hủy ([ADR-0130](adr/0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md) điểm 6); I2 của LX-06 đọc boot unit sau lần start thứ hai.
+  - Xong khi: `make test` qua với các test mới của `ax/tests.rs` (hàng dựng như của 26B123 có tên "Appearance" và `invoke` chọn nó; text thắng button; button quá ba tầng hay không tên không đặt tên, button có tên đầu tiên sau một nút không tên, button đúng ba tầng và link có tên thì đặt; hàng mà lần đọc dừng giữa chừng, gặp lỗi ở con hay trong cell của nó, hay bị cắt ở `max_depth` thì không có tên) và của `walk/tests.rs` (nguồn không bật luật thì list item vẫn không tên; tên lấy từ button cũng tính byte và bị bỏ ở giới hạn kích thước); ở lượt chạy nhóm trên clone của `macbase-57775c1`, `checksMacOS` qua `actsOnSystemSettings` và chạy hết, gồm MG-06 M1, RL-10 H3 (a), SF-13 G2, AG-24 bước 5 và MG-11 bước 3; probe MG-04 M0 qua "System Settings is read" và chạy tới dòng RESULT; UI-04/05 trên macOS ra RESULT 33/33; P2 của LX-06 in kernel, PAGESIZE 16384 và kết quả của fixture; probe SF-13 có dòng ANSWER cho cả hai `hello` và kết thúc trong 1200 giây; bước `elements` của Windows vẫn qua.
+  - Đã kiểm (2026-11-02, trước khi merge): `an_unnamed_row_without_text_takes_its_first_named_buttons_name`, `a_text_below_a_row_names_it_before_a_button`, `a_button_names_no_row_past_the_naming_depth_or_without_a_name`, `a_row_the_walk_does_not_finish_takes_no_buttons_name`, `rows_take_a_buttons_name_only_from_a_source_that_names_rows` và `a_derived_name_is_dropped_at_the_size_limit` qua. Chỉ gọi đặt tên cho text như main (thử tạm) thì test hàng của 26B123, phần link, nửa có tên của test `walk/tests.rs` và lần đọc trọn của test dừng giữa chừng hỏng; đặt tên lúc đóng hàng cả khi con lỗi thì phần lỗi của test dừng giữa chừng hỏng; luật "text, button hay link đầu tiên theo thứ tự" thì test text thắng button và phần dừng ở giới hạn của test dừng giữa chừng hỏng; chỉ bỏ tên khi khung của chính hàng lỗi thì phần lỗi trong cell hỏng, bỏ cờ ở `max_depth` thì phần cắt độ sâu hỏng; `NAMING_DEPTH` 2, `>=` ở cửa sổ ba tầng hay button sau thắng button trước thì `a_button_names_no_row_past_the_naming_depth_or_without_a_name` hỏng; `close` đặt tên không qua `rename` thì `a_derived_name_is_dropped_at_the_size_limit` hỏng.
+  - Còn lại: các kiểm guest trên ở lượt chạy nhóm kế trên main, mỗi lúc một máy.
 
 ## 5. Chân trời
 
