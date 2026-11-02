@@ -576,7 +576,9 @@ public final class FakeMachineControl: MachineControl {
         case .sessionState: return .session(try await guest.sessionState())
         case .accessibilityTree(let read):
             let pending = try elementReads.withLock { try $0.begin(read, now: .now) }
-            let tree = try await guest.accessibilityTree(pending.request, epoch: Self.accessibilityEpoch)
+            let shown = try await displayState()
+            let tree = try await guest.accessibilityTree(
+                pending.request, epoch: Self.accessibilityEpoch, display: (shown.width, shown.height))
             return .accessibilityTree(try elementReads.withLock { try $0.finish(pending, tree: tree, now: .now) }.read)
         case .elementAction(let action):
             elementReads.withLock { $0.touch(now: .now) }

@@ -5,7 +5,7 @@ import OSMatesMCP
 import OSMatesTesting
 import Testing
 
-// screen_elements and element_action (ADR-0058, ADR-0081).
+// screen_elements and element_action (ADR-0058, ADR-0081, ADR-0146).
 extension VirtualMachineToolboxTests {
     static let elements = AccessibilityTree(
         displayWidth: 1024, displayHeight: 768, scope: .focused,
@@ -181,15 +181,59 @@ extension VirtualMachineToolboxTests {
         #expect(long.contains(String(repeating: "n", count: 200) + "…\""))
     }
 
-    @Test func aLinuxGuestHasNoTree() async throws {
+    // Thunar's Detailed List as AT-SPI gives it on Xfce: a GTK 3 row cell is one generic element.
+    static let linuxElements = AccessibilityTree(
+        displayWidth: 1024, displayHeight: 768, scope: .focused,
+        elements: [
+            AccessibilityElement(
+                ref: "lxtre1", depth: 0, role: .window, native: "frame", name: "lx05 - Thunar",
+                box: ElementBox(x: 0, y: 27, width: 650, height: 514), app: "thunar"),
+            AccessibilityElement(
+                ref: "lxtre2", depth: 1, role: .table, native: "table", name: "", states: [.focused, .focusable]),
+            AccessibilityElement(
+                ref: "lxtre3", depth: 2, role: .generic, native: "table cell", name: "alpha",
+                box: ElementBox(x: 7, y: 100, width: 166, height: 24), actions: [.invoke, .select]),
+        ], walked: 12, elapsed: .milliseconds(23))
+
+    @Test func aLinuxDesktopListsItsElements() async throws {
+        try await withElements(Self.linuxElements)
+
+        let result = try await harness.callTool("screen_elements", ["vm": "alpine"])
+
+        let text = self.text(result)
+        #expect(text.contains("3 listed of 12 walked in 23 ms"), "\(text)")
+        #expect(
+            text.contains("\n    generic \"alpha\" ref lxtre3 [7, 100, 173, 124] actions invoke, select"), "\(text)")
+        let structured = try #require(result["structuredContent"])
+        let alpha = try #require(structured["elements"]?["guest_data"]?.arrayValue?[2])
+        #expect(alpha["box"] == [7, 100, 173, 124] && alpha["native"] == "table cell")
+    }
+
+    // A Wayland desktop gives no screen positions: no element has a box, and the tree is of the display shown.
+    @Test func aWaylandTreeHasNoBoxes() async throws {
+        try await withElements(Self.linuxElements)
+        control.guest.accessibilityWithoutPositions = true
+
+        let result = try await harness.callTool("screen_elements", ["vm": "alpine"])
+
+        #expect(result["isError"] == nil)
+        let text = self.text(result)
+        #expect(text.contains("\n    generic \"alpha\" ref lxtre3 actions invoke, select"), "\(text)")
+        let structured = try #require(result["structuredContent"])
+        let listed = try #require(structured["elements"]?["guest_data"]?.arrayValue)
+        #expect(listed.count == 3)
+        #expect(listed.allSatisfy { $0["box"] == nil })
+    }
+
+    @Test func aLinuxGuestWithoutADesktopSaysSo() async throws {
         try await withElements()
         control.guest.accessibilityRefusal = .guestFeatureUnavailable(
-            "the agent cannot read the accessibility tree in Linux guests")
+            "a Linux guest without a desktop has no accessibility tree")
 
         let result = try await harness.callTool("screen_elements", ["vm": "alpine"])
 
         #expect(result["isError"] == true)
-        #expect(text(result).contains("the agent cannot read the accessibility tree in Linux guests"))
+        #expect(text(result).contains("a Linux guest without a desktop has no accessibility tree"))
     }
 
     // Until a person allows OSMates Agent in the guest, both tools say who allows it and where: the pane the guest's

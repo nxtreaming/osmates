@@ -229,10 +229,11 @@ extension VirtualMachineToolbox {
         snapshot, before its agent serves; `vm_start` with `wait_for` `agent` waits for it.
         - An event that the display fell back to the firmware framebuffer means Windows shows its basic display at \
         1024x768: the virtio GPU stopped. Screenshots and input work at that size; tell the user.
-        - In Windows and macOS, `screen_elements` lists the window with the focus as controls with roles, names, \
-        values, refs and boxes, which is exacter than pixels for buttons, fields, lists and menus; `element_action` \
-        invokes, toggles, expands, selects, sets a value or focuses one by its ref, without keys or clicks. Refs are \
-        new at every read; read again after the window changes, with `since` the last `read_id` to list only what \
+        - In Windows, macOS and a Linux desktop, `screen_elements` lists the window with the focus as controls with \
+        roles, names, values, refs and boxes, which is exacter than pixels for buttons, fields, lists and menus; \
+        `element_action` invokes, toggles, expands, selects, sets a value or focuses one by its ref, without keys or \
+        clicks. A Linux Wayland desktop gives no boxes: act by ref, or click what `screen_text` finds. Refs are new \
+        at every read; read again after the window changes, with `since` the last `read_id` to list only what \
         was added, removed or changed, whose unchanged elements keep their refs. Read `mode` `interactive` to act, \
         and `skeleton` to find a region, then read it with `scope` `element` and its ref. A full read of a large \
         window can come cut at 32 KiB, without a `read_id`. A canvas, a game or a drag still needs `input_actions`. \

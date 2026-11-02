@@ -26,6 +26,10 @@
   Point 9 was amended for roadmap FX-102, after group run 8 on macOS 27.2 (26B123): System Settings' sidebar rows have
   no name of their own and carry their pane's name in a button, so an unnamed row whose children end without a text
   takes the name of its first named button or link.
+  Point 13 is amended by
+  [ADR-0146](0146-agents-read-a-linux-desktops-controls-through-at-spi-in-a-helper-that-runs-as-the-signed-in-user.md):
+  Linux reads AT-SPI through the same walk; the walk, refs, the methods' params and AT-SPI's rules and source are the
+  agent library's `tree`, and AT-SPI's source names a GTK 3 row cell by its own rule rather than point 9's.
 - Date: 2026-10-26
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`): the tests ADR-0058 lists for a fake tree, the UI
   Automation ones through `uia.rs`; its Windows tests (as LocalSystem and with `--ignored`) only compile here, in clippy

@@ -56,11 +56,11 @@ extension IntegrationTests {
                     #expect(try environment.osmatesSSHDirectly(name, "id -un") == "osmates")
                     try await checkKernelConsole(of: name, in: bundle, environment)
                 }
-                // WG-08: until LX-05 (ADR-0058).
+                // A Linux guest without a desktop has no accessibility tree (ADR-0146).
                 if boot == 1 {
                     let elements = environment.failure(["vm", "elements", name])
                     #expect(
-                        elements?.contains("the agent cannot read the accessibility tree in Linux guests") == true,
+                        elements?.contains("a Linux guest without a desktop has no accessibility tree") == true,
                         "\(elements ?? "it read the elements")")
                 }
                 // FX-18: Linux's agent leaves the shutdown to the power button, which is no failure (ADR-0049).

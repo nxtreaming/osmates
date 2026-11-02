@@ -304,7 +304,12 @@ public final class GuestAgentChannel: GuestAgentUpdater {
                     guard let user else { throw violation("The agent reported a locked screen without its user.") }
                     throw ServiceError.guestScreenLocked(machine: nil, user: user)
                 }
-                throw ServiceError.guestNotSignedIn(machine: nil, atScreen: user, reason: message)
+                let loginScreen = error.data?.loginScreen == true
+                guard !loginScreen || user == nil else {
+                    throw violation("The agent named a user at a login screen.")
+                }
+                throw ServiceError.guestNotSignedIn(
+                    machine: nil, atScreen: user, reason: message, loginScreen: loginScreen)
             case RPCError.stale:
                 guard let ref = error.data?.ref, AccessibilityElement.isRef(ref), let reason = error.data?.reason else {
                     throw violation("The agent named a stale element without its ref or the reason.")
@@ -493,6 +498,7 @@ private struct RPCError: Decodable {
         var user: String?
         var locked: Bool?
         var prompt: String?
+        var loginScreen: Bool?
         var ref: String?
         var reason: String?
         var permission: String?

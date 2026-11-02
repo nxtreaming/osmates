@@ -54,10 +54,13 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // The guest has no graphical session, or its system lacks the feature.
     case guestFeatureUnavailable(String)
     // Nobody is signed in at the guest's screen, or `atScreen` is and not the account the request named. `reason` is
-    // what the agent said. The agent's channel knows no machine, which osmatesd names (ADR-0104).
-    case guestNotSignedIn(machine: String?, atScreen: String?, reason: String? = nil)
+    // what the agent said; `loginScreen` is a Linux greeter, as against the moments before the autologin. The agent's
+    // channel knows no machine, which osmatesd names with its system (ADR-0104, ADR-0146).
+    case guestNotSignedIn(
+        machine: String?, atScreen: String?, reason: String? = nil, system: GuestOperatingSystem? = nil,
+        loginScreen: Bool = false)
     // The lock screen keeps the user's windows from the agent, and on Windows the clipboard too.
-    case guestScreenLocked(machine: String?, user: String)
+    case guestScreenLocked(machine: String?, user: String, system: GuestOperatingSystem? = nil)
     // A User Account Control prompt shows on the secure desktop, which no program of the user's can read (ADR-0058).
     case guestPromptShows(machine: String?, user: String)
     // macOS has not allowed OSMates Agent to use accessibility features, which only a person in the guest does, in the
@@ -297,12 +300,15 @@ extension ServiceError: CustomStringConvertible {
         encodedCase.rawValue
     }
 
-    // The machine osmatesd answers for, where the agent's channel could not name it (ADR-0104).
-    public func naming(_ machine: String) -> ServiceError {
+    // The machine osmatesd answers for, and its system from osmatesd's record, where the agent's channel could name
+    // neither (ADR-0104, ADR-0146).
+    public func naming(_ machine: String, system: GuestOperatingSystem? = nil) -> ServiceError {
         switch self {
-        case .guestNotSignedIn(nil, let user, let reason):
-            .guestNotSignedIn(machine: machine, atScreen: user, reason: reason)
-        case .guestScreenLocked(nil, let user): .guestScreenLocked(machine: machine, user: user)
+        case .guestNotSignedIn(nil, let user, let reason, let known, let loginScreen):
+            .guestNotSignedIn(
+                machine: machine, atScreen: user, reason: reason, system: known ?? system, loginScreen: loginScreen)
+        case .guestScreenLocked(nil, let user, let known):
+            .guestScreenLocked(machine: machine, user: user, system: known ?? system)
         case .guestPromptShows(nil, let user): .guestPromptShows(machine: machine, user: user)
         case .networkUnavailable(nil, let problem): .networkUnavailable(machine: machine, problem)
         case .frameOutdated(nil, let frame, let width, let height, let isResizing):
@@ -493,21 +499,33 @@ extension ServiceError: CustomStringConvertible {
             Self.said("That output was already read and discarded; it is available from offset \(available).")
         case .guestFeatureUnavailable(let reason):
             Self.said("The guest cannot do that: \(guest: reason)")
-        case .guestNotSignedIn(let machine, nil, let reason):
+        // `vm sign-in` refuses a Linux guest, whose desktop signs in by itself at its start (ADR-0136): a login screen
+        // stays until a restart, and nobody yet is most often the seconds before the autologin.
+        case .guestNotSignedIn(let machine, nil, let reason, .linux, true):
+            Explanation(
+                problem: Self.nobodySignedIn(at: machine, agentSaid: reason),
+                suggestion: "Restart the machine: its desktop signs in by itself when it starts.")
+        case .guestNotSignedIn(let machine, nil, let reason, .linux, false):
+            Explanation(
+                problem: Self.nobodySignedIn(at: machine, agentSaid: reason),
+                suggestion: "Try again in a few seconds: its desktop signs in by itself once the machine has started. "
+                    + "Restart the machine if nobody signs in.",
+                kind: .temporary)
+        case .guestNotSignedIn(let machine, nil, let reason, _, _):
             Explanation(
                 problem: Self.nobodySignedIn(at: machine, agentSaid: reason), suggestion: "Sign in first.",
                 actions: machine.map { [.signIn(machine: $0, locked: false)] } ?? [])
-        case .guestNotSignedIn(let machine, let user?, _):
+        case .guestNotSignedIn(let machine, let user?, _, _, _):
             Explanation(
                 problem: "Another account than the one the program names is signed in at "
                     + "\(host: Self.screen(of: machine)): \(guest: user).",
                 suggestion: "Name the account signed in, or sign in as the program's at the machine's window.")
-        case .guestScreenLocked(let machine, let user):
+        case .guestScreenLocked(let machine, let user, let system):
             Explanation(
                 problem: "\(host: machine.map { "\($0)'s screen" } ?? "The guest's screen") is locked with "
                     + "\(guest: user) signed in, and the guest refuses the request until it is unlocked.",
-                suggestion: "Sign in to unlock it.",
-                actions: machine.map { [.signIn(machine: $0, locked: true)] } ?? [])
+                suggestion: system == .linux ? "Unlock it at the machine's window." : "Sign in to unlock it.",
+                actions: system == .linux ? [] : machine.map { [.signIn(machine: $0, locked: true)] } ?? [])
         case .guestPromptShows(let machine, let user):
             Explanation(
                 problem: "A User Account Control prompt shows at \(host: Self.screen(of: machine)), which no program "

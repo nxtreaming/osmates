@@ -3155,8 +3155,9 @@ extension VirtualMachineRunner: MachineControl {
     }
 
     // The boxes are pixels of the display the guest shows, which a resize can change while the tree is read: it is
-    // read once more in the time left. The pointer takes every element the guest listed, also by the earlier ref of
-    // each element a read of changes paired, which an agent may still act on.
+    // read once more in the time left. A tree without screen positions takes the size shown before it was asked for
+    // (ADR-0146). The pointer takes every element the guest listed, also by the earlier ref of each element a read of
+    // changes paired, which an agent may still act on.
     private func readElements(_ read: AccessibilityReadRequest, with agent: any GuestAgent) async throws
         -> AccessibilityRead
     {
@@ -3169,7 +3170,9 @@ extension VirtualMachineRunner: MachineControl {
             case .changes(let since, _): "since \(since)"
             }
         for attempt in 1...2 {
-            let tree = try await agent.accessibilityTree(request, epoch: accessibilityEpoch)
+            let before = try await withRunningMachine { try await $0.displayState() }
+            let tree = try await agent.accessibilityTree(
+                request, epoch: accessibilityEpoch, display: (before.width, before.height))
             let shown = try await withRunningMachine { try await $0.displayState() }
             let took = ContinuousClock.now - started
             log(

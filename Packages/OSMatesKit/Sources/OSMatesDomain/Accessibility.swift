@@ -1,7 +1,7 @@
 import Foundation
 
-// A guest's controls, read through UI Automation in Windows and AX in macOS, and actions on them by ref (ADR-0058,
-// ADR-0081).
+// A guest's controls, read through UI Automation in Windows, AX in macOS and AT-SPI on a Linux desktop, and actions on
+// them by ref (ADR-0058, ADR-0081, ADR-0146).
 
 public enum AccessibilityScope: String, Codable, Hashable, Sendable, CaseIterable {
     // The window with the focus and, in front of it, its menus and popups.
@@ -35,7 +35,7 @@ public enum AccessibilityLimits {
 }
 
 // WAI-ARIA 1.2 role names, by OSMates' own table from each system's control types; text, titlebar and thumb have no
-// ARIA role. Only AX gives heading and switch.
+// ARIA role. AX and AT-SPI give heading and switch.
 public enum AccessibilityRole: String, Codable, Hashable, Sendable, CaseIterable {
     case button, checkbox, columnheader, combobox, dialog, document, generic, grid, group, heading, img, link, list
     case listitem, menu, menubar, menuitem, progressbar, radio, row, scrollbar, separator, slider, spinbutton, status

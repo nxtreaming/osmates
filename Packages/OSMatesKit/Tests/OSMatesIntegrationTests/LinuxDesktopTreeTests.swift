@@ -1,0 +1,399 @@
+import Foundation
+import OSMatesDomain
+import Testing
+
+// LX-05 (ADR-0146): Xfce's Thunar, Settings Manager, Session and Startup's autostart list and Firefox ESR over AT-SPI
+// on X11, and GNOME's and KDE's Wayland trees without boxes; one guest at a time, inside LX-03's rows.
+extension IntegrationTests.LinuxDesktop {
+    static let reads = 10
+    // OCR lines run up to 3 pixels wider than a label's own allocation (probe 1).
+    static let slack = 4
+
+    static func milliseconds(_ duration: Duration) -> Double {
+        Double(duration.components.seconds) * 1000 + Double(duration.components.attoseconds) / 1e15
+    }
+
+    static func median(_ values: [Double]) -> Double {
+        let sorted = values.sorted()
+        return sorted.isEmpty ? 0 : sorted[sorted.count / 2]
+    }
+
+    // A line of OCR text without one leading token that has no letters, as OCR reads an icon beside a label.
+    static func words(of line: ScreenText) -> String {
+        let tokens = line.text.split(separator: " ", maxSplits: 1)
+        if tokens.count == 2, !tokens[0].contains(where: \.isLetter) {
+            return String(tokens[1])
+        }
+        return line.text
+    }
+
+    // procps' pkill -x compares the 15 characters Linux keeps of a process name, in any case (Thunar's daemon is
+    // `Thunar`); a longer name goes by its command line, bracketed so that the shell running pkill does not match.
+    static func pkill(_ program: String, signal: String? = nil) -> String {
+        let options = (signal.map { "-\($0) " } ?? "") + "-u \(account)"
+        return program.count <= 15
+            ? "pkill \(options) -i -x \(program)"
+            : "pkill \(options) -f '[\(program.prefix(1))]\(program.dropFirst())'"
+    }
+
+    static func holds(_ box: ElementBox, _ line: ScreenText) -> Bool {
+        line.x >= box.x - slack && line.y >= box.y - slack && line.x + line.width <= box.x + box.width + slack
+            && line.y + line.height <= box.y + box.height + slack
+    }
+
+    // Every OCR line equal to a listed name lies in that element's box; the names compared.
+    func namesInsideTheirBoxes(of name: String, in environment: IntegrationEnvironment) throws -> (Int, [String]) {
+        let tree = try environment.elements(of: name).tree
+        let lines = try environment.screenLines(of: name)
+        var compared = 0
+        var outside: [String] = []
+        for line in lines {
+            let text = Self.words(of: line)
+            let named = tree.elements.filter { $0.name == text && $0.box != nil }
+            guard !named.isEmpty else { continue }
+            compared += 1
+            if !named.contains(where: { Self.holds($0.box!, line) }) {
+                outside.append("\(text) at \(line.x),\(line.y) \(line.width)x\(line.height)")
+            }
+        }
+        return (compared, outside)
+    }
+
+    func waitForWindow(
+        of app: String, on name: String, in environment: IntegrationEnvironment, timeout: Duration = .seconds(5)
+    ) async throws -> ElementRead? {
+        var read: ElementRead?
+        _ = try await environment.eventually(timeout: timeout, every: .milliseconds(500)) {
+            read = try? environment.elements(of: name)
+            return read?.tree.elements.first?.app?.caseInsensitiveCompare(app) == .orderedSame
+        }
+        return read
+    }
+
+    func element(_ name: String, in read: ElementRead) throws -> AccessibilityElement {
+        try #require(read.tree.elements.first { $0.name == name }, "no element named \(name)")
+    }
+
+    // The focused window read 10 times; the log prints its counts and medians.
+    func measure(_ window: String, on name: String, in environment: IntegrationEnvironment) throws -> [ElementRead] {
+        var series: [ElementRead] = []
+        for _ in 0..<Self.reads {
+            series.append(try environment.elements(of: name))
+        }
+        print(
+            "LX-05 \(window): \(series[0].tree.listed) listed of \(series[0].tree.walked) walked; medians of "
+                + "\(Self.reads) reads \(Self.median(series.map { Double($0.elapsed.count) })) ms in the guest, "
+                + "\(Self.median(series.map { Self.milliseconds($0.roundTrip) })) ms through the CLI.")
+        return series
+    }
+
+    // MARK: - Xfce on X11
+
+    func checkTheTree(of name: String, in environment: IntegrationEnvironment) async throws {
+        let home = "/home/\(Self.account)"
+        _ = try desktop(name, "mkdir -p ~/lx05/alpha ~/lx05/beta", in: environment)
+        _ = try desktop(
+            name, "xfconf-query -c thunar -p /last-view -n -t string -s ThunarDetailsView", in: environment)
+        _ = try environment.detach(name, ["thunar", "\(home)/lx05"], options: ["--desktop"])
+        defer { _ = try? guest(name, Self.pkill("thunar"), in: environment) }
+        let read = try #require(
+            try await waitForWindow(of: "thunar", on: name, in: environment), "Thunar's window first within 5 s")
+        print(read.summary("LX-05 Thunar's tree"))
+        let window = try #require(read.tree.elements.first)
+        #expect(window.name == "lx05 - Thunar", "\(window.name)")
+        for folder in ["alpha", "beta"] {
+            let found = read.tree.elements.filter { $0.name == folder }
+            #expect(found.count == 1, "\(folder): \(found)")
+            #expect(found.first.map { [.invoke, .select].allSatisfy($0.actions.contains) } == true, "\(found)")
+        }
+        #expect(read.tree.displayWidth == 1280 && read.tree.displayHeight == 800)
+
+        _ = try measure("Thunar", on: name, in: environment)
+        let (thunarNames, thunarOutside) = try namesInsideTheirBoxes(of: name, in: environment)
+        #expect(thunarOutside.isEmpty, "\(thunarOutside)")
+
+        let beta = try element("beta", in: read)
+        let selected = try environment.act(name, beta.ref, "select")
+        #expect(selected.hasPrefix("Verified"), "\(selected)")
+        let after = try environment.elements(of: name)
+        #expect(try element("beta", in: after).states.contains(.selected))
+        let again = try environment.act(name, try element("beta", in: after).ref, "select")
+        #expect(again.contains("unchanged"), "\(again)")
+        let refused = environment.failure(["vm", "act", name, try element("alpha", in: after).ref, "toggle"])
+        #expect(refused?.contains("it takes invoke, select") == true, "\(refused ?? "it toggled")")
+        _ = try environment.act(name, try element("alpha", in: after).ref, "invoke")
+        #expect(
+            try await environment.eventually(timeout: .seconds(5)) {
+                try environment.elements(of: name).tree.elements.first?.name == "alpha - Thunar"
+            }, "alpha opens")
+        let parent = try environment.elements(of: name).tree.elements.first { $0.name == "Open Parent" }
+        if let parent {
+            _ = try environment.act(name, parent.ref, "invoke")
+            #expect(
+                try await environment.eventually(timeout: .seconds(5)) {
+                    try environment.elements(of: name).tree.elements.first?.name == "lx05 - Thunar"
+                }, "back in lx05")
+        } else {
+            Issue.record("Thunar's Open Parent button")
+        }
+
+        let session = try MCPSession(environment: environment, machine: name)
+        defer { session.close() }
+        try await LeanElementReads(environment: environment, machine: name, session: session).check("thunar") {
+            tree in
+            let alpha = try #require(tree.elements.first { $0.name == "alpha" })
+            _ = try environment.act(name, alpha.ref, "select")
+            return { changes in changes.entries.contains { $0.element.name == "alpha" } }
+        }
+        // Closed, so that the screen's OCR holds no line of Thunar's window beside Settings Manager's boxes.
+        _ = try guest(name, Self.pkill("thunar"), in: environment)
+
+        let settingsNames = try await checkTheSettingsManager(of: name, session: session, in: environment)
+        #expect(thunarNames + settingsNames >= 10, "\(thunarNames) and \(settingsNames) names compared")
+        try await checkTheOtherActions(of: name, in: environment)
+        try await checkTheErrors(of: name, in: environment)
+    }
+
+    // Returns how many OCR names it compared with their boxes.
+    func checkTheSettingsManager(of name: String, session: MCPSession, in environment: IntegrationEnvironment)
+        async throws -> Int
+    {
+        _ = try environment.detach(name, ["xfce4-settings-manager"], options: ["--desktop"])
+        defer { _ = try? guest(name, Self.pkill("xfce4-settings-manager"), in: environment) }
+        let read = try #require(
+            try await waitForWindow(of: "xfce4-settings-manager", on: name, in: environment),
+            "Settings Manager's tree within 5 s")
+        print(read.summary("LX-05 Settings Manager's tree"))
+        let series = try measure("Settings Manager", on: name, in: environment)
+        // The tree the roadmap commits to ElementReadBudgetTests' fixtures beside Thunar's.
+        Attachment.record(series[0].json, named: "\(name)-xfce4-settings-manager-full.json")
+        for item in ["Appearance", "Mouse and Touchpad", "Display"] {
+            #expect(!read.tree.elements.contains { $0.name == item }, "exo's icon view lists \(item)")
+        }
+        let (compared, outside) = try namesInsideTheirBoxes(of: name, in: environment)
+        #expect(outside.isEmpty, "\(outside)")
+
+        let search = try #require(
+            read.tree.elements.first { $0.role == .textbox && $0.actions.contains(.setValue) }, "the search field")
+        let set = try environment.act(name, search.ref, "set-value", "mouse")
+        #expect(set.hasPrefix("Verified"), "\(set)")
+        let after = try environment.elements(of: name)
+        #expect(after.tree.elements.first { $0.role == .textbox && $0.name == search.name }?.value == "mouse")
+        #expect(
+            try await environment.eventually(timeout: .seconds(5)) {
+                let text = try environment.screenText(of: name)
+                return text.contains("Mouse and") && text.contains("Touchpad") && !text.contains("Appearance")
+            }, "the filter on the screen")
+
+        let help = try element("Help", in: after)
+        for target in [help.name, search.name] {
+            let ref = try element(target, in: try environment.elements(of: name)).ref
+            let focused = try environment.act(name, ref, "focus")
+            #expect(focused.hasPrefix("Verified"), "\(target): \(focused)")
+            let marked = try environment.elements(of: name).tree.elements.filter { $0.states.contains(.focused) }
+            #expect(marked.map(\.name) == [target], "\(marked.map(\.name))")
+        }
+
+        // An agent's calls through MCP, with boxes in the screenshot's pixels.
+        let listing = try session.call(
+            "screen_elements", ["vm": name, "coordinate_space": "screenshot", "screenshot_width": 640])
+        #expect(listing["isError"] as? Bool != true, "\(MCPSession.text(of: listing))")
+        #expect(MCPSession.text(of: listing).contains("<guest-data"), "the guest's text is marked")
+        let field = try #require(
+            try environment.elements(of: name).tree.elements.first { $0.role == .textbox && $0.name == search.name })
+        let acted = try session.call(
+            "element_action", ["vm": name, "ref": field.ref, "action": "set_value", "value": "display"])
+        #expect(MCPSession.text(of: acted).hasPrefix("Verified"), "\(MCPSession.text(of: acted))")
+        return compared
+    }
+
+    func checkTheOtherActions(of name: String, in environment: IntegrationEnvironment) async throws {
+        try await checkTheToggleCell(of: name, in: environment)
+        try await checkTheTreePane(of: name, in: environment)
+
+        let page = "/home/\(Self.account)/lx05-scroll.html"
+        try environment.run(
+            environment.cli, "vm", "copy", Self.fixtures.appending(path: "lx05-scroll.html").path, "\(name):\(page)",
+            "--owner", Self.account)
+        _ = try environment.detach(name, ["firefox-esr", "--new-window", "file://\(page)"], options: ["--desktop"])
+        defer { _ = try? guest(name, "pkill -f firefox-esr", in: environment) }
+        var far: AccessibilityElement?
+        _ = try await environment.eventually(timeout: .seconds(30)) {
+            far = try environment.elements(of: name, ["--offscreen"]).tree.elements.first {
+                $0.name == "lx05 far button"
+            }
+            return far != nil
+        }
+        let button = try #require(far, "Firefox's far button, read with --offscreen")
+        #expect(button.actions.contains(.scrollIntoView))
+        let scrolled = try environment.act(name, button.ref, "scroll-into-view")
+        #expect(scrolled.hasPrefix("Verified"), "\(scrolled)")
+        let shown = try environment.elements(of: name).tree.elements.first { $0.name == "lx05 far button" }
+        let box = try #require(shown?.box, "a box after the scroll")
+        #expect(box.y >= 0 && box.y + box.height <= 800)
+        let screen = try environment.elements(of: name, ["--scope", "screen", "--elements", "2000"]).tree
+        #expect(
+            !screen.elements.contains { $0.actions.contains(.scrollIntoView) && $0.app != "firefox-esr" },
+            "only Gecko lists scroll_into_view")
+    }
+
+    // GTK 3's toggle cell, in the autostart list of Session and Startup; each toggle writes ~/.config/autostart, and the
+    // second puts the entry back. zenity's GTK 4 check box lists no action (the known issue).
+    func checkTheToggleCell(of name: String, in environment: IntegrationEnvironment) async throws {
+        _ = try environment.detach(
+            name, ["zenity", "--list", "--checklist", "--column", "Pick", "--column", "Name", "FALSE", "one"],
+            options: ["--desktop"])
+        if let zenity = try await waitForWindow(of: "zenity", on: name, in: environment) {
+            let boxes = zenity.tree.elements.filter { $0.role == .checkbox }
+            print("LX-05 zenity's GTK 4 check boxes: \(boxes.map { "\($0.name) \($0.actions)" })")
+            #expect(boxes.allSatisfy { !$0.actions.contains(.toggle) }, "\(boxes)")
+        }
+        _ = try? guest(name, Self.pkill("zenity"), in: environment)
+
+        _ = try environment.detach(name, ["xfce4-session-settings"], options: ["--desktop"])
+        defer { _ = try? guest(name, Self.pkill("xfce4-session-settings"), in: environment) }
+        let settings = try #require(
+            try await waitForWindow(of: "xfce4-session-settings", on: name, in: environment), "Session and Startup")
+        let tab = try #require(
+            settings.tree.elements.first { $0.role == .tab && $0.name == "Application Autostart" },
+            "the autostart tab among \(settings.tree.elements.filter { $0.role == .tab }.map(\.name))")
+        let shown = try environment.act(name, tab.ref, "select")
+        #expect(shown.hasPrefix("Verified"), "\(shown)")
+        func toggleCell() throws -> AccessibilityElement {
+            let elements = try environment.elements(of: name).tree.elements
+            return try #require(
+                elements.first { $0.native == "table cell" && $0.actions.contains(.toggle) },
+                "an autostart row's toggle cell: \(elements.map(\.name))")
+        }
+        let before = try toggleCell()
+        let checked = before.states.contains(.checked)
+        for (step, expected) in [("toggle", !checked), ("toggle back", checked)] {
+            let toggled = try environment.act(name, try toggleCell().ref, "toggle")
+            #expect(toggled.hasPrefix("Verified"), "\(step): \(toggled)")
+            #expect(try toggleCell().states.contains(.checked) == expected, "\(step): the read after")
+        }
+    }
+
+    // Thunar's Tree pane: expand lists File System's folders and collapse takes them away again.
+    func checkTheTreePane(of name: String, in environment: IntegrationEnvironment) async throws {
+        _ = try desktop(
+            name, "xfconf-query -c thunar -p /last-side-pane -n -t string -s ThunarTreePane", in: environment)
+        _ = try environment.detach(name, ["thunar", "/home/\(Self.account)/lx05"], options: ["--desktop"])
+        defer {
+            _ = try? guest(name, Self.pkill("thunar"), in: environment)
+            _ = try? desktop(name, "xfconf-query -c thunar -p /last-side-pane -s ThunarShortcutsPane", in: environment)
+        }
+        let thunar = try #require(try await waitForWindow(of: "thunar", on: name, in: environment), "Thunar")
+        let root = try element("File System", in: thunar)
+        #expect(root.actions.contains(.expand) && root.actions.contains(.collapse), "\(root.actions)")
+        if root.states.contains(.expanded) {
+            _ = try environment.act(name, root.ref, "collapse")
+        }
+        // Early in the listing, so that a short pane still shows them.
+        let folders = ["dev", "etc"]
+        for (action, state) in [("expand", AccessibilityState.expanded), ("collapse", .collapsed)] {
+            let ref = try element("File System", in: try environment.elements(of: name)).ref
+            let done = try environment.act(name, ref, action)
+            #expect(done.hasPrefix("Verified"), "\(action): \(done)")
+            let after = try environment.elements(of: name)
+            #expect(try element("File System", in: after).states.contains(state), "\(action): File System")
+            let listed = folders.filter { folder in after.tree.elements.contains { $0.name == folder } }
+            #expect(listed == (action == "expand" ? folders : []), "\(action): \(listed) of \(folders) listed")
+        }
+    }
+
+    func checkTheErrors(of name: String, in environment: IntegrationEnvironment) async throws {
+        _ = try environment.detach(name, ["zenity", "--info", "--text", "lx05 stale"], options: ["--desktop"])
+        let dialog = try #require(try await waitForWindow(of: "zenity", on: name, in: environment), "zenity")
+        let ref = try #require(dialog.tree.elements.first).ref
+        _ = try guest(name, Self.pkill("zenity"), in: environment)
+        try await Task.sleep(for: .seconds(1))
+        let stale = environment.failure(["vm", "act", name, ref, "focus"])
+        #expect(stale?.contains("is no longer in the guest's accessibility tree") == true, "\(stale ?? "it acted")")
+
+        // No greeter and nobody signed in, as in the seconds before the autologin: try again, else restart.
+        _ = try guest(name, "systemctl stop lightdm", in: environment)
+        // logind may still list the closing session for a moment.
+        var nobody: String?
+        _ = try await environment.eventually(timeout: .seconds(10), every: .milliseconds(500)) {
+            nobody = environment.failure(["vm", "elements", name])
+            return nobody?.contains("Nobody is signed in") == true
+        }
+        #expect(nobody?.contains("Nobody is signed in") == true, "\(nobody ?? "it read")")
+        #expect(nobody?.contains("Try again in a few seconds") == true, "\(nobody ?? "it read")")
+        #expect(nobody?.contains("Restart the machine") == true, "\(nobody ?? "it read")")
+        #expect(nobody?.contains("sign-in") != true, "no sign-in for Linux: \(nobody ?? "")")
+        _ = try guest(name, "systemctl start lightdm", in: environment)
+        #expect(
+            try await environment.eventually(timeout: .seconds(60)) {
+                (try? environment.elements(of: name)) != nil
+            }, "a read after the sign-in")
+
+        _ = try environment.detach(name, ["thunar", "/home/\(Self.account)/lx05"], options: ["--desktop"])
+        _ = try environment.detach(name, ["xfce4-settings-manager"], options: ["--desktop"])
+        _ = try await waitForWindow(of: "xfce4-settings-manager", on: name, in: environment, timeout: .seconds(10))
+        _ = try guest(name, Self.pkill("thunar", signal: "STOP"), in: environment)
+        let started = ContinuousClock.now
+        let stopped = try environment.elements(of: name, ["--scope", "screen"])
+        let took = ContinuousClock.now - started
+        _ = try guest(name, Self.pkill("thunar", signal: "CONT"), in: environment)
+        print(stopped.summary("LX-05 a stopped Thunar"))
+        #expect(
+            stopped.tree.elements.contains { $0.app == "thunar" && $0.states.contains(.unresponsive) },
+            "Thunar unresponsive")
+        #expect(stopped.tree.elements.contains { $0.app == "xfce4-settings-manager" }, "the others read")
+        #expect(took < .seconds(3), "\(took) through the CLI; the guest's read within 1 s")
+        #expect(stopped.tree.elapsed.duration < .seconds(1), "\(stopped.tree.elapsed)")
+        _ = try guest(name, Self.pkill("thunar"), in: environment)
+
+        let screen = try environment.elements(of: name, ["--scope", "screen", "--elements", "2000"]).tree
+        let roots = screen.elements.filter { $0.depth == 0 }
+        #expect(roots.contains { $0.app == "xfce4-panel" }, "\(roots.map(\.name))")
+        print("LX-05 screen roots: \(roots.map { "\($0.app ?? "") \($0.native) \($0.name)" })")
+        if let desktop = roots.firstIndex(where: { $0.native == "desktop frame" }) {
+            #expect(desktop == roots.count - 1, "desktop frames last")
+        }
+
+        let resized = try environment.run(environment.cli, "vm", "resize", name, "1600x900")
+        #expect(resized.hasPrefix("Verified") || resized.contains("1600"), "\(resized)")
+        let big = try environment.elements(of: name)
+        #expect(big.tree.displayWidth == 1600 && big.tree.displayHeight == 900)
+        let (compared, outside) = try namesInsideTheirBoxes(of: name, in: environment)
+        #expect(compared > 0 && outside.isEmpty, "\(compared): \(outside)")
+        try environment.run(environment.cli, "vm", "resize", name, "1280x800")
+        _ = try? guest(name, Self.pkill("xfce4-settings-manager"), in: environment)
+    }
+
+    // MARK: - Wayland
+
+    // The file manager and settings app read without boxes at the size shown; Qt's elements have names. What an
+    // invoke does is recorded.
+    func checkTheWaylandTree(_ row: WaylandRow, of name: String, in environment: IntegrationEnvironment)
+        async throws
+    {
+        let apps = row == .gnome ? ["nautilus", "gnome-control-center"] : ["dolphin", "systemsettings"]
+        for app in apps {
+            _ = try environment.detach(name, [app], options: ["--desktop"])
+            defer { _ = try? guest(name, Self.pkill(app), in: environment) }
+            let read = try await waitForWindow(of: app, on: name, in: environment, timeout: .seconds(20))
+            guard let read else {
+                Issue.record("\(row.rawValue): \(app)'s tree")
+                continue
+            }
+            print(read.summary("LX-05 \(row.rawValue) \(app)"))
+            #expect(read.tree.elements.allSatisfy { $0.box == nil }, "\(app): no box on Wayland")
+            let shot = try screenshot(of: name, in: environment)
+            #expect(
+                read.tree.displayWidth == shot.width && read.tree.displayHeight == shot.height,
+                "\(app): \(read.tree.displayWidth)x\(read.tree.displayHeight), shown \(shot.width)x\(shot.height)")
+            let named = read.tree.elements.filter { !$0.name.isEmpty }.count
+            #expect(named * 2 >= read.tree.elements.count, "\(app): \(named) of \(read.tree.elements.count) named")
+            if let item = read.tree.elements.first(where: {
+                [.listitem, .treeitem].contains($0.role) && $0.actions.contains(.invoke)
+            }) {
+                let invoked = try? environment.act(name, item.ref, "invoke")
+                print("LX-05 \(row.rawValue) \(app) invoke \(item.name): \(invoked ?? "failed")")
+            }
+        }
+    }
+}

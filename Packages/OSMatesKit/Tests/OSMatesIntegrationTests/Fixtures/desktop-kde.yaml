@@ -3,6 +3,14 @@
 # in by itself as the test's account `osmates`, without lock, blanking, sleep or Plasma Welcome, then a reboot into it.
 # The row's first group run measures it (probe 3); its answers change this file.
 write_files:
+  # LX-05: Qt and Firefox register on the accessibility bus only while IsEnabled is true, as the Xfce image sets it.
+  - path: /etc/xdg/autostart/osmates-accessibility.desktop
+    content: |
+      [Desktop Entry]
+      Type=Application
+      Name=OSMates accessibility bus
+      Exec=busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true
+      NoDisplay=true
   - path: /etc/xdg/kscreenlockerrc
     content: |
       [Daemon]

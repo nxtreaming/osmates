@@ -2491,7 +2491,7 @@
             ]
           },
           {
-            "abstract": "Print the controls of a Windows or macOS machine, each with its ref and box in display pixels.",
+            "abstract": "Print the controls of a Windows, macOS or Linux desktop machine, each with its ref and box in display pixels.",
             "arguments": [
               {
                 "abstract": "The machine's identifier or name.",
@@ -2702,7 +2702,7 @@
               }
             ],
             "commandName": "elements",
-            "discussion": "Each line is an element, indented by depth: its role, name, value, ref, box [x0, y0, x1, y1], states and actions. Refs are new at every read; act on them with `osmates vm act`. --mode interactive lists what takes an action, --mode skeleton 3 levels with each element's count of children, whose refs read further with --ref, and --since a read id lists only what changed since that read: + added, ~ changed, - removed. The guest's text is printed with its control characters escaped. Windows reads them through UI Automation, macOS through AX once a person at the machine allows OSMates Agent in its Privacy & Security settings, which clones of the machine keep.",
+            "discussion": "Each line is an element, indented by depth: its role, name, value, ref, box [x0, y0, x1, y1], states and actions. Refs are new at every read; act on them with `osmates vm act`. --mode interactive lists what takes an action, --mode skeleton 3 levels with each element's count of children, whose refs read further with --ref, and --since a read id lists only what changed since that read: + added, ~ changed, - removed. The guest's text is printed with its control characters escaped. Windows reads them through UI Automation, macOS through AX once a person at the machine allows OSMates Agent in its Privacy & Security settings, which clones of the machine keep, and a Linux desktop through AT-SPI, without boxes on Wayland.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -2710,7 +2710,7 @@
             ]
           },
           {
-            "abstract": "Act on a control of a Windows or macOS machine by the ref `osmates vm elements` printed.",
+            "abstract": "Act on a control of a Windows, macOS or Linux desktop machine by the ref `osmates vm elements` printed.",
             "arguments": [
               {
                 "abstract": "The machine's identifier or name.",
@@ -5647,7 +5647,7 @@
             ]
           },
           {
-            "abstract": "List the controls on the screen, with refs and boxes, in Windows and macOS.",
+            "abstract": "List the controls on the screen, with refs and boxes, in Windows, macOS and a Linux desktop.",
             "arguments": [
               {
                 "abstract": "The machine's name or identifier, as vm_list shows it.",

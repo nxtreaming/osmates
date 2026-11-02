@@ -10,7 +10,6 @@ What OSMates doesn't do yet, what's planned and the limits Apple sets. Read it b
 - Linux machines have no 3D. Windows has none on the GPU: see the [FAQ](faq.md#does-windows-get-3d).
 - Linux and macOS machines share no clipboard with your Mac.
 - Machines get NAT or a network they share. Bridged and host-only networks aren't there from the app or `vm set`, and neither is IPv6 on NAT.
-- Agents read and use controls in Windows and macOS only. A Linux guest has no accessibility tree for `screen_elements`, `vm elements` or `vm act`.
 - The library's only Linux desktop is Debian 13 with Xfce. Other desktops install through your user-data.
 - A Linux desktop draws at one pixel a point, so a Retina window shows it at twice the size.
 - Nothing limits which hosts a guest connects to over its network.
@@ -20,8 +19,6 @@ What OSMates doesn't do yet, what's planned and the limits Apple sets. Read it b
 
 ## Also planned
 
-- A Linux desktop's accessibility tree in `screen_elements` and `vm elements`, as in Windows and macOS.
-- Leaner reads of the accessibility tree: only the controls an agent can use, a shallow outline to read further by ref, or what changed since an earlier read, each measured in tokens.
 - A recipe for running an accessibility driver of your choice in the guest through `vm_exec` with `desktop`, checked on Windows, macOS and a Linux desktop.
 - An egress allowlist: domains, addresses and ports a machine may reach. On Linux and macOS, only a machine with an allowlist, or one made with the `agent-sandbox` preset, goes through OSMates' relay. The others keep NAT at full speed.
 - A credential proxy: the guest holds placeholders, and the proxy puts in the real values from your Keychain, for hosts on the allowlist only. The values never reach the guest or a tool result.

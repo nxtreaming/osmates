@@ -15,14 +15,24 @@ path = "src/lib.rs"
 other-protocol = []
 # Another build with the same protocol, which `make update-variant` puts in the app an update test installs (ADR-0093).
 build-variant = []
+# The fuzz crate's build of the library, whose AT-SPI reply decoding takes zvariant from here off Linux (ADR-0146).
+fuzz = ["dep:zvariant"]
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 sha2 = { version = "0.11.0", default-features = false }
+zvariant = { version = "5.15.1", default-features = false, optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.190"
+
+# AT-SPI over D-Bus for the accessibility tree (ADR-0146).
+[target.'cfg(target_os = "linux")'.dependencies]
+atspi = { version = "0.30.0", default-features = false, features = ["proxies"] }
+zbus = { version = "5.19.0", default-features = false, features = ["async-io"] }
+async-io = { version = "2.6.0", default-features = false }
+futures-lite = { version = "2.6.1", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # For UI Automation alone, whose COM interfaces windows-sys lacks (ADR-0058).
@@ -75,6 +85,9 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[dev-dependencies]
+zvariant = { version = "5.15.1", default-features = false }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }

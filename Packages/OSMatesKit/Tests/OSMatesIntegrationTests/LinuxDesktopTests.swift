@@ -110,6 +110,17 @@ extension IntegrationTests {
             return drawn * 10 >= height * columns * 2 * 9
         }
 
+        // OSMATES_LINUX_DESKTOP_KEEP=1 keeps a row's machine, stopped, for the group run's raw AT-SPI answers, which
+        // then delete it.
+        func release(_ name: String, row: String, in environment: IntegrationEnvironment) {
+            guard ProcessInfo.processInfo.environment["OSMATES_LINUX_DESKTOP_KEEP"] == "1" else {
+                environment.remove(name)
+                return
+            }
+            _ = try? environment.run(environment.cli, "vm", "stop", name)
+            print("LX-05 \(row) kept \(name)")
+        }
+
         func guest(_ name: String, _ script: String, in environment: IntegrationEnvironment) throws -> String {
             try environment.guestOutput(name, "sh", "-c", script)
         }
@@ -120,10 +131,10 @@ extension IntegrationTests {
 
         // MARK: - Xfce on X11
 
-        @Test(.timeLimit(.minutes(45))) func xfce() async throws {
+        @Test(.timeLimit(.minutes(60))) func xfce() async throws {
             let environment = try #require(environment)
             let name = "lx03-xfce-\(UUID().uuidString.prefix(6).lowercased())"
-            defer { environment.remove(name) }
+            defer { release(name, row: "xfce", in: environment) }
             let created = try await create(
                 [
                     "--image", "debian-13-desktop", "--user", Self.account, "--memory", "4G", "--user-data",
@@ -155,6 +166,7 @@ extension IntegrationTests {
             try checkTheSession(of: name, in: environment)
             try await checkTheAgentAtTheScreen(of: name, in: environment)
             try await checkTheAccessibilityBus(of: name, in: environment)
+            try await checkTheTree(of: name, in: environment)
             try await checkLockAndLogOut(of: name, in: environment)
             try await checkResize(of: name, in: environment)
             try await environment.stopsAndWaits(name)
@@ -379,6 +391,11 @@ extension IntegrationTests {
                 })
             let refused = environment.failure(["vm", "exec", name, "--desktop", "--", "id", "-un"])
             #expect(refused?.contains("signs in by itself at its next start") == true, "\(refused ?? "it ran")")
+            // LX-05: the login screen stays until a restart (ADR-0146).
+            let greeter = environment.failure(["vm", "elements", name])
+            #expect(
+                greeter?.contains("Restart the machine: its desktop signs in by itself") == true,
+                "\(greeter ?? "it read")")
             let pending = try Self.decoder.decode(
                 DisplayResizeResult.self,
                 from: Data(environment.run(environment.cli, "vm", "resize", name, "1440x900", "--json").utf8))
@@ -456,11 +473,11 @@ extension IntegrationTests {
 
         // Probe 3's runs: the time to a session, the display manager, the session's type and user, first-login windows,
         // lock or blank after 10 idle minutes, the dialog, the resize and the power key's stop.
-        @Test(.timeLimit(.minutes(75)), arguments: WaylandRow.selected)
+        @Test(.timeLimit(.minutes(80)), arguments: WaylandRow.selected)
         func wayland(_ row: WaylandRow) async throws {
             let environment = try #require(environment)
             let name = "lx03-\(row.rawValue)-\(UUID().uuidString.prefix(6).lowercased())"
-            defer { environment.remove(name) }
+            defer { release(name, row: row.rawValue, in: environment) }
             let created = try await create(
                 [
                     "--image", row.image, "--user", Self.account, "--memory", "6G", "--display", "1280x800",
@@ -495,6 +512,7 @@ extension IntegrationTests {
             print(
                 "LX-03 \(row.rawValue) the dialog takes keys without a click: "
                     + "\(keysWithoutAClick.map { "\($0)" } ?? "the dialog did not show")")
+            try await checkTheWaylandTree(row, of: name, in: environment)
 
             try environment.run(environment.cli, "vm", "resize", name, "1600x900")
             for (wait, sleep) in [(2, 2), (5, 3)] {
@@ -516,6 +534,14 @@ extension IntegrationTests {
             let follows = Self.edgesDrawn(try screenshot(of: name, in: environment))
             withKnownIssue("\(row.rawValue) keeps its mode after a resize: \(mode ?? "unread")", isIntermittent: true) {
                 #expect(follows)
+            }
+            // A Wayland tree has no display of its own and takes the size shown, whatever mode the guest kept.
+            if let resized = try? environment.elements(of: name, ["--scope", "screen"]).tree {
+                #expect(
+                    resized.displayWidth == 1600 && resized.displayHeight == 900,
+                    "LX-05 \(row.rawValue): \(resized.displayWidth)x\(resized.displayHeight) after 1600x900")
+            } else {
+                Issue.record("LX-05 \(row.rawValue): a screen read after the resize")
             }
 
             try await Task.sleep(for: .seconds(600))

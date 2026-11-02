@@ -17,6 +17,12 @@
   to name an element; the machine's worker keeps its last 8 reads and answers interactive, skeleton and changes reads,
   each with a `read_id`; `screen_elements` takes `mode` and `since`, `osmates vm elements` and `osmates agent elements`
   `--mode` and `--since`.
+  Points 1, 2, 6, 7, 9, 10, 11 and 12 are amended by
+  [ADR-0146](0146-agents-read-a-linux-desktops-controls-through-at-spi-in-a-helper-that-runs-as-the-signed-in-user.md):
+  a Linux desktop answers both methods through AT-SPI in a helper that runs as the user at seat0's screen; a tree from
+  a desktop without screen positions has no `display` and no box and takes the size the worker shows; at most one
+  element a read is focused, the deepest; AT-SPI's roles and actions; a Linux guest's `-32008` says to restart at a
+  login screen, to try again before the autologin, or to unlock at the window; and the tools name AT-SPI.
 - Date: 2026-10-17
 - Evidence: the agent's tests on a fake tree (`cd osmates-agent && cargo test`:
   `lists_a_window_in_preorder_with_refs_and_boxes`, `a_deep_tree_is_flat_and_cut_at_its_depth`,

@@ -1,6 +1,6 @@
-// The walk, the listing, refs and actions over a Source: UI Automation in Windows, AX in macOS, and fake trees in the
-// tests (ADR-0058, ADR-0081). Each source turns what it reads into the walk's terms with its own rules, in uia.rs and
-// ax.rs. Everything here is plain Rust, tested on the Mac.
+// The walk, the listing, refs and actions over a Source: UI Automation in Windows, AX in macOS, AT-SPI on a Linux
+// desktop, and fake trees in the tests (ADR-0058, ADR-0081, ADR-0146). Each source turns what it reads into the walk's
+// terms with its own rules, in uia.rs, ax.rs and atspi.rs. Everything here is plain Rust, tested on the Mac.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -15,11 +15,11 @@ use crate::protocol::RpcError;
 
 // Below the agent's frame of 1 MiB, with room for the answer's envelope and a state added after an element is counted.
 pub const MAX_ANSWER: usize = 900 * 1024 - 8 * 1024;
-const NAME_CHARS: usize = 512;
+pub const NAME_CHARS: usize = 512;
 pub const VALUE_CHARS: usize = 1024;
 pub const NATIVE_CHARS: usize = 64;
-const ID_CHARS: usize = 256;
-const APP_CHARS: usize = 256;
+pub const ID_CHARS: usize = 256;
+pub const APP_CHARS: usize = 256;
 // A row without a name takes the name of the first text listed this many levels below it at most, else, once
 // its children end, of the first named button or link there.
 const NAMING_DEPTH: u32 = 3;
@@ -138,11 +138,12 @@ pub struct DisplaySize {
 }
 
 // One flat array in preorder with each element's depth: the agent parses the helper's answer with serde_json, which
-// stops at 128 nested levels.
+// stops at 128 nested levels. A source without screen positions gives no display and no box.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Tree {
-    pub display: DisplaySize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<DisplaySize>,
     pub scope: Scope,
     pub elements: Vec<Element>,
     pub walked: u32,
@@ -218,7 +219,6 @@ pub enum Toggled {
 pub enum Expansion {
     Collapsed,
     Expanded,
-    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
     Partly,
 }
 
@@ -237,15 +237,12 @@ pub enum Content {
     #[default]
     None,
     // The source's text(), as much as asked for.
-    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
     Text,
     // The source's value().
-    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
     Value,
     // A range's number.
     Number(f64),
     // Read with the element's other properties.
-    #[cfg_attr(all(windows, not(test)), expect(dead_code))]
     Read(String),
 }
 
@@ -287,14 +284,11 @@ pub struct Props<D> {
 pub enum Fault {
     Gone,
     TimedOut,
-    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
     Denied,
-    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
     NotEnabled,
     Unsupported,
     Other(String),
     // Ends the request with this error: AX disabled for the helper, or the screen locked.
-    #[cfg_attr(all(windows, not(test)), expect(dead_code))]
     Refused(RpcError),
 }
 
@@ -352,7 +346,8 @@ pub trait Source {
     fn names_rows(&self) -> bool {
         false
     }
-    fn display(&mut self) -> Result<Bounds, Fault>;
+    // None for a desktop that gives no screen positions, as Wayland's: then no element has a box.
+    fn display(&mut self) -> Result<Option<Bounds>, Fault>;
     // Before every read and action. Windows' agent answers a locked screen before it asks its helper; AX sees the lock
     // screen itself.
     fn require_unlocked(&mut self) -> Result<(), Fault> {
@@ -364,7 +359,7 @@ pub trait Source {
     fn roots(
         &mut self,
         scope: Scope,
-        display: &Bounds,
+        display: Option<&Bounds>,
         offscreen: bool,
     ) -> Result<(Vec<Root<Self::Node, Self::Detail>>, Scope), Fault>;
     // The focused element, for is_focused() in a subtree read by ref.
@@ -436,16 +431,17 @@ pub fn decode_units(units: &[u16], asked: usize) -> String {
     String::from_utf16_lossy(units)
 }
 
-fn cut(text: String, limit: usize) -> (String, bool) {
+pub fn cut(text: String, limit: usize) -> (String, bool) {
     match text.char_indices().nth(limit) {
         Some((end, _)) => (text[..end].to_string(), true),
         None => (text, false),
     }
 }
 
-// The rectangle less the display's origin, clipped to it; true when it is wholly off the display.
-pub fn boxed(rect: Option<Rect>, display: &Bounds) -> (Option<[i32; 4]>, bool) {
-    let Some(rect) = rect.filter(|rect| !rect.is_empty()) else {
+// The rectangle less the display's origin, clipped to it; true when it is wholly off the display. Without a display
+// nothing has a box.
+pub fn boxed(rect: Option<Rect>, display: Option<&Bounds>) -> (Option<[i32; 4]>, bool) {
+    let (Some(rect), Some(display)) = (rect.filter(|rect| !rect.is_empty()), display) else {
         return (None, false);
     };
     let left = (rect.left - display.x).max(0);
@@ -622,7 +618,7 @@ struct Walker<'a, S: Source> {
     refs: &'a mut Refs<S::Node>,
     params: &'a TreeParams,
     deadline: Instant,
-    display: Bounds,
+    display: Option<Bounds>,
     apps: HashMap<u32, Option<String>>,
     elements: Vec<Element>,
     listing: Vec<(u32, Entry<S::Node>)>,
@@ -636,6 +632,9 @@ struct Walker<'a, S: Source> {
     unnamed: Vec<Unnamed>,
     // The error that ends the request, as a lock or a permission taken away during it.
     refused: Option<RpcError>,
+    // The element listed focused and its depth: at most one a read, the deepest, the first in preorder among equals,
+    // since GTK 3 marks a tree view and its cursor cell focused together.
+    focused: Option<(usize, u32)>,
 }
 
 impl<S: Source> Walker<'_, S> {
@@ -680,7 +679,25 @@ impl<S: Source> Walker<'_, S> {
             self.size = self.size.saturating_sub(Self::size_of(&element));
             let index = self.elements.len();
             self.unnamed.retain(|row| row.index != index);
+            if self.focused.is_some_and(|(focused, _)| focused == index) {
+                self.focused = None;
+            }
         }
+    }
+
+    // A deeper focused element takes the mark from the one listed before it.
+    fn takes_focus(&self, depth: u32) -> bool {
+        self.focused.is_none_or(|(_, focused)| depth > focused)
+    }
+
+    fn unfocus(&mut self, index: usize) {
+        let Some(element) = self.elements.get_mut(index) else {
+            return;
+        };
+        let before = serde_json::to_vec(&*element).map_or(0, |json| json.len());
+        element.states.retain(|state| *state != State::Focused);
+        let after = serde_json::to_vec(&*element).map_or(0, |json| json.len());
+        self.size = self.size.saturating_sub(before.saturating_sub(after));
     }
 
     fn mark(&mut self, listed: Option<usize>, state: Option<State>, cut: bool) {
@@ -718,7 +735,7 @@ impl<S: Source> Walker<'_, S> {
             id: String::new(),
             value: None,
             value_cut: false,
-            bounds: boxed(Some(root.frame), &self.display).0,
+            bounds: boxed(Some(root.frame), self.display.as_ref()).0,
             states: vec![state],
             actions: Vec::new(),
             app: self.app(root.process),
@@ -806,7 +823,7 @@ impl<S: Source> Walker<'_, S> {
     ) -> Option<Frame<S::Node>> {
         self.walked += 1;
         let is_root = parent_process.is_none();
-        let (bounds, off_display) = boxed(props.rect, &self.display);
+        let (bounds, off_display) = boxed(props.rect, self.display.as_ref());
         let offscreen = props.offscreen || props.hidden || off_display;
         // A XAML popup says it is offscreen and has no rectangle while its menu shows, so only an element with a box
         // there is judged by it.
@@ -819,7 +836,9 @@ impl<S: Source> Walker<'_, S> {
         let mut listed = None;
         let mut process = parent_process.unwrap_or(props.process);
         if is_root || listable(&props) {
-            let focused = props.has_keyboard_focus && self.source.is_focused(&node);
+            let focused = props.has_keyboard_focus
+                && self.takes_focus(depth)
+                && self.source.is_focused(&node);
             let (value, value_cut) = self.read_value(&node, &props);
             let mut states = states(&props, focused, offscreen);
             states.extend(props.condition);
@@ -855,6 +874,9 @@ impl<S: Source> Walker<'_, S> {
             };
             let index = self.list(element, entry, number)?;
             listed = Some(index);
+            if focused && let Some((before, _)) = self.focused.replace((index, depth)) {
+                self.unfocus(before);
+            }
             process = props.process;
             if self.source.names_rows()
                 && matches!(props.role, Role::Text | Role::Button | Role::Link)
@@ -1080,6 +1102,7 @@ pub fn tree<S: Source>(
         roots: HashSet::new(),
         unnamed: Vec::new(),
         refused: None,
+        focused: None,
     };
     let scope = match params.scope {
         Scope::Element => {
@@ -1095,7 +1118,7 @@ pub fn tree<S: Source>(
         Scope::Focused | Scope::Screen => {
             let (roots, scope) = walker
                 .source
-                .roots(params.scope, &display, params.offscreen)
+                .roots(params.scope, display.as_ref(), params.offscreen)
                 .map_err(|fault| fault_error("the windows", fault))?;
             walker.roots = roots
                 .iter()
@@ -1124,10 +1147,10 @@ pub fn tree<S: Source>(
     } = walker;
     refs.keep(listing);
     Ok(Tree {
-        display: DisplaySize {
+        display: display.map(|display| DisplaySize {
             width: display.width,
             height: display.height,
-        },
+        }),
         scope,
         listed: elements.len() as u32,
         elements,
@@ -1318,10 +1341,9 @@ pub fn act<S: Source>(
             reference
         }
     };
-    let display = source.display().ok();
+    let display = source.display().ok().flatten();
     let focused = props_after.has_keyboard_focus && source.has_focus(&after).unwrap_or(false);
-    let (bounds, off_display) =
-        display.map_or((None, false), |display| boxed(props_after.rect, &display));
+    let (bounds, off_display) = boxed(props_after.rect, display.as_ref());
     let offscreen = props_after.offscreen || props_after.hidden || off_display;
     let (value, value_cut) = read_once(source, &after, &props_after);
     let app = source
@@ -1371,7 +1393,6 @@ pub enum Job {
     Tree(TreeParams),
     Act(ActParams),
     // Drops refs KEEP after the last accessibility request, for a helper that does not end when idle.
-    #[cfg_attr(all(windows, not(test)), expect(dead_code))]
     Forget,
 }
 
@@ -1411,4 +1432,4 @@ impl<S: Source> Accessibility<S> {
 }
 
 #[cfg(test)]
-pub mod tests;
+mod tests;

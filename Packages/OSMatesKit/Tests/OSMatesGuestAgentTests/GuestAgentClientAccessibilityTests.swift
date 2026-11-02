@@ -6,8 +6,12 @@ import Testing
 
 @testable import OSMatesGuestAgent
 
-// accessibility/tree and accessibility/act (ADR-0058, ADR-0081), against an agent that answers as a script says.
+// accessibility/tree and accessibility/act (ADR-0058, ADR-0081, ADR-0146), against an agent that answers as a script
+// says.
 @Suite(.timeLimit(.minutes(1))) struct GuestAgentClientAccessibilityTests {
+    // The size the worker shows, which a tree without a display takes.
+    static let shown = (width: 1280, height: 800)
+
     static func element(_ ref: String, depth: Int, extra: [String: Any] = [:]) -> [String: Any] {
         [
             "ref": ref, "depth": depth, "role": "button", "native": "Button", "name": "OK",
@@ -57,7 +61,7 @@ import Testing
         let client = try await agent.connect()
         let request = AccessibilityTreeRequest(scope: .screen, maximumDepth: 12, maximumElements: 900)
 
-        let tree = try await client.accessibilityTree(request, epoch: 0xAB)
+        let tree = try await client.accessibilityTree(request, epoch: 0xAB, display: Self.shown)
 
         let params = try #require(asked.last?.params)
         #expect(asked.last?.method == "accessibility/tree")
@@ -102,9 +106,33 @@ import Testing
         let client = try await Self.answering(tree).connect()
 
         await #expect(throws: ServiceError.self) {
-            try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1)
+            try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1, display: Self.shown)
         }
         #expect(!client.isConnected, "\(fault)")
+    }
+
+    // A Linux Wayland desktop gives no screen positions: no display, no box, and the size the worker shows.
+    @Test func aTreeWithoutADisplayTakesTheShownSize() async throws {
+        var answer = Self.tree([Self.element("kqzxw1", depth: 0, extra: ["box": NSNull()])])
+        answer["display"] = nil
+        let client = try await Self.answering(answer).connect()
+
+        let tree = try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1, display: Self.shown)
+
+        #expect(tree.displayWidth == 1280 && tree.displayHeight == 800)
+        #expect(tree.elements.first?.box == nil)
+        #expect(client.isConnected)
+    }
+
+    @Test func aTreeWithoutADisplayMayNotHaveBoxes() async throws {
+        var answer = Self.tree([Self.element("kqzxw1", depth: 0)])
+        answer["display"] = nil
+        let client = try await Self.answering(answer).connect()
+
+        await #expect(throws: ServiceError.self) {
+            try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1, display: Self.shown)
+        }
+        #expect(!client.isConnected)
     }
 
     @Test func actsOnARef() async throws {
@@ -198,7 +226,7 @@ import Testing
         let client = try await Self.refusing(-32008, message, ["user": "dat", "prompt": "elevation"]).connect()
 
         await #expect(throws: ServiceError.guestPromptShows(machine: nil, user: "dat")) {
-            try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1)
+            try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1, display: Self.shown)
         }
         let text = ServiceError.guestPromptShows(machine: nil, user: "dat").description
         #expect(text.contains("User Account Control prompt") && text.contains("with keys"))
@@ -206,7 +234,7 @@ import Testing
         for details: [String: Any] in [["user": "dat", "prompt": "credentials"], ["prompt": "elevation"]] {
             let other = try await Self.refusing(-32008, message, details).connect()
             await #expect(throws: ServiceError.self) {
-                try await other.accessibilityTree(AccessibilityTreeRequest(), epoch: 1)
+                try await other.accessibilityTree(AccessibilityTreeRequest(), epoch: 1, display: Self.shown)
             }
             #expect(!other.isConnected, "\(details)")
         }
@@ -219,7 +247,7 @@ import Testing
         let client = try await Self.refusing(-32011, message, ["permission": "accessibility"]).connect()
 
         await #expect(throws: ServiceError.guestAccessibilityNotAllowed(nil)) {
-            try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1)
+            try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1, display: Self.shown)
         }
         await #expect(throws: ServiceError.guestAccessibilityNotAllowed(nil)) {
             try await client.act(ElementAction(ref: "kqzxw7", kind: .invoke), epoch: 1)
@@ -249,7 +277,7 @@ import Testing
         ] {
             let client = try await Self.refusing(-32011, message, details).connect()
             await #expect(throws: ServiceError.self) {
-                try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1)
+                try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1, display: Self.shown)
             }
             #expect(!client.isConnected, "\(String(describing: details))")
         }
@@ -279,7 +307,7 @@ import Testing
         )
         .connect()
 
-        let tree = try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1)
+        let tree = try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1, display: Self.shown)
 
         #expect(tree.elements.map(\.role) == [.window, .heading, .switch, .textbox])
         #expect(tree.elements[3].native == "AXTextField:AXSearchField")
@@ -375,7 +403,7 @@ import Testing
             if ["pattern", "effect", "acted"].contains(field) {
                 _ = try await client.act(ElementAction(ref: "kqzxw7", kind: .invoke), epoch: 1)
             } else {
-                _ = try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1)
+                _ = try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1, display: Self.shown)
             }
         }
 
@@ -388,12 +416,12 @@ import Testing
         #expect(await Self.closeReason(call) == reason, "\(field)")
     }
 
-    @Test func linuxCannotReadTheTree() async throws {
-        let reason = "the agent cannot read the accessibility tree in Linux guests"
+    @Test func aLinuxGuestWithoutADesktopHasNoTree() async throws {
+        let reason = "a Linux guest without a desktop has no accessibility tree"
         let client = try await Self.refusing(-32007, reason, nil).connect()
 
         await #expect(throws: ServiceError.guestFeatureUnavailable(reason)) {
-            try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1)
+            try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1, display: Self.shown)
         }
     }
 
@@ -404,7 +432,8 @@ import Testing
         }
         let client = try await agent.connect(replyTimeout: .milliseconds(500))
 
-        let tree = try await client.accessibilityTree(AccessibilityTreeRequest(timeout: .milliseconds(500)), epoch: 1)
+        let tree = try await client.accessibilityTree(
+            AccessibilityTreeRequest(timeout: .milliseconds(500)), epoch: 1, display: Self.shown)
 
         #expect(tree.elements.count == 1)
         #expect(GuestAgentClient.accessibilityMargin == .seconds(15))

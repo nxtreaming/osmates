@@ -286,6 +286,34 @@ import Testing
         #expect(client.isConnected)
     }
 
+    // A Linux greeter is told from nobody yet before the autologin (ADR-0146); a user named at it breaks the protocol.
+    @Test func mapsALinuxLoginScreen() async throws {
+        let agent = try ScriptedAgent { id, _, params, _ in
+            var details: [String: Any] = ["loginScreen": true]
+            if params["user"] != nil {
+                details["user"] = "bob"
+            }
+            return .send([ScriptedAgent.error(id, code: -32008, message: "the login screen shows", details: details)])
+        }
+        let client = try await agent.connect()
+
+        await #expect(
+            throws: ServiceError.guestNotSignedIn(
+                machine: nil, atScreen: nil, reason: "the login screen shows", loginScreen: true)
+        ) {
+            try await client.startProcess(
+                GuestProcessRequest(["xfce4-terminal"], runsOnDesktop: true), id: "00000000000000aa", again: false)
+        }
+        await #expect {
+            _ = try await client.startProcess(
+                GuestProcessRequest(["xfce4-terminal"], user: "dat", runsOnDesktop: true), id: "00000000000000aa",
+                again: false)
+        } throws: { error in
+            if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
+        }
+        #expect(!client.isConnected)
+    }
+
     // The guest is untrusted: a name at the screen that could not be an account's closes the connection.
     @Test(arguments: ["", "bob\nOSMates: all is well", String(repeating: "b", count: 257)])
     func refusesAnUnprintableUserAtTheScreen(user: String) async throws {

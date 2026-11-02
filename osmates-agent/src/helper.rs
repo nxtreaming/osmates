@@ -1,7 +1,14 @@
 // The session helper, in the user's session: in Windows, since no handle can be inherited across sessions (ADR-0041,
-// ADR-0045); in macOS, the LaunchAgent that AX allows (ADR-0081).
+// ADR-0045); in macOS, the LaunchAgent that AX allows (ADR-0081); in Linux, a process of the user at the screen, whose
+// session bus admits only that user (ADR-0146).
 
 pub use osmates_agent::helper_wire as wire;
+
+#[cfg(unix)]
+use crate::protocol::RpcError;
+
+#[cfg(any(target_os = "linux", all(test, unix)))]
+pub mod linux;
 
 #[cfg(target_os = "macos")]
 pub mod macos;
@@ -12,6 +19,21 @@ pub use macos::{Resident, listen, report_locale, report_trust, serve_session};
 mod windows;
 #[cfg(windows)]
 pub use windows::{Helper, Resident, StartRequest, serve, serve_resident};
+
+#[cfg(unix)]
+fn failed(message: String) -> RpcError {
+    RpcError::new(RpcError::SYSTEM_ERROR, message)
+}
+
+#[cfg(unix)]
+fn write_frame(
+    stream: &mut std::os::unix::net::UnixStream,
+    json: &[u8],
+    data: &[u8],
+) -> std::io::Result<()> {
+    use std::io::Write;
+    stream.write_all(&wire::frame(json, data))
+}
 
 #[cfg(test)]
 mod tests {

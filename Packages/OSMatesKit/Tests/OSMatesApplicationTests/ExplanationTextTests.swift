@@ -33,11 +33,11 @@ import Testing
     @Test func theUserTheAgentNamedIsOnlyInTheGuestsWords() {
         let samples = ServiceErrorSamples.all.filter { error in
             switch error {
-            case .guestScreenLocked, .guestPromptShows, .guestNotSignedIn(_, _?, _): true
+            case .guestScreenLocked, .guestPromptShows, .guestNotSignedIn(_, _?, _, _, _): true
             default: false
             }
         }
-        #expect(samples.count == 3)
+        #expect(samples.count == 4)
         for error in samples {
             let explanation = error.explanation
             #expect(!Self.hostWords(of: explanation).contains(ServiceErrorSamples.user), "\(error)")
@@ -75,6 +75,11 @@ import Testing
                 temporary.contains(error.caseName)
                 ? .temporary : wrongInput.contains(error.caseName) ? .wrongInput : .failed
             if case .controlPausedByPerson(_, _, true) = error { continue }
+            // ADR-0146: nobody yet at a Linux screen is most often the seconds before its autologin.
+            if case .guestNotSignedIn(_, nil, _, .linux, false) = error {
+                #expect(error.explanation.kind == .temporary)
+                continue
+            }
             // ADR-0117, ADR-0147: another app's machine is the wrong input unless it changed while read, its PC is here
             // or this Mac does not run its hardware model.
             if case .importRefused(let problem) = error {

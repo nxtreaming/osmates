@@ -68,6 +68,43 @@ import Testing
                 == .host(" signed in, and the guest refuses the request until it is unlocked. Sign in to unlock it."))
     }
 
+    // `vm sign-in` refuses a Linux guest, so its words say what a person does instead (ADR-0146).
+    @Test func aLinuxLoginScreenSaysToRestart() {
+        let greeter = ServiceError.guestNotSignedIn(
+            machine: "deb", atScreen: nil, system: .linux, loginScreen: true
+        ).explanation
+        #expect(greeter.problem == "Nobody is signed in at deb's screen.")
+        #expect(greeter.suggestion == "Restart the machine: its desktop signs in by itself when it starts.")
+        #expect((greeter.kind, greeter.actions) == (.failed, []))
+        let windows = ServiceError.guestNotSignedIn(machine: "win", atScreen: nil, system: .windows).explanation
+        #expect(windows.suggestion == "Sign in first.")
+        #expect(windows.actions == [.signIn(machine: "win", locked: false)])
+    }
+
+    // Nobody yet at a Linux screen whose display manager is on is most often the seconds before the autologin.
+    @Test func aLinuxDesktopBeforeItsAutologinSaysToTryAgain() {
+        let nobody = ServiceError.guestNotSignedIn(machine: "deb", atScreen: nil, system: .linux).explanation
+        #expect(nobody.problem == "Nobody is signed in at deb's screen.")
+        #expect(
+            nobody.suggestion
+                == "Try again in a few seconds: its desktop signs in by itself once the machine has started. "
+                + "Restart the machine if nobody signs in.")
+        #expect((nobody.kind, nobody.actions) == (.temporary, []))
+    }
+
+    @Test func aLockedLinuxDesktopSaysToUnlockAtTheWindow() {
+        let locked = ServiceError.guestScreenLocked(machine: "deb", user: "dat", system: .linux).explanation
+        #expect(
+            locked.problem
+                == "deb's screen is locked with \(guest: "dat") signed in, and the guest refuses the request until it "
+                + "is unlocked.")
+        #expect(locked.suggestion == "Unlock it at the machine's window.")
+        #expect(locked.actions.isEmpty)
+        let mac = ServiceError.guestScreenLocked(machine: "mac", user: "dat", system: .macOS).explanation
+        #expect(mac.suggestion == "Sign in to unlock it.")
+        #expect(mac.actions == [.signIn(machine: "mac", locked: true)])
+    }
+
     @Test func otherCasesAreOSMatesWords() {
         for error: ServiceError in [
             .noSuchMachine("dev"), .guestNotSignedIn(machine: nil, atScreen: nil), .guestInputClosed,

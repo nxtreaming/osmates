@@ -7,7 +7,8 @@ import Testing
 @testable import OSMatesApplication
 
 // The worker's accessibility requests: its epoch, the display the boxes are pixels of, and actions that wait for the
-// input queued before them without holding the input turn (ADR-0058).
+// input queued before them without holding the input turn (ADR-0058). A Wayland desktop's tree has no display of
+// its own and takes the one shown (ADR-0146).
 @Suite(.timeLimit(.minutes(1))) struct VirtualMachineRunnerAccessibilityTests {
     let display = VirtualMachineRunnerDisplayTests()
 
@@ -90,6 +91,19 @@ import Testing
             try await read(runner)
         }
         #expect(machine.guest.treeRequests.count == 4)
+        await display.stop(run)
+    }
+
+    @Test func aWaylandTreeReadsAtTheShownSize() async throws {
+        let (runner, _, run, machine) = try await running()
+        machine.guest.accessibilityWithoutPositions = true
+        let shown = try await machine.displayState()
+
+        let tree = try await read(runner)
+
+        #expect(tree.displayWidth == shown.width && tree.displayHeight == shown.height)
+        #expect(tree.elements.allSatisfy { $0.box == nil })
+        #expect(machine.guest.treeRequests.count == 1, "the size shown before the read is the one compared after")
         await display.stop(run)
     }
 

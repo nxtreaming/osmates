@@ -12,7 +12,6 @@ mod display;
 mod dragdrop;
 mod files;
 mod grow;
-#[cfg(any(windows, target_os = "macos", test))]
 mod helper;
 mod host;
 mod identity;
@@ -54,7 +53,8 @@ use osmates_agent::{gitignore, protocol};
 
 // Without an argument it serves on vsock; `workspace changes <root>` lists a workspace's changes for the host
 // (ADR-0082), and `host` asks OSMates for the machine's snapshots, reverts and restarts (ADR-0131). In Linux, `rosetta`
-// registers Rosetta once for the boot unit (ADR-0134). In macOS, `setup` serves the host once on port 1024 as the
+// registers Rosetta once for the boot unit (ADR-0134), and the agent runs `session x11|wayland` as the user at the
+// screen to read the accessibility tree over AT-SPI (ADR-0146). In macOS, `setup` serves the host once on port 1024 as the
 // account while a new machine is created (ADR-0080), the LaunchAgent runs `session` in each user's session for the
 // accessibility tree, and that helper runs `session trusted` to learn whether a new process of its code is trusted
 // (ADR-0081), and `session locale [--set]` to read and set the account's languages, region and keyboard in a new
@@ -69,6 +69,8 @@ fn main() -> ExitCode {
         Some(Mode::Serve) => serve(),
         #[cfg(target_os = "linux")]
         Some(Mode::Rosetta) => rosetta::run(),
+        #[cfg(target_os = "linux")]
+        Some(Mode::Session { wayland }) => ExitCode::from(helper::linux::serve_session(wayland)),
         #[cfg(target_os = "macos")]
         Some(Mode::SetUp) => setup::run(),
         #[cfg(target_os = "macos")]
@@ -98,6 +100,10 @@ enum Mode<'a> {
     Serve,
     #[cfg(target_os = "linux")]
     Rosetta,
+    #[cfg(target_os = "linux")]
+    Session {
+        wayland: bool,
+    },
     #[cfg(target_os = "macos")]
     SetUp,
     #[cfg(target_os = "macos")]
@@ -118,6 +124,10 @@ fn mode<'a>(arguments: &'a [&'a str]) -> Option<Mode<'a>> {
         [] => Some(Mode::Serve),
         #[cfg(target_os = "linux")]
         ["rosetta"] => Some(Mode::Rosetta),
+        #[cfg(target_os = "linux")]
+        ["session", "x11"] => Some(Mode::Session { wayland: false }),
+        #[cfg(target_os = "linux")]
+        ["session", "wayland"] => Some(Mode::Session { wayland: true }),
         #[cfg(target_os = "macos")]
         ["setup"] => Some(Mode::SetUp),
         #[cfg(target_os = "macos")]
@@ -137,7 +147,7 @@ fn mode<'a>(arguments: &'a [&'a str]) -> Option<Mode<'a>> {
 #[cfg(target_os = "macos")]
 const USAGE: &str = "osmates-agent [setup | session [trusted | locale [--set]] | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
 #[cfg(all(unix, not(target_os = "macos")))]
-const USAGE: &str = "osmates-agent [rosetta | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
+const USAGE: &str = "osmates-agent [rosetta | session <x11 | wayland> | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
 
 #[cfg(unix)]
 fn serve() -> ExitCode {
@@ -299,6 +309,29 @@ mod tests {
         assert_eq!(mode(&["session", "now"]), None);
         assert_eq!(mode(&["install"]), None);
         assert_eq!(mode(&["serve"]), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn main_takes_session_with_its_kind_on_linux() {
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(
+                mode(&["session", "x11"]),
+                Some(Mode::Session { wayland: false })
+            );
+            assert_eq!(
+                mode(&["session", "wayland"]),
+                Some(Mode::Session { wayland: true })
+            );
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            assert_eq!(mode(&["session", "x11"]), None);
+            assert_eq!(mode(&["session", "wayland"]), None);
+        }
+        assert_eq!(mode(&["session", "mir"]), None);
+        assert_eq!(mode(&["session", "x11", "now"]), None);
     }
 
     #[cfg(unix)]

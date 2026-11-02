@@ -58,6 +58,13 @@
   on 2026-11-03: `machine-bundle` takes an Apple backend's config.plist, the VM.bundle layout, other disks, saved states
   and layers beside a disk, with Virtualization.framework's initializers stubbed out, and `efi-boot-check` runs the
   import's whole detection order, a macOS disk among its seeds.
+  Points 2, 7 and 8 are amended by
+  [ADR-0146](0146-agents-read-a-linux-desktops-controls-through-at-spi-in-a-helper-that-runs-as-the-signed-in-user.md):
+  a parser that runs as the account whose programs write its bytes, and whose results reach a more privileged process
+  only across a boundary with its own target, may have no target of its own, as zbus's reading of D-Bus headers in the
+  Linux session helper; the agent's target `agent_atspi_replies` reads AT-SPI's replies through the walk; the library
+  gains `tree`, the walk and AT-SPI's rules, and the `fuzz` feature, which the fuzz crate turns on for zvariant; and
+  `agent-replies` gains trees without a display.
 - Date: 2026-10-28
 - Evidence:
   - Xcode 27.1 (27A9275): its toolchain's `usr/lib/clang/21.0.0/lib/darwin` has no `libclang_rt.fuzzer_osx.a`, and
