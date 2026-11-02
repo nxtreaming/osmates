@@ -186,6 +186,11 @@ extension VirtualMachineToolbox {
                 lines.append(
                     "An image of \(image.width) x \(image.height) pixels, shown at \(encoded.width) x \(encoded.height)."
                 )
+                structured["image"] = [
+                    "width": .number(Double(image.width)), "height": .number(Double(image.height)),
+                    "shown_width": .number(Double(encoded.width)), "shown_height": .number(Double(encoded.height)),
+                    "format": .string(options.format.rawValue),
+                ]
             case .files:
                 let files = try await clipboard.read(.files, of: state).files ?? []
                 let items = files.map { JSONValue.string(GuestMarkup.value($0)) }
@@ -199,8 +204,7 @@ extension VirtualMachineToolbox {
             }
         }
         let text = lines.isEmpty ? "\(machine.name)'s clipboard holds nothing to read." : lines.joined(separator: "\n")
-        return MCPToolResult(
-            content: [.text(text)] + images, structuredContent: images.isEmpty ? .object(structured) : nil)
+        return MCPToolResult(content: [.text(text)] + images, structuredContent: .object(structured))
     }
 
     func writeClipboard(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {

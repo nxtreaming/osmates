@@ -34,6 +34,41 @@
       ],
       "type": "object"
     },
+    "image": {
+      "properties": {
+        "format": {
+          "enum": [
+            "png",
+            "jpeg"
+          ],
+          "type": "string"
+        },
+        "height": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shown_height": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shown_width": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "format",
+        "height",
+        "shown_height",
+        "shown_width",
+        "width"
+      ],
+      "type": "object"
+    },
     "origin": {
       "$ref": "#/$defs/ClipboardOrigin"
     },

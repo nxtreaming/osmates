@@ -30,6 +30,19 @@ import Testing
         return book
     }
 
+    // The person's bound on every session of a client (ADR-0143).
+    @Test func keepsAClientsProfile() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var saved = book()
+        saved.setProfile(.operator, of: client, at: Date(timeIntervalSince1970: 2_000_000_100))
+        try store.save(saved)
+
+        let loaded = try store.load()
+
+        #expect(loaded.profile(of: client.key) == .operator)
+        #expect(book().profile(of: client.key) == nil, "none until the person sets one")
+    }
+
     @Test func roundTrips() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let saved = book()

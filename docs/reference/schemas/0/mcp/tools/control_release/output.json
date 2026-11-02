@@ -1,0 +1,13 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/control_release/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "vm": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm"
+  ],
+  "type": "object"
+}

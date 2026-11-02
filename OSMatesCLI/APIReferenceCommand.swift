@@ -41,7 +41,9 @@ struct APIReferenceCommand: ParsableCommand {
             let name = path + [type._commandName]
             let statuses = (type as? any CommandExitStatuses.Type)?.exitStatuses ?? []
             var own: [APIDocument.Command] = []
-            if let json = type as? any JSONCommand.Type {
+            if let agent = type as? any AgentToolCommand.Type {
+                own.append(try command(agent, name: name.joined(separator: " "), statuses: statuses))
+            } else if let json = type as? any JSONCommand.Type {
                 own.append(try command(json, name: name.joined(separator: " "), statuses: statuses))
             } else if !statuses.isEmpty {
                 own.append(
@@ -50,6 +52,15 @@ struct APIReferenceCommand: ParsableCommand {
             }
             return own + (try commands(below: type.configuration.subcommands, path: name))
         }
+    }
+
+    // Its tool's structured content, and MCP's error object; `call`'s is the tool's it names (ADR-0143).
+    static func command(_ type: any AgentToolCommand.Type, name: String, statuses: [ExitStatus]) throws
+        -> APIDocument.Command
+    {
+        APIDocument.Command(
+            command: name, form: .value, output: try type.tool.map(ToolOutputs.output(of:)),
+            exitStatuses: statuses.map(\.rawValue), tool: type.tool ?? APIDocument.Command.toolArgument)
     }
 
     static func command(_ type: any JSONCommand.Type, name: String, statuses: [ExitStatus]) throws

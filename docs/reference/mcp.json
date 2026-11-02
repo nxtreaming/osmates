@@ -227,6 +227,17 @@
         "type": "object"
       },
       "name": "control_release",
+      "outputSchema": {
+        "properties": {
+          "vm": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "vm"
+        ],
+        "type": "object"
+      },
       "profiles": [
         "operator",
         "full"
@@ -807,6 +818,114 @@
         "type": "object"
       },
       "name": "input_actions",
+      "outputSchema": {
+        "$defs": {
+          "Verification": {
+            "properties": {
+              "evidence": {
+                "type": "string"
+              },
+              "status": {
+                "$ref": "#/$defs/Verification.Status"
+              }
+            },
+            "required": [
+              "evidence",
+              "status"
+            ],
+            "type": "object"
+          },
+          "Verification.Status": {
+            "enum": [
+              "verified",
+              "unverified",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "properties": {
+          "cursor": {
+            "properties": {
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "type": "object"
+          },
+          "performed": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "screenshots": {
+            "items": {
+              "properties": {
+                "display_height": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "display_width": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "format": {
+                  "enum": [
+                    "png",
+                    "jpeg"
+                  ],
+                  "type": "string"
+                },
+                "frame_id": {
+                  "type": "string"
+                },
+                "height": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "region": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                },
+                "scale": {
+                  "type": "number"
+                },
+                "width": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "display_height",
+                "display_width",
+                "format",
+                "height",
+                "scale",
+                "width"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "verification": {
+            "$ref": "#/$defs/Verification"
+          }
+        },
+        "required": [
+          "performed"
+        ],
+        "type": "object"
+      },
       "profiles": [
         "operator",
         "full"
@@ -4874,6 +4993,56 @@
         "type": "object"
       },
       "name": "screen_capture",
+      "outputSchema": {
+        "properties": {
+          "display_height": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "display_width": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "format": {
+            "enum": [
+              "png",
+              "jpeg"
+            ],
+            "type": "string"
+          },
+          "frame_id": {
+            "type": "string"
+          },
+          "height": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "region": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "scale": {
+            "type": "number"
+          },
+          "width": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "display_height",
+          "display_width",
+          "format",
+          "height",
+          "scale",
+          "width"
+        ],
+        "type": "object"
+      },
       "profiles": [
         "read-only",
         "operator",
@@ -5357,6 +5526,56 @@
           },
           "satisfied": {
             "type": "boolean"
+          },
+          "screenshot": {
+            "properties": {
+              "display_height": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "display_width": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "format": {
+                "enum": [
+                  "png",
+                  "jpeg"
+                ],
+                "type": "string"
+              },
+              "frame_id": {
+                "type": "string"
+              },
+              "height": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "region": {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "scale": {
+                "type": "number"
+              },
+              "width": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "display_height",
+              "display_width",
+              "format",
+              "height",
+              "scale",
+              "width"
+            ],
+            "type": "object"
           }
         },
         "required": [
@@ -18491,6 +18710,41 @@
             ],
             "type": "object"
           },
+          "image": {
+            "properties": {
+              "format": {
+                "enum": [
+                  "png",
+                  "jpeg"
+                ],
+                "type": "string"
+              },
+              "height": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "shown_height": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "shown_width": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "width": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "format",
+              "height",
+              "shown_height",
+              "shown_width",
+              "width"
+            ],
+            "type": "object"
+          },
           "origin": {
             "$ref": "#/$defs/ClipboardOrigin"
           },
@@ -23093,6 +23347,28 @@
         "type": "object"
       },
       "name": "vm_stop",
+      "outputSchema": {
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "shutdown",
+              "poweredOff",
+              "memoryDiscarded"
+            ],
+            "type": "string"
+          },
+          "workspace_diff": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "type": "object"
+      },
       "profiles": [
         "operator",
         "full"

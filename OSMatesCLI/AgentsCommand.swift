@@ -9,10 +9,11 @@ struct AgentsCommand: AsyncParsableCommand {
         commandName: "agents",
         abstract: "List, allow and revoke what AI agents' programs may do with machines.",
         discussion: """
-            OSMates knows an agent by the program that runs `osmates mcp`, from its signature. A new one can do nothing \
-            until you allow it, in OSMates' window when it asks, or here.
+            OSMates knows an agent by the program that runs `osmates mcp` or `osmates agent`, from its signature. A \
+            new one can do nothing until you allow it, in OSMates' window when it asks, or here. A profile bounds \
+            every session of it, whatever you allow.
             """,
-        subcommands: [List.self, Allow.self, Revoke.self],
+        subcommands: [List.self, Allow.self, Revoke.self, Profile.self],
         defaultSubcommand: List.self)
 
     struct List: AsyncParsableCommand, JSONCommand {
@@ -43,6 +44,7 @@ struct AgentsCommand: AsyncParsableCommand {
                 if let reported = client.reportedLine {
                     print("  \(reported)")
                 }
+                print("  profile: \(known.profile?.rawValue ?? "full, as none is set")")
                 for grant in permissions.grants where grant.clientKey == client.key {
                     print("  " + describe(grant, names: permissions.machineNames))
                 }
@@ -183,6 +185,29 @@ struct AgentsCommand: AsyncParsableCommand {
                 RevokeRequest(
                     client: absoluteIfPath(client), target: target, scopes: try AgentScope.parse(list: scope ?? "")))
             print(count == 0 ? "Nothing to revoke." : "Revoked \(count) grant\(count == 1 ? "" : "s").")
+        }
+    }
+
+    struct Profile: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Set the profile that bounds every session of an agent's program, from its next call.",
+            discussion: """
+                read-only lets it only look, operator use the machines there are, and full also create, clone, delete \
+                and run throwaway machines. It bounds its MCP sessions with the narrower of it and their --profile, \
+                and its `osmates agent` commands with it alone. A program has full until you set one. Name the \
+                program as `osmates agents allow` takes it.
+                """)
+
+        @Argument(help: "The program's executable path, name or key.")
+        var client: String
+
+        @Argument(help: "read-only, operator or full.")
+        var profile: ProfileArgument
+
+        func run() async throws {
+            _ = try await makeService().setClientProfile(
+                ClientProfileRequest(client: absoluteIfPath(client), profile: profile.profile))
+            print("Every session of \(client) is held to \(profile.profile.rawValue) from its next call.")
         }
     }
 }

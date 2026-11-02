@@ -6,9 +6,9 @@ import Testing
 
 // Every tool result the tests read, strictly against its tool's output schema and mcp/error.json (ADR-0130).
 enum ToolResultCheck {
-    static let outputs = Locked<[String: ToolOutputs.Output]>([:])
+    static let outputs = Locked<[String: JSONSchema]>([:])
 
-    static func output(of tool: String) throws -> ToolOutputs.Output {
+    static func output(of tool: String) throws -> JSONSchema {
         if let known = outputs.value[tool] {
             return known
         }
@@ -17,14 +17,14 @@ enum ToolResultCheck {
         return output
     }
 
+    // The toolbox's value, which has structured content beside an image too (ADR-0143).
     static func check(_ result: MCPToolResult, tool: String?, sourceLocation: SourceLocation = #_sourceLocation) {
-        let hasImage = result.content.contains { if case .image = $0 { true } else { false } }
         check(
-            structured: result.structuredContent, isError: result.isError, hasImage: hasImage, tool: tool,
+            structured: result.structuredContent, isError: result.isError, hasImage: false, tool: tool,
             sourceLocation: sourceLocation)
     }
 
-    // A tools/call result as the server answers it.
+    // A tools/call result as the server answers it, which leaves structured content out beside an image.
     static func check(_ result: JSONValue, tool: String?, sourceLocation: SourceLocation = #_sourceLocation) {
         let hasImage = result["content"]?.arrayValue?.contains { $0["type"] == "image" } ?? false
         check(
@@ -40,17 +40,7 @@ enum ToolResultCheck {
         }
         let schema: JSONSchema?
         do {
-            switch try tool.map(output(of:)) {
-            case .schema(let output)?:
-                schema = output
-            case ToolOutputs.Output.none?:
-                if !isError, structured != nil {
-                    Issue.record("\(tool ?? "") declares no structured content", sourceLocation: sourceLocation)
-                }
-                schema = nil
-            case nil:
-                schema = nil
-            }
+            schema = try tool.map(output(of:))
         } catch {
             Issue.record("\(error)", sourceLocation: sourceLocation)
             return

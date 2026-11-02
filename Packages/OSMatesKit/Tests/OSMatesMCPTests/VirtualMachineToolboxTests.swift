@@ -670,16 +670,18 @@ import Testing
 
     // MARK: - Machines (AG-04, AG-14, AG-15)
 
-    @Test func clonesAndBindsTheCloneToTheSession() async throws {
+    // bind_to_session asks osmatesd, which knows the session; only an agent's gate takes it (ADR-0143).
+    @Test func clonesAndLeavesTheBindingToOsmatesd() async throws {
         _ = try await harness.supervisor.createMachine(
             MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
 
-        let result = try await harness.callTool(
+        let bound = try await harness.callTool(
             "vm_clone", ["source": "dev", "name": "scratch", "ephemeral": true, "bind_to_session": true])
+        let result = try await harness.callTool("vm_clone", ["source": "dev", "name": "scratch", "ephemeral": true])
 
-        #expect(result["structuredContent"]?["owner"]?["processIdentifier"] == 99)
+        #expect(bound["isError"] == true && text(bound).contains("Only an agent's session binds a clone"))
         #expect(result["structuredContent"]?["isEphemeral"] == true)
-        #expect(text(result).contains("this MCP session ends"))
+        #expect(result["structuredContent"]?["owner"] == nil)
     }
 
     @Test func describesAMachineAndItsEvents() async throws {

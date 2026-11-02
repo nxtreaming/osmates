@@ -9,6 +9,7 @@ public final class FakeAgentAccess: AgentAccessService, Sendable {
         var permissions = AgentPermissions()
         var grants: [GrantRequest] = []
         var revokes: [RevokeRequest] = []
+        var profiles: [ClientProfileRequest] = []
         var failure: ServiceError?
     }
 
@@ -29,6 +30,10 @@ public final class FakeAgentAccess: AgentAccessService, Sendable {
 
     public var revokes: [RevokeRequest] {
         state.withLock { $0.revokes }
+    }
+
+    public var profiles: [ClientProfileRequest] {
+        state.withLock { $0.profiles }
     }
 
     // Every request fails with this error; nil answers again.
@@ -56,6 +61,19 @@ public final class FakeAgentAccess: AgentAccessService, Sendable {
             if let failure = state.failure { throw failure }
             state.revokes.append(request)
             return 1
+        }
+    }
+
+    // The profile shows on the client it names by key.
+    public func setClientProfile(_ request: ClientProfileRequest) async throws -> AgentPermissions {
+        try state.withLock { state in
+            if let failure = state.failure { throw failure }
+            state.profiles.append(request)
+            for index in state.permissions.clients.indices
+            where state.permissions.clients[index].client.key == request.client {
+                state.permissions.clients[index].profile = request.profile
+            }
+            return state.permissions
         }
     }
 

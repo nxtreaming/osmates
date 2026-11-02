@@ -64,13 +64,15 @@ import Testing
                 caller: GuestCaller(account: "root", accountID: "0", processID: 1, image: "sh", isAdministrator: true)),
             worker: 7, machine: id),
         .reportSetUp(MacOSLocale.NotSet(), worker: 7, machine: id),
-        .openAgentSession(AgentSessionHello(processIdentifier: 500, profile: .full)), .machineAccess,
+        .openAgentSession(AgentSessionHello(processIdentifier: 500, kind: .mcp(profile: .full, reportedName: nil))),
+        .machineAccess,
         .acquireControl(machine: "dev", minutes: nil, wait: .zero), .releaseControl(machine: "dev"),
         .personControl(.pause, machine: "dev"), .undoAgentSession(machine: "dev"),
         .approvals(after: nil, wait: .zero), .answerApproval(ApprovalID(), .deny),
         .waitForApproval(ApprovalID(), wait: .zero), .permissions,
         .grant(GrantRequest(client: "c", target: .newMachines, scopes: [.observe], duration: .day)),
-        .revoke(RevokeRequest(client: "c")), .bringBackStatus, .auditRecords(AuditQuery()), .auditMachines,
+        .revoke(RevokeRequest(client: "c")), .setClientProfile(ClientProfileRequest(client: "c", profile: .operator)),
+        .bringBackStatus, .auditRecords(AuditQuery()), .auditMachines,
         .verifyAudit, .recordings(machine: nil), .recordingIndex(RecordingIndexQuery(id: RecordingID())),
         .daemonLog(since: Date(timeIntervalSince1970: 0), limit: 1024),
         .notices(after: nil, wait: .zero, delivering: true), .handleNotice(.room, sequence: 1),
@@ -98,7 +100,7 @@ import Testing
             .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards, .cloneMachine,
             .startMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot, .editSnapshot,
             .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
-            .answerApproval, .grant, .revoke, .setMachineBackups, .startAtLogin:
+            .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -128,7 +130,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 80, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 81, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 18)
     }
 

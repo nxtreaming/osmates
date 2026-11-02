@@ -1,0 +1,24 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_stop/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "detail": {
+      "type": "string"
+    },
+    "outcome": {
+      "enum": [
+        "shutdown",
+        "poweredOff",
+        "memoryDiscarded"
+      ],
+      "type": "string"
+    },
+    "workspace_diff": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "outcome"
+  ],
+  "type": "object"
+}

@@ -26,7 +26,7 @@ struct ApprovalSheet: View {
                         .font(.headline)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("approval.title")
-                    ClientLines(client: question.client)
+                    ClientLines(client: question.client, claim: question.claim)
                 }
             }
             details
@@ -230,9 +230,10 @@ private struct CopyDetails: View {
     }
 }
 
-// Who asks, by the signature, then what it says it is.
+// Who asks, by the signature, then what it says it is, or that it runs the agent commands.
 struct ClientLines: View {
     let client: AgentClient
+    let claim: ClientClaim?
 
     var body: some View {
         if let signer = client.signer {
@@ -240,8 +241,8 @@ struct ClientLines: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
-        if let reported = AgentText.reported(client) {
-            Text(reported)
+        if let claim {
+            Text(AgentText.claim(claim))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

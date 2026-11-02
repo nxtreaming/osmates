@@ -139,8 +139,17 @@ public final class FakeMachineControl: MachineControl {
         let display = display.withLock { $0 }
         let (frame, isResizing) = state.withLock { ($0.frame, $0.isResizing) }
         return DisplayState(
-            frame: frame, width: display.width, height: display.height, undrawn: undrawn, isResizing: isResizing)
+            frame: frame, width: display.width, height: display.height, pointer: pointer, undrawn: undrawn,
+            isResizing: isResizing)
     }
+
+    // Where the display says the pointer is; nil until a test places it.
+    public var pointer: DisplayPoint? {
+        get { placed.withLock { $0 } }
+        set { placed.withLock { $0 = newValue } }
+    }
+
+    private let placed = Mutex<DisplayPoint?>(nil)
 
     public var frame: FrameID {
         state.withLock { $0.frame }

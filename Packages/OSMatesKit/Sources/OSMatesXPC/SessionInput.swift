@@ -3,15 +3,17 @@ import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 
-// A client session's caller and its input requests in flight. The caller's end goes to osmatesd once the session has
-// ended and its last input request has replied, so that a key_down still on its way goes up too; a request that comes
-// after the end does the same once it replies (ADR-0074).
+// A caller and its input requests in flight: a person's connection's, or an agent's session's across all its
+// connections (ADR-0143). The caller's end goes to osmatesd once the connection or the session has ended and its last
+// input request has replied, so that a key_down still on its way goes up too; a request that comes after the end does
+// the same once it replies (ADR-0074).
 final class SessionInput: Sendable {
-    let caller = InputCaller.client(UUID())
+    let caller: InputCaller
     private let sessions: any ClientSessions
     private let state = Mutex((inFlight: 0, ended: false))
 
-    init(sessions: any ClientSessions) {
+    init(caller: InputCaller = .client(UUID()), sessions: any ClientSessions) {
+        self.caller = caller
         self.sessions = sessions
     }
 

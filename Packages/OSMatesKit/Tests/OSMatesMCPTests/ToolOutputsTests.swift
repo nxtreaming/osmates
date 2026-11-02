@@ -26,9 +26,11 @@ import Testing
         return found
     }
 
+    // Every tool declares one, those whose results hold images too (ADR-0143).
     @Test(arguments: VirtualMachineToolbox.allTools.map(\.name))
-    func everyToolHasAnOutput(_ tool: String) throws {
-        guard case .schema(let schema) = try ToolOutputs.output(of: tool) else { return }
+    func everyToolDeclaresAnOutput(_ tool: String) throws {
+        let schema = try ToolOutputs.output(of: tool)
+        #expect(schema.properties?.isEmpty == false || schema.anyOf?.isEmpty == false, "\(tool)")
         #expect(Self.problems(of: schema).isEmpty, "\(tool): \(Self.problems(of: schema))")
         let text = String(decoding: try JSONEncoder().encode(schema), as: UTF8.self)
         #expect(!text.contains(#""null""#), "\(tool)")
@@ -50,20 +52,12 @@ import Testing
         }
     }
 
-    @Test func toolsWithoutStructuredContentAreTheOnesWithImagesOrTextOnly() throws {
-        let none = try VirtualMachineToolbox.allTools.map(\.name).filter { try ToolOutputs.output(of: $0) == .none }
-        #expect(Set(none) == ["vm_stop", "screen_capture", "input_actions", "control_release"])
-    }
-
     @Test func anUnknownToolHasNoEntry() {
         #expect(throws: ToolOutputs.Failure.unknownTool("vm_nothing")) { try ToolOutputs.output(of: "vm_nothing") }
     }
 
     @Test func aJobToolIsItsHandleOrItsResult() throws {
-        guard case .schema(let schema) = try ToolOutputs.output(of: "vm_suspend") else {
-            Issue.record("vm_suspend has no schema")
-            return
-        }
+        let schema = try ToolOutputs.output(of: "vm_suspend")
         let branches = try #require(schema.anyOf)
         #expect(branches.count == 2)
         #expect(branches[0].properties?["state"] == .enumeration(["running"]))

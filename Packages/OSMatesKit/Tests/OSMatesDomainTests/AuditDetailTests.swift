@@ -77,6 +77,15 @@ import Testing
         #expect(typed.contains(#""typedCharacters":2"#) && typed.contains(#""keystrokes":1"#), "\(typed)")
     }
 
+    // An agent asks for its session; only the person names a process (ADR-0143).
+    @Test func recordsABoundClone() {
+        let bound = AuditDetail.clone(CloneRequest(source: "dev", name: "copy", boundToSession: true))
+        let owned = AuditDetail.clone(CloneRequest(source: "dev", name: "copy", ownerProcess: 501))
+
+        #expect(bound["boundToSession"] == true && bound["ownerProcess"] == nil)
+        #expect(owned["ownerProcess"] == 501 && owned["boundToSession"] == nil)
+    }
+
     @Test func recordsAProgramByPathAndArgumentCount() {
         let detail = AuditDetail.exec(
             GuestProcessRequest(

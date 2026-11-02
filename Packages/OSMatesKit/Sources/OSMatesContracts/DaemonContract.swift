@@ -132,7 +132,7 @@ public enum DaemonRequest: Codable, Sendable {
     // A program's request in the guest, which only the machine's current worker relays (ADR-0131).
     case guestAsks(GuestHostCall, worker: Int32, machine: VirtualMachineID)
 
-    // The first message of `osmates mcp`'s every session (ADR-0077 point 1).
+    // The first message of every session of `osmates mcp` and `osmates agent` (ADR-0077 point 1, ADR-0143).
     case openAgentSession(AgentSessionHello)
     case machineAccess
     case acquireControl(machine: String, minutes: Int?, wait: Duration)
@@ -145,6 +145,8 @@ public enum DaemonRequest: Codable, Sendable {
     case permissions
     case grant(GrantRequest)
     case revoke(RevokeRequest)
+    // The person's bound on a client's sessions; the reply is `.permissions` (ADR-0143).
+    case setClientProfile(ClientProfileRequest)
 
     // The machines an update marked, as this osmatesd brings them back (ADR-0093 point 10).
     case bringBackStatus
@@ -192,7 +194,8 @@ public enum DaemonRequest: Codable, Sendable {
             [.app]
         case .startAtLogin:
             [.login]
-        case .permissions, .grant, .revoke, .sshEndpoint, .openGuestStream, .editSnapshot, .bringBackStatus,
+        case .permissions, .grant, .revoke, .setClientProfile, .sshEndpoint, .openGuestStream, .editSnapshot,
+            .bringBackStatus,
             .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog, .setMachineBackups:
             [.app, .person]
         case .openAgentSession:

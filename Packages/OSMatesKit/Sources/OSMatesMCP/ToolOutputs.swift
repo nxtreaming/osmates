@@ -3,14 +3,9 @@ import OSMatesAPI
 import OSMatesApplication
 import OSMatesDomain
 
-// Only `osmates api-reference` and the tests build these: tools/list carries none (ADR-0120, ADR-0130 point 7).
+// Only `osmates api-reference` and the tests build these: tools/list carries none (ADR-0120, ADR-0130 point 7). Every
+// tool has one, which a result with an image keeps out of MCP's wire and `osmates agent` prints (ADR-0143).
 public enum ToolOutputs {
-    public enum Output: Hashable, Sendable {
-        // Results with images or text only (ADR-0036 point 3).
-        case none
-        case schema(JSONSchema)
-    }
-
     public enum Failure: Error, Hashable, CustomStringConvertible {
         case unknownTool(String)
         case noDefinition(String)
@@ -27,7 +22,7 @@ public enum ToolOutputs {
         }
     }
 
-    public static func output(of tool: String) throws -> Output {
+    public static func output(of tool: String) throws -> JSONSchema {
         let parts = Parts()
         let root: JSONSchema
         switch tool {
@@ -84,11 +79,16 @@ public enum ToolOutputs {
                 ["path": .string, "bytes": .unsigned, "verification": try parts.plain(Verification.self)],
                 required: ["path", "bytes", "verification"])
         case "vm_read_clipboard":
+            let image = JSONSchema.object(
+                [
+                    "width": .unsigned, "height": .unsigned, "shown_width": .unsigned, "shown_height": .unsigned,
+                    "format": Self.imageFormat,
+                ], required: ["width", "height", "shown_width", "shown_height", "format"])
             root = .object(
                 [
                     "sequence": .unsigned, "origin": try parts.plain(ClipboardOrigin.self),
                     "parts": .array(try parts.plain(ClipboardPart.self)), "withheld": .boolean,
-                    "text": Self.payload, "files": Self.guestData(.array(.string)),
+                    "text": Self.payload, "files": Self.guestData(.array(.string)), "image": image,
                 ], required: ["sequence", "origin", "parts"])
         case "vm_write_clipboard":
             root = .object(
@@ -108,8 +108,19 @@ public enum ToolOutputs {
         case "vm_events":
             root = .object(
                 ["events": .array(try parts.event()), "after": .unsigned], required: ["events", "after"])
+        case "screen_capture":
+            root = Self.screenshot
         case "screen_wait":
-            root = .object(["frame_id": .string, "satisfied": .boolean], required: ["frame_id", "satisfied"])
+            root = .object(
+                ["frame_id": .string, "satisfied": .boolean, "screenshot": Self.screenshot],
+                required: ["frame_id", "satisfied"])
+        case "input_actions":
+            root = .object(
+                [
+                    "performed": .unsigned, "verification": try parts.plain(Verification.self),
+                    "cursor": .object(["x": .integer, "y": .integer], required: ["x", "y"]),
+                    "screenshots": .array(Self.screenshot),
+                ], required: ["performed"])
         case "screen_text":
             let line = JSONSchema.object(
                 ["text": .string, "confidence": .number, "box": Self.box], required: ["text", "confidence", "box"])
@@ -139,7 +150,7 @@ public enum ToolOutputs {
                     "element": Self.guestData(.array(try parts.element())),
                 ], required: ["pattern", "answered", "effect", "verification", "coordinate_space"])
         case "job_status":
-            return .schema(Self.union([Self.runningJob] + (try Parts.everyJobResult())))
+            return Self.union([Self.runningJob] + (try Parts.everyJobResult()))
         case "job_output":
             root = .object(
                 [
@@ -150,12 +161,18 @@ public enum ToolOutputs {
             root = .object(["job": .string, "state": try parts.plain(JobState.self)], required: ["job", "state"])
         case "control_acquire":
             root = try parts.plain(MachineLease.self)
-        case "vm_stop", "screen_capture", "input_actions", "control_release":
-            return .none
+        case "control_release":
+            root = .object(["vm": .string], required: ["vm"])
+        case "vm_stop":
+            root = .object(
+                [
+                    "outcome": .enumeration(["shutdown", "poweredOff", "memoryDiscarded"]), "workspace_diff": .string,
+                    "detail": .string,
+                ], required: ["outcome"])
         default:
             throw Failure.unknownTool(tool)
         }
-        return .schema(try parts.document(root))
+        return try parts.document(root)
     }
 
     // A failed check's own fields sit beside it.
@@ -183,10 +200,7 @@ public enum ToolOutputs {
     public static func reference() throws -> APIDocument.MCP {
         APIDocument.MCP(
             tools: try VirtualMachineToolbox.allTools.map { tool in
-                switch try output(of: tool.name) {
-                case .none: APIDocument.Tool(name: tool.name, output: nil)
-                case .schema(let schema): APIDocument.Tool(name: tool.name, output: schema)
-                }
+                APIDocument.Tool(name: tool.name, output: try output(of: tool.name))
             }, error: try errorSchema(), resources: try resources())
     }
 
@@ -203,6 +217,18 @@ public enum ToolOutputs {
         required: [GuestMarkup.key, "bytes", "shown"])
 
     static let coordinateSpace = JSONSchema.enumeration(CoordinateSpace.Kind.names)
+
+    static let imageFormat = JSONSchema.enumeration(ScreenshotEncoding.Format.allCases.map(\.rawValue))
+
+    // A screenshot as its text describes it: the image's size, the display's, display pixels per image pixel, and the
+    // region of the display it zooms into, [x0, y0, x1, y1] in display pixels.
+    static var screenshot: JSONSchema {
+        .object(
+            [
+                "frame_id": .string, "width": .unsigned, "height": .unsigned, "display_width": .unsigned,
+                "display_height": .unsigned, "scale": .number, "format": imageFormat, "region": box,
+            ], required: ["width", "height", "display_width", "display_height", "scale", "format"])
+    }
 
     static var box: JSONSchema {
         var box = JSONSchema.array(.integer)

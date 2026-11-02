@@ -890,15 +890,14 @@ extension VirtualMachineToolbox {
         let request = CloneRequest(
             source: try Self.string(arguments, "source"), snapshot: arguments["snapshot"]?.stringValue,
             name: try Self.string(arguments, "name"), isEphemeral: arguments["ephemeral"]?.boolValue ?? false,
-            ownerProcess: arguments["bind_to_session"]?.boolValue == true ? session : nil, clipboard: .off,
-            preset: preset)
+            boundToSession: arguments["bind_to_session"]?.boolValue ?? false, clipboard: .off, preset: preset)
         try MachineName.validate(request.name)
         let forwards = try? await service.info(of: request.source).configuration?.forwards
         let clone = try await service.cloneMachine(request)
         var notes: [String] = []
         if let preset = clone.preset { notes.append(Self.describe(preset)) }
         if clone.isEphemeral { notes.append("It is deleted when it stops.") }
-        if clone.owner != nil { notes.append("It stops when this MCP session ends.") }
+        if clone.owner != nil { notes.append("It stops when this session ends.") }
         if let note = MacICloud.cloneNote(clone, forAgent: true) { notes.append(note) }
         if let forwards, !forwards.isEmpty {
             notes.append(
@@ -926,20 +925,28 @@ extension VirtualMachineToolbox {
         let discards = arguments["discard_memory"]?.boolValue ?? false
         let diff = try await service.stop(machine.id, force: force, workspace: .take, discardingMemory: discards)
         if machine.state == .suspended {
-            return MCPToolResult(content: [.text("Discarded \(machine.name)'s saved memory; it is stopped.")])
+            return MCPToolResult(
+                content: [.text("Discarded \(machine.name)'s saved memory; it is stopped.")],
+                structuredContent: ["outcome": "memoryDiscarded"])
         }
-        guard !force else { return MCPToolResult(content: [.text("Powered \(machine.name) off.")]) }
+        guard !force else {
+            return MCPToolResult(
+                content: [.text("Powered \(machine.name) off.")], structuredContent: ["outcome": "poweredOff"])
+        }
         var text = "Asked \(machine.name) to shut down."
+        var fields: [String: JSONValue] = ["outcome": "shutdown"]
         if let diff {
             text +=
                 " It takes its workspace's diff first, to \(diff), with the report beside it; vm_events names them "
                 + "once taken."
+            fields["workspace_diff"] = .string(diff)
         }
         let status = try? await service.virtualMachines().first { $0.id == machine.id }
         if status?.shutdownWait != nil, let detail = status?.detail {
             text += " " + detail
+            fields["detail"] = .string(detail)
         }
-        return MCPToolResult(content: [.text(text)])
+        return MCPToolResult(content: [.text(text)], structuredContent: .object(fields))
     }
 
     func resizeDisplay(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {

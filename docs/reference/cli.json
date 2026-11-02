@@ -5012,11 +5012,2421 @@
         ]
       },
       {
+        "abstract": "Drive machines as an AI agent, in an agent's session, with what OSMates' MCP tools return.",
+        "arguments": [],
+        "commandName": "agent",
+        "discussion": "For AI agents that run shell commands; the person's commands are the rest of osmates. Each command opens or joins the session of the program that runs it, found above it as for `osmates mcp`: OSMates asks the person on the Mac before it acts on a machine, and the session's lease, snapshot and recording last until that program exits. A command runs one MCP tool: `call` runs any of them with its JSON arguments, `tools` lists them and `guide` prints how to use them. --json prints the tool's structured content on one line. Images go to ~/Library/Caches/com.osmates.OSMates/agent, each named on standard error as `image: <path>`. A failure ends standard error with MCP's error object and exits 1, 65 when what was given is wrong, or 75 when the same command can work later; a name of a tool in it runs as `osmates agent call <tool> '<arguments>'`.",
+        "shouldDisplay": true,
+        "subcommands": [
+          {
+            "abstract": "Take a screenshot, or zoom into a region; standard error names the image.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "x0 y0 x1 y1: the region to zoom into, in the coordinate space.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "region"
+                  }
+                ],
+                "parsingStrategy": "upToNextOption",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "region"
+                },
+                "shouldDisplay": true,
+                "valueName": "region"
+              },
+              {
+                "abstract": "display (the default), screenshot or normalized_1000.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "coordinate-space"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "coordinate-space"
+                },
+                "shouldDisplay": true,
+                "valueName": "coordinate-space"
+              },
+              {
+                "abstract": "With --coordinate-space screenshot: the width of the screenshot the coordinates are in.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "screenshot-width"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "screenshot-width"
+                },
+                "shouldDisplay": true,
+                "valueName": "screenshot-width"
+              },
+              {
+                "abstract": "Longest side of the image in pixels; 1280 by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "max-long-edge"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "max-long-edge"
+                },
+                "shouldDisplay": true,
+                "valueName": "max-long-edge"
+              },
+              {
+                "abstract": "jpeg or png.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "format"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "format"
+                },
+                "shouldDisplay": true,
+                "valueName": "format"
+              },
+              {
+                "abstract": "Print the tool's structured content as one line of JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "screenshot",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          },
+          {
+            "abstract": "Wait until the screen changes, or until it is still.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "changed (the default) or stable.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "until"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "until"
+                },
+                "shouldDisplay": true,
+                "valueName": "until"
+              },
+              {
+                "abstract": "A frame_id from an earlier result, to wait for a change since.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "since-frame"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "since-frame"
+                },
+                "shouldDisplay": true,
+                "valueName": "since-frame"
+              },
+              {
+                "abstract": "With --until stable: milliseconds without a new frame; 500 by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "quiet-ms"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "quiet-ms"
+                },
+                "shouldDisplay": true,
+                "valueName": "quiet-ms"
+              },
+              {
+                "abstract": "Seconds to wait at most; 10 by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "timeout-seconds"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "timeout-seconds"
+                },
+                "shouldDisplay": true,
+                "valueName": "timeout-seconds"
+              },
+              {
+                "abstract": "Take a screenshot once the wait ends.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "screenshot"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "screenshot"
+                },
+                "shouldDisplay": true,
+                "valueName": "screenshot"
+              },
+              {
+                "abstract": "Longest side of the image in pixels; 1280 by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "max-long-edge"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "max-long-edge"
+                },
+                "shouldDisplay": true,
+                "valueName": "max-long-edge"
+              },
+              {
+                "abstract": "jpeg or png.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "format"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "format"
+                },
+                "shouldDisplay": true,
+                "valueName": "format"
+              },
+              {
+                "abstract": "Print the tool's structured content as one line of JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "wait",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          },
+          {
+            "abstract": "Read the text on the screen, with a box for each line.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "x0 y0 x1 y1: read only within this region, in the coordinate space.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "region"
+                  }
+                ],
+                "parsingStrategy": "upToNextOption",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "region"
+                },
+                "shouldDisplay": true,
+                "valueName": "region"
+              },
+              {
+                "abstract": "display (the default), screenshot or normalized_1000.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "coordinate-space"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "coordinate-space"
+                },
+                "shouldDisplay": true,
+                "valueName": "coordinate-space"
+              },
+              {
+                "abstract": "With --coordinate-space screenshot: the width of the screenshot the coordinates are in.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "screenshot-width"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "screenshot-width"
+                },
+                "shouldDisplay": true,
+                "valueName": "screenshot-width"
+              },
+              {
+                "abstract": "From 0 to 1; 0.3 by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "min-confidence"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "min-confidence"
+                },
+                "shouldDisplay": true,
+                "valueName": "min-confidence"
+              },
+              {
+                "abstract": "Print the tool's structured content as one line of JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "text",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          },
+          {
+            "abstract": "List the controls on the screen, with refs and boxes, in Windows and macOS.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "focused (the default), screen or element.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "scope"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "scope"
+                },
+                "shouldDisplay": true,
+                "valueName": "scope"
+              },
+              {
+                "abstract": "With --scope element: the ref whose subtree to read.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "ref"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "ref"
+                },
+                "shouldDisplay": true,
+                "valueName": "ref"
+              },
+              {
+                "abstract": "30 by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "max-depth"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "max-depth"
+                },
+                "shouldDisplay": true,
+                "valueName": "max-depth"
+              },
+              {
+                "abstract": "Every element read counts, also unlisted ones; 500 by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "max-elements"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "max-elements"
+                },
+                "shouldDisplay": true,
+                "valueName": "max-elements"
+              },
+              {
+                "abstract": "List elements scrolled or collapsed out of view.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "include-offscreen"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "include-offscreen"
+                },
+                "shouldDisplay": true,
+                "valueName": "include-offscreen"
+              },
+              {
+                "abstract": "display (the default), screenshot or normalized_1000.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "coordinate-space"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "coordinate-space"
+                },
+                "shouldDisplay": true,
+                "valueName": "coordinate-space"
+              },
+              {
+                "abstract": "With --coordinate-space screenshot: the width of the screenshot the coordinates are in.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "screenshot-width"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "screenshot-width"
+                },
+                "shouldDisplay": true,
+                "valueName": "screenshot-width"
+              },
+              {
+                "abstract": "Seconds the guest may take; 5 by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "timeout-seconds"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "timeout-seconds"
+                },
+                "shouldDisplay": true,
+                "valueName": "timeout-seconds"
+              },
+              {
+                "abstract": "Print the tool's structured content as one line of JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "elements",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          },
+          {
+            "abstract": "Act on a control by the ref elements gave it.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "A ref from osmates agent elements.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "ref"
+              },
+              {
+                "abstract": "invoke, toggle, expand, collapse, select, set_value, focus or scroll_into_view.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "action"
+              },
+              {
+                "abstract": "For set_value: the text, or the number.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "value"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "value"
+                },
+                "shouldDisplay": true,
+                "valueName": "value"
+              },
+              {
+                "abstract": "display (the default), screenshot or normalized_1000.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "coordinate-space"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "coordinate-space"
+                },
+                "shouldDisplay": true,
+                "valueName": "coordinate-space"
+              },
+              {
+                "abstract": "With --coordinate-space screenshot: the width of the screenshot the coordinates are in.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "screenshot-width"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "screenshot-width"
+                },
+                "shouldDisplay": true,
+                "valueName": "screenshot-width"
+              },
+              {
+                "abstract": "Seconds the guest may take; 5 by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "timeout-seconds"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "timeout-seconds"
+                },
+                "shouldDisplay": true,
+                "valueName": "timeout-seconds"
+              },
+              {
+                "abstract": "Print the tool's structured content as one line of JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "act",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          },
+          {
+            "abstract": "Click at a point.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Horizontal position from the left edge, in the coordinate space.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "x"
+              },
+              {
+                "abstract": "Vertical position from the top edge, in the coordinate space.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "y"
+              },
+              {
+                "abstract": "left (the default), right, middle, back or forward.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "button"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "button"
+                },
+                "shouldDisplay": true,
+                "valueName": "button"
+              },
+              {
+                "abstract": "Clicks in a row: 2 for a double click, 3 for a triple click.",
+                "defaultValue": "1",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "count"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "count"
+                },
+                "shouldDisplay": true,
+                "valueName": "count"
+              },
+              {
+                "abstract": "Keys to hold, joined by +, such as shift or ctrl+alt.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "holding"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "holding"
+                },
+                "shouldDisplay": true,
+                "valueName": "holding"
+              },
+              {
+                "abstract": "The frame_id of the screenshot the coordinates come from; refused once the display shows another size.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "frame-id"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "frame-id"
+                },
+                "shouldDisplay": true,
+                "valueName": "frame-id"
+              },
+              {
+                "abstract": "display (the default), screenshot or normalized_1000.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "coordinate-space"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "coordinate-space"
+                },
+                "shouldDisplay": true,
+                "valueName": "coordinate-space"
+              },
+              {
+                "abstract": "With --coordinate-space screenshot: the width of the screenshot the coordinates are in.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "screenshot-width"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "screenshot-width"
+                },
+                "shouldDisplay": true,
+                "valueName": "screenshot-width"
+              },
+              {
+                "abstract": "Take a screenshot after the input.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "screenshot-after"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "screenshot-after"
+                },
+                "shouldDisplay": true,
+                "valueName": "screenshot-after"
+              },
+              {
+                "abstract": "Longest side of the image in pixels; 1280 by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "max-long-edge"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "max-long-edge"
+                },
+                "shouldDisplay": true,
+                "valueName": "max-long-edge"
+              },
+              {
+                "abstract": "jpeg or png.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "format"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "format"
+                },
+                "shouldDisplay": true,
+                "valueName": "format"
+              },
+              {
+                "abstract": "Print the tool's structured content as one line of JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "click",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          },
+          {
+            "abstract": "Move the pointer.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Horizontal position from the left edge, in the coordinate space.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "x"
+              },
+              {
+                "abstract": "Vertical position from the top edge, in the coordinate space.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "y"
+              },
+              {
+                "abstract": "Keys to hold, joined by +, such as shift or ctrl+alt.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "holding"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "holding"
+                },
+                "shouldDisplay": true,
+                "valueName": "holding"
+              },
+              {
+                "abstract": "The frame_id of the screenshot the coordinates come from; refused once the display shows another size.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "frame-id"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "frame-id"
+                },
+                "shouldDisplay": true,
+                "valueName": "frame-id"
+              },
+              {
+                "abstract": "display (the default), screenshot or normalized_1000.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "coordinate-space"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "coordinate-space"
+                },
+                "shouldDisplay": true,
+                "valueName": "coordinate-space"
+              },
+              {
+                "abstract": "With --coordinate-space screenshot: the width of the screenshot the coordinates are in.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "screenshot-width"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "screenshot-width"
+                },
+                "shouldDisplay": true,
+                "valueName": "screenshot-width"
+              },
+              {
+                "abstract": "Take a screenshot after the input.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "screenshot-after"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "screenshot-after"
+                },
+                "shouldDisplay": true,
+                "valueName": "screenshot-after"
+              },
+              {
+                "abstract": "Longest side of the image in pixels; 1280 by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "max-long-edge"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "max-long-edge"
+                },
+                "shouldDisplay": true,
+                "valueName": "max-long-edge"
+              },
+              {
+                "abstract": "jpeg or png.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "format"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "format"
+                },
+                "shouldDisplay": true,
+                "valueName": "format"
+              },
+              {
+                "abstract": "Print the tool's structured content as one line of JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "move",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          },
+          {
+            "abstract": "Drag through points.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Points to drag through: x1 y1 x2 y2 and so on, in the coordinate space.",
+                "isOptional": false,
+                "isRepeating": true,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "points"
+              },
+              {
+                "abstract": "Keys to hold, joined by +, such as shift or ctrl+alt.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "holding"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "holding"
+                },
+                "shouldDisplay": true,
+                "valueName": "holding"
+              },
+              {
+                "abstract": "The frame_id of the screenshot the coordinates come from; refused once the display shows another size.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "frame-id"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "frame-id"
+                },
+                "shouldDisplay": true,
+                "valueName": "frame-id"
+              },
+              {
+                "abstract": "display (the default), screenshot or normalized_1000.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "coordinate-space"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "coordinate-space"
+                },
+                "shouldDisplay": true,
+                "valueName": "coordinate-space"
+              },
+              {
+                "abstract": "With --coordinate-space screenshot: the width of the screenshot the coordinates are in.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "screenshot-width"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "screenshot-width"
+                },
+                "shouldDisplay": true,
+                "valueName": "screenshot-width"
+              },
+              {
+                "abstract": "Take a screenshot after the input.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "screenshot-after"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "screenshot-after"
+                },
+                "shouldDisplay": true,
+                "valueName": "screenshot-after"
+              },
+              {
+                "abstract": "Longest side of the image in pixels; 1280 by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "max-long-edge"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "max-long-edge"
+                },
+                "shouldDisplay": true,
+                "valueName": "max-long-edge"
+              },
+              {
+                "abstract": "jpeg or png.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "format"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "format"
+                },
+                "shouldDisplay": true,
+                "valueName": "format"
+              },
+              {
+                "abstract": "Print the tool's structured content as one line of JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "drag",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          },
+          {
+            "abstract": "Turn the scroll wheel at a point.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Horizontal position from the left edge, in the coordinate space.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "x"
+              },
+              {
+                "abstract": "Vertical position from the top edge, in the coordinate space.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "y"
+              },
+              {
+                "abstract": "Notches to scroll right, parts of one included; negative scrolls left.",
+                "defaultValue": "0.0",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "dx"
+                  }
+                ],
+                "parsingStrategy": "unconditional",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "dx"
+                },
+                "shouldDisplay": true,
+                "valueName": "dx"
+              },
+              {
+                "abstract": "Notches to scroll down, parts of one included; negative scrolls up.",
+                "defaultValue": "0.0",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "dy"
+                  }
+                ],
+                "parsingStrategy": "unconditional",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "dy"
+                },
+                "shouldDisplay": true,
+                "valueName": "dy"
+              },
+              {
+                "abstract": "Keys to hold, joined by +, such as shift or ctrl+alt.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "holding"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "holding"
+                },
+                "shouldDisplay": true,
+                "valueName": "holding"
+              },
+              {
+                "abstract": "The frame_id of the screenshot the coordinates come from; refused once the display shows another size.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "frame-id"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "frame-id"
+                },
+                "shouldDisplay": true,
+                "valueName": "frame-id"
+              },
+              {
+                "abstract": "display (the default), screenshot or normalized_1000.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "coordinate-space"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "coordinate-space"
+                },
+                "shouldDisplay": true,
+                "valueName": "coordinate-space"
+              },
+              {
+                "abstract": "With --coordinate-space screenshot: the width of the screenshot the coordinates are in.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "screenshot-width"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "screenshot-width"
+                },
+                "shouldDisplay": true,
+                "valueName": "screenshot-width"
+              },
+              {
+                "abstract": "Take a screenshot after the input.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "screenshot-after"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "screenshot-after"
+                },
+                "shouldDisplay": true,
+                "valueName": "screenshot-after"
+              },
+              {
+                "abstract": "Longest side of the image in pixels; 1280 by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "max-long-edge"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "max-long-edge"
+                },
+                "shouldDisplay": true,
+                "valueName": "max-long-edge"
+              },
+              {
+                "abstract": "jpeg or png.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "format"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "format"
+                },
+                "shouldDisplay": true,
+                "valueName": "format"
+              },
+              {
+                "abstract": "Print the tool's structured content as one line of JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "scroll",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          },
+          {
+            "abstract": "Press keys, such as return, shift+a, ctrl+c or cmd+space.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Keys to press in order, each a key with optional modifiers joined by +.",
+                "isOptional": false,
+                "isRepeating": true,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "keys"
+              },
+              {
+                "abstract": "Times to press them.",
+                "defaultValue": "1",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "repeating"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "repeating"
+                },
+                "shouldDisplay": true,
+                "valueName": "repeating"
+              },
+              {
+                "abstract": "The frame_id of the screenshot the coordinates come from; refused once the display shows another size.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "frame-id"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "frame-id"
+                },
+                "shouldDisplay": true,
+                "valueName": "frame-id"
+              },
+              {
+                "abstract": "display (the default), screenshot or normalized_1000.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "coordinate-space"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "coordinate-space"
+                },
+                "shouldDisplay": true,
+                "valueName": "coordinate-space"
+              },
+              {
+                "abstract": "With --coordinate-space screenshot: the width of the screenshot the coordinates are in.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "screenshot-width"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "screenshot-width"
+                },
+                "shouldDisplay": true,
+                "valueName": "screenshot-width"
+              },
+              {
+                "abstract": "Take a screenshot after the input.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "screenshot-after"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "screenshot-after"
+                },
+                "shouldDisplay": true,
+                "valueName": "screenshot-after"
+              },
+              {
+                "abstract": "Longest side of the image in pixels; 1280 by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "max-long-edge"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "max-long-edge"
+                },
+                "shouldDisplay": true,
+                "valueName": "max-long-edge"
+              },
+              {
+                "abstract": "jpeg or png.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "format"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "format"
+                },
+                "shouldDisplay": true,
+                "valueName": "format"
+              },
+              {
+                "abstract": "Print the tool's structured content as one line of JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "key",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          },
+          {
+            "abstract": "Send a batch of input actions, as input_actions takes them.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "The actions as one JSON array, or - to read it from standard input.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "actions"
+              },
+              {
+                "abstract": "The frame_id of the screenshot the coordinates come from; refused once the display shows another size.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "frame-id"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "frame-id"
+                },
+                "shouldDisplay": true,
+                "valueName": "frame-id"
+              },
+              {
+                "abstract": "display (the default), screenshot or normalized_1000.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "coordinate-space"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "coordinate-space"
+                },
+                "shouldDisplay": true,
+                "valueName": "coordinate-space"
+              },
+              {
+                "abstract": "With --coordinate-space screenshot: the width of the screenshot the coordinates are in.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "screenshot-width"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "screenshot-width"
+                },
+                "shouldDisplay": true,
+                "valueName": "screenshot-width"
+              },
+              {
+                "abstract": "Take a screenshot after the input.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "screenshot-after"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "screenshot-after"
+                },
+                "shouldDisplay": true,
+                "valueName": "screenshot-after"
+              },
+              {
+                "abstract": "Longest side of the image in pixels; 1280 by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "max-long-edge"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "max-long-edge"
+                },
+                "shouldDisplay": true,
+                "valueName": "max-long-edge"
+              },
+              {
+                "abstract": "jpeg or png.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "format"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "format"
+                },
+                "shouldDisplay": true,
+                "valueName": "format"
+              },
+              {
+                "abstract": "Print the tool's structured content as one line of JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "actions",
+            "discussion": "The actions are input_actions' whole vocabulary as one JSON array; - reads it from standard input. `osmates agent tools input_actions` describes them. The batch stops at the first action that fails.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          },
+          {
+            "abstract": "Type text, as keystrokes or through the guest's clipboard.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "The text.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "text"
+              },
+              {
+                "abstract": "auto (the default), keys or paste.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "method"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "method"
+                },
+                "shouldDisplay": true,
+                "valueName": "method"
+              },
+              {
+                "abstract": "Press Return after the text.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "submit"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "submit"
+                },
+                "shouldDisplay": true,
+                "valueName": "submit"
+              },
+              {
+                "abstract": "Print the tool's structured content as one line of JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "type",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          },
+          {
+            "abstract": "Read or write a machine's clipboard.",
+            "arguments": [],
+            "commandName": "clipboard",
+            "shouldDisplay": true,
+            "subcommands": [
+              {
+                "abstract": "Read the clipboard; standard error names an image it holds.",
+                "arguments": [
+                  {
+                    "abstract": "The machine's name or identifier, as vm_list shows it.",
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "machine"
+                  },
+                  {
+                    "abstract": "text, image or files; all it holds by default.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "part"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "part"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "part"
+                  },
+                  {
+                    "abstract": "Longest side of the image in pixels; 1280 by default.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "max-long-edge"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "max-long-edge"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "max-long-edge"
+                  },
+                  {
+                    "abstract": "jpeg or png.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "format"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "format"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "format"
+                  },
+                  {
+                    "abstract": "Print the tool's structured content as one line of JSON.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "flag",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "json"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "json"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "json"
+                  }
+                ],
+                "commandName": "read",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "agent",
+                  "clipboard"
+                ]
+              },
+              {
+                "abstract": "Put text, an image or both on the clipboard.",
+                "arguments": [
+                  {
+                    "abstract": "The machine's name or identifier, as vm_list shows it.",
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "machine"
+                  },
+                  {
+                    "abstract": "The text to put there.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "text"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "text"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "text"
+                  },
+                  {
+                    "abstract": "A PNG image, in base64.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "image"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "image"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "image"
+                  },
+                  {
+                    "abstract": "Print the tool's structured content as one line of JSON.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "flag",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "json"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "json"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "json"
+                  }
+                ],
+                "commandName": "write",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "agent",
+                  "clipboard"
+                ]
+              }
+            ],
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          },
+          {
+            "abstract": "Change the display's size; take a new screenshot after.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "The size as WxH, such as 1920x1080.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "size"
+              },
+              {
+                "abstract": "Windows only: 1 for 100%, 2 for 200%; the machine's by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "scale"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "scale"
+                },
+                "shouldDisplay": true,
+                "valueName": "scale"
+              },
+              {
+                "abstract": "Print the tool's structured content as one line of JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "resize",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          },
+          {
+            "abstract": "Sign in to the machine's desktop with its password.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier, as vm_list shows it.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "The screen shows the lock screen, for a guest that cannot tell.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "locked"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "locked"
+                },
+                "shouldDisplay": true,
+                "valueName": "locked"
+              },
+              {
+                "abstract": "Print the tool's structured content as one line of JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "sign-in",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          },
+          {
+            "abstract": "Run any OSMates tool with its MCP arguments, as one JSON object.",
+            "arguments": [
+              {
+                "abstract": "The tool, such as vm_list.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "name"
+              },
+              {
+                "abstract": "Its arguments as one JSON object, or - to read them from standard input.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "arguments"
+              },
+              {
+                "abstract": "Print the tool's structured content as one line of JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "call",
+            "discussion": "`osmates agent tools` lists the tools and `osmates agent tools <tool>` gives one's arguments. - reads the arguments from standard input; none is {}. --json prints the tool's structured content.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          },
+          {
+            "abstract": "List the OSMates tools, or print one's description and arguments.",
+            "arguments": [
+              {
+                "abstract": "A tool, such as screen_capture.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "tool"
+              }
+            ],
+            "commandName": "tools",
+            "discussion": "Each line gives a tool, its title, the profiles that list it and the command that runs it here. A tool without a command of its own runs with `osmates agent call <tool> '<arguments>'`.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          },
+          {
+            "abstract": "Print how to use the OSMates tools, as MCP clients read it.",
+            "arguments": [],
+            "commandName": "guide",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agent"
+            ]
+          }
+        ],
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
         "abstract": "List, allow and revoke what AI agents' programs may do with machines.",
         "arguments": [],
         "commandName": "agents",
         "defaultSubcommand": "list",
-        "discussion": "OSMates knows an agent by the program that runs `osmates mcp`, from its signature. A new one can do nothing until you allow it, in OSMates' window when it asks, or here.",
+        "discussion": "OSMates knows an agent by the program that runs `osmates mcp` or `osmates agent`, from its signature. A new one can do nothing until you allow it, in OSMates' window when it asks, or here. A profile bounds every session of it, whatever you allow.",
         "shouldDisplay": true,
         "subcommands": [
           {
@@ -5275,6 +7685,41 @@
             ],
             "commandName": "revoke",
             "discussion": "A name or a path takes it from every build of the program OSMates has seen under it. `guest` takes it from the programs in the machine --vm names, or in every machine.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "agents"
+            ]
+          },
+          {
+            "abstract": "Set the profile that bounds every session of an agent's program, from its next call.",
+            "arguments": [
+              {
+                "abstract": "The program's executable path, name or key.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "client"
+              },
+              {
+                "abstract": "read-only, operator or full.",
+                "allValues": [
+                  "read-only",
+                  "operator",
+                  "full"
+                ],
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "profile"
+              }
+            ],
+            "commandName": "profile",
+            "discussion": "read-only lets it only look, operator use the machines there are, and full also create, clone, delete and run throwaway machines. It bounds its MCP sessions with the narrower of it and their --profile, and its `osmates agent` commands with it alone. A program has full until you set one. Name the program as `osmates agents allow` takes it.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

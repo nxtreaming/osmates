@@ -20,7 +20,7 @@ extension DaemonRequest {
             .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards, .cloneMachine,
             .startMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot, .editSnapshot,
             .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
-            .answerApproval, .grant, .revoke, .setMachineBackups, .startAtLogin:
+            .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -109,7 +109,7 @@ extension DaemonRequest {
             .jobOutput, .cancelJob, .listJobs,
             .openAgentSession, .machineAccess, .approvals, .answerApproval, .waitForApproval, .permissions,
             .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog,
-            .notices, .handleNotice, .setMachineBackups, .startAtLogin:
+            .notices, .handleNotice, .setMachineBackups, .startAtLogin, .setClientProfile:
             nil
         }
     }
@@ -167,6 +167,8 @@ extension DaemonRequest {
                 "client": AuditValue(request.client), "target": AuditValue(Self.target(request.target)),
                 "scopes": .texts(request.scopes.sorted().map(\.rawValue)),
             ]
+        case .setClientProfile(let request):
+            ["client": AuditValue(request.client), "profile": AuditValue(request.profile.rawValue)]
         case .suspendMachine, .pause, .resume, .listVirtualMachines, .info, .remountShares, .screenshot,
             .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent, .setPassword, .listTemplates,
             .latestRestoreImage, .library, .thumbnail, .inspectInstallationFile, .inspectDiskImage, .surveyImport,
@@ -261,6 +263,8 @@ extension DaemonReply {
         case .profile(let profile): "profile \(profile.rawValue)"
         case .personOnly: "person only"
         case .nothingToControl: "nothing to control"
+        case .unidentifiedClient: "unidentified client"
+        case .sessionEnded: "session ended"
         }
     }
 

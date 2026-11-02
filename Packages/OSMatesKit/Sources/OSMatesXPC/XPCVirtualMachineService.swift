@@ -340,6 +340,12 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         try await send(.revoke(request), "revoke") { if case .count(let count) = $0 { count } else { nil } }
     }
 
+    public func setClientProfile(_ request: ClientProfileRequest) async throws -> AgentPermissions {
+        try await send(.setClientProfile(request), "setClientProfile") {
+            if case .permissions(let permissions) = $0 { permissions } else { nil }
+        }
+    }
+
     public func approvals(after sequence: UInt64?, waiting wait: Duration) async throws -> [ApprovalRequest] {
         try await send(.approvals(after: sequence, wait: wait), "approvals") {
             if case .approvals(let approvals) = $0 { approvals } else { nil }

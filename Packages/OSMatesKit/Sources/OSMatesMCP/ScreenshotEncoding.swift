@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 // Scales screenshots for models and encodes them. Models accept images up to a size, and smaller images cost fewer
 // tokens; the tool result reports the scale so that the model can map its coordinates back.
 enum ScreenshotEncoding {
-    enum Format: String, Sendable {
+    enum Format: String, Sendable, CaseIterable {
         case png, jpeg
 
         var mimeType: String { self == .png ? "image/png" : "image/jpeg" }

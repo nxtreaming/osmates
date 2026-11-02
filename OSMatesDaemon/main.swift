@@ -190,11 +190,13 @@ let library = MachineLibrary(
 let processes = SystemProcessMonitor()
 let hostFiles = HostFiles()
 let presenter = WorkspaceAppPresenter(application: application)
+// Agents reach it through OSMates' command-line tool alone, and their clients are found above it past macOS and the
+// login shells (ADR-0077 point 2, ADR-0143).
 let access = AgentAccess(
     store: FilePermissionStore(),
     identities: SystemCodeIdentity(processes: processes),
     processes: processes, presenter: presenter, files: hostFiles,
-    library: library)
+    library: library, commandLineIdentifier: UpdateBootstrap.commandLineIdentifier, loginShells: LoginShells.read)
 let supervisor = VirtualMachineSupervisor(
     networks: networks,
     launcher: WorkspaceWorkerLauncher(workerApplication: workerApplication),
@@ -297,15 +299,18 @@ do {
             service: supervisor, jobs: jobs, access: PersonAccess(access, machines: supervisor), sessions: supervisor),
         coordinator: supervisor,
         openAgentSession: { hello in
-            let session = try await access.openSession(hello)
-            logger.notice(
-                "Agent session of \(session.client.displayName, privacy: .public) in process \(session.process.processIdentifier)"
-            )
+            let (session, isNew) = try await access.openSession(hello)
+            if isNew {
+                logger.notice(
+                    "Agent session of \(session.client.displayName, privacy: .public) (\(session.transport.rawValue, privacy: .public)) in process \(session.process.processIdentifier)"
+                )
+            }
             let gate = AgentGate(
                 session: session, supervisor: supervisor, queue: jobs, access: access, files: hostFiles,
                 protectedFolders: library.protectedFolders)
             return DaemonListener.Services(service: gate, jobs: gate, access: gate, sessions: gate, session: session)
         },
+        whenAgentSessionsEnd: access.whenSessionEnds,
         networkObject: { networks.serialization(for: $0) },
         build: installed.own.signature,
         host: update,
@@ -316,9 +321,7 @@ do {
         notices: notices,
         daemonLog: { since, limit in try ProcessLog.text(since: since, limit: limit) },
         commandLineClient: { pid in
-            access.commandLineClient(pid, signedAs: UpdateBootstrap.commandLineIdentifier).map {
-                AuditActor(commandLine: $0.process, client: $0.client)
-            }
+            access.commandLineClient(pid).map { AuditActor(commandLine: $0.process, client: $0.client) }
         },
         startAtLogin: {
             logger.notice("The login job asked for the machines set to start at login")

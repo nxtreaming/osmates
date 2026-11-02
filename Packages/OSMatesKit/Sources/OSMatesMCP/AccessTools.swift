@@ -64,6 +64,8 @@ extension VirtualMachineToolbox {
         plain.requestState = nil
         plain.inputResponses = [:]
         switch outcome {
+        case .allowed where Task.isCancelled:
+            return .result(.failure(Explanation(CancellationError())))
         case .allowed:
             return await run(name, arguments, plain, asking: context.elicitation != .unsupported)
         case .pending(let current) where context.elicitation == .inputRequest:
@@ -131,7 +133,8 @@ extension VirtualMachineToolbox {
     func releaseControl(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let name = try Self.string(arguments, "vm")
         try await service.releaseControl(of: name)
-        return MCPToolResult(content: [.text("This session no longer drives \(name).")])
+        return MCPToolResult(
+            content: [.text("This session no longer drives \(name).")], structuredContent: ["vm": .string(name)])
     }
 
     // What this client may do with each machine, for vm_list.

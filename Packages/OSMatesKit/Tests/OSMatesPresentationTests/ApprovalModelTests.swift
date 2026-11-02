@@ -16,6 +16,7 @@ import Testing
         func permissions() async throws -> AgentPermissions { AgentPermissions() }
         func grant(_ request: GrantRequest) async throws -> PermissionGrant { throw CancellationError() }
         func revoke(_ request: RevokeRequest) async throws -> Int { 0 }
+        func setClientProfile(_ request: ClientProfileRequest) async throws -> AgentPermissions { AgentPermissions() }
         func approvals(after sequence: UInt64?, waiting wait: Duration) async throws -> [ApprovalRequest] {
             asked.withLock { $0 += 1 }
             let next = pending.withLock { $0.isEmpty ? nil : $0.removeFirst() }
@@ -39,6 +40,21 @@ import Testing
             id: id, sequence: sequence, client: AgentClient(key: "k", kind: .team, name: "claude-code"),
             session: MachineOwner(processIdentifier: 5, startedAt: Date(timeIntervalSince1970: 1)),
             subject: .useAgain(machine: VirtualMachineID(), name: "dev"), createdAt: .now, state: state)
+    }
+
+    // A command line carries no name its program declares, so the sheet says it runs the commands instead, even for a
+    // client that reported a name over MCP before (ADR-0143 point 9).
+    @Test func aCommandSessionSaysSo() {
+        var question = Self.question(1)
+        question.client.reportedName = "Claude Code"
+        #expect(question.claim == .reported("Claude Code"))
+
+        question.transport = .command
+        #expect(question.claim == .commands)
+
+        question.transport = .mcp
+        question.client.reportedName = nil
+        #expect(question.claim == nil)
     }
 
     @Test func showsQuestionsOneAtATimeAndALinkBringsOneForward() async throws {

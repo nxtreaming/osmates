@@ -12,8 +12,11 @@ let inputPathSignposter = OSSignposter(subsystem: "com.osmates.OSMates", categor
 
 public final class DaemonListener: Sendable {
     public typealias NetworkObjectProvider = @Sendable (NetworkLease) -> xpc_object_t?
-    // Opens an agent's session for `osmates mcp`, whose requests then go to the services it returns (ADR-0077).
+    // Opens an agent's session for `osmates mcp` or `osmates agent`, or finds the one open, whose requests then go to
+    // the services it returns (ADR-0077, ADR-0143).
     public typealias AgentSessionOpener = @Sendable (AgentSessionHello) async throws -> Services
+    // Gives what ends agents' sessions the listener's handler, before the listener takes a connection.
+    public typealias AgentSessionEnds = (@escaping @Sendable (AgentSession) async -> Void) -> Void
 
     // What one kind of caller reaches.
     public struct Services: Sendable {
@@ -53,6 +56,7 @@ public final class DaemonListener: Sendable {
         person: Services,
         coordinator: any WorkerCoordinator,
         openAgentSession: @escaping AgentSessionOpener,
+        whenAgentSessionsEnd: AgentSessionEnds,
         networkObject: @escaping NetworkObjectProvider,
         build: String,
         host: any UpdateHost,
@@ -73,6 +77,8 @@ public final class DaemonListener: Sendable {
             build: build, host: host, restart: restart, audit: audit, auditing: auditing,
             commandLineClient: commandLineClient, recording: recording, recordings: recordings, notices: notices,
             daemonLog: daemonLog, startAtLogin: startAtLogin)
+        // A session ends with its process, not with a connection (ADR-0143).
+        whenAgentSessionsEnd { await router.agentSessionEnded($0) }
         func listen(_ role: PeerRole) throws -> XPCListener {
             try XPCListener(
                 service: role.machServiceName,
@@ -86,8 +92,7 @@ public final class DaemonListener: Sendable {
                     },
                     cancellationHandler: { _ in
                         peer.end()
-                        Task { await peer.input.ended() }
-                        Task { await router.ended(peer) }
+                        Task { await peer.connectionEnded() }
                     }
                 )
                 peer.session.withLock { $0 = session }
@@ -164,8 +169,10 @@ final class Peer: Sendable {
     private let ended = Mutex(false)
     // Set by the session's first message when it opens an agent's session, and kept for the session's life.
     let agent = Mutex<DaemonListener.Services?>(nil)
-    // The session's caller, whatever its role, and its input requests in flight (ADR-0074).
-    let input: SessionInput
+    // The connection's own caller, and its input requests in flight (ADR-0074); an agent's session's connections share
+    // the session's instead (ADR-0143).
+    private let own: SessionInput
+    private let shared = Mutex<SessionInput?>(nil)
     // The MCP calls of an agent's session that reached osmatesd, the newest 1,024, and the client above a command,
     // found at its first recorded request (ADR-0098).
     private let calls = Mutex<(seen: Set<String>, order: [String])>(([], []))
@@ -174,7 +181,21 @@ final class Peer: Sendable {
 
     init(role: PeerRole, sessions: any ClientSessions) {
         self.role = role
-        input = SessionInput(sessions: sessions)
+        own = SessionInput(sessions: sessions)
+    }
+
+    var input: SessionInput {
+        shared.withLock { $0 } ?? own
+    }
+
+    func share(_ input: SessionInput) {
+        shared.withLock { $0 = input }
+    }
+
+    // A person's connection's caller ends with it; an agent's session's ends with the session.
+    func connectionEnded() async {
+        guard shared.withLock({ $0 }) == nil else { return }
+        await own.ended()
     }
 
     // True for the session's first message.
@@ -212,6 +233,73 @@ final class Peer: Sendable {
     }
 }
 
+// The input caller of each open agent's session, by its process, which every connection of it shares (ADR-0143).
+// Hellos of one session can get here in any order: the first has the trail record its opening, and every hello and the
+// session's end wait for that record, so that it comes before the session's calls and its close.
+final class AgentInputs: Sendable {
+    private struct Entry {
+        let input: SessionInput
+        let opened: Task<Void, Never>
+    }
+
+    private struct State {
+        var open: [MachineOwner: Entry] = [:]
+        // Sessions that ended while a hello was answered, which that hello must not open again. None is kept once no
+        // hello is: a later hello cannot find a session that ended.
+        var ended: Set<MachineOwner> = []
+        var hellos = 0
+    }
+
+    private let state = Mutex(State())
+
+    // Around each hello, from before its session is looked up until it has its caller.
+    func helloBegan() {
+        state.withLock { $0.hellos += 1 }
+    }
+
+    func helloAnswered() {
+        state.withLock { state in
+            state.hellos -= 1
+            if state.hellos == 0 {
+                state.ended.removeAll()
+            }
+        }
+    }
+
+    // The session's caller, once `record` wrote its opening; nil once the session ended.
+    func join(
+        _ session: AgentSession, sessions: any ClientSessions, record: @escaping @Sendable () async -> Void
+    ) async -> SessionInput? {
+        let entry = state.withLock { state -> Entry? in
+            guard !state.ended.contains(session.process) else { return nil }
+            if let entry = state.open[session.process] { return entry }
+            let entry = Entry(
+                input: SessionInput(caller: .agent(session.process), sessions: sessions),
+                opened: Task { await record() })
+            state.open[session.process] = entry
+            return entry
+        }
+        await entry?.opened.value
+        return entry?.input
+    }
+
+    // The caller to end, once the trail recorded the session's opening; nil when no hello got one.
+    func end(_ session: AgentSession) async -> SessionInput? {
+        let entry = state.withLock { state in
+            if state.hellos > 0 {
+                state.ended.insert(session.process)
+            }
+            return state.open.removeValue(forKey: session.process)
+        }
+        await entry?.opened.value
+        return entry?.input
+    }
+
+    var isEmpty: Bool {
+        state.withLock { $0.open.isEmpty && $0.ended.isEmpty }
+    }
+}
+
 struct Router: Sendable {
     let person: DaemonListener.Services
     let coordinator: any WorkerCoordinator
@@ -230,6 +318,7 @@ struct Router: Sendable {
     var notices: (any NoticeService)? = nil
     var daemonLog: DaemonListener.DaemonLogReader? = nil
     var startAtLogin: DaemonListener.LoginStart? = nil
+    let agentInputs = AgentInputs()
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
 
@@ -322,11 +411,7 @@ struct Router: Sendable {
         }
         let firstOfCall = tool.map { peer.see($0.call) } ?? false
         guard let call = body.auditCall(by: caller) ?? (firstOfCall ? body.auditSummary : nil) else {
-            let reply = await serve(request, from: peer, isFirst: isFirst)
-            if case .openAgentSession = body, let session = peer.agent.withLock({ $0 })?.session {
-                await audit.session(AuditActor(agent: session), opened: true, detail: Self.detail(of: session))
-            }
-            return reply
+            return await serve(request, from: peer, isFirst: isFirst)
         }
         let ticket: AuditTicket?
         let interval = inputPathSignposter.beginInterval("audit", id: inputPathSignposter.makeSignpostID())
@@ -367,9 +452,10 @@ struct Router: Sendable {
             program: request.recordedProgram, pointer: pointer.actions, morePointer: pointer.more)
     }
 
-    // An agent's session ends with its connection, and its recordings with it.
-    func ended(_ peer: Peer) async {
-        guard let session = peer.agent.withLock({ $0 })?.session else { return }
+    // An agent's session ends with its process, and its input, recordings and trail records with it.
+    func agentSessionEnded(_ session: AgentSession) async {
+        guard let input = await agentInputs.end(session) else { return }
+        await input.ended()
         await recording?.sessionEnded(session.process)
         await audit?.session(AuditActor(agent: session), opened: false, detail: [:])
     }
@@ -407,6 +493,7 @@ struct Router: Sendable {
             "key": AuditValue(client.key), "kind": AuditValue(client.kind.rawValue), "name": AuditValue(client.name),
             "profile": AuditValue(session.profile.rawValue),
             "process": AuditValue(session.process.processIdentifier),
+            "transport": AuditValue(session.transport.rawValue),
         ]
         for (key, value) in [
             ("organization", client.organization), ("signer", client.signer), ("executable", client.executable),
@@ -432,7 +519,21 @@ struct Router: Sendable {
                 guard isFirst else {
                     throw ServiceError.invalidInput("An agent's session opens with the connection's first message.")
                 }
+                agentInputs.helloBegan()
+                defer { agentInputs.helloAnswered() }
                 let services = try await openAgentSession(hello)
+                if let session = services.session {
+                    let audit = audit
+                    let record: @Sendable () async -> Void = {
+                        await audit?.session(AuditActor(agent: session), opened: true, detail: Self.detail(of: session))
+                    }
+                    guard let input = await agentInputs.join(session, sessions: services.sessions, record: record)
+                    else {
+                        throw ServiceError.notPermitted(
+                            PermissionDenial(operation: "an agent's session", reason: .sessionEnded))
+                    }
+                    peer.share(input)
+                }
                 peer.agent.withLock { $0 = services }
                 return (.done, nil)
             }
@@ -618,6 +719,8 @@ struct Router: Sendable {
                 return (.grant(try await access.grant(request)), nil)
             case .revoke(let request):
                 return (.count(try await access.revoke(request)), nil)
+            case .setClientProfile(let request):
+                return (.permissions(try await access.setClientProfile(request)), nil)
             case .bringBackStatus:
                 return (.bringBack(await host.bringBackStatus()), nil)
             case .auditRecords(let query):

@@ -3,6 +3,7 @@ import OSMatesApplication
 import OSMatesDomain
 import OSMatesTesting
 import Synchronization
+import Testing
 
 // A clock a test moves.
 final class TestClock: Sendable {
@@ -47,8 +48,9 @@ struct AgentWorld {
         let clock = clock
         access = AgentAccess(
             store: permissions, identities: identities, processes: processes, presenter: presenter, files: files,
-            library: library, timing: AgentAccess.Timing(appWaiting: .seconds(40), poll: .milliseconds(10)),
-            now: { clock.now })
+            library: library, commandLineIdentifier: FakeCodeIdentity.commandLineIdentifier,
+            loginShells: { ["/opt/homebrew/bin/bash"] },
+            timing: AgentAccess.Timing(appWaiting: .seconds(40), poll: .milliseconds(10)), now: { clock.now })
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
             processes: processes,
@@ -65,13 +67,25 @@ struct AgentWorld {
         profile: AgentProfile = .full, reportedName: String? = "Claude Code"
     ) async throws -> AgentSession {
         processes.run(clientProcess, startedAt: Date(timeIntervalSince1970: Double(clientProcess)), parent: 1)
-        processes.run(process, startedAt: Date(timeIntervalSince1970: Double(process)), parent: clientProcess)
+        try runCommandLine(process, parent: clientProcess)
         if let client, let owner = processes.owner(clientProcess) {
             identities.sign(owner, as: client)
         }
-        guard processes.owner(process) != nil else { throw TestFailure() }
         return try await access.openSession(
-            AgentSessionHello(processIdentifier: process, profile: profile, reportedName: reportedName))
+            AgentSessionHello(processIdentifier: process, kind: .mcp(profile: profile, reportedName: reportedName))
+        ).session
+    }
+
+    // `osmates agent` as process `process`, started by `parent`: the session is the client's above it (ADR-0143).
+    func command(_ process: Int32, parent: Int32) async throws -> (session: AgentSession, isNew: Bool) {
+        try runCommandLine(process, parent: parent)
+        return try await access.openSession(AgentSessionHello(processIdentifier: process, kind: .command))
+    }
+
+    // A process of OSMates' command-line tool.
+    func runCommandLine(_ process: Int32, parent: Int32) throws {
+        processes.run(process, startedAt: Date(timeIntervalSince1970: Double(process)), parent: parent)
+        identities.sign(try #require(processes.owner(process)), as: FakeCodeIdentity.commandLine)
     }
 
     var person: PersonAccess {

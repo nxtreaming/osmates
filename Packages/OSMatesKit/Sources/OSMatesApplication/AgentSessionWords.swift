@@ -1,21 +1,30 @@
 import Foundation
 import OSMatesDomain
 
-// Errors only an agent's session gets: MCP is their one surface, so their words name its tools (ADR-0104 point 2).
+// Errors only an agent's session gets. Their words name MCP's tools, which `osmates agent call <tool>` runs on the
+// command line too (ADR-0104 point 2, ADR-0143).
 enum AgentSessionWords {
     static func notPermitted(_ denial: PermissionDenial) -> Explanation {
         let problem =
             switch denial.reason {
             case .profile(let profile):
-                "The \(profile.rawValue) profile this server runs with does not allow \(denial.operation). The person "
-                    + "chooses the profile when they register OSMates with the client."
+                "This session's profile, \(profile.rawValue), does not allow \(denial.operation). The person sets each "
+                    + "agent's profile in OSMates."
             case .personOnly:
                 "\(denial.operation) is for the person only; ask them to do it in OSMates or with the osmates command."
             case .nothingToControl:
                 "Taking \(denial.operation)'s lease needs permission to change it first; ask for what you need by "
                     + "calling the tool that does it."
+            case .unidentifiedClient:
+                "OSMates cannot tell which program runs this command, so it opens no agent session for it."
+            case .sessionEnded:
+                "This agent's session ended when its program exited."
             }
-        return Explanation(problem: problem)
+        let suggestion: String? =
+            if case .unidentifiedClient = denial.reason {
+                "Run it from your agent, or connect the agent over MCP."
+            } else { nil }
+        return Explanation(problem: problem, suggestion: suggestion)
     }
 
     static func approvalPending(_ ticket: ApprovalTicket) -> Explanation {

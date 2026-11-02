@@ -164,36 +164,15 @@ enum ToolSchemaRules {
         #expect(Set(names).count == names.count)
     }
 
-    // The Claude Code plugin's skill names tools in backticks.
-    @Test func theSkillNamesToolsThatExist() throws {
-        let repository = URL(filePath: #filePath).appending(path: "../../../../..").standardizedFileURL
-        let skill = try String(
-            contentsOf: repository.appending(path: "plugins/osmates/skills/osmates/SKILL.md"), encoding: .utf8)
-        let named = Set(
-            skill.matches(of: /`((?:vm|job|screen)_[a-z_]+|input_actions|type_text|element_action)`/).map {
-                String($0.1)
-            })
-
-        #expect(named.count > 20)
-        #expect(named.subtracting(VirtualMachineToolbox.allTools.map(\.name)) == [])
-        #expect(named.isSuperset(of: ["screen_elements", "element_action"]))
-    }
-
-    // Apple's image changes size with each release, and the estimate carries the number (ADR-0047 point 9).
-    @Test func vmCreateAndTheSkillGiveNoMacOSDownloadSize() throws {
-        let repository = URL(filePath: #filePath).appending(path: "../../../../..").standardizedFileURL
-        let skill = try String(
-            contentsOf: repository.appending(path: "plugins/osmates/skills/osmates/SKILL.md"), encoding: .utf8)
-        let bullet = skill.components(separatedBy: "\n").drop { !$0.hasPrefix("- `vm_create`") }.enumerated()
-            .prefix { index, line in index == 0 || (!line.isEmpty && !line.hasPrefix("- ")) }.map(\.element)
+    // Apple's image changes size with each release, and the estimate carries the number (ADR-0047 point 9). The skill
+    // names `osmates agent` commands, which SkillTests hold (ADR-0143).
+    @Test func vmCreateGivesNoMacOSDownloadSize() throws {
         let create = try #require(VirtualMachineToolbox.allTools.first { $0.name == "vm_create" })
 
-        for (source, text) in [("vm_create", create.description), ("SKILL.md", bullet.joined(separator: " "))] {
-            let sentences = MacOSDownloadWording.sentences(in: text)
-            #expect(!sentences.isEmpty, "\(source)")
-            for sentence in sentences {
-                #expect(!MacOSDownloadWording.givesASize(sentence), "\(source): \(sentence)")
-            }
+        let sentences = MacOSDownloadWording.sentences(in: create.description)
+        #expect(!sentences.isEmpty)
+        for sentence in sentences {
+            #expect(!MacOSDownloadWording.givesASize(sentence), "\(sentence)")
         }
     }
 

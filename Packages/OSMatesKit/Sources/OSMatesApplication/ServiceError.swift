@@ -210,12 +210,17 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
     public enum Reason: Codable, Hashable, Sendable {
-        // The profile `osmates mcp` was registered with leaves it out, whatever the person grants.
+        // The session's profile leaves it out, whatever the person grants: the narrower of the one `osmates mcp` was
+        // registered with and the one the person set for the client.
         case profile(AgentProfile)
         // Starting a spec file, passwords, settings, shares, answering questions and the like.
         case personOnly
         // The lease needs a grant that changes the machine first.
         case nothingToControl
+        // No process above `osmates agent` names the client, so no session holds its grants and lease (ADR-0143).
+        case unidentifiedClient
+        // The session's process exited; a command still running acts on nothing.
+        case sessionEnded
     }
 
     public var operation: String

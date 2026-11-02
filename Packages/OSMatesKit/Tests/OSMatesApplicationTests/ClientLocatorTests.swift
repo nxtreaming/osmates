@@ -67,4 +67,47 @@ import Testing
         processes.run(600, startedAt: Date(timeIntervalSince1970: 600), parent: parent)
         #expect(locator.client(of: try owner(600), reportedName: nil).kind == .unidentified)
     }
+
+    @Test func returnsTheClientsProcess() throws {
+        try tree()
+        let found = locator.locate(from: try owner(500))
+        #expect(found.process == (try owner(300)) && found.client.name == "claude-code")
+
+        processes.run(600, startedAt: Date(timeIntervalSince1970: 60), parent: 1)
+        let alone = locator.locate(from: try owner(600))
+        #expect(alone.process == nil && alone.client.kind == .unidentified)
+    }
+
+    // A Homebrew bash that /etc/shells lists is passed as macOS's shells are; one it does not list is the client
+    // (ADR-0143).
+    @Test func walksPastListedShells() throws {
+        processes.run(300, startedAt: Date(timeIntervalSince1970: 20), parent: 1)
+        processes.run(400, startedAt: Date(timeIntervalSince1970: 30), parent: 300)
+        processes.run(500, startedAt: Date(timeIntervalSince1970: 40), parent: 400)
+        identities.sign(try owner(300), as: claude)
+        identities.sign(try owner(400), as: FakeCodeIdentity.adHoc("/opt/homebrew/Cellar/bash/5.3/bin/bash"))
+
+        let listed = ClientLocator(
+            processes: processes, identities: identities, loginShells: { ["/opt/homebrew/Cellar/bash/5.3/bin/bash"] })
+        #expect(listed.locate(from: try owner(500)).process == (try owner(300)))
+        #expect(listed.locate(from: try owner(500)).client.name == "claude-code")
+
+        let unlisted = locator.locate(from: try owner(500))
+        #expect(unlisted.process == (try owner(400)) && unlisted.client.name == "bash")
+    }
+
+    // /etc/shells is read at each walk, so a shell the person lists while osmatesd runs counts from the next command.
+    @Test func aShellListedLaterIsPassed() throws {
+        processes.run(300, startedAt: Date(timeIntervalSince1970: 20), parent: 1)
+        processes.run(400, startedAt: Date(timeIntervalSince1970: 30), parent: 300)
+        processes.run(500, startedAt: Date(timeIntervalSince1970: 40), parent: 400)
+        identities.sign(try owner(300), as: claude)
+        identities.sign(try owner(400), as: FakeCodeIdentity.adHoc("/opt/homebrew/Cellar/bash/5.3/bin/bash"))
+        let shells = Locked<Set<String>>([])
+        let locator = ClientLocator(processes: processes, identities: identities, loginShells: { shells.value })
+
+        #expect(locator.locate(from: try owner(500)).process == (try owner(400)))
+        shells.withLock { _ = $0.insert("/opt/homebrew/Cellar/bash/5.3/bin/bash") }
+        #expect(locator.locate(from: try owner(500)).process == (try owner(300)))
+    }
 }

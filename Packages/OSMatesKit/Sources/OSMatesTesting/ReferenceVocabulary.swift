@@ -24,6 +24,11 @@ public struct ReferenceVocabulary: Sendable {
     public var defaultSubcommands: [[String]: String] = [:]
     public var jsonCommands: [[String]: JSONCommand] = [:]
     public var cliError: String?
+    // `osmates agent`'s commands and the tool each runs, `<tool>` for `call`, which fail with MCP's error object; each
+    // tool's output schema (ADR-0143).
+    public var toolCommands: [[String]: String] = [:]
+    public var toolOutputs: [String: String] = [:]
+    public var mcpError: String?
 
     // The repository that holds docs/reference, from a test file's #filePath under Packages/OSMatesKit/Tests.
     public static func repository(of testFile: String) -> URL {
@@ -45,7 +50,17 @@ public struct ReferenceVocabulary: Sendable {
         let api = try JSONSerialization.jsonObject(with: Data(contentsOf: reference.appending(path: "api.json")))
         let commandLine = (api as? [String: Any])?["cli"] as? [String: Any]
         cliError = commandLine?["error"] as? String
+        let mcpSection = (api as? [String: Any])?["mcp"] as? [String: Any]
+        mcpError = mcpSection?["error"] as? String
+        for tool in mcpSection?["tools"] as? [[String: Any]] ?? [] {
+            if let name = tool["name"] as? String, let output = tool["output"] as? String {
+                toolOutputs[name] = output
+            }
+        }
         for entry in commandLine?["commands"] as? [[String: Any]] ?? [] {
+            if let command = entry["command"] as? String, let tool = entry["tool"] as? String {
+                toolCommands[command.split(separator: " ").map(String.init)] = tool
+            }
             guard let command = entry["command"] as? String, let output = entry["output"] as? String else { continue }
             let alternative = (entry["alternative"] as? [String: Any]).flatMap { alternative in
                 (alternative["flag"] as? String).flatMap { flag in
@@ -114,10 +129,11 @@ public struct ReferenceVocabulary: Sendable {
         }
     }
 
-    // Commands of the Mac and the guest, which are content and stay in the words; each names an option OSMates has too.
+    // Commands of the Mac and the guest, and osmatesd's unpacker child's arguments, which are content and stay in the
+    // words; each names an option OSMates has too.
     public static let hostCommands = [
         "log show --last", "diskutil image create from --format", "--format=gnu", "diff --git", "display --scale",
-        "xcode-select --install",
+        "xcode-select --install", "--format takes raw",
     ]
 
     // A backtick, `osmates <subcommand>`, a tool or an argument with an underscore, and a long option of OSMates'.

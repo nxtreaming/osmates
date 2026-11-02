@@ -27,14 +27,20 @@ import Testing
         library = .fake(store: store)
         access = AgentAccess(
             store: FakePermissionStore(), identities: identities, processes: processes,
-            presenter: FakeApprovalPresenter(), files: files, library: library)
+            presenter: FakeApprovalPresenter(), files: files, library: library,
+            commandLineIdentifier: FakeCodeIdentity.commandLineIdentifier)
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: library,
             hostNetwork: FakeHostNetwork(), processes: processes, access: access, processIdentifier: 1, version: "1")
         queue = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: files)
     }
 
-    func router(jobs: (any JobService)? = nil) -> Router {
+    // `sessions` takes the agents' input ends; `opened` runs once a hello found its session, new or not, before the
+    // hello gets its caller.
+    func router(
+        jobs: (any JobService)? = nil, sessions: (any ClientSessions)? = nil,
+        opened: @escaping @Sendable (AgentSession, Bool) async -> Void = { _, _ in }
+    ) -> Router {
         let (access, supervisor, queue, files, lookups) = (access, supervisor, queue, files, lookups)
         return Router(
             person: DaemonListener.Services(
@@ -42,11 +48,12 @@ import Testing
                 sessions: supervisor),
             coordinator: supervisor,
             openAgentSession: { hello in
-                let session = try await access.openSession(hello)
+                let (session, isNew) = try await access.openSession(hello)
+                await opened(session, isNew)
                 let gate = AgentGate(
                     session: session, supervisor: supervisor, queue: queue, access: access, files: files)
                 return DaemonListener.Services(
-                    service: gate, jobs: gate, access: gate, sessions: gate, session: session)
+                    service: gate, jobs: gate, access: gate, sessions: sessions ?? gate, session: session)
             },
             networkObject: { _ in nil }, build: MessageEnvelope.testBuild, host: host, restart: Restart(exit: {}),
             audit: recorder, auditing: nil,
@@ -69,13 +76,46 @@ import Testing
         Peer(role: role, sessions: supervisor)
     }
 
-    func agentPeer() async throws -> Peer {
+    // `osmates mcp` (500) under Claude Code (300).
+    func agentPeer(router: Router? = nil) async throws -> Peer {
         processes.run(300, startedAt: Date(timeIntervalSince1970: 300), parent: 1)
         processes.run(500, startedAt: Date(timeIntervalSince1970: 500), parent: 300)
         identities.sign(try #require(processes.owner(300)), as: PeerRoleTests.claude)
+        identities.sign(try #require(processes.owner(500)), as: FakeCodeIdentity.commandLine)
         let peer = peer(.commandLine)
-        _ = await send(.openAgentSession(AgentSessionHello(processIdentifier: 500, profile: .full)), from: peer)
+        _ = await send(
+            .openAgentSession(AgentSessionHello(processIdentifier: 500, kind: .mcp(profile: .full, reportedName: nil))),
+            from: peer, router: router)
         return peer
+    }
+
+    // `osmates agent` as process `process`, a child of Claude Code (300) through zsh (400).
+    func runCommand(_ process: Int32) throws {
+        processes.run(300, startedAt: Date(timeIntervalSince1970: 300), parent: 1)
+        processes.run(400, startedAt: Date(timeIntervalSince1970: 400), parent: 300)
+        processes.run(process, startedAt: Date(timeIntervalSince1970: Double(process)), parent: 400)
+        identities.sign(try #require(processes.owner(300)), as: PeerRoleTests.claude)
+        identities.sign(try #require(processes.owner(400)), as: FakeCodeIdentity.platform("/bin/zsh"))
+        identities.sign(try #require(processes.owner(process)), as: FakeCodeIdentity.commandLine)
+    }
+
+    func commandHello(_ process: Int32) -> DaemonRequest {
+        .openAgentSession(AgentSessionHello(processIdentifier: process, kind: .command))
+    }
+
+    // The command's hello, on a connection of its own.
+    func commandPeer(_ process: Int32, router: Router) async throws -> Peer {
+        try runCommand(process)
+        let peer = peer(.commandLine)
+        let reply = await send(commandHello(process), from: peer, router: router)
+        if case .done = reply {} else { Issue.record("\(reply)") }
+        return peer
+    }
+
+    var sessionRecords: [(actor: AuditActor, opened: Bool, detail: [String: AuditValue])] {
+        recorder.entries.compactMap { entry in
+            if case .session(let actor, let opened, let detail) = entry { (actor, opened, detail) } else { nil }
+        }
     }
 
     func machine() async throws {
@@ -152,17 +192,131 @@ import Testing
         #expect(calls == ["deleteMachine"])
     }
 
+    // The trail closes a session when its process exits, not when a connection ends (ADR-0143).
     @Test func recordsAnAgentsSessionOpenAndEnd() async throws {
-        let peer = try await agentPeer()
-        await router().ended(peer)
-        let sessions = recorder.entries.compactMap { entry -> (AuditActor, Bool, [String: AuditValue])? in
-            if case .session(let actor, let opened, let detail) = entry { (actor, opened, detail) } else { nil }
-        }
-        #expect(sessions.map(\.1) == [true, false])
+        let router = router()
+        access.whenSessionEnds { await router.agentSessionEnded($0) }
+        let peer = try await agentPeer(router: router)
+        await peer.connectionEnded()
+        #expect(sessionRecords.map(\.opened) == [true])
+
+        processes.exit(500)
+        try await eventually { sessionRecords.count == 2 }
+
+        #expect(sessionRecords.map(\.opened) == [true, false])
         #expect(
-            sessions.allSatisfy { $0.0.kind == .agent && $0.0.session == "500@500" && $0.0.client == "claude-code" })
-        #expect(sessions.first?.2["profile"] == "full" && sessions.first?.2["process"] == 500)
-        #expect(sessions.first?.2["organization"] == "Anthropic PBC")
+            sessionRecords.allSatisfy {
+                $0.actor.kind == .agent && $0.actor.session == "500@500" && $0.actor.client == "claude-code"
+            })
+        let opened = try #require(sessionRecords.first?.detail)
+        #expect(opened["profile"] == "full" && opened["process"] == 500 && opened["transport"] == "mcp")
+        #expect(opened["organization"] == "Anthropic PBC")
+    }
+
+    // Two commands of one client are one session: opened once, its caller shared (ADR-0143).
+    @Test func aSessionOpensOnceAcrossConnections() async throws {
+        let router = router()
+        let first = try await commandPeer(600, router: router)
+        let second = try await commandPeer(601, router: router)
+
+        #expect(sessionRecords.map(\.opened) == [true])
+        #expect(sessionRecords.first?.actor.session == "300@300")
+        #expect(sessionRecords.first?.detail["transport"] == "command")
+        #expect(first.input === second.input)
+        #expect(first.input.caller == .agent(try #require(processes.owner(300))))
+    }
+
+    // Two commands a client starts at once: the hello that finds the session open may get its caller before the one
+    // that opened it, and is served too. The hello that opened it waits here, up to 2 s, for the session's open record.
+    @Test func twoFirstCommandsAtOnceShareOneSession() async throws {
+        let recorder = recorder
+        let recorded: @Sendable () -> Bool = {
+            recorder.entries.contains { if case .session = $0 { true } else { false } }
+        }
+        let router = router(opened: { _, isNew in
+            for _ in 0..<400 where isNew && !recorded() {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        })
+        try runCommand(600)
+        try runCommand(601)
+        let (first, second) = (peer(.commandLine), peer(.commandLine))
+
+        async let firstReply = send(commandHello(600), from: first, router: router)
+        async let secondReply = send(commandHello(601), from: second, router: router)
+        let replies = await [firstReply, secondReply]
+
+        #expect(replies.allSatisfy { if case .done = $0 { true } else { false } }, "\(replies)")
+        #expect(sessionRecords.map(\.opened) == [true])
+        #expect(first.input === second.input)
+        #expect(first.input.caller == .agent(try #require(processes.owner(300))))
+    }
+
+    // The client exits while its first hello is answered: the trail opens the session before it closes it, or the
+    // hello is refused and the trail has neither; no caller is left for it.
+    @Test func aClientGoneDuringItsHelloIsOpenedThenClosed() async throws {
+        let processes = processes
+        let ended = Locked<AgentSession?>(nil)
+        let router = router(opened: { session, _ in processes.exit(session.process.processIdentifier) })
+        access.whenSessionEnds { session in
+            await router.agentSessionEnded(session)
+            ended.withLock { $0 = session }
+        }
+        processes.run(300, startedAt: Date(timeIntervalSince1970: 300), parent: 1)
+        processes.run(500, startedAt: Date(timeIntervalSince1970: 500), parent: 300)
+        identities.sign(try #require(processes.owner(300)), as: PeerRoleTests.claude)
+        identities.sign(try #require(processes.owner(500)), as: FakeCodeIdentity.commandLine)
+
+        let reply = await send(
+            .openAgentSession(AgentSessionHello(processIdentifier: 500, kind: .mcp(profile: .full, reportedName: nil))),
+            from: peer(.commandLine), router: router)
+        try await eventually { ended.value != nil }
+
+        if case .done = reply {
+            try await eventually { sessionRecords.count == 2 }
+            #expect(sessionRecords.map(\.opened) == [true, false])
+        } else {
+            guard case .failure(.notPermitted(let denial)) = reply, denial.reason == .sessionEnded else {
+                Issue.record("\(reply)")
+                return
+            }
+            #expect(sessionRecords.isEmpty)
+        }
+        #expect(router.agentInputs.isEmpty)
+    }
+
+    // A key a command held stays down past its connection, and goes up with the session (ADR-0074, ADR-0143).
+    @Test func aConnectionEndLeavesACommandSession() async throws {
+        let recording = FakeSessionRecording()
+        let inputs = FakeClientSessions()
+        var router = router(sessions: inputs)
+        router.recording = recording
+        let peer = try await commandPeer(600, router: router)
+        peer.input.began()
+        await peer.input.replied()
+        await peer.connectionEnded()
+        processes.exit(600)
+
+        #expect(sessionRecords.map(\.opened) == [true], "no record closes it")
+        #expect(recording.entries.isEmpty)
+        #expect(inputs.endedSessions.isEmpty, "the key stays down")
+
+        let session = try #require(peer.agent.withLock { $0 }?.session)
+        await router.agentSessionEnded(session)
+        #expect(inputs.endedSessions == [.agent(try #require(processes.owner(300)))])
+        #expect(sessionRecords.map(\.opened) == [true, false])
+        guard case .sessionEnded(let ended)? = recording.entries.last else {
+            Issue.record("\(recording.entries)")
+            return
+        }
+        #expect(ended == session.process)
+    }
+
+    func eventually(_ condition: () -> Bool) async throws {
+        for _ in 0..<500 where !condition() {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(condition())
     }
 
     @Test func recordsEachToolCallOnce() async throws {

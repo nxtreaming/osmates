@@ -54,14 +54,24 @@ import Testing
             mcp: APIDocument.MCP(
                 tools: [
                     APIDocument.Tool(name: "vm_list", output: .object()),
-                    APIDocument.Tool(name: "vm_exec", output: nil),
+                    APIDocument.Tool(name: "vm_exec", output: .object(["job": .string])),
                 ],
                 error: .object(), resources: []))
         #expect(document.mcp.tools.map(\.name) == ["vm_exec", "vm_list"])
+        #expect(document.cli.commands.first?.alternative?.flag == "detach")
+        #expect(document.cli.commands.first?.tool == nil)
+    }
+
+    // An `osmates agent` command names its tool, whose output and error object are its own (ADR-0143).
+    @Test func anAgentCommandNamesItsTool() throws {
+        let typed = APIDocument.Command(
+            command: "agent screenshot", form: .value, output: .object(), exitStatuses: [], tool: "screen_capture")
+        let call = APIDocument.Command(
+            command: "agent call", form: .value, exitStatuses: ["checkFailed"], tool: APIDocument.Command.toolArgument)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        let text = String(decoding: try encoder.encode(document.mcp.tools.first), as: UTF8.self)
-        #expect(text == #"{"name":"vm_exec"}"#)
-        #expect(document.cli.commands.first?.alternative?.flag == "detach")
+        let text = String(decoding: try encoder.encode(call), as: UTF8.self)
+        #expect(text == #"{"command":"agent call","exitStatuses":["checkFailed"],"form":"value","tool":"<tool>"}"#)
+        #expect(typed.tool == "screen_capture")
     }
 }

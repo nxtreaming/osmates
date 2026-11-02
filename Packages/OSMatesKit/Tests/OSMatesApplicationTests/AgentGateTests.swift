@@ -535,6 +535,21 @@ import Testing
         #expect(try await world.supervisor.status().backsUpMachines == false)
     }
 
+    // An agent never widens its own client's profile (ADR-0143 point 8).
+    @Test func refusesSettingAProfile() async throws {
+        let session = try await world.session()
+        _ = try await world.person.setClientProfile(ClientProfileRequest(client: "claude-code", profile: .readOnly))
+
+        do {
+            _ = try await world.gate(session).setClientProfile(
+                ClientProfileRequest(client: "claude-code", profile: .full))
+            Issue.record("The agent set a profile.")
+        } catch ServiceError.notPermitted(let denial) {
+            #expect(denial.reason == .personOnly && denial.operation == "Setting an agent's profile")
+        }
+        #expect(world.permissions.book?.clients.map(\.profile) == [.readOnly])
+    }
+
     // The snapshot a session began with is the person's way back, whatever the agent names it by.
     @Test func aSessionsSnapshotIsNotTheAgentsToDelete() async throws {
         let machine = try await world.machine()

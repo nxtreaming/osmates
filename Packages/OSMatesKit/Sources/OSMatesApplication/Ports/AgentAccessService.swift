@@ -9,6 +9,8 @@ public protocol AgentAccessService: Sendable {
     func grant(_ request: GrantRequest) async throws -> PermissionGrant
     // Returns how many grants changed.
     func revoke(_ request: RevokeRequest) async throws -> Int
+    // The person's bound on every session of a client (ADR-0143); returns what the person sees then.
+    func setClientProfile(_ request: ClientProfileRequest) async throws -> AgentPermissions
     // Questions after `sequence`, open or answered, waiting up to `wait` for the first.
     func approvals(after sequence: UInt64?, waiting wait: Duration) async throws -> [ApprovalRequest]
     func answer(_ id: ApprovalID, with answer: ApprovalAnswer) async throws
@@ -87,6 +89,17 @@ public struct GrantRequest: Codable, Hashable, Sendable {
         self.folders = folders
         self.duration = duration
         self.replacing = replacing
+    }
+}
+
+// `client` as a grant names it: its key, a name only one client has, or the path of its executable.
+public struct ClientProfileRequest: Codable, Hashable, Sendable {
+    public var client: String
+    public var profile: AgentProfile
+
+    public init(client: String, profile: AgentProfile) {
+        self.client = client
+        self.profile = profile
     }
 }
 

@@ -22,6 +22,7 @@ struct GatedHarness {
     let client = Client()
     let server: MCPServer
     let access: AgentAccess
+    let gate: AgentGate
     let supervisor: VirtualMachineSupervisor
     let jobs: JobQueue
     let reported = Reported()
@@ -35,6 +36,7 @@ struct GatedHarness {
         access = AgentAccess(
             store: FakePermissionStore(), identities: identities, processes: processes,
             presenter: FakeApprovalPresenter(), files: files, library: library,
+            commandLineIdentifier: FakeCodeIdentity.commandLineIdentifier,
             timing: AgentAccess.Timing(poll: .milliseconds(10)), now: now)
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: library,
@@ -49,8 +51,12 @@ struct GatedHarness {
             as: FakeCodeIdentity.team(
                 "/usr/local/bin/claude", identifier: "com.anthropic.claude-code", team: "Q6L2SF6YDW",
                 organization: "Anthropic PBC"))
-        let session = try await access.openSession(AgentSessionHello(processIdentifier: 500, profile: profile))
+        identities.sign(try #require(processes.owner(500)), as: FakeCodeIdentity.commandLine)
+        let session = try await access.openSession(
+            AgentSessionHello(processIdentifier: 500, kind: .mcp(profile: profile, reportedName: nil))
+        ).session
         let gate = AgentGate(session: session, supervisor: supervisor, queue: queue, access: access, files: files)
+        self.gate = gate
         _ = try await supervisor.createMachine(
             MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
         let client = client
@@ -58,7 +64,7 @@ struct GatedHarness {
         server = MCPServer(
             toolbox: VirtualMachineToolbox(
                 service: gate, jobs: gate, access: gate, recognizer: FakeTextRecognizer(), profile: profile,
-                session: 500, openFile: { _ in throw CancellationError() },
+                openFile: { _ in throw CancellationError() },
                 openSource: { _ in throw CancellationError() }),
             name: "osmates", version: "1.0", instructions: "Test server.",
             clientName: { name in reported.names.withLock { $0.append(name) } }, send: { await client.send($0) })
@@ -340,8 +346,29 @@ struct GatedHarness {
 
         let released = try #require(
             try await harness.call(2, "control_release", ["vm": "dev"], meta: GatedHarness.meta(url: false))["result"])
-        #expect(released["isError"] == nil)
+        #expect(released["isError"] == nil && released["structuredContent"] == ["vm": "dev"])
         #expect(try await harness.supervisor.info(of: "dev").control == nil)
+    }
+
+    // osmatesd makes the session's process the owner of a clone bound to it (ADR-0143).
+    @Test func aBoundCloneBelongsToThisSession() async throws {
+        let harness = try await GatedHarness()
+        let person = PersonAccess(harness.access, machines: harness.supervisor)
+        _ = try await person.grant(
+            GrantRequest(client: "claude-code", target: .newMachines, scopes: [.lifecycle], duration: .day))
+        _ = try await person.grant(
+            GrantRequest(client: "claude-code", target: .machine("dev"), scopes: [.lifecycle], duration: .day))
+
+        let result = try #require(
+            try await harness.call(
+                1, "vm_clone", ["source": "dev", "name": "scratch", "ephemeral": true, "bind_to_session": true],
+                meta: GatedHarness.meta(url: false))["result"])
+
+        #expect(result["isError"] == nil, "\(result)")
+        #expect(result["structuredContent"]?["owner"]?["processIdentifier"] == 500)
+        #expect(
+            result["content"]?.arrayValue?.first?["text"]?.stringValue?.contains("It stops when this session ends.")
+                == true)
     }
 
     @Test func listShowsThisClientsAccess() async throws {
@@ -373,7 +400,7 @@ struct GatedHarness {
         #expect(texts[2].contains("Call again"))
         #expect(texts[3].contains("control_acquire"))
         #expect(texts[4].contains("until they choose Resume Agent"))
-        #expect(texts[5].contains("register OSMates"))
+        #expect(texts[5].contains("profile, read-only,") && texts[5].contains("sets each agent's profile in OSMates"))
         #expect(texts[6].contains("for the person only"))
     }
 

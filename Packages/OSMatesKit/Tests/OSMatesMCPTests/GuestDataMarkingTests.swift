@@ -500,7 +500,7 @@ import Testing
                 clone: "alpine-run-1", exit: GuestProcessState(isRunning: false, exitCode: 0), copiedOut: [],
                 readiness: readiness, workspace: diff))
         let toolbox = VirtualMachineToolbox(
-            service: harness.supervisor, jobs: harness.jobs, recognizer: FakeTextRecognizer(), session: 1,
+            service: harness.supervisor, jobs: harness.jobs, recognizer: FakeTextRecognizer(),
             openFile: { _ in throw ToolError("no files") }, openSource: { _ in throw ToolError("no files") })
         let run = try await toolbox.render(status)
         let json = try Self.foundation(run.json)

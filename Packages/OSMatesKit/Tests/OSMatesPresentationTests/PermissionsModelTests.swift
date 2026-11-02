@@ -156,6 +156,20 @@ import Testing
         #expect(editor.values.duration == .day)
     }
 
+    // The Permissions inspector's pop-up: unset reads as full, and a change goes to osmatesd (ADR-0143).
+    @Test func setsTheClientsProfile() async {
+        let model = await model()
+        #expect(model.profile(of: Self.claude.key) == nil)
+
+        await model.setProfile(.readOnly, of: Self.claude.key)
+
+        #expect(access.profiles == [ClientProfileRequest(client: Self.claude.key, profile: .readOnly)])
+        #expect(model.profile(of: Self.claude.key) == .readOnly && model.failure == nil)
+        access.fail(.invalidInput("no"))
+        await model.setProfile(.operator, of: Self.claude.key)
+        #expect(model.failure?.action == .profile && model.profile(of: Self.claude.key) == .readOnly)
+    }
+
     @Test func revokeSendsTheClientAndTarget() async {
         let model = await model()
         await model.revoke(client: Self.claude.key, target: .newMachines)
