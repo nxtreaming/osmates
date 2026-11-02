@@ -21,6 +21,7 @@ extension IntegrationTests.MacOS {
             try await screen.key("cmd+h", to: "Terminal")
             try await allowsOSMatesAgent(screen)
             try await readsFinder(screen)
+            try await readsLean(screen, session)
             try await actsOnSystemSettings(screen, session)
             try await closesFinderAndItsRefGoesStale(screen)
         } catch {
@@ -209,6 +210,93 @@ extension IntegrationTests.MacOS {
             settings(try environment.elements(of: name).tree)?.first { $0.native == search.native }?.value
                 == "Sharing")
         _ = try environment.osmatesSSH(name, "pkill -x 'System Settings'")
+    }
+
+    // AG-26: Notes with one note and System Settings at General, in each mode and as changes (ADR-0142).
+    private func readsLean(_ screen: MacScreen, _ session: MCPSession) async throws {
+        let environment = screen.environment
+        let name = screen.machine
+        let lean = LeanElementReads(environment: environment, machine: name, session: session)
+        func notes(_ tree: AccessibilityTree) -> ArraySlice<AccessibilityElement>? {
+            tree.window(of: "Notes")
+        }
+        func body(_ tree: AccessibilityTree) -> AccessibilityElement? {
+            notes(tree)?.first { $0.native.hasSuffix("AXTextArea") && $0.actions.contains(.setValue) }
+        }
+        _ = try environment.osmatesSSH(name, "open -a Notes")
+        defer { _ = try? environment.osmatesSSH(name, "pkill -x Notes") }
+        var read = try environment.elements(of: name)
+        #expect(
+            try await environment.eventually(timeout: .seconds(45)) {
+                read = try environment.elements(of: name)
+                return notes(read.tree) != nil
+            }, "Notes' window: \(read.tree.elements.prefix(10))")
+        // The first run's sheet, then a note of its own.
+        if let next = notes(read.tree)?.first(where: { $0.role == .button && $0.name == "Continue" }) {
+            _ = try environment.act(name, next.ref, "invoke")
+        }
+        if body(try environment.elements(of: name).tree) == nil {
+            let tree = try environment.elements(of: name).tree
+            if let new = notes(tree)?.first(where: {
+                $0.role == .button && $0.actions.contains(.invoke)
+                    && ($0.name.localizedCaseInsensitiveContains("new note")
+                        || $0.name.localizedCaseInsensitiveContains("compose"))
+            }) {
+                _ = try environment.act(name, new.ref, "invoke")
+            } else {
+                try await screen.key("cmd+n", to: "Notes")
+            }
+        }
+        #expect(
+            try await environment.eventually(timeout: .seconds(20)) {
+                read = try environment.elements(of: name)
+                return body(read.tree) != nil
+            }, "Notes' text area: \(read.tree.elements.prefix(30))")
+        let text = try #require(body(read.tree), "Notes' text area")
+        _ = try environment.act(name, text.ref, "set-value", "AG-26")
+        try await lean.check("notes") { tree in
+            let text = try #require(body(tree), "Notes' text area")
+            let set = try environment.act(name, text.ref, "set-value", "AG-26 lean")
+            #expect(set.hasPrefix("Verified"), "\(set)")
+            // A window named by its note goes and comes back with another name.
+            return { changes in changes.entries.contains { $0.element.native.hasSuffix("AXTextArea") } }
+        }
+        _ = try? environment.osmatesSSH(name, "pkill -x Notes")
+
+        func settings(_ tree: AccessibilityTree) -> ArraySlice<AccessibilityElement>? {
+            tree.window(of: "System Settings")
+        }
+        func general(_ tree: AccessibilityTree) -> AccessibilityElement? {
+            settings(tree)?.first {
+                ($0.role == .treeitem || $0.role == .row) && $0.name == "General" && $0.actions.contains(.invoke)
+            }
+        }
+        func field(_ tree: AccessibilityTree) -> AccessibilityElement? {
+            settings(tree)?.first { $0.role == .textbox && $0.native.hasSuffix("AXSearchField") }
+        }
+        _ = try environment.osmatesSSH(name, "open -b com.apple.systempreferences")
+        defer { _ = try? environment.osmatesSSH(name, "pkill -x 'System Settings'") }
+        #expect(
+            try await environment.eventually(timeout: .seconds(45)) {
+                read = try environment.elements(of: name)
+                return general(read.tree) != nil
+            }, "System Settings' General: \(read.tree.elements.prefix(40))")
+        let row = try #require(general(read.tree), "the General row")
+        let invoked = try environment.act(name, row.ref, "invoke")
+        #expect(invoked.hasPrefix("Verified"), "\(invoked)")
+        #expect(
+            try await environment.eventually(timeout: .seconds(10)) {
+                general(try environment.elements(of: name).tree)?.states.contains(.selected) == true
+            }, "General is not selected")
+        try await lean.check("system-settings") { tree in
+            let search = try #require(field(tree), "the search field")
+            let set = try environment.act(name, search.ref, "set-value", "Displays")
+            #expect(set.hasPrefix("Verified"), "\(set)")
+            return { changes in
+                changes.entries.contains { $0.element.native == search.native && $0.fields.contains(.value) }
+            }
+        }
+        _ = try? environment.osmatesSSH(name, "pkill -x 'System Settings'")
     }
 
     // Finder's close button closes its window, whose ref then names nothing.

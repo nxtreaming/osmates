@@ -356,6 +356,16 @@ extension IntegrationTests {
             let acted = try agent("act", name, focusable, "focus", "--json")
             #expect(acted.worked, "\(acted.errors)")
             try giveBack(name)
+            // The next command of the session compares with the read this one got (ADR-0142).
+            let interactive = try agent("elements", name, "--mode", "interactive", "--json")
+            let read = try #require(Self.output(interactive)["read_id"] as? String, "\(interactive.output.prefix(400))")
+            let since = try agent("elements", name, "--since", read, "--json")
+            #expect(since.worked, "\(since.errors)")
+            for key in ["elements", "removed"] {
+                let listed = (Self.output(since)[key] as? [String: Any])?["guest_data"] as? [Any]
+                #expect(listed?.isEmpty == true, "\(key): \(since.output.prefix(400))")
+            }
+            try giveBack(name)
             for (words, tool, arguments) in [
                 (
                     ["clipboard", "write", name, "--text", "AG-27"], "vm_write_clipboard",
