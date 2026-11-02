@@ -312,14 +312,13 @@ extension IntegrationTests {
             defer { environment.remove(name) }
             try environment.run(environment.cli, "vm", "set", name, "--record", "on")
             try environment.allowAgents(on: name)
-            let since = Date.now.addingTimeInterval(-1)
 
             for words in [["screenshot", name], ["click", name, "20", "20"], ["text", name]] {
                 #expect(try agent(words + ["--json"]).worked, "\(words)")
             }
 
-            let records = try environment.auditRecords(since: since)
-            let calls = records.filter { $0.type == .call && $0.machine?.name == name && $0.by?.kind == .agent }
+            // Screenshot, input and guest calls name the machine by its id alone, which `audit show <name>` maps.
+            let calls = try environment.auditRecords(of: name).filter { $0.type == .call && $0.by?.kind == .agent }
             let runner = AgentClient(
                 signature: try SystemCodeIdentity(processes: SystemProcessMonitor())
                     .signature(ofExecutable: IntegrationEnvironment.runner))
