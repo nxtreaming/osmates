@@ -23,6 +23,9 @@
   `bitflags`, and it would replace about 280 lines; the read bounded by `MAX_UNITS` would stay. Nothing was ported, so
   there is no size or `otool -L`. A release that carries its license files reopens the trial, with servo's
   `core-foundation`, which carries them and was not measured.
+  Point 9 was amended for roadmap FX-102, after group run 8 on macOS 27.2 (26B123): System Settings' sidebar rows have
+  no name of their own and carry their pane's name in a button, so an unnamed row whose children end without a text
+  takes the name of its first named button or link.
 - Date: 2026-10-26
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`): the tests ADR-0058 lists for a fake tree, the UI
   Automation ones through `uia.rs`; its Windows tests (as LocalSystem and with `--ignored`) only compile here, in clippy
@@ -56,7 +59,12 @@
   `IntegrationTests.Windows` (`agent`, `clipboard`, `elements`) on a clone of `winbase-dd8add0`, whose counts, times and
   the day-0 probe's findings the group run adds here. Roadmap QA-10: `cargo tree` and `cargo metadata` on a scratch
   copy of the agent's manifest with `objc2-core-foundation` 0.3.2 without default features, which added only
-  `bitflags` 2.13.2 and whose package holds no license file.
+  `bitflags` 2.13.2 and whose package holds no license file. Roadmap FX-102: in `ax/tests.rs`
+  `an_unnamed_row_without_text_takes_its_first_named_buttons_name`, `a_text_below_a_row_names_it_before_a_button`,
+  `a_button_names_no_row_past_the_naming_depth_or_without_a_name` and
+  `a_row_the_walk_does_not_finish_takes_no_buttons_name`, and in `walk/tests.rs`
+  `rows_take_a_buttons_name_only_from_a_source_that_names_rows` and `a_derived_name_is_dropped_at_the_size_limit`; on
+  a guest, `elementsOnMacOS` on a clone of `macbase-57775c1`, whose result the group run adds here.
 
 ## Context
 
@@ -102,7 +110,7 @@ What OSMates had:
 - A new macOS machine's display is 2880 x 1800 at scale 2, and which mode the guest draws in is its choice
   (ADR-0048).
 
-What macOS 27 does, from group run 4 and the probe of 2026-10-27 on macOS 27.2:
+What macOS 27 does, from group runs 4 and 8 and the probe of 2026-10-27 on macOS 27.2:
 
 - System Settings lists the apps allowed to control the Mac under Privacy & Security > Device Control and Data
   Access, the list that was Accessibility. The host's macOS 27.0.1 names it the same in System Settings' own strings.
@@ -113,6 +121,10 @@ What macOS 27 does, from group run 4 and the probe of 2026-10-27 on macOS 27.2:
   running helper had asked tccd once, at its start, and its `AXIsProcessTrusted()` still answered false 105 seconds
   later, so `vm info` said not allowed in both suite runs. A new process with the same responsible code answered
   true, and a helper launchd started after `launchctl kickstart -k` was allowed at once and read the tree.
+- In System Settings on 27.2 (26B123), each sidebar row, `AXRow` with subrole `AXOutlineRow`, has no title, no
+  description and no text below it. The one element listed below it is an `AXButton` titled with the pane, such as
+  Appearance, with an identifier such as `com.apple.settings.appearance`. The row carries the selection, the button
+  the name. The window had no title in group run 8's three reads, all with General showing.
 
 The owner gave no answer to the design's two questions, so both take their default: macOS's request shows at the first
 element read while OSMates Agent is not allowed, once per helper life and never at login; and the grant shows in the
@@ -189,7 +201,11 @@ machine's details, `vm info`, `vm_info` and the error's text, with no notice in 
    left, from 1 millisecond to 2 seconds.
    - Names: `AXTitle`, else `AXDescription`, else the title element's value, else the placeholder. Static text and
      headings are named by their value. An unnamed row, tree item, list item or tab takes the name of the first text
-     listed within three levels below it, its bytes counted, and keeps no name when that would pass the size limit.
+     listed within three levels below it. When its children end without one, it takes the name of the first named button
+     or link listed there, as System Settings' sidebar on 27.2 needs; a row the walk stops inside, or whose read fails
+     or is cut at the depth limit within those three levels, also inside an unlisted cell, takes none. Either name has
+     its bytes counted, and the row keeps no name when that would pass the size limit. Its ref keeps the row's own name,
+     so an action on it is not stale, and the action's result shows the row read again, without the derived name.
    - Values: a field's text, never a secure field's, as the one read gives it, cut at 1024 characters as ADR-0058
      cuts. A check box, switch or radio gives `checked` or `mixed`. A slider gives its number and range.
    - `kAXErrorInvalidUIElement` drops the element. `kAXErrorCannotComplete` marks it `unresponsive`, unless the
@@ -285,6 +301,15 @@ machine's details, `vm info`, `vm_info` and the error's text, with no notice in 
 - One text naming both panes: the person reads the name the guest's System Settings shows.
 - A long value through `AXStringForRange`: the one read already carries `AXValue`, so a second call would read again
   what is in hand.
+- The first named text, button or link below a row, in order: a row whose first control is a button, such as play or
+  flag, would take the control's name instead of its label.
+- Switches, check boxes and fields: a row of settings holds them beside its label, and their names are the control's.
+- Naming a row by its button's identifier, such as `com.apple.settings.appearance`: not what a person reads, and
+  System Settings' identifiers are not documented.
+- Leaving the row unnamed for agents to use its button: the selection is the row's, so a reader would pair an unnamed
+  selected row with the button below it by depth.
+- The same rule for UI Automation: its providers name list and tree items, as Settings' navigation items show
+  ([ADR-0058](0058-windows-accessibility-tree.md) point 14).
 
 ## Consequences
 
@@ -314,3 +339,5 @@ machine's details, `vm info`, `vm_info` and the error's text, with no notice in 
   The daemon's peer check uses only Security's documented calls.
 - The package carries the compiled icon, about 1.7 MB.
 - Windows' behaviour does not change: its rules moved to `uia.rs` and its wire to a shared module.
+- An agent finds a System Settings pane on macOS 27.2 by its row's name. The button below the row has the same name,
+  so a search by name meets the row first.
