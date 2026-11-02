@@ -2,8 +2,8 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// A guest's controls read and acted on with the CLI, in Windows and macOS (ADR-0058, ADR-0081), in each mode and as
-// changes (ADR-0142).
+// A guest's controls read and acted on with the CLI, in Windows, macOS and a Linux desktop (ADR-0058, ADR-0081,
+// ADR-0146), in each mode and as changes (ADR-0142).
 struct ElementRead {
     var read: AccessibilityRead
     var roundTrip: Duration
@@ -80,10 +80,10 @@ extension IntegrationEnvironment {
     }
 }
 
-// AG-26's lean part on one window, the same in Windows and macOS: 10 reads in each mode and of changes with their
-// sizes and medians, the rules each mode holds, the change one action makes, one read through MCP and the CLI, and a
-// read too old to compare with (ADR-0142). Each read's JSON and text go to the run's attachments, for the tokens
-// counted offline.
+// AG-26's lean part on one window, the same in Windows, macOS and a Linux desktop: 10 reads in each mode and of changes
+// with their sizes and medians, the rules each mode holds, the change one action makes, one read through MCP and the
+// CLI, and a read too old to compare with (ADR-0142). Each read's JSON and text go to the run's attachments, for the
+// tokens counted offline.
 struct LeanElementReads {
     let environment: IntegrationEnvironment
     let machine: String

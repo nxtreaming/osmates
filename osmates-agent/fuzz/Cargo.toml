@@ -14,7 +14,7 @@ members = ["."]
 [dependencies]
 # The version scripts/fetch-libfuzzer.sh builds for the Swift targets.
 libfuzzer-sys = "=0.4.13"
-osmates-agent = { path = ".." }
+osmates-agent = { path = "..", features = ["fuzz"] }
 
 [profile.release]
 debug = 1
@@ -50,6 +50,13 @@ bench = false
 [[bin]]
 name = "agent_host_request"
 path = "fuzz_targets/agent_host_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "agent_atspi_replies"
+path = "fuzz_targets/agent_atspi_replies.rs"
 test = false
 doc = false
 bench = false
