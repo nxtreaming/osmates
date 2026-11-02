@@ -36,6 +36,10 @@
   workspace report first, its paths marked within 8 KiB, and what the 32 KiB budget leaves of the patch, not 256 KiB.
   Point 11 is amended by [ADR-0110](0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md):
   osmatesd decides a diff's notification, which the app posts also when it was not running when the diff was taken.
+  Point 8 is amended by [ADR-0103](0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md) (SF-10 part 3): the
+  agent reads a folder's `.gitignore` as git does, never through a link, and `.git/info/exclude` only through plain
+  folders and without a link, where git follows one; either is read only as a plain file and not past 100 MiB, and
+  its rules are not applied otherwise. The wildmatch prunes as git's does.
 - Date: 2026-10-26
 - Evidence: `ReturnPathTests`, `WorkspaceCollisionsTests`, `GitPatchTests`, `Base85Tests` (lines of git 2.54.0's `git
   diff --binary`), `LineDiffTests`, `WorkspaceStreamTests` (`refusesAStreamPastWhatTheAgentSends`), `WorkspaceTests`,

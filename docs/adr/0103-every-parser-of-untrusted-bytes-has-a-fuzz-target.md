@@ -3,6 +3,9 @@
 - Status: accepted. Roadmap SF-10, in three parts; part 1 is the threat model, the harness, `make fuzz` and the
   targets of the virtqueue, xHCI, the USB devices and NVMe; part 2 the rest of the engine's devices, the host's side
   of the agent protocol, the workspace stream, SSH host keys and a macOS disk's GPT, with fw_cfg's DMA as QEMU's.
+  Part 3 is the images, signatures and checksums, user-data, MCP messages and links, a recording's cast writer and
+  index, the diagnostics' text, ImageIO held to PNG for an MCP client's image, and the guest agent's library with its
+  cargo-fuzz targets.
   Amends:
   - [ADR-0006](0006-project-structure-and-tooling.md), layout and automation: `make fuzz` and
     `scripts/fetch-libfuzzer.sh`; the corpus in `Packages/OSMatesKit/Fuzz`; `make test` runs the fuzz suites in a
@@ -15,6 +18,13 @@
     the targets `udf` and `wim-image-list` read the ISOs handed over.
   - [ADR-0129](0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md) quarantines files from a guest,
     which the consequences and Not chosen below leave to SF-13.
+  - Part 3 amends point 8 of [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): the agent reads a folder's
+    `.gitignore` and `.git/info/exclude` without a link at the last name, only as a plain file, through plain folders
+    for `info/exclude`, and not past 100 MiB, and its wildmatch prunes as git's does; points 10 and 16 of
+    [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md): an index line naming a file no recording
+    makes is left out (point 16), and the next `osmatesd` ends a cast or a video only under the name it gives it
+    (point 10); and
+    [ADR-0012](0012-mcp-server.md): a request whose id is still running, or cancelled and not yet ended, is refused.
 
   Point 7 is amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): `xhci` takes
   Isoch TRBs, with OSMates Audio on port 9 and the isochronous scheduler's wakes on its clock, and `usb-audio` fuzzes
@@ -37,7 +47,7 @@
   Point 7 is amended by
   [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md): the agent's target
   `agent_host_request`, among part 3's; until then `cargo test` replays its corpus, and `agent-replies` gains
-  `host/next` replies.
+  `host/next` replies. Part 3 added it and moved that corpus to `osmates-agent/fuzz/corpus/agent_host_request`.
   Point 7 is amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): targets `vmdk`,
   `expanding-disk` and `machine-bundle` in `ImagesFuzzTests`, and `efi-boot-check` in `DomainFuzzTests`.
   Point 7 is amended by
@@ -194,7 +204,87 @@
       the target now asks as the library does. None of these inputs is a fault of OSMates', so none joins the corpus.
   - Engine checks of part 2 on a Windows machine, `IntegrationTests.HypervisorEngine`, and the agent's host side on
     Debian: to come in the group run after this part merges.
-  - Part 3: to come with its targets.
+  - Part 3's probes, on this Mac with no guest, on 2026-11-02:
+    - nightly-pin: `cargo install cargo-fuzz --version 0.13.2 --locked` into `.build/cargo-fuzz`; `rustup toolchain
+      install` in `osmates-agent/fuzz` took `nightly-2026-11-01` (rustc 1.101.0-nightly f9ceb4a4d 2026-10-31);
+      `cargo fuzz build` from that folder ran that nightly's rustc with `-Zsanitizer=address` and `--cfg fuzzing`, built
+      libFuzzer of libfuzzer-sys 0.4.13 with Xcode 27.1's clang 21.0.0, and linked the five targets in 33 seconds;
+      `cargo fuzz run agent_frame -- -runs=1000` reached coverage 592 in 3 seconds. The Makefile names no channel. The
+      first `rustup toolchain install` also updated rustup itself, 1.29.1 to 1.29.2, so `make fuzz` passes
+      `--no-self-update`.
+    - make-test-budget: in Consequences.
+    - mcp-waits: every tool call still waiting 100 ms after it was sent, at its largest wait, returned within 3 ms of
+      `notifications/cancelled`, on a stopped and on a running fake machine: `vm_create`, `vm_grow_disk`, `vm_start`
+      (also of a machine whose worker never checks in), `vm_suspend`, `vm_events` with and without a machine,
+      `vm_revert`, `vm_exec` with `timeout_seconds` 3,600, `vm_push`, `vm_pull`, `vm_workspace_push`,
+      `vm_workspace_diff`, and `job_status` and `job_output` of a running start; the start jobs ended within 26 ms of
+      `cancelJob`. `screen_wait` and the element tools wait in the worker, whose fake answers at once, and
+      `control_acquire` waits only for an agent's session. No wait ignored cancellation, so `mcp-messages` keeps every
+      wait in its range and no FX item was needed.
+  - Part 3's targets, with their seeds: `qcow2` (3), `tar` (1), `xz` (1), `openpgp` (5) in `ImagesFuzzTests`;
+    `image-checksums` (6), `user-data` (7), `cast-writer` (6), `diagnostics-text` (5) in `DomainFuzzTests`, and
+    `efi-boot-check`'s FAT16 and FAT32 Linux disks (4 more seeds); `recording-index` (5) in `ApplicationFuzzTests`;
+    `mcp-messages` (11) in `MCPFuzzTests`; `app-links` (9) in the new `PresentationFuzzTests`; and in
+    `osmates-agent/fuzz` `agent_frame` (5), `agent_helper_wire` (4), `agent_gitignore` (3), `agent_dib` (5) and
+    `agent_host_request` (19, the frames `tests/fixtures/host-requests` held, byte for byte). Each seed was checked to
+    reach its parser: the three cleartext and detached fixtures verify, and the FAT16 and FAT32 disks pass the boot
+    check. `UnpackerFuzzTests` and the agent's fixture folder are gone.
+  - `make fuzz FUZZ_SECONDS=60` of all 48 targets on part 3's tree after review's fixes, `crash-1f22c65a92c6` in the
+    corpus, with no finding on 2026-11-02, four Swift children at a time, then the agent's five one after another from
+    their committed corpus alone, at a 1-minute load of 3 to 48 (48 during the AddressSanitizer build) from other
+    builds; part 3's inputs and libFuzzer's coverage at the end: `qcow2` 13,597 and 801, `tar` 5,618 and 1,203, `xz`
+    11,226 and 979, `openpgp` 11,134 and 693, `image-checksums` 247,403 and 359, `user-data` 467,902 and 608,
+    `cast-writer` 107,182 and 899, `diagnostics-text` 11,795 and 1,607, `recording-index` 156,550 and 2,317,
+    `mcp-messages` 1,688 and 18,270, the slowest as each input starts a supervisor and waits for its calls, `app-links`
+    475,580 and 461, and `efi-boot-check` with its FAT16 and FAT32 disks 4,779 and 1,169; `agent_frame` 6,792,789 and
+    1,432, `agent_helper_wire` 6,095,272 and 2,048, `agent_gitignore` 1,469,019 and 520, `agent_dib` 10,994,750 and 248,
+    `agent_host_request` 8,821,646 and 1,699.
+  - Part 3's findings and fixes:
+    - `agent_gitignore`, `crash-22a2a03d52ea`: 16 `*a` and a `*b` against 200 `a` tried every split of the text; the
+      wildmatch now stops on git's aborts (`gitignore::tests::many_stars_end_quickly`, and
+      `fuzzing::tests::pruned_wildmatch_agrees_with_the_reference` over the gitignore tests' patterns and paths). With
+      the gitignore module as on main, `cargo test` failed `replays_every_corpus` on that file at its 10-second limit,
+      and `make fuzz FUZZ_TARGETS=agent_gitignore FUZZ_SECONDS=30` with only the committed corpus printed "ALARM:
+      working on the last Unit for 11 seconds" and "libFuzzer: timeout", wrote that file's bytes as `timeout-*` to
+      `.build/fuzz/agent/findings/agent_gitignore/`, and exited 2 after cargo-fuzz's exit status 70; with the inputs
+      the 60-second run had kept it first timed out on one of those, of 161 bytes.
+    - The workspace walk read `.gitignore` and `.git/info/exclude` with `fs::read`, through a link, without a bound,
+      and waiting on a FIFO until the host's minute of silence ended the diff (`workspace::tests::
+      a_linked_gitignore_is_not_read`, `a_linked_git_folder_keeps_its_exclude_unread`, `a_fifo_gitignore_does_not_block`
+      on a thread joined within 10 seconds, `rules_past_the_limit_are_not_read` at a 4-byte limit). No target reads the
+      walk, so it has no corpus file.
+    - `image-checksums`, `crash-e7ca8520333c`: a sha256sum line whose digest had one fullwidth digit was found, and
+      failed only once the whole image had downloaded (`ImageChecksumTests.refusesFullwidthDigits`).
+    - `recording-index`, `crash-a746a21650c8`: an index line naming `screens/../../outside.png` reached the
+      trajectory and the export's files (`RecordingTrajectoryTests.leavesOutFilesNoRecordingMakes`,
+      `RecordingFileReaderTests.refusesANameNoRecordingMakes`, `RecordingIndexTests.isOwnTakesTheFourForms`).
+    - `diagnostics-text`, `crash-4abce94ade82`: a last line of two-byte characters longer than the limit started with
+      U+FFFD past the limit (`DiagnosticsTextTests.keepsWholeCharactersAtTheCut`).
+    - `mcp-messages`, `crash-91a9abdc84b2`: a second request under a running id took the first's place, which then
+      neither a cancellation nor `finish()` reached (`MCPRequestIDTests.refusesARequestWhoseIDIsStillRunning`).
+    - `mcp-messages`, `crash-1f22c65a92c6`, found in review: a cancel takes an id out of the running requests before
+      its call ends, so a request under it ran, and the first call's end then dropped the second's place; a cancelled
+      id now stays taken until its call ends, and a cancelled call that meets the next build is not handed over
+      (`MCPRequestIDTests.refusesARequestWhoseCancelledCallHasNotEnded`, with a toolbox that holds a cancelled call).
+    - `osmatesd`'s close of a recording left open, found in review: it appended to and hashed whatever `file` a cast or
+      video line of the index named, `../` and a pipe among them. It now ends only `RecordingFiles.cast(job)` and names
+      `RecordingFiles.isOwn` takes, and `FileRecordingStore` reads and appends only a plain file, without a link at its
+      name and without waiting (`SessionRecorderTests.closesOnlyTheCastsAndVideosUnderTheirOwnNames`,
+      `FileRecordingStoreTests.readsAndAppendsOnlyPlainFiles`). No target reads osmatesd's close, so it has no corpus
+      file.
+    - The harness, found by the first run of `mcp-messages`: its seed `duplicate-id` ran into the watchdog, as the
+      target took an id with one answer as answered and cancelled nothing; it now cancels an id with fewer answers
+      than requests. Not a fault of OSMates', so no corpus file.
+    - ImageIO held to PNG: `GuestAgentClientClipboardTests.refusesAnImageThatIsNotAPNG`.
+  - The demonstration, in the worktree and restored after: with the digest check, `newest`'s cut,
+    `RecordingFiles.isOwn`, the MCP id check and the PNG-only decode undone at once, `make test`'s fuzz run failed
+    `image-checksums`, `diagnostics-text` and `recording-index` on their `crash-*` files with the property each names,
+    and `mcp-messages` on its file at the 5-second watchdog, and the unit tests above failed,
+    `refusesAnImageThatIsNotAPNG` for TIFF, GIF and JPEG. With the cancelled ids, the close's name checks and the
+    plain-file reads undone, `OSMATES_FUZZ_REPLAY` of `crash-1f22c65a92c6` ran into the 10-second watchdog three times
+    in three, and the three tests named for them failed, as did `FileRecordingStoreTests.measuresAVideoTheWorkerWrote`,
+    which now expects a link at a video's name to be refused.
+  - Part 3's guest checks: to come in the group run after this part merges.
 
 ## Context
 
@@ -274,10 +364,11 @@ Tools on this platform:
    without coverage, so it needs no download.
 5. **Budgets.** `make test` runs the unit tests first, then, in a second `swift test` on the same build, replays every
    corpus and runs a fixed number of mutations per Swift target from a seed of its name: 400, and in part 3 10,000,
-   5,000 and 5,000 for `qcow2`, `tar` and `xz`, as `UnpackerFuzzTests` run now. Its time limits are watchdogs: 5 seconds
-   an input. `make fuzz` runs each target `FUZZ_SECONDS`, 60 by default, at most 10 seconds an input, with a seed it
-   prints or `OSMATES_FUZZ_SEED`; `FUZZ_TARGETS` picks targets, each of which needs its corpus folder, and `FUZZ_JOBS`
-   how many run at once. An allocation over 512 MiB, twice the largest a device makes by design, is a finding.
+   5,000 and 5,000 for `qcow2`, `tar` and `xz`, as `UnpackerFuzzTests` ran. Its time limits are watchdogs: 5 seconds
+   an input. `cargo test` replays the agent's corpus on the pinned stable, each input under 10 seconds. `make fuzz`
+   runs each target `FUZZ_SECONDS`, 60 by default, at most 10 seconds an input, with a seed it prints or
+   `OSMATES_FUZZ_SEED`; `FUZZ_TARGETS` picks targets, each of which needs its corpus folder, and `FUZZ_JOBS` how many
+   run at once. An allocation over 512 MiB, twice the largest a device makes by design, is a finding.
 6. **Corpus.** `Packages/OSMatesKit/Fuzz/<target>/` holds `seed-*` files, which `OSMATES_FUZZ_WRITE_SEEDS=1` writes
    from each target's seeds and writes again when an encoding changes, and `crash-<12 hex digits of SHA-256>` files of
    fixed findings, which are only added. Git treats them as binary.
@@ -292,18 +383,28 @@ Tools on this platform:
    - Guest agent to the host: `agent-frames`, `agent-replies` (every reply and its bytes, through a scripted agent),
      `workspace-stream` (and the patch made from it), `ssh-host-key` (part 2).
    - The guest's files and disks on the Mac: `gpt` (part 2).
-   - Downloaded images and signatures, and images handed over: `qcow2`, `tar`, `xz`, `efi-boot-check`, `openpgp`,
-     `image-checksums` (digests, checksum lists, `InRelease` and `Packages`) (part 3).
-   - MCP clients: `mcp-messages`, `user-data`. Other local programs: `app-links` (`osmates://`), `license-file`
+   - Downloaded images and signatures, and images handed over: `qcow2`, `tar`, `xz`, `openpgp`, `image-checksums`
+     (checksum lists, and the digests the person or an MCP client gives) (part 3); `efi-boot-check` came with
+     ADR-0117 and in part 3 takes the unpacker's FAT16 and FAT32 disks. Debian's `InRelease` and `Packages` are read
+     only after their signature or digest, so they have none.
+   - MCP clients: `mcp-messages`, `user-data`. Other local programs: `app-links` (`osmates://`, the update's link
+     among them) (part 3).
+   - Recordings and diagnostics: `cast-writer` (a program's output into a cast), `recording-index` (the index as the
+     app and the command line read it), `diagnostics-text` (a console's newest lines, image markers and redaction)
      (part 3).
-   - Inside the guest, in the agent: `agent_frame`, `agent_helper_wire`, `agent_gitignore`, `agent_dib` (part 3).
-8. **Guest agent.** In part 3 the crate gets a library with `protocol`, the helper's wire, `gitignore`, and the
-   clipboard's formats and limits, which the executable uses; `fuzzing`, the targets' bodies, compiles only under
-   `cfg(fuzzing)` or in tests. `osmates-agent/fuzz` is a cargo-fuzz crate, a workspace of its own on the nightly its
-   `rust-toolchain.toml` pins, with its corpus in `fuzz/corpus/<target>/`. `cargo test` replays that corpus on the
-   pinned stable. `make fuzz` installs the pinned cargo-fuzz into `.build/cargo-fuzz` and runs each target with
-   libFuzzer's `-max_total_time` and `-timeout=10`, the committed corpus read only, new inputs and findings under
-   `.build/fuzz/agent`.
+   - Inside the guest, in the agent: `agent_frame`, `agent_helper_wire`, `agent_gitignore`, `agent_dib`,
+     `agent_host_request` (part 3).
+8. **Guest agent.** In part 3 the crate gets a library with `protocol`, `gitignore`, `helper_wire`,
+   `clipboard_limits`, `clipboard_formats` and `host_request`, which the executable uses under their old paths;
+   `fuzzing`, the targets' bodies and a memoized copy of the unpruned wildmatch that `agent_gitignore` checks the
+   pruned one against, compiles only under `cfg(fuzzing)` or in tests. `osmates-agent/fuzz` is a cargo-fuzz crate, a
+   workspace of its own on the nightly its `rust-toolchain.toml` pins, with libfuzzer-sys 0.4.13 and its corpus in
+   `fuzz/corpus/<target>/`; nothing OSMates ships depends on it. `make lint` checks its `Cargo.lock` with
+   `cargo metadata --locked` on the pinned stable. `make fuzz` installs cargo-fuzz 0.13.2 into `.build/cargo-fuzz`
+   and runs each target with `-max_total_time`, `-timeout=10` and `-malloc_limit_mb=512`, the committed corpus read
+   only, its build, new inputs and findings under `.build/fuzz/agent`; `make fuzz-agent` runs only the agent's targets
+   and `make fuzz-swift` only the Swift ones. `make fuzz OSMATES_FUZZ_REPLAY=agent_<target>:<file>` runs that one input
+   through `cargo fuzz run`.
 9. **Findings.** A finding is fixed in the part that finds it, with its input as a `crash-*` file and a unit test when
    the guest sees the change. The device answers as it already answers the nearest case, else as hardware or QEMU does:
    an address that wraps past 2^64 is outside guest RAM, so a transfer gets TRB Error, as one whose buffer is outside
@@ -317,6 +418,12 @@ Tools on this platform:
    that FEATURES_OK refused and offloads it kept after it cleared FEATURES_OK, but for a receive buffer virtio-net holds
    whose descriptors the guest changed since, which the restore walks again and refuses, at the cost of that guest's
    own saved state. A finding that takes more than a day becomes an FX item.
+
+   In part 3 the agent's wildmatch stops a star's retries on git's aborts, as wildmatch.c does; a digest is ASCII
+   hex; an index line naming a file no recording makes is left out of the export and the trajectory; a console's
+   newest lines start at a whole character; `osmates mcp` refuses a request whose id is still running, or cancelled and
+   not yet ended, as MCP forbids reusing one; and the next `osmatesd` closes a recording left open through the cast and
+   video names it gives and plain files only.
 10. **CI.** Pull requests run `make test`, with its replays and fixed mutations, on the pinned stable Rust; no nightly
     and no libFuzzer download runs in them. Scheduled fuzzing on hosted runners waits for the public repository
     (RL-14), where they cost nothing. `make fuzz FUZZ_SECONDS=60` is a host gate of this item and of any later item
@@ -337,12 +444,18 @@ Tools on this platform:
   the same build, as their children run four at a time beside `UnpackerFuzzTests`, which take the longest. While a
   group run's guest loaded the Mac, `UnpackerFuzzTests` once passed their 3-minute limits there.
 - `make fuzz` downloads libfuzzer-sys' crate and builds libFuzzer on first use, builds the package again with
-  AddressSanitizer and coverage, and from part 3 needs a nightly Rust and cargo-fuzz, which it installs into `.build`.
+  AddressSanitizer and coverage, and from part 3 installs the pinned nightly through rustup and cargo-fuzz into
+  `.build`.
 - AddressSanitizer covers OSMates' Swift and the agent's Rust, not libtpms and libcrypto, which come prebuilt;
   libtpms is fuzzed upstream in OSS-Fuzz.
 - The worker without App Sandbox stays the main residual risk, which the threat model says, with files from a guest
   that carry no quarantine (SF-13) and the root agent on paths unprivileged guest users can write.
-- From part 3 the agent's executable reaches its parsers through the library; its behaviour does not change.
+- From part 3 the agent's executable reaches its parsers through the library, and its behaviour changes only where the
+  amendment of ADR-0082 point 8 says.
+- Part 3's targets add 3 to 7 seconds to `make test`'s second run (probe make-test-budget): on 2026-11-02, on one build
+  at a load of 6 to 11, it took 34, 38 and 35 seconds with every Swift target, and 31, 30 and 31 with main's targets
+  and the unpacker's three, so `openpgp`, `mcp-messages` and `efi-boot-check` keep 400 mutations. Alone, past the 5
+  seconds a run takes to start, `mcp-messages` took 7 seconds, `qcow2` 6 and the others about 1.
 
 ## Not chosen
 
