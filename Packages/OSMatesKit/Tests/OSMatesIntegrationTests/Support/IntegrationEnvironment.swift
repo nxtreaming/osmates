@@ -481,6 +481,15 @@ extension IntegrationEnvironment {
         return String(decoding: result.standardOutput, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    // A console cursor blinks every 200 ms, so its display is never still (ADR-0071 point 5). The stall and lockup
+    // warnings a busy Mac brings would change it too: the lockup detectors are off (their warnings are emergencies),
+    // and other messages stay off the console. A panic still shows.
+    func stillsTheConsole(of machine: String) throws {
+        _ = try guestOutput(
+            machine, "/bin/sh", "-c",
+            "echo 0 > /sys/class/graphics/fbcon/cursor_blink && echo 0 > /proc/sys/kernel/watchdog && dmesg -n 1")
+    }
+
     // The lines on a machine's screen, as `osmates vm text` reads them.
     func screenLines(of machine: String) throws -> [ScreenText] {
         try JSONDecoder().decode([ScreenText].self, from: Data(run(cli, "vm", "text", machine, "--json").utf8))
