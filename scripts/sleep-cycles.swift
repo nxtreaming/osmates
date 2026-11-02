@@ -399,7 +399,12 @@ final class GuestStream: @unchecked Sendable {
         defer { lock.unlock() }
         buffer += data
         while let end = buffer.firstIndex(of: UInt8(ascii: "\n")) {
-            let line = String(decoding: buffer[..<end], as: UTF8.self)
+            var content = buffer[..<end]
+            // Windows PowerShell's WriteLine ends a line with CRLF.
+            if content.last == UInt8(ascii: "\r") {
+                content.removeLast()
+            }
+            let line = String(decoding: content, as: UTF8.self)
             let fields = line.split(separator: " ")
             buffer.removeSubrange(...end)
             if fields.count == 3, let sequence = Int(fields[0]), let uptime = Double(fields[1]),
