@@ -7,11 +7,17 @@ public actor GuestHostRequests {
     public struct Timing: Sendable {
         // How long a revert or a restart waits for the agent to take its answer before it goes on.
         public var answerWait: Duration
+        // How long a revert or a restart then waits for the programs followed from the Mac to end.
+        public var followersWait: Duration
         // Refusals while the switch is off are recorded at most once in this long.
         public var refusalSummary: Duration
 
-        public init(answerWait: Duration = .seconds(3), refusalSummary: Duration = GuestCallTally.every) {
+        public init(
+            answerWait: Duration = .seconds(3), followersWait: Duration = .seconds(10),
+            refusalSummary: Duration = GuestCallTally.every
+        ) {
             self.answerWait = answerWait
+            self.followersWait = followersWait
             self.refusalSummary = refusalSummary
         }
     }
@@ -207,13 +213,15 @@ public actor GuestHostRequests {
 
     // A revert or a restart runs in a task of its own, since it ends the worker that relayed the call. The call
     // returns nil once the answer went, or the refusal when the action failed before it. A failure after the answer
-    // is an event, in `failed`'s words; `action` returns its event's outcome, or nil for none.
+    // is an event, in `failed`'s words; `action` returns its event's outcome, or nil for none. Once the answer is
+    // delivered it waits for the programs followed from the Mac, so the one that asked reports its exit.
     private func carryOut(
         _ call: GuestHostCall, on machine: MachineConfiguration, ticket: AuditTicket?, snapshot: String?,
         _ action: @escaping @Sendable (_ answer: @escaping Answering) async throws -> String?,
         failed: @escaping @Sendable (String) -> String
     ) async -> GuestHostAnswer? {
-        let (supervisor, audit, wait) = (self.supervisor, self.audit, timing.answerWait)
+        let (supervisor, audit) = (self.supervisor, self.audit)
+        let (wait, followers) = (timing.answerWait, timing.followersWait)
         let answered = AnswerGate()
         let record: @Sendable (String) async -> Void = { outcome in
             await supervisor.recordGuestEvent(
@@ -223,9 +231,12 @@ public actor GuestHostRequests {
         Task {
             do {
                 let outcome = try await action { answer, detail in
-                    _ = await supervisor.answerGuest(call.id, answer, on: machine.id, within: wait)
+                    let delivered = await supervisor.answerGuest(call.id, answer, on: machine.id, within: wait)
                     await audit?.end(ticket, AuditOutcome(.ok), detail: detail)
                     await answered.open(nil)
+                    if delivered {
+                        await supervisor.waitForFollowedPrograms(of: machine.id, upTo: followers)
+                    }
                 }
                 if let outcome {
                     await record(outcome)
