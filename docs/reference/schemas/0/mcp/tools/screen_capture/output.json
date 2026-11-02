@@ -1,0 +1,52 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/screen_capture/output.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "display_height": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "display_width": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "format": {
+      "enum": [
+        "png",
+        "jpeg"
+      ],
+      "type": "string"
+    },
+    "frame_id": {
+      "type": "string"
+    },
+    "height": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "region": {
+      "items": {
+        "type": "integer"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+    },
+    "scale": {
+      "type": "number"
+    },
+    "width": {
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "display_height",
+    "display_width",
+    "format",
+    "height",
+    "scale",
+    "width"
+  ],
+  "type": "object"
+}

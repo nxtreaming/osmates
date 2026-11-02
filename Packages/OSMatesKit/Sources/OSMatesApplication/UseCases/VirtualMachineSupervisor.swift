@@ -262,7 +262,8 @@ public actor VirtualMachineSupervisor {
     private var leaseStarts: [VirtualMachineID: Task<MachineLease, any Error>] = [:]
     // The last lease message queued for each machine's worker, which the next one waits for (ADR-0074 point 15).
     private var controlMessages: [VirtualMachineID: Task<Void, Never>] = [:]
-    // The machines each client's caller sent a key or button down to, which hear of its end (ADR-0074).
+    // The machines each client's or agent's session's caller sent a key or button down to, which hear of its end
+    // (ADR-0074, ADR-0143).
     private var leftDown: [InputCaller: Set<VirtualMachineID>] = [:]
     // Ephemeral machines whose stop takes their workspace's diff first, and why one that stopped is kept (ADR-0082).
     private var takingDiffs: [VirtualMachineID: String] = [:]
@@ -1734,8 +1735,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // The worker checks the points against what the display shows when the actions run (ADR-0044), and a frame's epoch
-    // (ADR-0108). A client's machine is noted before the actions go: of a list that fails part way, any may have
-    // (ADR-0074). An agent's input stops in the worker once the person uses the window (ADR-0077 point 9).
+    // (ADR-0108). A client's or agent's session's machine is noted before the actions go: of a list that fails part
+    // way, any may have (ADR-0074). An agent's input stops in the worker once the person uses the window (ADR-0077
+    // point 9).
     public func perform(
         _ actions: [InputAction], on id: VirtualMachineID, by caller: InputCaller, origin: InputOrigin,
         frame: FrameID?
@@ -1760,8 +1762,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 }
             }
         }
-        if case .client = caller, actions.contains(where: \.leavesInputDown) {
-            leftDown[caller, default: []].insert(id)
+        switch caller {
+        case .client, .agent:
+            if actions.contains(where: \.leavesInputDown) {
+                leftDown[caller, default: []].insert(id)
+            }
+        case .window, .osmatesd:
+            break
         }
         try await perform(actions, on: id, with: control, by: caller, origin: origin, frame: frame)
     }
@@ -2793,8 +2800,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
+    // Only an agent's session is bound to; its gate turns that into the session's process (ADR-0143).
     public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
-        try await cloneMachine(request, ownedByRun: false)
+        guard !request.boundToSession else {
+            throw ServiceError.invalidInput(
+                "Only an agent's session binds a clone to itself; name the owner's process.")
+        }
+        return try await cloneMachine(request, ownedByRun: false)
     }
 
     // A throwaway run's clone is owned by this osmatesd, whose end is the run's end; nothing watches it here, as the

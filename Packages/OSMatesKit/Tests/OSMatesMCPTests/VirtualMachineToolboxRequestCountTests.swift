@@ -24,7 +24,7 @@ import Testing
         toolbox = VirtualMachineToolbox(
             service: service,
             jobs: JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem()),
-            recognizer: FakeTextRecognizer(), session: 99,
+            recognizer: FakeTextRecognizer(),
             openFile: { path in
                 HandedFile(handle: try FileHandle(forReadingFrom: URL(filePath: path)), name: path)
             }, openSource: { _ in throw CancellationError() })

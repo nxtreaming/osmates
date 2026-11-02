@@ -44,6 +44,8 @@
   [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a clone
   keeps its source's driver record, one of a snapshot the snapshot's, and a Windows clone's result says it needs a
   license of its own.
+  Point 6 is amended by [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md):
+  `bind_to_session` makes the agent's session's process the owner, which `osmatesd` sets; only the person names a pid.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

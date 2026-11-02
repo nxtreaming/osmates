@@ -3,8 +3,8 @@ import OSMatesApplication
 import OSMatesDomain
 import os
 
-// Image results carry no structured content: Codex shows the model only the structured content when there is some,
-// and drops the image (openai/codex#10334). Everything the model needs is in the text beside the image.
+// Every result carries what its text says as structured content too, which `osmates agent` prints; the server leaves it
+// out of a result with an image (MCPToolResult.json), so the text beside the image says everything as well.
 extension VirtualMachineToolbox {
     func display(of machine: VirtualMachineStatus) throws -> DisplaySpec {
         guard let display = machine.display else { throw ToolError("\(machine.name) has no display.") }
@@ -45,15 +45,27 @@ extension VirtualMachineToolbox {
             "Screenshot of \(machine.name)\(shot.frame.map { ", frame_id \($0)" } ?? ""): \(encoded.width) x "
             + "\(encoded.height) pixels; display \(shot.width) x \(shot.height); display pixels per screenshot pixel: "
             + "\(scaleText)."
+        var fields: [String: JSONValue] = [
+            "width": .number(Double(encoded.width)), "height": .number(Double(encoded.height)),
+            "display_width": .number(Double(shot.width)), "display_height": .number(Double(shot.height)),
+            "scale": .number((scale * 10_000).rounded() / 10_000), "format": .string(options.format.rawValue),
+        ]
+        if let frame = shot.frame {
+            fields["frame_id"] = .string(frame.description)
+        }
         if let region {
             text +=
                 " It zooms into display pixels (\(region.x), \(region.y)) to (\(region.x + region.width), "
                 + "\(region.y + region.height)): its pixel (px, py) is display (\(region.x) + px * \(scaleText), "
                 + "\(region.y) + py * \(scaleText))."
+            fields["region"] = .array(
+                [region.x, region.y, region.x + region.width, region.y + region.height].map { .number(Double($0)) })
         } else if scale != 1 {
             text += " To click from it, pass coordinate_space \"screenshot\" and screenshot_width \(encoded.width)."
         }
-        return MCPToolResult(content: [.image(encoded.data, mimeType: options.format.mimeType), .text(text)])
+        return MCPToolResult(
+            content: [.image(encoded.data, mimeType: options.format.mimeType), .text(text)],
+            structuredContent: .object(fields))
     }
 
     func waitForScreen(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
@@ -99,7 +111,12 @@ extension VirtualMachineToolbox {
         }
         let shot = try await screenshotResult(
             service.screenshot(of: machine.id), of: machine, options: options, region: nil)
-        return MCPToolResult(content: [.text(outcome)] + shot.content)
+        return MCPToolResult(
+            content: [.text(outcome)] + shot.content,
+            structuredContent: [
+                "frame_id": .string(wait.state.frame.description), "satisfied": .bool(wait.isSatisfied),
+                "screenshot": shot.structuredContent ?? [:],
+            ])
     }
 
     func readScreen(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
@@ -203,13 +220,14 @@ extension VirtualMachineToolbox {
         } catch {
             return Self.notPerformed(index: 0, of: actions.count, error)
         }
-        var content: [MCPToolResult.Content] = []
+        var output = StepOutput()
         var inputs = 0
         for (index, actionSteps) in steps.enumerated() {
             do {
                 for step in actionSteps {
+                    try Task.checkCancellation()
                     if step.isInput { inputs += 1 }
-                    content += try await run(step, on: machine, space: space, options: options, frame: pinned)
+                    output.add(try await run(step, on: machine, space: space, options: options, frame: pinned))
                 }
             } catch {
                 let lead = "Action \(index + 1) of \(actions.count) failed:"
@@ -219,21 +237,30 @@ extension VirtualMachineToolbox {
                         + "failed." : nil
                 var result = MCPRecovery.result(
                     Self.explanation(of: error), lead: HostText(host: lead), trail: rest.map { HostText(host: $0) })
-                result.content += content
+                result.content += output.content
                 return result
             }
         }
         var text = "Performed \(actions.count) action(s) on \(machine.name)."
+        var fields: [String: JSONValue] = ["performed": .number(Double(actions.count))]
         if inputs > 0 {
             let verification = await verifyChange(of: machine, since: shown.frame)
             text += " \(verification)"
+            fields["verification"] = try JSONValue(encoding: verification)
         }
         if arguments["screenshot_after"]?.boolValue == true {
-            content += try screenshotResult(
-                try await service.screenshot(of: machine.id), of: machine, options: options, region: nil
-            ).content
+            output.add(
+                StepOutput(
+                    try screenshotResult(
+                        try await service.screenshot(of: machine.id), of: machine, options: options, region: nil)))
         }
-        return MCPToolResult(content: [.text(text)] + content)
+        if let cursor = output.cursor {
+            fields["cursor"] = ["x": .number(Double(cursor.x)), "y": .number(Double(cursor.y))]
+        }
+        if !output.screenshots.isEmpty {
+            fields["screenshots"] = .array(output.screenshots)
+        }
+        return MCPToolResult(content: [.text(text)] + output.content, structuredContent: .object(fields))
     }
 
     private func signposted<Value>(
@@ -258,7 +285,7 @@ extension VirtualMachineToolbox {
     private func run(
         _ step: InputStep, on machine: VirtualMachineStatus, space: CoordinateSpace, options: ScreenshotOptions,
         frame: FrameID
-    ) async throws -> [MCPToolResult.Content] {
+    ) async throws -> StepOutput {
         var interval: OSSignpostIntervalState?
         if step.isInput {
             interval = inputPathSignposter.beginInterval(
@@ -293,10 +320,10 @@ extension VirtualMachineToolbox {
             try await service.perform([action.action(at: pointer)], on: machine.id, frame: frame)
         case .cursorPosition:
             guard let pointer = try await service.displayState(of: machine.id).pointer else {
-                return [.text("The pointer has not been placed yet.")]
+                return StepOutput(content: [.text("The pointer has not been placed yet.")])
             }
             let position = space.coordinates(of: pointer)
-            return [.text("X=\(position.x), Y=\(position.y)")]
+            return StepOutput(content: [.text("X=\(position.x), Y=\(position.y)")], cursor: position)
         case .screenshot(let region):
             let shot = try await service.screenshot(of: machine.id)
             // A zoom's region was read against the call's display.
@@ -304,9 +331,9 @@ extension VirtualMachineToolbox {
                 throw ServiceError.frameOutdated(
                     machine: machine.name, frame: frame, width: shot.width, height: shot.height, isResizing: false)
             }
-            return try screenshotResult(shot, of: machine, options: options, region: region).content
+            return StepOutput(try screenshotResult(shot, of: machine, options: options, region: region))
         }
-        return []
+        return StepOutput()
     }
 
     // A display macOS draws nothing of cannot show a change, which says so (ADR-0071).
@@ -362,6 +389,31 @@ extension VirtualMachineToolbox {
             structuredContent: [
                 "method": .string(method), "verification": try JSONValue(encoding: verification),
             ])
+    }
+}
+
+// What input_actions' steps add to its result: their content, the last cursor position read, and each screenshot's
+// fields, in order.
+struct StepOutput {
+    var content: [MCPToolResult.Content] = []
+    // In the call's coordinate space.
+    var cursor: (x: Int, y: Int)?
+    var screenshots: [JSONValue] = []
+
+    init(content: [MCPToolResult.Content] = [], cursor: (x: Int, y: Int)? = nil) {
+        self.content = content
+        self.cursor = cursor
+    }
+
+    init(_ screenshot: MCPToolResult) {
+        content = screenshot.content
+        screenshots = screenshot.structuredContent.map { [$0] } ?? []
+    }
+
+    mutating func add(_ other: StepOutput) {
+        content += other.content
+        cursor = other.cursor ?? cursor
+        screenshots += other.screenshots
     }
 }
 

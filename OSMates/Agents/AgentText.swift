@@ -17,8 +17,12 @@ enum AgentText {
         }
     }
 
-    static func reported(_ client: AgentClient) -> String? {
-        client.reportedName.map { String(localized: "Reports itself as \(GuestText.quoted($0)).") }
+    // A question's line beside the signature (ADR-0143 point 9).
+    static func claim(_ claim: ClientClaim) -> String {
+        switch claim {
+        case .reported(let name): String(localized: "Reports itself as \(GuestText.quoted(name)).")
+        case .commands: String(localized: "Uses the osmates agent commands.")
+        }
     }
 
     // Why a duration is missing.

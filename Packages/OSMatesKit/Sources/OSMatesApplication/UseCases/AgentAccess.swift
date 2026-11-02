@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import Synchronization
 
 // Who agents' sessions are, what the person granted their clients and the questions for the person, in osmatesd
 // (ADR-0077). Nothing waits here for the person: a call that needs an answer gets its question at once.
@@ -27,16 +28,27 @@ public actor AgentAccess {
         var subject: ApprovalSubject
     }
 
+    // What a session started, which only it follows, feeds, signals and cancels, whichever connection asks (ADR-0143).
+    private struct SessionWork {
+        var processes: Set<String> = []
+        var jobs: Set<JobID> = []
+    }
+
     private let store: any PermissionStore
     private let identities: any CodeIdentityReader
     private let processes: any ProcessMonitor
     private let presenter: any ApprovalPresenter
     private let files: any HostFileSystem
     private let library: MachineLibrary
+    // The signing identifier of OSMates' command-line tool, the only program that opens agents' sessions.
+    private let commandLineIdentifier: String
+    private let locator: ClientLocator
     private let timing: Timing
     private let now: @Sendable () -> Date
     private var loaded: PermissionBook?
     private var sessions: [MachineOwner: AgentSession] = [:]
+    private var work: [MachineOwner: SessionWork] = [:]
+    private let ended = Mutex<@Sendable (AgentSession) async -> Void>({ _ in })
     private var sessionGrants: [PermissionGrant] = []
     private var questions: [ApprovalID: ApprovalRequest] = [:]
     private var lastSequence: UInt64 = 0
@@ -45,10 +57,13 @@ public actor AgentAccess {
     private var oneTime: Set<OneTime> = []
     private var lastAppPoll: ContinuousClock.Instant?
 
+    // `loginShells` are the shells(5) the walk to a client passes (ADR-0143).
     public init(
         store: any PermissionStore, identities: any CodeIdentityReader, processes: any ProcessMonitor,
         presenter: any ApprovalPresenter, files: any HostFileSystem, library: MachineLibrary,
-        timing: Timing = Timing(), now: @escaping @Sendable () -> Date = { .now }
+        commandLineIdentifier: String, loginShells: @escaping @Sendable () -> Set<String> = { [] },
+        timing: Timing = Timing(),
+        now: @escaping @Sendable () -> Date = { .now }
     ) {
         self.store = store
         self.identities = identities
@@ -56,8 +71,16 @@ public actor AgentAccess {
         self.presenter = presenter
         self.files = files
         self.library = library
+        self.commandLineIdentifier = commandLineIdentifier
+        locator = ClientLocator(processes: processes, identities: identities, loginShells: loginShells)
         self.timing = timing
         self.now = now
+    }
+
+    // Called once for each session that ends, after its grants and questions went: osmatesd closes its input, its
+    // recordings and its trail records there. Set before any session can open, so none ends unseen.
+    public nonisolated func whenSessionEnds(_ handler: @escaping @Sendable (AgentSession) async -> Void) {
+        ended.withLock { $0 = handler }
     }
 
     private func book() throws -> PermissionBook {
@@ -85,43 +108,89 @@ public actor AgentAccess {
     // MARK: - Sessions
 
     // A restarted osmatesd learns it again from the same hello; the CLI's service vouches for the sender (ADR-0093).
-    public func openSession(_ hello: AgentSessionHello) throws -> AgentSession {
-        guard let process = processes.owner(hello.processIdentifier) else {
+    // `osmates mcp` is its own session; `osmates agent` finds its client's, which its first command opens and every
+    // later one shares (ADR-0143). `isNew` is true for the hello that opened it.
+    public func openSession(_ hello: AgentSessionHello) throws -> (session: AgentSession, isNew: Bool) {
+        guard let caller = processes.owner(hello.processIdentifier) else {
             throw ServiceError.invalidInput(
                 "Process \(hello.processIdentifier) does not run, so it opens no agent's session.")
         }
-        if let session = sessions[process] { return session }
-        let client = ClientLocator(processes: processes, identities: identities)
-            .client(of: process, reportedName: hello.reportedName)
-        try change { $0.saw(client, at: now()) }
-        let session = AgentSession(process: process, client: client, profile: hello.profile, startedAt: now())
-        sessions[process] = session
-        processes.watch(process) { [weak self] in
-            Task { await self?.sessionEnded(process) }
+        guard identities.signature(of: caller)?.identifier == commandLineIdentifier else {
+            throw ServiceError.invalidInput(
+                "Process \(hello.processIdentifier) is not OSMates' command-line tool, so it opens no agent's session.")
         }
-        return session
+        let session: AgentSession
+        switch hello.kind {
+        case .mcp(let profile, let reportedName):
+            if let open = sessions[caller] { return (open, false) }
+            let client = locator.locate(from: caller, reportedName: reportedName).client
+            session = AgentSession(process: caller, client: client, profile: profile, transport: .mcp, startedAt: now())
+        case .command:
+            let (client, found) = locator.locate(from: caller)
+            guard let process = found, sessions[process].map({ $0.transport == .command }) ?? true else {
+                throw ServiceError.notPermitted(
+                    PermissionDenial(operation: "an agent's session", reason: .unidentifiedClient))
+            }
+            if let open = sessions[process] { return (open, false) }
+            session = AgentSession(
+                process: process, client: client, profile: .full, transport: .command, startedAt: now())
+        }
+        try change { $0.saw(session.client, at: now()) }
+        sessions[session.process] = session
+        processes.watch(session.process) { [weak self] in
+            Task { await self?.sessionEnded(session.process) }
+        }
+        return (session, true)
     }
 
     // The program above a command, found as for `osmates mcp` but for the audit trail only: nothing is saved and no
     // session opens (ADR-0098 point 3). Nil unless the process runs and is OSMates' command-line tool.
-    public nonisolated func commandLineClient(_ processIdentifier: Int32, signedAs identifier: String)
-        -> (process: MachineOwner, client: AgentClient)?
-    {
+    public nonisolated func commandLineClient(_ processIdentifier: Int32) -> (
+        process: MachineOwner, client: AgentClient
+    )? {
         guard let process = processes.owner(processIdentifier),
-            identities.signature(of: process)?.identifier == identifier
+            identities.signature(of: process)?.identifier == commandLineIdentifier
         else { return nil }
-        return (
-            process, ClientLocator(processes: processes, identities: identities).client(of: process, reportedName: nil)
-        )
+        return (process, locator.client(of: process, reportedName: nil))
     }
 
-    private func sessionEnded(_ process: MachineOwner) {
-        sessions[process] = nil
+    private func sessionEnded(_ process: MachineOwner) async {
+        guard let session = sessions.removeValue(forKey: process) else { return }
+        work[process] = nil
         sessionGrants.removeAll { $0.session == process }
         oneTime = oneTime.filter { $0.session != process }
         for (id, question) in questions where question.session == process && question.state == .pending {
             answered(id, .expired)
         }
+        let ended = ended.withLock { $0 }
+        await ended(session)
+    }
+
+    // MARK: - What a session started
+
+    // What a session that ended meanwhile started stays nobody's.
+    public func started(_ process: String, on machine: VirtualMachineID, by session: AgentSession) {
+        guard sessions[session.process] != nil else { return }
+        work[session.process, default: SessionWork()].processes.insert("\(machine)/\(process)")
+    }
+
+    public func owns(_ process: String, on machine: VirtualMachineID, by session: AgentSession) -> Bool {
+        work[session.process]?.processes.contains("\(machine)/\(process)") ?? false
+    }
+
+    public func started(_ job: JobID, by session: AgentSession) {
+        guard sessions[session.process] != nil else { return }
+        work[session.process, default: SessionWork()].jobs.insert(job)
+    }
+
+    public func owns(_ job: JobID, by session: AgentSession) -> Bool {
+        work[session.process]?.jobs.contains(job) ?? false
+    }
+
+    // The narrower of the session's own profile and the one the person set for its client, read at each call
+    // (ADR-0143).
+    private func profile(of session: AgentSession) throws -> AgentProfile {
+        min(session.profile, try book().profile(of: session.client.key) ?? .full)
     }
 
     // MARK: - Authorizing an agent's operations
@@ -130,13 +199,18 @@ public actor AgentAccess {
     public func authorize(
         _ operation: AgentOperation, for session: AgentSession, on facts: MachineFacts?
     ) async throws {
+        guard sessions[session.process] != nil else {
+            throw ServiceError.notPermitted(
+                PermissionDenial(operation: Self.describe(operation, facts), reason: .sessionEnded))
+        }
         var facts = facts
         if facts == nil, let id = operation.machine {
             facts = await self.facts(of: id)
         }
-        guard session.profile.allows(operation.kind) else {
+        let profile = try profile(of: session)
+        guard profile.allows(operation.kind) else {
             throw ServiceError.notPermitted(
-                PermissionDenial(operation: Self.describe(operation, facts), reason: .profile(session.profile)))
+                PermissionDenial(operation: Self.describe(operation, facts), reason: .profile(profile)))
         }
         guard let target = operation.target else { return }
         let client = session.client
@@ -198,14 +272,15 @@ public actor AgentAccess {
         }
         let missing = needed.subtracting(held.scopes)
         guard !missing.isEmpty || !shares.isEmpty else { return nil }
-        guard missing.isSubset(of: session.profile.scopes) else {
+        let profile = try profile(of: session)
+        guard missing.isSubset(of: profile.scopes) else {
             throw ServiceError.notPermitted(
-                PermissionDenial(operation: Self.describe(operation, facts), reason: .profile(session.profile)))
+                PermissionDenial(operation: Self.describe(operation, facts), reason: .profile(profile)))
         }
         return .grant(
             GrantQuestion(
                 target: target, machineName: facts?.name, needed: missing.union(shares.isEmpty ? [] : [.hostTransfer]),
-                offered: session.profile.scopes, shares: shares, administrator: facts?.administrator))
+                offered: profile.scopes, shares: shares, administrator: facts?.administrator))
     }
 
     // These ask each time unless an allowed folder covers them (ADR-0077 point 6).
@@ -344,8 +419,10 @@ public actor AgentAccess {
         return access
     }
 
-    // Whether the session's client has the scope on the target now, without asking anyone.
+    // Whether the session's client has the scope on the target now, without asking anyone; a session that ended has
+    // nothing.
     public func holds(_ scope: AgentScope, on target: PermissionTarget, for session: AgentSession) async -> Bool {
+        guard sessions[session.process] != nil else { return false }
         if case .machine(let id) = target, (try? waitsForConfirmation(client: session.client.key, machine: id)) == true
         {
             return false
@@ -386,7 +463,8 @@ public actor AgentAccess {
         }
         lastSequence += 1
         let question = ApprovalRequest(
-            sequence: lastSequence, client: session.client, session: session.process, subject: subject, createdAt: at)
+            sequence: lastSequence, client: session.client, session: session.process, transport: session.transport,
+            subject: subject, createdAt: at)
         questions[question.id] = question
         if !isAppWaiting {
             await presenter.openApp()
@@ -694,6 +772,19 @@ public actor AgentAccess {
         return grant
     }
 
+    // The person's bound on every session of a client, from its next call; the client as `grant` names it (ADR-0143).
+    public func setClientProfile(_ request: ClientProfileRequest) throws {
+        guard request.client != GuestClient.name else {
+            throw ServiceError.invalidInput("Programs in a machine have no profile; they may only ask for snapshots.")
+        }
+        let client = try self.client(request.client)
+        guard client.kind != .unidentified, client.kind != .guest else {
+            throw ServiceError.invalidInput(
+                "\(client.displayName) is known by its session only, which ends with it, so it keeps no profile.")
+        }
+        try change { $0.setProfile(request.profile, of: client, at: now()) }
+    }
+
     // A client waits for the answer before it calls again, so allow answers what the next try would pass.
     private func settle(_ client: String) async {
         expireQuestions()
@@ -865,6 +956,11 @@ public struct PersonAccess: AgentAccessService {
             case .newMachines: .newMachines
             }
         return try await access.grant(request, on: target)
+    }
+
+    public func setClientProfile(_ request: ClientProfileRequest) async throws -> AgentPermissions {
+        try await access.setClientProfile(request)
+        return try await permissions()
     }
 
     public func revoke(_ request: RevokeRequest) async throws -> Int {

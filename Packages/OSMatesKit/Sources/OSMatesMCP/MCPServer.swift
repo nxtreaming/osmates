@@ -76,7 +76,11 @@ public struct MCPToolResult: Sendable {
                     }
                 })
         ]
-        if let structuredContent {
+        // Codex shows the model only the structured content of a result that has some, and drops its image
+        // (openai/codex#10334): a result with an image goes without it, its text saying everything, but a failure keeps
+        // its error (ADR-0036 point 3, ADR-0130, ADR-0143).
+        let hasImage = content.contains { if case .image = $0 { true } else { false } }
+        if let structuredContent, isError || !hasImage {
             members["structuredContent"] = structuredContent
         }
         if isError {

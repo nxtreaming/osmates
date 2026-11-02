@@ -56,6 +56,8 @@
     explanation per reason, and `InstallationFileKind.machine` names another app's machine for a resume.
   - Point 11 is amended in place by roadmap FX-73 (2026-11-01): a handed file's copy stops at its first failed write
     and removes what it wrote.
+  Point 2 is amended by [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md): the tool
+  names an agent's errors keep run as `osmates agent call <tool>` on the command line.
 - Date: 2026-10-28
 - Evidence: `ExplanationTextTests`, `ServiceWordsScanTests`, `ExplanationTests`, `ServiceErrorTextTests`,
   `MacOSSlotsTests`, `HostNetworkProblemTests`, `WindowsMediaTests`, `RestoreImageProblemTests`, `MacOSQueueTests`,

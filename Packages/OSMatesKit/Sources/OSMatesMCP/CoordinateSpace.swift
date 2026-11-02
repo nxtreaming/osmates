@@ -76,8 +76,15 @@ struct CoordinateSpace {
         return corners
     }
 
-    func displayPoint(x: Double, y: Double) -> DisplayPoint {
-        DisplayPoint(x: Int((x * scaleX).rounded(.down)), y: Int((y * scaleY).rounded(.down)))
+    // Past the display is the guest's to clip; past this no display reaches, and Int would trap.
+    static let farthest = 1e9
+
+    func displayPoint(x: Double, y: Double) throws -> DisplayPoint {
+        let (x, y) = (x * scaleX, y * scaleY)
+        guard abs(x) < Self.farthest, abs(y) < Self.farthest else {
+            throw ToolError("A coordinate is a number of display pixels below 1000000000.")
+        }
+        return DisplayPoint(x: Int(x.rounded(.down)), y: Int(y.rounded(.down)))
     }
 
     var center: DisplayPoint {
@@ -91,8 +98,8 @@ struct CoordinateSpace {
 
     func displayRegion(_ corners: Corners) throws -> DisplayRegion {
         let (x0, y0, x1, y1) = (corners.x0, corners.y0, corners.x1, corners.y1)
-        let start = displayPoint(x: min(x0, x1), y: min(y0, y1))
-        let end = displayPoint(x: max(x0, x1), y: max(y0, y1))
+        let start = try displayPoint(x: min(x0, x1), y: min(y0, y1))
+        let end = try displayPoint(x: max(x0, x1), y: max(y0, y1))
         let region = DisplayRegion(
             x: max(0, start.x), y: max(0, start.y), width: min(end.x, width) - max(0, start.x),
             height: min(end.y, height) - max(0, start.y))

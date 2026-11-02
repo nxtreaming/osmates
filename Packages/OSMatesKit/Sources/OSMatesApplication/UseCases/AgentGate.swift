@@ -1,7 +1,8 @@
 import Foundation
 import OSMatesDomain
 
-// Holds the session to its grants and lease whatever `osmates mcp` filters (ADR-0077).
+// Holds the session to its grants and lease whatever `osmates mcp` or `osmates agent` filters (ADR-0077). One serves
+// each connection; what the session started is AgentAccess's, so every connection of it reaches it (ADR-0143).
 public struct AgentGate: Sendable {
     public let session: AgentSession
     let supervisor: VirtualMachineSupervisor
@@ -10,7 +11,6 @@ public struct AgentGate: Sendable {
     let files: any HostFileSystem
     // OSMates' own folders, which no path of an agent's reaches (ADR-0098 point 12).
     let protectedFolders: [URL]
-    private let work = SessionWork()
 
     public init(
         session: AgentSession, supervisor: VirtualMachineSupervisor, queue: JobQueue, access: AgentAccess,
@@ -69,28 +69,6 @@ public struct AgentGate: Sendable {
 
     private static func personOnly(_ what: String) -> ServiceError {
         .notPermitted(PermissionDenial(operation: what, reason: .personOnly))
-    }
-}
-
-// What the session started, which only it follows, feeds, signals and cancels.
-private actor SessionWork {
-    private var processes: Set<String> = []
-    private var jobs: Set<JobID> = []
-
-    func started(_ process: String, on machine: VirtualMachineID) {
-        processes.insert("\(machine)/\(process)")
-    }
-
-    func owns(_ process: String, on machine: VirtualMachineID) -> Bool {
-        processes.contains("\(machine)/\(process)")
-    }
-
-    func started(_ job: JobID) {
-        jobs.insert(job)
-    }
-
-    func owns(_ job: JobID) -> Bool {
-        jobs.contains(job)
     }
 }
 
@@ -195,14 +173,16 @@ extension AgentGate: VirtualMachineService {
         case .startProcess(_, let process, true), .writeInput(let process, _, _, _, _),
             .readOutput(let process, _, _, _, _), .waitForProcess(let process, _), .signalProcess(let process, _),
             .releaseProcess(let process):
-            guard await work.owns(process, on: id) else { throw ServiceError.notThisSessionsProcess(process) }
+            guard await access.owns(process, on: id, by: session) else {
+                throw ServiceError.notThisSessionsProcess(process)
+            }
         default:
             break
         }
         try await authorize(AgentOperation.classify(request, on: facts), facts)
         // The session picks the id, and may send the start again before any answer came (ADR-0071).
         if case .startProcess(_, let process, false) = request {
-            await work.started(process, on: id)
+            await access.started(process, on: id, by: session)
         }
         return try await supervisor.guest(request, in: id)
     }
@@ -337,13 +317,24 @@ extension AgentGate: VirtualMachineService {
     // An agent's clone is its own, with no shares, the clipboard off (ADR-0077 point 4) and its source's recording
     // unless a preset sets it (ADR-0101 point 2).
     public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
+        let request = try agents(request)
         let source = try await lookUp(request.source)
         try await authorize([.cloneSource(source), .makeMachine(.clone)], [request.source: source])
-        return try await supervisor.cloneMachine(agents(request))
+        return try await supervisor.cloneMachine(request)
     }
 
-    private func agents(_ request: CloneRequest) -> CloneRequest {
+    // A clone bound to the session is owned by the session's process, which osmatesd knows; an agent names no process
+    // (ADR-0143).
+    private func agents(_ request: CloneRequest) throws -> CloneRequest {
+        guard request.ownerProcess == nil else {
+            throw ServiceError.invalidInput(
+                "An agent's clone names no owner process; bind it to the session to stop it when the session ends.")
+        }
         var request = request
+        if request.boundToSession {
+            request.ownerProcess = session.process.processIdentifier
+            request.boundToSession = false
+        }
         request.creator = session.client.key
         request.shares = []
         request.clipboard = .off
@@ -515,7 +506,7 @@ extension AgentGate: JobService {
         }
         try await authorize(operations, facts)
         let status = try await queue.startJob(request, media: media)
-        await work.started(status.id)
+        await access.started(status.id, by: session)
         return status
     }
 
@@ -536,7 +527,7 @@ extension AgentGate: JobService {
             machine.creator = session.client.key
             return .createMachine(machine)
         case .cloneMachine(let clone):
-            return .cloneMachine(agents(clone))
+            return .cloneMachine(try agents(clone))
         case .transfer(var transfer):
             transfer.paths.host = try resolved(transfer.paths.host)
             return .transfer(transfer)
@@ -583,7 +574,7 @@ extension AgentGate: JobService {
 
     // The session's own jobs, and those of machines its client observes.
     private func mayRead(_ status: JobStatus) async -> Bool {
-        if await work.owns(status.id) { return true }
+        if await access.owns(status.id, by: session) { return true }
         guard let machine = try? await lookUp(status.machine) else { return false }
         return await access.holds(.observe, on: .machine(machine.id), for: session)
     }
@@ -605,7 +596,7 @@ extension AgentGate: JobService {
     }
 
     public func cancelJob(_ id: JobID) async throws {
-        guard await work.owns(id) else { throw ServiceError.notThisSessionsJob(id.description) }
+        guard await access.owns(id, by: session) else { throw ServiceError.notThisSessionsJob(id.description) }
         try await queue.cancelJob(id)
     }
 
@@ -629,6 +620,10 @@ extension AgentGate: AgentAccessService {
 
     public func revoke(_ request: RevokeRequest) async throws -> Int {
         throw Self.personOnly("Revoking permissions")
+    }
+
+    public func setClientProfile(_ request: ClientProfileRequest) async throws -> AgentPermissions {
+        throw Self.personOnly("Setting an agent's profile")
     }
 
     public func approvals(after sequence: UInt64?, waiting wait: Duration) async throws -> [ApprovalRequest] {

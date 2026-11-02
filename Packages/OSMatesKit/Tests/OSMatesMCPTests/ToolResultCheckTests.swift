@@ -36,19 +36,29 @@ import Testing
         }
     }
 
-    @Test func structuredContentFromAToolWithoutAnyFails() {
+    @Test func structuredContentOutsideItsSchemaFails() {
         withKnownIssue {
             ToolResultCheck.check(
                 MCPToolResult(content: [.text("Powered dev off.")], structuredContent: ["vm": "dev"]), tool: "vm_stop")
         }
     }
 
-    @Test func aResultWithoutStructuredContentNeedsAnImage() {
+    // The toolbox's value has structured content beside an image too; only the wire leaves it out (ADR-0143).
+    @Test func aResultWithoutStructuredContentNeedsAnImageOnTheWire() {
         withKnownIssue {
-            ToolResultCheck.check(MCPToolResult(content: [.text("Changed.")]), tool: "screen_wait")
+            ToolResultCheck.check(
+                MCPToolResult(content: [.text("Changed."), .image(Data(), mimeType: "image/png")]), tool: "screen_wait")
+        }
+        withKnownIssue {
+            ToolResultCheck.check(
+                ["content": [["type": "text", "text": "Changed."]]] as JSONValue, tool: "screen_wait")
         }
         ToolResultCheck.check(
-            MCPToolResult(content: [.text("Changed."), .image(Data(), mimeType: "image/png")]), tool: "screen_wait")
+            [
+                "content": [
+                    ["type": "text", "text": "Changed."], ["type": "image", "data": "", "mimeType": "image/png"],
+                ]
+            ] as JSONValue, tool: "screen_wait")
     }
 
     @Test func aFailedChecksFieldsMeetTheToolsSchema() {

@@ -23,7 +23,8 @@ import Testing
         library = .fake(store: store)
         access = AgentAccess(
             store: FakePermissionStore(), identities: identities, processes: processes,
-            presenter: FakeApprovalPresenter(), files: files, library: library)
+            presenter: FakeApprovalPresenter(), files: files, library: library,
+            commandLineIdentifier: FakeCodeIdentity.commandLineIdentifier)
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: library,
             hostNetwork: FakeHostNetwork(), processes: processes,
@@ -41,7 +42,7 @@ import Testing
                 sessions: supervisor),
             coordinator: supervisor,
             openAgentSession: { hello in
-                let session = try await access.openSession(hello)
+                let session = try await access.openSession(hello).session
                 let gate = AgentGate(
                     session: session, supervisor: supervisor, queue: queue, access: access, files: files)
                 return DaemonListener.Services(service: gate, jobs: gate, access: gate, sessions: gate)
@@ -65,11 +66,14 @@ import Testing
     func agentPeer(profile: AgentProfile = .full) async -> Peer {
         processes.run(300, startedAt: Date(timeIntervalSince1970: 300), parent: 1)
         processes.run(500, startedAt: Date(timeIntervalSince1970: 500), parent: 300)
-        if let client = processes.owner(300) {
+        if let client = processes.owner(300), let command = processes.owner(500) {
             identities.sign(client, as: Self.claude)
+            identities.sign(command, as: FakeCodeIdentity.commandLine)
         }
         let peer = self.peer(.commandLine)
-        _ = await send(.openAgentSession(AgentSessionHello(processIdentifier: 500, profile: profile)), from: peer)
+        _ = await send(
+            .openAgentSession(
+                AgentSessionHello(processIdentifier: 500, kind: .mcp(profile: profile, reportedName: nil))), from: peer)
         return peer
     }
 
@@ -152,6 +156,7 @@ import Testing
             .personControl(.end, machine: "dev"), .sshEndpoint(machine: "dev", user: nil, renewHostKey: false),
             .openGuestStream(machine: "dev", port: 22),
             .editSnapshot(machine: "dev", snapshot: "x", SnapshotEdit(isKept: true)),
+            .setClientProfile(ClientProfileRequest(client: "claude-code", profile: .full)),
             .start(
                 VirtualMachineSpec(
                     name: "x", cpuCount: 1, memorySize: 512 << 20,
@@ -188,7 +193,8 @@ import Testing
         #expect(person.caller == .person)
         _ = await send(.status, from: person)
         let late = await send(
-            .openAgentSession(AgentSessionHello(processIdentifier: 500, profile: .full)), from: person)
+            .openAgentSession(AgentSessionHello(processIdentifier: 500, kind: .mcp(profile: .full, reportedName: nil))),
+            from: person)
         #expect(Self.refusal(late) == .invalidInput("An agent's session opens with the connection's first message."))
         #expect(person.caller == .person)
 

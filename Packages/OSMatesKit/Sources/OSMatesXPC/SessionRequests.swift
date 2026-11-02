@@ -1,20 +1,24 @@
 import Foundation
 import OSMatesApplication
 import OSMatesContracts
+import Synchronization
 import XPC
 
 extension XPCSession {
     // The reply dictionary is not Sendable, so it is decoded on XPC's queue and only the decoded reply crosses back
     // to the caller. A process of another build answers with the bootstrap's otherBuild before it reads the body
     // (ADR-0093 point 3).
+    // `cancellable` for a request that changes nothing: a cancelled caller stops waiting and the reply is dropped. One
+    // that changes something is waited for, so that the next request comes after it.
     func request<Reply: Decodable & Sendable>(
         _ body: some Encodable,
         replyType: Reply.Type,
         attachment: XPCObject? = nil,
-        build: String
+        build: String,
+        cancellable: Bool = false
     ) async throws -> (reply: Reply, attachment: XPCObject?) {
         let message = try MessageEnvelope.request(body, attachment: attachment?.object, build: build)
-        return try await send(message) { dictionary in
+        return try await send(message, cancellable: cancellable) { dictionary in
             switch MessageEnvelope.peek(dictionary, build: build) {
             case .ours:
                 let decoded = try MessageEnvelope.decode(Reply.self, from: dictionary)
@@ -33,18 +37,20 @@ extension XPCSession {
     )
         async throws -> Reply
     {
-        try await send(message, decode)
+        try await send(message, cancellable: false, decode)
     }
 
     private func send<Reply: Sendable>(
-        _ message: XPCDictionary, _ decode: @escaping @Sendable (XPCDictionary) throws -> Reply
+        _ message: XPCDictionary, cancellable: Bool, _ decode: @escaping @Sendable (XPCDictionary) throws -> Reply
     )
         async throws -> Reply
     {
-        let result: Result<Reply, any Error> = await withCheckedContinuation { continuation in
-            send(message: message) { reply in
-                continuation.resume(
-                    returning: Result {
+        let waiting = WaitingReply<Reply>()
+        let send = { (continuation: CheckedContinuation<Reply, any Error>) in
+            guard waiting.wait(continuation) else { return }
+            self.send(message: message) { reply in
+                waiting.answer(
+                    Result {
                         switch reply {
                         case .success(let dictionary):
                             return try decode(dictionary)
@@ -54,7 +60,47 @@ extension XPCSession {
                     })
             }
         }
-        return try result.get()
+        guard cancellable else {
+            return try await withCheckedThrowingContinuation(send)
+        }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation(send)
+        } onCancel: {
+            waiting.answer(.failure(CancellationError()))
+        }
+    }
+}
+
+// Resumes its caller once: with the reply, or with CancellationError first and the late reply dropped.
+private final class WaitingReply<Reply: Sendable>: Sendable {
+    private enum State {
+        case before
+        case waiting(CheckedContinuation<Reply, any Error>)
+        case answered
+    }
+
+    private let state = Mutex(State.before)
+
+    // False when the caller was cancelled before it waited, which answered it already.
+    func wait(_ continuation: CheckedContinuation<Reply, any Error>) -> Bool {
+        let answered = state.withLock { state in
+            guard case .before = state else { return true }
+            state = .waiting(continuation)
+            return false
+        }
+        if answered {
+            continuation.resume(throwing: CancellationError())
+        }
+        return !answered
+    }
+
+    func answer(_ result: Result<Reply, any Error>) {
+        let continuation = state.withLock { state -> CheckedContinuation<Reply, any Error>? in
+            defer { state = .answered }
+            if case .waiting(let continuation) = state { return continuation }
+            return nil
+        }
+        continuation?.resume(with: result)
     }
 }
 

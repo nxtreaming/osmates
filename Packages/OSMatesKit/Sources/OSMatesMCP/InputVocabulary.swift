@@ -213,10 +213,10 @@ private struct Fields {
             guard values.count == 2, let x = values[0].numberValue, let y = values[1].numberValue else {
                 throw ToolError("\(kind) needs coordinate as [x, y].")
             }
-            return space.displayPoint(x: x, y: y)
+            return try space.displayPoint(x: x, y: y)
         }
         guard let x = action["x"]?.numberValue, let y = action["y"]?.numberValue else { return nil }
-        return space.displayPoint(x: x, y: y)
+        return try space.displayPoint(x: x, y: y)
     }
 
     func point() throws -> DisplayPoint {
@@ -226,9 +226,9 @@ private struct Fields {
         return point
     }
 
-    func pair(_ x: String, _ y: String) -> DisplayPoint? {
+    func pair(_ x: String, _ y: String) throws -> DisplayPoint? {
         guard let x = action[x]?.numberValue, let y = action[y]?.numberValue else { return nil }
-        return space.displayPoint(x: x, y: y)
+        return try space.displayPoint(x: x, y: y)
     }
 
     func path() throws -> [DisplayPoint] {
@@ -237,7 +237,7 @@ private struct Fields {
                 guard let x = point["x"]?.numberValue, let y = point["y"]?.numberValue else {
                     throw ToolError("\(kind) needs path as points {x, y}.")
                 }
-                return space.displayPoint(x: x, y: y)
+                return try space.displayPoint(x: x, y: y)
             }
             guard path.count >= 2 else { throw ToolError("\(kind) needs at least two points in path.") }
             return path
@@ -245,12 +245,12 @@ private struct Fields {
         if let start = action["start_coordinate"]?.arrayValue, start.count == 2,
             let x = start[0].numberValue, let y = start[1].numberValue
         {
-            return [space.displayPoint(x: x, y: y), try point()]
+            return [try space.displayPoint(x: x, y: y), try point()]
         }
-        if let start = pair("start_x", "start_y"), let end = pair("end_x", "end_y") {
+        if let start = try pair("start_x", "start_y"), let end = try pair("end_x", "end_y") {
             return [start, end]
         }
-        if let start = pair("x", "y"), let end = pair("destination_x", "destination_y") {
+        if let start = try pair("x", "y"), let end = try pair("destination_x", "destination_y") {
             return [start, end]
         }
         throw ToolError("\(kind) needs start_coordinate and coordinate, a path, or start and end points.")

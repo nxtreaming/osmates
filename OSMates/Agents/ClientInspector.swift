@@ -1,8 +1,11 @@
 import OSMatesDomain
+import OSMatesPresentation
 import SwiftUI
 
-// Who the selected client is, by its signature, and what it says it is (ADR-0077 point 2).
+// Who the selected client is, by its signature, and what it says it is (ADR-0077 point 2), and the profile that bounds
+// every session of it (ADR-0143).
 struct ClientInspector: View {
+    @Environment(PermissionsModel.self) private var model
     let client: KnownClient?
 
     var body: some View {
@@ -33,6 +36,20 @@ struct ClientInspector: View {
                         LabeledContent("Reports Itself As", value: GuestText.quoted(reported))
                     }
                 }
+                if known.client.kind != .guest, known.client.kind != .unidentified {
+                    Section {
+                        Picker("Profile", selection: profile(of: known.client.key)) {
+                            ForEach(AgentProfile.allCases, id: \.self) { profile in
+                                Text(AgentText.profile(profile)).tag(profile)
+                            }
+                        }
+                        .accessibilityIdentifier("agents.permissions.profile")
+                    } footer: {
+                        Text(
+                            "The profile bounds every session of this agent, whatever it is allowed. Without one it has Full."
+                        )
+                    }
+                }
                 Section {
                     LabeledContent("First Seen", value: known.firstSeen.formatted(date: .abbreviated, time: .shortened))
                     LabeledContent("Last Seen", value: known.lastSeen.formatted(date: .abbreviated, time: .shortened))
@@ -43,5 +60,11 @@ struct ClientInspector: View {
         } else {
             ContentUnavailableView("No Agent Selected", systemImage: "person.badge.key")
         }
+    }
+
+    private func profile(of key: String) -> Binding<AgentProfile> {
+        Binding(
+            get: { model.profile(of: key) ?? .full },
+            set: { profile in Task { await model.setProfile(profile, of: key) } })
     }
 }

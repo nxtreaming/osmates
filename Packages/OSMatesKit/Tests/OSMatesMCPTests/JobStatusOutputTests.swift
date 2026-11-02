@@ -27,7 +27,7 @@ import Testing
         toolbox = VirtualMachineToolbox(
             service: supervisor,
             jobs: JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem()),
-            recognizer: FakeTextRecognizer(), session: 1, openFile: { _ in throw TestFailure() },
+            recognizer: FakeTextRecognizer(), openFile: { _ in throw TestFailure() },
             openSource: { _ in throw TestFailure() })
     }
 
@@ -76,10 +76,7 @@ import Testing
                 result: result))
         ToolResultCheck.check(rendered, tool: "job_status")
 
-        guard case .schema(let whole) = try ToolOutputs.output(of: "job_status") else {
-            Issue.record("job_status has no schema")
-            return
-        }
+        let whole = try ToolOutputs.output(of: "job_status")
         var branch = try #require(whole.anyOf?.first { $0.title == kind.rawValue })
         branch.definitions = whole.definitions
         let structured = try #require(rendered.structuredContent)
@@ -88,10 +85,7 @@ import Testing
     }
 
     @Test func everyCaseAndTheHandleHaveABranch() throws {
-        guard case .schema(let whole) = try ToolOutputs.output(of: "job_status") else {
-            Issue.record("job_status has no schema")
-            return
-        }
+        let whole = try ToolOutputs.output(of: "job_status")
         #expect(
             whole.anyOf?.compactMap(\.title)
                 == [JobState.running.rawValue] + JobResult.EncodedCase.allCases.map(\.rawValue))

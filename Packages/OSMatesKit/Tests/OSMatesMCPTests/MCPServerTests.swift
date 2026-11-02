@@ -74,7 +74,7 @@ struct Harness {
         jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
         server = MCPServer(
             toolbox: VirtualMachineToolbox(
-                service: supervisor, jobs: jobs, recognizer: recognizer, profile: profile, session: 99,
+                service: supervisor, jobs: jobs, recognizer: recognizer, profile: profile,
                 openFile: { path in
                     HandedFile(
                         handle: try FileHandle(forReadingFrom: URL(filePath: path)),

@@ -27,8 +27,9 @@ public enum AgentScope: String, Codable, Hashable, Sendable, CaseIterable, Compa
     }
 }
 
-// The tools a client was registered with, which osmatesd holds every session of it to, whatever the person granted.
-public enum AgentProfile: String, Codable, Hashable, Sendable, CaseIterable {
+// The tools a client was registered with, or the person set for it, which osmatesd holds every session of it to,
+// whatever the person granted. The narrower is the lesser.
+public enum AgentProfile: String, Codable, Hashable, Sendable, CaseIterable, Comparable {
     // Looks without changing anything.
     case readOnly = "read-only"
     // Uses the machines there are.
@@ -42,6 +43,10 @@ public enum AgentProfile: String, Codable, Hashable, Sendable, CaseIterable {
         case .operator: Self.looking.contains(kind) || Self.using.contains(kind)
         case .full: true
         }
+    }
+
+    public static func < (lhs: AgentProfile, rhs: AgentProfile) -> Bool {
+        allCases.firstIndex(of: lhs) ?? 0 < allCases.firstIndex(of: rhs) ?? 0
     }
 
     // What a question may offer: a scope the profile can never use is not shown.
@@ -59,7 +64,7 @@ public enum AgentProfile: String, Codable, Hashable, Sendable, CaseIterable {
     ]
 }
 
-// A program that runs `osmates mcp`, known by its signature (ADR-0077 point 2).
+// A program that runs `osmates mcp` or `osmates agent`, known by its signature (ADR-0077 point 2).
 public struct AgentClient: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
         // Valid code of a team, or of Apple outside macOS itself, keyed by its designated requirement.
@@ -231,31 +236,50 @@ extension AgentClient {
     }
 }
 
-// What `osmates mcp` tells osmatesd when it opens an agent session. osmatesd reads the process's start time itself,
-// while the process waits for the answer.
+// What `osmates mcp` or `osmates agent` tells osmatesd when it opens an agent session. osmatesd reads the process's
+// start time itself, while the process waits for the answer.
 public struct AgentSessionHello: Codable, Hashable, Sendable {
-    // The `osmates mcp` process itself.
-    public var processIdentifier: Int32
-    public var profile: AgentProfile
-    public var reportedName: String?
+    public enum Kind: Codable, Hashable, Sendable {
+        // `osmates mcp`, whose session is its own process: the profile it was registered with and what the client
+        // reported over MCP.
+        case mcp(profile: AgentProfile, reportedName: String?)
+        // `osmates agent`, whose session is the process of the client above it (ADR-0143).
+        case command
+    }
 
-    public init(processIdentifier: Int32, profile: AgentProfile, reportedName: String? = nil) {
+    // The `osmates` process itself.
+    public var processIdentifier: Int32
+    public var kind: Kind
+
+    public init(processIdentifier: Int32, kind: Kind) {
         self.processIdentifier = processIdentifier
-        self.profile = profile
-        self.reportedName = reportedName
+        self.kind = kind
     }
 }
 
 public struct AgentSession: Codable, Hashable, Sendable {
+    // How the agent reaches osmatesd, which the sheet and the trail say (ADR-0143).
+    public enum Transport: String, Codable, Hashable, Sendable, CaseIterable {
+        case mcp
+        case command
+    }
+
+    // `osmates mcp`, or the client process above `osmates agent`.
     public var process: MachineOwner
     public var client: AgentClient
+    // Its own: the hello's for MCP, full for commands. The client's profile bounds it too.
     public var profile: AgentProfile
+    public var transport: Transport
     public var startedAt: Date
 
-    public init(process: MachineOwner, client: AgentClient, profile: AgentProfile, startedAt: Date = .now) {
+    public init(
+        process: MachineOwner, client: AgentClient, profile: AgentProfile, transport: Transport = .mcp,
+        startedAt: Date = .now
+    ) {
         self.process = process
         self.client = client
         self.profile = profile
+        self.transport = transport
         self.startedAt = startedAt
     }
 }
@@ -283,7 +307,7 @@ public struct FolderAllowance: Codable, Hashable, Sendable {
 }
 
 public enum GrantDuration: String, Codable, Hashable, Sendable, CaseIterable {
-    // Until the asking `osmates mcp` exits; never stored.
+    // Until the asking session's process exits; never stored.
     case session
     case day = "24h"
     case always
@@ -412,11 +436,14 @@ public struct KnownClient: Codable, Hashable, Sendable {
     public var client: AgentClient
     public var firstSeen: Date
     public var lastSeen: Date
+    // The person's bound on every session of it; nil until they set one, which bounds as full (ADR-0143).
+    public var profile: AgentProfile?
 
-    public init(client: AgentClient, firstSeen: Date, lastSeen: Date) {
+    public init(client: AgentClient, firstSeen: Date, lastSeen: Date, profile: AgentProfile? = nil) {
         self.client = client
         self.firstSeen = firstSeen
         self.lastSeen = lastSeen
+        self.profile = profile
     }
 }
 
@@ -441,6 +468,18 @@ public struct PermissionBook: Codable, Hashable, Sendable {
             clients[index].lastSeen = now
         } else {
             clients.append(KnownClient(client: client, firstSeen: now, lastSeen: now))
+        }
+    }
+
+    public func profile(of client: String) -> AgentProfile? {
+        clients.first { $0.client.key == client }?.profile
+    }
+
+    // A client seen before keeps its profile from its next call.
+    public mutating func setProfile(_ profile: AgentProfile, of client: AgentClient, at now: Date) {
+        saw(client, at: now)
+        if let index = clients.firstIndex(where: { $0.client.key == client.key }) {
+            clients[index].profile = profile
         }
     }
 

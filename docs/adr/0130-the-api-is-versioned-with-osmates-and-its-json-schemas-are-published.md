@@ -39,6 +39,11 @@
   115 schema files.
   Roadmap FX-72 and FX-79 amend points 6 and 7 in place (2026-11-01): help exits 0 as ArgumentParser's, and a
   machine request's problem is `machineRequestRefused`, 65, on both surfaces.
+  Points 5, 6, 7 and 10 are amended by
+  [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md): every tool declares an output,
+  `screen_capture`, `input_actions`, `vm_stop` and `control_release` included; an `osmates agent` command prints its
+  tool's structured content as one line, ends a failure with MCP's error object on standard error's last line and exits
+  by its kind; `api.json` names each one's tool.
 - Date: 2026-10-31; part 2 2026-11-01
 - Evidence, part 1: `CommandLineFailureTests` (every failure in text and JSON, its status, the error object as one line,
   a guest's U+2028, `namesEveryExitStatus`, `aProgramsEndFitsAnExitStatus` with 256, 381, a negative status, signal 40

@@ -345,6 +345,18 @@ import Testing
         #expect(second.endedCallers == [agent], "told once")
     }
 
+    // An agent's session's caller is its process, whose end lets go what its commands left down (ADR-0143).
+    @Test func anAgentsSessionEndLetsGoWhatItHeld() async throws {
+        let supervisor = makeSupervisor()
+        let spec = try await runningMachineWithDisplay(supervisor)
+        let agent = InputCaller.agent(MachineOwner(processIdentifier: 300, startedAt: Date(timeIntervalSince1970: 300)))
+
+        try await supervisor.perform([.keyDown(.shift)], on: spec.id, by: agent, origin: .agent, frame: nil)
+        await supervisor.sessionEnded(agent)
+
+        #expect(control.endedCallers == [agent])
+    }
+
     @Test func aSessionThatHeldNothingTellsNoWorker() async throws {
         let supervisor = makeSupervisor()
         let spec = try await runningMachineWithDisplay(supervisor)

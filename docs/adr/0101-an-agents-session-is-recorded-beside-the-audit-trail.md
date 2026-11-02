@@ -30,6 +30,9 @@
   of the trail, unfiltered; the app lists, shows and exports recordings in the Agents window; the recording setting moves
   to a machine's Agents pane, whose Show Recordings opens them. `MachineSettingsUITests.testRecordingPane` in the
   evidence is now `testAgentsPane`.
+  Point 1 is amended by [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md): a session
+  of `osmates agent` commands, keyed by the client's process, is an agent's session and is recorded as one; its
+  recordings close when that process exits.
 - Date: 2026-10-28
 - Evidence: `AsciicastTests` (`filtersBothStreamsAsOne`, `leavesOutWhatATerminalTakesAsAString`,
   `dropsAnESCBeforeACharacterBeyondASCII`, `keepsATitleByItsNumbersValue`), `TrajectoryBuilderTests`

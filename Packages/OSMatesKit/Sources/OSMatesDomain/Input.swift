@@ -128,7 +128,10 @@ extension [InputAction] {
 // Who sent input to a machine. osmatesd names each client's session when it accepts it; a client never names itself,
 // so one cannot let go of another's keys (ADR-0074).
 public enum InputCaller: Hashable, Codable, Sendable {
+    // A connection of the person's app or command line.
     case client(UUID)
+    // An agent's session, by its process, across every connection it opens (ADR-0143).
+    case agent(MachineOwner)
     // The machine's window: the person's keys on the engine and Send Keys.
     case window
     // OSMates' own presses: signing in and a macOS set-up's typing.

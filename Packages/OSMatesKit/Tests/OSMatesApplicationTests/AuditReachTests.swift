@@ -95,14 +95,14 @@ extension AgentAccessTests {
             try #require(world.processes.owner(400)), as: FakeCodeIdentity.platform("/bin/zsh"))
         world.identities.sign(try #require(world.processes.owner(600)), as: Self.commandLine)
 
-        let found = try #require(world.access.commandLineClient(600, signedAs: "com.osmates.OSMates.CLI"))
+        let found = try #require(world.access.commandLineClient(600))
         #expect(found.process.processIdentifier == 600)
         #expect(found.client.name == "claude-code" && found.client.organization == "Anthropic PBC")
         #expect(world.permissions.saves == 0)
         #expect(try await world.access.permissions().clients.isEmpty)
 
-        #expect(world.access.commandLineClient(300, signedAs: "com.osmates.OSMates.CLI") == nil, "not the CLI")
-        #expect(world.access.commandLineClient(9999, signedAs: "com.osmates.OSMates.CLI") == nil, "not running")
+        #expect(world.access.commandLineClient(300) == nil, "not the CLI")
+        #expect(world.access.commandLineClient(9999) == nil, "not running")
     }
 }
 

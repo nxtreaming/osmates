@@ -5,6 +5,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesClients
 import OSMatesDomain
+import OSMatesMCP
 import OSMatesXPC
 import Synchronization
 
@@ -19,13 +20,14 @@ struct OSMatesCommand: AsyncParsableCommand {
         subcommands: [
             StatusCommand.self, VirtualMachineCommand.self, SnapshotCommand.self, JobCommand.self, RunCommand.self,
             WorkspaceCommand.self, SSHCommand.self, SSHConfigCommand.self, SSHProxyCommand.self, MCPCommand.self,
-            AgentsCommand.self, AuditCommand.self, RecordingsCommand.self,
+            AgentCommand.self, AgentsCommand.self, AuditCommand.self, RecordingsCommand.self,
             DiagnosticsCommand.self, BackupsCommand.self, APIReferenceCommand.self,
         ]
     )
 
     // A parse error stays ArgumentParser's text and 64, and help its page and 0, even with --json; anything else is one
-    // failure path (ADR-0130).
+    // failure path (ADR-0130). An `osmates agent` command prints its tool's result and failure itself, and ends with
+    // its status (ADR-0143).
     static func main() async {
         var command: any ParsableCommand
         do {
@@ -33,7 +35,7 @@ struct OSMatesCommand: AsyncParsableCommand {
         } catch {
             exit(withError: error)
         }
-        let json = (command as? any JSONCommand)?.printsJSON ?? false
+        let json = (command as? any JSONCommand)?.printsJSON ?? (command as? any AgentToolCommand)?.printsJSON ?? false
         do {
             guard CommandBuild.own.build != nil else { throw CommandBuild.updated }
             if var asynchronous = command as? any AsyncParsableCommand {
@@ -48,25 +50,31 @@ struct OSMatesCommand: AsyncParsableCommand {
             exit(withError: error)
         } catch {
             let failure = await failure(of: error)
+            if command is any AgentToolCommand {
+                let output = AgentToolRun.failure(failure.explanation, json: json)
+                output.standardError.forEach(printError)
+                Foundation.exit(failure.status)
+            }
             let (lines, status) = CommandLineRecovery.render(failure, json: json)
             lines.forEach(printError)
             if case .interrupted = failure {
-                endByInterrupt()
+                end(by: SIGINT)
             }
             Foundation.exit(status)
         }
     }
 
-    // A shell that waits on a command goes on after Control-C unless the command died of SIGINT (bash(1), SIGNALS).
-    // raise(3) signals this thread, which may be a pool thread that blocks it.
-    static func endByInterrupt() {
+    // Ends by the signal that cancelled the command, so that its parent sees which one: a shell goes on after
+    // Control-C unless the command died of SIGINT (bash(1), SIGNALS). raise(3) signals this thread, which may be a
+    // pool thread that blocks it.
+    static func end(by number: Int32) {
         fflush(nil)
-        signal(SIGINT, SIG_DFL)
-        var interrupt = sigset_t()
-        sigemptyset(&interrupt)
-        sigaddset(&interrupt, SIGINT)
-        pthread_sigmask(SIG_UNBLOCK, &interrupt, nil)
-        raise(SIGINT)
+        signal(number, SIG_DFL)
+        var signals = sigset_t()
+        sigemptyset(&signals)
+        sigaddset(&signals, number)
+        pthread_sigmask(SIG_UNBLOCK, &signals, nil)
+        raise(number)
     }
 
     static func failure(of error: any Error) async -> CommandLineFailure {
@@ -91,15 +99,26 @@ func makeService() -> XPCVirtualMachineService {
 // Runs `action` once on the first Control-C, instead of ending the command at once.
 @discardableResult
 func onInterrupt(_ action: @escaping @Sendable () -> Void) -> any DispatchSourceSignal {
-    signal(SIGINT, SIG_IGN)
-    let source = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
-    source.setEventHandler {
-        source.cancel()
-        signal(SIGINT, SIG_DFL)
-        action()
+    onFirstSignal(of: [SIGINT]) { _ in action() }[0]
+}
+
+// Runs `action` once on the first of `signals`; each then ends the command at once again.
+func onFirstSignal(of signals: [Int32], _ action: @escaping @Sendable (Int32) -> Void) -> [any DispatchSourceSignal] {
+    let sources = signals.map { number in
+        signal(number, SIG_IGN)
+        return DispatchSource.makeSignalSource(signal: number, queue: .main)
     }
-    source.activate()
-    return source
+    for (number, source) in zip(signals, sources) {
+        source.setEventHandler {
+            for (other, source) in zip(signals, sources) {
+                source.cancel()
+                signal(other, SIG_DFL)
+            }
+            action(number)
+        }
+        source.activate()
+    }
+    return sources
 }
 
 // Written at once: print buffers until exit when the output is not a terminal.

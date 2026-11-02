@@ -2,7 +2,7 @@
 
 OSMates runs Windows on its own engine on Apple's Hypervisor.framework, and Linux and macOS on Apple's Virtualization.framework; it doesn't run or include QEMU. The engine is written in Swift.
 
-You make and run machines in the app, or script them with the `osmates` command. Your AI agent gets the same machines over MCP.
+You make and run machines in the app, or script them with the `osmates` command. Your AI agent gets the same machines over MCP or with `osmates agent`.
 
 ## Get started
 

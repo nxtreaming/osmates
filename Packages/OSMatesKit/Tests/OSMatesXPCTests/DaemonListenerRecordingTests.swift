@@ -84,10 +84,16 @@ extension DaemonListenerAuditTests {
         #expect(listed.isEmpty)
     }
 
-    @Test func endsTheSessionsRecordingsWithItsConnection() async throws {
-        let peer = try await agentPeer()
+    // A recording ends with the session's process, not with a connection (ADR-0143).
+    @Test func endsTheSessionsRecordingsWithItsProcess() async throws {
         let recording = FakeSessionRecording()
-        await router(recording: recording).ended(peer)
+        let router = router(recording: recording)
+        let peer = try await agentPeer(router: router)
+        await peer.connectionEnded()
+        #expect(recording.entries.isEmpty, "a connection's end ends nothing")
+
+        await router.agentSessionEnded(try #require(peer.agent.withLock { $0 }?.session))
+
         guard case .sessionEnded(let session)? = recording.entries.last else {
             Issue.record("\(recording.entries)")
             return

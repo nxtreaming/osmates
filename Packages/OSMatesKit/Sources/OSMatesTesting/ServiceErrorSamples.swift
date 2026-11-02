@@ -179,7 +179,13 @@ public enum ServiceErrorSamples {
                     machine: machine, call: "the stop", after: .seconds(10), worker: 4242, isInput: false)
             ]
         case .inputNotSent: [.inputNotSent(machine: machine, earlierUnansweredFor: .seconds(40), worker: 4242)]
-        case .notPermitted: [.notPermitted(PermissionDenial(operation: "deleting a machine", reason: .personOnly))]
+        case .notPermitted:
+            [
+                .notPermitted(PermissionDenial(operation: "deleting a machine", reason: .personOnly)),
+                .notPermitted(PermissionDenial(operation: "an agent's session", reason: .unidentifiedClient)),
+                .notPermitted(PermissionDenial(operation: "seeing mac3", reason: .sessionEnded)),
+                .notPermitted(PermissionDenial(operation: "creating machines", reason: .profile(.operator))),
+            ]
         case .approvalPending:
             [
                 .approvalPending(ApprovalTicket(id: ApprovalID(), summary: "delete mac3", expiresAt: .distantFuture))

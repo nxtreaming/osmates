@@ -148,8 +148,10 @@ public struct ApprovalRequest: Codable, Hashable, Sendable, Identifiable {
     // In the order the questions came, for the app's long poll.
     public var sequence: UInt64
     public var client: AgentClient
-    // The asking `osmates mcp` process.
+    // The asking session's process: `osmates mcp`, or the client above `osmates agent`.
     public var session: MachineOwner
+    // How the asking session reaches osmatesd, which the sheet says (ADR-0143).
+    public var transport: AgentSession.Transport
     public var subject: ApprovalSubject
     public var createdAt: Date
     public var expiresAt: Date
@@ -157,12 +159,14 @@ public struct ApprovalRequest: Codable, Hashable, Sendable, Identifiable {
 
     public init(
         id: ApprovalID = ApprovalID(), sequence: UInt64, client: AgentClient, session: MachineOwner,
-        subject: ApprovalSubject, createdAt: Date, state: ApprovalState = .pending
+        transport: AgentSession.Transport = .mcp, subject: ApprovalSubject, createdAt: Date,
+        state: ApprovalState = .pending
     ) {
         self.id = id
         self.sequence = sequence
         self.client = client
         self.session = session
+        self.transport = transport
         self.subject = subject
         self.createdAt = createdAt
         expiresAt = createdAt.addingTimeInterval(Self.lifetime)

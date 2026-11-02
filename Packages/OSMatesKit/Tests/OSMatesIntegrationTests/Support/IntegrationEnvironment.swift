@@ -875,6 +875,10 @@ extension IntegrationEnvironment {
             return
         }
         let path = reference.command(of: own)
+        if let tool = reference.toolCommands[path] {
+            expectToolOutput(ended, own, tool: tool, command, reference)
+            return
+        }
         guard let declared = reference.jsonCommands[path] else {
             Issue.record("`\(command)` takes --json, which api.json does not list for \(path.joined(separator: " "))")
             return
@@ -893,6 +897,24 @@ extension IntegrationEnvironment {
         if !declared.checks && !declared.lines {
             #expect(ended.outputData.isEmpty, "`\(command)` printed a result and failed: \(ended.output)")
         }
+    }
+
+    // An `osmates agent` command prints its tool's structured content, or for `call` the named tool's; a failure ends
+    // standard error with MCP's error object, and a failed check prints its fields first (ADR-0143).
+    static func expectToolOutput(
+        _ ended: Finished, _ own: [String], tool: String, _ command: String, _ reference: ReferenceVocabulary
+    ) {
+        let named = tool == "<tool>" ? own.drop { $0 != "call" }.dropFirst().first ?? "" : tool
+        guard let output = reference.toolOutputs[named] else {
+            Issue.record("`\(command)` runs \(named), whose output api.json does not list")
+            return
+        }
+        if ended.status == 0 || !ended.outputData.isEmpty {
+            expect(ended.outputData, meets: output, lines: false, command, reference)
+        }
+        guard ended.status != 0, let error = reference.mcpError else { return }
+        let last = ended.errors.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
+        expect(Data(last.utf8), meets: error, lines: false, command, reference)
     }
 
     // A line of `audit show` that is no record passes as it is stored (ADR-0098); any other line is JSON.

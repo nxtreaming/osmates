@@ -456,6 +456,9 @@
     "Privacy" : {
 
     },
+    "Profile" : {
+
+    },
     "Reports appear here before and after OSMates sends them." : {
 
     },
@@ -474,7 +477,16 @@
     "Show Reports…" : {
 
     },
+    "The agent's profile did not change" : {
+
+    },
+    "The profile bounds every session of this agent, whatever it is allowed. Without one it has Full." : {
+
+    },
     "This build doesn't send reports." : {
+
+    },
+    "Uses the osmates agent commands." : {
 
     },
     "Waiting" : {

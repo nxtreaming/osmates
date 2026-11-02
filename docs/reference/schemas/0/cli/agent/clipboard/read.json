@@ -1,0 +1,122 @@
+{
+  "$defs": {
+    "ClipboardOrigin": {
+      "enum": [
+        "guest",
+        "host",
+        "mac"
+      ],
+      "type": "string"
+    },
+    "ClipboardPart": {
+      "enum": [
+        "text",
+        "image",
+        "files"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/agent/clipboard/read.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "files": {
+      "properties": {
+        "guest_data": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "guest_data"
+      ],
+      "type": "object"
+    },
+    "image": {
+      "properties": {
+        "format": {
+          "enum": [
+            "png",
+            "jpeg"
+          ],
+          "type": "string"
+        },
+        "height": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shown_height": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shown_width": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "format",
+        "height",
+        "shown_height",
+        "shown_width",
+        "width"
+      ],
+      "type": "object"
+    },
+    "origin": {
+      "$ref": "#/$defs/ClipboardOrigin"
+    },
+    "parts": {
+      "items": {
+        "$ref": "#/$defs/ClipboardPart"
+      },
+      "type": "array"
+    },
+    "sequence": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "text": {
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "encoding": {
+          "enum": [
+            "base64"
+          ],
+          "type": "string"
+        },
+        "guest_data": {
+          "type": "string"
+        },
+        "shown": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bytes",
+        "guest_data",
+        "shown"
+      ],
+      "type": "object"
+    },
+    "withheld": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "origin",
+    "parts",
+    "sequence"
+  ],
+  "type": "object"
+}

@@ -39,7 +39,7 @@ Every output has a JSON Schema 2020-12 file under `https://osmates.com/schemas/`
 - an MCP tool's arguments and structured content, `mcp/tools/vm_exec/input.json` and `output.json`, and a failed call's structured content, `mcp/error.json`;
 - the `info` and `events` resources, `mcp/resources/info.json` and `events.json`.
 
-Each file holds the types it uses, so a validator fetches nothing else. Validate with the newest schema of the major version you use: it takes every output of that major. An object may hold properties its schema doesn't list yet; no value is `null`. A result with an image has no structured content; `screen_capture`, `vm_stop`, `input_actions` and `control_release` never have any. A long MCP tool answers with its job, `{"job": ..., "state": "running"}`, or with its result and `job`, so its schema is either, and each branch's `title` names it: `running`, or the kind of result. `audit show --json` prints the trail's lines as stored, and a line that is no record passes as it is.
+Each file holds the types it uses, so a validator fetches nothing else. Validate with the newest schema of the major version you use: it takes every output of that major. An object may hold properties its schema doesn't list yet; no value is `null`. Every tool has structured content, but over MCP a result with an image carries none, its text saying the same, except a failure, which keeps its `error`. A long MCP tool answers with its job, `{"job": ..., "state": "running"}`, or with its result and `job`, so its schema is either, and each branch's `title` names it: `running`, or the kind of result. `audit show --json` prints the trail's lines as stored, and a line that is no record passes as it is.
 
 ## Exit statuses
 
@@ -76,3 +76,5 @@ With `--json`, a command that fails prints nothing on standard output, and the l
 Notes for people may come before it on standard error, never after. A check that failed prints its result on standard output first, and `vm events --json` or `audit show --json` keeps the lines it printed before it failed. A wrong command line, which `osmates` finds before it runs anything, prints its usage error as text and exits 64, with or without `--json`.
 
 A failed MCP tool call has `isError`, and its structured content has `error` with the same `code`, `kind` and `message`, and `actions` with the tool calls that take each step.
+
+An `osmates agent` command prints its tool's structured content with `--json`, as `cli/agent/<command>.json` describes it, and `osmates agent call` the named tool's. Its failures end standard error with that `error`, as `mcp/error.json` describes it, so its `actions` name tool calls, which run as `osmates agent call <tool> '<arguments>'`.

@@ -29,6 +29,9 @@
   [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): the HID devices
   answer GET_REPORT by report type and ID, an input report with its motion and wheel at 0 and a feature report as the
   guest set it.
+  Points 1 and 3, and the choice of a caller per XPC session, are amended by
+  [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md): an agent's session is one input
+  caller across its XPC sessions, counted in flight across them, and that caller ends with the session.
 - Date: 2026-10-24
 - Evidence: `CallersHeldInputTests`, `VirtualMachineRunnerTests` (`letsGoOfACallersKeysAndButtonsWhenItsSessionEnds`,
   `keepsWhatAnotherCallerOrThePersonHolds`, `letsGoOnceTheCallersInputInFlightIsDone`,

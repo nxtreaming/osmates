@@ -150,6 +150,9 @@ public enum AuditDetail {
         if let owner = request.ownerProcess {
             detail["ownerProcess"] = AuditValue(owner)
         }
+        if request.boundToSession {
+            detail["boundToSession"] = true
+        }
         if let clipboard = request.clipboard {
             detail["clipboard"] = AuditValue(clipboard.rawValue)
         }

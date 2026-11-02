@@ -1,0 +1,63 @@
+{
+  "$id": "https://osmates.com/schemas/0/cli/agent/text.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "coordinate_space": {
+      "enum": [
+        "display",
+        "screenshot",
+        "normalized_1000"
+      ],
+      "type": "string"
+    },
+    "frame_id": {
+      "type": "string"
+    },
+    "lines": {
+      "properties": {
+        "guest_data": {
+          "items": {
+            "properties": {
+              "box": {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "confidence": {
+                "type": "number"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "box",
+              "confidence",
+              "text"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "guest_data"
+      ],
+      "type": "object"
+    },
+    "truncated": {
+      "enum": [
+        "budget"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "coordinate_space",
+    "lines"
+  ],
+  "type": "object"
+}

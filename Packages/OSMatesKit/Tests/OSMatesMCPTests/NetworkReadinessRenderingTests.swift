@@ -21,7 +21,7 @@ import Testing
         toolbox = VirtualMachineToolbox(
             service: supervisor,
             jobs: JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem()),
-            recognizer: FakeTextRecognizer(), session: 1, openFile: { _ in throw TestFailure() },
+            recognizer: FakeTextRecognizer(), openFile: { _ in throw TestFailure() },
             openSource: { _ in throw TestFailure() })
     }
 

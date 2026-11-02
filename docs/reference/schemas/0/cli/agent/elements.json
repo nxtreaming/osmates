@@ -1,0 +1,210 @@
+{
+  "$defs": {
+    "AccessibilityRole": {
+      "enum": [
+        "button",
+        "checkbox",
+        "columnheader",
+        "combobox",
+        "dialog",
+        "document",
+        "generic",
+        "grid",
+        "group",
+        "heading",
+        "img",
+        "link",
+        "list",
+        "listitem",
+        "menu",
+        "menubar",
+        "menuitem",
+        "progressbar",
+        "radio",
+        "row",
+        "scrollbar",
+        "separator",
+        "slider",
+        "spinbutton",
+        "status",
+        "switch",
+        "tab",
+        "table",
+        "tablist",
+        "text",
+        "textbox",
+        "thumb",
+        "titlebar",
+        "toolbar",
+        "tooltip",
+        "tree",
+        "treeitem",
+        "window"
+      ],
+      "type": "string"
+    },
+    "AccessibilityScope": {
+      "enum": [
+        "focused",
+        "screen",
+        "element"
+      ],
+      "type": "string"
+    },
+    "AccessibilityState": {
+      "enum": [
+        "focused",
+        "focusable",
+        "disabled",
+        "offscreen",
+        "selected",
+        "checked",
+        "mixed",
+        "expanded",
+        "collapsed",
+        "readOnly",
+        "password",
+        "unresponsive",
+        "denied",
+        "blocked"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/agent/elements.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "coordinate_space": {
+      "enum": [
+        "display",
+        "screenshot",
+        "normalized_1000"
+      ],
+      "type": "string"
+    },
+    "elapsed_ms": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "elements": {
+      "properties": {
+        "guest_data": {
+          "items": {
+            "properties": {
+              "actions": {
+                "items": {
+                  "enum": [
+                    "invoke",
+                    "toggle",
+                    "expand",
+                    "collapse",
+                    "select",
+                    "set_value",
+                    "focus",
+                    "scroll_into_view"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "app": {
+                "type": "string"
+              },
+              "box": {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "cut": {
+                "type": "boolean"
+              },
+              "depth": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "native": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/$defs/AccessibilityRole"
+              },
+              "states": {
+                "items": {
+                  "$ref": "#/$defs/AccessibilityState"
+                },
+                "type": "array"
+              },
+              "value": {
+                "type": "string"
+              },
+              "value_cut": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "actions",
+              "depth",
+              "name",
+              "native",
+              "ref",
+              "role",
+              "states"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "guest_data"
+      ],
+      "type": "object"
+    },
+    "frame_id": {
+      "type": "string"
+    },
+    "listed": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "scope": {
+      "$ref": "#/$defs/AccessibilityScope"
+    },
+    "truncated": {
+      "enum": [
+        "budget",
+        "depth",
+        "elements",
+        "time",
+        "size"
+      ],
+      "type": "string"
+    },
+    "walked": {
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "coordinate_space",
+    "elapsed_ms",
+    "elements",
+    "frame_id",
+    "listed",
+    "scope",
+    "walked"
+  ],
+  "type": "object"
+}

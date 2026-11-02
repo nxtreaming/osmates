@@ -598,14 +598,16 @@ import Testing
         #expect(try await world.person.revoke(RevokeRequest(client: "node")) == 2)
     }
 
-    // The command-line tool's service holds the sender to the tool, so the hello needs only a process that runs
-    // (ADR-0093 point 11).
+    // The command-line tool's service holds the sender to the tool, and osmatesd holds the hello's process to it too
+    // (ADR-0093 point 11, ADR-0143).
     @Test func theSessionProcessMustRun() async throws {
-        world.processes.run(700, startedAt: Date(timeIntervalSince1970: 700), parent: 1)
+        try world.runCommandLine(700, parent: 1)
 
-        _ = try await access.openSession(AgentSessionHello(processIdentifier: 700, profile: .full))
+        _ = try await access.openSession(
+            AgentSessionHello(processIdentifier: 700, kind: .mcp(profile: .full, reportedName: nil)))
         await #expect(throws: ServiceError.self) {
-            try await access.openSession(AgentSessionHello(processIdentifier: 701, profile: .full))
+            try await access.openSession(
+                AgentSessionHello(processIdentifier: 701, kind: .mcp(profile: .full, reportedName: nil)))
         }
     }
 

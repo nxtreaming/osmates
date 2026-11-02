@@ -126,7 +126,7 @@ extension VirtualMachineToolbox {
         return (String(parts[0]), String(parts[1]))
     }
 
-    static let guide = """
+    public static let guide = """
         # Using OSMates
 
         OSMates runs macOS, Linux and Windows machines on this Mac. These notes help you use its tools well.

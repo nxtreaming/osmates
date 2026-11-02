@@ -2,6 +2,130 @@
   "cli": {
     "commands": [
       {
+        "command": "agent act",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/agent/act.json",
+        "tool": "element_action"
+      },
+      {
+        "command": "agent actions",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/agent/actions.json",
+        "tool": "input_actions"
+      },
+      {
+        "command": "agent call",
+        "exitStatuses": [
+          "checkFailed"
+        ],
+        "form": "value",
+        "tool": "<tool>"
+      },
+      {
+        "command": "agent click",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/agent/click.json",
+        "tool": "input_actions"
+      },
+      {
+        "command": "agent clipboard read",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/agent/clipboard/read.json",
+        "tool": "vm_read_clipboard"
+      },
+      {
+        "command": "agent clipboard write",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/agent/clipboard/write.json",
+        "tool": "vm_write_clipboard"
+      },
+      {
+        "command": "agent drag",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/agent/drag.json",
+        "tool": "input_actions"
+      },
+      {
+        "command": "agent elements",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/agent/elements.json",
+        "tool": "screen_elements"
+      },
+      {
+        "command": "agent key",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/agent/key.json",
+        "tool": "input_actions"
+      },
+      {
+        "command": "agent move",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/agent/move.json",
+        "tool": "input_actions"
+      },
+      {
+        "command": "agent resize",
+        "exitStatuses": [
+          "checkFailed"
+        ],
+        "form": "value",
+        "output": "schemas/0/cli/agent/resize.json",
+        "tool": "vm_resize"
+      },
+      {
+        "command": "agent screenshot",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/agent/screenshot.json",
+        "tool": "screen_capture"
+      },
+      {
+        "command": "agent scroll",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/agent/scroll.json",
+        "tool": "input_actions"
+      },
+      {
+        "command": "agent sign-in",
+        "exitStatuses": [
+          "checkFailed"
+        ],
+        "form": "value",
+        "output": "schemas/0/cli/agent/sign-in.json",
+        "tool": "vm_sign_in"
+      },
+      {
+        "command": "agent text",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/agent/text.json",
+        "tool": "screen_text"
+      },
+      {
+        "command": "agent type",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/agent/type.json",
+        "tool": "type_text"
+      },
+      {
+        "command": "agent wait",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/agent/wait.json",
+        "tool": "screen_wait"
+      },
+      {
         "command": "agents list",
         "exitStatuses": [],
         "form": "value",
@@ -484,7 +608,8 @@
       },
       {
         "input": "schemas/0/mcp/tools/control_release/input.json",
-        "name": "control_release"
+        "name": "control_release",
+        "output": "schemas/0/mcp/tools/control_release/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/element_action/input.json",
@@ -493,7 +618,8 @@
       },
       {
         "input": "schemas/0/mcp/tools/input_actions/input.json",
-        "name": "input_actions"
+        "name": "input_actions",
+        "output": "schemas/0/mcp/tools/input_actions/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/job_cancel/input.json",
@@ -512,7 +638,8 @@
       },
       {
         "input": "schemas/0/mcp/tools/screen_capture/input.json",
-        "name": "screen_capture"
+        "name": "screen_capture",
+        "output": "schemas/0/mcp/tools/screen_capture/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/screen_elements/input.json",
@@ -646,7 +773,8 @@
       },
       {
         "input": "schemas/0/mcp/tools/vm_stop/input.json",
-        "name": "vm_stop"
+        "name": "vm_stop",
+        "output": "schemas/0/mcp/tools/vm_stop/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_suspend/input.json",

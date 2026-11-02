@@ -27,22 +27,22 @@ struct MCPCommand: AsyncParsableCommand {
         @Option(help: "The tools the agent may list and call: read-only, operator or full.")
         var profile = ProfileArgument(.full)
 
-        // Every session to osmatesd opens as this process's agent session, which osmatesd holds to the profile and
-        // to what the person allowed the program that started it (ADR-0077 point 1). A session that meets the build
-        // installed after this one goes on in that build's server, in this process (ADR-0093 point 15).
+        // Every session to osmatesd opens as this process's agent session, which osmatesd holds to the profile, to the
+        // client's, and to what the person allowed the program that started it (ADR-0077 point 1, ADR-0143). A session
+        // that meets the build installed after this one goes on in that build's server, in this process (ADR-0093
+        // point 15).
         func run() async throws {
             let process = getpid()
             let reported = ReportedName()
             let profile = profile.profile
             let resuming = Handoff.take()
             let connection = DaemonConnection.agentSession(build: CommandBuild.signature) {
-                AgentSessionHello(processIdentifier: process, profile: profile, reportedName: reported.name)
+                AgentSessionHello(processIdentifier: process, kind: .mcp(profile: profile, reportedName: reported.name))
             }
             let service = XPCVirtualMachineService(connection: connection)
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
             let toolbox = VirtualMachineToolbox(
                 service: service, jobs: service, access: service, recognizer: VisionTextRecognizer(), profile: profile,
-                session: getpid(),
                 openFile: { path in try HandedFiles.open(URL(filePath: (path as NSString).expandingTildeInPath)) },
                 openSource: { path in
                     try HandedFiles.openSource(URL(filePath: (path as NSString).expandingTildeInPath))

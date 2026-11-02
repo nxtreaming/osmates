@@ -128,6 +128,22 @@ public final class ApprovalModel {
     }
 }
 
+// What the sheet says of the asking client beside its signature: what an MCP client reported, or that the session runs
+// `osmates agent`, whose command line carries no name its program declares (ADR-0143 point 9).
+public enum ClientClaim: Hashable, Sendable {
+    case reported(String)
+    case commands
+}
+
+extension ApprovalRequest {
+    public var claim: ClientClaim? {
+        switch transport {
+        case .command: .commands
+        case .mcp: client.reportedName.map(ClientClaim.reported)
+        }
+    }
+}
+
 // What the sheet offers for a question: the scopes ticked to start with, the durations and the folder of a copy.
 public struct ApprovalChoices: Hashable, Sendable {
     public var scopes: Set<AgentScope>

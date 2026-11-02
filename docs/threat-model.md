@@ -39,7 +39,7 @@ document against the fuzz corpus.
 | `osmatesd --login`, the login job | the person | as `osmatesd` | no guest bytes: its own session record and the library's `config.json` files, which `osmatesd` wrote ([ADR-0123](adr/0123-a-machine-can-start-when-the-person-logs-in.md)) | that login's start of the machines set to start at login | the person's account |
 | `OSMatesWorker.app` | the person | hardened runtime, `com.apple.security.hypervisor`, `com.apple.security.virtualization` and `com.apple.security.device.audio-input`; no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; FUSE requests; an MCP client's clipboard PNG | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement |
 | `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
-| `osmates`, `osmates mcp` | the person | hardened runtime | an MCP client's messages and user-data; the person's own commands | that command, or that agent's session | the person's account |
+| `osmates`, `osmates mcp`, `osmates agent` | the person | hardened runtime | an MCP client's messages and user-data; an agent's `osmates agent` arguments and JSON; the person's own commands | that command, or that agent's session | the person's account |
 | `bsdtar`, `ssh`, `diskutil`, `hdiutil` | the person | Apple's | a guest's tar for pulls, clipboard files and drags, a guest's sshd, ASIF images and ISOs | that pull, session or image | the person's account |
 | `osmates-agent` | root, or LocalSystem in Windows | none in the guest | the host's frames, the session helper's frames, gitignore files, clipboard bitmaps, the host's tar for `archive extract`, local programs' requests for `osmates-agent host` ([ADR-0131](adr/0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md)) | its service manager starts it again and the host retries ([ADR-0016](adr/0016-guest-agent.md) point 4) | root or LocalSystem in that guest |
 | the session helper, OSMates Agent.app in macOS | the signed-in guest user | none in the guest | the agent's frames over a pipe or a socket only root writes | it starts again for the next request | that guest user |
@@ -201,23 +201,40 @@ document against the fuzz corpus.
   installs it in another app's Windows, opens only OSMates' USB serial port, which that app does not have
   ([ADR-0117](adr/0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)).
 
-### MCP clients to osmatesd
+### MCP clients and agents' commands to osmatesd
 
 - What crosses: JSON-RPC from the client that runs `osmates mcp`: tool calls with machine names, paths, text,
-  user-data, and base64 PNGs for the clipboard.
+  user-data, and base64 PNGs for the clipboard. From an agent that runs `osmates agent`: the same tools' arguments as
+  command-line values and, for `call` and `actions`, as JSON the model wrote, on the command line or standard input.
 - Entry points: `OSMatesMCP/StdioTransport.swift`, `JSONRPC.swift`, `MCPServer.swift`, `MachineTools.swift`,
   `GuestTools.swift`, `ScreenTools.swift` with `InputVocabulary.swift`, `ElementTools.swift` and `AccessTools.swift`;
-  a clipboard PNG reaches `ClipboardPixels.bgra(fromPNG:)` in the worker, which hands it to ImageIO.
+  `OSMatesCLI/AgentCommand.swift` and `AgentScreenCommands.swift` with `OSMatesMCP/AgentCommandLine.swift`, whose JSON
+  goes through the same `JSONValue` decoding as a tools/call; a clipboard PNG reaches `ClipboardPixels.bgra(fromPNG:)`
+  in the worker, which hands it to ImageIO.
 - Process: `osmates mcp`, the agent's own process; its requests reach `osmatesd` as binary plists over XPC
   ([ADR-0007](adr/0007-ipc-contracts-and-wire-format.md)), where an `AgentGate` holds each to the person's grants,
   the profile and the lease ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)). The profile,
-  `read-only`, `operator` or `full`, lists 13, 35 or 40 tools, and `osmatesd` holds the session to it whatever
-  reaches it (`ToolOperations.swift`).
+  `read-only`, `operator` or `full`, lists 13, 35 or 40 tools, and `osmatesd` holds the session to it, bounded by
+  the profile the person set for the client, whatever reaches it (`ToolOperations.swift`). `osmates agent` runs the same
+  toolbox in its own process; its session is the client process `ClientLocator` finds above it, past macOS and the
+  login shells `/etc/shells` lists, held by the same `AgentGate`, and an unidentified caller opens none. A session
+  that ended acts on nothing
+  ([ADR-0143](adr/0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md)).
 - A crash costs that agent's session; in ImageIO, the machine.
 - Code execution runs as the person, in `osmates mcp`, or in the worker with the hypervisor entitlement for ImageIO.
-- Controls: XPC peer requirements on OSMates' team and each program's signing identifier; approvals and leases;
-  tool results as data ([ADR-0012](adr/0012-mcp-server.md) point 5).
-- Left: ImageIO decodes whichever format the bytes are until SF-10 part 3 limits it to PNG.
+- Controls: XPC peer requirements on OSMates' team and each program's signing identifier, and the hello's process
+  checked as OSMates' command-line tool; approvals and leases; tool results as data
+  ([ADR-0012](adr/0012-mcp-server.md) point 5). No typed `osmates agent` command takes a path of the Mac: images go
+  only to `~/Library/Caches/com.osmates.OSMates/agent`, a folder of 0700 refused as a link or another user's, each a
+  new 0600 file opened through no link under a name the command picks; `--image` is base64. `call` passes a tool's
+  paths of the Mac as MCP does (`vm_push`, `vm_pull`, `vm_run`, `vm_workspace_push`, `vm_workspace_diff`,
+  `vm_create`, `vm_import`), and `osmatesd` asks the person for each copy outside an allowed folder and for each file
+  to create or import from, as for MCP, so a client rule allowing `osmates agent *` allows asking for them
+  ([ADR-0143](adr/0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md)).
+- Left: ImageIO decodes whichever format the bytes are until SF-10 part 3 limits it to PNG. A client's rules for
+  its shell match `osmates agent`'s words, not the tool it reaches, so they bound nothing; agents sharing one client
+  process share its session; a shell outside macOS that `/etc/shells` does not list becomes the client, with a session
+  for each command ([ADR-0143](adr/0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md)).
 
 ### Other local users and processes
 

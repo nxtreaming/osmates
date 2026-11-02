@@ -97,7 +97,7 @@ public actor DaemonConnection {
         guard case .done = reply else { throw XPCTransportError.unexpectedReply("startAtLogin") }
     }
 
-    // `osmates mcp`'s: each session opens as its agent session first.
+    // `osmates mcp`'s and `osmates agent`'s: each session opens as its agent session first.
     public static func agentSession(build: String, _ hello: @escaping @Sendable () -> AgentSessionHello)
         -> DaemonConnection
     {
@@ -215,7 +215,9 @@ public actor DaemonConnection {
     func send(_ request: DaemonRequest, attachment: XPCObject? = nil) async throws -> Response {
         let build = build
         let (reply, attachment) = try await retrying(repeatable: request.isReadOnly) { session in
-            try await session.request(request, replyType: DaemonReply.self, attachment: attachment, build: build)
+            try await session.request(
+                request, replyType: DaemonReply.self, attachment: attachment, build: build,
+                cancellable: request.isReadOnly)
         }
         switch reply {
         case .failure(let error):

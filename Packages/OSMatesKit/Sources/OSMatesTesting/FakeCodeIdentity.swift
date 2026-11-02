@@ -26,6 +26,12 @@ public final class FakeCodeIdentity: CodeIdentityReader {
         return signature
     }
 
+    // OSMates' own command-line tool, the one program osmatesd opens agents' sessions for (ADR-0143).
+    public static let commandLineIdentifier = "com.osmates.OSMates.CLI"
+    public static let commandLine = team(
+        "/Applications/OSMates.app/Contents/Helpers/osmates", identifier: commandLineIdentifier, team: "OSMATES123",
+        organization: "OSMates")
+
     // Signatures as Security reads them from this Mac's programs.
     public static func team(
         _ path: String, identifier: String, team: String, organization: String, bundleName: String? = nil

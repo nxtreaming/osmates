@@ -40,16 +40,22 @@ public struct APIDocument: Codable, Hashable, Sendable {
         public var alternative: Alternative?
         // The statuses it adds to the common ones, by name.
         public var exitStatuses: [String]
+        // An `osmates agent` command's MCP tool, whose structured content it prints and whose error object, MCP's, it
+        // fails with; `toolArgument` for `agent call`, which runs the tool its first argument names (ADR-0143).
+        public var tool: String?
+
+        public static let toolArgument = "<tool>"
 
         public init(
             command: String, form: JSONForm?, output: JSONSchema? = nil, alternative: Alternative? = nil,
-            exitStatuses: [String]
+            exitStatuses: [String], tool: String? = nil
         ) {
             self.command = command
             self.form = form
             self.output = output
             self.alternative = alternative
             self.exitStatuses = exitStatuses
+            self.tool = tool
         }
     }
 
@@ -73,10 +79,10 @@ public struct APIDocument: Codable, Hashable, Sendable {
 
     public struct Tool: Codable, Hashable, Sendable {
         public var name: String
-        // Nil for a tool that answers with text or images only (ADR-0130 point 7).
-        public var output: JSONSchema?
+        // Its structured content's, which every tool has (ADR-0130 point 7, ADR-0143).
+        public var output: JSONSchema
 
-        public init(name: String, output: JSONSchema?) {
+        public init(name: String, output: JSONSchema) {
             self.name = name
             self.output = output
         }

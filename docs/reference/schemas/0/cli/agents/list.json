@@ -42,6 +42,14 @@
       ],
       "type": "string"
     },
+    "AgentProfile": {
+      "enum": [
+        "read-only",
+        "operator",
+        "full"
+      ],
+      "type": "string"
+    },
     "AgentScope": {
       "enum": [
         "observe",
@@ -53,6 +61,13 @@
         "snapshots",
         "lifecycle",
         "network"
+      ],
+      "type": "string"
+    },
+    "AgentSession.Transport": {
+      "enum": [
+        "mcp",
+        "command"
       ],
       "type": "string"
     },
@@ -87,6 +102,9 @@
         },
         "subject": {
           "$ref": "#/$defs/ApprovalSubject"
+        },
+        "transport": {
+          "$ref": "#/$defs/AgentSession.Transport"
         }
       },
       "required": [
@@ -97,7 +115,8 @@
         "sequence",
         "session",
         "state",
-        "subject"
+        "subject",
+        "transport"
       ],
       "type": "object"
     },
@@ -406,6 +425,9 @@
         "lastSeen": {
           "format": "date-time",
           "type": "string"
+        },
+        "profile": {
+          "$ref": "#/$defs/AgentProfile"
         }
       },
       "required": [

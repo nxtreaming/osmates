@@ -166,6 +166,7 @@ struct PermissionsView: View {
         switch failure.action {
         case .save: String(localized: "What the agent may do did not change")
         case .revoke: String(localized: "The permission was not revoked")
+        case .profile: String(localized: "The agent's profile did not change")
         }
     }
 }

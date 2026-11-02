@@ -126,8 +126,10 @@ public struct CloneRequest: Codable, Hashable, Sendable {
     public var name: String
     // Deleted once it stops.
     public var isEphemeral: Bool
-    // Stopped once this host process exits.
+    // Stopped once this host process exits; the person's only.
     public var ownerProcess: Int32?
+    // Stopped once the asking agent's session ends: osmatesd sets the session's process as the owner (ADR-0143).
+    public var boundToSession: Bool
     // Nil keeps the source's.
     public var clipboard: ClipboardSharing?
     // Nil keeps the source's; a throwaway run has none (ADR-0043), and neither has an agent's clone (ADR-0077).
@@ -143,7 +145,8 @@ public struct CloneRequest: Codable, Hashable, Sendable {
 
     public init(
         source: String, snapshot: String? = nil, name: String, isEphemeral: Bool = false, ownerProcess: Int32? = nil,
-        clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil, creator: String? = nil,
+        boundToSession: Bool = false, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil,
+        creator: String? = nil,
         preset: MachinePreset? = nil, recording: RecordingSetting? = nil, muted: Bool? = nil
     ) {
         self.source = source
@@ -151,6 +154,7 @@ public struct CloneRequest: Codable, Hashable, Sendable {
         self.name = name
         self.isEphemeral = isEphemeral
         self.ownerProcess = ownerProcess
+        self.boundToSession = boundToSession
         self.clipboard = clipboard
         self.shares = shares
         self.creator = creator

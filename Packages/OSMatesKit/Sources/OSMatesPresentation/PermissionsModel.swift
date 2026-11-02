@@ -33,7 +33,7 @@ public final class PermissionsModel {
     // A change that failed, which the window's alert words as a RecoverableFailure (ADR-0104).
     public struct Failure: Identifiable, Sendable {
         public enum Action: Hashable, Sendable {
-            case save, revoke
+            case save, revoke, profile
         }
 
         public let id = UUID()
@@ -114,6 +114,19 @@ public final class PermissionsModel {
             await load()
         } catch {
             failure = Failure(action: allowed ? .save : .revoke, error: error)
+        }
+    }
+
+    // The person's bound on every session of the client; nil until they set one, which bounds as full (ADR-0143).
+    public func profile(of client: String) -> AgentProfile? {
+        permissions.clients.first { $0.client.key == client }?.profile
+    }
+
+    public func setProfile(_ profile: AgentProfile, of client: String) async {
+        do {
+            permissions = try await access.setClientProfile(ClientProfileRequest(client: client, profile: profile))
+        } catch {
+            failure = Failure(action: .profile, error: error)
         }
     }
 

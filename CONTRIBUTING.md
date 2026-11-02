@@ -548,7 +548,7 @@ into the app's Info.plist by the last build phase), and the engine refuses memor
 | Code that calls an Apple framework | the adapter module for that framework |
 | Code on a Core Audio realtime thread | `OSMatesAudioRealtime`, in C and Objective-C, which the SDK's realtime-safe initializers need, and nothing that blocks: the target treats function-effect warnings as errors ([ADR-0099](docs/adr/0099-engine-machines-play-and-record-through-a-usb-audio-device.md)) |
 | Code that runs in a guest | `osmates-agent/` (Rust); its protocol changes with `OSMatesGuestAgent` and ADR-0032, except the bootstrap of ADR-0040 and `osmates-agent/tests/fixtures/bootstrap.json`, which stay as they are from the first release on |
-| An MCP tool | its definition in `OSMatesMCP/ToolDefinitions.swift`, which `ToolSchemaTests` checks, within the `tools/list` budget that `MCPStaticSurfaceTests` holds ([ADR-0120](docs/adr/0120-the-tool-list-has-a-size-budget-that-ci-holds.md)), the one kind of operation it may do (two for `vm_run`) in `ToolOperations.swift`, by which profiles list it, and the `AgentOperation` osmatesd classifies its requests as ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)), and the skill in `plugins/osmates` if it changes how tools are used |
+| An MCP tool | its definition in `OSMatesMCP/ToolDefinitions.swift`, which `ToolSchemaTests` checks, within the `tools/list` budget that `MCPStaticSurfaceTests` holds ([ADR-0120](docs/adr/0120-the-tool-list-has-a-size-budget-that-ci-holds.md)), the one kind of operation it may do (two for `vm_run`) in `ToolOperations.swift`, by which profiles list it, and the `AgentOperation` osmatesd classifies its requests as ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)); a computer-use tool also gets its `osmates agent` command in `OSMatesCLI/AgentScreenCommands.swift`, with its arguments built in `OSMatesMCP/AgentCommandLine.swift` and a row in `AgentCommandLineTests`, which `AgentCommandReferenceTests` checks against the reference; and the skill in `plugins/osmates`, within the 4,096 bytes `SkillTests` hold, if it changes how tools are used ([ADR-0143](docs/adr/0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md)) |
 | Code or data from another project that the app links, carries or downloads | a folder in `ThirdParty` with its license and notices unchanged, a README and `component.json` ([`ThirdParty/README.md`](ThirdParty/README.md)); code linked into anything OSMates ships must pass the license policy, which every build checks ([ADR-0087](docs/adr/0087-open-source-notices-and-sbom.md)) |
 | An error a person or an agent can act on | its words in `ServiceError.explanation` or the Domain cause, its steps as `RecoveryAction`, and how each surface runs them in `CommandLineRecovery`, `MCPRecovery` and the app's `RecoveryText`; no OSMates command, flag or tool in the words, which `ServiceWordsScanTests` checks ([ADR-0104](docs/adr/0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md)) |
 | Wiring, argument parsing, process lifetime | the executable target |
@@ -608,8 +608,14 @@ arguments and structured content, and the error codes are one API, versioned by 
   conforms to `CommandExitStatuses`. `make docs-reference` fails on a `--json` command that doesn't conform, on a
   `--help`, `-h`, `help` or `--version` of the built `osmates` that does not exit 0 with its text on standard output
   alone, and on a wrong command line that does not exit 64.
-- A new MCP tool gets a case in `ToolOutputs`, the schema of its structured content from the types it encodes;
-  `ToolOutputsTests` fails until it has one, and every MCP test validates the tool's results against it.
+- A new MCP tool gets a case in `ToolOutputs`, the schema of its structured content from the types it encodes, also
+  when its result holds an image; `ToolOutputsTests` fails until it has one, and every MCP test validates the tool's
+  results against it. The server leaves structured content out of a result with an image, but for a failure's
+  `error`, so its text says everything too.
+- An `osmates agent` command conforms to `AgentToolCommand`, which names its tool: its `--json` prints that tool's
+  structured content and its failures MCP's error object, `osmates api-reference` gives it the tool's output, and
+  statuses beyond the common ones come from `CommandExitStatuses`, as for the other commands
+  ([ADR-0143](docs/adr/0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md)).
 - The schemas come from the Codable types (`TypeSchema`): a new raw enum under an output is `CaseIterable`, an enum
   with associated values conforms to `EncodedCases` in its own file, and a type with hand-written Codable conforms to
   `SchemaDescribed` (`OSMatesAPI`): a Domain type in `DomainSchemas.swift`, an adapter's type in its own module.
