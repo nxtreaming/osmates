@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -15,8 +16,10 @@ const SYSTEM: &str = "Linux";
 #[cfg(target_os = "macos")]
 const SYSTEM: &str = "macOS";
 
-// The desktop needs a desktop image in Linux (LX-03) and an app in the user's session in macOS (MG-03).
+// In Linux the desktop is the session of the user at seat0's screen (ADR-0136); macOS needs an app in the user's
+// session (MG-03).
 pub fn spawn(params: &StartParams) -> Result<Spawned, RpcError> {
+    #[cfg(target_os = "macos")]
     if params.desktop {
         return Err(RpcError::unavailable(format!(
             "the agent cannot run programs on the desktop of the user at the screen in {SYSTEM} guests"
@@ -75,13 +78,33 @@ fn account(name: &str) -> Result<Account, RpcError> {
     Ok(account)
 }
 
-// A clean environment for the account the process runs as, in its home unless the request names a directory.
+// A clean environment for the account the process runs as, in its home unless the request names a directory. A
+// desktop program runs as the user at the screen, whom `user` then names, with the session's environment.
 fn prepare(command: &mut Command, params: &StartParams) -> Result<(), RpcError> {
     let current = Account::current()
         .map_err(|error| RpcError::system("cannot read the agent's account", &error))?;
-    let account = match &params.user {
-        Some(name) => account(name)?,
-        None => current.clone(),
+    #[cfg(target_os = "linux")]
+    let desktop = if params.desktop {
+        Some(crate::desktop::account_and_environment(
+            params.user.as_deref(),
+            &params.env,
+        )?)
+    } else {
+        None
+    };
+    #[cfg(not(target_os = "linux"))]
+    let desktop: Option<(Account, BTreeMap<String, String>)> = None;
+    let (account, environment) = match desktop {
+        Some(desktop) => desktop,
+        None => {
+            let account = match &params.user {
+                Some(name) => account(name)?,
+                None => current,
+            };
+            let mut environment = account_environment(&account);
+            environment.extend(params.env.clone());
+            (account, environment)
+        }
     };
     let directory = match &params.cwd {
         Some(directory) => directory.as_str(),
@@ -90,33 +113,45 @@ fn prepare(command: &mut Command, params: &StartParams) -> Result<(), RpcError> 
     };
     command
         .env_clear()
-        .env("PATH", DEFAULT_PATH)
-        .env("HOME", &account.home)
-        .env("USER", &account.name)
-        .env("LOGNAME", &account.name)
-        .env("SHELL", &account.shell)
-        .env("LANG", "C.UTF-8")
-        .envs(&params.env)
+        .envs(&environment)
         .current_dir(directory)
         // Own process group, so a timeout or a release reaches everything the process started.
         .process_group(0);
-    if account.uid != current.uid {
-        let groups = account
-            .groups()
-            .map_err(|error| RpcError::system("cannot read the account's groups", &error))?;
-        let (uid, gid) = (account.uid, account.gid);
-        // SAFETY: runs between fork and exec and makes only async-signal-safe system calls.
-        unsafe {
-            command.pre_exec(move || {
-                if libc::setgroups(groups.len() as _, groups.as_ptr()) != 0
-                    || libc::setgid(gid) != 0
-                    || libc::setuid(uid) != 0
-                {
-                    return Err(io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
+    drop_to(command, &account)
+}
+
+pub fn account_environment(account: &Account) -> BTreeMap<String, String> {
+    BTreeMap::from([
+        ("PATH".to_string(), DEFAULT_PATH.to_string()),
+        ("HOME".to_string(), account.home.clone()),
+        ("USER".to_string(), account.name.clone()),
+        ("LOGNAME".to_string(), account.name.clone()),
+        ("SHELL".to_string(), account.shell.clone()),
+        ("LANG".to_string(), "C.UTF-8".to_string()),
+    ])
+}
+
+// The command runs as `account`, with its groups, when the agent runs as another.
+pub fn drop_to(command: &mut Command, account: &Account) -> Result<(), RpcError> {
+    // SAFETY: geteuid cannot fail.
+    if account.uid == unsafe { libc::geteuid() } {
+        return Ok(());
+    }
+    let groups = account
+        .groups()
+        .map_err(|error| RpcError::system("cannot read the account's groups", &error))?;
+    let (uid, gid) = (account.uid, account.gid);
+    // SAFETY: runs between fork and exec and makes only async-signal-safe system calls.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::setgroups(groups.len() as _, groups.as_ptr()) != 0
+                || libc::setgid(gid) != 0
+                || libc::setuid(uid) != 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
     }
     Ok(())
 }
@@ -190,11 +225,9 @@ impl Group {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
 
-    #[test]
-    fn desktop_and_architecture_are_not_available() {
-        let params = |desktop, architecture| StartParams {
+    fn params(desktop: bool, architecture: Option<super::super::Architecture>) -> StartParams {
+        StartParams {
             id: crate::process::test_id(),
             again: false,
             argv: vec!["true".into()],
@@ -205,15 +238,24 @@ mod tests {
             timeout_ms: None,
             desktop,
             architecture,
-        };
-        for params in [
-            params(true, None),
-            params(false, Some(super::super::Architecture::X64)),
-        ] {
-            let error = spawn(&params).err().unwrap();
-            assert_eq!(error.code, RpcError::UNAVAILABLE);
-            assert!(error.message.ends_with(&format!("in {SYSTEM} guests")));
         }
+    }
+
+    #[test]
+    fn architecture_is_not_available() {
+        let error = spawn(&params(false, Some(super::super::Architecture::X64)))
+            .err()
+            .unwrap();
+        assert_eq!(error.code, RpcError::UNAVAILABLE);
+        assert!(error.message.ends_with(&format!("in {SYSTEM} guests")));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn desktop_is_not_available_in_macos() {
+        let error = spawn(&params(true, None)).err().unwrap();
+        assert_eq!(error.code, RpcError::UNAVAILABLE);
+        assert!(error.message.ends_with("in macOS guests"));
     }
 
     #[test]

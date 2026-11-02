@@ -5,6 +5,8 @@ mod archive;
 mod cf;
 mod clipboard;
 mod clock;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod desktop;
 mod disks;
 mod display;
 mod dragdrop;
