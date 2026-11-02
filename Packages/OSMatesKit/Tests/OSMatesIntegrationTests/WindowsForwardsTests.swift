@@ -105,14 +105,19 @@ extension IntegrationTests.Windows {
         let took = ContinuousClock.now - started
         #expect(took < .seconds(1), "a service on ::1 alone answered after \(took)")
         // How the Mac's read ended tells the host's side from the agent's: 0 is the end (FIN), ECONNRESET (54) the
-        // reset a refusal sends, EAGAIN (35) the client's timeout with neither.
-        let refusing = ContinuousClock.now
-        let ending = try LoopbackClient("127.0.0.1", port: 18008).ending()
+        // reset a refusal sends, EAGAIN (35) the client's timeout with neither. Ten connections: a stream released
+        // before its reset ran ended with the end three times in four (FX-75).
+        var endings: [Int32] = []
+        var slowest = Duration.zero
+        for _ in 0..<10 {
+            let refusing = ContinuousClock.now
+            endings.append(try LoopbackClient("127.0.0.1", port: 18008).ending())
+            slowest = max(slowest, ContinuousClock.now - refusing)
+        }
         print(
-            "Mac port 18008 to a closed guest port: the read ended with \(ending) "
-                + "(\(ending == 0 ? "the end" : String(cString: strerror(ending)))) after \(ContinuousClock.now - refusing)"
-        )
-        #expect(ending == ECONNRESET)
+            "Mac port 18008 to a closed guest port, ten connections: the reads ended with \(endings), "
+                + "the slowest after \(slowest)")
+        #expect(endings.allSatisfy { $0 == ECONNRESET }, "\(endings)")
         #expect(
             try await environment.eventually(timeout: .seconds(30)) {
                 try environment.run(environment.cli, "vm", "events", name).contains(

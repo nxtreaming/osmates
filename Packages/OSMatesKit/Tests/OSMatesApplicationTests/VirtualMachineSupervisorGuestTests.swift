@@ -291,6 +291,65 @@ import Testing
         #expect(notice?.revert?.name == nil && notice?.revert?.snapshot == nil)
     }
 
+    func followed(_ program: String, on machine: MachineConfiguration) async throws -> FollowedProcess {
+        try await supervisor.startFollowing(GuestProcessRequest([program]), in: machine.id, machine: machine.name)
+    }
+
+    // How long a guest's revert or restart would wait for the programs followed from the Mac (ADR-0131 point 10).
+    func waitForFollowed(_ machine: MachineConfiguration, upTo wait: Duration) async -> Duration {
+        let started = ContinuousClock.now
+        await supervisor.waitForFollowedPrograms(of: machine.id, upTo: wait)
+        return ContinuousClock.now - started
+    }
+
+    @Test func programsWhoseExitWasReadOrThatWereReleasedAreNotWaitedFor() async throws {
+        let machine = try await running()
+        control.guest.endless = ["build", "server"]
+        let build = try await followed("build", on: machine)
+        let server = try await followed("server", on: machine)
+        #expect(await waitForFollowed(machine, upTo: .milliseconds(300)) >= .milliseconds(300))
+
+        let completing = Task { try await build.complete(input: nil, outputLimit: 1024) }
+        control.guest.end(control.guest.startedProcesses[0], exitCode: 0)
+        #expect(try await completing.value.exitCode == 0)
+        try await server.signal(.kill)
+        try await server.release()
+
+        #expect(await waitForFollowed(machine, upTo: .seconds(5)) < .milliseconds(500))
+    }
+
+    // The worker answers `guestProcessLost` for a program its agent no longer holds, and the follower gives up there.
+    @Test func aProgramTheAgentNoLongerHoldsIsNotWaitedFor() async throws {
+        let machine = try await running()
+        control.guest.endless = ["server"]
+        let server = try await followed("server", on: machine)
+        #expect(await waitForFollowed(machine, upTo: .milliseconds(300)) >= .milliseconds(300))
+
+        let reason = "The guest agent connected again at 10:00:00: it restarted."
+        control.lostReason = reason
+        await #expect(throws: ServiceError.guestProcessLost(reason)) { _ = try await server.wait(upTo: .zero) }
+
+        #expect(await waitForFollowed(machine, upTo: .seconds(5)) < .milliseconds(500))
+    }
+
+    @Test func aMachineStartedAgainForgetsTheProgramsFollowedBefore() async throws {
+        let machine = try await running()
+        control.guest.endless = ["server"]
+        _ = try await followed("server", on: machine)
+        #expect(await waitForFollowed(machine, upTo: .milliseconds(300)) >= .milliseconds(300))
+
+        let stop = Task { [supervisor] in
+            _ = try? await supervisor.stop(machine.id, force: true, workspace: .take, discardingMemory: false)
+        }
+        try await eventually { control.powerOffCount > 0 }
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        world.launcher.exit(7)
+        await stop.value
+        try await world.run(machine, worker: FakeWorkerLauncher.firstWorker + 1)
+
+        #expect(await waitForFollowed(machine, upTo: .seconds(5)) < .milliseconds(500))
+    }
+
     @Test func aCloneHasNoGuestNotice() async throws {
         let machine = try await world.machine()
         _ = try await world.library.changeGuestNotice(of: machine.id) { $0.restarted(at: .now) }

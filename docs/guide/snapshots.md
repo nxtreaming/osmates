@@ -96,6 +96,7 @@ sudo osmates-agent host status --json
 - `snapshot` saves the disk; with `--memory` it saves the running machine as it is. Without `--name`, the snapshot is called `Asked by <account>, <date and time>`.
 - `revert` goes back to a snapshot that programs in the machine took, by its name or id. It saves the machine first as its snapshot policy says, answers, then turns the machine off and starts it again. Your snapshots and your agents' stay yours: programs in the machine neither list nor revert to them.
 - `restart` shuts the guest down and starts it cold, with the window and network it ran with. It waits for the guest's shutdown however long it takes, as Windows may install updates then. If you start, stop, suspend, revert or delete the machine meanwhile, it doesn't start by itself.
+- `vm exec`, or an agent's `vm_exec`, that ran `revert` or `restart` reports the command's exit. Once the command has its answer, OSMates waits up to 10 seconds for the programs followed from your Mac to end before the machine goes.
 - `status` says whether programs may ask, the machine's last revert, by anyone, and the last restart a program asked for. With the switch off it says only when the machine was reverted.
 - Exit codes: 0 done, 1 refused with the reason, 3 the machine was reverted while the command waited, 64 a mistake in the command, 69 the guest agent or OSMates did not answer. `--json` prints one object.
 - A program that waits in `snapshot --memory` comes back with exit 3 and the snapshot's name when you revert to that snapshot later.

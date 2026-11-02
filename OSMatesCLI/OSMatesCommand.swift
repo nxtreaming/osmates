@@ -139,17 +139,9 @@ func follow(_ job: JobStatus, in service: XPCVirtualMachineService, quiet: Bool 
         Task { try? await service.cancelJob(id) }
     }
     defer { interrupt.cancel() }
-    var status = job
-    var shown: String?
-    while !status.state.isFinal {
-        status = try await service.job(id, waiting: .seconds(30))
-        if !quiet, let progress = status.progress {
-            let line =
-                progress.message.description + (progress.fraction.map { String(format: " (%.0f%%)", $0 * 100) } ?? "")
-            if line != shown {
-                printError(line)
-                shown = line
-            }
+    let status = try await CommandLineJobFollower.follow(job, in: service) { line in
+        if !quiet {
+            printError(line)
         }
     }
     if status.state == .cancelled, interrupted.withLock({ $0 }) {

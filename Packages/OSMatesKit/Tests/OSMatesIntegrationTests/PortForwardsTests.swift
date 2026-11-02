@@ -217,9 +217,10 @@ extension IntegrationTests {
             let inUse = environment.failure(["vm", "set", name, "--forward", "18005"])
             #expect(inUse?.contains("127.0.0.1:18005 (tcp) is in use") == true, "\(inUse ?? "")")
 
-            // A guest port where nothing listens resets the connection and says why, once.
+            // A guest port where nothing listens resets each connection and says why, once (FX-75).
             _ = try set(name, "--forward", "18006:7999", environment: environment)
-            #expect(try LoopbackClient("127.0.0.1", port: 18006).ending() == ECONNRESET)
+            let endings = try (0..<10).map { _ in try LoopbackClient("127.0.0.1", port: 18006).ending() }
+            #expect(endings.allSatisfy { $0 == ECONNRESET }, "\(endings)")
             #expect(
                 try await environment.eventually {
                     try events(of: name, environment).contains(

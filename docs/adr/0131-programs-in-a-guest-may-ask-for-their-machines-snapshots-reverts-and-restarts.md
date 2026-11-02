@@ -21,6 +21,10 @@
     replays, and `agent-replies` gains the host's `host/next` replies;
   - point 6 of [ADR-0107](0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md):
     a machine's Agents pane gains Programs in This Machine.
+
+  Points 10 and 12 are amended on 2026-11-02 for roadmap FX-101, after group run 8, where the `vm exec` that ran
+  `osmates-agent host revert` ended with `machineStopping` on Debian 13 and Windows, since the machine went before its
+  follower read the exit.
 - Date: 2026-10-31
 - Evidence: the agent's tests (`host::tests` queue and notice tests, `fuzzing::tests::replays_every_corpus` over
   `osmates-agent/fuzz/corpus/agent_host_request`, `host::listen_windows::tests` and
@@ -35,10 +39,14 @@
   `GuestFieldsTests.aGuestSnapshotsNameIsMarked`,
   `MachineSettingsModelTests.programsInThisMachine`, `MachineSettingsUITests.testProgramsInThisMachine` (by hand),
   `VirtualMachineToolboxSnapshotTests.aSnapshotAProgramInTheGuestTookIsMarkedAndSaysSo`,
-  `WindowsSuitePlanTests.listsTheSuitesSteps`, `ThreatModelTests`; in the group run, `IntegrationTests.GuestRequests`
-  on library Debian 13 and Fedora 44 machines (its restart step checks a new boot and the notice; that the machine
-  comes back without a window when it ran without one only `VirtualMachineSupervisorGuestTests` checks), the Windows
-  suite's `guest-requests` step and the macOS suite's
+  `WindowsSuitePlanTests.listsTheSuitesSteps`, `ThreatModelTests`; for FX-101, `GuestHostRequestsTests`
+  (`aRevertLetsTheProgramThatAskedReportItsExit`, `aRestartLetsTheProgramThatAskedReportItsExit`,
+  `aProgramThatRunsOnHoldsTheRevertOnlyToItsBound`, `anAnswerThatWasNotDeliveredWaitsForNoProgram`) and
+  `VirtualMachineSupervisorGuestTests` (`programsWhoseExitWasReadOrThatWereReleasedAreNotWaitedFor`,
+  `aProgramTheAgentNoLongerHoldsIsNotWaitedFor`, `aMachineStartedAgainForgetsTheProgramsFollowedBefore`); in the group
+  run, `IntegrationTests.GuestRequests` on library Debian 13 and Fedora 44 machines (its restart step checks a new
+  boot and the notice; that the machine comes back without a window when it ran without one only
+  `VirtualMachineSupervisorGuestTests` checks), the Windows suite's `guest-requests` step and the macOS suite's
   `checksGuestRequests` on clones of the bases.
 
 ## Context
@@ -208,8 +216,12 @@ Platform facts:
       from every other origin, and needs the room of point 9. Guest reverts never push out the person's or a session's
       snapshots; the guest neither lists nor reverts to these;
     - once the machine is saved, `osmatesd` asks the worker to answer the caller ("Reverting dev to X. OSMates saved it
-      first, as its snapshot policy says.") and waits up to 3 seconds, then turns the machine off. The caller's process
-      goes away with the machine, but it got its answer first.
+      first, as its snapshot policy says.") and waits up to 3 seconds. Once the answer is delivered, it waits up to 10
+      seconds more for the guest programs that a caller on the Mac follows, through `vm exec`, `vm_exec`, a job or a
+      copy, to end and have their exit read, then turns the machine off. So the `vm exec` that ran the command reports
+      its status. A program stops counting once its exit is read, it is released, or the worker answers
+      `guestProcessLost` about it, which is how the worker reports a program its agent no longer holds and which ends
+      its follower. The caller's process goes away with the machine, but it got its answer first.
     - The revert runs in a task of `osmatesd`'s own, not inside the worker's request that relayed it, since the revert
       ends that worker. The worker's request returns once the answer is delivered, or with the refusal when the revert
       fails before it.
@@ -233,16 +245,16 @@ Platform facts:
       and the agent's reconnection; its caller asks again.
 
 12. **Restart.** Stop, then Start, as the person's would: a cold boot. In a task of its own, as a revert does,
-    `osmatesd` marks the machine restarting, records the notice, answers the caller "Restarting dev" through the
-    worker and waits up to 3 seconds, and asks the guest to shut down as `vm stop` does (ADR-0049, ADR-0060). There is no
-    time bound: Windows may install updates as it shuts down, and the machine shows the stop's
-    wait meanwhile. Once the worker has ended with the machine stopped, `osmatesd` starts it with its run's window and
-    network choice, through the launch gate and the room check, keeping a macOS machine's place as a revert does; a
-    start that is refused or fails leaves it stopped, and the event says why. The restart checks the machine's state
-    and the launch gate itself, before its answer. The mark refuses guest calls only. The person's and agents' start,
-    stop, force stop, suspend, revert and delete act as on any machine that is shutting down, and cancel the restart:
-    before its answer the caller is refused, "dev did not restart: a request from outside it came first."; after it,
-    nothing starts the machine again and no event is written.
+    `osmatesd` marks the machine restarting, records the notice, answers the caller "Restarting dev" through the worker
+    and waits up to 3 seconds, waits for the programs followed from the Mac as a revert does, and asks the guest to shut
+    down as `vm stop` does (ADR-0049, ADR-0060). There is no time bound: Windows may install updates as it shuts down,
+    and the machine shows the stop's wait meanwhile. Once the worker has ended with the machine stopped, `osmatesd`
+    starts it with its run's window and network choice, through the launch gate and the room check, keeping a macOS
+    machine's place as a revert does; a start that is refused or fails leaves it stopped, and the event says why. The
+    restart checks the machine's state and the launch gate itself, before its answer. The mark refuses guest calls only.
+    The person's and agents' start, stop, force stop, suspend, revert and delete act as on any machine that is shutting
+    down, and cancel the restart: before its answer the caller is refused, "dev did not restart: a request from outside
+    it came first."; after it, nothing starts the machine again and no event is written.
 
 13. **Limits.** The worker relays at most 10 calls a minute per machine (a bucket of 10, refilled one every 6
     seconds), one at a time. Past that, the worker refuses and says when to try again, and records one
@@ -284,6 +296,10 @@ Not chosen:
 - A file in the guest holding the notice: a disk revert brings back the old file; only the host's notice is true.
 - `%ProgramFiles%\OSMates` in `Path` as a variable: Microsoft documents no order in which sign-in expands variables
   inside `Path`, and the folder written out works the same.
+- Waiting only for the program that asked: the host knows the program it started, such as `sh`, and the agent names
+  the process that called, such as `osmates-agent` under `sudo`; nothing on the host ties the two. Every followed
+  program counts, and one that runs on holds the revert 10 seconds.
+- Waiting for jobs only: `vm exec` without `--detach` follows its program from the command line, with no job.
 
 ## Consequences
 
@@ -293,8 +309,10 @@ Not chosen:
   person's and sessions' snapshots are never pruned for the guest.
 - Guest snapshots and the saves before guest reverts take room on the Mac, up to Keep of each, and stop while the
   volume could not keep the 6 GiB floor beside the disk as it is.
-- A revert's caller gets its answer before the machine stops; programs in the reverted guest learn of the revert from
-  `osmates-agent host status`.
+- A revert's caller gets its answer before the machine stops, and a program a caller on the Mac follows, such as the
+  `vm exec` that ran the command, reports its exit first when it ends within 10 seconds. A followed program that runs
+  on holds a guest's revert or restart 10 seconds. What programs write during a revert's wait is in neither the save
+  nor the reverted disk. Programs in the reverted guest learn of the revert from `osmates-agent host status`.
 - A memory revert ends whatever was waiting in the guest with exit 3.
 - A restart lasts as long as the guest's shutdown. If `osmatesd` exits between the stop and the start, the machine
   stays stopped.

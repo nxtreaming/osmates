@@ -63,6 +63,8 @@ public actor VirtualMachineSupervisor {
         // The Mac's answer when a run with Rosetta started, and the guest's answer since (ADR-0134).
         var rosettaAtStart: RosettaAvailability?
         var rosettaGuest: RosettaGuest?
+        // The guest programs a caller on the Mac follows in this run (ADR-0131 point 10).
+        var followedPrograms: Set<String> = []
 
         // The pid it reported, or the one osmatesd launched.
         func isWorker(_ worker: Int32) -> Bool {
@@ -1894,6 +1896,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         } catch {
             throw ServiceError.invalidGuestRequest(String(describing: error))
         }
+        if case .releaseProcess(let process) = request {
+            records[id]?.followedPrograms.remove(process)
+        }
         reapExitedWorkers()
         // A program's follower hears why it can follow no more.
         if request.isRepeatable, let record = records[id], record.status.state.isFinal {
@@ -1902,7 +1907,40 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     + (record.status.detail.map { ": \($0)" } ?? "."))
         }
         let control = try await startedMachine(id, allowingPaused: request.continuesAProcess)
-        return try await guest(request, in: id, with: control)
+        let reply: GuestReply
+        do {
+            reply = try await guest(request, in: id, with: control)
+        } catch {
+            switch error {
+            // The worker reports a program its agent no longer holds as lost, and its follower stops there.
+            case ServiceError.noSuchGuestProcess, ServiceError.guestProcessLost:
+                if let process = Self.followedProcess(of: request) {
+                    records[id]?.followedPrograms.remove(process)
+                }
+            default:
+                break
+            }
+            throw error
+        }
+        switch (request, reply) {
+        case (.startProcess(_, let process, _), .process(let started)) where started.process == process:
+            records[id]?.followedPrograms.insert(process)
+        case (.waitForProcess(let process, _), .processState(let state)) where !state.isRunning:
+            records[id]?.followedPrograms.remove(process)
+        default:
+            break
+        }
+        return reply
+    }
+
+    private static func followedProcess(of request: GuestRequest) -> String? {
+        switch request {
+        case .writeInput(let process, _, _, _, _), .readOutput(let process, _, _, _, _),
+            .waitForProcess(let process, _), .signalProcess(let process, _), .releaseProcess(let process):
+            process
+        default:
+            nil
+        }
     }
 
     private func guest(_ request: GuestRequest, in id: VirtualMachineID, with control: any MachineControl)
@@ -5639,6 +5677,17 @@ extension VirtualMachineSupervisor {
     ) async -> Bool {
         guard let control = records[id]?.control else { return false }
         return (try? await withDeadline(wait) { try await control.answerGuest(call, answer) }) ?? false
+    }
+
+    // A guest's revert or restart waits here, so a caller on the Mac reads the exit of the program that asked (ADR-0131
+    // point 10).
+    public func waitForFollowedPrograms(of id: VirtualMachineID, upTo wait: Duration) async {
+        let deadline = SuspendingClock.now + wait
+        while let record = records[id], !record.followedPrograms.isEmpty, record.status.state != .stopping,
+            !record.status.state.isFinal, SuspendingClock.now < deadline, !Task.isCancelled
+        {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
     }
 
     // ADR-0079's revert with the save first under its own kind, and the answer between the save and the turn off.

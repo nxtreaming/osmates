@@ -12,10 +12,13 @@ import Testing
 
     var supervisor: VirtualMachineSupervisor { world.supervisor }
 
-    func requests(summary: Duration = .milliseconds(50)) async -> GuestHostRequests {
+    func requests(summary: Duration = .milliseconds(50), followers: Duration = .seconds(10)) async
+        -> GuestHostRequests
+    {
         let requests = GuestHostRequests(
             supervisor: supervisor, library: world.library, gate: world.updateGate, access: world.access, audit: audit,
-            timing: GuestHostRequests.Timing(answerWait: .seconds(3), refusalSummary: summary))
+            timing: GuestHostRequests.Timing(answerWait: .seconds(3), followersWait: followers, refusalSummary: summary)
+        )
         await supervisor.answerGuests(with: requests)
         return requests
     }
@@ -366,5 +369,105 @@ import Testing
         #expect(answer.status == .refused && answer.message.contains("could not be saved first"))
         #expect(world.control.guestAnswers.withLock { $0.isEmpty })
         #expect(world.control.powerOffCount == 0)
+    }
+
+    // `sh` running `command`, followed from the Mac to its exit as `vm exec --json` follows it.
+    func follow(_ command: String, on machine: MachineConfiguration) async throws
+        -> (program: String, follower: Task<GuestCommandResult, any Error>)
+    {
+        world.control.guest.endless = ["sh"]
+        let followed = try await supervisor.startFollowing(
+            GuestProcessRequest(["sh", "-c", command]), in: machine.id, machine: machine.name)
+        let program = try #require(world.control.guest.startedProcesses.last)
+        return (program, Task { try await followed.complete(input: nil, outputLimit: 1024) })
+    }
+
+    // A follower whose program goes with the machine hears why.
+    func expectLost(_ follower: Task<GuestCommandResult, any Error>) async {
+        let error = await #expect(throws: ServiceError.self) { _ = try await follower.value }
+        switch error {
+        case .machineStopping?, .guestProcessLost?:
+            break
+        default:
+            Issue.record("\(String(describing: error))")
+        }
+    }
+
+    @Test func aRevertLetsTheProgramThatAskedReportItsExit() async throws {
+        _ = await requests()
+        let machine = try await running()
+        try await allow()
+        _ = try await ask(.snapshot(name: "t1", memory: false), on: machine)
+        let (program, follower) = try await follow("sudo osmates-agent host revert t1", on: machine)
+
+        #expect(try await ask(.revert(snapshot: "t1"), on: machine) == nil)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(world.control.powerOffCount == 0, "the machine went while its program ran")
+        world.control.guest.end(program, exitCode: 0, output: Data("Reverting dev to t1.".utf8))
+
+        let result = try await follower.value
+        let exited = ContinuousClock.now
+        #expect(result.exitCode == 0 && result.standardOutput == Data("Reverting dev to t1.".utf8))
+        try await eventually { world.control.powerOffCount == 1 }
+        #expect(ContinuousClock.now - exited < .seconds(2), "the revert waited on for a program whose exit was read")
+        let order = world.control.guestOrder.withLock { $0 }
+        #expect(order.suffix(2) == ["answerGuest", "powerOff"], "\(order)")
+        world.launcher.exit(7)
+        try await eventually { try await world.library.machine(named: "dev").guestNotice?.revert?.by == .guest }
+    }
+
+    @Test func aRestartLetsTheProgramThatAskedReportItsExit() async throws {
+        _ = await requests()
+        let machine = try await running()
+        try await allow()
+        let (program, follower) = try await follow("sudo osmates-agent host restart", on: machine)
+
+        #expect(try await ask(.restart, on: machine) == nil)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(world.control.stopCount == 0, "the machine stopped while its program ran")
+        world.control.guest.end(program, exitCode: 0, output: Data("Restarting dev.".utf8))
+
+        #expect(try await follower.value.exitCode == 0)
+        let exited = ContinuousClock.now
+        try await eventually { world.control.stopCount > 0 }
+        #expect(ContinuousClock.now - exited < .seconds(2), "the restart waited on for a program whose exit was read")
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        world.launcher.exit(7)
+        try await eventually { try await restartEvents(of: machine) == ["restarted"] }
+    }
+
+    @Test func aProgramThatRunsOnHoldsTheRevertOnlyToItsBound() async throws {
+        _ = await requests(followers: .milliseconds(300))
+        let machine = try await running()
+        try await allow()
+        _ = try await ask(.snapshot(name: "t1", memory: false), on: machine)
+        let (_, follower) = try await follow("sleep infinity", on: machine)
+
+        let asked = ContinuousClock.now
+        #expect(try await ask(.revert(snapshot: "t1"), on: machine) == nil)
+        try await eventually { world.control.powerOffCount == 1 }
+        let held = ContinuousClock.now - asked
+        #expect(held >= .milliseconds(300) && held < .seconds(2), "the machine went \(held) after the call")
+        await expectLost(follower)
+        world.launcher.exit(7)
+        try await eventually { try await world.library.machine(named: "dev").guestNotice?.revert?.by == .guest }
+    }
+
+    // Without the answer the caller never ends, so nothing is waited for.
+    @Test func anAnswerThatWasNotDeliveredWaitsForNoProgram() async throws {
+        _ = await requests()
+        let machine = try await running()
+        try await allow()
+        _ = try await ask(.snapshot(name: "t1", memory: false), on: machine)
+        world.control.guestAnswerDelivers.withLock { $0 = false }
+        let (_, follower) = try await follow("sleep infinity", on: machine)
+
+        #expect(try await ask(.revert(snapshot: "t1"), on: machine) == nil)
+        let answered = ContinuousClock.now
+        try await eventually { world.control.powerOffCount == 1 }
+        #expect(ContinuousClock.now - answered < .seconds(2))
+        await expectLost(follower)
+        world.launcher.exit(7)
+        try await eventually { try await world.library.machine(named: "dev").guestNotice?.revert?.by == .guest }
     }
 }
