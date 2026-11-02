@@ -13,6 +13,7 @@ tar c src | osmates vm exec -i dev -- tar x -C /srv
 - Name the guest side `<machine>:<absolute path>`, as scp does. In Windows the path starts with its drive.
 - A destination that ends with a slash, or is a folder, gets the item under its own name.
 - Folders move as tar streams. Each file is checked by its SHA-256 at the other end.
+- A file with holes, such as a raw disk image, arrives in full, and its holes take room in the guest.
 - What's copied into a Linux or macOS guest belongs to root, unless `--owner` names another account.
 - `vm exec -i` streams input and output both ways, however large.
 

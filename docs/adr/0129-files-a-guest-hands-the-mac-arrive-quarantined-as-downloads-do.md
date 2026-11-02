@@ -9,10 +9,20 @@
   - point 12 of [ADR-0043](0043-shared-folders.md) and point 5 of [ADR-0045](0045-clipboard.md): a drag's and the
     clipboard's copies to the Mac are quarantined, take only the listed names and replace nothing;
   - Guest files and disks on the Mac in [the threat model](../threat-model.md#guest-files-and-disks-on-the-mac).
+  Amended by roadmap FX-95 and FX-97 (2026-11-02): the stream reaches bsdtar through a pipe with `F_SETNOSIGPIPE`, as
+  `ImageChild`'s input does, and bsdtar's standard error is read while it runs, through `ImageChild`'s `PipeDrain`,
+  now in `OSMatesApplication`. bsdtar 3.5.3 stops reading at the archive's end and at a stream it cannot read
+  (measured 2026-11-02); the write after that fails and the copy waits for bsdtar: a failure fails the copy with its
+  complaint, a clean end leaves the rest of the stream unread. A SIGPIPE no longer ends `osmatesd` or the worker.
+  Each caller waiting for bsdtar, and for its complaint, is answered, as a failed write may wait while a cancel does.
+  bsdtar reads on past an entry it refuses and names each on standard error, 184,939 bytes for 3,000 entries; read
+  only after it exited, a full pipe of them stopped bsdtar and the copy's write with it. The Mac's own packing, through
+  the same `TarProcess`, stopped writing the same way on 1,500 items it could not read. A failure keeps the first
+  64 KiB, read as UTF-8 with U+FFFD for bytes that are not, since bsdtar prints a guest's names as they are.
 - Date: 2026-10-31
-- Evidence: `GuestFileQuarantineTests`, `HostFilesFromGuestTests`, `HostPathTests`, `JobQueueTests`
-  (`pullsAFileAndAFolder`, `aPullWhereNoQuarantineIsKeptFails`, `runsInAThrowawayCloneAndDeletesIt`, the pushes),
-  `JobQueueClipboardTests`, `ClipboardFilesTests` (`copiesToTheMacFromTheGuest`, `aDragUnpacksFromTheGuest`,
+- Evidence: `GuestFileQuarantineTests`, `HostFilesFromGuestTests`, `PipeDrainTests`, `HostPathTests`,
+  `JobQueueTests` (`pullsAFileAndAFolder`, `aPullWhereNoQuarantineIsKeptFails`, `runsInAThrowawayCloneAndDeletesIt`, the
+  pushes), `JobQueueClipboardTests`, `ClipboardFilesTests` (`copiesToTheMacFromTheGuest`, `aDragUnpacksFromTheGuest`,
   `refusesLinksFromTheGuest`), `ClipboardSyncTests` (`filesFromTheGuestUnpackFromTheGuest`,
   `putsNoLinkTheGuestSentOnThePasteboard`), `VirtualMachineRunnerShareTests`, `WorkspaceSyncTests`,
   `RecordingExportWriterTests`, `GuestArchiveStreamTests`, `ToolSchemaTests`, `MCPStaticSurfaceTests` and

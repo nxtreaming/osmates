@@ -123,7 +123,14 @@ extension IntegrationTests.Windows {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let big = Data((0..<(20 << 20)).map { UInt8(truncatingIfNeeded: $0 &* 7) })
         try big.write(to: folder.appending(path: "dữ liệu.bin"))
-        var sent: [URL] = [folder]
+        // Made empty, then extended: APFS keeps that whole range a hole, which bsdtar packs as zeros (FX-96).
+        let hole = work.appending(path: "hole.bin")
+        let descriptor = open(hole.path, O_CREAT | O_WRONLY | O_CLOEXEC, 0o644)
+        try #require(descriptor >= 0)
+        let isAHole = ftruncate(descriptor, 1 << 20) == 0 && lseek(descriptor, 0, SEEK_HOLE) == 0
+        close(descriptor)
+        try #require(isAHole)
+        var sent: [URL] = [folder, hole]
         for (index, file) in ["Ghi chú.txt", "😀.txt", "plain.txt"].enumerated() {
             let url = work.appending(path: file)
             try Data("file \(index)".utf8).write(to: url)
@@ -141,9 +148,10 @@ extension IntegrationTests.Windows {
                 + "\"$f|$((Get-FileHash -LiteralPath $p).Hash.ToLower())\" }",
             in: environment
         ).split(whereSeparator: \.isNewline).map(String.init)
-        #expect(listed.count == 4, "\(listed)")
+        #expect(listed.count == 5, "\(listed)")
         #expect(listed.allSatisfy { $0.contains("\\OSMates Clipboard\\") }, "\(listed)")
         #expect(listed.first?.hasSuffix("|\(Self.sha256(big))") == true, "\(listed)")
+        #expect(listed.contains { $0.hasSuffix("\\hole.bin|\(Self.sha256(Data(count: 1 << 20)))") }, "\(listed)")
         #expect(listed.last?.hasSuffix("|\(Self.sha256(Data("file 2".utf8)))") == true, "\(listed)")
 
         // The guest's files come to a folder on the Mac with the same contents.
@@ -223,8 +231,8 @@ extension IntegrationTests.Windows {
         #expect(try environment.run(environment.cli, "vm", "info", name).contains("Clipboard: not shared with the Mac"))
 
         print(
-            "The clipboard took 1 MiB of text in \(textTime), and 20 MiB of files in \(filesTime) "
-                + "(\(Double(20 << 20) / 1e6 / Double(filesTime.components.seconds + 1)) MB/s or more).")
+            "The clipboard took 1 MiB of text in \(textTime), and 21 MiB of files in \(filesTime) "
+                + "(\(Double(21 << 20) / 1e6 / Double(filesTime.components.seconds + 1)) MB/s or more).")
 
         // The session helper ends a minute after its last request.
         try await Task.sleep(for: .seconds(75))
