@@ -13,14 +13,18 @@ protocol VirtualDisk: AnyObject {
 }
 
 extension VirtualDisk {
-    // The disk's ranges with data into `writer`, whose zero blocks it skips, then its size.
-    func copy(into writer: SparseFileWriter, size: UInt64? = nil) throws {
+    // The disk's ranges with data into `writer`, whose zero blocks it skips, then its size; `reporting` gets the bytes
+    // read so far.
+    func copy(into writer: SparseFileWriter, size: UInt64? = nil, reporting: ((UInt64) -> Void)? = nil) throws {
+        var read: UInt64 = 0
         for range in try allocatedRanges() {
             var offset = range.lowerBound
             while offset < range.upperBound {
                 let count = Int(min(UInt64(1 << 20), range.upperBound - offset))
-                try writer.write(try read(at: offset, count: count), at: offset)
+                try writer.write(try self.read(at: offset, count: count), at: offset)
                 offset += UInt64(count)
+                read += UInt64(count)
+                reporting?(read)
             }
         }
         try writer.finish(size: max(size ?? self.size, self.size))

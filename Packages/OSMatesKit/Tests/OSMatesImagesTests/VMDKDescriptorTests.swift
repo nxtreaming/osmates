@@ -106,6 +106,18 @@ import Testing
         #expect(vmx.disks.map(\.controller) == [.nvme, .sata, .scsi])
     }
 
+    // ADR-0147 point 2: a static address before a generated one, and none that is multicast.
+    @Test func readsEthernetAddresses() throws {
+        let both = try VMXFile(
+            ImportFixtures.vmx(macAddress: "00:50:56:00:00:01", generatedMACAddress: "00:0c:29:3e:4f:51"))
+        #expect(both.macAddress == MACAddress("00:50:56:00:00:01"))
+        let generated = try VMXFile(ImportFixtures.vmx(generatedMACAddress: "00:0c:29:3e:4f:51"))
+        #expect(generated.macAddress == MACAddress("00:0c:29:3e:4f:51"))
+        let multicast = try VMXFile(ImportFixtures.vmx(macAddress: "01:00:5e:00:00:01"))
+        #expect(multicast.macAddress == nil)
+        #expect(try VMXFile(ImportFixtures.vmx()).macAddress == nil)
+    }
+
     @Test func readsTheCheckpoint() throws {
         let vmx = try VMXFile(ImportFixtures.vmx(checkpoint: "Windows 11-1.vmss"))
         #expect(vmx.checkpointState == "Windows 11-1.vmss")
@@ -160,5 +172,47 @@ import Testing
 
     @Test func refusesMoreThanAMebibyte() throws {
         #expect(throws: ImportProblem.malformed(.settingsPlist)) { try MachinePlist(Data(count: (1 << 20) + 1)) }
+    }
+
+    // ADR-0147 point 4: a Backend of Apple says its boot system and, for macOS, its platform's data and auxiliary
+    // storage under Data/.
+    @Test func readsAnAppleBackendForMacOSAndLinux() throws {
+        let mac = try #require(try MachinePlist(ImportFixtures.applePlist(name: "Sonoma")))
+        #expect(mac.isApple && mac.operatingSystem == .macOS && !mac.bootsKernel)
+        #expect(mac.hardwareModel == Data("model".utf8) && mac.machineIdentifier == Data("identifier".utf8))
+        #expect(mac.auxiliaryStorage == "Data/AuxiliaryStorage" && mac.name == "Sonoma")
+        #expect(mac.cpuCount == 4 && mac.memorySize == 8 << 30 && mac.systemUUID == nil)
+        let linux = try #require(try MachinePlist(ImportFixtures.applePlist(system: "Linux")))
+        #expect(linux.operatingSystem == .linux && linux.hardwareModel == nil && linux.auxiliaryStorage == nil)
+        let kernel = try #require(try MachinePlist(ImportFixtures.applePlist(system: "Linux", kernel: "Data/Image")))
+        #expect(kernel.bootsKernel)
+        let qemu = try #require(try MachinePlist(ImportFixtures.machinePlist()))
+        #expect(!qemu.isApple && qemu.operatingSystem == nil)
+    }
+
+    @Test func readsNvmeReadOnlyAndMacAddress() throws {
+        let plist = try #require(
+            try MachinePlist(
+                ImportFixtures.applePlist(
+                    system: "Linux",
+                    drives: [.init("disk.img", nvme: true), .init("installer.iso", readOnly: true), .init(nil)],
+                    macAddress: "52:54:00:12:34:56")))
+        #expect(
+            plist.drives == [
+                MachinePlist.Drive(imageName: "disk.img", isDisk: true, controller: .nvme),
+                MachinePlist.Drive(imageName: "installer.iso", isDisk: false, controller: .virtio),
+                MachinePlist.Drive(imageName: nil, isDisk: false, controller: .virtio),
+            ])
+        #expect(plist.macAddress == MACAddress("52:54:00:12:34:56"))
+        let qemu = try #require(try MachinePlist(ImportFixtures.machinePlist(macAddress: "52:54:00:aa:bb:cc")))
+        #expect(qemu.macAddress == MACAddress("52:54:00:aa:bb:cc"))
+    }
+
+    @Test func refusesAnAuxiliaryStoragePathThatLeavesData() throws {
+        for path in ["../AuxiliaryStorage", "Sub/AuxiliaryStorage", "..", ""] {
+            #expect(throws: ImportProblem.malformed(.settingsPlist), "\(path)") {
+                try MachinePlist(ImportFixtures.applePlist(auxiliaryStorage: path))
+            }
+        }
     }
 }

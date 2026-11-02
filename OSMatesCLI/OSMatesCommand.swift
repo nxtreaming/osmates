@@ -130,22 +130,63 @@ func printError(_ message: String) {
     printNow(message, to: .standardError)
 }
 
-// Prints a job's progress to standard error until it ends; Control-C cancels it, and the command exits 130 (ADR-0031).
-func follow(_ job: JobStatus, in service: XPCVirtualMachineService, quiet: Bool = false) async throws -> JobStatus {
-    let id = job.id
-    let interrupted = Mutex(false)
-    let interrupt = onInterrupt {
-        interrupted.withLock { $0 = true }
-        Task { try? await service.cancelJob(id) }
+// Control-C pressed before osmatesd gave the job's id cancels the job once it does.
+final class JobInterrupt: Sendable {
+    private final class Pressed: Sendable {
+        let state = Mutex<(pressed: Bool, job: JobID?)>((false, nil))
     }
-    defer { interrupt.cancel() }
+
+    private let pressed: Pressed
+    private let source: any DispatchSourceSignal
+    private let service: XPCVirtualMachineService
+
+    init(_ service: XPCVirtualMachineService) {
+        let pressed = Pressed()
+        self.pressed = pressed
+        self.service = service
+        source = onInterrupt {
+            let job = pressed.state.withLock { state in
+                state.pressed = true
+                return state.job
+            }
+            if let job {
+                Task { try? await service.cancelJob(job) }
+            }
+        }
+    }
+
+    var wasPressed: Bool { pressed.state.withLock(\.pressed) }
+
+    func started(_ job: JobID) async {
+        let early = pressed.state.withLock { state in
+            state.job = job
+            return state.pressed
+        }
+        if early {
+            try? await service.cancelJob(job)
+        }
+    }
+
+    func end() {
+        source.cancel()
+    }
+}
+
+// Prints a job's progress to standard error until it ends; Control-C cancels it, and the command exits 130 (ADR-0031).
+func follow(
+    _ job: JobStatus, in service: XPCVirtualMachineService, quiet: Bool = false, interrupt: JobInterrupt? = nil
+) async throws -> JobStatus {
+    let own = interrupt == nil ? JobInterrupt(service) : nil
+    defer { own?.end() }
+    let interrupt = interrupt ?? own
+    await interrupt?.started(job.id)
     let status = try await CommandLineJobFollower.follow(job, in: service) { line in
         if !quiet {
             printError(line)
         }
     }
-    if status.state == .cancelled, interrupted.withLock({ $0 }) {
-        throw CommandLineFailure.interrupted(ServiceError.jobCancelled(id).explanation)
+    if status.state == .cancelled, interrupt?.wasPressed == true {
+        throw CommandLineFailure.interrupted(ServiceError.jobCancelled(job.id).explanation)
     }
     return status
 }

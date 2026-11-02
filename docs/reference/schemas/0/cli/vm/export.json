@@ -1,0 +1,40 @@
+{
+  "$defs": {
+    "DiskExportFormat": {
+      "enum": [
+        "raw",
+        "qcow2"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/vm/export.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "disk": {
+      "type": "integer"
+    },
+    "format": {
+      "$ref": "#/$defs/DiskExportFormat"
+    },
+    "machine": {
+      "type": "string"
+    },
+    "virtualSize": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "written": {
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "disk",
+    "format",
+    "machine",
+    "virtualSize",
+    "written"
+  ],
+  "type": "object"
+}

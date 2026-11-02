@@ -197,7 +197,10 @@ public struct FileMachineStore: MachineStore {
                 (original.hardwareModel, staging.hardwareModel),
                 (original.firmwareCode, staging.firmwareCode),
             ]
-            for (file, copy) in copies where FileManager.default.fileExists(atPath: file.path) {
+            let dataDisks = Self.dataDiskNumbers.map { number in
+                (files?.dataDisk(number) ?? original.dataDisk(number), staging.dataDisk(number))
+            }
+            for (file, copy) in copies + dataDisks where FileManager.default.fileExists(atPath: file.path) {
                 try DiskImageFile.copy(file, to: copy)
             }
             let tpm = files?.tpmState ?? original.tpmState
@@ -353,7 +356,9 @@ public struct FileMachineStore: MachineStore {
     // Disk images and installation files go through the trash (ADR-0053); small files, the answer file's password
     // among them, go at once.
     private func discard(_ files: [URL], of bundle: MachineBundle) {
-        let large = [bundle.rootDisk, bundle.auxiliaryStorage, bundle.installationMedia, bundle.restoreImage]
+        let large =
+            [bundle.rootDisk, bundle.auxiliaryStorage, bundle.installationMedia, bundle.restoreImage]
+            + Self.dataDiskNumbers.map(bundle.dataDisk)
         for file in files {
             if large.contains(file) {
                 try? trash.discard(file)
@@ -429,26 +434,33 @@ public struct FileMachineStore: MachineStore {
 
     // MARK: - Imports (ADR-0117)
 
-    // The disc stays in the bundle for the machine's life, so a saved state always finds the one it was saved with.
-    public func stageImport(
-        _ configuration: MachineConfiguration, firmware: UEFIFirmware, boot: WindowsBoot, clock: RealTimeClockOffset
-    ) async throws -> MachineBundle {
+    // The disc stays in the bundle for the machine's life, so a saved state always finds the one it was saved with. A
+    // macOS machine's platform files, like every disk, come from the import's child (ADR-0147).
+    public func stageImport(_ configuration: MachineConfiguration, windows: WindowsImportFirmware?) async throws
+        -> MachineBundle
+    {
         let staging = try await stage(configuration)
-        let written = [
-            staging.rootDisk, staging.configuration, staging.firmwareCode, staging.variableStore, staging.tpmState,
-            staging.realTimeClock, staging.agentDisc,
-        ]
+        let written =
+            [
+                staging.rootDisk, staging.configuration, staging.firmwareCode, staging.variableStore, staging.tpmState,
+                staging.realTimeClock, staging.agentDisc, staging.hardwareModel, staging.machineIdentifier,
+                staging.auxiliaryStorage,
+            ] + Self.dataDiskNumbers.map(staging.dataDisk)
         do {
             discard(Array(written.dropFirst(2)), of: staging)
-            try DiskImageFile.copy(firmware.code, to: staging.firmwareCode)
-            var variables = try FirmwareVariableStore(image: Data(contentsOf: firmware.variables))
-            variables.enrollSecureBoot()
-            variables.bootFirst(.windowsBootManager(boot), number: 0)
-            try variables.image().write(to: staging.variableStore)
-            // An empty folder: libtpms makes a new TPM at the first start.
-            try FileManager.default.createDirectory(at: staging.tpmState, withIntermediateDirectories: true)
-            try clock.encoded.write(to: staging.realTimeClock, options: .atomic)
-            try writeAgentDisc(to: staging.agentDisc)
+            if let windows {
+                try DiskImageFile.copy(windows.firmware.code, to: staging.firmwareCode)
+                var variables = try FirmwareVariableStore(image: Data(contentsOf: windows.firmware.variables))
+                variables.enrollSecureBoot()
+                variables.bootFirst(.windowsBootManager(windows.boot), number: 0)
+                try variables.image().write(to: staging.variableStore)
+                // An empty folder: libtpms makes a new TPM at the first start.
+                try FileManager.default.createDirectory(at: staging.tpmState, withIntermediateDirectories: true)
+                try windows.clock.encoded.write(to: staging.realTimeClock, options: .atomic)
+            }
+            if configuration.operatingSystem != .macOS {
+                try writeAgentDisc(to: staging.agentDisc)
+            }
         } catch {
             abandon(staging, written: written)
             if let error = error as? StorageError { throw error }
@@ -463,14 +475,21 @@ public struct FileMachineStore: MachineStore {
         return staging
     }
 
-    // This build's agent and the two scripts, volume OSMATES.
+    // disk-2.img to disk-16.img (ADR-0147 point 7).
+    static let dataDiskNumbers = 2...(1 + DataDisk.most)
+
+    // This build's agents and the scripts, volume OSMATES.
     func writeAgentDisc(to iso: URL) throws {
-        let agent = windowsGuestAgent
-        try DiscImage.write(to: iso, volumeName: WindowsAgentDisc.volumeName) { folder in
+        let (agent, linuxAgent) = (windowsGuestAgent, guestAgent)
+        try DiscImage.write(to: iso, volumeName: AgentDisc.volumeName) { folder in
             if let agent {
-                try FileManager.default.copyItem(at: agent, to: folder.appending(path: WindowsAgentDisc.agentFileName))
+                try FileManager.default.copyItem(at: agent, to: folder.appending(path: AgentDisc.agentFileName))
             }
-            for (name, contents) in WindowsAgentDisc.scripts {
+            if let linuxAgent {
+                try FileManager.default.copyItem(
+                    at: linuxAgent, to: folder.appending(path: AgentDisc.linuxAgentFileName))
+            }
+            for (name, contents) in AgentDisc.scripts {
                 try contents.write(to: folder.appending(path: name))
             }
         }
@@ -487,21 +506,35 @@ public struct FileMachineStore: MachineStore {
             try file.write(contentsOf: contents)
             try file.synchronize()
         } catch let error as DiscImageError {
-            throw StorageError.writeFailed(WindowsAgentDisc.defaultSaveName, error.reason)
+            throw StorageError.writeFailed(AgentDisc.defaultSaveName, error.reason)
         } catch {
-            throw StorageError.writeFailed(WindowsAgentDisc.defaultSaveName, error.localizedDescription)
+            throw StorageError.writeFailed(AgentDisc.defaultSaveName, error.localizedDescription)
         }
     }
 
-    // By the path the descriptor has, against the library's real path, both in the kernel's form.
+    // By the path the descriptor has, against the library's real path, both in the kernel's form. A file with another
+    // name is also in it when one of the library's files is that file: F_GETPATH gives a hard link's last looked-up
+    // name.
     public func isInLibrary(_ file: HandedFile) -> Bool {
+        let descriptor = file.handle.fileDescriptor
         var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-        guard fcntl(file.handle.fileDescriptor, F_GETPATH, &buffer) == 0,
+        guard fcntl(descriptor, F_GETPATH, &buffer) == 0,
             let root = realpath(library.path(percentEncoded: false), nil)
         else { return false }
         defer { Darwin.free(root) }
         let path = String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
-        return path.hasPrefix(String(cString: root) + "/")
+        if path.hasPrefix(String(cString: root) + "/") { return true }
+        var handed = stat()
+        guard fstat(descriptor, &handed) == 0, handed.st_nlink > 1 else { return false }
+        let files = FileManager.default.enumerator(
+            at: URL(filePath: String(cString: root), directoryHint: .isDirectory), includingPropertiesForKeys: nil)
+        while let url = files?.nextObject() as? URL {
+            var status = stat()
+            if lstat(url.path, &status) == 0, status.st_dev == handed.st_dev, status.st_ino == handed.st_ino {
+                return true
+            }
+        }
+        return false
     }
 
     // The person's user-data is theirs alone to read (ADR-0090).
@@ -797,6 +830,10 @@ public struct FileMachineStore: MachineStore {
                 }
             }
             try DiskImageFile.copy(bundle.rootDisk, to: staged.rootDisk)
+            for number in Self.dataDiskNumbers
+            where FileManager.default.fileExists(atPath: bundle.dataDisk(number).path) {
+                try DiskImageFile.copy(bundle.dataDisk(number), to: staged.dataDisk(number))
+            }
             // A Linux machine that never booted has no variable store yet, and only macOS has auxiliary storage.
             for (file, copy) in [
                 (bundle.variableStore, staged.variableStore), (bundle.auxiliaryStorage, staged.auxiliaryStorage),
@@ -897,6 +934,10 @@ public struct FileMachineStore: MachineStore {
         try await discardSuspension(of: id)
         // The reverted disk shares its data with the snapshot's until its machine starts (ADR-0053).
         try DiskImageFile.replace(bundle.rootDisk, withCopyOf: files.rootDisk, discard: trash.discard)
+        for number in Self.dataDiskNumbers where FileManager.default.fileExists(atPath: files.dataDisk(number).path) {
+            try DiskImageFile.replace(
+                bundle.dataDisk(number), withCopyOf: files.dataDisk(number), discard: trash.discard)
+        }
         if FileManager.default.fileExists(atPath: files.variableStore.path) {
             try DiskImageFile.replace(bundle.variableStore, withCopyOf: files.variableStore) {
                 try FileManager.default.removeItem(at: $0)
@@ -997,6 +1038,34 @@ public struct FileMachineStore: MachineStore {
         var status = stat()
         guard stat(bundle(for: id).rootDisk.path, &status) == 0 else { return nil }
         return DiskUsage(size: UInt64(max(status.st_size, 0)), allocated: UInt64(max(status.st_blocks, 0)) * 512)
+    }
+
+    public func dataDiskUsage(of id: VirtualMachineID, _ disks: [DataDisk]) async -> [DataDiskUsage] {
+        let bundle = bundle(for: id)
+        return disks.enumerated().map { index, disk in
+            var status = stat()
+            let found = stat(bundle.url.appending(path: disk.file).path, &status) == 0
+            return DataDiskUsage(
+                number: index + 2, size: found ? UInt64(max(status.st_size, 0)) : disk.size,
+                allocated: found ? UInt64(max(status.st_blocks, 0)) * 512 : 0, from: disk.from)
+        }
+    }
+
+    // MARK: - Exports (ADR-0147 point 8)
+
+    // A clone in the bundle, opened and unlinked at once: a cancel, a failure or a restart leaves nothing, and a clone
+    // left between the two goes with ADR-0124's leftovers.
+    public func cloneDiskForExport(of id: VirtualMachineID, disk number: Int, job: JobID) async throws -> FileHandle {
+        let bundle = bundle(for: id)
+        let disk = number == 1 ? bundle.rootDisk : bundle.dataDisk(number)
+        let clone = bundle.exportClone(job)
+        try? FileManager.default.removeItem(at: clone)
+        try DiskImageFile.copy(disk, to: clone)
+        let descriptor = open(clone.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        let code = errno
+        unlink(clone.path)
+        guard descriptor >= 0 else { throw StorageError.readFailed(clone.path, String(cString: strerror(code))) }
+        return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     }
 
     public func space(of id: VirtualMachineID) async -> MachineSpace? {
@@ -1114,7 +1183,8 @@ public struct FileMachineStore: MachineStore {
             let files =
                 (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
             for file in files where file.lastPathComponent.hasPrefix(".") {
-                guard ["incoming", "compacting", "growing"].contains(file.pathExtension) else { continue }
+                let isExport = file.lastPathComponent.hasPrefix(".export-") && file.pathExtension == "img"
+                guard isExport || ["incoming", "compacting", "growing"].contains(file.pathExtension) else { continue }
                 takeUp(file, bornBefore: startedAt)
             }
             let bundle = MachineBundle(url: url)

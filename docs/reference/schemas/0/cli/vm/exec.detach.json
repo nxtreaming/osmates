@@ -331,6 +331,32 @@
       ],
       "type": "object"
     },
+    "DataDisk": {
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file",
+        "from",
+        "size"
+      ],
+      "type": "object"
+    },
+    "DiskBus": {
+      "enum": [
+        "nvme"
+      ],
+      "type": "string"
+    },
     "DiskCompaction": {
       "properties": {
         "bytesWritten": {
@@ -352,6 +378,42 @@
         "elapsed",
         "extentsAfter",
         "extentsBefore"
+      ],
+      "type": "object"
+    },
+    "DiskExportFormat": {
+      "enum": [
+        "raw",
+        "qcow2"
+      ],
+      "type": "string"
+    },
+    "DiskExportResult": {
+      "properties": {
+        "disk": {
+          "type": "integer"
+        },
+        "format": {
+          "$ref": "#/$defs/DiskExportFormat"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "virtualSize": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "written": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "disk",
+        "format",
+        "machine",
+        "virtualSize",
+        "written"
       ],
       "type": "object"
     },
@@ -939,7 +1001,8 @@
         "hddExpanding",
         "hddPlain",
         "qcow2",
-        "raw"
+        "raw",
+        "asif"
       ],
       "type": "string"
     },
@@ -962,6 +1025,9 @@
             "$ref": "#/$defs/LeftBehind"
           },
           "type": "array"
+        },
+        "system": {
+          "$ref": "#/$defs/GuestOperatingSystem"
         }
       },
       "required": [
@@ -969,7 +1035,8 @@
         "format",
         "from",
         "identity",
-        "leftBehind"
+        "leftBehind",
+        "system"
       ],
       "type": "object"
     },
@@ -1009,7 +1076,8 @@
         "compact",
         "grow-disk",
         "workspace-push",
-        "workspace-diff"
+        "workspace-diff",
+        "export-disk"
       ],
       "type": "string"
     },
@@ -1303,6 +1371,25 @@
             "workspaceDiff"
           ],
           "type": "object"
+        },
+        {
+          "properties": {
+            "exported": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/DiskExportResult"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "exported"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -1533,6 +1620,15 @@
         },
         "creator": {
           "type": "string"
+        },
+        "dataDisks": {
+          "items": {
+            "$ref": "#/$defs/DataDisk"
+          },
+          "type": "array"
+        },
+        "diskBus": {
+          "$ref": "#/$defs/DiskBus"
         },
         "diskSize": {
           "minimum": 0,

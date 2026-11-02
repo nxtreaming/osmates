@@ -16,7 +16,7 @@ if arguments == [WindowsMediaReader.argument] {
     exit(WindowsMediaReader.answer())
 }
 if arguments.first == MachineImportReader.argument {
-    exit(MachineImportReader.answer(Array(arguments.dropFirst())))
+    exit(MachineImportReader.answer(Array(arguments.dropFirst()), diskutil: diskutil))
 }
 if arguments == ["--list-descriptors"] {
     var open: [Int32] = []

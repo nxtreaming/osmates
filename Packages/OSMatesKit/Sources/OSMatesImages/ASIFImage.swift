@@ -7,6 +7,18 @@ import Synchronization
 enum ASIFImage {
     static let diskutil = URL(filePath: "/usr/sbin/diskutil")
 
+    // An image read through a descriptor: diskutil reads only a path, so it is copied to `copy` first, beside the RAW
+    // it becomes, and the copy goes once converted or not (ADR-0090 point 6, ADR-0147 point 4).
+    static func convert(
+        from input: ImageInput, copy: URL, to disk: URL, diskutil: URL = diskutil, limit: UInt64? = nil,
+        stop: StopSignal?
+    ) throws {
+        defer { try? FileManager.default.removeItem(at: copy) }
+        try SparseFileWriter(creating: copy, stop: stop, limit: limit).copy(
+            from: input, short: DiskImageProblem.truncated)
+        try convert(copy, to: disk, diskutil: diskutil, stop: stop)
+    }
+
     static func convert(_ source: URL, to disk: URL, diskutil: URL = diskutil, stop: StopSignal?) throws {
         // With standard input empty, an encrypted image fails instead of asking for its passphrase.
         let arguments = ["image", "--stdinpassphrase", "create", "from", "--format", "RAW", source.path, disk.path]

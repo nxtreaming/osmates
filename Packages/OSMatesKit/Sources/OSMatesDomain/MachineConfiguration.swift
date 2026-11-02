@@ -70,8 +70,12 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     // The latest revert and the latest restart programs in the guest asked for, which the guest agent hears of;
     // absent is none (ADR-0131).
     public var guestNotice: GuestNotice?
-    // A Windows machine another app made, which a clone does not take (ADR-0117).
+    // A machine another app made, which a clone does not take (ADR-0117, ADR-0147).
     public var imported: ImportRecord?
+    // Disks after the root one, disk-2.img and on, which an import brought; nil is none (ADR-0147 point 7).
+    public var dataDisks: [DataDisk]?
+    // The bus of a Linux machine's disks on Virtualization.framework; nil is virtio (ADR-0147 point 2).
+    public var diskBus: DiskBus?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -112,7 +116,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         windowsDriversUndone: String? = nil,
         rosetta: Bool? = nil,
         guestNotice: GuestNotice? = nil,
-        imported: ImportRecord? = nil
+        imported: ImportRecord? = nil,
+        dataDisks: [DataDisk]? = nil,
+        diskBus: DiskBus? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -156,6 +162,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.rosetta = rosetta
         self.guestNotice = guestNotice
         self.imported = imported
+        self.dataDisks = dataDisks
+        self.diskBus = diskBus
         self.processor = processor ?? ProcessorModel.standard(for: engine)
     }
 
@@ -200,9 +208,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         spec.partitionGrowth = partitionGrowth.flatMap { $0.retries ? $0.diskSize : nil }
         // A throwaway clone ends when it stops, so it has nothing to suspend to (ADR-0064).
         spec.suspension = isEphemeral ? nil : bundle.suspension.url
-        // A macOS machine's agent installs from the share, an imported Windows machine's from its disc; once it
-        // answered in a run, the next cold boot is without them (ADR-0093 point 13, ADR-0117).
-        if operatingSystem == .windows, imported != nil {
+        // A macOS machine's agent installs from the share, an imported Windows or Linux machine's from its disc; once
+        // it answered in a run, the next cold boot is without them (ADR-0093 point 13, ADR-0117, ADR-0147).
+        if operatingSystem != .macOS, imported != nil {
             spec.guestToolsDisc = bundle.agentDisc
         }
         spec.setGuestTools(carriesGuestTools ? agentAnsweredInLastRun != true : nil)
@@ -210,7 +218,14 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var carriesGuestTools: Bool {
-        operatingSystem == .macOS || (operatingSystem == .windows && imported != nil)
+        operatingSystem == .macOS || imported != nil
+    }
+
+    // The root disk, then the data disks on its bus; the engine puts each on an NVMe controller of its own.
+    private func disks(in bundle: MachineBundle) -> [DiskSpec] {
+        let bus = operatingSystem == .linux ? diskBus : nil
+        return [DiskSpec(image: bundle.rootDisk, bus: bus)]
+            + (dataDisks ?? []).map { DiskSpec(image: bundle.url.appending(path: $0.file), bus: bus) }
     }
 
     private func bootSpec(in bundle: MachineBundle) -> VirtualMachineSpec {
@@ -223,7 +238,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
                 memorySize: memorySize,
                 boot: .uefi(UEFIBoot(variableStore: bundle.variableStore)),
                 machineIdentifierFile: bundle.machineIdentifier,
-                disks: [DiskSpec(image: bundle.rootDisk), DiskSpec(image: bundle.seed, readOnly: true)],
+                // An imported Linux machine has no seed: a new instance would change the person's system (ADR-0147).
+                disks: disks(in: bundle) + (imported == nil ? [DiskSpec(image: bundle.seed, readOnly: true)] : []),
                 network: network,
                 display: display,
                 serialConsoleLog: bundle.serialLog,
@@ -238,7 +254,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
                 boot: .macOS(
                     MacOSBoot(hardwareModel: bundle.hardwareModel, auxiliaryStorage: bundle.auxiliaryStorage)),
                 machineIdentifierFile: bundle.machineIdentifier,
-                disks: [DiskSpec(image: bundle.rootDisk)],
+                disks: disks(in: bundle),
                 network: network,
                 display: display,
                 guestSystem: operatingSystem
@@ -253,7 +269,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
                     FirmwareBoot(
                         code: bundle.firmwareCode, variables: bundle.variableStore, tpmState: bundle.tpmState,
                         realTimeClock: bundle.realTimeClock, processor: processor)),
-                disks: [DiskSpec(image: bundle.rootDisk)],
+                disks: disks(in: bundle),
                 network: network,
                 display: display,
                 serialConsoleLog: bundle.serialLog,
@@ -270,6 +286,14 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         try spec(in: MachineBundle(library: URL(filePath: "/"), id: id)).validate()
         guard diskSize >= Self.minimumDiskSize, diskSize % 512 == 0 else {
             throw MachineConfigurationError.invalidDiskSize(diskSize)
+        }
+        if let dataDisks {
+            guard dataDisks.count <= DataDisk.most,
+                dataDisks.enumerated().allSatisfy({ $1.file == MachineBundle.dataDiskName($0 + 2) && $1.isValid })
+            else { throw MachineConfigurationError.invalidDataDisks }
+        }
+        if diskBus != nil, operatingSystem != .linux {
+            throw MachineConfigurationError.invalidDataDisks
         }
         try snapshotPolicy.validate()
     }
@@ -427,8 +451,13 @@ public struct MachineBundle: Hashable, Sendable {
     public var tpmState: URL { url.appending(path: "tpm", directoryHint: .isDirectory) }
     // A Windows machine's real-time clock, as its offset from the Mac's UTC clock (ADR-0065).
     public var realTimeClock: URL { url.appending(path: "clock") }
-    // An imported Windows machine's OSMATES disc, written once at its import and never changed (ADR-0117).
+    // An imported machine's OSMATES disc, written once at its import and never changed (ADR-0117, ADR-0147).
     public var agentDisc: URL { url.appending(path: "agent.iso") }
+    // Disks after the root one, from 2 on (ADR-0147 point 7).
+    public func dataDisk(_ number: Int) -> URL { url.appending(path: Self.dataDiskName(number)) }
+    public static func dataDiskName(_ number: Int) -> String { "disk-\(number).img" }
+    // A clone of a disk an export reads, unlinked once opened (ADR-0147 point 8).
+    public func exportClone(_ job: JobID) -> URL { url.appending(path: ".export-\(job).img") }
     // In the bundle only while Windows installs.
     public var installationMedia: URL { url.appending(path: "install.iso") }
     public var answerFile: URL { url.appending(path: "unattend.iso") }
@@ -457,6 +486,34 @@ public struct MachineBundle: Hashable, Sendable {
     public var workspaceReturned: URL { workspaceFolder.appending(path: "returned", directoryHint: .isDirectory) }
 }
 
+// A disk an import brought besides the root one: its file in the bundle, its size and the source's entry
+// (ADR-0147 point 7).
+public struct DataDisk: Codable, Hashable, Sendable {
+    public var file: String
+    public var size: UInt64
+    public var from: String
+
+    public init(file: String, size: UInt64, from: String) {
+        self.file = file
+        self.size = size
+        self.from = from
+    }
+
+    // 15 come along; the engine attaches at most 27 NVMe controllers.
+    public static let most = ImportSurvey.mostOtherDisks
+
+    var isValid: Bool {
+        size >= 512 && size % 512 == 0 && size <= MachineConfiguration.maximumDiskSize && !from.isEmpty
+            && from.utf8.count <= ImportSurvey.maximumName
+    }
+}
+
+// The bus of a Linux machine's disks on Virtualization.framework where it is not virtio: NVMe, only on its generic
+// platform.
+public enum DiskBus: String, Codable, Hashable, Sendable, CaseIterable {
+    case nvme
+}
+
 // Machine names are also guest host names, so they follow the rules for a DNS label (RFC 1123).
 public enum MachineName {
     public static func validate(_ name: String) throws {
@@ -470,6 +527,7 @@ public enum MachineConfigurationError: Error, Equatable, Sendable {
     case invalidName(String)
     case invalidUser(String)
     case invalidDiskSize(UInt64)
+    case invalidDataDisks
     case newerVersion(Int)
     case unreadable(String)
 }
@@ -486,6 +544,9 @@ extension MachineConfigurationError: CustomStringConvertible {
         case .invalidDiskSize(let size):
             "\(size) bytes is not a valid disk size: use at least \(MachineConfiguration.minimumDiskSize) bytes, "
                 + "in whole 512-byte blocks."
+        case .invalidDataDisks:
+            "Its other disks are disk-2.img to disk-16.img in order, each of whole 512-byte blocks, on virtio or "
+                + "NVMe for Linux only."
         case .newerVersion(let version):
             "The machine was made by a newer OSMates (configuration version \(version)). Update OSMates to use it."
         case .unreadable(let reason):

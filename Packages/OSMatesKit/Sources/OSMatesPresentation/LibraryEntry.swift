@@ -31,6 +31,19 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         }
     }
 
+    // A job that writes one of its disks into a file, and how far it is (ADR-0147 point 8).
+    public struct Export: Hashable, Sendable {
+        public var job: JobID
+        public var fraction: Double
+        public var message: String
+
+        public init(job: JobID, fraction: Double = 0, message: String = "Exporting the disk") {
+            self.job = job
+            self.fraction = fraction
+            self.message = message
+        }
+    }
+
     // A creation's identifier is its machine's, so a selection stays on the machine when it joins the library.
     public var id: VirtualMachineID
     public var name: String
@@ -51,6 +64,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var isInLibrary: Bool
     // While its disk is compacted, a machine neither starts nor goes.
     public var compaction: Compaction?
+    // An export started from this app, which the machine may start during.
+    public var export: Export? = nil
     // The names osmatesd's ssh_config serves for a library machine (ADR-0056).
     public var ssh: SSHNames? = nil
     // What a stop waits for while Windows works on its shutdown (ADR-0060).
@@ -110,6 +125,11 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
 
     // A disk is compacted only while its machine is stopped (ADR-0053).
     public var canCompact: Bool { canStart }
+
+    // A disk is exported from a shut-down machine, not a suspended one (ADR-0147 point 8).
+    public var canExport: Bool { canStart && !isSuspended && export == nil }
+
+    public var diskCount: Int { 1 + (configuration?.dataDisks?.count ?? 0) }
 
     // What the library does of a failure's actions; the others are words (ADR-0104).
     public static let libraryActions: Set<RecoveryAction.Kind> = [
@@ -208,7 +228,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var neededFileKind: InstallationFileKind? {
         guard needsInstallationFile else { return nil }
         if creation?.request.image == MachineTemplate.linuxImage.id { return .diskImage }
-        if creation?.request.image == MachineTemplate.windowsImport.id { return .machine }
+        if creation.map({ MachineTemplate.isImport($0.request.image) }) == true { return .machine }
         return system == .windows ? .iso : .ipsw
     }
 

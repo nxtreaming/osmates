@@ -77,8 +77,11 @@ final class ImportTestFolder {
             inputs: inputs)
     }
 
-    func survey(chosen: String? = nil) throws -> MachineImportSurveyor.Found {
-        try MachineImportSurveyor.survey(named(chosen: chosen))
+    // The platform files' bounds stand in for Virtualization.framework's initializers, which MacPlatformFilesTests run.
+    func survey(chosen: String? = nil, macPlatform: MacPlatformFiles.Check = MacPlatformFiles.checkBounds) throws
+        -> MachineImportSurveyor.Found
+    {
+        try MachineImportSurveyor.survey(named(chosen: chosen), macPlatform: macPlatform)
     }
 
     func refusal(chosen: String? = nil) throws -> ImportProblem? {
@@ -88,6 +91,12 @@ final class ImportTestFolder {
         } catch let problem as ImportProblem {
             return problem
         }
+    }
+}
+
+extension MachineImportSurveyor.Source {
+    var reader: (any VirtualDisk)? {
+        if case .disk(let disk) = self { disk } else { nil }
     }
 }
 

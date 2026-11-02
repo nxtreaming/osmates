@@ -22,7 +22,7 @@ public enum MachineSource: String, Codable, Hashable, Sendable, CaseIterable {
     case installationMedia
     // An arm64 disk image the person hands over or names by an https URL (ADR-0090).
     case diskImage
-    // A Windows machine another Mac app made, whose folder or disk the person hands over (ADR-0117).
+    // A machine another Mac app made, whose folder or disk the person hands over (ADR-0117, ADR-0147).
     case otherApp
 }
 
@@ -75,14 +75,15 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         system != .linux
     }
 
-    // An imported Windows machine keeps its account, whose password OSMates may know for signing in.
+    // An imported machine keeps its account, whose password OSMates may know for signing in.
     public var needsPassword: Bool {
         system == .windows && source != .otherApp
     }
 
-    // cloud-init's user-data, which every Linux machine's seed can carry (ADR-0090).
+    // cloud-init's user-data, which every Linux machine's seed can carry (ADR-0090); an imported one has no seed
+    // (ADR-0147 point 3).
     public var takesUserData: Bool {
-        system == .linux
+        system == .linux && source != .otherApp
     }
 
     public var isDesktop: Bool {
@@ -90,7 +91,8 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     }
 
     public static func catalog(images: [GuestImage] = GuestImage.catalog) -> [MachineTemplate] {
-        images.map(cloudImage) + desktopTemplates(images: images) + [linuxImage, macOS, windows, windowsImport]
+        images.map(cloudImage) + desktopTemplates(images: images) + [linuxImage, macOS, windows]
+            + [windowsImport, linuxImport, macOSImport]
     }
 
     public static func named(_ id: String, in catalog: [MachineTemplate] = catalog()) -> MachineTemplate? {
@@ -161,6 +163,24 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         display: DisplaySpec(width: 2880, height: 1800, scale: 2), downloadSize: 0, unpackedSize: 0,
         installedSize: 24 << 30)
 
+    // What a request names to import another app's machine: osmatesd takes the template of the system its survey
+    // finds, one of `imports` (ADR-0147 point 1).
+    public static let importID = "import"
+
+    public static var imports: [MachineTemplate] { [windowsImport, linuxImport, macOSImport] }
+
+    public static func isImport(_ id: String) -> Bool {
+        id == importID || imports.contains { $0.id == id }
+    }
+
+    public static func imported(for system: GuestOperatingSystem) -> MachineTemplate {
+        switch system {
+        case .windows: windowsImport
+        case .linux: linuxImport
+        case .macOS: macOSImport
+        }
+    }
+
     // The Windows template's defaults and minimums; the disk is the source's (ADR-0117).
     public static let windowsImport = MachineTemplate(
         id: "windows-import", title: "Windows from Another App", system: .windows, engine: .hypervisor,
@@ -170,6 +190,24 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
             diskSize: MachineConfiguration.minimumDiskSize),
         display: windows.display,
         downloadSize: 0, unpackedSize: 0, installedSize: 0)
+
+    // A Linux display, on Virtualization.framework, which takes one pixel to a point (ADR-0147 point 2).
+    public static let linuxImport = MachineTemplate(
+        id: "linux-import", title: "Linux from Another App", system: .linux, engine: .virtualization,
+        source: .otherApp, defaults: MachineResources(cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30),
+        minimums: MachineResources(
+            cpuCount: MachineRequirements.linux.cpuCount, memorySize: MachineRequirements.linux.memorySize,
+            diskSize: MachineConfiguration.minimumDiskSize),
+        display: DisplaySpec(width: 1280, height: 800), downloadSize: 0, unpackedSize: 0, installedSize: 0)
+
+    // The macOS template's defaults and minimums; the disk is the source's (ADR-0147 point 1).
+    public static let macOSImport = MachineTemplate(
+        id: "macos-import", title: "macOS from Another App", system: .macOS, engine: .virtualization,
+        source: .otherApp, defaults: macOS.defaults,
+        minimums: MachineResources(
+            cpuCount: macOS.minimums.cpuCount, memorySize: macOS.minimums.memorySize,
+            diskSize: MachineConfiguration.minimumDiskSize),
+        display: macOS.display, downloadSize: 0, unpackedSize: 0, installedSize: 0)
 }
 
 extension MachineRequest {

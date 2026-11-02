@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import OSMatesDomain
 
@@ -47,29 +48,59 @@ final class NamedFiles {
         }
         return resolved.isEmpty ? nil : resolved.joined(separator: "/")
     }
+
+    // The first handed file another process holds a lock on, as Virtualization.framework holds a running machine's
+    // disk (ADR-0124's probe, ADR-0147 point 6).
+    func lockedFile() -> String? {
+        for name in handed {
+            guard let descriptor = inputs[name]?.descriptor else { continue }
+            if flock(descriptor, LOCK_SH | LOCK_NB) != 0 {
+                if errno == EWOULDBLOCK { return name }
+                continue
+            }
+            flock(descriptor, LOCK_UN)
+        }
+        return nil
+    }
 }
 
-// What an import finds in another app's machine, from the handed files alone (ADR-0117): the layout and the chosen
-// file decide the disk, its chain and state decide whether it can come in, and its boot check whether it is Windows
-// for Arm.
+// What an import finds in another app's machine, from the handed files alone (ADR-0117, ADR-0147): the layout and the
+// chosen file decide the disks, their chains and states whether they can come in, and the boot disk's check which
+// system it is.
 enum MachineImportSurveyor {
+    // A disk the conversion reads: one OSMates reads, or an ASIF image that diskutil converts.
+    enum Source {
+        case disk(any VirtualDisk)
+        case asif(ImageInput)
+    }
+
     struct Found {
         var survey: ImportSurvey
-        var disk: any VirtualDisk
+        var disk: Source
+        // In the survey's order of its other disks.
+        var others: [Source]
+        var platform: MacPlatformSource?
     }
 
     private struct Candidate {
         var name: String
         var controller: ImportController?
-        // Named by the settings, so that it is listed as staying behind when not imported.
-        var named: Bool
     }
 
-    static func survey(_ files: NamedFiles) throws(ImportProblem) -> Found {
+    // A VM.bundle's names, as Apple's sample writes them (ADR-0147 point 4).
+    static let hardwareModel = "HardwareModel"
+    static let machineIdentifier = "MachineIdentifier"
+    static let auxiliaryStorage = "AuxiliaryStorage"
+    static let bundleDisk = "Disk.img"
+
+    static func survey(_ files: NamedFiles, macPlatform: MacPlatformFiles.Check = MacPlatformFiles.check)
+        throws(ImportProblem) -> Found
+    {
         let entries = files.entries
         if let open = entries.first(where: { $0.split(separator: "/").contains { $0.hasSuffix(".lck") } }) {
             throw .stillOpen(file: open)
         }
+        if let locked = files.lockedFile() { throw .stillOpen(file: locked) }
         let chosen = files.chosen
         let topLevel = entries.filter { !$0.contains("/") && files.has($0) }
         var vmxNames = topLevel.filter { $0.lowercased().hasSuffix(".vmx") }
@@ -82,81 +113,217 @@ enum MachineImportSurveyor {
             files.has(MachinePlist.fileName)
             ? try MachinePlist(read(MachinePlist.fileName, files, .settingsPlist)) : nil
         if vmx != nil, plist != nil { throw .severalMachines }
+        let isVMBundle =
+            vmx == nil && plist == nil
+            && [hardwareModel, machineIdentifier, auxiliaryStorage].allSatisfy(files.has)
         if let vmx {
             if let state = vmx.checkpointState, files.resolve(state, from: vmxNames[0]).map(entries.contains) == true {
                 throw .suspended
             }
         }
-        if entries.contains(where: { $0.lowercased().hasSuffix(".vmss") }) { throw .suspended }
+        // Virtualization.framework restores a saved state only on the Mac that wrote it.
+        let saved = entries.contains {
+            let lower = $0.lowercased()
+            return lower.hasSuffix(".vmss") || lower.hasSuffix(".vzvmsave")
+        }
+        if saved || plist?.isApple == true && entries.contains("Data/vmstate") { throw .suspended }
+        if plist?.bootsKernel == true { throw .unsupported(.kernelBoot) }
 
         let layout: ImportLayout
         var candidates: [Candidate] = []
+        // The settings name the disks in their order, the machine's first.
+        var ordered = false
         let chosenDisk = chosen.flatMap { name -> String? in
             let lower = name.lowercased()
             return lower.hasSuffix(".vmx") || name == MachinePlist.fileName ? nil : name
         }
         if let plist {
             layout = .machinePlist
-            candidates = plist.drives.filter(\.isDisk).map {
-                Candidate(name: "Data/\($0.imageName)", controller: $0.controller, named: true)
+            ordered = true
+            candidates = plist.drives.filter(\.isDisk).compactMap { drive in
+                drive.imageName.map { Candidate(name: "Data/\($0)", controller: drive.controller) }
             }
         } else if let vmx, let name = vmxNames.first {
             layout = .vmx
             if vmx.namesDevices {
+                ordered = true
                 candidates = vmx.disks.compactMap { disk in
-                    files.resolve(disk.file, from: name).map {
-                        Candidate(name: $0, controller: disk.controller, named: true)
-                    }
+                    files.resolve(disk.file, from: name).map { Candidate(name: $0, controller: disk.controller) }
                 }
             } else {
-                candidates = try vmdkLeaves(files).map { Candidate(name: $0, controller: nil, named: false) }
+                candidates = try vmdkLeaves(files).map { Candidate(name: $0, controller: nil) }
             }
         } else if !hddFolders(files).isEmpty {
             layout = .hddFolder
-            candidates = hddFolders(files).map { Candidate(name: $0, controller: nil, named: false) }
+            candidates = hddFolders(files).map { Candidate(name: $0, controller: nil) }
+        } else if isVMBundle {
+            layout = .vmBundle
+            ordered = files.has(bundleDisk)
+            let disks = try looseDisks(files).filter { $0 != bundleDisk }
+            candidates = ((ordered ? [bundleDisk] : []) + disks).map { Candidate(name: $0, controller: nil) }
         } else {
             layout = .disk
-            candidates = try looseDisks(files).map { Candidate(name: $0, controller: nil, named: false) }
+            candidates = try looseDisks(files).map { Candidate(name: $0, controller: nil) }
         }
         if let chosenDisk {
             let controller = candidates.first { $0.name == chosenDisk }?.controller
-            candidates = [Candidate(name: chosenDisk, controller: controller, named: false)]
+            candidates = [Candidate(name: chosenDisk, controller: controller)]
+            ordered = true
+        }
+        // The current state of a disk with layers is in them, which nothing here reads as blocks (ADR-0147 point 6).
+        for candidate in candidates where hasLayers(candidate.name, entries) {
+            throw .unsupported(.layeredImage)
         }
 
-        var opened: [(Candidate, any VirtualDisk, WindowsBoot)] = []
+        // An ASIF disk is read only once converted: its settings say its system (ADR-0147 point 1).
+        let settingsSystem: GuestOperatingSystem? = isVMBundle ? .macOS : plist?.operatingSystem
+        var root: (index: Int, source: Source, boot: ImportedBoot?)?
         var firstProblem: ImportProblem?
-        var linuxHint: (ImportProblem.NotWindowsHint, String)?
-        for candidate in candidates {
+        for (index, candidate) in candidates.enumerated() {
             do throws(ImportProblem) {
-                let (disk, format) = try open(candidate.name, files)
-                let boot = try windowsBoot(of: disk, format: format, name: candidate.name, hint: &linuxHint)
-                opened.append((candidate, disk, boot))
-                // The settings' first Windows disk is the machine's.
-                if layout != .disk || chosenDisk != nil { break }
-            } catch {
-                switch error {
-                case .notWindows: break
-                default: firstProblem = firstProblem ?? error
+                let (source, _) = try open(candidate.name, files)
+                let boot: ImportedBoot?
+                switch source {
+                case .disk(let disk):
+                    let encrypted = (disk as? VMDKDisk)?.encrypted == true
+                    boot = try detect(disk, encrypted: encrypted, name: candidate.name)
+                case .asif:
+                    guard settingsSystem != nil else { throw .unsupported(.asifAlone) }
+                    boot = nil
                 }
+                // The settings' first disk that starts a system is the machine's; among loose disks only one may.
+                guard root == nil else { throw .severalSystemDisks }
+                root = (index, source, boot)
+                if ordered { break }
+            } catch {
+                if error == .severalSystemDisks { throw error }
+                if firstProblem == nil, !Self.isNothingStarts(error) { firstProblem = error }
             }
         }
-        guard let first = opened.first else {
+        guard let root else {
             if let firstProblem { throw firstProblem }
-            throw .notWindows(linuxHint?.0, file: linuxHint?.1)
+            throw .nothingStarts(file: candidates.count == 1 ? candidates[0].name : nil)
         }
-        guard opened.count == 1 else { throw .severalWindowsDisks }
-        let (candidate, disk, boot) = first
-        return Found(
-            survey: try survey(
-                files, layout: layout, vmx: vmx, plist: plist, candidate: candidate, disk: disk, boot: boot,
-                others: candidates.filter { $0.named && $0.name != candidate.name }.map(\.name)),
-            disk: disk)
+        let system = root.boot?.system ?? settingsSystem ?? .linux
+        let others = chosenDisk == nil ? candidates.enumerated().filter { $0.offset != root.index }.map(\.element) : []
+        return try survey(
+            files, layout: layout, vmx: vmx, plist: plist, root: candidates[root.index], source: root.source,
+            boot: root.boot, system: system, others: others, macPlatform: macPlatform)
+    }
+
+    private static func isNothingStarts(_ problem: ImportProblem) -> Bool {
+        if case .nothingStarts = problem { true } else { false }
+    }
+
+    // `<entry>.<name>.asif` beside the entry.
+    static func hasLayers(_ entry: String, _ entries: [String]) -> Bool {
+        let prefix = entry + "."
+        return entries.contains { $0.count > prefix.count + 5 && $0.hasPrefix(prefix) && $0.hasSuffix(".asif") }
+    }
+
+    private static func detect(_ disk: any VirtualDisk, encrypted: Bool, name: String) throws(ImportProblem)
+        -> ImportedBoot
+    {
+        let read: EFIBootCheck.Read = { offset, count in try disk.read(at: offset, count: count) }
+        do throws(ImportProblem) {
+            return try ImportBootCheck.detect(size: disk.size, read: read, file: name)
+        } catch {
+            // A VMDK whose descriptor carries keys is read only when its data starts Windows (ADR-0117 point 6).
+            if encrypted { throw .encrypted }
+            throw error
+        }
     }
 
     private static func survey(
-        _ files: NamedFiles, layout: ImportLayout, vmx: VMXFile?, plist: MachinePlist?, candidate: Candidate,
-        disk: any VirtualDisk, boot: WindowsBoot, others: [String]
-    ) throws(ImportProblem) -> ImportSurvey {
+        _ files: NamedFiles, layout: ImportLayout, vmx: VMXFile?, plist: MachinePlist?, root: Candidate,
+        source: Source, boot: ImportedBoot?, system: GuestOperatingSystem, others: [Candidate],
+        macPlatform: MacPlatformFiles.Check
+    ) throws(ImportProblem) -> Found {
+        var savedStates = 0
+        var snapshots = 0
+        let disk: ImportedDisk
+        switch source {
+        case .disk(let reader):
+            let found = try imported(reader, name: root.name, controller: root.controller)
+            disk = found.disk
+            snapshots = found.snapshots
+            savedStates = found.savedStates
+        case .asif(let input):
+            disk = asif(input, name: root.name, controller: root.controller)
+        }
+        savedStates += files.entries.count { $0.lowercased().hasSuffix(".vmsn") }
+
+        // The settings' other disks, or, from a folder whose settings name none, its other disk files; never beside a
+        // chosen disk. Each comes along whatever it holds; one that does not read, or past 15, stays behind
+        // (ADR-0147 point 7).
+        var otherDisks: [ImportedDisk] = []
+        var otherSources: [Source] = []
+        var unread: [String] = []
+        for other in others {
+            guard otherDisks.count < ImportSurvey.mostOtherDisks else {
+                unread.append(other.name)
+                continue
+            }
+            do throws(ImportProblem) {
+                let (source, _) = try open(other.name, files)
+                switch source {
+                case .disk(let reader):
+                    otherDisks.append(try imported(reader, name: other.name, controller: other.controller).disk)
+                case .asif(let input):
+                    otherDisks.append(asif(input, name: other.name, controller: other.controller))
+                }
+                otherSources.append(source)
+            } catch {
+                unread.append(other.name)
+            }
+        }
+
+        var platform: MacPlatformSource?
+        var digest: String?
+        if system == .macOS {
+            let found = try macPlatformSource(files, layout: layout, plist: plist)
+            digest = try macPlatform(found)
+            platform = found
+        }
+        var systemUUID: UUID?
+        var origin: UUIDOrigin?
+        if system == .windows {
+            if let uuid = vmx?.systemUUID {
+                (systemUUID, origin) = (uuid, .vmx)
+            } else if let plist, !plist.uuidOverridden, let uuid = plist.systemUUID {
+                (systemUUID, origin) = (uuid, .settingsPlist)
+            }
+        }
+        let hasTPM =
+            vmx?.hasTPM == true || plist?.hasTPM == true
+            || files.entries.contains { $0.lowercased().hasPrefix("data/tpm") }
+        var leftBehind: [LeftBehind] = []
+        switch system {
+        case .windows: leftBehind += [.tpm(known: hasTPM), .firmwareVariables]
+        case .linux: leftBehind += (hasTPM ? [.tpm(known: true)] : []) + [.firmwareVariables]
+        case .macOS: break
+        }
+        if snapshots > 0 { leftBehind.append(.snapshots(snapshots)) }
+        if savedStates > 0 { leftBehind.append(.savedStates(savedStates)) }
+        if !unread.isEmpty { leftBehind.append(.otherDisks(Array(unread.prefix(ImportSurvey.maximumOtherDisks)))) }
+        leftBehind += [.guestTools, .appSettings]
+        let base = (files.sourceName as NSString).deletingPathExtension
+        return Found(
+            survey: ImportSurvey(
+                layout: layout, system: system, sourceName: files.sourceName,
+                suggestedName: MachineImportName.from(vmx?.displayName ?? plist?.name ?? base, system: system),
+                disk: disk, otherDisks: otherDisks, systemUUID: systemUUID, uuidOrigin: origin,
+                macAddress: system == .linux ? vmx?.macAddress ?? plist?.macAddress : nil, platformDigest: digest,
+                cpuCount: vmx?.cpuCount ?? plist?.cpuCount, memorySize: vmx?.memorySize ?? plist?.memorySize,
+                settingsEncrypted: vmx?.isEncrypted == true, boot: boot, savedStates: savedStates,
+                leftBehind: leftBehind),
+            disk: source, others: otherSources, platform: platform)
+    }
+
+    // A disk's sizes, and its snapshots and saved states below its current state.
+    private static func imported(_ disk: any VirtualDisk, name: String, controller: ImportController?)
+        throws(ImportProblem) -> (disk: ImportedDisk, snapshots: Int, savedStates: Int)
+    {
         let format: ImportFormat
         var snapshots = 0
         var savedStates = 0
@@ -183,7 +350,6 @@ enum MachineImportSurveyor {
             format = .raw
             sparseOnly = false
         }
-        savedStates += files.entries.count { $0.lowercased().hasSuffix(".vmsn") }
         let estimate: UInt64
         do {
             estimate = try disk.allocatedBytes()
@@ -192,42 +358,65 @@ enum MachineImportSurveyor {
         } catch {
             throw .malformed(.survey)
         }
-        var systemUUID: UUID?
-        var origin: UUIDOrigin?
-        if let uuid = vmx?.systemUUID {
-            (systemUUID, origin) = (uuid, .vmx)
-        } else if let plist, !plist.uuidOverridden, let uuid = plist.systemUUID {
-            (systemUUID, origin) = (uuid, .settingsPlist)
-        }
-        let hasTPM =
-            vmx?.hasTPM == true || plist?.hasTPM == true
-            || files.entries.contains { $0.lowercased().hasPrefix("data/tpm") }
-        var leftBehind: [LeftBehind] = [.tpm(known: hasTPM), .firmwareVariables]
-        if snapshots > 0 { leftBehind.append(.snapshots(snapshots)) }
-        if savedStates > 0 { leftBehind.append(.savedStates(savedStates)) }
-        if !others.isEmpty { leftBehind.append(.otherDisks(Array(others.prefix(ImportSurvey.maximumOtherDisks)))) }
-        leftBehind += [.guestTools, .appSettings]
-        let base = (files.sourceName as NSString).deletingPathExtension
-        return ImportSurvey(
-            layout: layout, sourceName: files.sourceName,
-            suggestedName: MachineImportName.from(vmx?.displayName ?? plist?.name ?? base),
-            disk: ImportedDisk(
-                format: format, file: candidate.name, snapshotsBelow: snapshots, virtualSize: disk.size,
-                estimate: min(estimate, disk.size), sparseOnly: sparseOnly, controller: candidate.controller),
-            systemUUID: systemUUID, uuidOrigin: origin, cpuCount: vmx?.cpuCount ?? plist?.cpuCount,
-            memorySize: vmx?.memorySize ?? plist?.memorySize, settingsEncrypted: vmx?.isEncrypted == true,
-            boot: boot, savedStates: savedStates, leftBehind: leftBehind)
+        return (
+            ImportedDisk(
+                format: format, file: name, snapshotsBelow: snapshots, virtualSize: disk.size,
+                estimate: min(estimate, disk.size), sparseOnly: sparseOnly, controller: controller),
+            snapshots, savedStates
+        )
     }
 
-    // The disk an entry names: a VMDK chain, a .hdd folder's chain, a qcow2 image, an expanding image alone or RAW,
-    // told by content.
-    static func open(_ name: String, _ files: NamedFiles) throws(ImportProblem) -> (any VirtualDisk, ImportFormat) {
+    // Its file's size until the conversion gives its disk's.
+    private static func asif(_ input: ImageInput, name: String, controller: ImportController?) -> ImportedDisk {
+        ImportedDisk(
+            format: .asif, file: name, snapshotsBelow: 0, virtualSize: nil, estimate: input.size, sparseOnly: true,
+            controller: controller)
+    }
+
+    // Apple's VM.bundle names, or an Apple-backend config.plist's MacPlatform and AuxiliaryStoragePath; nothing else
+    // holds what a macOS machine starts from in a layout OSMates reads (ADR-0147 point 4).
+    private static func macPlatformSource(_ files: NamedFiles, layout: ImportLayout, plist: MachinePlist?)
+        throws(ImportProblem) -> MacPlatformSource
+    {
+        switch layout {
+        case .vmBundle:
+            guard let auxiliary = files.input(auxiliaryStorage) else { throw .macOSFilesMissing }
+            return MacPlatformSource(
+                hardwareModel: try platformFile(hardwareModel, files, largest: MacPlatformSource.largestModel),
+                machineIdentifier: try platformFile(
+                    machineIdentifier, files, largest: MacPlatformSource.largestIdentifier),
+                auxiliaryStorageName: auxiliaryStorage, auxiliaryStorage: auxiliary)
+        case .machinePlist:
+            guard let plist, plist.isApple, let model = plist.hardwareModel, let identifier = plist.machineIdentifier,
+                let name = plist.auxiliaryStorage, let auxiliary = files.input(name)
+            else { throw .macOSFilesMissing }
+            return MacPlatformSource(
+                hardwareModel: model, machineIdentifier: identifier, auxiliaryStorageName: name,
+                auxiliaryStorage: auxiliary)
+        case .vmx, .hddFolder, .disk:
+            throw .macOSFilesMissing
+        }
+    }
+
+    private static func platformFile(_ name: String, _ files: NamedFiles, largest: Int) throws(ImportProblem) -> Data {
+        guard let input = files.input(name) else { throw .macOSFilesMissing }
+        guard input.size <= UInt64(largest) else { throw .malformed(.macPlatform) }
+        do {
+            return try input.read(at: 0, count: Int(input.size))
+        } catch {
+            throw .malformed(.macPlatform)
+        }
+    }
+
+    // The disk an entry names: a VMDK chain, a .hdd folder's chain, a qcow2 image, an expanding image alone, RAW, or
+    // an ASIF image to convert, told by content.
+    static func open(_ name: String, _ files: NamedFiles) throws(ImportProblem) -> (Source, ImportFormat) {
         if (name as NSString).lastPathComponent == DiskDescriptorXML.fileName {
             let descriptor = try DiskDescriptorXML(read(name, files, .diskDescriptor))
             guard !descriptor.encrypted else { throw .encrypted }
             let disk = try ExpandingDisk(descriptor, folder: folder(of: name), files: files)
             if let open = disk.openImage { throw .stillOpen(file: open) }
-            return (disk, disk.format)
+            return (.disk(disk), disk.format)
         }
         guard let input = files.input(name) else { throw .missingFile(name) }
         let head: Data
@@ -244,13 +433,13 @@ enum MachineImportSurveyor {
         if VMDKSparseExtent.isSparse(head) || VMDKDescriptor.isDescriptor(head) && input.size <= UInt64(head.count) {
             let disk = try VMDKDisk(top: name, files: files)
             if let open = disk.openExtent { throw .stillOpen(file: open) }
-            return (disk, disk.format)
+            return (.disk(disk), disk.format)
         }
         if ExpandingImage.isExpanding(head) {
             let image = try ExpandingImage(input, name: name)
             if image.isOpen { throw .stillOpen(file: name) }
             let disk = ExpandingDisk(single: image)
-            return (disk, disk.format)
+            return (.disk(disk), disk.format)
         }
         let format: DiskImageFormat?
         do throws(DiskImageProblem) {
@@ -261,18 +450,20 @@ enum MachineImportSurveyor {
         switch format {
         case .qcow2?:
             do {
-                return (try QCOW2Reader(input), .qcow2)
+                return (.disk(try QCOW2Reader(input)), .qcow2)
             } catch ImageError.unsupportedImage(let problem) {
                 throw Self.problem(problem)
             } catch {
                 throw .malformed(.qcow2Image)
             }
-        case .asif?: throw .unsupported(.asif)
+        case .asif?:
+            guard input.size <= SparseFileWriter.largestDisk else { throw .tooLarge(input.size) }
+            return (.asif(input), .asif)
         case .xz?: throw .unsupported(.xz)
         case .raw?, nil:
             if head.starts(with: Array("conectix".utf8)) { throw .unsupported(.vhd) }
             if head.count >= 68, head[64..<68].elementsEqual([0x7F, 0x10, 0xDA, 0xBE]) { throw .unsupported(.vdi) }
-            return (try RawDisk(input), .raw)
+            return (.disk(try RawDisk(input)), .raw)
         }
     }
 
@@ -288,27 +479,8 @@ enum MachineImportSurveyor {
         case .qcow2Features: .unsupported(.qcow2Features)
         case .qcow2Encrypted, .encryptedAppleImage: .encrypted
         case .tooLarge(let size): .tooLarge(size)
-        case .udif, .installerDisc: .notWindows(nil, file: nil)
+        case .udif, .installerDisc: .nothingStarts(file: nil)
         default: .malformed(.qcow2Image)
-        }
-    }
-
-    // Windows Boot Manager for Arm, or why not; an arm64 loader without it gives notWindows its suggestion.
-    private static func windowsBoot(
-        of disk: any VirtualDisk, format: ImportFormat, name: String,
-        hint: inout (ImportProblem.NotWindowsHint, String)?
-    ) throws(ImportProblem) -> WindowsBoot {
-        let read: EFIBootCheck.Read = { offset, count in try disk.read(at: offset, count: count) }
-        do throws(DiskImageProblem) {
-            return try EFIBootCheck.windowsBoot(size: disk.size, read: read)
-        } catch {
-            let encrypted = (disk as? VMDKDisk)?.encrypted == true
-            if encrypted { throw .encrypted }
-            if case .windowsForMachine(0x8664) = error { throw .x64Windows }
-            if hint == nil, (try? EFIBootCheck.check(size: disk.size, read: read)) != nil {
-                hint = (format.isLinuxImage ? .linux : .convertThenLinux, name)
-            }
-            throw .notWindows(nil, file: name)
         }
     }
 
@@ -321,14 +493,19 @@ enum MachineImportSurveyor {
         entry.split(separator: "/").dropLast().joined(separator: "/")
     }
 
-    private static let diskSuffixes = [".vmdk", ".qcow2", ".img", ".raw", ".hds", ".hdd"]
+    private static let diskSuffixes = [".vmdk", ".qcow2", ".img", ".raw", ".hds", ".hdd", ".asif"]
 
-    // Without settings: VMDK chain tops, and qcow2, RAW and expanding images, by name.
+    // Without settings: VMDK chain tops, and qcow2, RAW, ASIF and expanding images, by name, at the top and in Data/;
+    // an ASIF image named after another file is a layer of it.
     private static func looseDisks(_ files: NamedFiles) throws(ImportProblem) -> [String] {
         let leaves = try vmdkLeaves(files)
         let others = files.handed.filter { name in
             let lower = name.lowercased()
-            return !lower.hasSuffix(".vmdk") && diskSuffixes.contains { lower.hasSuffix($0) }
+            let place = folder(of: name)
+            guard place.isEmpty || place == "Data", !lower.hasSuffix(".vmdk"),
+                diskSuffixes.contains(where: { lower.hasSuffix($0) })
+            else { return false }
+            return !(lower.hasSuffix(".asif") && files.entries.contains { $0 != name && name.hasPrefix($0 + ".") })
         }
         return leaves + others
     }

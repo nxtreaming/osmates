@@ -5,8 +5,9 @@ import OSMatesTesting
 
 // An imported disk's boot check and Linux's: a Windows disk with long names and BitLocker, one without the removable
 // loader, one whose long name crosses a cluster, and a Linux disk, all FAT12, their GPT, FAT and directory sectors
-// mutated (ADR-0103, ADR-0117); and Linux disks on FAT16 and FAT32 as the unpacker checks them, each with regions of
-// its own (ADR-0090).
+// mutated (ADR-0103, ADR-0117); Linux disks on FAT16 and FAT32 as the unpacker checks them, each with regions of its
+// own (ADR-0090); and the import's whole detection order over each, with a macOS disk and a Linux disk whose loader is
+// only under \EFI\debian (ADR-0103 point 7 as ADR-0147 amends it).
 enum EFIBootCheckFuzz {
     struct Built {
         var disk: [UInt8]
@@ -44,9 +45,12 @@ enum EFIBootCheckFuzz {
             0..<1024, 1024..<1024 + 512, espStart..<espStart + 512, espStart + 512..<espStart + 4096,
             espStart + 4096..<espStart + 40 * 512, 2176 * 512..<2176 * 512 + 16,
         ]
+        // The macOS disk's protective MBR, GPT header and partition array.
+        let mac = Built(disk: [UInt8](SyntheticDisk.macOSDisk()), regions: [0..<512, 512..<1024, 1024..<1024 + 512])
         return [SyntheticDisk.windowsDisk(), SyntheticDisk.windowsDisk(removable: false), crossing, linux].map {
             Built(disk: [UInt8]($0), regions: regions)
-        } + [linuxDisk(.fat16, sectors: 8192), linuxDisk(.fat32, sectors: 67_584)]
+        } + [linuxDisk(.fat16, sectors: 8192), linuxDisk(.fat32, sectors: 67_584), mac]
+            + [Built(disk: [UInt8](SyntheticDisk.linuxDisk(removable: false)), regions: regions)]
     }()
 
     // The smallest FAT32 volume EDK2 types as FAT32 has 65,525 clusters, about 33 MiB at a sector each. Regions: the
@@ -85,7 +89,9 @@ enum EFIBootCheckFuzz {
     static let target = FuzzTarget(
         name: "efi-boot-check", maximumSize: 4096,
         words: [0, 1, 2, 0x0F, 0x40, 0x41, 0xAA64, 0x8664, 0xFFF, 0xFFF8, UInt64(UInt32.max)],
-        tokens: ["EFI PART", "MICROS~1", "-FVE-FS-", "MZ", "PE\u{0}\u{0}"].map { Array($0.utf8) },
+        tokens: ["EFI PART", "MICROS~1", "-FVE-FS-", "MZ", "PE\u{0}\u{0}", "GRUBAA64EFI", "DEBIAN"].map {
+            Array($0.utf8)
+        },
         seeds: seeds
     ) { bytes in
         var input = FuzzInput(bytes)
@@ -102,6 +108,19 @@ enum EFIBootCheckFuzz {
             }
         }
         _ = try? EFIBootCheck.check(size: UInt64(disk.count), read: read)
+        if let mac = MacOSBootCheck.check(size: UInt64(disk.count), read: read) {
+            guard mac.container >= 1, mac.firstLBA * 512 < UInt64(disk.count) else {
+                fatalError("efi-boot-check: a macOS container outside the disk")
+            }
+        }
+        do throws(ImportProblem) {
+            let boot = try ImportBootCheck.detect(size: UInt64(disk.count), read: read, file: "disk.img")
+            if case .linux(let linux) = boot, linux.firstLBA * 512 >= UInt64(disk.count) {
+                fatalError("efi-boot-check: a loader's volume outside the disk")
+            }
+        } catch {
+            _ = error.explanation
+        }
     }
 
     static func program(_ index: Int, _ patches: [(Int, Int, [UInt8])]) -> [UInt8] {
@@ -125,6 +144,8 @@ enum EFIBootCheckFuzz {
             FuzzSeed("linux-fat32", program(5, [])),
             FuzzSeed("fat32-root-cluster", program(5, [(2, 44, [0xFF, 0xFF, 0x00, 0x00])])),
             FuzzSeed("fat16-root-entries", program(4, [(2, 17, [0x00, 0x00])])),
+            FuzzSeed("macos", program(6, [])),
+            FuzzSeed("linux-boot-entry-only", program(7, [])),
         ]
     }
 }

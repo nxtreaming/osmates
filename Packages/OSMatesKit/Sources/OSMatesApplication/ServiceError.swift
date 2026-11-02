@@ -103,9 +103,9 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case imageChecksumRequired(offered: URL?)
     case unsupportedImage(DiskImageProblem)
     case imageChanged(String)
-    // A Linux machine, or an imported Windows machine, whose agent never answered, with how to install it (ADR-0090,
-    // ADR-0117).
-    case guestAgentNeverAnswered(machine: String, system: GuestOperatingSystem)
+    // A Linux machine, or an imported machine, whose agent never answered, with how to install it (ADR-0090, ADR-0117,
+    // ADR-0147).
+    case guestAgentNeverAnswered(machine: String, system: GuestOperatingSystem, imported: Bool)
     // A machine whose disk a job compacts, that is being reverted, or whose delete waits for its worker, takes no
     // start, clone, snapshot, revert, compaction or delete until that ends (ADR-0053).
     case diskBeingCompacted(String, job: JobID)
@@ -207,6 +207,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case rosettaNeededBySavedMemory(machine: String, availability: RosettaAvailability)
     // Another app's machine that cannot come in (ADR-0117).
     case importRefused(ImportProblem)
+    // A disk that is not exported (ADR-0147 point 8).
+    case exportRefused(DiskExportProblem)
     // A request's own problem that osmatesd found, with its field (ADR-0130 point 6).
     case machineRequestRefused(MachineRequestProblem)
 }
@@ -248,12 +250,14 @@ public enum SpacePurpose: String, Codable, Hashable, Sendable {
     case snapshot
     // A disk's growth, as a new disk needs its whole size, and what the host writes for it (ADR-0088).
     case diskGrowth
+    // A disk written into a file of the person's, on that file's volume (ADR-0147 point 9).
+    case export
 
     // Of the space free now, which leaves out what macOS may purge.
     var isFree: Bool {
         switch self {
         case .start, .clone, .snapshot: true
-        case .creation, .compaction, .memory, .diskGrowth: false
+        case .creation, .compaction, .memory, .diskGrowth, .export: false
         }
     }
 }
@@ -326,6 +330,7 @@ extension ServiceError: CustomStringConvertible {
         case .clone: "cloning the machine needs \(gigabytes(bytes)), since both machines' writes take new room after it"
         case .snapshot: "a snapshot needs \(gigabytes(bytes)), since the machine's writes take new room after it"
         case .diskGrowth: "growing the machine's disk needs \(gigabytes(bytes))"
+        case .export: "exporting its disk needs \(gigabytes(bytes))"
         }
     }
 
@@ -339,6 +344,7 @@ extension ServiceError: CustomStringConvertible {
         case .clone: "the machine was cloned"
         case .snapshot: "the snapshot was taken"
         case .diskGrowth: "the machine's disk grew"
+        case .export: "its disk was exported"
         }
     }
 
@@ -583,11 +589,12 @@ extension ServiceError: CustomStringConvertible {
             Explanation(
                 problem: "\(name) changed while OSMates read it.",
                 suggestion: "Hand it over again once nothing writes to it.", kind: .wrongInput)
-        case .guestAgentNeverAnswered(let machine, .windows):
-            Self.said("\(machine): \(WindowsAgentDisc.neverAnsweredHint)")
-        case .guestAgentNeverAnswered(let machine, _):
-            Self.said("\(machine): \(CloudInitSeed.neverAnsweredHint)")
+        case .guestAgentNeverAnswered(let machine, let system, let imported):
+            Self.said(
+                "\(machine): \(imported ? AgentDisc.neverAnsweredHint(for: system) : CloudInitSeed.neverAnsweredHint)")
         case .importRefused(let problem):
+            problem.explanation
+        case .exportRefused(let problem):
             problem.explanation
         case .machineRequestRefused(let problem):
             Explanation(problem: problem.description, kind: .wrongInput)

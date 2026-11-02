@@ -32,9 +32,11 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     // the creation is recorded (ADR-0115).
     public var windows: WindowsChoices?
     public var productKey: String?
-    // A Windows machine from another app: the system UUID it gets. Its processors and memory of 0 take its settings'
-    // (ADR-0117).
+    // A machine from another app: its identity, which a Linux or macOS machine keeps or takes anew. Its processors and
+    // memory of 0 take its settings' (ADR-0117, ADR-0147).
     public var importIdentity: ImportIdentity?
+    // Whether its other disks come along; nil is yes (ADR-0147 point 7).
+    public var importOtherDisks: Bool?
 
     public init(
         name: String,
@@ -56,7 +58,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         locale: LocaleChoices? = nil,
         windows: WindowsChoices? = nil,
         productKey: String? = nil,
-        importIdentity: ImportIdentity? = nil
+        importIdentity: ImportIdentity? = nil,
+        importOtherDisks: Bool? = nil
     ) {
         self.name = name
         self.image = image
@@ -78,6 +81,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.windows = windows
         self.productKey = productKey
         self.importIdentity = importIdentity
+        self.importOtherDisks = importOtherDisks
     }
 }
 

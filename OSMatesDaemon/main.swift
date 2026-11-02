@@ -170,6 +170,7 @@ let library = MachineLibrary(
     settings: DefaultsLibrarySettings(),
     hostLocale: SystemHostLocale(),
     importer: MachineImportReader(executable: executable, allow: { try await gate.allowLaunch() }),
+    exporter: DiskExport(),
     host: host,
     defaultUser: GuestUserName.suggested(from: NSUserName()),
     sshCommand: executable.deletingLastPathComponent().appending(path: "osmates"),

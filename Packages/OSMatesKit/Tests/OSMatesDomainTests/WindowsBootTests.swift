@@ -85,7 +85,7 @@ import Testing
         let found = try EFIBootCheck.check(size: UInt64(disk.count)) { offset, count in
             disk.subdata(in: Int(offset)..<Int(offset) + count)
         }
-        #expect(found.contains("BOOTAA64.EFI"))
+        #expect(found.description.contains("BOOTAA64.EFI"))
     }
 }
 

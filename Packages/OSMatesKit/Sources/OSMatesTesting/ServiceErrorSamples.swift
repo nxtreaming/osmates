@@ -99,7 +99,8 @@ public enum ServiceErrorSamples {
         case .shareUnavailable: [.shareUnavailable("the folder is gone")]
         case .insufficientSpace:
             [
-                .insufficientSpace(needed: 20 << 30, available: 12 << 30, volume: "Macintosh HD", purpose: .start)
+                .insufficientSpace(needed: 20 << 30, available: 12 << 30, volume: "Macintosh HD", purpose: .start),
+                .insufficientSpace(needed: 20 << 30, available: 12 << 30, volume: "USB Stick", purpose: .export),
             ]
         case .creationExists:
             [
@@ -113,8 +114,10 @@ public enum ServiceErrorSamples {
         case .imageChanged: [.imageChanged("disk.qcow2")]
         case .guestAgentNeverAnswered:
             [
-                .guestAgentNeverAnswered(machine: machine, system: .linux),
-                .guestAgentNeverAnswered(machine: machine, system: .windows),
+                .guestAgentNeverAnswered(machine: machine, system: .linux, imported: false),
+                .guestAgentNeverAnswered(machine: machine, system: .windows, imported: true),
+                .guestAgentNeverAnswered(machine: machine, system: .linux, imported: true),
+                .guestAgentNeverAnswered(machine: machine, system: .macOS, imported: true),
             ]
         case .importRefused:
             [
@@ -125,13 +128,21 @@ public enum ServiceErrorSamples {
                 .importRefused(.missingFile("Windows 11-s001.vmdk")),
                 .importRefused(.branchingSnapshots),
                 .importRefused(.severalMachines),
-                .importRefused(.severalWindowsDisks),
-                .importRefused(.notWindows(nil, file: nil)),
-                .importRefused(.notWindows(.linux, file: "Data/disk.qcow2")),
-                .importRefused(.notWindows(.convertThenLinux, file: "debian.vmdk")),
-                .importRefused(.x64Windows),
+                .importRefused(.severalSystemDisks),
+                .importRefused(.nothingStarts(file: nil)),
+                .importRefused(.nothingStarts(file: "Data/disk.qcow2")),
+                .importRefused(.x86System(.windows)),
+                .importRefused(.x86System(.linux)),
+                .importRefused(.linuxBootEntryOnly),
+                .importRefused(.macOSFilesMissing),
+                .importRefused(.hardwareModelUnsupported),
                 .importRefused(.unsupported(.seSparse)),
+                .importRefused(.unsupported(.layeredImage)),
+                .importRefused(.unsupported(.kernelBoot)),
+                .importRefused(.unsupported(.asifAlone)),
                 .importRefused(.malformed(.grainTable)),
+                .importRefused(.malformed(.macPlatform)),
+                .importRefused(.malformed(.auxiliaryStorage)),
                 .importRefused(.tooLarge(4 << 40)),
                 .importRefused(.changedWhileRead(file: "Windows 11.vmdk")),
                 .importRefused(.librarySource),
@@ -144,6 +155,14 @@ public enum ServiceErrorSamples {
             [
                 .machineRequestRefused(MachineRequestProblem(.timeZone, .unknownMacTimeZone("Mars/Base"))),
                 .machineRequestRefused(MachineRequestProblem(.language, .localeNotForSystem)),
+                .machineRequestRefused(MachineRequestProblem(.identity, .identityNotForSystem)),
+            ]
+        case .exportRefused:
+            [
+                .exportRefused(.running(machine: machine)),
+                .exportRefused(.intoLibrary),
+                .exportRefused(.tooLargeForVolume(size: 64 << 30, volume: "USB Stick")),
+                .exportRefused(.noDisk(machine: machine, disk: 3, disks: 2)),
             ]
         case .diskBeingCompacted: [.diskBeingCompacted(machine, job: job)]
         case .machineBeingReverted: [.machineBeingReverted(machine)]
@@ -243,7 +262,11 @@ public enum ServiceErrorSamples {
             [
                 .restoreImageRefused(creation: machine, file: "UniversalMac.ipsw", .needsHostUpdate)
             ]
-        case .volumeFilled: [.volumeFilled(volume: "Macintosh HD", purpose: .creation, creation: "win", file: .iso)]
+        case .volumeFilled:
+            [
+                .volumeFilled(volume: "Macintosh HD", purpose: .creation, creation: "win", file: .iso),
+                .volumeFilled(volume: "USB Stick", purpose: .export, creation: nil, file: nil),
+            ]
         case .suspensionNotRestored:
             [
                 .suspensionNotRestored(

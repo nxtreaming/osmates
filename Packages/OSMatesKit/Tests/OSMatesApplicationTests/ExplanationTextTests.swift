@@ -68,19 +68,20 @@ import Testing
         ]
         let wrongInput: Set<String> = [
             "installationMediaRefused", "restoreImageRefused", "unsupportedImage", "imageChecksumRequired",
-            "imageChanged", "frameOutdated", "notTypeable", "machineRequestRefused",
+            "imageChanged", "frameOutdated", "notTypeable", "machineRequestRefused", "exportRefused",
         ]
         for error in ServiceErrorSamples.all {
             let expected: ProblemKind =
                 temporary.contains(error.caseName)
                 ? .temporary : wrongInput.contains(error.caseName) ? .wrongInput : .failed
             if case .controlPausedByPerson(_, _, true) = error { continue }
-            // ADR-0117: another app's machine is the wrong input unless it changed while read or its PC is here.
+            // ADR-0117, ADR-0147: another app's machine is the wrong input unless it changed while read, its PC is here
+            // or this Mac does not run its hardware model.
             if case .importRefused(let problem) = error {
                 let kind: ProblemKind =
                     switch problem {
                     case .changedWhileRead: .temporary
-                    case .identityInUse: .failed
+                    case .identityInUse, .hardwareModelUnsupported: .failed
                     default: .wrongInput
                     }
                 #expect(error.explanation.kind == kind, "\(problem)")

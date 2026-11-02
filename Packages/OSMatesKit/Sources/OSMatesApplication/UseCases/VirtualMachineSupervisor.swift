@@ -1215,6 +1215,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
             info.disk = await library.diskUsage(of: configuration)
             info.disk?.layout = layouts[configuration.id]
+            info.dataDisks = await library.dataDiskUsage(of: configuration)
             info.compaction = compacting[configuration.id]
             info.diskGrowth = growing[configuration.id]
             if includingSpace {
@@ -1349,12 +1350,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             Self.isToldOfTheAgent(machine), machine.firstAgentAnswer == nil
         else { return error }
         agentWaitsEnded.insert(id)
-        return .guestAgentNeverAnswered(machine: machine.name, system: machine.operatingSystem)
+        return .guestAgentNeverAnswered(
+            machine: machine.name, system: machine.operatingSystem, imported: machine.imported != nil)
     }
 
-    // Its agent comes from its seed or its disc, which the person may need to run.
+    // Its agent comes from its seed, its disc or the macOS share, which the person may need to run (ADR-0147 points 3
+    // and 5).
     private static func isToldOfTheAgent(_ machine: MachineConfiguration) -> Bool {
-        machine.operatingSystem == .linux || (machine.operatingSystem == .windows && machine.imported != nil)
+        machine.operatingSystem == .linux || machine.imported != nil
     }
 
     private static func stopped(_ forwards: [PortForward]?) -> [ForwardStatus]? {
@@ -3282,10 +3285,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // An imported machine's account, and a clone's made before its first sign-in, is the first user its agent reports
-    // signed in, once, when it is a Windows user name (ADR-0117).
+    // signed in, once, when it is a user name of its system's (ADR-0117, ADR-0147 point 3).
     private func fillAccount(of id: VirtualMachineID, with user: String) async {
-        guard WindowsAccountName.isValid(user), let machine = await library.machine(id: id),
-            machine.operatingSystem == .windows, machine.account.user.isEmpty
+        guard let machine = await library.machine(id: id), machine.account.user.isEmpty,
+            machine.operatingSystem.acceptsImportedAccount(user)
         else { return }
         let turn = Turn(machine: id, kind: .settings)
         await waitForTurn(turn)
@@ -4033,6 +4036,45 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             append(.diskGrown(size: size), for: machine.id, name: machine.name)
         }
         return result
+    }
+
+    // MARK: - Disk export (ADR-0147 point 8)
+
+    // Checked as a growth is, in the machine's settings turn, which ends once the disk's clone is open: the machine may
+    // start while the clone is copied. The destination is checked before anything is cloned or emptied.
+    public func exportDisk(
+        _ request: DiskExportRequest, into destination: HandedFile, job: JobID,
+        progress: @escaping @Sendable (UInt64, UInt64) -> Void
+    ) async throws -> DiskExportResult {
+        if let creation = try await library.creation(named: request.machine) {
+            throw ServiceError.creationExists(creation.name, interrupted: !isWorkedOn(creation.id))
+        }
+        let found = try await library.machine(named: request.machine)
+        try library.checkExportDestination(destination)
+        try library.checkExportedDisk(request.disk, of: found)
+        let turn = Turn(machine: found.id, kind: .settings)
+        await waitForTurn(turn)
+        let machine: MachineConfiguration
+        let clone: FileHandle
+        do {
+            machine = try await library.machine(named: request.machine)
+            try refuseWhileBusy(machine.id, name: machine.name)
+            if isActive(machine.id) {
+                throw ServiceError.exportRefused(.running(machine: machine.name))
+            }
+            try await refuseHeldElsewhere(machine)
+            // Its disk belongs to the memory it was saved with (ADR-0064).
+            if let refusal = await suspendedRefusal(of: machine) {
+                throw refusal
+            }
+            clone = try await library.cloneDiskForExport(of: machine, disk: request.disk, job: job)
+        } catch {
+            endTurn(turn)
+            throw error
+        }
+        endTurn(turn)
+        defer { try? clone.close() }
+        return try await library.exportDisk(clone, of: machine, as: request, into: destination, progress: progress)
     }
 
     // Up to a second of APFS's metadata on a Windows disk, so never on a request's path; a throwaway clone's disk is

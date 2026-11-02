@@ -203,7 +203,7 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
 
     // `file` is open for writing.
     public func writePreparationDisc(into file: FileHandle) async throws {
-        let handed = HandedFile(handle: file, name: WindowsAgentDisc.defaultSaveName)
+        let handed = HandedFile(handle: file, name: AgentDisc.defaultSaveName)
         try await send(.writePreparationDisc, "writePreparationDisc", attaching: handed) {
             if case .done = $0 { () } else { nil }
         }

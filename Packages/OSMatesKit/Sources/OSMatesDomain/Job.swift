@@ -56,6 +56,8 @@ public enum JobRequest: Codable, Hashable, Sendable {
     // A folder of the Mac copied into a running machine as its workspace, and the workspace's diff taken (ADR-0082).
     case workspacePush(machine: String, request: WorkspaceRequest, replace: Bool)
     case workspaceDiff(machine: String, output: String?)
+    // A stopped machine's disk into a file the client opened, from a clone (ADR-0147 point 8).
+    case exportDisk(DiskExportRequest)
 
     public var kind: JobKind {
         switch self {
@@ -75,6 +77,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .growDisk: .growDisk
         case .workspacePush: .workspacePush
         case .workspaceDiff: .workspaceDiff
+        case .exportDisk: .exportDisk
         }
     }
 
@@ -82,7 +85,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
     public var summary: String {
         switch self {
         // An import's name may come from its settings once they are read (ADR-0117).
-        case .createMachine(let request) where request.image == MachineTemplate.windowsImport.id:
+        case .createMachine(let request) where MachineTemplate.isImport(request.image):
             "Import \(request.name.isEmpty ? request.installationFileName ?? "a machine" : request.name)"
         case .createMachine(let request):
             "Create \(request.name) from \(request.imageURL.map(ImageURL.shown) ?? request.installationFileName ?? request.image)"
@@ -117,6 +120,8 @@ public enum JobRequest: Codable, Hashable, Sendable {
                 + (request.guestPath.map { " at \($0)" } ?? "")
         case .workspaceDiff(let machine, let output):
             "Take the diff of \(machine)'s workspace" + (output.map { " to \($0)" } ?? "")
+        case .exportDisk(let request):
+            "Export disk \(request.disk) of \(request.machine) as \(request.format.spoken)"
         }
     }
 
@@ -133,6 +138,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .clipboard(let transfer): transfer.machine
         case .compactDisk(let machine), .growDisk(let machine, _): machine
         case .workspacePush(let machine, _, _), .workspaceDiff(let machine, _): machine
+        case .exportDisk(let request): request.machine
         }
     }
 }
@@ -160,6 +166,7 @@ public enum JobKind: String, Codable, Hashable, Sendable, CaseIterable {
     case growDisk = "grow-disk"
     case workspacePush = "workspace-push"
     case workspaceDiff = "workspace-diff"
+    case exportDisk = "export-disk"
 }
 
 public enum MachineReadiness: String, Codable, Hashable, Sendable, CaseIterable {
@@ -213,6 +220,7 @@ public enum JobResult: Codable, Hashable, Sendable {
     case diskGrowth(DiskGrowthResult)
     case workspace(WorkspaceRecord)
     case workspaceDiff(WorkspaceDiffResult)
+    case exported(DiskExportResult)
 }
 
 // A revert, with the snapshot taken of the machine before it, or why there is none or why it holds the disks only
@@ -435,7 +443,7 @@ extension StartOptions {
 extension JobResult: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
         case machine, deleted, started, suspended, snapshot, reverted, process, run, transfer, clipboard, compaction
-        case diskGrowth, workspace, workspaceDiff
+        case diskGrowth, workspace, workspaceDiff, exported
     }
 
     public var encodedCase: EncodedCase {
@@ -454,6 +462,7 @@ extension JobResult: EncodedCases {
         case .diskGrowth: .diskGrowth
         case .workspace: .workspace
         case .workspaceDiff: .workspaceDiff
+        case .exported: .exported
         }
     }
 }

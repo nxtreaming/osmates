@@ -9,8 +9,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         // A Windows machine's edition and key (ADR-0115), and the languages, region, keyboards and time zone of a
         // Windows or macOS machine (ADR-0125).
         case edition, productKey, language, region, keyboard, timeZone
-        // An imported machine's system UUID (ADR-0117).
-        case identity
+        // An imported machine's identity and whether its other disks come along (ADR-0117, ADR-0147).
+        case identity, otherDisks
     }
 
     // Why a macOS machine cannot take a keyboard layout (ADR-0125).
@@ -94,6 +94,8 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case identityRequired
         case identityNotForTemplate
         case systemUUIDNotUsable
+        case identityNotForSystem
+        case otherDisksNotForTemplate
         case notForImport
         // Warnings.
         case memoryLeavesTheMacLittle(left: UInt64)
@@ -255,9 +257,14 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
             "Only a machine from another app takes an identity."
         case .systemUUIDNotUsable:
             "A system UUID of all zeros or all ones is none."
+        case .identityNotForSystem:
+            "A system UUID is Windows': a Linux or macOS machine keeps its identity or takes a new one."
+        case .otherDisksNotForTemplate:
+            "Only a machine from another app brings other disks."
         case .notForImport:
-            "A machine from another app keeps its own account, Windows and disk: it takes no account name, keys, "
-                + "user-data, image, checksum, edition, product key, language, region, keyboard or time zone."
+            "A machine from another app keeps its own system, account and disks: it takes no keys, user-data, image, "
+                + "checksum, edition, product key, language, region, keyboard or time zone, and Windows no account "
+                + "name."
         case .memoryLeavesTheMacLittle(let left):
             "This leaves the Mac \(DiskGrowth.spoken(left)) of memory while the machine runs; it may become slow."
         case .diskLargerThanFreeSpace(let available):
@@ -293,8 +300,12 @@ extension MachineRequest {
                 problems.append(MachineRequestProblem(.name, .windowsNameAllDigits))
             }
         }
-        if let user {
-            if (try? GuestUserName.validate(user)) == nil {
+        // An imported Linux or macOS account is the one it has, by POSIX's portable rule (ADR-0147 point 3).
+        if let user, !(template.source == .otherApp && template.system == .windows) {
+            let valid =
+                template.source == .otherApp
+                ? PosixAccountName.isValid(user) : (try? GuestUserName.validate(user)) != nil
+            if !valid {
                 problems.append(MachineRequestProblem(.user, .invalidUser))
             } else if user == "root", template.system != .linux {
                 problems.append(MachineRequestProblem(.user, .rootUser))
@@ -408,21 +419,25 @@ extension MachineRequest {
         }
     }
 
-    // A machine from another app takes its identity and nothing it brings itself (ADR-0117).
+    // A machine from another app takes its identity and nothing it brings itself; a Linux or macOS one names its
+    // account (ADR-0117, ADR-0147).
     private func importProblems(template: MachineTemplate) -> [MachineRequestProblem] {
         guard template.source == .otherApp else {
-            return importIdentity == nil ? [] : [MachineRequestProblem(.identity, .identityNotForTemplate)]
+            return (importIdentity == nil ? [] : [MachineRequestProblem(.identity, .identityNotForTemplate)])
+                + (importOtherDisks == nil ? [] : [MachineRequestProblem(.otherDisks, .otherDisksNotForTemplate)])
         }
         var problems: [MachineRequestProblem] = []
         switch importIdentity {
         case nil:
             problems.append(MachineRequestProblem(.identity, .identityRequired))
+        case .systemUUID? where template.system != .windows:
+            problems.append(MachineRequestProblem(.identity, .identityNotForSystem))
         case .systemUUID(let uuid)? where !uuid.isUsableSystemUUID:
             problems.append(MachineRequestProblem(.identity, .systemUUIDNotUsable))
         default:
             break
         }
-        if user != nil || !authorizedKeys.isEmpty {
+        if user != nil && template.system == .windows || !authorizedKeys.isEmpty {
             problems.append(MachineRequestProblem(.user, .notForImport))
         }
         if userData != nil {
@@ -482,8 +497,10 @@ extension MachineRequest {
         if !USKeyboardLayout.canType(password) {
             return [MachineRequestProblem(.password, .passwordNotTypeable)]
         }
-        // macOS's Setup Assistant takes no shorter password (GuestProvisioning).
-        if template.system == .macOS, password.count < GuestProvisioning.minimumPasswordLength {
+        // macOS's Setup Assistant takes no shorter password (GuestProvisioning); an imported account has its own.
+        if template.system == .macOS, template.source != .otherApp,
+            password.count < GuestProvisioning.minimumPasswordLength
+        {
             return [
                 MachineRequestProblem(.password, .passwordTooShort(minimum: GuestProvisioning.minimumPasswordLength))
             ]

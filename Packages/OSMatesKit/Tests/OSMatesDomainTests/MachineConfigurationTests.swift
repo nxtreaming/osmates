@@ -150,6 +150,63 @@ import Testing
         try spec.validate()
     }
 
+    // Virtualization.framework's NVMe controller is its generic platform's only (ADR-0147 point 2).
+    @Test func nvmeOnlyOnTheGenericPlatform() throws {
+        var linux = configuration()
+        linux.diskBus = .nvme
+        let bundle = MachineBundle(library: URL(filePath: "/Library/Machines"), id: linux.id)
+        let spec = linux.spec(in: bundle)
+        #expect(spec.disks.first?.bus == .nvme)
+        try spec.validate()
+        for system in [GuestOperatingSystem.macOS, .windows] {
+            var machine = configuration(system: system)
+            machine.network = system == .windows ? nil : machine.network
+            machine.display = DisplaySpec(width: 1920, height: 1200)
+            var other = machine.spec(in: bundle)
+            try other.validate()
+            other.disks[0].bus = .nvme
+            #expect(throws: VirtualMachineSpecError.nvmeNotHere) { try other.validate() }
+        }
+    }
+
+    // disk-2.img and on, in order, at most 15, each a disk's size from a named source; a bus only for Linux
+    // (ADR-0147 point 7).
+    @Test func dataDisksAreNamedInOrderAndBounded() throws {
+        var machine = configuration()
+        machine.dataDisks = [
+            DataDisk(file: "disk-2.img", size: 1 << 30, from: "data.vmdk"),
+            DataDisk(file: "disk-3.img", size: 1 << 30, from: "logs.vmdk"),
+        ]
+        try machine.validate()
+        var refused: [MachineConfiguration] = []
+        var outOfOrder = machine
+        outOfOrder.dataDisks?.reverse()
+        refused.append(outOfOrder)
+        var oddSize = machine
+        oddSize.dataDisks?[0].size = 1000
+        refused.append(oddSize)
+        var tooLarge = machine
+        tooLarge.dataDisks?[0].size = MachineConfiguration.maximumDiskSize + 512
+        refused.append(tooLarge)
+        var unnamed = machine
+        unnamed.dataDisks?[0].from = ""
+        refused.append(unnamed)
+        var tooMany = machine
+        tooMany.dataDisks = (2...17).map {
+            DataDisk(file: MachineBundle.dataDiskName($0), size: 1 << 30, from: "disk\($0).vmdk")
+        }
+        refused.append(tooMany)
+        var windows = configuration(system: .windows)
+        windows.network = nil
+        windows.display = DisplaySpec(width: 1280, height: 800)
+        try windows.validate()
+        windows.diskBus = .nvme
+        refused.append(windows)
+        for refusal in refused {
+            #expect(throws: MachineConfigurationError.invalidDataDisks) { try refusal.validate() }
+        }
+    }
+
     @Test func runsMacOSFromItsHardwareModelAndAuxiliaryStorage() throws {
         var machine = configuration()
         machine.operatingSystem = .macOS

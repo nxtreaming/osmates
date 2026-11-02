@@ -32,7 +32,7 @@ public enum OpenedFileProblem: Hashable, Sendable {
         case .iso: "Windows installs from Microsoft's ISO image of Windows 11 for Arm."
         case .ipsw: "macOS installs from an IPSW file."
         case .diskImage: "Linux from a Disk Image takes a qcow2, RAW or ASIF file."
-        case .machine: "Windows from Another App takes the machine's folder or one of its disk files."
+        case .machine: "From Another App takes the machine's folder or one of its disk files."
         }
     }
 }

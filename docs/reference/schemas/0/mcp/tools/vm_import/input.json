@@ -24,11 +24,15 @@
       "type": "string"
     },
     "new_identity": {
-      "description": "A new system UUID: Windows sees another PC. Default false.",
+      "description": "Windows a new system UUID, Linux a new MAC address, macOS a new machine identifier. Default false.",
+      "type": "boolean"
+    },
+    "other_disks": {
+      "description": "Its other disks come along as disk 2 and on. Default true.",
       "type": "boolean"
     },
     "password": {
-      "description": "The Windows account's password, kept in the Keychain for vm_sign_in.",
+      "description": "The Windows or macOS account's password, kept in the Keychain for vm_sign_in.",
       "type": "string"
     },
     "path": {
@@ -40,7 +44,11 @@
       "type": "boolean"
     },
     "system_uuid": {
-      "description": "The UUID Prepare for OSMates printed, when its settings do not give it.",
+      "description": "Windows: the UUID Prepare for OSMates printed, when its settings do not give it.",
+      "type": "string"
+    },
+    "user": {
+      "description": "Linux and macOS: its account in the guest. Default: the first one signed in.",
       "type": "string"
     },
     "wait_seconds": {

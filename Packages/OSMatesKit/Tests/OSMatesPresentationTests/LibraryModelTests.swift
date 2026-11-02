@@ -21,13 +21,14 @@ import Testing
     let person = FakePersonSSHConfiguration()
     let processes = FakeProcessMonitor()
     let activation = ActivationRecorder()
+    let exporter = FakeDiskExporter()
 
     // A cancelled or deleted creation's fake worker, which runs until told, is force-quit soon (ADR-0063).
     static let timing = VirtualMachineSupervisor.Timing(
         workerExit: .milliseconds(200), powerOffTimeout: .milliseconds(100), forceQuitTimeout: .milliseconds(100))
 
     init() {
-        library = .fake(store: store, images: images, personSSH: person)
+        library = .fake(store: store, images: images, personSSH: person, exporter: exporter)
         supervisor = VirtualMachineSupervisor(
             networks: FakeNetworkProvider(), launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
             processes: processes,
@@ -41,10 +42,11 @@ import Testing
 
     // With its window shown, which asks for the selection's details (ADR-0111).
     func makeModel(
-        timing: LibraryModel.Timing = Self.modelTiming, importSources: (any ImportSources)? = nil
+        timing: LibraryModel.Timing = Self.modelTiming, importSources: (any ImportSources)? = nil,
+        jobs: (any JobService)? = nil
     ) -> LibraryModel {
         let model = LibraryModel(
-            service: service, jobs: jobs, reconnections: reconnections, ssh: ssh.setup(), timing: timing,
+            service: service, jobs: jobs ?? self.jobs, reconnections: reconnections, ssh: ssh.setup(), timing: timing,
             activation: activation.activation, importSources: importSources)
         model.isShown = true
         return model

@@ -3,18 +3,28 @@ import Foundation
 import OSMatesDomain
 import Synchronization
 
-// Writes a disk image so that zeros take no space. It writes only the blocks that hold data, and when it finishes it
-// punches holes everywhere else: APFS keeps a gap between two writes as a hole only when the gap is large, and
-// otherwise fills it with zeros on disk.
+// Writes a disk image so that zeros take no space. It writes only the blocks that hold data, punches the gap a write
+// skipped past the file's end as soon as it is written, and when it finishes punches holes everywhere else: APFS keeps
+// such a gap as a hole only when it is large, and otherwise fills it with zeros on disk.
 final class SparseFileWriter {
     static let blockSize = 64 * 1024
     // The unit holes are punched in: APFS's block size.
     static let holeAlignment: UInt64 = 4096
+    // More than APFS fills of one skipped gap before it is punched: on macOS 27 a gap of 15 MiB was filled, one of
+    // 16 MiB stayed a hole.
+    static let filledGap: UInt64 = 16 << 20
 
     private let descriptor: Int32
+    // Whether it closes the descriptor, which a handed one stays with its owner.
+    private let owns: Bool
     let url: URL
     // The ranges written, merged when they touch, in write order.
     private var dataRanges: [Range<UInt64>] = []
+    // The furthest any write reached.
+    private var end: UInt64 = 0
+    // Holes are punched only on a volume that keeps them; F_FULLFSYNC falls back to fsync where the volume refuses it
+    // (ADR-0147 point 8).
+    private let punchesHoles: Bool
 
     private let stop: StopSignal?
     // The bytes the disk may take on the volume, and those its writes took so far.
@@ -27,13 +37,25 @@ final class SparseFileWriter {
     init(creating url: URL, stop: StopSignal? = nil, limit: UInt64? = nil) throws {
         descriptor = open(url.path, O_RDWR | O_CREAT | O_TRUNC, 0o644)
         guard descriptor >= 0 else { throw ImageError.writeFailed(url.path, String(cString: strerror(errno))) }
+        owns = true
+        punchesHoles = true
         self.url = url
         self.stop = stop
         self.limit = limit
     }
 
+    // Over a file a client opened and emptied, which it names by `name` only in errors.
+    init(handed descriptor: Int32, name: String, stop: StopSignal? = nil) {
+        self.descriptor = descriptor
+        owns = false
+        punchesHoles = fpathconf(descriptor, _PC_MIN_HOLE_SIZE) > 0
+        url = URL(filePath: name)
+        self.stop = stop
+        limit = nil
+    }
+
     deinit {
-        close(descriptor)
+        if owns { close(descriptor) }
     }
 
     // Writes `data` at `offset`, skipping the blocks of it that are all zeros.
@@ -73,11 +95,27 @@ final class SparseFileWriter {
         }
         self.written += UInt64(block.count)
         let range = position..<position + UInt64(block.count)
+        if punchesHoles, position > end {
+            try punchHole(from: end, to: position)
+        }
+        end = max(end, range.upperBound)
         if let last = dataRanges.last, last.upperBound == range.lowerBound {
             dataRanges[dataRanges.count - 1] = last.lowerBound..<range.upperBound
         } else {
             dataRanges.append(range)
         }
+    }
+
+    // All of `input`, in pieces of 1 MiB, then its size; a read that ends early throws `short`.
+    func copy(from input: ImageInput, short: any Error) throws {
+        var offset: UInt64 = 0
+        while offset < input.size {
+            let chunk = try input.read(at: offset, count: 1 << 20)
+            guard !chunk.isEmpty else { throw short }
+            try write(chunk, at: offset)
+            offset += UInt64(chunk.count)
+        }
+        try finish(size: input.size)
     }
 
     // Sets the file's size to `size`, punches holes where no data was written, and flushes it to storage.
@@ -86,13 +124,21 @@ final class SparseFileWriter {
         guard ftruncate(descriptor, off_t(size)) == 0 else {
             throw ImageError.writeFailed(url.path, String(cString: strerror(errno)))
         }
-        var cursor: UInt64 = 0
-        for range in dataRanges.sorted(by: { $0.lowerBound < $1.lowerBound }) + [size..<size] {
-            try punchHole(from: cursor, to: range.lowerBound)
-            cursor = max(cursor, range.upperBound)
+        if punchesHoles {
+            var cursor: UInt64 = 0
+            for range in dataRanges.sorted(by: { $0.lowerBound < $1.lowerBound }) + [size..<size] {
+                try punchHole(from: cursor, to: range.lowerBound)
+                cursor = max(cursor, range.upperBound)
+            }
         }
-        guard fcntl(descriptor, F_FULLFSYNC) != -1 else {
-            throw ImageError.writeFailed(url.path, String(cString: strerror(errno)))
+        try Self.synchronize(descriptor, path: url.path, owned: owns)
+    }
+
+    // F_FULLFSYNC, or fsync on a volume of the person's that refuses it.
+    static func synchronize(_ descriptor: Int32, path: String, owned: Bool = true) throws {
+        if fcntl(descriptor, F_FULLFSYNC) != -1 { return }
+        guard !owned, errno == ENOTSUP || errno == EINVAL || errno == ENOTTY, fsync(descriptor) == 0 else {
+            throw ImageError.writeFailed(path, String(cString: strerror(errno)))
         }
     }
 

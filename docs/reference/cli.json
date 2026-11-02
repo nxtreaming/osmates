@@ -526,7 +526,7 @@
             ]
           },
           {
-            "abstract": "Import a Windows 11 for Arm machine another Mac app made, from its folder or a disk file.",
+            "abstract": "Import a Windows, Linux or macOS machine another Mac app made, from its folder or a disk file.",
             "arguments": [
               {
                 "abstract": "The machine's folder, or one of its disk files.",
@@ -557,7 +557,7 @@
                 "valueName": "name"
               },
               {
-                "abstract": "Give it a new system UUID: Windows sees another PC.",
+                "abstract": "A new identity: Windows a new system UUID, Linux a new MAC address, macOS a new machine identifier.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -576,7 +576,7 @@
                 "valueName": "new-identity"
               },
               {
-                "abstract": "The system UUID Prepare for OSMates printed.",
+                "abstract": "Windows: the system UUID Prepare for OSMates printed.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -593,6 +593,44 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "system-uuid"
+              },
+              {
+                "abstract": "Linux and macOS: its account in the guest; by default the first one that signs in.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "user"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "user"
+                },
+                "shouldDisplay": true,
+                "valueName": "user"
+              },
+              {
+                "abstract": "Leave its other disks behind.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "without-other-disks"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "without-other-disks"
+                },
+                "shouldDisplay": true,
+                "valueName": "without-other-disks"
               },
               {
                 "abstract": "Number of virtual CPUs; by default its settings', within this Mac's.",
@@ -633,7 +671,7 @@
                 "valueName": "memory"
               },
               {
-                "abstract": "Read the Windows account's password from standard input, for `osmates vm sign-in`.",
+                "abstract": "Read the Windows or macOS account's password from standard input, for `osmates vm sign-in`.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "flag",
@@ -729,7 +767,127 @@
               }
             ],
             "commandName": "import",
-            "discussion": "OSMates reads VMDK disks with a VMX file, .hdd folders, and config.plist bundles with qcow2 or RAW disks, and converts the disk's current state; the source is not changed. The machine keeps the system UUID Windows saw: from the VMX file or config.plist, or the one --system-uuid gives, which the preparation prints. --new-identity gives it a new one, and Windows may ask to activate again. The other app's TPM stays behind, with Windows Hello's PIN and passkeys, and BitLocker asks for its recovery key unless the machine was prepared. Prepare it first: save the disc with --preparation-disc, attach it to the machine in its app, run Prepare for OSMates from its OSMATES drive, and do not start it there again. --check says what was found, what stays behind and the preparation, and creates nothing. An import that was interrupted goes on with --resume and the path again, or goes with `osmates vm delete`.",
+            "discussion": "OSMates reads VMDK disks with a VMX file, .hdd folders, config.plist bundles with qcow2, RAW or ASIF disks, and folders with HardwareModel, MachineIdentifier, AuxiliaryStorage and Disk.img, and converts the disks' current state; the source is not changed. Its boot disk says which system it is: Windows 11 for Arm, a Linux for Arm whose disk has \\EFI\\BOOT\\BOOTAA64.EFI, or macOS. Its other disks come along as disk 2 and on, unless --without-other-disks.\n\nWindows keeps the system UUID it saw: from the VMX file or config.plist, or the one --system-uuid gives, which the preparation prints. --new-identity gives it a new one, and Windows may ask to activate again. Its TPM stays behind, with Windows Hello's PIN and passkeys, and BitLocker asks for its recovery key unless the machine was prepared. Prepare it first: save the disc with --preparation-disc, attach it to the machine in its app, run Prepare for OSMates from its OSMATES drive, and do not start it there again.\n\nLinux keeps its MAC address, or a new one with --new-identity; it gets no cloud-init seed, so its host keys, accounts and network settings stay. Its agent comes from the same disc: run osmates-install from it as root in the old app first, or here once it runs. --user names its account.\n\nmacOS keeps its machine identifier, or a new one with --new-identity, where iCloud asks for your Apple Account again. Don't run it in its app while it runs here.\n\nFor a Linux disk to set up anew with cloud-init, use `osmates vm create <name> --image <file>` instead. --check says what was found, what stays behind and the preparation, and creates nothing. An import that was interrupted goes on with --resume and the path again, or goes with `osmates vm delete`.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "Write a shut-down machine's disk into a RAW or qcow2 file.",
+            "arguments": [
+              {
+                "abstract": "The machine, shut down.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "The file to write.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "file"
+              },
+              {
+                "abstract": "raw or qcow2; raw by default.",
+                "allValues": [
+                  "raw",
+                  "qcow2"
+                ],
+                "completionKind": {
+                  "list": {
+                    "values": [
+                      "raw",
+                      "qcow2"
+                    ]
+                  }
+                },
+                "defaultValue": "raw",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "format"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "format"
+                },
+                "shouldDisplay": true,
+                "valueName": "format"
+              },
+              {
+                "abstract": "Which disk: 1, the machine's own, by default; 2 and on, the disks its import brought.",
+                "defaultValue": "1",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "disk"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "disk"
+                },
+                "shouldDisplay": true,
+                "valueName": "disk"
+              },
+              {
+                "abstract": "Write over the file if it exists.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "replace"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "replace"
+                },
+                "shouldDisplay": true,
+                "valueName": "replace"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "export",
+            "discussion": "osmatesd writes the disk from a clone, so the machine may start again at once. The file is made new; --replace writes over one that exists, which osmatesd empties only once it checked it: never a file in OSMates' library. RAW skips zeros on a volume that keeps holes; qcow2 is version 3 with 64 KiB clusters, which QEMU and the apps built on it read. A cancelled or failed export leaves no file it made, and a file it was replacing empty. Bring the disk back with `osmates vm import <file>`, or for Linux `osmates vm create <name> --image <file>`.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

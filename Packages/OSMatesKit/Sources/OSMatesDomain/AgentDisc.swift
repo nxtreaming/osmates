@@ -1,18 +1,42 @@
 import Foundation
 
-// The OSMATES disc: this build's agent and two scripts. Prepare for OSMates readies a Windows 11 machine in another app
-// for its import; Install OSMates installs the agent in an imported machine that was not prepared (ADR-0117). Both
-// are CRLF and ASCII, made from the same steps, and neither calls the other.
-public enum WindowsAgentDisc {
+// The OSMATES disc: this build's Windows agent and two scripts, and its Linux agent with `osmates-install`. Prepare for
+// OSMates readies a Windows 11 machine in another app for its import; Install OSMates installs the agent in an
+// imported Windows machine that was not prepared (ADR-0117). Both are CRLF and ASCII, made from the same steps, and
+// neither calls the other. `osmates-install` installs the Linux agent and its unit in either, and touches no account
+// (ADR-0147 point 3).
+public enum AgentDisc {
     public static let volumeName = "OSMATES"
     public static let agentFileName = WindowsAnswerFile.agentFileName
     public static let prepareFileName = "Prepare for OSMates.cmd"
     public static let installFileName = "Install OSMates.cmd"
+    public static let linuxAgentFileName = CloudInitSeed.agentFileName
+    public static let linuxInstallFileName = CloudInitSeed.installScriptName
     public static let defaultSaveName = "OSMates Preparation.iso"
 
-    // What an imported machine whose agent never answered is told.
-    public static let neverAnsweredHint =
+    // What an imported Windows machine whose agent never answered is told.
+    public static let windowsNeverAnsweredHint =
         "Its guest agent is not installed: sign in to Windows, open the OSMATES drive and run Install OSMates."
+
+    // As root in an imported Linux guest, from the disc.
+    public static let linuxInstallCommand =
+        "d=$(findfs LABEL=\(volumeName)) && mount -o ro \"$d\" /mnt && sh /mnt/\(linuxInstallFileName); umount /mnt"
+
+    public static let linuxNeverAnsweredHint =
+        "Its guest agent is not installed. As root in the guest: \(linuxInstallCommand)"
+
+    // macOS' agent installs from the guest tools share, which the machine has at cold starts until its agent answered.
+    public static let macOSNeverAnsweredHint =
+        "Its guest agent is not installed: sign in to macOS, open My Shared Files and run OSMates Agent.pkg."
+
+    // What an imported machine whose agent never answered is told, by its system.
+    public static func neverAnsweredHint(for system: GuestOperatingSystem) -> String {
+        switch system {
+        case .windows: windowsNeverAnsweredHint
+        case .linux: linuxNeverAnsweredHint
+        case .macOS: macOSNeverAnsweredHint
+        }
+    }
 
     // A stop at 0x7B before the agent ever answered, on an imported machine (ADR-0117).
     public static let inaccessibleBootDevice: UInt32 = 0x7B
@@ -33,9 +57,12 @@ public enum WindowsAgentDisc {
             ])
     }
 
-    // The scripts by their names on the disc, beside the agent.
+    // The scripts by their names on the disc, beside the agents.
     public static var scripts: [(name: String, contents: Data)] {
-        [(prepareFileName, Data(prepareScript.utf8)), (installFileName, Data(installScript.utf8))]
+        [
+            (prepareFileName, Data(prepareScript.utf8)), (installFileName, Data(installScript.utf8)),
+            (linuxInstallFileName, Data(CloudInitSeed.installScript(user: nil).utf8)),
+        ]
     }
 
     private static func script(_ lines: [String]) -> String {

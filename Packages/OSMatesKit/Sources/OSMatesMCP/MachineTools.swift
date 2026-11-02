@@ -128,7 +128,9 @@ extension VirtualMachineToolbox {
                         + (machine.account.user.isEmpty ? "not known yet" : machine.account.user)
                         + (machine.source.map { ", from \($0.location ?? $0.image)" } ?? "") + "."))
             if let imported = machine.imported {
-                lines += ([imported.line] + LeftBehind.listed(imported.leftBehindLines)).map { HostText(host: $0) }
+                lines +=
+                    ([imported.line] + (imported.identityWarning.map { [$0] } ?? [])
+                    + LeftBehind.listed(imported.leftBehindLines)).map { HostText(host: $0) }
             }
             if let windows = machine.source?.windows {
                 lines.append(HostText(host: describe(windows)))
@@ -138,6 +140,12 @@ extension VirtualMachineToolbox {
             }
             if let disk = info.disk {
                 lines.append("Its disk takes \(host: gibibytes(disk.allocated)) of \(disk.size >> 30) GiB on the Mac.")
+            }
+            for disk in info.dataDisks ?? [] {
+                lines.append(
+                    HostText(
+                        host: "Disk \(disk.number) takes \(DiskGrowth.spoken(disk.allocated)) of "
+                            + "\(DiskGrowth.spoken(disk.size)) on the Mac, from \(ImportProblem.shown(disk.from))."))
             }
             if let space = info.space {
                 let snapshots =
@@ -219,8 +227,11 @@ extension VirtualMachineToolbox {
         }
         if info.agentNeverAnswered {
             let hint =
-                info.configuration?.operatingSystem == .windows
-                ? WindowsAgentDisc.neverAnsweredHint : CloudInitSeed.neverAnsweredHint
+                if let configuration = info.configuration, configuration.imported != nil {
+                    AgentDisc.neverAnsweredHint(for: configuration.operatingSystem)
+                } else {
+                    CloudInitSeed.neverAnsweredHint
+                }
             lines.append(HostText(host: hint))
         }
         if let agent = info.agent {
@@ -799,8 +810,8 @@ extension VirtualMachineToolbox {
         return try await runJob(.createMachine(request), arguments, context, media: media.map(HandedSource.init))
     }
 
-    // Another app's Windows machine, read through the descriptors of what the path holds (ADR-0117). `check` reads it
-    // and creates nothing.
+    // Another app's machine, read through the descriptors of what the path holds; osmatesd takes the template of the
+    // system it finds (ADR-0117, ADR-0147). `check` reads it and creates nothing.
     func importMachine(_ arguments: [String: JSONValue], _ context: MCPCallContext) async throws -> MCPToolOutcome {
         let path = try Self.string(arguments, "path")
         guard path.hasPrefix("/") || path.hasPrefix("~") else {
@@ -817,7 +828,9 @@ extension VirtualMachineToolbox {
                 MCPToolResult(
                     content: [.text(Self.describe(survey))], structuredContent: try JSONValue(encoding: survey)))
         }
-        var request = MachineRequest(template: .windowsImport, name: arguments["name"]?.stringValue ?? "")
+        var request = MachineRequest(
+            name: arguments["name"]?.stringValue ?? "", image: MachineTemplate.importID, cpuCount: 0, memorySize: 0,
+            diskSize: 0)
         request.cpuCount = arguments["cpus"]?.intValue ?? 0
         request.memorySize = arguments["memory_gib"]?.intValue.map { UInt64(clamping: $0) << 30 } ?? 0
         request.diskSize = 0
@@ -833,6 +846,10 @@ extension VirtualMachineToolbox {
             request.importIdentity = .keep
         }
         request.password = arguments["password"]?.stringValue
+        request.user = arguments["user"]?.stringValue
+        if arguments["other_disks"]?.boolValue == false {
+            request.importOtherDisks = false
+        }
         request.installationFileName = source.name
         // An agent's machine shares nothing with the Mac until the person turns it on (ADR-0045).
         request.clipboard = .off
@@ -845,15 +862,17 @@ extension VirtualMachineToolbox {
         if let cpus = survey.cpuCount, let memory = survey.memorySize {
             lines.append("Its settings give \(cpus) CPUs and \(memory >> 30) GiB of memory.")
         }
-        if survey.preparationNotes.contains(.controller) {
-            lines.append(ImportSurvey.PreparationNote.controller.text)
-        }
+        // BitLocker's note is among what stays behind.
+        lines += survey.preparationNotes.filter { $0 != .bitLocker }.map(\.text)
         lines += LeftBehind.listed(survey.leftBehindLines)
+        let steps = survey.preparationSteps
+        guard !steps.isEmpty else { return lines.joined(separator: "\n") }
         lines.append("Before the import, in the other app:")
-        lines += ImportSurvey.preparationSteps.enumerated().map { "\($0.offset + 1). \($0.element)" }
+        lines += steps.enumerated().map { "\($0.offset + 1). \($0.element)" }
         lines.append(
             "The preparation disc is saved from the app's import form, or with `osmates vm import "
-                + "--preparation-disc <file>`. " + ImportSurvey.helloOnlyText)
+                + "--preparation-disc <file>`."
+                + (survey.system == .windows ? " " + ImportSurvey.helloOnlyText : ""))
         return lines.joined(separator: "\n")
     }
 

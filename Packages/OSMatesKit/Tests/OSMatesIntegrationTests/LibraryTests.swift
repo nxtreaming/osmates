@@ -102,7 +102,7 @@ extension IntegrationTests {
             let volume = String(decoding: image[0x8028..<0x8048], as: UTF8.self)
             // hdiutil fills the identifier with (00), not ECMA-119's FILLER (20).
             #expect(
-                volume.trimmingCharacters(in: .whitespaces.union(["\0"])) == WindowsAgentDisc.volumeName, "\(volume)")
+                volume.trimmingCharacters(in: .whitespaces.union(["\0"])) == AgentDisc.volumeName, "\(volume)")
         }
 
         // WG-06: media osmatesd cannot install is refused within 5 seconds, with its reason, exit 65, no creation and

@@ -60,6 +60,8 @@ import Testing
                 WorkspaceRecord(
                     folder: "/Users/dat/work", guestPath: "/root/work", isGitWorkTree: true, files: 1, bytes: 1))
         case .workspaceDiff: .workspaceDiff(try GuestDataMarkingTests.hostileDiff(in: folder, returnPaths: 3))
+        case .exported:
+            .exported(DiskExportResult(machine: "dev", disk: 2, format: .qcow2, virtualSize: 8 << 30, written: 1 << 30))
         }
     }
 

@@ -44,7 +44,7 @@ import Testing
     @Test func readsTheCompressedQCOW2() throws {
         let folder = try folder()
         let files = try folder.named()
-        let disk = try #require(try MachineImportSurveyor.open("compressed.qcow2", files).0 as? QCOW2Reader)
+        let disk = try #require(try MachineImportSurveyor.open("compressed.qcow2", files).0.reader as? QCOW2Reader)
         #expect(try disk.sha256() == Self.checksums()["compressed.qcow2"])
     }
 
@@ -373,7 +373,7 @@ struct ImportCrossCheckTests {
             let name = String(parts[0])
             try? FileManager.default.removeItem(at: output)
             let started = ContinuousClock.now
-            let (disk, _) = try MachineImportSurveyor.open(name, files)
+            let disk = try #require(try MachineImportSurveyor.open(name, files).0.reader)
             let writer = try SparseFileWriter(creating: output, stop: nil, limit: .max)
             try disk.copy(into: writer)
             #expect(try Self.sha256(of: output) == String(parts[1]), "\(name)")
@@ -397,7 +397,7 @@ struct ImportCrossCheckTests {
         let raw = work.appending(path: "disk.raw")
         let (files, handles) = try Self.named(folder)
         defer { for handle in handles { try? handle.close() } }
-        let (disk, _) = try MachineImportSurveyor.open("sparse.vmdk", files)
+        let disk = try #require(try MachineImportSurveyor.open("sparse.vmdk", files).0.reader)
         try disk.copy(into: try SparseFileWriter(creating: raw, stop: nil, limit: .max))
         let image = work.appending(path: "disk.hds")
         try ImportFixtures.writeExpandingImage(fromRAW: raw, to: image)

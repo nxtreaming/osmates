@@ -11,6 +11,10 @@ import Testing
     static let start = 2048
 
     func check(_ disk: Data, reads: ReadCounter? = nil) throws -> String {
+        try boot(disk, reads: reads).description
+    }
+
+    func boot(_ disk: Data, reads: ReadCounter? = nil) throws -> LinuxBoot {
         try EFIBootCheck.check(size: UInt64(disk.count)) { offset, count in
             reads?.count()
             return disk.subdata(in: Int(offset)..<Int(offset) + count)
@@ -30,6 +34,15 @@ import Testing
     @Test func findsTheLoaderOnAGPTsEFISystemPartition() throws {
         let found = try check(gpt(esp([SyntheticDisk.arm64Loader])))
         #expect(found == "\\EFI\\BOOT\\BOOTAA64.EFI on partition 1 (EFI system)")
+    }
+
+    // An import compares the partition at a resume (ADR-0147 point 1).
+    @Test func returnsTheLoadersPartition() throws {
+        let found = try boot(gpt(esp([SyntheticDisk.arm64Loader])))
+        #expect(found.partition == 1)
+        #expect(found.firstLBA == UInt64(Self.start))
+        #expect(found.sectors == UInt64(32 << 11 - 64))
+        #expect(found.partitionGUID != nil)
     }
 
     @Test(arguments: [SyntheticDisk.FATKind.fat12, .fat32])

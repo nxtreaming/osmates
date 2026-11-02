@@ -803,7 +803,9 @@ extension FileMachineStoreTests {
                     diskSize: 8 << 30)))
 
         let staging = try await store.stageImport(
-            machine, firmware: firmware, boot: Self.importBoot, clock: RealTimeClockOffset(seconds: 25200))
+            machine,
+            windows: WindowsImportFirmware(
+                firmware: firmware, boot: Self.importBoot, clock: RealTimeClockOffset(seconds: 25200)))
 
         #expect(try await store.machines().isEmpty, "not in the library yet")
         let variables = try FirmwareVariableStore(image: Data(contentsOf: staging.variableStore))
@@ -812,9 +814,9 @@ extension FileMachineStoreTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: staging.tpmState.path).isEmpty)
         #expect(try RealTimeClockOffset(Data(contentsOf: staging.realTimeClock))?.seconds == 25200)
         let disc = try Data(contentsOf: staging.agentDisc)
-        #expect(disc.range(of: Data(WindowsAgentDisc.volumeName.utf8)) != nil)
+        #expect(disc.range(of: Data(AgentDisc.volumeName.utf8)) != nil)
         #expect(disc.range(of: executable) != nil)
-        for (_, contents) in WindowsAgentDisc.scripts {
+        for (_, contents) in AgentDisc.scripts {
             #expect(disc.range(of: contents) != nil)
         }
     }
@@ -858,5 +860,22 @@ extension FileMachineStoreTests {
         }
         #expect(!store.isInLibrary(try handed(beside)))
         #expect(!throughLink.isInLibrary(try handed(beside)))
+    }
+
+    // F_GETPATH names a hard link by the path it was opened by, outside the library.
+    @Test func tellsAHardLinkToALibraryFile() async throws {
+        let bundle = library.appending(path: "dev.osmatesvm", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+        let disk = bundle.appending(path: "disk.img")
+        try Data("disk".utf8).write(to: disk)
+        let linked = root.appending(path: "Exported.img")
+        try FileManager.default.linkItem(at: disk, to: linked)
+        let other = root.appending(path: "Other.img")
+        try Data("other".utf8).write(to: other)
+        try FileManager.default.linkItem(at: other, to: root.appending(path: "Other copy.img"))
+
+        #expect(store.isInLibrary(HandedFile(handle: try FileHandle(forUpdating: linked), name: "Exported.img")))
+        #expect(!store.isInLibrary(HandedFile(handle: try FileHandle(forUpdating: other), name: "Other.img")))
+        #expect(try Data(contentsOf: disk) == Data("disk".utf8))
     }
 }

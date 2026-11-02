@@ -266,7 +266,8 @@ public enum ImportFixtures {
     public static func vmx(
         name: String = "Windows 11", uuidBIOS: String? = "42 38 d4 b6 00 90 3e 75-94 06 b3 10 ea fa 2b 1e",
         cpus: Int? = 4, memoryMiB: Int? = 6144, disks: [VMXDisk] = [VMXDisk("nvme0:0", "Windows 11.vmdk")],
-        tpm: Bool = true, checkpoint: String? = nil, encrypted: Bool = false
+        tpm: Bool = true, checkpoint: String? = nil, encrypted: Bool = false, macAddress: String? = nil,
+        generatedMACAddress: String? = nil
     ) -> Data {
         var lines = [".encoding = \"UTF-8\"", "config.version = \"8\"", "displayName = \"\(name)\""]
         if encrypted {
@@ -286,6 +287,8 @@ public enum ImportFixtures {
                 if let type = disk.deviceType { lines.append("\(disk.device).deviceType = \"\(type)\"") }
             }
             if let checkpoint { lines.append("checkpoint.vmState = \"\(checkpoint)\"") }
+            if let macAddress { lines.append("ethernet0.address = \"\(macAddress)\"") }
+            if let generatedMACAddress { lines.append("ethernet0.generatedAddress = \"\(generatedMACAddress)\"") }
         }
         if tpm { lines.append("vtpm.present = \"TRUE\"") }
         lines.append("firmware = \"efi\"")
@@ -308,11 +311,11 @@ public enum ImportFixtures {
     public static func machinePlist(
         name: String = "Windows", uuid: String? = "B6D43842-9000-753E-9406-B310EAFA2B1E", cpus: Int = 4,
         memoryMiB: Int = 6144, drives: [PlistDrive] = [PlistDrive("disk.qcow2")], tpm: Bool = true,
-        arguments: [String] = [], binary: Bool = false
+        arguments: [String] = [], binary: Bool = false, macAddress: String? = nil
     ) throws -> Data {
         var information: [String: Any] = ["Name": name]
         information["UUID"] = uuid
-        let plist: [String: Any] = [
+        var plist: [String: Any] = [
             "Backend": "QEMU", "ConfigurationVersion": 4, "Information": information,
             "System": ["CPUCount": cpus, "MemorySize": memoryMiB, "Architecture": "aarch64"],
             "QEMU": ["TPMDevice": tpm, "AdditionalArguments": arguments, "RTCLocalTime": true],
@@ -320,7 +323,58 @@ public enum ImportFixtures {
                 ["ImageName": $0.imageName, "ImageType": $0.imageType, "Interface": $0.interface] as [String: Any]
             },
         ]
+        if let macAddress {
+            plist["Network"] = [["Mode": "Shared", "MacAddress": macAddress]]
+        }
         return try PropertyListSerialization.data(fromPropertyList: plist, format: binary ? .binary : .xml, options: 0)
+    }
+
+    // A drive of a config.plist whose Backend is Apple: an image under Data/ unless it is external, read-only for
+    // installer media, and on NVMe or virtio.
+    public struct AppleDrive: Sendable {
+        public var imageName: String?
+        public var readOnly: Bool
+        public var nvme: Bool
+
+        public init(_ imageName: String?, readOnly: Bool = false, nvme: Bool = false) {
+            self.imageName = imageName
+            self.readOnly = readOnly
+            self.nvme = nvme
+        }
+    }
+
+    // A config.plist whose Backend is Apple, with the keys its maker's published source names (ADR-0147 point 4):
+    // macOS keeps its platform's data in it and its auxiliary storage under Data/; Linux boots through UEFI unless
+    // `kernel` names a kernel file.
+    public static func applePlist(
+        system: String = "macOS", name: String = "Mac", drives: [AppleDrive] = [AppleDrive("disk.img")],
+        hardwareModel: Data? = Data("model".utf8), machineIdentifier: Data? = Data("identifier".utf8),
+        auxiliaryStorage: String? = "AuxiliaryStorage", macAddress: String? = nil, kernel: String? = nil
+    ) throws -> Data {
+        var boot: [String: Any] = ["OperatingSystem": system, "UEFIBoot": kernel == nil]
+        if let kernel { boot["LinuxKernelPath"] = kernel }
+        var settings: [String: Any] = ["CPUCount": 4, "MemorySize": 8192, "Architecture": "aarch64", "Boot": boot]
+        if system == "macOS" {
+            var platform: [String: Any] = [:]
+            platform["HardwareModel"] = hardwareModel
+            platform["MachineIdentifier"] = machineIdentifier
+            platform["AuxiliaryStoragePath"] = auxiliaryStorage
+            settings["MacPlatform"] = platform
+        }
+        var plist: [String: Any] = [
+            "Backend": "Apple", "ConfigurationVersion": 4, "Information": ["Name": name], "System": settings,
+            "Drive": drives.map { drive -> [String: Any] in
+                var item: [String: Any] = [
+                    "ReadOnly": drive.readOnly, "Nvme": drive.nvme, "Identifier": UUID().uuidString,
+                ]
+                item["ImageName"] = drive.imageName
+                return item
+            },
+        ]
+        if let macAddress {
+            plist["Network"] = [["Mode": "Shared", "MacAddress": macAddress]]
+        }
+        return try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
     }
 
     // MARK: - Expanding images

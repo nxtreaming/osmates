@@ -298,6 +298,26 @@ import Testing
         #expect(copy.direction == .toGuest && copy.hostPath == "/Users/dat/Downloads/app")
     }
 
+    // ADR-0147 point 8: an export writes a file of the Mac's, whose path comes from the descriptor, asked each time.
+    @Test func anExportAsksAboutItsFile() async throws {
+        let machine = try await world.machine()
+        world.files.hand("dev.qcow2", from: "/Users/dat/Exports/dev.qcow2")
+        try await world.grant([.hostTransfer, .lifecycle], on: .machine("dev"))
+        let gate = world.gate(try await world.session())
+        let file = HandedSource(HandedFile(handle: FileHandle.nullDevice, name: "dev.qcow2"))
+
+        let ticket = try await world.ticket {
+            _ = try await gate.startJob(
+                .exportDisk(DiskExportRequest(machine: machine.name, format: .qcow2)), media: file)
+        }
+        guard case .copy(let copy) = try await world.question(ticket).subject else {
+            Issue.record("The file is asked about.")
+            return
+        }
+        #expect(copy.direction == .toMac && copy.hostPath == "/Users/dat/Exports/dev.qcow2")
+        #expect(copy.guestPath == "disk 1" && copy.machineName == "dev")
+    }
+
     // ADR-0082 point 11: a workspace's diff comes out at an agent's stop, whatever its request says.
     @Test func anAgentsStopTakesTheDiff() async throws {
         var machine = try await world.machine()

@@ -6,19 +6,28 @@ struct MachineTemplateTests {
     let catalog = MachineTemplate.catalog()
 
     // The desktop follows the catalog's cloud images (ADR-0136), Linux from a disk image follows it (ADR-0090), and
-    // Windows from another app comes last (ADR-0117).
+    // the three imports come last, which a request names as `import` (ADR-0117, ADR-0147).
     @Test func listsTheCloudImagesADiskImageMacOSAndWindows() {
         #expect(
             catalog.map(\.id)
-                == GuestImage.catalog.map(\.id) + ["debian-13-desktop", "linux", "macos", "windows", "windows-import"])
-        #expect(catalog.map(\.system) == [.linux, .linux, .linux, .linux, .linux, .macOS, .windows, .windows])
+                == GuestImage.catalog.map(\.id) + [
+                    "debian-13-desktop", "linux", "macos", "windows", "windows-import", "linux-import", "macos-import",
+                ])
+        #expect(
+            catalog.map(\.system)
+                == [.linux, .linux, .linux, .linux, .linux, .macOS, .windows, .windows, .linux, .macOS])
         #expect(
             catalog.map(\.source)
                 == [
                     .cloudImage, .cloudImage, .cloudImage, .cloudImage, .diskImage, .restoreImage, .installationMedia,
-                    .otherApp,
+                    .otherApp, .otherApp, .otherApp,
                 ])
-        #expect(catalog.map(\.takesUserData) == [true, true, true, true, true, false, false, false])
+        #expect(
+            catalog.map(\.takesUserData) == [true, true, true, true, true, false, false, false, false, false])
+        #expect(MachineTemplate.named(MachineTemplate.importID, in: catalog) == nil)
+        #expect(MachineTemplate.isImport("import") && MachineTemplate.isImport("macos-import"))
+        #expect(!MachineTemplate.isImport("linux"))
+        #expect(GuestOperatingSystem.allCases.allSatisfy { MachineTemplate.imported(for: $0).system == $0 })
         #expect(MachineTemplate.windowsImport.takesPassword && !MachineTemplate.windowsImport.needsPassword)
         #expect(MachineTemplate.linuxImage.minimums.diskSize == MachineConfiguration.minimumDiskSize)
     }
@@ -34,7 +43,11 @@ struct MachineTemplateTests {
         #expect(MachineTemplate.windows.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
         #expect(MachineTemplate.macOS.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
         #expect(MachineTemplate.macOS.display?.macPixelsPerInch == 160)
-        #expect(catalog.filter { $0.system == .linux && !$0.isDesktop }.allSatisfy { $0.display == nil })
+        #expect(
+            catalog.filter { $0.system == .linux && !$0.isDesktop && $0.source != .otherApp }.allSatisfy {
+                $0.display == nil
+            })
+        #expect(MachineTemplate.linuxImport.display == DisplaySpec(width: 1280, height: 800))
     }
 
     // Debian's cloud image with Xfce; the catalog's images and the welcome's first machine stay (ADR-0136).

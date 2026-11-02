@@ -300,6 +300,12 @@
         "output": "schemas/0/cli/vm/exec.json"
       },
       {
+        "command": "vm export",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/vm/export.json"
+      },
+      {
         "command": "vm images",
         "exitStatuses": [],
         "form": "value",
@@ -488,6 +494,7 @@
     "diskNotGrowable",
     "displayNotDrawn",
     "displayUnavailable",
+    "exportRefused",
     "forwardUnavailable",
     "frameOutdated",
     "gitUnavailable",

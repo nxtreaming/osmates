@@ -29,6 +29,11 @@ enum CreationText {
         template.isDesktop ? "macwindow" : symbol(template.system)
     }
 
+    // An import is of any system until its survey (ADR-0147).
+    static func symbol(_ choice: MachineCreatorModel.Choice) -> String {
+        choice.isImport ? symbol(nil as GuestOperatingSystem?) : symbol(choice.template)
+    }
+
     // No vendor's logo: a symbol for the kind of system.
     static func symbol(_ system: GuestOperatingSystem?) -> String {
         switch system {
@@ -197,8 +202,12 @@ enum CreationText {
             String(localized: "Only a machine from another app takes an identity.")
         case .systemUUIDNotUsable:
             String(localized: "Paste a UUID such as B6D43842-9000-753E-9406-B310EAFA2B1E.")
+        case .identityNotForSystem:
+            String(localized: "A system UUID is Windows'; this machine keeps its identity or takes a new one.")
+        case .otherDisksNotForTemplate:
+            String(localized: "Only a machine from another app brings other disks.")
         case .notForImport:
-            String(localized: "A machine from another app keeps its own account and Windows.")
+            String(localized: "A machine from another app keeps its own system, account and disks.")
         case .unsuitableMedia(let reason):
             reason.explanation(file: String(localized: "This file"), creation: nil).text.description
         case .editionNotOnMedia(let available):

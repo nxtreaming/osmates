@@ -53,7 +53,7 @@ import Testing
         #expect(
             model.choices.map(\.id) == [
                 "debian-13", "ubuntu-26.04", "fedora-44", "debian-13-desktop", "linux", "macos", "macos-file",
-                "windows", "windows-import",
+                "windows", "import",
             ])
         #expect(model.choices.filter(\.takesFile).map(\.template.id) == ["macos", "windows"])
         #expect(model.latestRestoreImage == FakeRestoreImageCatalog.latest)
@@ -322,7 +322,7 @@ extension MachineCreatorModelTests {
 
     @Test func theImportReadsASurveyAndFillsTheForm() async throws {
         let model = try await makeModel(taken: ["windows-11"])
-        try choose("windows-import", in: model)
+        try choose(MachineTemplate.importID, in: model)
         #expect(model.isImport && !model.canCreate)
         await model.chooseImport(try source(), at: URL(filePath: "/Users/dat/VMs/Windows 11"))
         #expect(model.importSurvey == .sample() && model.importRefusal == nil)
@@ -342,7 +342,7 @@ extension MachineCreatorModelTests {
             service: ForwardingService(supervisor), jobs: jobs, templates: try await supervisor.templates(),
             host: .fake,
             takenNames: [], defaultUser: "dat")
-        try choose("windows-import", in: model)
+        try choose(MachineTemplate.importID, in: model)
         await model.chooseImport(try source(), at: nil)
         #expect(model.importIdentity == nil && !model.canCreate)
         #expect(model.problems(for: .identity).map(\.reason) == [.identityRequired])
@@ -364,7 +364,7 @@ extension MachineCreatorModelTests {
             service: ForwardingService(supervisor), jobs: jobs, templates: try await supervisor.templates(),
             host: .fake,
             takenNames: [], defaultUser: "dat")
-        try choose("windows-import", in: model)
+        try choose(MachineTemplate.importID, in: model)
         await model.chooseImport(try source(), at: nil)
         #expect(model.importRefusal?.description.contains("encrypts the machine's disk") == true && !model.canCreate)
     }
@@ -389,7 +389,10 @@ extension MachineCreatorModelTests {
         var sata = ImportSurvey.sample()
         sata.disk.controller = .sata
         var plain = ImportSurvey.sample()
-        plain.boot.bitLockerPartitions = []
+        if case .windows(var boot)? = plain.boot {
+            boot.bitLockerPartitions = []
+            plain.boot = .windows(boot)
+        }
         let cases: [(ImportSurvey, [ImportSurvey.PreparationNote])] = [
             (.sample(), [.bitLocker]), (sata, [.controller, .bitLocker]), (plain, []),
         ]
@@ -401,7 +404,7 @@ extension MachineCreatorModelTests {
             let model = MachineCreatorModel(
                 service: ForwardingService(supervisor), jobs: jobs, templates: try await supervisor.templates(),
                 host: .fake, takenNames: [], defaultUser: "dat")
-            try choose("windows-import", in: model)
+            try choose(MachineTemplate.importID, in: model)
             #expect(model.importPreparationNotes.isEmpty)
             await model.chooseImport(try source(), at: nil)
             #expect(model.importPreparationNotes == notes)
@@ -409,9 +412,72 @@ extension MachineCreatorModelTests {
         #expect(ImportSurvey.PreparationNote.bitLocker.text == ImportSurvey.bitLockerText)
     }
 
+    func importModel(_ survey: ImportSurvey) async throws -> (MachineCreatorModel, FakeMachineImporter) {
+        let importer = FakeMachineImporter(survey)
+        let library = MachineLibrary.fake(store: store, importer: importer)
+        let supervisor = VirtualMachineSupervisor(
+            networks: FakeNetworkProvider(), launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
+            processes: FakeProcessMonitor(), processIdentifier: 1, version: "1")
+        let model = MachineCreatorModel(
+            service: ForwardingService(supervisor), jobs: jobs, templates: try await supervisor.templates(),
+            host: .fake, takenNames: [], defaultUser: "dat")
+        return (model, importer)
+    }
+
+    // One choice imports every system; the survey says which template the form checks against (ADR-0147 point 1).
+    @Test func oneChoiceImportsEachSystem() async throws {
+        let (model, _) = try await importModel(.linuxSample(controller: .sata))
+        #expect(model.choices.count { $0.template.source == .otherApp } == 1)
+        try choose(MachineTemplate.importID, in: model)
+        #expect(model.request == nil && model.presets.isEmpty && !model.canCreate, "no system before the survey")
+        await model.chooseImport(try source(), at: nil)
+        #expect(model.importSurvey?.system == .linux && model.canCreate)
+        #expect(model.presets == DisplayPreset.presets(for: .linuxImport))
+        #expect(model.importPreparationNotes == [.initramfs(.sata)])
+        #expect(model.display == MachineTemplate.linuxImport.display)
+        let request = try #require(model.request)
+        #expect(request.image == MachineTemplate.linuxImport.id && request.importIdentity == .keep)
+        model.user = "-dat"
+        #expect(model.problems(for: .user).map(\.reason) == [.invalidUser] && !model.canCreate)
+        model.user = "dat"
+        model.bringsOtherDisks = false
+        #expect(model.request?.user == "dat" && model.request?.importOtherDisks == false && model.canCreate)
+        model.identityChoice = .new
+        #expect(model.request?.importIdentity == .new)
+    }
+
+    @Test func aMacOSImportKeepsItsIdentifierOrTakesANewOne() async throws {
+        let (model, _) = try await importModel(.macOSSample())
+        try choose(MachineTemplate.importID, in: model)
+        await model.chooseImport(try source(), at: nil)
+        #expect(model.importIdentity == .keep && !model.pastedUUIDIsInvalid && model.canCreate)
+        model.password = "abc"
+        model.passwordConfirmation = "abc"
+        #expect(model.canCreate, "an imported account's password is its own")
+        #expect(model.request?.password == "abc")
+    }
+
+    // A Linux disk handed alone may also become a Linux machine set up anew (ADR-0147 point 1).
+    @Test func aLoneLinuxDiskOffersLinuxFromADiskImage() async throws {
+        var lone = ImportSurvey.linuxSample(otherDisks: 0)
+        lone.layout = .disk
+        let (model, _) = try await importModel(lone)
+        try choose(MachineTemplate.importID, in: model)
+        let file = try FakeHandedFiles.make(Data(count: 1 << 20), named: "debian.img")
+        await model.chooseImport(HandedSource(file), at: nil)
+        #expect(model.offersDiskImage)
+        await model.useAsDiskImage()
+        #expect(model.template?.id == MachineTemplate.linuxImage.id && model.installationFile?.name == "debian.img")
+        #expect(model.importSurvey == nil)
+        let (folder, _) = try await importModel(.linuxSample())
+        try choose(MachineTemplate.importID, in: folder)
+        await folder.chooseImport(try source(), at: nil)
+        #expect(!folder.offersDiskImage)
+    }
+
     @Test func savesThePreparationDiscThroughOsmatesd() async throws {
         let model = try await makeModel()
-        try choose("windows-import", in: model)
+        try choose(MachineTemplate.importID, in: model)
         let url = FileManager.default.temporaryDirectory.appending(path: "osmates-prep-\(UUID().uuidString).iso")
         FileManager.default.createFile(atPath: url.path, contents: nil)
         defer { try? FileManager.default.removeItem(at: url) }

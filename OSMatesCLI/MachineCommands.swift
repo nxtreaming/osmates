@@ -264,18 +264,31 @@ extension VirtualMachineCommand {
         static let alternativeFlag: String? = "check"
 
         static let configuration = CommandConfiguration(
-            abstract: "Import a Windows 11 for Arm machine another Mac app made, from its folder or a disk file.",
+            abstract: "Import a Windows, Linux or macOS machine another Mac app made, from its folder or a disk file.",
             discussion: """
-                OSMates reads VMDK disks with a VMX file, .hdd folders, and config.plist bundles with qcow2 or RAW \
-                disks, and converts the disk's current state; the source is not changed. The machine keeps the system \
-                UUID Windows saw: from the VMX file or config.plist, or the one --system-uuid gives, which the \
-                preparation prints. --new-identity gives it a new one, and Windows may ask to activate again. The \
-                other app's TPM stays behind, with Windows Hello's PIN and passkeys, and BitLocker asks for its \
-                recovery key unless the machine was prepared. Prepare it first: save the disc with \
+                OSMates reads VMDK disks with a VMX file, .hdd folders, config.plist bundles with qcow2, RAW or ASIF \
+                disks, and folders with HardwareModel, MachineIdentifier, AuxiliaryStorage and Disk.img, and converts \
+                the disks' current state; the source is not changed. Its boot disk says which system it is: Windows \
+                11 for Arm, a Linux for Arm whose disk has \\EFI\\BOOT\\BOOTAA64.EFI, or macOS. Its other disks \
+                come along as disk 2 and on, unless --without-other-disks.
+
+                Windows keeps the system UUID it saw: from the VMX file or config.plist, or the one --system-uuid \
+                gives, which the preparation prints. --new-identity gives it a new one, and Windows may ask to \
+                activate again. Its TPM stays behind, with Windows Hello's PIN and passkeys, and BitLocker asks for \
+                its recovery key unless the machine was prepared. Prepare it first: save the disc with \
                 --preparation-disc, attach it to the machine in its app, run Prepare for OSMates from its OSMATES \
-                drive, and do not start it there again. --check says what was found, what stays behind and the \
-                preparation, and creates nothing. An import that was interrupted goes on with --resume and the path \
-                again, or goes with `osmates vm delete`.
+                drive, and do not start it there again.
+
+                Linux keeps its MAC address, or a new one with --new-identity; it gets no cloud-init seed, so its \
+                host keys, accounts and network settings stay. Its agent comes from the same disc: run osmates-install \
+                from it as root in the old app first, or here once it runs. --user names its account.
+
+                macOS keeps its machine identifier, or a new one with --new-identity, where iCloud asks for your \
+                Apple Account again. Don't run it in its app while it runs here.
+
+                For a Linux disk to set up anew with cloud-init, use `osmates vm create <name> --image <file>` \
+                instead. --check says what was found, what stays behind and the preparation, and creates nothing. An \
+                import that was interrupted goes on with --resume and the path again, or goes with `osmates vm delete`.
                 """)
 
         @Argument(help: "The machine's folder, or one of its disk files.")
@@ -284,11 +297,19 @@ extension VirtualMachineCommand {
         @Option(help: "The machine's name; by default from its settings or folder.")
         var name: String?
 
-        @Flag(name: .customLong("new-identity"), help: "Give it a new system UUID: Windows sees another PC.")
+        @Flag(
+            name: .customLong("new-identity"),
+            help: "A new identity: Windows a new system UUID, Linux a new MAC address, macOS a new machine identifier.")
         var newIdentity = false
 
-        @Option(name: .customLong("system-uuid"), help: "The system UUID Prepare for OSMates printed.")
+        @Option(name: .customLong("system-uuid"), help: "Windows: the system UUID Prepare for OSMates printed.")
         var systemUUID: String?
+
+        @Option(help: "Linux and macOS: its account in the guest; by default the first one that signs in.")
+        var user: String?
+
+        @Flag(name: .customLong("without-other-disks"), help: "Leave its other disks behind.")
+        var withoutOtherDisks = false
 
         @Option(help: "Number of virtual CPUs; by default its settings', within this Mac's.")
         var cpus: Int?
@@ -296,7 +317,7 @@ extension VirtualMachineCommand {
         @Option(help: "Memory, such as 8G; by default its settings', within this Mac's.")
         var memory: ByteCount?
 
-        @Flag(help: "Read the Windows account's password from standard input, for `osmates vm sign-in`.")
+        @Flag(help: "Read the Windows or macOS account's password from standard input, for `osmates vm sign-in`.")
         var passwordStdin = false
 
         @Flag(help: "Read the machine and say what comes in and what stays behind, without importing it.")
@@ -349,7 +370,8 @@ extension VirtualMachineCommand {
             if let resume {
                 request = .resumeCreation(resume)
             } else {
-                var machine = MachineRequest(template: .windowsImport, name: name ?? "")
+                var machine = MachineRequest(
+                    name: name ?? "", image: MachineTemplate.importID, cpuCount: 0, memorySize: 0, diskSize: 0)
                 machine.cpuCount = cpus ?? 0
                 machine.memorySize = memory?.bytes ?? 0
                 machine.diskSize = 0
@@ -357,6 +379,8 @@ extension VirtualMachineCommand {
                     newIdentity
                     ? .new : systemUUID.flatMap(UUID.init(uuidString:)).map(ImportIdentity.systemUUID) ?? .keep
                 machine.password = passwordStdin ? readLine(strippingNewline: true) ?? "" : nil
+                machine.user = user
+                machine.importOtherDisks = withoutOtherDisks ? false : nil
                 machine.installationFileName = source.name
                 request = .createMachine(machine)
             }
@@ -373,7 +397,10 @@ extension VirtualMachineCommand {
                 "Imported \(machine.name): \(machine.cpuCount) CPUs, \(ByteCount(machine.memorySize)) memory, "
                     + "\(ByteCount(machine.diskSize)) disk. Start it with `osmates vm start \(machine.name)`.")
             if let imported = machine.imported {
-                print(([imported.convertedLine] + LeftBehind.listed(imported.leftBehindLines)).joined(separator: "\n"))
+                let lines =
+                    [imported.convertedLine] + (imported.identityWarning.map { [$0] } ?? [])
+                    + LeftBehind.listed(imported.leftBehindLines)
+                print(lines.joined(separator: "\n"))
             }
         }
 
@@ -386,8 +413,91 @@ extension VirtualMachineCommand {
             }
             try await service.writePreparationDisc(into: FileHandle(fileDescriptor: descriptor, closeOnDealloc: true))
             print(
-                "Saved the preparation disc as \(path). Attach it to the machine in its app, start Windows, open the "
-                    + "OSMATES drive and run Prepare for OSMates.")
+                "Saved the preparation disc as \(path). Attach it to the machine in its app and start it. In Windows, "
+                    + "open the OSMATES drive and run Prepare for OSMates; in Linux, as root: "
+                    + AgentDisc.linuxInstallCommand)
+        }
+    }
+
+    struct Export: AsyncParsableCommand, JSONCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Write a shut-down machine's disk into a RAW or qcow2 file.",
+            discussion: """
+                osmatesd writes the disk from a clone, so the machine may start again at once. The file is made new; \
+                --replace writes over one that exists, which osmatesd empties only once it checked it: never a file \
+                in OSMates' library. RAW skips zeros on a volume that keeps holes; qcow2 is version 3 with 64 KiB \
+                clusters, which QEMU and the apps built on it read. A cancelled or failed export leaves no file it \
+                made, and a file it was replacing empty. Bring the disk back with `osmates vm import <file>`, or for \
+                Linux `osmates vm create <name> --image <file>`.
+                """)
+
+        @Argument(help: "The machine, shut down.")
+        var machine: String
+
+        @Argument(help: "The file to write.")
+        var file: String
+
+        enum Format: String, ExpressibleByArgument, CaseIterable {
+            case raw, qcow2
+
+            var format: DiskExportFormat {
+                switch self {
+                case .raw: .raw
+                case .qcow2: .qcow2
+                }
+            }
+        }
+
+        @Option(help: "raw or qcow2; raw by default.")
+        var format: Format = .raw
+
+        @Option(help: "Which disk: 1, the machine's own, by default; 2 and on, the disks its import brought.")
+        var disk: Int = 1
+
+        @Flag(help: "Write over the file if it exists.")
+        var replace = false
+
+        @OptionGroup var output: OutputOptions<DiskExportResult>
+
+        func validate() throws {
+            guard DiskExportRequest.disks.contains(disk) else {
+                throw ValidationError("--disk is 1 to \(DiskExportRequest.disks.upperBound).")
+            }
+        }
+
+        func run() async throws {
+            let service = makeService()
+            let url = URL(filePath: (file as NSString).expandingTildeInPath)
+            // Before the file is made: a Control-C from here on cancels the job and the file goes.
+            let interrupt = JobInterrupt(service)
+            defer { interrupt.end() }
+            let opened: (file: HandedFile, created: Bool)
+            do {
+                opened = try HandedFiles.create(url, replacing: replace)
+            } catch POSIXError.EEXIST {
+                throw ValidationError("\(file) exists: give --replace to write over it.")
+            } catch {
+                throw ValidationError("\(file) cannot be written: \(error.localizedDescription)")
+            }
+            let request = DiskExportRequest(machine: machine, disk: disk, format: format.format)
+            do {
+                let job = try await service.startJob(.exportDisk(request), media: HandedSource(opened.file))
+                // osmatesd holds its own descriptor now.
+                try? opened.file.handle.close()
+                let status = try await follow(job, in: service, quiet: output.json, interrupt: interrupt)
+                guard case .exported(let result) = try result(of: status) else { return }
+                if output.json {
+                    try output.printJSON(result)
+                } else {
+                    print(result.line)
+                }
+            } catch {
+                try? opened.file.handle.close()
+                if opened.created {
+                    try? FileManager.default.removeItem(at: url)
+                }
+                throw error
+            }
         }
     }
 
