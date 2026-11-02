@@ -407,10 +407,13 @@ final class TarProcess: Sendable {
     private let outputPipe = Pipe()
     private let inputPipe = Pipe()
     private let errorPipe = Pipe()
+    // bsdtar complains of each entry it refuses, as often as a guest's stream asks; a failure keeps the first 64 KiB.
+    private let errors = PipeDrain(keeping: 65536)
     private let child = Mutex<pid_t?>(nil)
     // waitpid's status once tar exited.
     private let status = Mutex<Int32?>(nil)
-    private let exit = Mutex<CheckedContinuation<Void, Never>?>(nil)
+    // A failed write may wait for tar while cancel does.
+    private let exit = Mutex<[CheckedContinuation<Void, Never>]>([])
 
     // `folder` nil starts tar where osmatesd is, for arguments that name absolute paths.
     init(arguments: [String], in folder: FolderDescriptor?, writesOutput: Bool) {
@@ -430,6 +433,8 @@ final class TarProcess: Sendable {
             posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
             posix_spawn_file_actions_adddup2(&actions, outputPipe.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
         } else {
+            // bsdtar may stop reading before the stream ends; the write then fails rather than raise SIGPIPE.
+            _ = fcntl(inputPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
             posix_spawn_file_actions_adddup2(&actions, inputPipe.fileHandleForReading.fileDescriptor, STDIN_FILENO)
             posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0)
         }
@@ -464,16 +469,21 @@ final class TarProcess: Sendable {
         try? (writesOutput ? outputPipe.fileHandleForWriting : inputPipe.fileHandleForReading).close()
         try? errorPipe.fileHandleForWriting.close()
         guard result == 0 else { throw HostFileError.tarFailed(String(cString: strerror(result))) }
+        // Read while tar runs: a tar blocked on a full pipe of complaints reads and writes nothing more.
+        errors.start(errorPipe.fileHandleForReading)
         let spawned = pid
         child.withLock { $0 = spawned }
         DispatchQueue.global().async { [self] in
             var code: Int32 = 0
             while waitpid(spawned, &code, 0) < 0, errno == EINTR {}
             status.withLock { $0 = code }
-            exit.withLock { continuation in
-                defer { continuation = nil }
-                return continuation
-            }?.resume()
+            let waiters = exit.withLock { waiting in
+                defer { waiting = [] }
+                return waiting
+            }
+            for waiter in waiters {
+                waiter.resume()
+            }
         }
     }
 
@@ -488,7 +498,7 @@ final class TarProcess: Sendable {
         await withCheckedContinuation { continuation in
             let exited = exit.withLock { waiting in
                 let exited = status.withLock { $0 } != nil
-                if !exited { waiting = continuation }
+                if !exited { waiting.append(continuation) }
                 return exited
             }
             if exited { continuation.resume() }
@@ -496,10 +506,8 @@ final class TarProcess: Sendable {
         let code = status.withLock { $0 } ?? -1
         // Exited by itself, with status 0, as WIFEXITED and WEXITSTATUS read it.
         guard code & 0x7f == 0, (code >> 8) & 0xff == 0 else {
-            let message = (try? errorPipe.fileHandleForReading.readToEnd()).flatMap {
-                String(data: $0, encoding: .utf8)
-            }
-            throw HostFileError.tarFailed(message ?? "wait status \(code)")
+            let message = String(decoding: await errors.data(), as: UTF8.self)
+            throw HostFileError.tarFailed(message.isEmpty ? "wait status \(code)" : message)
         }
     }
 }

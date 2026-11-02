@@ -21,11 +21,11 @@ enum GuestCopyFixtures {
     }
 
     // mtree(5) lines, so a folder can carry a mode it could not be read with.
-    static func tar(spec lines: [String], in root: URL) throws -> Data {
+    static func tar(spec lines: [String], in root: URL, options: [String] = []) throws -> Data {
         let spec = root.appending(path: "spec-\(UUID().uuidString).mtree")
         try Data((["#mtree"] + lines).joined(separator: "\n").appending("\n").utf8).write(to: spec)
         defer { try? FileManager.default.removeItem(at: spec) }
-        return try tar(["-C", root.path(percentEncoded: false), "@" + spec.path(percentEncoded: false)])
+        return try tar(options + ["-C", root.path(percentEncoded: false), "@" + spec.path(percentEncoded: false)])
     }
 
     static func send(_ data: Data, to sink: any HostByteSink) async throws {

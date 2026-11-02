@@ -549,6 +549,120 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: try stagingPath(of: marked)))
     }
 
+    // With SIGPIPE ignored, a missing F_SETNOSIGPIPE would pass unseen.
+    func requireDefaultSIGPIPE() throws {
+        var current = sigaction()
+        sigaction(SIGPIPE, nil, &current)
+        try #require(current.__sigaction_u.__sa_handler == nil)
+    }
+
+    // bsdtar reads the first blocks, finds no archive and exits while the stream goes on.
+    @Test func aStreamTarCannotReadFailsWithTarsComplaint() async throws {
+        defer { cleanUp() }
+        try requireDefaultSIGPIPE()
+        let copy = root.appending(path: "copy")
+        let sink = try files.extractFromGuest(into: copy.path, .tree)
+        let staging = try stagingPath(of: sink)
+
+        await #expect {
+            try await GuestCopyFixtures.send(Data(repeating: 0xA5, count: 8 << 20), to: sink)
+        } throws: { error in
+            guard case .tarFailed(let reason) = error as? HostFileError else { return false }
+            return reason.hasPrefix("tar: ")
+        }
+        await sink.cancel()
+
+        #expect(try #require(sink as? GuestCopySink).tarHasExited)
+        #expect(!FileManager.default.fileExists(atPath: copy.path))
+        #expect(!FileManager.default.fileExists(atPath: staging))
+    }
+
+    // bsdtar exits at the archive's end, before the padding a guest's tar may send in a later chunk.
+    @Test func bytesAfterTheArchivesEndAreLeftUnread() async throws {
+        defer { cleanUp() }
+        try requireDefaultSIGPIPE()
+        try write("a", to: "guest/a.txt")
+        let copy = root.appending(path: "copy")
+        let sink = try #require(try files.extractFromGuest(into: copy.path, .tree) as? GuestCopySink)
+
+        try await GuestCopyFixtures.send(try stream(of: "guest"), to: sink)
+        while !sink.tarHasExited {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try await sink.write(Data(count: 10240))
+        _ = try await sink.finish()
+
+        #expect(try Data(contentsOf: copy.appending(path: "a.txt")) == Data("a".utf8))
+    }
+
+    // A failed write may wait for tar while cancel does: each hears its end and its complaint.
+    @Test func everyWaiterHearsTarsEnd() async throws {
+        defer { cleanUp() }
+        let process = TarProcess(arguments: ["-t", "-f", "-"], in: nil, writesOutput: false)
+        try process.start()
+        let waiters = (0..<2).map { _ in Task { try await process.waitForSuccess() } }
+        try await Task.sleep(for: .milliseconds(50))
+        try process.input.write(contentsOf: Data(repeating: 0xA5, count: 1024))
+        try process.input.close()
+
+        for waiter in waiters {
+            await #expect {
+                try await withDeadline(.seconds(30)) { try await waiter.value }
+            } throws: { error in
+                guard case .tarFailed(let reason) = error as? HostFileError else { return false }
+                return reason.contains("Unrecognized archive format")
+            }
+        }
+    }
+
+    // bsdtar names each refused entry on standard error (184,995 bytes for these 3,001), a 0xFF name byte as is.
+    @Test func complaintsPastAPipesRoomDoNotHoldTheCopy() async throws {
+        defer { cleanUp() }
+        try Data().write(to: root.appending(path: "empty"))
+        let names = ["./a/../../\\377-refused"] + (0..<3000).map { "./a/../../refused-\($0)" }
+        let stream = try GuestCopyFixtures.tar(
+            spec: names.map { "\($0) type=file mode=0644 contents=\(root.path)/empty" }, in: root, options: ["-P"])
+        let copy = root.appending(path: "copy")
+        let sink = try files.extractFromGuest(into: copy.path, .tree)
+        let staging = try stagingPath(of: sink)
+
+        // A bsdtar that waits on a full pipe of complaints reads no more, and the copy's write waits with it.
+        await #expect {
+            try await withDeadline(.seconds(30)) {
+                try await GuestCopyFixtures.send(stream, to: sink)
+                _ = try await sink.finish()
+            }
+        } throws: { error in
+            guard case .tarFailed(let reason) = error as? HostFileError else { return false }
+            // The first 64 KiB, one character a byte: the 0xFF as U+FFFD, the rest ASCII.
+            return reason.contains("\u{FFFD}-refused: Path contains '..'") && reason.unicodeScalars.count == 65536
+        }
+        // The failure may come from a write, which leaves the staging folder to cancel.
+        await sink.cancel()
+
+        #expect(!FileManager.default.fileExists(atPath: copy.path))
+        #expect(!FileManager.default.fileExists(atPath: staging))
+    }
+
+    // The Mac's packing: bsdtar names each item it cannot read, 121,939 bytes for these 1,500, and writes on.
+    @Test func complaintsPastAPipesRoomDoNotHoldThePacking() async throws {
+        defer { cleanUp() }
+        let archive = try files.archive(
+            items: (1...1500).map { root.appending(path: "missing-file-with-a-longer-name-\($0)").path }, under: "n")
+
+        // A bsdtar that waits on a full pipe of complaints writes no more, and the read waits with it.
+        await #expect {
+            try await withDeadline(.seconds(30)) {
+                while try await archive.read(upTo: 65536) != nil {}
+                _ = try await archive.finish()
+            }
+        } throws: { error in
+            guard case .tarFailed(let reason) = error as? HostFileError else { return false }
+            return reason.contains("Cannot stat") && reason.utf8.count == 65536
+        }
+        await archive.cancel()
+    }
+
     // ADR-0129 records the time printed here.
     @Test func marksFiveThousandFiles() async throws {
         defer { cleanUp() }

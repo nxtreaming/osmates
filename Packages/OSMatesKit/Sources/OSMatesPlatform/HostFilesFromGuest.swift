@@ -672,7 +672,13 @@ final class GuestCopySink: HostByteSink {
 
     func write(_ data: Data) async throws {
         hasher.update(data)
-        try await io.run { [handle] in try handle.write(contentsOf: data) }
+        do {
+            try await io.run { [handle] in try handle.write(contentsOf: data) }
+        } catch {
+            guard let process else { throw error }
+            // tar stopped reading: its failure says why, and after a clean end the rest goes unread.
+            try await process.waitForSuccess()
+        }
     }
 
     func finish() async throws -> String {

@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import OSMatesApplication
 import Synchronization
 
 // osmatesd's executable run as a child for handed files: a fault in a reader ends the child, not osmatesd (ADR-0090,
@@ -182,34 +183,6 @@ final class ExitWaiter: Sendable {
         kill(pid, SIGTERM)
         DispatchQueue.global().asyncAfter(deadline: .now() + grace) { [self] in
             if !hasEnded { kill(pid, SIGKILL) }
-        }
-    }
-}
-
-// A pipe read to its end on a thread of its own.
-final class PipeDrain: Sendable {
-    private let state = Mutex<(data: Data?, waiter: CheckedContinuation<Data, Never>?)>((nil, nil))
-
-    func start(_ handle: FileHandle) {
-        let box = HandleBox(handle)
-        Thread {
-            let data = box.handle.readDataToEndOfFile()
-            let waiter = self.state.withLock { state in
-                state.data = data
-                defer { state.waiter = nil }
-                return state.waiter
-            }
-            waiter?.resume(returning: data)
-        }.start()
-    }
-
-    func data() async -> Data {
-        await withCheckedContinuation { continuation in
-            let read = state.withLock { state in
-                if state.data == nil { state.waiter = continuation }
-                return state.data
-            }
-            if let read { continuation.resume(returning: read) }
         }
     }
 }
