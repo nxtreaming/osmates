@@ -122,9 +122,12 @@ extension IntegrationTests {
 
             #expect(names == ["Sparkle"])
             for name in names {
-                #expect(
-                    acknowledgments.components.contains { $0.name == name && $0.usages.contains(.loadedByOSMates) },
-                    "\(name)")
+                let framework = try #require(Bundle(url: frameworks.appending(path: "\(name).framework")))
+                let version = try #require(framework.infoDictionary?["CFBundleShortVersionString"] as? String)
+                let component = acknowledgments.components.first {
+                    $0.name == name && $0.usages.contains(.loadedByOSMates)
+                }
+                #expect(component?.version == version, "\(name)")
             }
         }
 

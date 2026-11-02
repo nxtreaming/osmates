@@ -113,7 +113,7 @@ import Testing
         #expect(mingw.versionInfo == "57b595039040eaa15bece85b7cc71d952281b269")
         #expect(mingw.purl == "pkg:github/mingw-w64/mingw-w64@57b595039040eaa15bece85b7cc71d952281b269")
         #expect(
-            document.package("SPDXRef-Component-sparkle")?.purl == "pkg:swift/github.com/sparkle-project/Sparkle@2.10.0"
+            document.package("SPDXRef-Component-sparkle")?.purl == "pkg:swift/github.com/sparkle-project/Sparkle@2.10.1"
         )
         #expect(document.package("SPDXRef-Crate-memchr-2.8.3")?.licenseDeclared == "Unlicense OR MIT")
     }
