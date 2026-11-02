@@ -536,6 +536,13 @@ public final class FakeMachineControl: MachineControl {
     // A worker keeps one while its agent stays connected.
     public static let accessibilityEpoch: UInt64 = 0x0123_4567_89ab_cdef
 
+    // The worker's own reads, kept for the fake's life as its epoch is (ADR-0142).
+    private let elementReads = Mutex(AccessibilityReads())
+
+    public var elementReadIDs: [String] {
+        elementReads.withLock { $0.ids }
+    }
+
     // While `agentSilence` is set, a request that can be sent again answers it after a moment, as the worker's gate
     // does; while `lostReason` is set, it answers that the agent no longer holds the program (ADR-0071).
     public func guest(_ request: GuestRequest) async throws -> GuestReply {
@@ -567,9 +574,12 @@ public final class FakeMachineControl: MachineControl {
         case .fileDigest(let path): return .fileDigest(try await guest.digest(ofFile: path))
         case .info: return .info(try await guest.info())
         case .sessionState: return .session(try await guest.sessionState())
-        case .accessibilityTree(let request):
-            return .accessibilityTree(try await guest.accessibilityTree(request, epoch: Self.accessibilityEpoch))
+        case .accessibilityTree(let read):
+            let pending = try elementReads.withLock { try $0.begin(read, now: .now) }
+            let tree = try await guest.accessibilityTree(pending.request, epoch: Self.accessibilityEpoch)
+            return .accessibilityTree(try elementReads.withLock { try $0.finish(pending, tree: tree, now: .now) }.read)
         case .elementAction(let action):
+            elementReads.withLock { $0.touch(now: .now) }
             let result = try await guest.act(action, epoch: Self.accessibilityEpoch)
             if actsChangeTheScreen {
                 state.withLock { $0.frame.number += 1 }

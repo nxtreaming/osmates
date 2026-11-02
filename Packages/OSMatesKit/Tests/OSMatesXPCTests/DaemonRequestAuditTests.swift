@@ -89,7 +89,8 @@ import Testing
         .fileDigest(path: "/x"), .info, .sessionState, .clipboardState,
         .readClipboard(part: .text, sequence: 1, offset: 0, length: 1),
         .stageClipboard(stage: 1, offset: 0, total: 1, data: Data("c".utf8)), .setClipboard(ClipboardSet()),
-        .accessibilityTree(AccessibilityTreeRequest()),
+        .accessibilityTree(.tree(AccessibilityTreeRequest(), mode: .full)),
+        .accessibilityTree(.changes(since: "3f9a0c21", timeout: .seconds(5))),
         .elementAction(ElementAction(ref: "e1", kind: .invoke)),
     ]
 
@@ -205,6 +206,21 @@ import Testing
         #expect(job.detail == direct.detail.merging(["readiness": "running"]) { _, new in new })
         let plain = try #require(DaemonRequest.startMachine(named: "dev", options: StartOptions()).auditCall(by: .app))
         #expect(plain.detail == ["window": true, "network": true])
+    }
+
+    // A read's mode or the read it compares with, and the read's id, which the host makes (ADR-0142).
+    @Test func aTreeRequestRecordsModeSinceAndTheReadsID() throws {
+        let read = DaemonRequest.guest(
+            .accessibilityTree(.tree(AccessibilityTreeRequest(scope: .screen), mode: .skeleton)), machine: Self.id)
+        #expect(try #require(read.auditCall(by: .agent)).detail == ["scope": "screen", "mode": "skeleton"])
+        let changes = DaemonRequest.guest(
+            .accessibilityTree(.changes(since: "3f9a0c21", timeout: .seconds(5))), machine: Self.id)
+        #expect(try #require(changes.auditCall(by: .agent)).detail == ["since": "3f9a0c21"])
+        #expect(read.auditCall(by: .person) == nil, "a read is recorded for an agent's session only")
+
+        let tree = AccessibilityTree(displayWidth: 1, displayHeight: 1, scope: .focused, elements: [], walked: 0)
+        let reply = DaemonReply.guest(.accessibilityTree(AccessibilityRead(id: "0a1b2c3d", mode: .full, tree: tree)))
+        #expect(reply.auditOutcome(keepingText: false).1 == ["read": "0a1b2c3d"])
     }
 
     // A perform that names a frame keeps it, as the screenshot it came from keeps its own (ADR-0108).

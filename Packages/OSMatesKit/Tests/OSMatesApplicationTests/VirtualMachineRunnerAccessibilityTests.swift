@@ -22,18 +22,27 @@ import Testing
                 box: ElementBox(x: 10, y: 50, width: 780, height: 540), actions: [.setValue, .focus]),
         ], walked: 3)
 
-    func running() async throws -> (VirtualMachineRunner, FakeWorkerCoordinator, Task<Void, Never>, FakeMachine) {
-        let (runner, coordinator, run) = try await display.running { guest in
-            guest.accessibilityTree = Self.tree
-        }
+    func running(programClock: @escaping @Sendable () -> SuspendingClock.Instant = { .now }) async throws
+        -> (VirtualMachineRunner, FakeWorkerCoordinator, Task<Void, Never>, FakeMachine)
+    {
+        let (runner, coordinator, run) = try await display.running(
+            prepare: { guest in guest.accessibilityTree = Self.tree }, programClock: programClock)
         try await display.settled(coordinator)
         return (runner, coordinator, run, try display.machine)
     }
 
     func read(_ runner: VirtualMachineRunner, timeout: Duration = .seconds(5)) async throws -> AccessibilityTree {
-        guard case .accessibilityTree(let tree) = try await runner.guest(.accessibilityTree(.init(timeout: timeout)))
-        else { throw ServiceError.controlFailed("no tree") }
+        guard let tree = try await read(runner, .tree(.init(timeout: timeout), mode: .full)).tree else {
+            throw ServiceError.controlFailed("no tree")
+        }
         return tree
+    }
+
+    func read(_ runner: VirtualMachineRunner, _ request: AccessibilityReadRequest) async throws -> AccessibilityRead {
+        guard case .accessibilityTree(let read) = try await runner.guest(.accessibilityTree(request)) else {
+            throw ServiceError.controlFailed("no read")
+        }
+        return read
     }
 
     func act(_ runner: VirtualMachineRunner, _ ref: String) async throws -> ElementActionResult {
@@ -150,7 +159,10 @@ import Testing
         machine.emit(.paused(.volumeFull(path: "/")))
         try await display.eventually { await runner.pauseReason != nil }
 
-        for request in [GuestRequest.accessibilityTree(.init()), .elementAction(.init(ref: "kqzxw2", kind: .invoke))] {
+        for request in [
+            GuestRequest.accessibilityTree(.tree(.init(), mode: .full)),
+            .elementAction(.init(ref: "kqzxw2", kind: .invoke)),
+        ] {
             await #expect(throws: ServiceError.self) { try await runner.guest(request) }
         }
         #expect(machine.guest.treeRequests.isEmpty && machine.guest.acts.isEmpty)
@@ -173,6 +185,127 @@ import Testing
         _ = try? await typing.value
         await #expect(throws: ServiceError.self) { try await acting.value }
         #expect(machine.guest.acts.isEmpty)
+        await display.stop(run)
+    }
+
+    // MARK: - Reads in a mode and changes (ADR-0142)
+
+    @Test func aSkeletonAsksTheGuestOneLevelMore() async throws {
+        let (runner, _, run, machine) = try await running()
+
+        let read = try await read(runner, .tree(AccessibilityTreeRequest(maximumDepth: 3), mode: .skeleton))
+
+        #expect(machine.guest.treeRequests.last?.request.maximumDepth == 4)
+        #expect(read.mode == .skeleton && read.tree?.elements.map(\.children) == [1, 0])
+        await display.stop(run)
+    }
+
+    @Test func changesReadAgainWithTheBasesRequest() async throws {
+        let (runner, _, run, machine) = try await running()
+        let asked = AccessibilityTreeRequest(scope: .screen, maximumDepth: 7, maximumElements: 900)
+        let first = try await read(runner, .tree(asked, mode: .interactive))
+        var tree = Self.tree
+        tree.elements[1].value = "other text"
+        machine.guest.accessibilityTree = tree
+
+        let read = try await read(runner, .changes(since: first.id, timeout: .seconds(3)))
+
+        var expected = asked
+        expected.timeout = .seconds(3)
+        #expect(machine.guest.treeRequests.last?.request == expected)
+        let changes = try #require(read.changes)
+        #expect(read.mode == .interactive && changes.since == first.id && read.id != first.id)
+        #expect(changes.entries.map(\.element.ref) == ["kqzxw2"] && changes.entries.first?.fields == [.value])
+        let lines = display.log.lines.withLock { $0 }.filter { $0.hasPrefix("Accessibility tree") }
+        #expect(lines.last?.contains("since \(first.id)") == true, "\(lines)")
+        #expect(!lines.contains { $0.contains("other text") })
+        await display.stop(run)
+    }
+
+    @Test func aNewConnectionDropsTheReads() async throws {
+        let (runner, _, run, machine) = try await running()
+        let first = try await read(runner, .tree(.init(), mode: .full))
+
+        machine.guest.disconnect()
+        try await display.eventually { machine.guest.isConnected }
+
+        await #expect(throws: ServiceError.noSuchElementRead(first.id)) {
+            try await read(runner, .changes(since: first.id, timeout: .seconds(5)))
+        }
+        await display.stop(run)
+    }
+
+    @Test func anActKeepsTheReadsAsTheGuestsRefs() async throws {
+        let clock = ProgramClock()
+        let (runner, _, run, _) = try await running(programClock: { clock.time.withLock { $0 } })
+        let first = try await read(runner, .tree(.init(), mode: .full))
+        clock.time.withLock { $0 += .seconds(540) }
+        _ = try await act(runner, "kqzxw2")
+        clock.time.withLock { $0 += .seconds(120) }
+
+        let again = try await read(runner, .changes(since: first.id, timeout: .seconds(5)))
+
+        #expect(again.changes?.unchanged == 2)
+        // 10 minutes with no element request.
+        clock.time.withLock { $0 += .seconds(600) }
+        await #expect(throws: ServiceError.noSuchElementRead(again.id)) {
+            try await read(runner, .changes(since: again.id, timeout: .seconds(5)))
+        }
+        await display.stop(run)
+    }
+
+    @Test func aResizeDuringAChangesReadReadsOnceMore() async throws {
+        let (runner, _, run, machine) = try await running()
+        let first = try await read(runner, .tree(.init(), mode: .full))
+        let asked = machine.guest.treeRequests.count
+        machine.guest.accessibilityDisplays = [(1600, 1000), (1920, 1200)]
+
+        let read = try await read(runner, .changes(since: first.id, timeout: .seconds(5)))
+
+        #expect(machine.guest.treeRequests.count == asked + 2)
+        #expect(read.changes?.unchanged == 2 && read.changes?.entries.isEmpty == true)
+        await display.stop(run)
+    }
+
+    static let withText = AccessibilityTree(
+        displayWidth: 1920, displayHeight: 1200, scope: .focused,
+        elements: tree.elements + [
+            AccessibilityElement(
+                ref: "kqzxw3", depth: 1, role: .text, native: "Text", name: "Status",
+                box: ElementBox(x: 10, y: 1100, width: 300, height: 40), actions: [.scrollIntoView])
+        ], walked: 4)
+
+    @Test func pointerBoxesComeFromTheWholeListing() async throws {
+        let (runner, run, machine, presenter) = try await watched()
+        machine.guest.accessibilityTree = Self.withText
+        let read = try await read(runner, .tree(.init(), mode: .interactive))
+        #expect(read.tree?.elements.map(\.ref) == ["kqzxw1", "kqzxw2"], "the text takes no operating action")
+
+        _ = try await act(runner, "kqzxw3")
+
+        #expect(presenter.approached.first?.kind == .element(ElementBox(x: 10, y: 1100, width: 300, height: 40)))
+        await display.stop(run)
+    }
+
+    @Test func pointerBoxesKeepTheRefsAChangesReadDidNotList() async throws {
+        let (runner, run, machine, presenter) = try await watched()
+        let first = try await read(runner, .tree(.init(), mode: .full))
+        var moved = Self.tree
+        moved.elements[0].ref = "mmmmm1"
+        moved.elements[1].ref = "mmmmm2"
+        moved.elements[1].box = ElementBox(x: 20, y: 60, width: 780, height: 500)
+        machine.guest.accessibilityTree = moved
+        let changes = try #require(try await read(runner, .changes(since: first.id, timeout: .seconds(5))).changes)
+        #expect(changes.entries.map(\.element.ref) == ["mmmmm2"] && changes.unchanged == 1)
+
+        _ = try await act(runner, "kqzxw1")
+        _ = try await act(runner, "kqzxw2")
+
+        #expect(
+            presenter.approached.map(\.kind) == [
+                .element(ElementBox(x: 0, y: 0, width: 800, height: 600)),
+                .element(ElementBox(x: 20, y: 60, width: 780, height: 500)),
+            ], "the window by the ref it kept, the document by its earlier ref at its new box")
         await display.stop(run)
     }
 }

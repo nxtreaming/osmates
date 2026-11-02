@@ -23,8 +23,9 @@ public enum GuestRequest: Codable, Hashable, Sendable {
     case readClipboard(part: ClipboardPart, sequence: UInt64, offset: UInt64, length: Int)
     case stageClipboard(stage: UInt64, offset: UInt64, total: UInt64, data: Data)
     case setClipboard(ClipboardSet)
-    // The guest's controls, and an action on one by ref (ADR-0058).
-    case accessibilityTree(AccessibilityTreeRequest)
+    // The guest's controls, read by the worker in a mode or as changes (ADR-0142), and an action on one by ref
+    // (ADR-0058).
+    case accessibilityTree(AccessibilityReadRequest)
     case elementAction(ElementAction)
 
     // A process the guest ran before a pause goes on after it, so requests about it wait for the guest while the
@@ -159,7 +160,7 @@ public enum GuestReply: Codable, Hashable, Sendable {
     case clipboardChunk(ClipboardChunk)
     // The guest clipboard's sequence after a set.
     case clipboardSequence(UInt64)
-    case accessibilityTree(AccessibilityTree)
+    case accessibilityTree(AccessibilityRead)
     case elementAction(ElementActionResult)
     case done
 }

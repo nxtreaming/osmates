@@ -13,7 +13,7 @@ public actor VirtualMachineRunner {
         public var heartbeatReplyDeadline: Duration
         // How long a request about a program waits for an agent that does not answer, or a guest the host holds,
         // before it says what the guest does, and how long the worker remembers a program nobody asks about, on
-        // `programClock`, which tests move (ADR-0071).
+        // `programClock`, which tests move (ADR-0071); element reads are kept on it too (ADR-0142).
         public var answerWait: Duration
         public var startedProcessKept: Duration
         public var programClock: @Sendable () -> SuspendingClock.Instant
@@ -327,6 +327,8 @@ public actor VirtualMachineRunner {
     var windowClosedByThePerson = false
     // The boxes of the elements the guest last listed, by ref, for the agent's pointer.
     private var elementBoxes: (width: Int, height: Int, boxes: [String: ElementBox])?
+    // The machine's last element reads, for reads of what changed since one (ADR-0142).
+    private var elementReads = AccessibilityReads()
     // The window's last request for a display, and the last display shown, while paused: both wait for the guest.
     private var heldWindowRequest: DisplaySpec?
     private var heldShownDisplay: DisplaySpec?
@@ -2900,8 +2902,8 @@ extension VirtualMachineRunner: MachineControl {
             return .session(try await agent.sessionState())
         case .clipboardState, .readClipboard, .stageClipboard, .setClipboard:
             return try await serveClipboard(request, with: agent)
-        case .accessibilityTree(let tree):
-            return .accessibilityTree(try await readElements(tree, with: agent))
+        case .accessibilityTree(let request):
+            return .accessibilityTree(try await readElements(request, with: agent))
         case .elementAction(let action):
             return .elementAction(try await act(action, with: agent))
         case .startProcess, .writeInput, .readOutput, .waitForProcess, .releaseProcess:
@@ -3131,6 +3133,7 @@ extension VirtualMachineRunner: MachineControl {
     func renewAccessibilityEpoch() {
         accessibilityEpoch = UInt64.random(in: .min ... .max)
         elementBoxes = nil
+        elementReads.reset()
     }
 
     // While an agent drives, its pointer goes to the element the guest listed, as an action of the agent's that a stop
@@ -3152,27 +3155,38 @@ extension VirtualMachineRunner: MachineControl {
     }
 
     // The boxes are pixels of the display the guest shows, which a resize can change while the tree is read: it is
-    // read once more in the time left.
-    private func readElements(_ request: AccessibilityTreeRequest, with agent: any GuestAgent) async throws
-        -> AccessibilityTree
+    // read once more in the time left. The pointer takes every element the guest listed, also by the earlier ref of
+    // each element a read of changes paired, which an agent may still act on.
+    private func readElements(_ read: AccessibilityReadRequest, with agent: any GuestAgent) async throws
+        -> AccessibilityRead
     {
         let started = ContinuousClock.now
-        var request = request
+        let pending = try elementReads.begin(read, now: timing.programClock())
+        var request = pending.request
+        let kind: String =
+            switch read {
+            case .tree(_, let mode): "mode \(mode.rawValue)"
+            case .changes(let since, _): "since \(since)"
+            }
         for attempt in 1...2 {
             let tree = try await agent.accessibilityTree(request, epoch: accessibilityEpoch)
             let shown = try await withRunningMachine { try await $0.displayState() }
             let took = ContinuousClock.now - started
             log(
-                "Accessibility tree, scope \(request.scope.rawValue): \(tree.listed) listed of \(tree.walked) walked, "
-                    + "truncated \(tree.truncation?.rawValue ?? "no"), in \(tree.elapsed) in the guest and \(took) in "
-                    + "all.")
+                "Accessibility tree, scope \(request.scope.rawValue), \(kind): \(tree.listed) listed of "
+                    + "\(tree.walked) walked, truncated \(tree.truncation?.rawValue ?? "no"), in \(tree.elapsed) in the "
+                    + "guest and \(took) in all.")
             if tree.displayWidth == shown.width, tree.displayHeight == shown.height {
+                let finished = try elementReads.finish(pending, tree: tree, now: timing.programClock())
                 var boxes: [String: ElementBox] = [:]
                 for element in tree.elements {
                     boxes[element.ref] = element.box
                 }
+                for (earlier, now) in finished.earlierRefs {
+                    boxes[earlier] = boxes[now]
+                }
                 elementBoxes = (tree.displayWidth, tree.displayHeight, boxes)
-                return tree
+                return finished.read
             }
             let left = request.timeout - took
             guard attempt == 1, left >= AccessibilityLimits.timeouts.lowerBound else { break }
@@ -3183,6 +3197,7 @@ extension VirtualMachineRunner: MachineControl {
 
     private func act(_ action: ElementAction, with agent: any GuestAgent) async throws -> ElementActionResult {
         let started = ContinuousClock.now
+        elementReads.touch(now: timing.programClock())
         let result = try await agent.act(action, epoch: accessibilityEpoch)
         log(
             "Accessibility \(action.kind.rawValue) on \(action.ref): \(result.pattern.rawValue), "

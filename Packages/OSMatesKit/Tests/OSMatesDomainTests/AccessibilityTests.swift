@@ -148,8 +148,11 @@ import Testing
         let tree = Self.tree([element])
         let decoded = try JSONDecoder().decode(AccessibilityTree.self, from: JSONEncoder().encode(tree))
         #expect(decoded == tree)
-        let request = GuestRequest.accessibilityTree(AccessibilityTreeRequest(scope: .screen, maximumElements: 2000))
+        let request = GuestRequest.accessibilityTree(
+            .tree(AccessibilityTreeRequest(scope: .screen, maximumElements: 2000), mode: .interactive))
         #expect(try JSONDecoder().decode(GuestRequest.self, from: JSONEncoder().encode(request)) == request)
+        let changes = GuestRequest.accessibilityTree(.changes(since: "3f9a0c21", timeout: .seconds(5)))
+        #expect(try JSONDecoder().decode(GuestRequest.self, from: JSONEncoder().encode(changes)) == changes)
         let action = GuestRequest.elementAction(ElementAction(ref: "kqzxw1", kind: .setValue, value: "x"))
         #expect(try JSONDecoder().decode(GuestRequest.self, from: JSONEncoder().encode(action)) == action)
         let reply = GuestReply.elementAction(ElementActionResult(pattern: .value, effect: .changed, element: element))
@@ -158,10 +161,13 @@ import Testing
 
     // Neither waits for a process, so a paused machine refuses both; the supervisor checks both before they go.
     @Test func guestRequestsCheckBoth() throws {
-        #expect(!GuestRequest.accessibilityTree(AccessibilityTreeRequest()).continuesAProcess)
+        #expect(!GuestRequest.accessibilityTree(.tree(AccessibilityTreeRequest(), mode: .full)).continuesAProcess)
         #expect(!GuestRequest.elementAction(ElementAction(ref: "kqzxw1", kind: .invoke)).continuesAProcess)
         #expect(throws: AccessibilityError.self) {
-            try GuestRequest.accessibilityTree(AccessibilityTreeRequest(maximumDepth: 0)).validate()
+            try GuestRequest.accessibilityTree(.tree(AccessibilityTreeRequest(maximumDepth: 0), mode: .full)).validate()
+        }
+        #expect(throws: AccessibilityError.self) {
+            try GuestRequest.accessibilityTree(.changes(since: "nothex00", timeout: .seconds(5))).validate()
         }
         #expect(throws: AccessibilityError.self) {
             try GuestRequest.elementAction(ElementAction(ref: "x", kind: .invoke)).validate()

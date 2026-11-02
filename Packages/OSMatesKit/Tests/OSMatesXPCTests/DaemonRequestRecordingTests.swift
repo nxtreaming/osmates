@@ -17,7 +17,9 @@ import Testing
         #expect(DaemonRequest.guest(.elementAction(ElementAction(ref: "e", kind: .invoke)), machine: id).changesScreen)
         #expect(DaemonRequest.startJob(.deleteMachine("dev"), source: nil).changesScreen)
         #expect(!DaemonRequest.screenshot(id).changesScreen)
-        #expect(!DaemonRequest.guest(.accessibilityTree(AccessibilityTreeRequest()), machine: id).changesScreen)
+        #expect(
+            !DaemonRequest.guest(.accessibilityTree(.tree(AccessibilityTreeRequest(), mode: .full)), machine: id)
+                .changesScreen)
         #expect(!DaemonRequest.guest(.readFile(path: "/x", offset: 0, length: 1), machine: id).changesScreen)
     }
 
@@ -26,7 +28,9 @@ import Testing
             png: Data([1]), width: 1, height: 1, frame: FrameID(epoch: DisplayEpoch(rawValue: 1), number: 2))
         let tree = AccessibilityTree(displayWidth: 1, displayHeight: 1, scope: .focused, elements: [], walked: 0)
         #expect(DaemonReply.screenshot(shot).recorded == .screenshot(shot))
-        #expect(DaemonReply.guest(.accessibilityTree(tree)).recorded == .tree(tree))
+        #expect(
+            DaemonReply.guest(.accessibilityTree(AccessibilityRead(id: "0a1b2c3d", mode: .full, tree: tree))).recorded
+                == .tree(tree))
         #expect(
             DaemonReply.failure(.notPermitted(PermissionDenial(operation: "x", reason: .personOnly))).recorded
                 == .refused)
@@ -36,6 +40,23 @@ import Testing
         #expect(DaemonReply.failure(.noSuchJob("j")).recorded == .failed)
         #expect(DaemonReply.rejected("no").recorded == .failed)
         #expect(DaemonReply.done.recorded == .ok && DaemonReply.guest(.done).recorded == .ok)
+    }
+
+    // A lean read keeps its tree in its mode; a read of changes keeps none, as its agent received no tree (ADR-0142).
+    @Test func aLeanReadRecordsItsTreeAndChangesNone() {
+        let skeleton = AccessibilityTree(
+            displayWidth: 1, displayHeight: 1, scope: .focused,
+            elements: [
+                AccessibilityElement(ref: "kqzxw1", depth: 0, role: .window, native: "Window", name: "W", children: 0)
+            ],
+            walked: 2)
+        let lean = AccessibilityRead(id: "0a1b2c3d", mode: .skeleton, tree: skeleton)
+        #expect(DaemonReply.guest(.accessibilityTree(lean)).recorded == .tree(skeleton))
+        let changes = AccessibilityChanges(
+            since: "3f9a0c21", displayWidth: 1, displayHeight: 1, scope: .focused, walked: 2, listed: 1,
+            elapsed: .milliseconds(3), unchanged: 1)
+        let read = AccessibilityRead(id: "0a1b2c3d", mode: .skeleton, changes: changes)
+        #expect(DaemonReply.guest(.accessibilityTree(read)).recorded == .ok)
     }
 
     @Test func takesThePointerActionsOfAPerform() {

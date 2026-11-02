@@ -36,6 +36,23 @@ extension AgentGateTests {
         #expect(try await world.queue.job(job.id, waiting: .seconds(5)).state == .cancelled)
     }
 
+    @Test func aReadOneCommandGotIsTheNextOnes() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        try await world.grant([.observe], on: .machine("dev"), for: .always)
+        let reading = world.gate(try await commandSession(600))
+        let next = world.gate(try await commandSession(601))
+        let other = world.gate(try await world.session(500, client: AgentWorld.codex, clientProcess: 350))
+
+        let first = try await read(reading, .tree(AccessibilityTreeRequest(), mode: .interactive), on: machine.id)
+
+        let changes = try await read(next, .changes(since: first.id, timeout: .seconds(5)), on: machine.id)
+        #expect(changes.mode == .interactive && changes.changes?.since == first.id)
+        await #expect(throws: ServiceError.noSuchElementRead(first.id)) {
+            try await read(other, .changes(since: first.id, timeout: .seconds(5)), on: machine.id)
+        }
+    }
+
     @Test func aBoundCloneBelongsToTheSession() async throws {
         _ = try await world.machine()
         try await world.grant([.lifecycle], on: .machine("dev"))

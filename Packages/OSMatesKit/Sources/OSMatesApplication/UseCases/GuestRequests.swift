@@ -189,14 +189,24 @@ extension VirtualMachineService {
         return sequence
     }
 
-    public func accessibilityTree(_ request: AccessibilityTreeRequest, of id: VirtualMachineID) async throws
-        -> AccessibilityTree
+    // A tree in the read's mode, or what changed since an earlier read (ADR-0142).
+    public func accessibilityRead(_ request: AccessibilityReadRequest, of id: VirtualMachineID) async throws
+        -> AccessibilityRead
     {
         do {
-            guard case .accessibilityTree(let tree) = try await guest(.accessibilityTree(request), in: id) else {
+            guard case .accessibilityTree(let read) = try await guest(.accessibilityTree(request), in: id) else {
                 throw unexpected()
             }
-            return tree
+            let fits: Bool =
+                switch request {
+                case .tree(_, let mode): read.mode == mode && read.tree != nil
+                case .changes: read.changes != nil
+                }
+            // The worker, not the guest agent, makes the read.
+            guard read.isWellFormed, fits else {
+                throw ServiceError.controlFailed("The worker sent an element read that does not fit the request.")
+            }
+            return read
         } catch ServiceError.guestAccessibilityNotAllowed(nil) {
             throw ServiceError.guestAccessibilityNotAllowed(await accessibilityPane(of: id))
         }

@@ -11,7 +11,8 @@ extension ServiceError: EncodedCases {
         case storageFailed, noSuchSnapshot, snapshotFailed, memoryNotSaved, invalidGuestRequest, guestAgentUnavailable
         case guestRequestFailed, guestAgentBusy, noSuchGuestProcess, guestInputClosed, guestOutputDiscarded
         case guestFeatureUnavailable, guestNotSignedIn, guestScreenLocked, guestPromptShows
-        case guestAccessibilityNotAllowed, staleElement, noSuchJob, jobCancelled, noSuchRecording, noPassword
+        case guestAccessibilityNotAllowed, staleElement, noSuchElementRead, noSuchJob, jobCancelled, noSuchRecording
+        case noPassword
         case clipboardChanged, clipboardLeftOut, clipboardWithheld, clipboardNotOnThisGuest, shortcutsNotOnThisGuest
         case soundNotOnThisMachine, videoRefused, invalidShare, shareUnavailable, insufficientSpace, creationExists
         case installationFileNeeded, mediaUnreadable, imageChecksumRequired, unsupportedImage, imageChanged
@@ -71,6 +72,7 @@ extension ServiceError: EncodedCases {
         case .guestPromptShows: .guestPromptShows
         case .guestAccessibilityNotAllowed: .guestAccessibilityNotAllowed
         case .staleElement: .staleElement
+        case .noSuchElementRead: .noSuchElementRead
         case .noSuchJob: .noSuchJob
         case .jobCancelled: .jobCancelled
         case .noSuchRecording: .noSuchRecording
