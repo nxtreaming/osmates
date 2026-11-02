@@ -63,6 +63,9 @@
   from Another App… and File has Import Machine….
   Roadmap QA-09 amends point 16 in place (2026-11-01): the UI test runner runs without App Sandbox and `make uitest`
   checks it, and nothing else runs tests on the Mac while `make uitest` runs.
+  The last consequence is amended by
+  [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md): the plugin's skill no longer
+  describes `vm_create`, so only the CLI's help and `vm_create` speak of macOS's download.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,
@@ -77,7 +80,7 @@
   `MachineTemplateTests.macOSEstimatesCoverTheMeasuredImagesAndInstalls`, `MachineLibraryTests`
   (`estimatesAMacOSDownloadAtTheTemplatesSizeWhenTheServerGivesNone`,
   `estimatesAMacOSDownloadAtTheTemplatesSizeWhenTheNewestImageIsUnknown`),
-  `GuideTests.vmCreateHelpGivesNoMacOSDownloadSize` and `ToolSchemaTests.vmCreateAndTheSkillGiveNoMacOSDownloadSize`.
+  `GuideTests.vmCreateHelpGivesNoMacOSDownloadSize` and `ToolSchemaTests.vmCreateGivesNoMacOSDownloadSize`.
   Point 9's amendment of 2026-11-01: the probe `macos-install-host-room` beside `make macos-base` of 27.2 (26B123) in
   group run 8 on main `64cf02b`, which read the Mac's free space, the staging bundle and the installer's open files
   every 2 seconds and scanned the temporary folders for new files back to back, every 26 to 82 seconds; the base,
@@ -228,7 +231,7 @@ The Human Interface Guidelines ask for:
        a 27.2 base ([ADR-0112](0112-the-macos-suite-runs-on-a-clone-of-a-base-install.md)), did, so its disk does not
        stack with them. That base's disk held 31,808,606,208 bytes as it joined the library (2026-10-31), the largest a
        creation has kept.
-   - The CLI's help, `vm_create` and the plugin's skill call macOS's download tens of gigabytes, not a number.
+   - The CLI's help and `vm_create` call macOS's download tens of gigabytes, not a number.
      Apple's image changes with each release, and the estimate carries the number (point 13).
    - `MachineRequest.problems(template:host:)` checks a request against its template and the limits of its engine:
      Virtualization.framework's allowed ranges, read in `osmatesd`, or the Mac's processors and memory for the

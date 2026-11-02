@@ -2,6 +2,8 @@
 
 `osmates` does what the app does, from a terminal or a script. This page covers what every command shares. The [Commands](https://osmates.com/docs/cli) reference has each command and option.
 
+`osmates agent` is for AI agents rather than for you: it runs OSMates' tools in an agent's session. [AI agents](agents.md#let-an-agent-use-the-command-line) covers it.
+
 ## Find it
 
 `osmates` lives in the app, at `/Applications/OSMates.app/Contents/Helpers/osmates`. Settings > General > Command Line puts it on your PATH, as [Install OSMates](install.md#add-the-command-line) says. `osmates --version` prints the build's version, and needs no `osmatesd`.

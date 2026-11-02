@@ -86,6 +86,13 @@
   [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md): a machine's
   programs are a client of their own, `guest`, which only the person grants, with only scope `snapshots` and only on
   that machine; for it the scope also covers restarts, and it is never asked about.
+  Points 1, 2, 4, 5, 9 and 13 are amended by
+  [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md): `osmates agent` opens an
+  agent's session too, whose process is the client's that `ClientLocator` finds above the command, and an unidentified
+  caller is refused; the walk passes a login shell `getusershell(3)` lists as it passes macOS; a session grant lasts
+  until the session's process exits; `osmatesd` keeps a profile per client, none until the person sets one, that bounds
+  every session of it, the narrower of it and `--profile` for `osmates mcp`; a lease ends when the session's process
+  exits; the command line gains `osmates agent` and `osmates agents profile`, and the rest of it stays the person's.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

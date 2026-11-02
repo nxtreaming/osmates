@@ -63,6 +63,11 @@
   `events` resources have schemas.
   Point 1 is amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md), with
   `vm_import` among the machines: 40 tools.
+  Points 3, 8 and 12 are amended by
+  [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md): every tool builds structured
+  content, which the server leaves out of a result that holds an image, except a failure, which keeps its `error`
+  (ADR-0130); a session's profile is the narrower of `--profile` and the client's; the plugin carries the
+  `osmates agent` skill and no server.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests` (with `everyToolWithAnImageTakesItsSizeAndFormat`), `MCPServerTests`,
   `MCPApprovalTests` (`refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`),

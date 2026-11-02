@@ -18,7 +18,8 @@ The user guide is at https://osmates.com/docs. Each release publishes it from [`
 with [what isn't there yet](docs/guide/not-yet.md) and the [known issues](docs/guide/known-issues.md).
 
 `osmates mcp` serves 40 tools over stdio. The `read-only` profile lists 13 of them, `operator` 35 and `full` all 40.
-`osmatesd` holds each agent's session to its profile, whatever the client sends.
+`osmatesd` holds each agent's session to its profile, whatever the client sends. An agent with a shell can run the
+same tools as `osmates agent` commands instead, in the same kind of session.
 
 `osmates mcp install` knows 14 clients, Claude Code, Codex and Gemini CLI among them. It prints the change before it
 makes it. `--dry-run` prints it and stops.
@@ -95,7 +96,7 @@ APP=.build/xcode/Build/Products/Debug/OSMates.app
 | `OSMatesSBOMTool/` | `osmates-sbom`, the build tool that writes the SPDX document of the app and of a release |
 | `Packages/OSMatesKit/` | the shared modules (domain, use cases, adapters), their tests and the fuzz corpus |
 | `osmates-agent/` | the guest agent, in Rust |
-| `plugins/osmates/` | the Claude Code plugin: the MCP server and a skill |
+| `plugins/osmates/` | the Claude Code plugin: a skill that drives machines with `osmates agent` |
 | `ThirdParty/` | one folder per component from another project: its license and notices, and `component.json` with its facts |
 | `Configs/` | build settings shared by every target, and a release's export options |
 | `scripts/` | building the test guest, the guest agent and a release |

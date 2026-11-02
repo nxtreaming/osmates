@@ -49,6 +49,9 @@
   Point 10 is amended by [ADR-0126](0126-crash-reports-and-usage-statistics-stay-off-until-the-person-turns-them-on.md):
   the app also reads the trail to count a day's starts and failed starts, which leave the Mac only as counts once
   the person turns usage statistics on.
+  Points 6 and 13 are amended by [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md):
+  an agent's session record opens with the session and closes when its process exits, whatever its connections do, with
+  `transport` in its detail; `osmates agent` sets the tool call with its own `<pid>@<start>` as the call.
 - Date: 2026-10-28
 - Evidence: `AuditLineTests`, `AuditChainTests` (`namesTheLargestSeqWithoutOverflow`), `AuditDetailTests`,
   `AuditRetentionTests`, `AuditToolCallTests`, `AuditActorTests`,

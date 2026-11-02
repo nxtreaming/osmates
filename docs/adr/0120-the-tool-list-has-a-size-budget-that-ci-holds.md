@@ -15,6 +15,10 @@
   [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md): the budget and the lint hold
   what tools/list carries, which holds no output schema; the reference publishes the output schemas, and
   `ToolSchemaTests.outputSchemasStayOutOfToolsList` holds it.
+  Point 4 is amended and point 5 kept by
+  [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md): the plugin's skill keeps the
+  instructions' use-when clause and names `osmates agent`; the command group with a skill is measured beside the tools
+  in its point 15, and the tools stay unmerged.
 - Date: 2026-10-30
 - Evidence: `ToolSchemaTests` (`everyClientTakesTheTool`, `theInstructionsFitInClaudeCode`,
   `theInstructionsOpenWithWhatAndWhen`, `everyToolDeclaresItsOperations`, `theRulesCatchWhatClientsReject`,
