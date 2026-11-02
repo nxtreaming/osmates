@@ -331,6 +331,35 @@ final class LibraryUITests: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
     }
 
+    // ADR-0147: Export Disk… writes a shut-down machine's disk into the file the save panel names.
+    @MainActor
+    func testExportsADisk() throws {
+        let name = try machine()
+        select(name)
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(name).qcow2")
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let menu = app.menuBars.menuBarItems["Machine"]
+        menu.click()
+        XCTAssertTrue(menu.menuItems["Export Disk…"].isEnabled)
+        menu.menuItems["Export Disk…"].click()
+        let panel = app.sheets.firstMatch.exists ? app.sheets.firstMatch : app.dialogs.firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        let format = app.popUpButtons["library.export.format"]
+        XCTAssertTrue(format.exists)
+        format.click()
+        app.menuItems["qcow2"].click()
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        app.typeText(file.path + "\n")
+        app.typeKey(.return, modifierFlags: [])
+
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 120) {
+                (try? Data(contentsOf: file).prefix(4)) == Data([0x51, 0x46, 0x49, 0xFB])
+            })
+        XCTAssertFalse(app.descendants(matching: .any)["library.export.progress"].exists)
+    }
+
     // In a beta, the sidebar ends with the version and a link to the known issues (ADR-0092).
     @MainActor
     func testSidebarSaysBetaAndLinksKnownIssues() throws {
