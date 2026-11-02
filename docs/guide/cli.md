@@ -131,11 +131,12 @@ osmates vm click dev 250 150 --button right --holding shift
 osmates vm click dev 250 150 --frame 5e0c9b21-1287
 osmates vm drag dev 100 100 300 200
 osmates vm scroll dev 250 150 --dy 3
-osmates vm elements win
+osmates vm elements win --mode interactive
 osmates vm act win kqzxw41 set-value "hello"
+osmates vm elements win --since 3f9a0c21
 ```
 
-Coordinates are guest pixels from the top-left corner, as in screenshots. `vm scroll` turns whole notches one detent each; on OSMates' own engine a part of a notch scrolls that part, in a guest that scrolls by parts. With `--frame`, the frame `vm screenshot` printed, a click is refused once the display has shown another size, or the machine started again, since that screenshot. `vm type` types at the keyboard's pace, on a Windows or macOS machine on the layout the guest uses ([Windows machines](windows.md#type-on-the-guests-keyboard-layout), [macOS machines](macos.md#language-region-time-zone-and-keyboard)), and `vm key` sends a letter held with ⌘ or Control on macOS to the key that gives it there. `--method paste` goes through the guest's clipboard, and `auto` pastes what the layout cannot type. `vm elements` and `vm act` read and use the controls of a Windows or macOS machine.
+Coordinates are guest pixels from the top-left corner, as in screenshots. `vm scroll` turns whole notches one detent each; on OSMates' own engine a part of a notch scrolls that part, in a guest that scrolls by parts. With `--frame`, the frame `vm screenshot` printed, a click is refused once the display has shown another size, or the machine started again, since that screenshot. `vm type` types at the keyboard's pace, on a Windows or macOS machine on the layout the guest uses ([Windows machines](windows.md#type-on-the-guests-keyboard-layout), [macOS machines](macos.md#language-region-time-zone-and-keyboard)), and `vm key` sends a letter held with ⌘ or Control on macOS to the key that gives it there. `--method paste` goes through the guest's clipboard, and `auto` pastes what the layout cannot type. `vm elements` and `vm act` read and use the controls of a Windows or macOS machine. `--mode interactive` lists the ones that take an action, `--mode skeleton` 3 levels with each element's count of children, which `--ref` reads further, and `--since` the read id a read printed lists only what changed since that read.
 
 `vm start --no-window` starts a machine with its window closed. Screenshots and input still work, and its Dock icon opens the window. A snapshot revert that starts the machine again keeps the window closed.
 

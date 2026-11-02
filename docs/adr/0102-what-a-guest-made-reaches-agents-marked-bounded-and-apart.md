@@ -43,7 +43,9 @@
   Point 3 is amended by [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md): JSON
   escapes U+2028 and U+2029 too, so a guest's string forges no line.
   The `tools/list` sizes and digests in its evidence are those after
-  [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)'s `vm_import`.
+  [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)'s `vm_import` and
+  [ADR-0142](0142-element-reads-come-interactive-as-a-skeleton-or-as-changes-within-a-budget.md)'s `mode` and `since`
+  of `screen_elements`.
 - Date: 2026-10-28
 - Evidence: `HostTextTests`, `GuestMarkupTests`, `GuestFieldsTests`, `GuestTextTests`, `ServiceErrorTextTests`,
   `IPv6AddressTests`, `TrajectoryBuilderTests` (`marksAFailuresWords`), `VirtualMachineRunnerTests`
@@ -59,10 +61,10 @@
   (`cutsWhatGuestInfoNames`, `cutsAnAgentsErrorMessage`, `cutsAHellosErrorMessage`), `GuestAgentClientNetworkTests`;
   `IntegrationTests.GuestData` on a Debian 13 machine of the library and the Windows suite's `guest-data` step on a
   clone of `winbase-dd8add0`, both through `osmates mcp`. `tools/list` as a 2025-06-18 client gets it, which carries no
-  server version, is 56,762 bytes for the full profile (SHA-256
-  `48d92e1ef09615cabd1067fa299bc976d8197d41306d9a0efadc1360f942dca8`), 44,207 for operator
-  (`03d16a4b050f1baec0b0d5ceec1867ffb34158e64e43e79d5b2f2d766e565cbd`) and 14,449 for read-only
-  (`c026b04bdc8cf7e549692d484ad99fed92a2ea41510491323a03491ac1914512`), the same bytes before and after the hostile
+  server version, is 57,521 bytes for the full profile (SHA-256
+  `df953757ca462ef59a947ac1156639de6a56ec327baad3d328ec71e4852e3887`), 44,966 for operator
+  (`207a6f37e04dfe7c9cc560040afb8f8b325a88088cad44af6a8ec5b73b63e2f8`) and 15,208 for read-only
+  (`279e3fdae7dac030888672ffec0751328ab11a0d6819b68485ca7e594b377d16`), the same bytes before and after the hostile
   guest. `MCPFuzzTests` with the `guest-data` target, whose seven seeds put a result together as the tools do, from a
   program's streams, a file's pages, the clipboard, the screen's lines, guest/info, a log, a spent budget, bytes that
   are not UTF-8 and cut quotes, and read it back as `GuestMarkupScan` and a client do. Its first run stopped on

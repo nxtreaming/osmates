@@ -38,6 +38,9 @@
   `exec/<job>.cast` or `video-<n>.mp4`, is left out of the trajectory and the export, with a problem; the next
   `osmatesd` ends a cast only as `exec/<job>.cast` of its own job and a video only under such a name; and the store
   reads, measures and appends only a plain file, without a link at its name and without waiting on a pipe.
+  Point 6 is amended by [ADR-0142](0142-element-reads-come-interactive-as-a-skeleton-or-as-changes-within-a-budget.md):
+  a recording keeps the tree of a read in its mode, and none for a read with `since`, whose agent received changes, not
+  a tree.
 - Date: 2026-10-28
 - Evidence: `AsciicastTests` (`filtersBothStreamsAsOne`, `leavesOutWhatATerminalTakesAsAString`,
   `dropsAnESCBeforeACharacterBeyondASCII`, `keepsATitleByItsNumbersValue`), `TrajectoryBuilderTests`

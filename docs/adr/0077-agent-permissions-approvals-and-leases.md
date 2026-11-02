@@ -93,6 +93,8 @@
   until the session's process exits; `osmatesd` keeps a profile per client, none until the person sets one, that bounds
   every session of it, the narrower of it and `--profile` for `osmates mcp`; a lease ends when the session's process
   exits; the command line gains `osmates agent` and `osmates agents profile`, and the rest of it stays the person's.
+  Point 11 is amended by [ADR-0142](0142-element-reads-come-interactive-as-a-skeleton-or-as-changes-within-a-budget.md):
+  an agent compares only with element reads its own session got; the gate answers another id as a read no longer kept.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,
