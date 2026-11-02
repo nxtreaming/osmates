@@ -31,7 +31,7 @@ struct SystemChoiceView: View {
             }
             List(creator.choices, selection: $selection) { choice in
                 HStack(spacing: 12) {
-                    Image(systemName: CreationText.symbol(choice.template.system))
+                    Image(systemName: CreationText.symbol(choice.template))
                         .font(.title2)
                         .frame(width: 32)
                         .foregroundStyle(.secondary)
@@ -80,6 +80,9 @@ struct SystemChoiceView: View {
     private func detail(of choice: MachineCreatorModel.Choice) -> String {
         switch (choice.template.source, choice.takesFile) {
         case (.cloudImage, _):
+            if let desktop = choice.template.desktop {
+                return desktopDetail(desktop, download: creator.downloadSizes[choice.template.id])
+            }
             let headless = String(localized: "Headless server, reached over SSH")
             guard let size = creator.downloadSizes[choice.template.id] else { return headless }
             return size == 0
@@ -102,5 +105,16 @@ struct SystemChoiceView: View {
         case (.otherApp, _):
             return String(localized: "A Windows 11 for Arm machine another Mac app made, from its folder or a disk")
         }
+    }
+
+    // The packages come from the distribution's mirror in the creation, whether the image is cached or not (ADR-0136).
+    private func desktopDetail(_ desktop: LinuxDesktop, download: UInt64?) -> String {
+        let about = String(localized: "\(desktop.title), signs in by itself, for agents and you")
+        let packages = CreationText.bytes(desktop.packagesDownload)
+        guard let download else { return String(localized: "\(about) · About \(packages) of packages") }
+        return download == 0
+            ? String(localized: "\(about) · Downloaded, then about \(packages) of packages")
+            : String(
+                localized: "\(about) · Downloads \(CreationText.bytes(download)), then about \(packages) of packages")
     }
 }

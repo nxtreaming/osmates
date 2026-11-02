@@ -422,7 +422,7 @@ public actor MachineLibrary {
         let template = try template(named: creation.request.image)
         var creation = creation
         let base: BaseImage
-        var source: ImageSource
+        let source: ImageSource
         if template.source == .diskImage {
             (creation, base) = try await diskImage(creation, file: media, template: template, progress: progress)
             source = ImageSource(
@@ -430,17 +430,56 @@ public actor MachineLibrary {
                 location: creation.request.imageURL.map(ImageURL.shown) ?? creation.installationFile?.name,
                 format: base.info.format, virtualSize: base.info.virtualSize)
         } else {
-            guard let image = catalog.first(where: { $0.id == template.id }) else {
-                throw ServiceError.unknownImage(template.id)
-            }
-            let limit = try await room(for: template)
-            base = try await resumable(creation, file: nil) {
-                try await fetching { try await images.baseImage(of: image, limit: limit, progress: progress) }
-            }
-            source = ImageSource(
-                image: image.id, digest: base.digest.description, virtualSize: base.info.virtualSize)
+            (base, source) = try await cloudImage(of: creation, template: template, progress: progress)
         }
         progress(.finishing)
+        let (machine, seed) = try await linuxMachine(for: creation, template: template, base: base, source: source)
+        // The seed carries the guest agent of the bundle.
+        try await gate.allowLaunch()
+        try await storing { try await store.stage(machine, rootDiskFrom: base.url, seed: seed) }
+        try await storing { try await store.commitStaged(machine.id) }
+        downloads[creation.id] = nil
+        await joinedLibrary(machine)
+        return machine
+    }
+
+    // A desktop machine in its staging bundle, and the spec of its set-up boot, which installs the desktop and turns
+    // the machine off. The machine's image is the template, so that its seed has the desktop (ADR-0136).
+    public func stageLinuxDesktop(_ creation: MachineCreation, progress: @escaping ImageProgress) async throws
+        -> (MachineCreation, MachineConfiguration, VirtualMachineSpec)
+    {
+        let template = try template(named: creation.request.image)
+        let (base, source) = try await cloudImage(of: creation, template: template, progress: progress)
+        let (machine, seed) = try await linuxMachine(for: creation, template: template, base: base, source: source)
+        var creation = creation
+        creation.phase = .install
+        try await update(creation)
+        try await gate.allowLaunch()
+        try await storing { try await store.stage(machine, rootDiskFrom: base.url, seed: seed) }
+        var install = machine.spec(in: store.stagingBundle(for: machine.id))
+        install.suspension = nil
+        return (creation, machine, install)
+    }
+
+    // The template's catalog image from the cache, downloaded first when it is not there.
+    private func cloudImage(
+        of creation: MachineCreation, template: MachineTemplate, progress: @escaping ImageProgress
+    ) async throws -> (BaseImage, ImageSource) {
+        guard let image = catalog.first(where: { $0.id == template.image }) else {
+            throw ServiceError.unknownImage(template.image)
+        }
+        let limit = try await room(for: template)
+        let base = try await resumable(creation, file: nil) {
+            try await fetching { try await images.baseImage(of: image, limit: limit, progress: progress) }
+        }
+        return (
+            base, ImageSource(image: template.id, digest: base.digest.description, virtualSize: base.info.virtualSize)
+        )
+    }
+
+    private func linuxMachine(
+        for creation: MachineCreation, template: MachineTemplate, base: BaseImage, source: ImageSource
+    ) async throws -> (MachineConfiguration, CloudInitSeed) {
         var machine = try newMachine(for: creation, template: template)
         if let size = base.info.virtualSize {
             machine.diskSize = max(machine.diskSize, MachineRequest.diskSize(forImage: size))
@@ -451,13 +490,7 @@ public actor MachineLibrary {
         guard let seed = seed(for: machine, userData: userData) else {
             throw ServiceError.invalidSpecification("A machine from an image needs a network.")
         }
-        // The seed carries the guest agent of the bundle.
-        try await gate.allowLaunch()
-        try await storing { try await store.stage(machine, rootDiskFrom: base.url, seed: seed) }
-        try await storing { try await store.commitStaged(machine.id) }
-        downloads[creation.id] = nil
-        await joinedLibrary(machine)
-        return machine
+        return (machine, seed)
     }
 
     // A download resolves its digest once and records it, so that a resume fetches no checksum file again; a handed
@@ -858,7 +891,7 @@ public actor MachineLibrary {
                 system += info.unpackedSize(disk: diskSize)
             }
         case .cloudImage:
-            if let image = catalog.first(where: { $0.id == template.id }), await !images.isCached(image) {
+            if let image = catalog.first(where: { $0.id == template.image }), await !images.isCached(image) {
                 let size = await downloadSize(of: image.url) ?? template.downloadSize
                 let kept = await images.downloadedPart(of: image)
                 download = size - min(size, kept)
@@ -1268,6 +1301,7 @@ public actor MachineLibrary {
         try await storing { try await store.writeSeed(seed, for: machine.id) }
     }
 
+    // The desktop is the one of the template the machine's image names, so a seed written again keeps it (ADR-0136).
     private func seed(for machine: MachineConfiguration, userData: GuestUserData?) -> CloudInitSeed? {
         guard machine.operatingSystem == .linux, let macAddress = machine.network?.macAddress else { return nil }
         // The instance stays the same, so cloud-init does not set the machine up again.
@@ -1279,7 +1313,8 @@ public actor MachineLibrary {
             authorizedKeys: machine.account.authorizedKeys,
             macAddress: macAddress,
             nameservers: hostNetwork.nameservers(),
-            personsUserData: userData
+            personsUserData: userData,
+            desktop: machine.source.flatMap { MachineTemplate.named($0.image, in: templates) }?.desktop
         )
     }
 

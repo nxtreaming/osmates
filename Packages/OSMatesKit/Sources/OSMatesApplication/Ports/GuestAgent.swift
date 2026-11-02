@@ -44,8 +44,9 @@ public protocol GuestAgent: Sendable {
     func readClipboard(_ part: ClipboardPart, of state: GuestClipboardState) async throws -> ClipboardContent
     // Returns the clipboard's new sequence.
     func setClipboard(_ content: ClipboardContent, origin: ClipboardOrigin, concealed: Bool) async throws -> UInt64
-    // Has the guest show the display at this size, alone, and its user's session take the scale (ADR-0044).
-    func setDisplay(_ display: DisplaySpec) async throws -> GuestDisplayState
+    // Has the guest show the display at this size, alone, and its user's session take the scale (ADR-0044). A Linux
+    // desktop may answer with the mode it keeps, `mayShowAnotherSize`, at scale 1 (ADR-0136).
+    func setDisplay(_ display: DisplaySpec, mayShowAnotherSize: Bool) async throws -> GuestDisplayState
     // Drops files, by the guest's paths, at a point of the display, as the user's own drag would (ADR-0043).
     func dropFiles(_ paths: [String], at point: DisplayPoint) async throws -> DropEffect
     // The files of the drag the user carried off the window, where the pointer stays at the display's edge, ended

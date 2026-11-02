@@ -20,6 +20,17 @@ struct DisplayPresetTests {
         #expect(DisplayPreset.presets(for: .windows).first?.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
     }
 
+    // A desktop needs its display, so the creator offers no None (ADR-0136).
+    @Test func aDesktopHasNoHeadlessPreset() throws {
+        let desktop = try #require(MachineTemplate.named("debian-13-desktop"))
+        #expect(
+            DisplayPreset.presets(for: desktop).map(\.display) == [
+                DisplaySpec(width: 1280, height: 800), DisplaySpec(width: 1920, height: 1200),
+            ])
+        let screen = try #require(DisplayPreset.screen(width: 1512, height: 982, backingScale: 2, for: desktop))
+        #expect(screen.display == DisplaySpec(width: 1512, height: 982))
+    }
+
     // ADR-0048: a new Mac is sharp on a Retina screen before its window is first resized.
     @Test func macOSDefaultsToRetina() {
         #expect(

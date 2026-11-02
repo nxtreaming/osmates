@@ -487,6 +487,40 @@ extension DisplayStreamTests {
         #expect(frames.shown().width == 3)
     }
 
+    // A Linux desktop that applied a mode inside the device's size shows another picture: a frame before the agent's
+    // answer is of the epoch before, and the device's own end does not end the guest step (ADR-0136).
+    @Test func aGuestModeInsideTheSameSizeStartsAnEpoch() throws {
+        let frames = FrameCounter(width: 2, height: 2, epoch: Self.epoch)
+        frames.configured(stream: Self.epoch)
+        ScriptedFrames.draw(1, into: frames, from: .stream)
+        frames.beginGuestStep(within: .seconds(10))
+        frames.beginResize()
+        frames.endResize(width: 2, height: 2)
+        #expect(frames.shown().isResizing, "between two sizes until the agent answers")
+
+        #expect(frames.endGuestStep(answered: true))
+
+        #expect(frames.shown().frame == FrameID(epoch: Self.epoch.next(), number: 1) && !frames.shown().isResizing)
+        #expect(frames.shown().width == 2 && frames.latest == nil)
+        ScriptedFrames.draw(2, into: frames, from: .stream)
+        #expect(frames.latest == nil, "a sample before the stream's update for the new epoch")
+        frames.configured(stream: Self.epoch.next())
+        ScriptedFrames.draw(3, into: frames, from: .stream)
+        let latest = try #require(frames.latest)
+        #expect(latest.frame.epoch == Self.epoch.next())
+    }
+
+    @Test func aGuestStepWithoutAnAnswerKeepsTheEpoch() {
+        let frames = FrameCounter(width: 2, height: 2, epoch: Self.epoch)
+        let now = ContinuousClock.now
+        frames.beginGuestStep(within: .seconds(10), at: now)
+        #expect(frames.shown(at: now + .seconds(9)).isResizing)
+        #expect(!frames.shown(at: now + .seconds(10)).isResizing, "no answer holds longer than the host's bound")
+
+        #expect(!frames.endGuestStep(answered: false))
+        #expect(frames.shown().frame == FrameID(epoch: Self.epoch, number: 0) && !frames.shown().isResizing)
+    }
+
     // A Mac display's new density at the same pixels ends the reconfiguration and keeps the frames.
     @Test func aDensityOnlyChangeKeepsTheEpoch() {
         let frames = FrameCounter(width: 2, height: 2, epoch: Self.epoch)

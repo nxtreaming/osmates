@@ -113,6 +113,9 @@ public actor VirtualMachineSupervisor {
         public var installTimeout: Duration
         // The worker's 15 minutes to the shutdown, and the stop, with room to spare, counted as installTimeout.
         public var setUpTimeout: Duration
+        // A desktop's set-up boot, counted as installTimeout: about 4 minutes when measured, the rest for slow mirrors
+        // (ADR-0136).
+        public var desktopSetUpTimeout: Duration
         // A deleted machine's or a creation's worker gets this from the stop to exit (ADR-0063).
         public var workerExit: Duration
         // How long a worker gets to turn its machine off, and a force-quit one to exit before it is killed (ADR-0060,
@@ -157,7 +160,8 @@ public actor VirtualMachineSupervisor {
             signInVerification: Duration = .seconds(20), rejoinGrace: Duration = VirtualMachineSupervisor.rejoinGrace,
             thumbnailReuse: Duration = .seconds(2), thumbnailSaving: Duration = .seconds(30),
             finalThumbnail: Duration = .seconds(2), installTimeout: Duration = .seconds(2 * 60 * 60),
-            setUpTimeout: Duration = .seconds(30 * 60), workerExit: Duration = .seconds(10),
+            setUpTimeout: Duration = .seconds(30 * 60), desktopSetUpTimeout: Duration = .seconds(60 * 60),
+            workerExit: Duration = .seconds(10),
             powerOffTimeout: Duration = .seconds(5),
             forceQuitTimeout: Duration = VirtualMachineRunner.longestTermination + .seconds(5),
             stopTimeout: Duration = VirtualMachineRunner.longestShutDown + .seconds(15),
@@ -193,6 +197,7 @@ public actor VirtualMachineSupervisor {
             self.finalThumbnail = finalThumbnail
             self.installTimeout = installTimeout
             self.setUpTimeout = setUpTimeout
+            self.desktopSetUpTimeout = desktopSetUpTimeout
             self.workerExit = workerExit
             self.powerOffTimeout = powerOffTimeout
             self.forceQuitTimeout = forceQuitTimeout
@@ -235,6 +240,8 @@ public actor VirtualMachineSupervisor {
     private var interruptions: [VirtualMachineID: CreationInterruption] = [:]
     // Installations a previous daemon left, whose workers may still rejoin.
     private var pendingInstalls: Set<VirtualMachineID> = []
+    // A desktop set-up's last read of its console (ADR-0136).
+    private var desktopReads: [VirtualMachineID: DesktopRead] = [:]
     // Creations a resume has claimed, with its job, until their task runs.
     private var claimedResumes: [VirtualMachineID: JobID?] = [:]
     private var thumbnails: [VirtualMachineID: Thumbnail] = [:]
@@ -2002,7 +2009,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     public func signIn(_ name: String, assumingLocked: Bool, origin: InputOrigin) async throws -> Verification {
         let machine = try await library.machine(named: name)
         guard machine.operatingSystem != .linux else {
-            throw ServiceError.invalidInput("Linux machines from the library have no password to sign in with.")
+            throw ServiceError.invalidInput(
+                "Linux machines from the library have no password to sign in with. A desktop machine signs in by "
+                    + "itself when it starts.")
         }
         guard let password = try await library.password(of: machine) else {
             throw ServiceError.noPassword(machine: machine.name)
@@ -2290,7 +2299,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     private func workerStep(of creation: MachineCreation) -> CreationStep {
         if creation.phase == .setUp { return .startingMacOS }
-        return creation.request.image == RestoreImage.catalogID ? .installingMacOS(fraction: 0) : .installingWindows
+        if creation.request.image == RestoreImage.catalogID { return .installingMacOS(fraction: 0) }
+        return installsDesktop(creation) ? .installingDesktop(fraction: nil) : .installingWindows
+    }
+
+    private func installsDesktop(_ creation: MachineCreation) -> Bool {
+        (try? library.template(named: creation.request.image))?.isDesktop == true
     }
 
     // The library's machines with the names ssh reaches them by, machines from spec files, and creations, with a
@@ -2529,14 +2543,21 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         switch template.system {
         case .linux:
-            return try await library.finishLinuxCreation(creation, progress: progress)
+            guard template.isDesktop else { return try await library.finishLinuxCreation(creation, progress: progress) }
+            // A worker without a window boots the staged machine once; the set-up installs the desktop and turns the
+            // machine off (ADR-0136).
+            let (staged, machine, install) = try await library.stageLinuxDesktop(creation, progress: progress)
+            setRecord(staged)
+            try await installDesktop(with: install, progress: progress)
+            try await library.commitStaged(machine)
+            return machine
         case .macOS:
             if resuming, creation.phase == .setUp {
                 // macOS is installed: only the set-up boot runs again (ADR-0080).
                 await endInstallWorker(of: creation.id, name: creation.name)
                 let machine = try await library.stagedMachine(of: creation)
                 guard let setUp = try await library.setUpSpec(for: creation, machine: machine) else {
-                    throw ServiceError.installationFailed("\(creation.name)'s restore image provides no account.")
+                    throw ServiceError.installationFailed("\(host: creation.name)'s restore image provides no account.")
                 }
                 try await self.setUp(creation, with: setUp, progress: progress)
                 let set = (try? await library.stagedMachine(of: creation)) ?? machine
@@ -2571,23 +2592,74 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
-    // Goes on once the machine stopped by itself and the worker has exited, showing `next` meanwhile.
+    // Goes on once the machine stopped by itself and the worker has exited, showing `next` meanwhile. `installed`
+    // judges a stop the guest made by itself.
     private func install(
         _ system: String, with spec: VirtualMachineSpec, showing running: CreationStep, then next: CreationStep,
-        progress: (CreationStep) -> Void, afterStart: () async throws -> Void = {},
-        failure: () -> ServiceError? = { nil }
+        opensWindow: Bool = true, within limit: Duration? = nil, progress: (CreationStep) -> Void,
+        afterStart: () async throws -> Void = {}, failure: () -> ServiceError? = { nil },
+        installed: () throws -> Void = {}
     ) async throws {
         try await takeMacOSPlace(for: spec, progress: progress)
         defer { releasePlace(of: spec.id) }
         try await runAgainOnceRefused(spec, progress: progress) {
             progress(running)
             _ = try await launch(
-                spec, installation: MachineAssignment.Installation(), lock: library.workerLock(of: spec.id))
+                spec, installation: MachineAssignment.Installation(), lock: library.workerLock(of: spec.id),
+                opensWindow: opensWindow)
             try await afterStart()
-            try await waitUntilInstalled(spec.id, system: system, failure: failure)
+            try await waitUntilInstalled(
+                spec.id, system: system, within: limit, failure: failure, installed: installed)
         }
         try await endWorker(of: spec.id, name: spec.name, showing: next, progress: progress)
     }
+
+    // The guest shows only a text console, and the creator's bar is the set-up's surface (ADR-0136).
+    private func installDesktop(with spec: VirtualMachineSpec, progress: (CreationStep) -> Void) async throws {
+        defer { desktopReads[spec.id] = nil }
+        try await install(
+            "The desktop", with: spec, showing: .installingDesktop(fraction: nil), then: .finishing, opensWindow: false,
+            within: timing.desktopSetUpTimeout, progress: progress,
+            failure: { self.desktopSetUpFailure(of: spec, progress: progress) },
+            installed: { try self.desktopSetUpOutcome(of: spec) })
+    }
+
+    // The console's tail at most once a second: a new progress line shows, and a failed line fails the creation with
+    // the guest's words (ADR-0136).
+    private func desktopSetUpFailure(of spec: VirtualMachineSpec, progress: (CreationStep) -> Void) -> ServiceError? {
+        let now = ContinuousClock.now
+        let last = desktopReads[spec.id]
+        if let last, now - last.at < Self.desktopReadInterval { return nil }
+        let report = DesktopSetUpReport.read(library.console(of: spec, last: Self.desktopConsoleTail))
+        desktopReads[spec.id] = DesktopRead(at: now, progress: report.progress ?? last?.progress)
+        if let failure = report.failure { return Self.desktopSetUpFailed(failure) }
+        if let shown = report.progress, shown != last?.progress {
+            progress(.installingDesktop(fraction: Double(shown) / 100))
+        }
+        return nil
+    }
+
+    // Read once more after the guest's own stop, which counts only after `installed`.
+    private func desktopSetUpOutcome(of spec: VirtualMachineSpec) throws {
+        let report = DesktopSetUpReport.read(library.console(of: spec, last: Self.desktopConsoleTail))
+        if let failure = report.failure { throw Self.desktopSetUpFailed(failure) }
+        guard report.installed else {
+            throw ServiceError.installationFailed(
+                "The desktop's set-up stopped before it finished; the console log has what it printed.")
+        }
+    }
+
+    private static func desktopSetUpFailed(_ words: String) -> ServiceError {
+        .installationFailed("The desktop's set-up said \(guest: words); the console log has what it printed.")
+    }
+
+    private struct DesktopRead {
+        var at: ContinuousClock.Instant
+        var progress: Int?
+    }
+
+    static let desktopConsoleTail = 16 << 10
+    static let desktopReadInterval = Duration.seconds(1)
 
     // The boot after a macOS installation that makes the account and installs the guest agent (ADR-0080).
     private func setUp(
@@ -2637,15 +2709,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // A start failure osmatesd worded from the worker's report, as a refused restore image, fails it as is (ADR-0104).
     private func waitUntilInstalled(
-        _ id: VirtualMachineID, system: String, failure: () -> ServiceError? = { nil }
+        _ id: VirtualMachineID, system: String, within limit: Duration? = nil, failure: () -> ServiceError? = { nil },
+        installed: () throws -> Void = {}
     ) async throws {
         try await waitUntilStopped(
-            id, within: timing.installTimeout, late: "\(system) was not installed in time.", failure: failure
+            id, within: limit ?? timing.installTimeout, late: "\(system) was not installed in time.", failure: failure
         ) { status in
             guard status.state == .stopped else {
                 throw records[id]?.startError
-                    ?? ServiceError.installationFailed(status.detail ?? "\(system) was not installed.")
+                    ?? ServiceError.installationFailed(HostText(host: status.detail ?? "\(system) was not installed."))
             }
+            try installed()
         }
     }
 
@@ -2656,7 +2730,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             guard status.state == .stopped else {
                 throw records[id]?.startError
                     ?? ServiceError.installationFailed(
-                        "macOS could not be set up: \(status.detail ?? "its machine failed.")")
+                        HostText(host: "macOS could not be set up: \(status.detail ?? "its machine failed.")"))
             }
             guard records[id]?.installation?.setUpStep == .finishing else {
                 throw ServiceError.installationFailed("macOS stopped before its set-up finished.")
@@ -2674,7 +2748,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         while true {
             reapExitedWorkers()
             if let stopped = stopOnRequest(of: id) {
-                throw ServiceError.installationFailed(stopped)
+                throw ServiceError.installationFailed(HostText(host: stopped))
             }
             if let failure = failure() {
                 throw failure
@@ -2691,7 +2765,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 running += now - checked
             }
             checked = now
-            guard running < limit else { throw ServiceError.installationFailed(late) }
+            guard running < limit else { throw ServiceError.installationFailed(HostText(host: late)) }
             try await Task.sleep(for: .milliseconds(250))
         }
     }
@@ -2702,8 +2776,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if record.installation?.setsUpMacOS == true {
             return "macOS was stopped before its set-up finished."
         }
-        return record.spec.system == .windows
-            ? "Windows was stopped before Setup finished." : "macOS was stopped before its installation finished."
+        return switch record.spec.system {
+        case .windows?: "Windows was stopped before Setup finished."
+        case .linux?: "The desktop's set-up was stopped before it finished."
+        case .macOS?, nil: "macOS was stopped before its installation finished."
+        }
     }
 
     // A creation's worker that rejoined a restarted daemon goes on; an installed macOS then gets its set-up (ADR-0080).
@@ -2731,6 +2808,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 if let setUp {
                     try await self.setUp(creation, with: setUp, progress: progress)
                 }
+            } else if installsDesktop(creation) {
+                guard let spec = records[id]?.spec else {
+                    throw ServiceError.installationFailed("The desktop's set-up stopped before it finished.")
+                }
+                // The same checks and limit as a set-up started here, counted again from the adoption (ADR-0136).
+                defer { desktopReads[id] = nil }
+                try await waitUntilInstalled(
+                    id, system: "The desktop", within: timing.desktopSetUpTimeout,
+                    failure: { self.desktopSetUpFailure(of: spec, progress: progress) },
+                    installed: { try self.desktopSetUpOutcome(of: spec) })
+                try await endWorker(of: id, name: creation.name, showing: .finishing, progress: progress)
             } else {
                 try await waitUntilInstalled(id, system: "Windows")
                 try await endWorker(of: id, name: creation.name, showing: .finishing, progress: progress)
@@ -2751,14 +2839,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         while WindowsInstallation.setupStart(in: library.console(of: spec, last: Self.maximumLog)) != .started {
             reapExitedWorkers()
             if let stopped = stopOnRequest(of: spec.id) {
-                throw ServiceError.installationFailed(stopped)
+                throw ServiceError.installationFailed(HostText(host: stopped))
             }
             if let failure = setupFailure(of: spec, creation: creation) {
                 throw failure
             }
             // A worker that ended says why, as one that exited before it checked in does.
             if let status = records[spec.id]?.status, status.state.isFinal, let detail = status.detail {
-                throw ServiceError.installationFailed(detail)
+                throw ServiceError.installationFailed(HostText(host: detail))
             }
             guard SuspendingClock.now < deadline, records[spec.id]?.status.state.isFinal == false else {
                 throw ServiceError.installationFailed("The firmware did not start Windows Setup.")

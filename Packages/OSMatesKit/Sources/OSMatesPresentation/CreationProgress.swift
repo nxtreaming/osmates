@@ -4,8 +4,8 @@ import OSMatesDomain
 // What a creation's progress view shows of its step: the phase, how far, and the bytes behind it. The app words it.
 public struct CreationProgress: Hashable, Sendable {
     public enum Phase: Hashable, Sendable {
-        case preparing, downloading, verifying, unpacking, copying, waitingForMacOS, installing, startingMacOS
-        case installingGuestAgent, readingMachine, converting, finishing, stopping
+        case preparing, downloading, verifying, unpacking, copying, waitingForMacOS, installing, installingDesktop
+        case startingMacOS, installingGuestAgent, readingMachine, converting, finishing, stopping
     }
 
     public var phase: Phase
@@ -35,6 +35,8 @@ public struct CreationProgress: Hashable, Sendable {
             phase = .waitingForMacOS
         case .installingMacOS, .installingWindows:
             phase = .installing
+        case .installingDesktop:
+            phase = .installingDesktop
         case .startingMacOS:
             phase = .startingMacOS
         case .installingGuestAgent:

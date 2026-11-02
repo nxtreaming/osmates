@@ -24,6 +24,11 @@ enum CreationText {
         }
     }
 
+    // A desktop is a window, whatever its system (ADR-0136).
+    static func symbol(_ template: MachineTemplate) -> String {
+        template.isDesktop ? "macwindow" : symbol(template.system)
+    }
+
     // No vendor's logo: a symbol for the kind of system.
     static func symbol(_ system: GuestOperatingSystem?) -> String {
         switch system {
@@ -86,6 +91,9 @@ enum CreationText {
         case .waitingForMacOS: return String(localized: "Waiting for a macOS machine to stop")
         case .installing:
             return system == .windows ? String(localized: "Installing Windows") : String(localized: "Installing macOS")
+        case .installingDesktop:
+            return progress.fraction.map { String(localized: "Installing the desktop, \(Int(($0 * 100).rounded()))%") }
+                ?? String(localized: "Installing the desktop")
         case .startingMacOS: return String(localized: "Starting macOS for the first time")
         case .installingGuestAgent: return String(localized: "Installing the guest agent")
         case .readingMachine: return String(localized: "Reading the machine")

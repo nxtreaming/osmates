@@ -309,6 +309,22 @@
         },
         {
           "properties": {
+            "installingDesktop": {
+              "properties": {
+                "fraction": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "installingDesktop"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "startingMacOS": {
               "type": "object"
             }

@@ -10,12 +10,12 @@ extension VirtualMachineSupervisorTests {
         _ creation: Task<MachineConfiguration, any Error>, id: VirtualMachineID, name: String, reason: String,
         in supervisor: VirtualMachineSupervisor
     ) async throws {
-        await #expect(throws: ServiceError.installationFailed(reason)) { try await creation.value }
+        await #expect(throws: ServiceError.installationFailed(HostText(host: reason))) { try await creation.value }
         #expect(await store.configurations[id] == nil, "the machine did not join the library")
         #expect(try await supervisor.virtualMachines().isEmpty)
         #expect(
             try await state(of: name, in: supervisor)
-                == .interrupted(.failed(ServiceError.installationFailed(reason).explanation)))
+                == .interrupted(.failed(ServiceError.installationFailed(HostText(host: reason)).explanation)))
         #expect(await store.records[id] != nil, "the creation stays for Resume and Delete")
     }
 

@@ -127,8 +127,9 @@ extension VirtualMachineToolbox {
             description: """
                 Creates a virtual machine from an image without starting it: a Linux image such as debian-13, an arm64 \
                 Linux disk image by https URL with checksum or by path, macos for the newest macOS this Mac runs or one \
-                from an IPSW file, or windows for Windows 11 from an ISO image. Resources left out take the image's \
-                defaults. The first machine from an image downloads it; \
+                from an IPSW file, or windows for Windows 11 from an ISO image. debian-13-desktop is Debian with an \
+                Xfce desktop that signs in by itself, set up for a few minutes in its creation. Resources left out take \
+                the image's defaults. The first machine from an image downloads it; \
                 macos downloads tens of GB and installs for several minutes, then boots once to create the \
                 account, install the guest agent and set the language, region, time zone and the U.S. keyboard, and \
                 ends stopped; windows installs for about 20 minutes. It \
@@ -139,8 +140,9 @@ extension VirtualMachineToolbox {
                 [
                     "name": string("Lowercase letters, digits and hyphens; also the guest's host name."),
                     "image": string(
-                        "A catalog image (default debian-13), the https URL of an arm64 Linux disk image (qcow2, RAW, "
-                            + "xz or ASIF), or its absolute path on this Mac, which asks the person."),
+                        "A catalog image (default debian-13; debian-13-desktop for desktop apps), the https URL of an "
+                            + "arm64 Linux disk image (qcow2, RAW, xz or ASIF), or its absolute path on this Mac, which "
+                            + "asks the person."),
                     "checksum": string(
                         "With an image URL: sha256:<hex>, sha512:<hex>, or the https URL of the vendor's checksum file. "
                             + "Required; a missing one's error names the file found beside the image."),
@@ -367,9 +369,9 @@ extension VirtualMachineToolbox {
                 Changes the size of a machine's display in pixels, and a Windows machine's scale, 1 for 100% or 2 \
                 for 200%. A running Windows machine shows the size within a second at a user's desktop or its lock \
                 screen; at the login screen or a User Account Control prompt it waits for the desktop, and it draws at \
-                a new scale from the next sign-in. A Linux console can keep its own mode inside the new size, with \
-                bars around it; a macOS machine keeps the scale its window gave it. A stopped machine starts with the \
-                display. The result says whether the display shows it, or what it waits for. Coordinates are of the \
+                a new scale from the next sign-in. A Linux X11 desktop changes its mode; a Linux console keeps its own, \
+                with bars around it; a macOS machine keeps the scale its window gave it. A stopped machine starts with \
+                the display. The result says whether the display shows it, or what it waits for. Coordinates are of the \
                 new size: take a new screenshot.
                 """,
             inputSchema: object(
@@ -377,8 +379,8 @@ extension VirtualMachineToolbox {
                     "vm": vm,
                     "width": integer(
                         """
-                        Pixels; on the Hypervisor.framework engine a multiple of 8 from 640 to 4088, and for Windows \
-                        at least 1024 times the scale.
+                        Pixels, a multiple of 8 for Linux and on the engine; on the Hypervisor.framework engine from \
+                        640 to 4088, and for Windows at least 1024 times the scale.
                         """, 320...8192),
                     "height": integer(
                         "Pixels; on the engine from 480 to 4095, and for Windows at least 720 times the scale.",

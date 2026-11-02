@@ -139,6 +139,8 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var displaySetHangs = false
         var displaySetRefusal: ServiceError?
         var displayKeepsItsSize = false
+        var keptLinuxMode: (width: Int, height: Int)?
+        var displaysMayShowAnotherSize: [Bool] = []
         var desktopRefusals = 0
         var displayScale = 1
         var sessionScale = 1
@@ -508,6 +510,16 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     public var displayKeepsItsSize: Bool {
         get { state.withLock { $0.displayKeepsItsSize } }
         set { state.withLock { $0.displayKeepsItsSize = newValue } }
+    }
+
+    // A Linux desktop answers display/set with this mode instead of the size, as Xfce that does not take it (ADR-0136).
+    public var keptLinuxMode: (width: Int, height: Int)? {
+        get { state.withLock { $0.keptLinuxMode } }
+        set { state.withLock { $0.keptLinuxMode = newValue } }
+    }
+
+    public var displaysMayShowAnotherSize: [Bool] {
+        state.withLock { $0.displaysMayShowAnotherSize }
     }
 
     // display/set answers that a secure desktop shows this many times more, as Windows' welcome screen makes it do for
@@ -1508,9 +1520,11 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     // What the agent answers when Windows refuses the mode with ERROR_ACCESS_DENIED.
     public static let secureDesktop = "no user's desktop is on the screen: a secure desktop shows"
 
-    // Needs a user's desktop at the screen: nobody signed in, the login screen or the elevation prompt refuse it.
-    public func setDisplay(_ display: DisplaySpec) async throws -> GuestDisplayState {
+    // Needs a user's desktop at the screen: nobody signed in, the login screen or the elevation prompt refuse it. A
+    // Linux desktop answers at scale 1 with the mode it shows.
+    public func setDisplay(_ display: DisplaySpec, mayShowAnotherSize: Bool) async throws -> GuestDisplayState {
         try checkConnected()
+        state.withLock { $0.displaysMayShowAnotherSize.append(mayShowAnotherSize) }
         if displaySetHangs {
             try await Task.sleep(for: .seconds(3600))
         }
@@ -1529,6 +1543,11 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
                 throw ServiceError.guestNotSignedIn(machine: nil, atScreen: nil, reason: Self.secureDesktop)
             }
             state.displays.append(display)
+            if mayShowAnotherSize {
+                let mode = state.keptLinuxMode ?? (display.width, display.height)
+                state.shownDisplay = mode
+                return GuestDisplayState(width: mode.width, height: mode.height, dpi: 96, scale: 1)
+            }
             if !state.displayKeepsItsSize {
                 state.shownDisplay = (display.width, display.height)
             }

@@ -56,9 +56,29 @@ import Testing
     }
 
     @Test func virtualizationKeepsItsRange() {
-        #expect(accepts(DisplaySpec(width: 1001, height: 333), .virtualization, .linux))
+        #expect(accepts(DisplaySpec(width: 1000, height: 333), .virtualization, .linux))
+        #expect(accepts(DisplaySpec(width: 1001, height: 333), .virtualization, .macOS))
         #expect(accepts(DisplaySpec(width: 8192, height: 8192), .virtualization, .macOS))
         #expect(!accepts(DisplaySpec(width: 100, height: 768), .virtualization, .linux))
+    }
+
+    // The virtio GPU gives no EDID, and the kernel's CVT mode of 1603 x 900 is 1600 x 900 (ADR-0136).
+    @Test func linuxWidthsOnVirtualizationGoInStepsOfEight() {
+        let limits = DisplaySpec.limits(engine: .virtualization, system: .linux)
+        #expect(limits.step == 8 && limits.widths == 320...8192 && limits.heights == 320...8192)
+        #expect(accepts(DisplaySpec(width: 1600, height: 900), .virtualization, .linux))
+        #expect(throws: DisplayError.unsupportedSize(width: 1603, height: 900, limits: limits)) {
+            try DisplaySpec(width: 1603, height: 900).validate(engine: .virtualization, system: .linux)
+        }
+        #expect(limits.description.contains("in steps of 8"))
+        #expect(
+            DisplaySpec.fitted(width: 1283, height: 800, scale: 1, engine: .virtualization, system: .linux)
+                == DisplaySpec(width: 1280, height: 800))
+        #expect(DisplaySpec.limits(engine: .virtualization, system: .macOS).step == 1)
+        #expect(DisplaySpec.limits(engine: .virtualization, system: nil).step == 1)
+        #expect(
+            DisplaySpec.limits(engine: .hypervisor, system: .linux)
+                == DisplaySpec.limits(engine: .hypervisor, system: nil))
     }
 
     @Test func windowsNeedsTheEffectiveFloor() {

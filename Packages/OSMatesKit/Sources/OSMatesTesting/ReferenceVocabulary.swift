@@ -133,7 +133,7 @@ public struct ReferenceVocabulary: Sendable {
     // words; each names an option OSMates has too.
     public static let hostCommands = [
         "log show --last", "diskutil image create from --format", "--format=gnu", "diff --git", "display --scale",
-        "xcode-select --install", "--format takes raw",
+        "xcode-select --install", "--format takes raw", "busctl --user set-property", "is-active --quiet",
     ]
 
     // A backtick, `osmates <subcommand>`, a tool or an argument with an underscore, and a long option of OSMates'.

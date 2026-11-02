@@ -24,7 +24,10 @@ extension VirtualMachineCommand {
                 Pro by default, Home with your product key (--product-key-stdin), and Pro for Workstations, Pro \
                 Education, Education and Enterprise as Pro upgraded at its first sign-in with Microsoft's setup key, \
                 which activates nothing. Region formats, keyboards and the time zone follow this Mac unless \
-                --region, --keyboard and --time-zone say otherwise. A Linux machine also comes from an arm64 disk image, qcow2, RAW, \
+                --region, --keyboard and --time-zone say otherwise. debian-13-desktop is Debian with an Xfce desktop \
+                that signs in by itself at its screen, with no lock screen or sleep: its creation boots it once to \
+                install the desktop, a few minutes and about 331 MB of packages from Debian's mirror. A Linux machine \
+                also comes from an arm64 disk image, qcow2, RAW, \
                 RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots \
                 without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data \
                 to OSMates' own. Resources left out take the image's defaults (`osmates vm images`). A creation that \
@@ -530,10 +533,15 @@ extension VirtualMachineCommand {
                 return
             }
             let latest = try? await service.latestRestoreImage()
+            let column = max(12, templates.map(\.id.count).max() ?? 0)
             for template in templates {
                 let title =
                     switch template.source {
-                    case .cloudImage: template.title
+                    case .cloudImage:
+                        template.desktop.map {
+                            "\(template.title): \($0.title), signed in by itself, set up in the creation"
+                        }
+                            ?? template.title
                     case .diskImage:
                         "Linux from an arm64 disk image that --image names: a file, or an https URL with --checksum"
                     case .restoreImage:
@@ -546,10 +554,11 @@ extension VirtualMachineCommand {
                         "\(template.title), with `osmates vm import`"
                     }
                 let defaults = template.defaults
+                let display = template.display.map { ", a \($0.width)x\($0.height) display" } ?? ""
                 print(
-                    "\(template.id.padding(toLength: 12, withPad: " ", startingAt: 0))  \(title). "
+                    "\(template.id.padding(toLength: column, withPad: " ", startingAt: 0))  \(title). "
                         + "\(defaults.cpuCount) CPUs, \(ByteCount(defaults.memorySize)) memory, "
-                        + "\(ByteCount(defaults.diskSize)) disk.")
+                        + "\(ByteCount(defaults.diskSize)) disk\(display).")
             }
         }
     }

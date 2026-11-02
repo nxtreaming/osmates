@@ -12,6 +12,8 @@ public struct CloudInitSeed: Hashable, Sendable {
     public var nameservers: [IPv4Address]
     // The person's part, which cloud-init applies before OSMates' (ADR-0090).
     public var personsUserData: GuestUserData?
+    // Installed by a unit OSMates' part writes, after the person's part has run (ADR-0136).
+    public var desktop: LinuxDesktop?
 
     public init(
         instanceID: String,
@@ -21,8 +23,10 @@ public struct CloudInitSeed: Hashable, Sendable {
         authorizedKeys: [String] = [],
         macAddress: MACAddress,
         nameservers: [IPv4Address] = [],
-        personsUserData: GuestUserData? = nil
+        personsUserData: GuestUserData? = nil,
+        desktop: LinuxDesktop? = nil
     ) {
+        self.desktop = desktop
         self.instanceID = instanceID
         self.hostname = hostname
         self.user = user
@@ -85,10 +89,11 @@ public struct CloudInitSeed: Hashable, Sendable {
         if !authorizedKeys.isEmpty {
             account.append(("ssh_authorized_keys", .list(authorizedKeys.map(YAML.string))))
         }
-        let files: [(path: String, permissions: String, content: String)] = [
-            (Self.agentInstallScriptPath, "0755", Self.installScript(user: user)),
-            (Self.consoleScriptPath, "0755", Self.consoleScript),
-        ]
+        let files: [(path: String, permissions: String, content: String)] =
+            [
+                (Self.agentInstallScriptPath, "0755", Self.installScript(user: user)),
+                (Self.consoleScriptPath, "0755", Self.consoleScript),
+            ] + (desktop?.files(user: user) ?? [])
         let merge: [(String, YAML)] =
             merging
             ? [

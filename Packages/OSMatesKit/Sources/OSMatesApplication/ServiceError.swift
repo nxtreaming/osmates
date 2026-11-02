@@ -24,7 +24,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // The worker of a machine's last run said it ends, and has not yet (ADR-0078).
     case previousWorkerRunning(String, worker: Int32)
     case launchFailed(String)
-    case installationFailed(String)
+    // What a set-up in the guest said is a guest piece (ADR-0136).
+    case installationFailed(HostText)
     case displayUnavailable(VirtualMachineID)
     case invalidInput(String)
     case controlFailed(String)
@@ -433,7 +434,7 @@ extension ServiceError: CustomStringConvertible {
         case .launchFailed(let reason):
             Self.said("The worker could not be launched: \(reason)")
         case .installationFailed(let reason):
-            Self.said("The installation failed: \(reason)")
+            Self.said("The installation failed: " + reason)
         case .displayUnavailable(let id):
             Self.said("Virtual machine \(id) has no display.")
         case .invalidInput(let reason):

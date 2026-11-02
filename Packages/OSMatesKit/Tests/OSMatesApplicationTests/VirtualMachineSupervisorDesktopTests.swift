@@ -1,0 +1,238 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesTesting
+import Testing
+
+// A desktop's set-up boots the staged machine once in an install worker without a window, and its console says how
+// far it is (ADR-0136).
+extension VirtualMachineSupervisorTests {
+    static let desktopRequest = MachineRequest(
+        name: "desk", image: "debian-13-desktop", cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30,
+        display: DisplaySpec(width: 1280, height: 800))
+
+    static func desktopConsole(_ lines: String...) -> String {
+        "[    3.100] systemd[1]: Started cloud-final.service.\r\n"
+            + lines.map { "\(LinuxDesktop.consolePrefix)\($0)\r\nSetting up xfce4 ...\r\n" }.joined()
+    }
+
+    static func desktopFailure(_ words: String) -> ServiceError {
+        .installationFailed("The desktop's set-up said \(guest: words); the console log has what it printed.")
+    }
+
+    static let desktopStoppedEarly = ServiceError.installationFailed(
+        "The desktop's set-up stopped before it finished; the console log has what it printed.")
+
+    func installingDesktop(_ supervisor: VirtualMachineSupervisor) async throws
+        -> (Task<MachineConfiguration, any Error>, VirtualMachineID, MachineAssignment)
+    {
+        let creation = Task { try await supervisor.createMachine(Self.desktopRequest) }
+        let id = try await launchedWorker()
+        let assignment = try await supervisor.checkIn(id, worker: 9, control: control)
+        try await supervisor.report(.running, detail: nil, for: id)
+        return (creation, id, assignment)
+    }
+
+    func desktopStep(in supervisor: VirtualMachineSupervisor) async throws -> CreationStep? {
+        guard case .inProgress(let step, _) = try await state(of: "desk", in: supervisor) else { return nil }
+        return step
+    }
+
+    @Test func createsADesktopInAnInstallWorker() async throws {
+        let supervisor = makeSupervisor()
+        let (creation, id, assignment) = try await installingDesktop(supervisor)
+
+        #expect(assignment.installation != nil && !assignment.opensWindow)
+        #expect(assignment.spec.network != nil, "the set-up downloads its packages")
+        #expect(assignment.spec.display == DisplaySpec(width: 1280, height: 800))
+        #expect(await store.records[id]?.phase == .install)
+        #expect(await store.seeds[id]?.desktop == .xfce)
+        try await until { try await desktopStep(in: supervisor) == .installingDesktop(fraction: nil) }
+        store.setConsole(Self.desktopConsole("progress 10"), of: id)
+        try await until { try await desktopStep(in: supervisor) == .installingDesktop(fraction: 0.1) }
+        store.setConsole(Self.desktopConsole("progress 10", "progress 60"), of: id)
+        try await until { try await desktopStep(in: supervisor) == .installingDesktop(fraction: 0.6) }
+        store.setConsole(Self.desktopConsole("progress 10", "progress 60", "progress 100", "installed"), of: id)
+        try await supervisor.report(.stopped, detail: nil, for: id)
+        try await until { try await desktopStep(in: supervisor) == .finishing }
+        launcher.exit(9)
+
+        let machine = try await creation.value
+        #expect(machine.source?.image == "debian-13-desktop")
+        #expect(machine.display == DisplaySpec(width: 1280, height: 800))
+        #expect(await store.configurations[id] == machine)
+        #expect(await store.staged.isEmpty)
+        #expect(control.powerOffCount == 0 && control.stopCount == 0, "the guest turned itself off")
+        #expect(try await events(of: id, in: supervisor).last == .created)
+        #expect(store.consoleReads.allSatisfy { $0.limit == 16 << 10 })
+    }
+
+    // The wait for the stop looks four times a second; the console's tail is read at most once.
+    @Test func readsTheConsoleAtMostOnceASecond() async throws {
+        let supervisor = makeSupervisor()
+        exitsOnPowerOff()
+        let (creation, id, _) = try await installingDesktop(supervisor)
+        store.setConsole(Self.desktopConsole("progress 10"), of: id)
+        try await until { try await desktopStep(in: supervisor) == .installingDesktop(fraction: 0.1) }
+        let before = store.consoleReads.count
+        let started = ContinuousClock.now
+
+        try await Task.sleep(for: .seconds(2))
+
+        let reads = store.consoleReads.count - before
+        #expect(reads >= 1 && reads <= Int((ContinuousClock.now - started) / .seconds(1)) + 1)
+        creation.cancel()
+        _ = try? await creation.value
+    }
+
+    @Test func failsWithTheGuestsWordsOnAFailedLine() async throws {
+        let supervisor = makeSupervisor()
+        exitsOnPowerOff()
+        let (creation, id, _) = try await installingDesktop(supervisor)
+
+        store.setConsole(Self.desktopConsole("progress 3", "failed install: exit 100"), of: id)
+
+        let failure = Self.desktopFailure("install: exit 100")
+        await #expect(throws: failure) { try await creation.value }
+        #expect(failure.explanation.text.quotesGuest)
+        #expect(failure.description.contains("install: exit 100"))
+        #expect(control.powerOffCount == 1, "the guest stays up after a failed step, so its worker ends it")
+        #expect(try await state(of: "desk", in: supervisor) == .interrupted(.failed(failure.explanation)))
+        #expect(await store.records[id] != nil, "Resume and Delete stay")
+        #expect(await store.configurations[id] == nil)
+    }
+
+    @Test func failsWhenTheGuestStopsBeforeInstalled() async throws {
+        let supervisor = makeSupervisor()
+        let (creation, id, _) = try await installingDesktop(supervisor)
+        store.setConsole(Self.desktopConsole("progress 50"), of: id)
+
+        try await supervisor.report(.stopped, detail: nil, for: id)
+        launcher.exit(9)
+
+        await #expect(throws: Self.desktopStoppedEarly) { try await creation.value }
+        #expect(
+            try await state(of: "desk", in: supervisor) == .interrupted(.failed(Self.desktopStoppedEarly.explanation)))
+    }
+
+    @Test func resumeStagesTheDesktopAgain() async throws {
+        let supervisor = makeSupervisor()
+        exitsOnPowerOff()
+        let (creation, id, _) = try await installingDesktop(supervisor)
+        store.setConsole(Self.desktopConsole("failed update: exit 100"), of: id)
+        _ = try? await creation.value
+        store.setConsole("", of: id)
+        launcher.nextWorker = 10
+
+        let resumed = Task { try await supervisor.resumeCreation(named: "desk") }
+        try await until { launcher.launched.count == 2 }
+        let assignment = try await supervisor.checkIn(id, worker: 10, control: control)
+        try await supervisor.report(.running, detail: nil, for: id)
+        #expect(!assignment.opensWindow)
+        #expect(await store.restaged == [id])
+        #expect(await store.seeds[id]?.desktop == .xfce, "the disk and seed staged again")
+        store.setConsole(Self.desktopConsole("progress 100", "installed"), of: id)
+        try await supervisor.report(.stopped, detail: nil, for: id)
+        launcher.exit(10)
+
+        #expect(try await resumed.value.source?.image == "debian-13-desktop")
+    }
+
+    @Test func theDesktopSetUpHasItsOwnLimit() async throws {
+        let supervisor = makeSupervisor(desktopSetUpTimeout: .milliseconds(300))
+        exitsOnPowerOff()
+        let (creation, _, _) = try await installingDesktop(supervisor)
+
+        await #expect(throws: ServiceError.installationFailed("The desktop was not installed in time.")) {
+            try await creation.value
+        }
+    }
+
+    @Test func cancellingADesktopSetUpEndsTheWorkerFirst() async throws {
+        let supervisor = makeSupervisor()
+        let (creation, _, _) = try await installingDesktop(supervisor)
+        exitsOnPowerOff()
+        let ranAtDiscard = Seen()
+        await store.onDiscard { [launcher] _ in ranAtDiscard.see(launcher.isRunning(9)) }
+
+        creation.cancel()
+
+        await #expect(throws: CancellationError.self) { try await creation.value }
+        #expect(control.powerOffCount == 1)
+        #expect(ranAtDiscard.wasSeen == false, "the staged files went after the worker")
+        #expect(await store.staged.isEmpty)
+        #expect(try await supervisor.creations().isEmpty)
+    }
+
+    @Test func aStoppedDesktopSetUpSaysSo() async throws {
+        let supervisor = makeSupervisor()
+        let (creation, id, _) = try await installingDesktop(supervisor)
+        try await supervisor.report(.stopping, detail: nil, for: id)
+        try await supervisor.report(.stopped, detail: nil, for: id)
+        launcher.exit(9)
+
+        await #expect(throws: ServiceError.installationFailed("The desktop's set-up was stopped before it finished.")) {
+            try await creation.value
+        }
+    }
+
+    // What a daemon that died during the set-up leaves; its own launcher keeps worker 9 running for the next one.
+    func desktopLeftBehind() async throws -> (id: VirtualMachineID, assignment: MachineAssignment) {
+        let gone = FakeWorkerLauncher()
+        let first = makeSupervisor(workerExit: .milliseconds(10), launcher: gone)
+        let creation = Task { try await first.createMachine(Self.desktopRequest) }
+        let id = try await launchedWorker(by: gone)
+        let assignment = try await first.checkIn(id, worker: 9, control: control)
+        try await first.report(.running, detail: nil, for: id)
+        let record = try #require(await store.records[id])
+        let staged = try #require(await store.staged[id])
+        creation.cancel()
+        _ = try? await creation.value
+        await store.record(record)
+        _ = try await store.stage(staged)
+        return (id, assignment)
+    }
+
+    enum AdoptedEnd: String, CaseIterable, Sendable {
+        case installed, failedLine, stoppedEarly
+    }
+
+    // The same step, console check, limit and outcome as a set-up started here.
+    @Test(arguments: AdoptedEnd.allCases)
+    func adoptedDesktopCreationKeepsItsChecks(_ end: AdoptedEnd) async throws {
+        let (id, assignment) = try await desktopLeftBehind()
+        let restarted = makeSupervisor(rejoinGrace: .seconds(10))
+        await restarted.resume()
+        exitsOnPowerOff()
+
+        _ = try await restarted.rejoin(assignment, state: .running, worker: 9, control: control)
+
+        #expect(try await desktopStep(in: restarted) == .installingDesktop(fraction: nil))
+        store.setConsole(Self.desktopConsole("progress 40"), of: id)
+        try await until { try await desktopStep(in: restarted) == .installingDesktop(fraction: 0.4) }
+        switch end {
+        case .installed:
+            store.setConsole(Self.desktopConsole("progress 40", "progress 100", "installed"), of: id)
+            try await restarted.report(.stopped, detail: nil, for: id)
+            launcher.exit(9)
+            try await until { await store.configurations[id] != nil }
+            #expect(try await events(of: id, in: restarted).last == .created)
+        case .failedLine:
+            let started = ContinuousClock.now
+            store.setConsole(Self.desktopConsole("progress 40", "failed sleep: exit 1"), of: id)
+            try await until { try await state(of: "desk", in: restarted) != nil && control.powerOffCount == 1 }
+            #expect(ContinuousClock.now - started < .seconds(2))
+            try await until {
+                try await state(of: "desk", in: restarted)
+                    == .interrupted(.failed(Self.desktopFailure("sleep: exit 1").explanation))
+            }
+        case .stoppedEarly:
+            try await restarted.report(.stopped, detail: nil, for: id)
+            launcher.exit(9)
+            try await until {
+                try await state(of: "desk", in: restarted)
+                    == .interrupted(.failed(Self.desktopStoppedEarly.explanation))
+            }
+        }
+    }
+}

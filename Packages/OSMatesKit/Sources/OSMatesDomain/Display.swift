@@ -56,9 +56,12 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
         -> Limits
     {
         var limits =
-            switch engine {
-            case .hypervisor: Limits(widths: 640...4088, heights: 480...4095, step: 8)
-            case .virtualization: Limits(widths: 320...8192, heights: 320...8192, step: 1)
+            switch (engine, system) {
+            case (.hypervisor, _): Limits(widths: 640...4088, heights: 480...4095, step: 8)
+            // Virtualization.framework's virtio GPU gives no EDID, so Linux takes the CVT mode of the size, whose
+            // width the kernel rounds down to a multiple of 8 (ADR-0136).
+            case (.virtualization, .linux): Limits(widths: 320...8192, heights: 320...8192, step: 8)
+            case (.virtualization, _): Limits(widths: 320...8192, heights: 320...8192, step: 1)
             }
         if system == .windows {
             limits.widths = max(limits.widths.lowerBound, 1024 * scale)...limits.widths.upperBound
@@ -347,6 +350,13 @@ public struct GuestDisplayState: Codable, Hashable, Sendable, CustomStringConver
         width == display.width && height == display.height && scale == display.scale && Self.dpis.contains(dpi)
     }
 
+    // A Linux desktop answers with the mode it shows, which may be another, at one pixel a point (ADR-0136).
+    public var isLinuxMode: Bool {
+        Self.linuxSides.contains(width) && Self.linuxSides.contains(height) && dpi == 96 && scale == 1
+    }
+
+    static let linuxSides = 320...8192
+
     public var description: String {
         guard !isScaleInEffect else { return "Windows draws at \(percent)%." }
         return "Windows draws at \(percent)%; \(scale * 100)% applies when the user signs in next."
@@ -447,10 +457,13 @@ public struct DisplayPreset: Hashable, Sendable {
         self.display = display
     }
 
-    // The presets of a template that its system's rule takes, the template's own display first (ADR-0044).
+    // The presets of a template that its system's rule takes, the template's own display first (ADR-0044). A desktop
+    // needs its display (ADR-0136).
     public static func presets(for template: MachineTemplate) -> [DisplayPreset] {
         let sizes: [DisplaySpec?] =
             switch template.system {
+            case .linux where template.isDesktop:
+                [DisplaySpec(width: 1280, height: 800), DisplaySpec(width: 1920, height: 1200)]
             case .linux: [nil, DisplaySpec(width: 1280, height: 800), DisplaySpec(width: 1920, height: 1200)]
             case .macOS: [DisplaySpec(width: 2880, height: 1800, scale: 2), DisplaySpec(width: 1920, height: 1200)]
             case .windows: [DisplaySpec(width: 2880, height: 1800, scale: 2), DisplaySpec(width: 1920, height: 1200)]

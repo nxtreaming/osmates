@@ -109,6 +109,18 @@ final class DisplayStream {
         }
     }
 
+    // A Linux guest step, from the agent's request to its answer; a mode the guest applied is another picture at the
+    // same size, in a new epoch (ADR-0136).
+    func guestStepBegan(within limit: Duration) {
+        frames.beginGuestStep(within: limit)
+    }
+
+    func guestStepEnded(answered: Bool) {
+        if frames.endGuestStep(answered: answered) {
+            reconfigure()
+        }
+    }
+
     // The handler runs on the samples' queue, so samples of the size before are counted out before it (ADR-0108).
     private func reconfigure() {
         guard let stream, let (configuration, epoch) = configuration() else { return }
@@ -484,9 +496,21 @@ final class FrameCounter: NSObject, SCStreamOutput, SCStreamDelegate, Sendable {
         // The epoch the stream's configuration was made for, and since when a reconfiguration goes on.
         var streamEpoch: DisplayEpoch?
         var resizingSince: ContinuousClock.Instant?
+        // A Linux guest step under way and the host's bound on it, apart from the device's reconfiguration, which may
+        // end first (ADR-0136).
+        var guestStep: (since: ContinuousClock.Instant, limit: Duration)?
 
         func isResizing(at now: ContinuousClock.Instant) -> Bool {
-            resizingSince.map { now - $0 < FrameCounter.resizeLimit } ?? false
+            (resizingSince.map { now - $0 < FrameCounter.resizeLimit } ?? false)
+                || (guestStep.map { now - $0.since < $0.limit } ?? false)
+        }
+
+        // The pixels of the epoch before are dropped.
+        mutating func startEpoch() {
+            epoch = epoch.next()
+            count += 1
+            change = FrameChange()
+            geometry = nil
         }
     }
 
@@ -565,10 +589,24 @@ final class FrameCounter: NSObject, SCStreamOutput, SCStreamDelegate, Sendable {
             guard width >= 1, height >= 1, state.size != (width, height) else { return false }
             state.sizeBefore = state.size
             state.size = (width, height)
-            state.epoch = state.epoch.next()
-            state.count += 1
-            state.change = FrameChange()
-            state.geometry = nil
+            state.startEpoch()
+            return true
+        }
+    }
+
+    // A guest step without an answer holds no longer than the host waits for the agent.
+    func beginGuestStep(within limit: Duration, at now: ContinuousClock.Instant = .now) {
+        state.withLock { $0.guestStep = (now, limit) }
+    }
+
+    // Ends a guest step; an answer starts an epoch at the same size, whose stream samples count once the stream is
+    // configured for it. Returns whether it did.
+    @discardableResult
+    func endGuestStep(answered: Bool) -> Bool {
+        state.withLock { state in
+            state.guestStep = nil
+            guard answered else { return false }
+            state.startEpoch()
             return true
         }
     }

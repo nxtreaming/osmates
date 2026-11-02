@@ -121,11 +121,9 @@ struct MachineFormView: View {
                         }
                     }
                     Problems(creator.problems(for: .userData))
-                    Text(
-                        "cloud-init applies it at the first boot with OSMates' account and agent; where both set a value, yours wins."
-                    )
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    Text(userDataNote)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -157,11 +155,9 @@ struct MachineFormView: View {
                         Toggle(PublicKeys.label(of: key), isOn: keyBinding(key))
                     }
                     Button("Add Key…") { choosesKey = true }
-                    Text(
-                        "The account signs in with these SSH keys; it has no password. OSMates also gives the machine a key of its own, for `osmates ssh \(sshName)` and the library's Open in Terminal."
-                    )
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    Text(linuxAccountNote)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -252,6 +248,25 @@ struct MachineFormView: View {
             creator.authorizedKeys.removeAll { $0 == key }
             if isOn { creator.authorizedKeys.append(key) }
         }
+    }
+
+    private var userDataNote: String {
+        creator.template?.isDesktop == true
+            ? String(
+                localized:
+                    "cloud-init applies it at the first boot with OSMates' account and agent, before the desktop is installed; where both set a value, yours wins."
+            )
+            : String(
+                localized:
+                    "cloud-init applies it at the first boot with OSMates' account and agent; where both set a value, yours wins."
+            )
+    }
+
+    // A desktop signs in by itself at its screen; SSH stays as on every library Linux machine (ADR-0136).
+    private var linuxAccountNote: LocalizedStringKey {
+        creator.template?.isDesktop == true
+            ? "Signs in by itself at the screen; the account has no password. OSMates also gives the machine a key of its own, for `osmates ssh \(sshName)`."
+            : "The account signs in with these SSH keys; it has no password. OSMates also gives the machine a key of its own, for `osmates ssh \(sshName)` and the library's Open in Terminal."
     }
 
     private var passwordNote: String {

@@ -78,6 +78,19 @@ struct MachineCreationTests {
         #expect(try JSONDecoder().decode([CreationStep].self, from: JSONEncoder().encode(steps)) == steps)
     }
 
+    // Nil before the set-up's first progress line, then what it said (ADR-0136).
+    @Test func installingDesktop() throws {
+        #expect(CreationStep.installingDesktop(fraction: nil).fraction == nil)
+        #expect(CreationStep.installingDesktop(fraction: nil).description == "Installing the desktop")
+        #expect(CreationStep.installingDesktop(fraction: 0.42).fraction == 0.42)
+        #expect(CreationStep.installingDesktop(fraction: 0.42).description == "Installing the desktop, 42%")
+        #expect(CreationStep.installingDesktop(fraction: 0.29).description == "Installing the desktop, 29%")
+        #expect(CreationStep.installingDesktop(fraction: .nan).description == "Installing the desktop")
+        #expect(CreationStep.installingDesktop(fraction: 0.5).encodedCase == .installingDesktop)
+        let steps: [CreationStep] = [.installingDesktop(fraction: nil), .installingDesktop(fraction: 0.6)]
+        #expect(try JSONDecoder().decode([CreationStep].self, from: JSONEncoder().encode(steps)) == steps)
+    }
+
     // A worker can send any number; one that is not a fraction counts as none.
     @Test func aStepWithoutAFiniteFractionHasNone() {
         #expect(CreationStep.installingMacOS(fraction: .nan).fraction == nil)
