@@ -38,6 +38,9 @@
   Points 3 and 8 are amended by [ADR-0126](0126-crash-reports-and-usage-statistics-stay-off-until-the-person-turns-them-on.md):
   `make release` builds the app with `OSMatesReportsURL`, checks it in the built app as it checks Sparkle's keys,
   and fails when `osmatesd`, `osmates` or the worker carries `OSMatesReports`.
+  Point 5 is amended by roadmap QA-10 (2026-11-02): Sparkle 2.10.1, pinned exactly, for its fix of an update that
+  installed before the app quit when the app's path was NFC-encoded (sparkle-project/Sparkle#2943). Its `LICENSE` is
+  unchanged; `Package.resolved` pins the tag's commit `ab7d7129`, whose `Package.swift` names the archive's SHA-256.
 - Date: 2026-10-25
 - Evidence: `LaunchAgentRegistrationTests`, `scripts/test-appcast.sh` (in `make test`), `UpdatesUITests` (compiled; it
   runs with `make uitest`), `FinderListTests` (the disk image's rows `ReleaseInstall` drags between, as group run 1
@@ -49,7 +52,11 @@
   checks passed; two releases written by `scripts/appcast.sh` to a trial feed with a throwaway key; `actionlint` on
   `.github/workflows/release.yml`. To come: `IntegrationTests.ReleaseInstall.installsOnACleanMac` on a macOS 27
   machine installed from an IPSW, the first release's appcast on `downloads.osmates.com`, and
-  `IntegrationTests.ReleaseInstall.updatesThroughSparkle` once the feed has a second release.
+  `IntegrationTests.ReleaseInstall.updatesThroughSparkle` once the feed has a second release. Roadmap QA-10:
+  `SBOMBuilderTests.linksAreStaticOrDynamic` expects Sparkle's purl at 2.10.1;
+  `IntegrationTests.Acknowledgments.everyFrameworkInTheBundleIsAComponent` compares each embedded framework's
+  `CFBundleShortVersionString` with its component's version; the app of `make build` embeds `Sparkle.framework` 2.10.1
+  and its SPDX document gives `SPDXRef-Component-sparkle` 2.10.1.
 
 ## Context
 

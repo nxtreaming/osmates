@@ -69,11 +69,11 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
 | M5 | 0 | 6 | 0 | 7 | 0 | 13 |
 | M6 | 0 | 13 | 5 | 21 | 0 | 39 |
 | M7 | 1 | 9 | 1 | 4 | 0 | 15 |
-| M8 | 1 | 0 | 7 | 5 | 0 | 13 |
+| M8 | 1 | 0 | 8 | 4 | 0 | 13 |
 | M9 | 0 | 0 | 0 | 4 | 0 | 4 |
 | Lỗi và nợ kỹ thuật | 24 | 18 | 2 | 10 | 3 | 57 |
 | Chân trời | 0 | 0 | 0 | 16 | 0 | 16 |
-| Tổng | 58 | 88 | 22 | 78 | 3 | 249 |
+| Tổng | 58 | 88 | 23 | 77 | 3 | 249 |
 
 - Task tạm dừng tính vào "Chưa làm".
 
@@ -1592,7 +1592,7 @@ Chung:
     - Chạy lại `installsOnACleanMac`, chưa có ở lượt chạy nhóm 2 đến 8: kéo vào Applications, quarantine của bản chép, offline, translocation, Register và tài khoản thứ hai.
     - Kiểm tay của chủ dự án: Mac vật lý thứ hai. Đẩy tag `v*` chạy `release.yml` khi GitHub Actions chạy lại, không chặn item này.
 - [ ] **RL-02** (P0, L, chờ kiểm) Sparkle 2 có EdDSA, kênh beta; cập nhật khi VM đang chạy: chờ hoặc suspend, `bootout`, thay bundle, đăng ký lại, resume ([ADR-0093](adr/0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md)).
-  - Phần Sparkle đã làm (PR #59, [ADR-0083](adr/0083-notarized-releases-and-sparkle-updates.md)): Sparkle 2.10.0 (QA-10 lên 2.10.1), EdDSA, feed ký, kênh beta, Check for Updates…, pane Updates trong Settings; `IntegrationTests.ReleaseInstall.updatesThroughSparkle` cập nhật một bản cũ lên beta mới nhất của feed trên máy macOS cài mới. Feed còn trống nên chưa bản nào tự cập nhật.
+  - Phần Sparkle đã làm (PR #59, [ADR-0083](adr/0083-notarized-releases-and-sparkle-updates.md)): Sparkle 2.10.1 (QA-10), EdDSA, feed ký, kênh beta, Check for Updates…, pane Updates trong Settings; `IntegrationTests.ReleaseInstall.updatesThroughSparkle` cập nhật một bản cũ lên beta mới nhất của feed trên máy macOS cài mới. Feed còn trống nên chưa bản nào tự cập nhật.
   - Phần cập nhật khi máy đang chạy (PR #90, [ADR-0093](adr/0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md)), từ M lên L theo thiết kế, 13 ngày; merge trước bản đầu tiên lên feed, vì bootstrap phải có trong mọi bản mà Sparkle cập nhật từ đó:
     - Build là version, `kSecCodeInfoUnique` của `OSMates.app` và revision của engine. Mỗi tiến trình đọc build từ đường dẫn nó được mở và kiểm code của chính nó còn ở đó; app ở đường dẫn đó có chữ ký khác, hay code của nó không còn dưới đường dẫn đó, là tiến trình đã bị thay. Mỗi message XPC mang build của bên gửi, khác build thì bên nhận trả `otherBuild` trước khi đọc body. Bootstrap cố định từ bản đầu (`update-bootstrap.json`): plist, Label, `BundleProgram`, ba Mach service và signing identifier; `identity`, `plan`, `drain`, `otherBuild`, `foreignWorker`, `end`; `worker.lock`, `after-update.json` và file handoff của MCP. Kiểm chương trình gọi tới bằng tiến trình đang chạy, không đọc file đã bị xóa.
     - `osmatesd` bị thay thì không mở worker, không chạy helper, không lấy file từ bundle mới (`updatePending` nêu việc đang giữ), vẫn phục vụ máy và job cho client cùng build. Không giữ gì thì trả lời client mới `restarting` rồi thoát; đang giữ mà client mới bị từ chối thì mở app không kích hoạt, như câu hỏi duyệt.
@@ -1823,7 +1823,7 @@ Chung:
     - Lượt chạy kế tiếp qua `uitest-main.sh` trên main, giữ build lock từ `make build` tới hết `make uitest`: probe 2 (runner không sandbox start, kết nối được và `osmates status` chạy; Group bằng cả cửa sổ trong audit có ở app SwiftUI đối chứng không) và probe 3 (Window menu khi Acknowledgments mở), rồi phần sửa theo kết quả; sau đó `make uitest` đủ.
     - Chủ dự án: cho `OSMatesUITests-Runner` quyền Accessibility; kiểm OSMates được hiện trong System Settings > Menu Bar; ở lượt chạy đủ đầu tiên, cho runner quyền vào Downloads khi macOS hỏi.
   - Xong khi: `make uitest` trên main, qua `uitest-main.sh` với `OSMATES_UITEST_WINDOWS_MACHINE` là base Windows hiện tại, không còn test fail và không có dòng "Critical process"; runner đã ký không có App Sandbox; test bỏ qua chỉ còn các lý do đã ghi (không có ISO hay IPSW, không có máy Windows chạy sẵn, cần hai máy macOS, OSMates chưa được gửi thông báo, chưa có quyền Apple event); sau lượt chạy không còn máy `ui-*`, `uiopen-*` hay `note-*` và defaults của chủ dự án như trước; lỗi thật mới lộ ra ở khoảng 150 test trước giờ dừng ở bước chuẩn bị đã sửa hay có mã FX riêng.
-- [ ] **QA-10** (P2, M) Thử thư viện chuẩn thay phần tự viết; mỗi lần thử đo rồi quyết, đổi chỉ khi không số đo nào xấu đi, không thì giữ:
+- [ ] **QA-10** (P2, M, một phần) Thử thư viện chuẩn thay phần tự viết; mỗi lần thử đo rồi quyết, đổi chỉ khi không số đo nào xấu đi, không thì giữ:
   - Code tar của agent Windows (`osmates-agent/src/archive.rs`) với crate `tar`:
     - Port create và extract, chạy trên clone của base Windows hiện tại.
     - Đo: test archive hiện có; tên emoji và tên ngoài code page ANSI đi qua `bsdtar` của Mac; số dòng bớt; kích thước bản release Windows so với 1.181.184 byte của ADR-0058; `cargo tree` không thêm crate dịch C (`ComponentManifestTests`).
@@ -1835,14 +1835,19 @@ Chung:
   - `gix-ignore` thay `gitignore.rs` của agent:
     - Đo: số ca lệch trên vector t3070-wildmatch của git và test hiện có; kích thước binary trên 3 target; `cargo tree`.
     - Thứ tự ưu tiên các file ignore vẫn tự viết.
-  - `objc2-core-foundation` thay `cf.rs` của agent:
-    - Đo: `otool -L` không thêm framework; kích thước binary; số dòng bớt.
-  - Crate `windows-service` thay phần SCM của `service.rs`:
-    - Đo: số dòng bớt so với crate mới kéo theo; version `windows-sys` vẫn khớp.
-    - Thay tại chỗ và môi trường trong registry vẫn tự viết; nhiều khả năng giữ.
-  - Sparkle 2.10.0 lên 2.10.1 (sửa bản cập nhật cài quá sớm từ đường dẫn NFC): đổi `exactVersion` của package.
+  - `objc2-core-foundation` thay `cf.rs` của agent: giữ `cf.rs` (đo ngày 2026-11-02, ghi ở [ADR-0081](adr/0081-macos-accessibility-tree.md)).
+    - Đo: bản 0.3.2 (2025-10-04, mới nhất), license `Zlib OR Apache-2.0 OR MIT` hợp policy, nhưng gói trên crates.io không có file license cạnh `Cargo.toml` nên build dừng ở bước Write Acknowledgments (ADR-0087 điểm 4); upstream không định thêm (madsmtm/objc2#836, đóng "not planned"), và ở commit của bản 0.3.2 repo cũng chưa có văn bản license. Theo source, tắt default features thì nó chỉ link CoreFoundation, agent đã link sẵn, và kéo thêm `bitflags`; để default features thì `objc2` thêm Foundation và `libobjc`. Thay được khoảng 280 dòng (`cf.rs` trừ test, khối extern CF của `locale/macos.rs`); phần đọc chuỗi giới hạn `MAX_UNITS` vẫn tự viết. Không port nên không đo kích thước binary hay `otool -L`.
+    - Mở lại khi một bản `objc2-core-foundation` có file license trong gói; lúc đó đo cả `core-foundation` của servo (0.10.1, có file license, chưa đo).
+  - Crate `windows-service` thay phần SCM của `service.rs`: giữ, như dự đoán (đo ngày 2026-11-02, ghi ở [ADR-0028](adr/0028-windows-guest-agent.md)).
+    - Đo: bản 0.8.1 (2026-05-08), MIT OR Apache-2.0, có file license; cần `windows-sys` ^0.61, khớp 0.61.2 của agent, không thêm feature. Kéo thêm 3 crate (`windows-service`, `bitflags` 2.13.2, `widestring` 1.2.1; 24.064 dòng source, không crate nào dịch C) để bớt khoảng 130 trong khoảng 440 dòng SCM.
+    - Thiếu hai thứ đang dùng, cả hai cho phần khôi phục của ADR-0040 điểm 8: đọc description của service, và đặt lại nguyên văn command đã đọc (`change_config` quote lại command mà `query_config` trả về).
+  - Sparkle 2.10.0 lên 2.10.1 ([ADR-0083](adr/0083-notarized-releases-and-sparkle-updates.md) điểm 5): `exactVersion` 2.10.1, `Package.resolved` ghim commit `ab7d7129` của tag; 2.10.1 có bản sửa lỗi bản cập nhật cài trước khi app thoát khi app nằm ở đường dẫn NFC (Sparkle #2943). Checksum `4c2e48a3` trong `Package.swift` của tag khớp digest của file zip trên GitHub; `LICENSE` không đổi nên `component.json` giữ nguyên.
+    - Xong khi: `make test` qua với `SBOMBuilderTests` chờ `@2.10.1`; `make build` ghi Sparkle 2.10.1 vào SBOM và framework trong app là 2.10.1. Cập nhật thật qua Sparkle kiểm bằng `updatesThroughSparkle` khi feed có bản phát hành.
   - Phần tự viết khác giữ nguyên: thư viện thay thế có license ngoài policy (GPL, LGPL, MPL), cần API private, hay thiếu tính năng đang dùng; MCP xem ở QA-11.
   - Xong khi: mỗi lần thử có số đo và quyết định ghi trong ADR của phần đó; phần đã đổi qua test của nó; Sparkle ở 2.10.1 và SBOM ghi đúng version.
+  - Đã làm: lần thử `objc2-core-foundation` ([ADR-0081](adr/0081-macos-accessibility-tree.md)) và `windows-service` ([ADR-0028](adr/0028-windows-guest-agent.md)), cả hai giữ phần tự viết; Sparkle 2.10.1 ([ADR-0083](adr/0083-notarized-releases-and-sparkle-updates.md) điểm 5).
+  - Đã kiểm: `SBOMBuilderTests` qua với `@2.10.1`; app của `make build` có `Sparkle.framework` 2.10.1 và SBOM ghi 2.10.1.
+  - Còn lại: lần thử `tar`, `swift-subprocess` và `gix-ignore`.
 - [ ] **QA-11** (P3, S) Xem lại MCP Swift SDK chính thức khi nó hỗ trợ protocol 2026-07-28 và tasks.
   - Hiện giữ `OSMatesMCP` tự viết: SDK chỉ tới 2025-11-25 và chưa có tasks ([ADR-0012](adr/0012-mcp-server.md), spike S5).
   - Mốc xem lại: một bản phát hành của SDK có 2026-07-28 và extension tasks.
