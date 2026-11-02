@@ -632,11 +632,11 @@ public final class GuestAgentClient: GuestAgent {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    public func setDisplay(_ display: DisplaySpec) async throws -> GuestDisplayState {
+    public func setDisplay(_ display: DisplaySpec, mayShowAnotherSize: Bool) async throws -> GuestDisplayState {
         let params = DisplayParams(width: display.width, height: display.height, scale: display.scale)
         let shown: DisplayReply = try await channel.call("display/set", params, timeout: .seconds(20))
         let state = GuestDisplayState(width: shown.width, height: shown.height, dpi: shown.dpi, scale: shown.scale)
-        guard state.answers(display) else {
+        guard mayShowAnotherSize ? state.isLinuxMode : state.answers(display) else {
             throw channel.violation(
                 "The agent answered display/set with \(shown.width) x \(shown.height) at scale \(shown.scale) and "
                     + "\(shown.dpi) DPI.")

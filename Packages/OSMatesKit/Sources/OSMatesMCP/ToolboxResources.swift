@@ -163,6 +163,8 @@ extension VirtualMachineToolbox {
         - `vm_create` also makes a Linux machine from an arm64 disk image by https URL with `checksum`, which the Mac \
         fetches, or by absolute path, which asks the person; `user_data` is cloud-init's, applied with OSMates' account \
         and agent.
+        - For desktop apps on Linux, `vm_create` with image `debian-13-desktop`: Xfce on X11 with Firefox ESR, signed \
+        in by itself, never locked or asleep; a clone of one takes seconds.
         - A creation that was interrupted goes on with `vm_create` and `resume`, or goes with `vm_delete`.
         - `vm_import` brings in a Windows 11 for Arm machine another Mac app made, which asks the person for its \
         path; `check` first says what stays behind and the preparation the person runs in the old app.
@@ -195,8 +197,9 @@ extension VirtualMachineToolbox {
         - `vm_exec` with `background` starts a server or a build and returns at once.
         - `vm_forward` makes a guest's server, even one bound to its localhost, reachable at `localhost:<port>` on the \
         Mac, for ports from 1024.
-        - `vm_exec` with `desktop` runs on the signed-in user's desktop in Windows; with `background` it opens an app \
-        there that `job_cancel` ends. A program waits for any child that keeps its output, as one cmd's `start` \
+        - `vm_exec` with `desktop` runs on the signed-in user's desktop in Windows and Linux; with `background` it \
+        opens an app there that `job_cancel` ends; a Linux program that hands its window to one already open, as a \
+        second Firefox, exits at once. A program waits for any child that keeps its output, as one cmd's `start` \
         opens; PowerShell's `Start-Process` does not keep it.
 
         ## Seeing and using the screen
@@ -212,9 +215,9 @@ extension VirtualMachineToolbox {
         during the call fails its next pointer action.
         - `vm_resize` changes the display size of any machine with a display, and a Windows machine's scale. At the \
         login screen or a User Account Control prompt Windows waits for the user's desktop, and a new scale shows from \
-        the sign-in after the one where Windows takes it; a Linux console can keep its mode inside the new size, with \
-        bars around it. The result says what the display shows. After a resize, or an event that the display shows a \
-        new size, wait until the screen is stable and take a new screenshot before you click.
+        the sign-in after the one where Windows takes it. A Linux X11 desktop changes its mode; a Linux console keeps \
+        its own, with bars around it. The result says what the display shows. After a resize, or an event that the \
+        display shows a new size, wait until the screen is stable and take a new screenshot before you click.
         - `type_text` types on the guest's keyboard layout at about 40 characters a second, at most 30 seconds of \
         typing a call; `auto` pastes what that layout cannot type, and `method` `paste` handles any characters and \
         longer text. Write a long text to a file instead. On Windows, a letter or digit held with ctrl, alt or the \

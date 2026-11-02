@@ -59,9 +59,9 @@
   (`cutsWhatGuestInfoNames`, `cutsAnAgentsErrorMessage`, `cutsAHellosErrorMessage`), `GuestAgentClientNetworkTests`;
   `IntegrationTests.GuestData` on a Debian 13 machine of the library and the Windows suite's `guest-data` step on a
   clone of `winbase-dd8add0`, both through `osmates mcp`. `tools/list` as a 2025-06-18 client gets it, which carries no
-  server version, is 56,571 bytes for the full profile (SHA-256
-  `0006c96e1324cf9ed0b1b8699326a28ea8f34790458d3c4a59dfb42daeae0d5f`), 44,168 for operator
-  (`21e2cc08af1295c721fd8a302f6cd240cc13969b93700b5248528a409ca4d8bc`) and 14,449 for read-only
+  server version, is 56,762 bytes for the full profile (SHA-256
+  `48d92e1ef09615cabd1067fa299bc976d8197d41306d9a0efadc1360f942dca8`), 44,207 for operator
+  (`03d16a4b050f1baec0b0d5ceec1867ffb34158e64e43e79d5b2f2d766e565cbd`) and 14,449 for read-only
   (`c026b04bdc8cf7e549692d484ad99fed92a2ea41510491323a03491ac1914512`), the same bytes before and after the hostile
   guest. `MCPFuzzTests` with the `guest-data` target, whose seven seeds put a result together as the tools do, from a
   program's streams, a file's pages, the clipboard, the screen's lines, guest/info, a log, a spent budget, bytes that

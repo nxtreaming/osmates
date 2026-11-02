@@ -2,10 +2,10 @@
 use std::ffi::c_void;
 #[cfg(any(target_os = "macos", windows))]
 use std::io;
-#[cfg(target_os = "linux")]
-use std::process::{Command, Stdio};
 #[cfg(any(target_os = "macos", windows))]
 use std::ptr;
+#[cfg(target_os = "linux")]
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -110,42 +110,64 @@ fn running(program: &str) -> io::Result<bool> {
     }))
 }
 
+// The host waits as long for a heartbeat's answer (ADR-0071): a helper that has not answered by then holds no thread.
+#[cfg(target_os = "linux")]
+const LINUX_WAIT: Duration = Duration::from_secs(5 * 60);
+
 // logind's view of the first seat, where a graphical session runs on the machine's display.
 #[cfg(target_os = "linux")]
 pub fn read() -> Result<State, RpcError> {
-    let session = loginctl(&["show-seat", "seat0", "-p", "ActiveSession", "--value"])
-        .filter(|session| !session.is_empty());
+    let deadline = Instant::now() + LINUX_WAIT;
+    let session = loginctl(
+        &["show-seat", "seat0", "-p", "ActiveSession", "--value"],
+        deadline,
+    )
+    .filter(|session| !session.is_empty());
     let properties = match &session {
-        Some(session) => loginctl(&[
-            "show-session",
-            session,
-            "-p",
-            "Name",
-            "-p",
-            "Class",
-            "-p",
-            "Type",
-            "-p",
-            "LockedHint",
-        ])
+        Some(session) => loginctl(
+            &[
+                "show-session",
+                session,
+                "-p",
+                "Name",
+                "-p",
+                "Class",
+                "-p",
+                "Type",
+                "-p",
+                "LockedHint",
+            ],
+            deadline,
+        )
         .unwrap_or_default(),
         None => String::new(),
     };
+    Ok(linux_state(
+        &properties,
+        crate::desktop::display_manager_enabled(deadline),
+    ))
+}
+
+// A guest whose display manager is enabled is graphical from the agent's first answer: a login screen until its
+// greeter or autologin's session is active (ADR-0136).
+#[cfg(any(target_os = "linux", test))]
+fn linux_state(properties: &str, display_manager: bool) -> State {
     let property = |name: &str| {
         properties
             .lines()
             .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
     };
-    let graphical = matches!(property("Type"), Some("x11" | "wayland" | "mir"));
+    let session_graphical = matches!(property("Type"), Some("x11" | "wayland" | "mir"));
+    let graphical = session_graphical || display_manager;
     let user = property("Name")
-        .filter(|_| graphical && property("Class") == Some("user"))
+        .filter(|_| session_graphical && property("Class") == Some("user"))
         .map(str::to_string);
     let locked = match property("LockedHint") {
         Some("yes") if user.is_some() => Some(true),
         Some("no") if user.is_some() => Some(false),
         _ => None,
     };
-    Ok(State {
+    State {
         graphical,
         login_screen: graphical && user.is_none(),
         user,
@@ -153,21 +175,16 @@ pub fn read() -> Result<State, RpcError> {
         dialogs: Vec::new(),
         utc_offset: None,
         accessibility: None,
-    })
+    }
 }
 
 #[cfg(target_os = "linux")]
-fn loginctl(arguments: &[&str]) -> Option<String> {
-    let output = Command::new("loginctl")
-        .args(arguments)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+pub fn loginctl(arguments: &[&str], deadline: Instant) -> Option<String> {
+    let mut argv = vec!["loginctl"];
+    argv.extend_from_slice(arguments);
+    crate::desktop::run_within(&argv, deadline)
+        .ok()
+        .map(|output| output.trim().to_string())
 }
 
 #[cfg(windows)]
@@ -671,6 +688,27 @@ mod tests {
             serde_json::to_value(&state).unwrap()["accessibility"],
             "notAllowed"
         );
+    }
+
+    #[test]
+    fn graphical_while_a_display_manager_is_enabled() {
+        let console = linux_state("", false);
+        assert!(!console.graphical && !console.login_screen);
+        let booting = linux_state("", true);
+        assert!(booting.graphical && booting.login_screen && booting.user.is_none());
+        let greeter = linux_state("Name=lightdm\nClass=greeter\nType=x11\n", true);
+        assert!(greeter.graphical && greeter.login_screen && greeter.user.is_none());
+        let signed_in = linux_state("Name=dat\nClass=user\nType=x11\nLockedHint=no\n", true);
+        assert_eq!(
+            (
+                signed_in.user.as_deref(),
+                signed_in.login_screen,
+                signed_in.locked
+            ),
+            (Some("dat"), false, Some(false))
+        );
+        let tty = linux_state("Name=dat\nClass=user\nType=tty\n", true);
+        assert!(tty.graphical && tty.login_screen && tty.user.is_none());
     }
 
     #[test]

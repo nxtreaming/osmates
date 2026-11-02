@@ -30,6 +30,44 @@
       ],
       "type": "string"
     },
+    "LinuxDesktop": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "packages": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "packagesDownload": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "withoutPackages": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "packages",
+        "packagesDownload",
+        "session",
+        "title",
+        "withoutPackages"
+      ],
+      "type": "object"
+    },
     "MachineResources": {
       "properties": {
         "cpuCount": {
@@ -66,6 +104,9 @@
         "defaults": {
           "$ref": "#/$defs/MachineResources"
         },
+        "desktop": {
+          "$ref": "#/$defs/LinuxDesktop"
+        },
         "display": {
           "$ref": "#/$defs/DisplaySpec"
         },
@@ -77,6 +118,9 @@
           "$ref": "#/$defs/VirtualMachineEngineKind"
         },
         "id": {
+          "type": "string"
+        },
+        "image": {
           "type": "string"
         },
         "installedSize": {
@@ -105,6 +149,7 @@
         "downloadSize",
         "engine",
         "id",
+        "image",
         "installedSize",
         "minimums",
         "source",

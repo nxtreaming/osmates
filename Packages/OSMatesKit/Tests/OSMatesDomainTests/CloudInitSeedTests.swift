@@ -279,6 +279,129 @@ import Testing
                 """)
     }
 
+    // MARK: - A desktop (ADR-0136)
+
+    var desktopSeed: CloudInitSeed {
+        var desktop = seed
+        desktop.desktop = .xfce
+        return desktop
+    }
+
+    // The files' paths and modes as rendered, in order after the agent's and the console's.
+    static func writtenFiles(_ userData: String) -> [(path: String, permissions: String)] {
+        let lines = userData.components(separatedBy: "\n")
+        return lines.indices.compactMap { index in
+            guard lines[index].hasPrefix("  - path: \""), index + 1 < lines.count else { return nil }
+            let path = lines[index].dropFirst("  - path: \"".count).dropLast()
+            let permissions = lines[index + 1].dropFirst("    permissions: \"".count).dropLast()
+            return (String(path), String(permissions))
+        }
+    }
+
+    @Test func aDesktopSeedSetsUpXfce() throws {
+        let files = Self.writtenFiles(desktopSeed.userData)
+        #expect(
+            files.map(\.path) == [
+                "/var/lib/cloud/scripts/per-boot/osmates-agent", "/var/lib/cloud/scripts/per-instance/osmates-console",
+                "/etc/apt/preferences.d/osmates-desktop", "/etc/lightdm/lightdm.conf.d/50-osmates.conf",
+                "/etc/xdg/autostart/osmates-desktop-session.desktop", "/usr/local/lib/osmates/desktop-session",
+                "/usr/local/lib/osmates/desktop-setup", "/etc/systemd/system/osmates-desktop-setup.service",
+                "/var/lib/cloud/scripts/per-instance/osmates-desktop",
+            ])
+        #expect(files.map(\.permissions) == ["0755", "0755", "0644", "0644", "0644", "0755", "0755", "0644", "0755"])
+        let desktop = LinuxDesktop.xfce
+        #expect(
+            desktop.lightDMConfiguration(user: "dat")
+                == "[Seat:*]\nautologin-user=dat\nautologin-user-timeout=0\nautologin-session=xfce\n")
+        #expect(
+            desktopSeed.userData.contains(YAML.render(.string(desktop.lightDMConfiguration(user: "dat"))).dropLast()))
+        #expect(
+            desktop.aptPin
+                == "Package: light-locker xfce4-screensaver xscreensaver mate-screensaver\nPin: version *\n"
+                + "Pin-Priority: -1\n")
+        #expect(LinuxDesktop.setUpUnit.contains("Wants=network-online.target\n"))
+        #expect(LinuxDesktop.setUpUnit.contains("ConditionPathExists=!/var/lib/osmates/desktop-installed\n"))
+        #expect(
+            LinuxDesktop.setUpUnit.contains("Type=oneshot\n")
+                && LinuxDesktop.setUpUnit.contains("TimeoutStartSec=55min\n"))
+        #expect(
+            LinuxDesktop.enableScript
+                == "#!/bin/sh\nset -eu\nsystemctl daemon-reload\nsystemctl enable osmates-desktop-setup.service\n"
+                + "systemctl start --no-block osmates-desktop-setup.service\n")
+        #expect(LinuxDesktop.autostartEntry.contains("Exec=/usr/local/lib/osmates/desktop-session\nNoDisplay=true\n"))
+        #expect(LinuxDesktop.sessionScript.contains("xset s off -dpms"))
+        #expect(
+            LinuxDesktop.sessionScript.contains(
+                "busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true"))
+
+        var withUserData = desktopSeed
+        withUserData.personsUserData = try GuestUserData(Data("#cloud-config\nruncmd: [true]\n".utf8))
+        let parts = withUserData.userData.components(
+            separatedBy: "--==osmates-6f9619ff-8b86-d011-b42d-00c04fc964ff==")
+        #expect(parts.count == 4)
+        #expect(try decoded(parts[1]) == "#cloud-config\nruncmd: [true]\n", "the person's part first")
+        #expect(try decoded(parts[2]).contains("/etc/systemd/system/osmates-desktop-setup.service"))
+    }
+
+    // multi-user.target wants the unit; without its own After= on the target, Debian's cloud-final (after the target)
+    // and the unit (after cloud-final) close a cycle on every later boot (probe 1, 2026-11-02).
+    @Test func theSetUpUnitAvoidsTheBootCycle() {
+        let unit = LinuxDesktop.setUpUnit
+        #expect(unit.contains("\nAfter=multi-user.target cloud-final.service network-online.target\n"))
+        #expect(unit.hasSuffix("[Install]\nWantedBy=multi-user.target\n"))
+        #expect(!unit.contains("Before="))
+    }
+
+    @Test func theSetUpReportsOnTheConsole() {
+        let script = LinuxDesktop.xfce.setUpScript
+        #expect(script.hasPrefix("#!/bin/sh\nset -u\nexport DEBIAN_FRONTEND=noninteractive\nconsole=/dev/hvc0\n"))
+        #expect(script.contains("packages='xfce4 xfce4-terminal lightdm at-spi2-core dbus-user-session firefox-esr'"))
+        #expect(script.contains("-o APT::Status-Fd=3 install $packages 3>&1 > \"$console\" 2>&1"))
+        #expect(script.contains("printf '\\nOSMATES-DESKTOP %s\\n' \"$*\" > \"$console\""))
+        #expect(script.contains("say \"progress $n\""))
+        #expect(script.contains("say \"failed $1: exit $2\""))
+        #expect(script.contains("say installed\nsystemctl --no-block poweroff\n"))
+        #expect(script.contains("dlstatus) half=0 ;;") && script.contains("pmstatus) half=50 ;;"))
+        #expect(script.contains("fstrim / > \"$console\" 2>&1"))
+        #expect(script.contains("touch \"$marker\"") && script.contains("marker=/var/lib/osmates/desktop-installed"))
+        let marker = script.range(of: "touch \"$marker\"")?.lowerBound
+        let installed = script.range(of: "say installed")?.lowerBound
+        #expect(marker != nil && installed != nil && marker! < installed!, "the marker before the line")
+        // pmstatus stops short of 100 when its last percent is between 98 and 100.
+        let finished = script.range(of: "retry install install_packages\nsay \"progress 100\"\n")?.lowerBound
+        #expect(finished != nil && installed != nil && finished! < installed!, "100 after the install, before the end")
+        #expect(script.contains("cp /etc/xdg/xfce4/panel/default.xml \"$panel\""))
+        #expect(script.contains("systemctl set-default graphical.target"))
+    }
+
+    // APT takes the lists lock once without waiting, and unattended-upgrades is in the cloud image.
+    @Test func theSetUpHoldsOffAptDaily() throws {
+        let script = LinuxDesktop.xfce.setUpScript
+        let stop = try #require(script.range(of: "systemctl stop apt-daily.timer apt-daily-upgrade.timer"))
+        let update = try #require(script.range(of: "retry update update_lists"))
+        let install = try #require(script.range(of: "retry install install_packages"))
+        #expect(stop.lowerBound < update.lowerBound && update.lowerBound < install.lowerBound)
+        #expect(script.contains("systemctl is-active --quiet apt-daily.service apt-daily-upgrade.service"))
+        #expect(script.contains("while apt_daily_runs && [ \"$waited\" -lt 900 ]; do"))
+        #expect(script.contains("[ \"$tries\" -lt 3 ] || fail \"$step\" \"$code\""))
+        #expect(script.contains("sleep 30"))
+        #expect(script.contains("-o DPkg::Lock::Timeout=600") && script.contains("-o Acquire::Retries=3"))
+        #expect(script.contains("apt-get -q -o Acquire::Retries=3 --error-on=any update"), "a network failure retries")
+    }
+
+    @Test func theSetUpMasksSleep() {
+        #expect(
+            LinuxDesktop.xfce.setUpScript.contains(
+                "systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target "
+                    + "suspend-then-hibernate.target"))
+    }
+
+    @Test func aPlainImageHasNoDesktopParts() {
+        #expect(Self.writtenFiles(seed.userData).count == 2)
+        #expect(!seed.userData.contains("osmates-desktop"))
+        #expect(!seed.userData.contains("lightdm"))
+    }
+
     @Test func leavesOutWhatIsNotGiven() {
         var plain = seed
         plain.authorizedKeys = []

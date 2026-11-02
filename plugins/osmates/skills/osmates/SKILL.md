@@ -36,7 +36,8 @@ machine.
    click.
 
 `osmates agent actions dev '<json>'` sends an `input_actions` batch. `clipboard read|write`, `resize dev 1920x1080`
-and `sign-in dev` do what their tools do.
+and `sign-in dev` do what their tools do. A Linux X11 desktop changes its mode on a resize; a Linux console keeps its
+own, with bars around it.
 
 ## Every other tool
 

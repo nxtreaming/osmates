@@ -66,6 +66,8 @@
   The last consequence is amended by
   [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md): the plugin's skill no longer
   describes `vm_create`, so only the CLI's help and `vm_create` speak of macOS's download.
+  Point 10 is amended by [ADR-0136](0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md): the creator
+  offers Debian 13 Desktop, whose display has no None and whose detail names the packages its creation downloads.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,

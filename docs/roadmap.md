@@ -67,13 +67,13 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
 | M3 | 0 | 12 | 2 | 2 | 0 | 16 |
 | M4 | 0 | 9 | 3 | 3 | 0 | 15 |
 | M5 | 0 | 6 | 0 | 7 | 0 | 13 |
-| M6 | 1 | 12 | 5 | 21 | 0 | 39 |
+| M6 | 1 | 13 | 5 | 20 | 0 | 39 |
 | M7 | 1 | 9 | 1 | 4 | 0 | 15 |
 | M8 | 1 | 0 | 8 | 4 | 0 | 13 |
 | M9 | 0 | 0 | 0 | 4 | 0 | 4 |
 | Lỗi và nợ kỹ thuật | 25 | 25 | 2 | 9 | 3 | 64 |
 | Chân trời | 0 | 0 | 0 | 16 | 0 | 16 |
-| Tổng | 62 | 92 | 23 | 76 | 3 | 256 |
+| Tổng | 62 | 93 | 23 | 75 | 3 | 256 |
 
 - Task tạm dừng tính vào "Chưa làm".
 
@@ -665,7 +665,7 @@ Windows guest:
     - Agent Windows tạo chương trình trong phiên người dùng qua session helper (`WTSQueryUserToken`, `CreateProcessAsUserW`, named pipe có ACL và nhãn).
     - Chọn kiến trúc arm64/x64 khi tạo; clipboard đi qua cùng helper.
     - `process/start` nhận `desktop` và `architecture`; `-32008` khi không ai đăng nhập; agent từ chối field lạ và `.bat`/`.cmd`.
-    - Linux và macOS còn trả `-32007` cho hai field (LX-03, MG-03).
+    - macOS còn trả `-32007` cho hai field (MG-03); Linux chạy `desktop` từ LX-03 và còn trả `-32007` cho `architecture`.
   - Kết quả: kiểm tay qua mọi bước `IntegrationTests.Windows` làm cho desktop, kiến trúc, vòng đời, elevation, khóa màn hình, ngắt phiên, đăng xuất và `osmates run --desktop`.
   - Kết quả: `IntegrationTests.Windows` từ ISO 26300 pass cùng lần chạy của WE-05 (43 test trong 15 suite); `IntegrationTests.MacOS` chưa chạy.
 - [ ] **WG-04** (P0, M, chờ kiểm) Hồ sơ bàn phím:
@@ -1355,12 +1355,18 @@ Chung:
 
 Linux:
 
-- [ ] **LX-03** (P0, L) Desktop image cho computer use: Xfce/X11 có bật a11y bus; GNOME và KDE trên Wayland là hàng của test resize và input; hàng clipboard ở LX-04.
-  - `process/start` `desktop` thay câu trả lời `-32007` bằng chạy trong phiên người dùng ([ADR-0041](adr/0041-programs-on-the-users-desktop.md)).
-  - Ngày 2026-10-31 từ M lên L theo thiết kế, 7 ngày.
-  - Thiết kế (2026-10-31) chọn template `debian-13-desktop`: cloud image Debian 13 cộng Xfce 4.20 trên X11 với LightDM, cài lúc tạo máy. Ubuntu và Fedora không có desktop trong catalog; desktop khác cài qua user-data (LX-01). ADR vào repo cùng code.
-  - Theo mặc định của thiết kế: desktop có Firefox ESR, vì computer use cần trình duyệt (thêm khoảng 80 MB); tài khoản tự đăng nhập, không mật khẩu như mọi tài khoản Linux của thư viện, không màn khóa, không sleep, vì agent không mở khóa được màn hình.
-  - Xong khi: máy desktop của thư viện tạo không bước tay nào; start thì vào phiên Xfce X11 của tài khoản, không mật khẩu, không màn khóa, không sleep; `vm_exec` với `desktop` mở chương trình trong phiên đó và `screen_text` đọc được nó; `desktop` khi không ai đăng nhập trả `-32008`; `org.a11y.Status.IsEnabled` là true và registry AT-SPI có xfce4-panel, Thunar và Firefox; hàng GNOME và KDE trên Wayland của test resize, màn hình, input và chương trình desktop pass.
+- [ ] **LX-03** (P0, L, chờ kiểm) Desktop image cho computer use: Xfce/X11 có bật a11y bus; GNOME và KDE Wayland là hàng trong test matrix ([ADR-0136](adr/0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md)).
+  - Template `debian-13-desktop`: cloud image của `debian-13` cộng Xfce 4.20 trên X11 với LightDM, cài lúc tạo máy. Không dùng ISO (LX-02) hay desktop image chính thức: cloud image đã có cloud-init, tài khoản, khóa SSH và agent; Debian không có disk image desktop arm64. Ubuntu và Fedora không có desktop trong catalog; desktop khác vẫn cài được qua user-data (LX-01).
+  - Tạo máy: tải và stage như `debian-13`, rồi một install worker không mở cửa sổ boot máy một lần: unit systemd chạy sau `cloud-final` và ghi rõ `After=multi-user.target` (không thì mỗi lần boot sau systemd xóa job của unit hay của `cloud-final` để phá vòng thứ tự), tạm dừng timer apt-daily của lần boot đó, cài gói với `APT::Status-Fd` (thử lại tối đa 3 lần), ghi `OSMATES-DESKTOP progress|installed|failed` ra `hvc0`, `osmatesd` đọc console log như với Windows Setup, rồi guest tự tắt. Bước "Installing the desktop, N%"; dòng lỗi giữ chữ của guest (đánh dấu); giới hạn 60 phút; Resume stage lại và chạy lại; `osmatesd` khởi động lại thì nhận lại worker với cùng các kiểm tra.
+  - Tài khoản tự đăng nhập (LightDM autologin, không mật khẩu như mọi tài khoản Linux của thư viện); không màn khóa (APT pin chặn light-locker, xfce4-screensaver, xscreensaver, mate-screensaver), Lock Screen không làm gì, X không tắt màn hình, sleep target bị mask (Suspend hiện xám trong hộp Log Out), nút nguồn tắt máy. Log Out hay Switch User về greeter của LightDM và không tự đăng nhập lại: `vm info` báo màn hình đăng nhập, `--desktop` trả `-32008`; start lại máy hay `systemctl restart lightdm` thì vào lại.
+  - A11y bus: at-spi2-core, đầu phiên đặt `org.a11y.Status.IsEnabled` để GTK, Qt và Firefox đăng ký app cho LX-05.
+  - `process/start` `desktop` thay câu trả lời `-32007` bằng chạy trong phiên đồ họa đang hoạt động của seat0 (logind) với môi trường của user manager đọc qua D-Bus ([ADR-0041](adr/0041-programs-on-the-users-desktop.md)); không ai hay người khác thì `-32008`; `architecture` vẫn `-32007`. `osmates run --desktop` từ máy Linux chờ autologin, không gõ mật khẩu.
+  - Màn hình mặc định 1280x800, scale 1; virtio GPU của VZ không có EDID nên chiều rộng Linux trên VZ theo bước 8 (mode CVT của kernel, 1603 thành 1600). Xfce không tự theo mode mới nên agent Linux trả lời `display/set` trong phiên X11: chờ tới 4 giây cho mode preferred mới, `xrandr --output <output> --auto` rồi trả mode `xrandr --current` thấy, trong 6 giây, không mở thiết bị DRM; Wayland và console trả `-32007` (kết quả như hiện nay), display manager chưa có ai thì `-32008`. `vm resize` và cửa sổ báo đúng desktop X11 đổi mode hay giữ mode.
+  - Trình tạo có Debian 13 Desktop (nêu cả khoảng 331 MB gói tải thêm), `vm images`, `vm create --image debian-13-desktop`, `vm_create`.
+  - Probe 1 và 2 chạy hai lần (2026-11-02, máy `debian-13` của thư viện): tạo máy 42 giây khi tải image, 2 giây khi có cache; set-up 237 đến 246 giây theo đồng hồ guest, máy tự tắt 258 đến 272 giây sau khi start; 331 MB gói, root thêm 1,6 GB, đĩa trên Mac 2,56 GB; phiên Xfce 3 đến 10 giây sau agent; resize tới guest bằng uevent `change` của drm, mode preferred mới có trong 2 giây, `xrandr --auto` mất 0,01 giây. Probe 3 (GNOME, KDE) chạy ở lượt chạy nhóm.
+  - Xong khi: `IntegrationTests.LinuxDesktop` trên Mac này, từng máy một: `debian-13-desktop` tạo qua CLI không bước tay nào, không mở cửa sổ, bước "Installing the desktop" lên tới 100% trong 15 phút khi image đã có cache (thời gian ghi lại); start thì phiên Xfce X11 của tài khoản hiện trong 90 giây, không mật khẩu, không màn khóa, không tắt màn hình, suspend bị mask, journal không có vòng thứ tự; Log Out thì `vm info` báo màn hình đăng nhập và `systemctl restart lightdm` vào lại; một phiên `osmates mcp` mở hộp thoại bằng `vm_exec` `desktop`, đọc chữ bằng `screen_text`, click ô nhập và nút OK, gõ chữ, và chương trình trả đúng chữ đã gõ; `--desktop` với user khác hay khi không ai đăng nhập trả `-32008`; `IsEnabled` là true, registry AT-SPI không rỗng và có xfce4-panel, xfdesktop và Firefox; `vm resize` 1600x900 thì desktop đổi mode (`xrandr --current` và ảnh chụp không còn viền đen), 1603x900 bị từ chối nêu bước 8; `osmates run --desktop` chạy trên clone đã tự đăng nhập. Hàng GNOME (Ubuntu 26.04) và KDE Plasma (Fedora 44, Plasma Login Manager) trên Wayland, tạo qua user-data: phiên hiện, hộp thoại click, gõ và đọc được, `--desktop` chạy, resize theo hoặc ghi known issue với mode đo được. Clipboard của ba desktop vào cùng suite ở LX-04.
+  - Đã làm ([ADR-0136](adr/0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md)): template, seed và unit set-up (mỗi dòng `OSMATES-DESKTOP` mở đầu bằng xuống dòng, `progress 100` khi cài xong, `apt-get update --error-on=any`); install worker không cửa sổ đọc console với `DesktopSetUpReport` (fuzz target `desktop-setup-console`); agent Linux chạy `desktop` trong phiên của seat0 và trả `display/set` bằng xrandr, mọi lệnh phụ (`loginctl`, `systemctl`) trong hạn của request; bước guest của `DisplayResizing` cho Linux (resume hay snapshot không tính là agent đã kết nối); `osmates run --desktop` chờ autologin; bề mặt trình tạo, CLI, MCP và guide; `IntegrationTests.LinuxDesktop` với fixture GNOME, KDE và zenity, hàng Xfce mở menu người dùng qua `osmates mcp` và bấm Lock Screen, hàng GNOME và KDE chạy cùng luồng hộp thoại MCP và ghi phím gõ trước click có tới ô nhập không.
+  - Còn lại: lượt chạy nhóm chạy `IntegrationTests.LinuxDesktop` (hàng Xfce, rồi hàng GNOME và KDE cũng là probe 3), `IntegrationTests.AgentCore`, `DisplayControl`, `CloudImages` và pha Linux của `Unattended` khi lượt chạy đã đặt `OSMATES_UNATTENDED=1`; chủ dự án kiểm bằng tay hàng Debian 13 Desktop của trình tạo và kéo cửa sổ máy desktop đổi cỡ.
 - [ ] **LX-05** (P0, S) A11y tree qua AT-SPI.
   - Agent trả lời `accessibility/tree` và `accessibility/act` của [ADR-0058](adr/0058-windows-accessibility-tree.md) thay câu trả lời `-32007`.
   - Làm sau LX-03: cây AT-SPI cần phiên desktop có a11y bus.

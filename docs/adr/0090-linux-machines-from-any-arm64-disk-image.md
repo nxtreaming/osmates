@@ -38,6 +38,9 @@
     `osmatesd --import-machine` is a child beside `--unpack-image`, the three image children start through one runner
     with only the descriptors they read, and the boot check reads long names and finds the Windows Boot Manager; a file
     inside the library is no disk image to start from.
+  - Point 10 is amended by [ADR-0136](0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md): a desktop
+    template's parts join OSMates' part of the seed after the person's, and the desktop's set-up runs after their
+    `runcmd`.
 - Date: 2026-10-27
 - Evidence:
   - Unit tests: `DiskImageFormatTests`, `EFIBootCheckTests` (disks built in memory: GPT, MBR, hybrid MBR, logical

@@ -17,6 +17,9 @@
   Point 2 is amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): the worker
   of a running library machine holds `worker.lock` too, and an installation's worker that meets a daemon of another
   build ends as when no daemon takes it back.
+  Points 1 and 7 are amended by [ADR-0136](0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md): a
+  desktop creation has an install worker without a window, and a restarted daemon takes it back with its own step,
+  console check, limit and outcome.
 - Date: 2026-10-19
 - Evidence: `VirtualMachineSupervisorTests` (the install worker's tests, in
   `VirtualMachineSupervisorInstallWorkerTests.swift`, `cancellingAnInstallKillsAWorkerThatOutlastsItsForceQuit` among

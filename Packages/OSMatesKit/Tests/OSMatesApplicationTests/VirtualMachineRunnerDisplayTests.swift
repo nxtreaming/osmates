@@ -765,11 +765,11 @@ import Testing
         await stop(run)
     }
 
-    // Nothing sets a Virtualization.framework display at a sign-in: its guest chooses its own mode.
+    // A guest whose agent has no display/set, as a Linux console's, chooses its own mode at a sign-in too.
     @Test func leavesVirtualizationDisplaysAloneAtASignIn() async throws {
         var spec = Self.spec(system: .linux)
         spec.boot = .uefi(UEFIBoot(variableStore: URL(filePath: "/dev/nvram.bin")))
-        let (runner, coordinator, run) = try await running(spec)
+        let (runner, coordinator, run) = try await running(spec, prepare: { $0.hasDisplaySet = false })
         try await agentConnected(coordinator)
         let machine = try machine
         try await machine.perform([.move(to: DisplayPoint(x: 100, y: 100))])
@@ -792,17 +792,18 @@ import Testing
         return spec
     }
 
-    // The framework hands the guest the size, and the end of its reconfiguration says what shows (ADR-0048).
+    // The framework hands the guest the size, and the end of its reconfiguration says what shows (ADR-0048); a Linux
+    // console's agent answers display/set with -32007 (ADR-0136).
     @Test func resizesAVirtualizationDisplay() async throws {
         let (runner, coordinator, run) = try await running(
-            Self.virtualization(.linux, DisplaySpec(width: 1280, height: 800)))
+            Self.virtualization(.linux, DisplaySpec(width: 1280, height: 800)), prepare: { $0.hasDisplaySet = false })
         try await agentConnected(coordinator)
 
         let result = try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000))
 
         #expect(result.outcome == .shown)
         #expect(try machine.resizes == [DisplaySpec(width: 1600, height: 1000)])
-        #expect(try machine.guest.displays.isEmpty, "no display/set for Linux")
+        #expect(try machine.guest.displays.isEmpty, "no display/set for a Linux console")
         #expect(try await runner.displayState().width == 1600)
         try await eventually { coordinator.events.contains(shows(1600, 1000)) }
         await stop(run)
@@ -811,7 +812,7 @@ import Testing
     // A guest that takes no new size keeps the one it shows, which the request then fails on.
     @Test func aVirtualizationRequestWithoutAnEndFails() async throws {
         let (runner, coordinator, run) = try await running(
-            Self.virtualization(.linux, DisplaySpec(width: 1280, height: 800)))
+            Self.virtualization(.linux, DisplaySpec(width: 1280, height: 800)), prepare: { $0.hasDisplaySet = false })
         try await agentConnected(coordinator)
         try machine.endsReconfigurations = false
 

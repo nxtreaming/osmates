@@ -204,6 +204,7 @@ public final class FakeMachine: RunningMachine {
         // With the size shown then: the engine forgets the pointer when the display takes another size (ADR-0044).
         var pointer: (point: DisplayPoint, width: Int, height: Int)?
         var resizes: [DisplaySpec] = []
+        var guestStepMarks: [GuestStepMark] = []
         var deviceResults: [DisplayDeviceResult] = []
         var resizeHold = Hold()
         var displayStateHold = Hold()
@@ -935,6 +936,24 @@ public final class FakeMachine: RunningMachine {
 
     public func releaseDisplayResizes() {
         release(\.resizeHold)
+    }
+
+    // A Linux guest step's start and its answer, in order (ADR-0136).
+    public enum GuestStepMark: Hashable, Sendable {
+        case began(within: Duration)
+        case ended(answered: Bool)
+    }
+
+    public var guestStepMarks: [GuestStepMark] {
+        state.withLock { $0.guestStepMarks }
+    }
+
+    public func guestStepBegan(within limit: Duration) async {
+        state.withLock { $0.guestStepMarks.append(.began(within: limit)) }
+    }
+
+    public func guestStepEnded(answered: Bool) async {
+        state.withLock { $0.guestStepMarks.append(.ended(answered: answered)) }
     }
 
     public func resizeDisplay(to display: DisplaySpec) async throws -> DisplayDeviceResult {

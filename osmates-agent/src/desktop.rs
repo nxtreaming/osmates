@@ -1,0 +1,528 @@
+// The desktop of the user at a Linux guest's screen (ADR-0041, ADR-0136): logind names seat0's active session, its
+// user, type and X11 display, and the user's systemd manager holds the variables the desktop imported at its start,
+// which D-Bus gives as JSON. The agent is a static build, so it runs loginctl and busctl rather than linking them, as
+// the session's user for busctl, each within a deadline. LX-05 reads the accessibility bus through the same session.
+
+use std::collections::BTreeMap;
+#[cfg(target_os = "linux")]
+use std::io::Read;
+#[cfg(target_os = "linux")]
+use std::path::Path;
+#[cfg(target_os = "linux")]
+use std::process::{Command, Stdio};
+#[cfg(target_os = "linux")]
+use std::thread;
+#[cfg(target_os = "linux")]
+use std::time::{Duration, Instant};
+
+use serde::Deserialize;
+
+use crate::protocol::RpcError;
+use crate::users::Account;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SessionType {
+    X11,
+    Wayland,
+}
+
+// A local graphical session of a user, active on seat0.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Screen {
+    pub user: String,
+    pub session_type: SessionType,
+    // logind's Display, an X11 session's, such as ":0".
+    pub display: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum AtScreen {
+    User(Screen),
+    // A display manager's greeter, as LightDM's after a Log Out.
+    Greeter,
+    // No session, or one that is not a local user's graphical session.
+    Nobody,
+}
+
+pub const LOGIN_SCREEN: &str =
+    "the login screen shows; a Linux desktop signs in by itself at its next start";
+
+// `loginctl show-session` with Name, Class, Type, State, Remote and Display.
+pub fn at_screen_of(properties: &str) -> AtScreen {
+    let property = |name: &str| {
+        properties
+            .lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
+    };
+    let session_type = match property("Type") {
+        Some("x11") => SessionType::X11,
+        Some("wayland") => SessionType::Wayland,
+        _ => return AtScreen::Nobody,
+    };
+    let local = property("Remote") != Some("yes");
+    let active = property("State") == Some("active");
+    match property("Class") {
+        Some("greeter") if local && active => AtScreen::Greeter,
+        Some("user") if local && active => match property("Name") {
+            Some(user) if !user.is_empty() => AtScreen::User(Screen {
+                user: user.to_string(),
+                session_type,
+                display: property("Display")
+                    .filter(|display| !display.is_empty())
+                    .map(str::to_string),
+            }),
+            _ => AtScreen::Nobody,
+        },
+        _ => AtScreen::Nobody,
+    }
+}
+
+// The screen's user, as the account `expected` names when it names one: nobody or another user is -32008.
+pub fn expect<'a>(at_screen: &'a AtScreen, expected: Option<&str>) -> Result<&'a Screen, RpcError> {
+    match at_screen {
+        AtScreen::User(screen) => match expected {
+            Some(name) if name != screen.user => Err(RpcError::not_signed_in(Some(&screen.user))),
+            _ => Ok(screen),
+        },
+        AtScreen::Greeter => Err(RpcError::new(RpcError::NOT_SIGNED_IN, LOGIN_SCREEN)),
+        AtScreen::Nobody => Err(RpcError::not_signed_in(None)),
+    }
+}
+
+// The session's environment, each later part over the earlier: the account's, the user's systemd manager's, the
+// session's display where the manager has none, then the request's.
+pub fn environment(
+    screen: &Screen,
+    account: &Account,
+    manager: Option<&str>,
+    exists: &dyn Fn(&str) -> bool,
+    request: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let runtime = runtime_directory(account);
+    let mut environment = crate::process::unix::account_environment(account);
+    environment.insert("XDG_RUNTIME_DIR".to_string(), runtime.clone());
+    let bus = format!("{runtime}/bus");
+    if exists(&bus) {
+        environment.insert(
+            "DBUS_SESSION_BUS_ADDRESS".to_string(),
+            format!("unix:path={bus}"),
+        );
+    }
+    environment.extend(manager.map(manager_environment).unwrap_or_default());
+    match screen.session_type {
+        SessionType::X11 => {
+            if let Some(display) = &screen.display {
+                environment
+                    .entry("DISPLAY".to_string())
+                    .or_insert_with(|| display.clone());
+            }
+            let authority = format!("{}/.Xauthority", account.home);
+            if !environment.contains_key("XAUTHORITY") && exists(&authority) {
+                environment.insert("XAUTHORITY".to_string(), authority);
+            }
+        }
+        SessionType::Wayland => {
+            if !environment.contains_key("WAYLAND_DISPLAY")
+                && exists(&format!("{runtime}/wayland-0"))
+            {
+                environment.insert("WAYLAND_DISPLAY".to_string(), "wayland-0".to_string());
+            }
+        }
+    }
+    environment.extend(request.clone());
+    environment
+}
+
+pub fn runtime_directory(account: &Account) -> String {
+    format!("/run/user/{}", account.uid)
+}
+
+#[derive(Deserialize)]
+struct Property {
+    #[serde(rename = "type")]
+    kind: String,
+    data: Vec<String>,
+}
+
+// busctl's JSON of the manager's Environment, an array of NAME=value strings; an entry without `=` or with a name the
+// shell would not take is left out.
+pub fn manager_environment(json: &str) -> BTreeMap<String, String> {
+    let Ok(property) = serde_json::from_str::<Property>(json) else {
+        return BTreeMap::new();
+    };
+    if property.kind != "as" {
+        return BTreeMap::new();
+    }
+    property
+        .data
+        .iter()
+        .filter_map(|entry| {
+            let (name, value) = entry.split_once('=')?;
+            is_name(name).then(|| (name.to_string(), value.to_string()))
+        })
+        .collect()
+}
+
+fn is_name(name: &str) -> bool {
+    let mut characters = name.chars();
+    characters
+        .next()
+        .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
+        && characters.all(|character| character == '_' || character.is_ascii_alphanumeric())
+}
+
+#[cfg(target_os = "linux")]
+pub use platform::{
+    account_and_environment, display_manager_enabled, run_as, run_within, screen, session,
+};
+
+#[cfg(target_os = "linux")]
+mod platform {
+    use super::*;
+
+    // Read as the user, within its share of the deadline.
+    const MANAGER_WAIT: Duration = Duration::from_secs(2);
+    const PROGRAM_WAIT: Duration = Duration::from_secs(5);
+    // What a helper's answer may hold.
+    const MAXIMUM_OUTPUT: u64 = 1 << 20;
+
+    // A system without logind cannot say who is at the screen.
+    pub fn screen(deadline: Instant) -> Result<AtScreen, RpcError> {
+        let Some(session) = crate::session::loginctl(
+            &["show-seat", "seat0", "-p", "ActiveSession", "--value"],
+            deadline,
+        ) else {
+            return if command_exists("loginctl") {
+                Ok(AtScreen::Nobody)
+            } else {
+                Err(RpcError::unavailable(
+                    "the agent finds the desktop with systemd-logind or elogind",
+                ))
+            };
+        };
+        if session.is_empty() {
+            return Ok(AtScreen::Nobody);
+        }
+        let properties = crate::session::loginctl(
+            &[
+                "show-session",
+                &session,
+                "-p",
+                "Name",
+                "-p",
+                "Class",
+                "-p",
+                "Type",
+                "-p",
+                "State",
+                "-p",
+                "Remote",
+                "-p",
+                "Display",
+            ],
+            deadline,
+        )
+        .unwrap_or_default();
+        Ok(at_screen_of(&properties))
+    }
+
+    fn command_exists(program: &str) -> bool {
+        crate::process::unix::DEFAULT_PATH
+            .split(':')
+            .any(|folder| Path::new(folder).join(program).is_file())
+    }
+
+    // The name is an alias of the display manager's own unit, for which is-enabled prints `alias` and exits 0.
+    pub fn display_manager_enabled(deadline: Instant) -> bool {
+        run_within(
+            &[
+                "systemctl",
+                "is-enabled",
+                "--quiet",
+                "display-manager.service",
+            ],
+            deadline,
+        )
+        .is_ok()
+    }
+
+    pub fn account_and_environment(
+        expected: Option<&str>,
+        request: &BTreeMap<String, String>,
+    ) -> Result<(Account, BTreeMap<String, String>), RpcError> {
+        let deadline = Instant::now() + PROGRAM_WAIT;
+        let at_screen = screen(deadline)?;
+        let screen = expect(&at_screen, expected)?;
+        session(screen, request, deadline)
+    }
+
+    // The screen's account and its session's environment; a manager that does not answer by `deadline`, or within its
+    // own wait, leaves its variables out.
+    pub fn session(
+        screen: &Screen,
+        request: &BTreeMap<String, String>,
+        deadline: Instant,
+    ) -> Result<(Account, BTreeMap<String, String>), RpcError> {
+        let account = Account::named(&screen.user)
+            .map_err(|error| RpcError::system("cannot read the account database", &error))?
+            .ok_or_else(|| {
+                RpcError::new(
+                    RpcError::SYSTEM_ERROR,
+                    format!("the account \"{}\" at the screen has no entry", screen.user),
+                )
+            })?;
+        let exists = |path: &str| Path::new(path).exists();
+        let base = environment(screen, &account, None, &exists, &BTreeMap::new());
+        let manager = run_as(
+            &account,
+            &base,
+            &[
+                "busctl",
+                "--user",
+                "--json=short",
+                "get-property",
+                "org.freedesktop.systemd1",
+                "/org/freedesktop/systemd1",
+                "org.freedesktop.systemd1.Manager",
+                "Environment",
+            ],
+            (Instant::now() + MANAGER_WAIT).min(deadline),
+        )
+        .ok();
+        let environment = environment(screen, &account, manager.as_deref(), &exists, request);
+        Ok((account, environment))
+    }
+
+    // Runs a helper as the agent and kills it once `deadline` passes: what it wrote on standard output when it exits
+    // with 0.
+    pub fn run_within(argv: &[&str], deadline: Instant) -> Result<String, RpcError> {
+        let mut command = Command::new(argv[0]);
+        command.args(&argv[1..]);
+        finish(command, argv[0], deadline)
+    }
+
+    // The same as `account`, in its home, with exactly `environment`.
+    pub fn run_as(
+        account: &Account,
+        environment: &BTreeMap<String, String>,
+        argv: &[&str],
+        deadline: Instant,
+    ) -> Result<String, RpcError> {
+        let mut command = Command::new(argv[0]);
+        command
+            .args(&argv[1..])
+            .env_clear()
+            .envs(environment)
+            .current_dir(if Path::new(&account.home).is_dir() {
+                account.home.as_str()
+            } else {
+                "/"
+            });
+        crate::process::unix::drop_to(&mut command, account)?;
+        finish(command, argv[0], deadline)
+    }
+
+    fn finish(mut command: Command, program: &str, deadline: Instant) -> Result<String, RpcError> {
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut child = command
+            .spawn()
+            .map_err(|error| RpcError::system(&format!("cannot run {program}"), &error))?;
+        let mut stdout = child.stdout.take().expect("stdout is piped");
+        let reader = thread::spawn(move || {
+            let mut output = Vec::new();
+            let _ = (&mut stdout).take(MAXIMUM_OUTPUT).read_to_end(&mut output);
+            output
+        });
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+                Ok(None) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(RpcError::new(
+                        RpcError::SYSTEM_ERROR,
+                        format!("{program} did not answer in time"),
+                    ));
+                }
+                Err(error) => {
+                    let _ = child.kill();
+                    return Err(RpcError::system(
+                        &format!("cannot wait for {program}"),
+                        &error,
+                    ));
+                }
+            }
+        };
+        let output = reader.join().unwrap_or_default();
+        if !status.success() {
+            return Err(RpcError::new(
+                RpcError::SYSTEM_ERROR,
+                format!("{program} failed: {status}"),
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output).into_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn account() -> Account {
+        Account {
+            name: "dat".into(),
+            uid: 501,
+            gid: 1000,
+            home: "/home/dat".into(),
+            shell: "/bin/bash".into(),
+        }
+    }
+
+    fn x11() -> Screen {
+        Screen {
+            user: "dat".into(),
+            session_type: SessionType::X11,
+            display: Some(":0".into()),
+        }
+    }
+
+    const XFCE: &str = "Name=dat\nClass=user\nType=x11\nState=active\nRemote=no\nDisplay=:0\n";
+
+    #[test]
+    fn parses_a_session() {
+        assert_eq!(at_screen_of(XFCE), AtScreen::User(x11()));
+        let wayland = XFCE
+            .replace("Type=x11", "Type=wayland")
+            .replace("Display=:0", "Display=");
+        assert_eq!(
+            at_screen_of(&wayland),
+            AtScreen::User(Screen {
+                user: "dat".into(),
+                session_type: SessionType::Wayland,
+                display: None
+            })
+        );
+    }
+
+    #[test]
+    fn only_an_active_local_user_session_is_at_the_screen() {
+        let greeter =
+            "Name=lightdm\nClass=greeter\nType=x11\nState=active\nRemote=no\nDisplay=:0\n";
+        assert_eq!(at_screen_of(greeter), AtScreen::Greeter);
+        for other in [
+            XFCE.replace("Type=x11", "Type=tty"),
+            XFCE.replace("Remote=no", "Remote=yes"),
+            XFCE.replace("State=active", "State=closing"),
+            XFCE.replace("Class=user", "Class=background"),
+            XFCE.replace("Name=dat", "Name="),
+            String::new(),
+        ] {
+            assert_eq!(at_screen_of(&other), AtScreen::Nobody, "{other}");
+        }
+    }
+
+    #[test]
+    fn another_user_is_32008_with_the_user() {
+        let at_screen = AtScreen::User(x11());
+        assert_eq!(expect(&at_screen, Some("dat")).unwrap(), &x11());
+        assert_eq!(expect(&at_screen, None).unwrap(), &x11());
+        let error = expect(&at_screen, Some("root")).unwrap_err();
+        assert_eq!(error.code, RpcError::NOT_SIGNED_IN);
+        assert_eq!(error.data.unwrap()["user"], "dat");
+        let nobody = expect(&AtScreen::Nobody, None).unwrap_err();
+        assert_eq!((nobody.code, nobody.data), (RpcError::NOT_SIGNED_IN, None));
+    }
+
+    #[test]
+    fn the_greeter_is_32008_with_the_login_screen_reason() {
+        let error = expect(&AtScreen::Greeter, Some("dat")).unwrap_err();
+        assert_eq!(error.code, RpcError::NOT_SIGNED_IN);
+        assert_eq!(error.message, LOGIN_SCREEN);
+    }
+
+    #[test]
+    fn merges_the_environment_in_order() {
+        let manager = r#"{"type":"as","data":["PATH=/usr/bin","LANG=en_GB.UTF-8","DISPLAY=:1","XAUTHORITY=/tmp/x"]}"#;
+        let request = BTreeMap::from([("LANG".to_string(), "fr_FR.UTF-8".to_string())]);
+        let all = |_: &str| true;
+        let environment = environment(&x11(), &account(), Some(manager), &all, &request);
+        assert_eq!(environment["HOME"], "/home/dat");
+        assert_eq!(environment["SHELL"], "/bin/bash");
+        assert_eq!(environment["XDG_RUNTIME_DIR"], "/run/user/501");
+        assert_eq!(
+            environment["DBUS_SESSION_BUS_ADDRESS"],
+            "unix:path=/run/user/501/bus"
+        );
+        assert_eq!(
+            environment["PATH"], "/usr/bin",
+            "the manager's over the agent's"
+        );
+        assert_eq!(environment["DISPLAY"], ":1", "the manager's over logind's");
+        assert_eq!(environment["XAUTHORITY"], "/tmp/x");
+        assert_eq!(environment["LANG"], "fr_FR.UTF-8", "the request's last");
+
+        let none = |_: &str| false;
+        let bare = super::environment(&x11(), &account(), None, &none, &BTreeMap::new());
+        assert_eq!(bare["PATH"], crate::process::unix::DEFAULT_PATH);
+        assert_eq!(bare["LANG"], "C.UTF-8");
+        assert!(!bare.contains_key("DBUS_SESSION_BUS_ADDRESS"));
+    }
+
+    #[test]
+    fn parses_the_managers_environment_json() {
+        let json = r#"{"type":"as","data":["A=it's \"quoted\"","B=two words","C=$HOME","D=line\nbreak","E==x","no-equals","1X=bad","BAD-NAME=x","_OK=1"]}"#;
+        let parsed = manager_environment(json);
+        assert_eq!(parsed["A"], "it's \"quoted\"");
+        assert_eq!(parsed["B"], "two words");
+        assert_eq!(parsed["C"], "$HOME");
+        assert_eq!(parsed["D"], "line\nbreak");
+        assert_eq!(parsed["E"], "=x");
+        assert_eq!(parsed["_OK"], "1");
+        assert_eq!(parsed.len(), 6);
+        assert!(manager_environment(r#"{"type":"s","data":"A=1"}"#).is_empty());
+        assert!(manager_environment("not json").is_empty());
+    }
+
+    #[test]
+    fn x11_fallbacks_only_for_x11() {
+        let home_only =
+            |path: &str| path == "/home/dat/.Xauthority" || path == "/run/user/501/wayland-0";
+        let on_x11 = environment(&x11(), &account(), None, &home_only, &BTreeMap::new());
+        assert_eq!(on_x11["DISPLAY"], ":0");
+        assert_eq!(on_x11["XAUTHORITY"], "/home/dat/.Xauthority");
+        assert!(!on_x11.contains_key("WAYLAND_DISPLAY"));
+        let wayland = Screen {
+            session_type: SessionType::Wayland,
+            ..x11()
+        };
+        let on_wayland = environment(&wayland, &account(), None, &home_only, &BTreeMap::new());
+        assert!(!on_wayland.contains_key("DISPLAY") && !on_wayland.contains_key("XAUTHORITY"));
+    }
+
+    #[test]
+    fn wayland_display_only_for_wayland_with_the_socket() {
+        let wayland = Screen {
+            user: "dat".into(),
+            session_type: SessionType::Wayland,
+            display: None,
+        };
+        let socket = |path: &str| path == "/run/user/501/wayland-0";
+        let with = environment(&wayland, &account(), None, &socket, &BTreeMap::new());
+        assert_eq!(with["WAYLAND_DISPLAY"], "wayland-0");
+        let without = environment(&wayland, &account(), None, &|_| false, &BTreeMap::new());
+        assert!(!without.contains_key("WAYLAND_DISPLAY"));
+        let manager = r#"{"type":"as","data":["WAYLAND_DISPLAY=wayland-1"]}"#;
+        let kept = environment(
+            &wayland,
+            &account(),
+            Some(manager),
+            &socket,
+            &BTreeMap::new(),
+        );
+        assert_eq!(kept["WAYLAND_DISPLAY"], "wayland-1");
+    }
+}

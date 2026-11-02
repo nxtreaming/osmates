@@ -9,6 +9,10 @@
   the console has left, or that a sign-out left unlocked, shows no login screen. Points 4, 9 and 12 and the
   consequence on the session helper's lifetime are amended by [ADR-0045](0045-clipboard.md). Point 4 is amended by
   [ADR-0043](0043-shared-folders.md): a helper for one request also drops files, and takes those of a drag.
+  Points 2 and 13 are amended by [ADR-0136](0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md): the
+  Linux agent runs `desktop` programs as the user of seat0's active graphical session, with that user's environment,
+  and a throwaway run from a Linux source waits for its autologin and types no password; macOS still answers `-32007`
+  until MG-03.
 - Date: 2026-10-10
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `every_method_refuses_unknown_fields`,
   `the_bootstrap_ignores_unknown_fields`, `refuses_malformed_start_fields`, `a_start_holds_a_slot_not_the_lock`,

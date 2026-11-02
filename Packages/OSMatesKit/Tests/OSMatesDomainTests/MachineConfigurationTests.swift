@@ -228,9 +228,12 @@ import Testing
         #expect(throws: VirtualMachineSpecError.self) { try machine.validate() }
         machine.display = DisplaySpec(width: 4088, height: 2160)
         try machine.validate()
-        // A Linux machine runs on Virtualization.framework, whose display takes any size of its range.
+        // A Linux machine runs on Virtualization.framework, whose virtio GPU gives the guest no EDID, so its widths
+        // go in steps of 8 (ADR-0136); a macOS display takes any size of its range.
         var linux = configuration()
         linux.display = DisplaySpec(width: 1601, height: 1000)
+        #expect(throws: VirtualMachineSpecError.self) { try linux.validate() }
+        linux.display = DisplaySpec(width: 1600, height: 1001)
         try linux.validate()
     }
 

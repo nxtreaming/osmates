@@ -41,13 +41,19 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     public var downloadSize: UInt64
     public var unpackedSize: UInt64
     public var installedSize: UInt64
+    // The catalog image a cloud image template downloads: its own id, or the image a desktop goes on (ADR-0136).
+    public var image: String
+    public var desktop: LinuxDesktop?
 
     public init(
         id: String, title: String, system: GuestOperatingSystem, engine: VirtualMachineEngineKind,
         source: MachineSource, defaults: MachineResources, minimums: MachineResources, display: DisplaySpec?,
-        downloadSize: UInt64, unpackedSize: UInt64, installedSize: UInt64
+        downloadSize: UInt64, unpackedSize: UInt64, installedSize: UInt64, image: String? = nil,
+        desktop: LinuxDesktop? = nil
     ) {
         self.id = id
+        self.image = image ?? id
+        self.desktop = desktop
         self.title = title
         self.system = system
         self.engine = engine
@@ -79,8 +85,12 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         system == .linux
     }
 
+    public var isDesktop: Bool {
+        desktop != nil
+    }
+
     public static func catalog(images: [GuestImage] = GuestImage.catalog) -> [MachineTemplate] {
-        images.map(cloudImage) + [linuxImage, macOS, windows, windowsImport]
+        images.map(cloudImage) + desktopTemplates(images: images) + [linuxImage, macOS, windows, windowsImport]
     }
 
     public static func named(_ id: String, in catalog: [MachineTemplate] = catalog()) -> MachineTemplate? {
@@ -105,6 +115,23 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         "ubuntu-26.04": (650 << 20, 2560 << 20, 4 << 30),
         "fedora-44": (600 << 20, 720 << 20, 5 << 30),
     ]
+
+    // Debian's cloud image with a desktop installed in the creation. A 16:10 display inside screen_capture's default
+    // long edge, so agents get its pixels one to one; installedSize is the set-up's growth with its packages, 1.72 GB
+    // at its peak when measured (ADR-0136).
+    static func desktopTemplates(images: [GuestImage]) -> [MachineTemplate] {
+        guard let debian = images.first(where: { $0.id == GuestImage.defaultID }) else { return [] }
+        let base = cloudImage(debian)
+        return [
+            MachineTemplate(
+                id: "debian-13-desktop", title: "Debian 13 Desktop", system: .linux, engine: .virtualization,
+                source: .cloudImage, defaults: base.defaults,
+                minimums: MachineResources(
+                    cpuCount: MachineRequirements.linux.cpuCount, memorySize: 2 << 30, diskSize: 16 << 30),
+                display: DisplaySpec(width: 1280, height: 800), downloadSize: base.downloadSize,
+                unpackedSize: base.unpackedSize, installedSize: 3 << 30, image: debian.id, desktop: .xfce)
+        ]
+    }
 
     // Its download and unpacked sizes are the image's, known once it is inspected or the server answers (ADR-0090).
     public static let linuxImage = MachineTemplate(

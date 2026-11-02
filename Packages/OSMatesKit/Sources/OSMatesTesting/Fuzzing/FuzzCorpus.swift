@@ -39,6 +39,7 @@ public enum FuzzCorpus {
         "DomainFuzzTests": [
             "workspace-stream", "ssh-host-key", "gpt", "cast-text", "udf", "wim-image-list", "crash-summary",
             "efi-boot-check", "image-checksums", "user-data", "cast-writer", "diagnostics-text",
+            "desktop-setup-console",
         ],
         "MCPFuzzTests": ["guest-data", "mcp-messages"],
         "ImagesFuzzTests": ["vmdk", "expanding-disk", "machine-bundle", "qcow2", "tar", "xz", "openpgp"],

@@ -5,8 +5,9 @@ import OSMatesDomain
 // waits for the guest's driver to read it, the guest agent has Windows show it at the machine's scale, and then the
 // display shows it. A request replaces one that waits, and one for what the machine already shows does nothing. What
 // the driver or Windows cannot take yet waits: for the driver's next start, for the agent, or for a user's desktop. A
-// Virtualization.framework display has no driver to wait for and no agent step: what it shows within the time is the
-// outcome (ADR-0048).
+// Virtualization.framework display has no driver to wait for (ADR-0048). A Linux X11 desktop does not follow the
+// device's new size by itself: the agent applies it and answers with the mode the guest shows, which is the outcome; a
+// guest that has had no agent in this run, a Wayland desktop and a console keep their own (ADR-0136).
 actor DisplayResizing {
     struct Timing: Sendable {
         // How long Windows gets to set the mode and scale, and the display to show it after.
@@ -40,7 +41,7 @@ actor DisplayResizing {
 
     private enum GuestStep {
         case done(GuestDisplayState)
-        // The guest's system has no display/set, as Linux and macOS have not.
+        // The guest's system has no display/set, as macOS, a Linux console and a Wayland desktop have not.
         case notNeeded
         // With what the agent said, when it refused.
         case waits(DisplayResizePending, agentSays: String? = nil)
@@ -62,6 +63,8 @@ actor DisplayResizing {
     private var devicePending: String?
     private var guestWaits: DisplayResizePending?
     private var lastSignIn: ContinuousClock.Instant?
+    // A Linux guest's agent restarts after an update; one that never connected is none (ADR-0136).
+    private var agentHasConnected = false
     private enum Outcome {
         case done(DisplayResizeResult)
         case replaced(by: DisplaySpec)
@@ -143,11 +146,9 @@ actor DisplayResizing {
         lastOutcome = .shown
     }
 
-    // A change that waits does the guest step itself, and is newer than the target.
     func agentConnected() {
-        guard devicePending != nil || guestWaits != nil else { return }
-        if case .change? = queued?.work { return }
-        enqueue(.change(target), waiter: nil)
+        agentHasConnected = true
+        takeUpWaitingChange()
     }
 
     func guestPaused() {
@@ -157,7 +158,14 @@ actor DisplayResizing {
 
     func guestResumed() {
         isPaused = false
-        agentConnected()
+        takeUpWaitingChange()
+    }
+
+    // A change that waits does the guest step itself, and is newer than the target.
+    private func takeUpWaitingChange() {
+        guard devicePending != nil || guestWaits != nil else { return }
+        if case .change? = queued?.work { return }
+        enqueue(.change(target), waiter: nil)
     }
 
     // The device and the guest step for the size the machine has, once, as after a display driver came: a guest step
@@ -321,7 +329,7 @@ actor DisplayResizing {
             if case .notNeeded = guest {
                 "The guest keeps its \(shown.width) x \(shown.height) mode: its system chooses the mode itself."
             } else {
-                "Windows set the mode, but the display still shows \(shown.width) x \(shown.height)."
+                "\(Self.name(system)) set the mode, but the display still shows \(shown.width) x \(shown.height)."
             }
         return finish(display, .failed(reason: reason), steps: steps)
     }
@@ -347,23 +355,38 @@ actor DisplayResizing {
         }
     }
 
-    // Only Windows has display/set; Linux and macOS choose their modes from the display's.
+    // Windows sets the mode and scale. A Linux desktop applies the mode and answers with what it shows, and its answer
+    // sets no guest state, whose words are Windows' scale. macOS chooses its modes from the display's.
     private func setDisplay(_ display: DisplaySpec) async -> GuestStep {
-        guard system == .windows else {
+        guard system == .windows || system == .linux else {
             guestWaits = nil
             return .notNeeded
         }
+        let linux = system == .linux
         guard !isPaused, let agent = await agent() else {
+            if linux, !isPaused, !agentHasConnected {
+                guestWaits = nil
+                return .notNeeded
+            }
             guestWaits = .noAgent
             return .waits(.noAgent)
         }
         let pauses = self.pauses
         do {
-            let state = try await VirtualMachineRunner.withTimeout(timing.guestStep) {
-                try await agent.setDisplay(display)
+            let state = try await marking(linux) {
+                try await VirtualMachineRunner.withTimeout(timing.guestStep) {
+                    try await agent.setDisplay(display, mayShowAnotherSize: linux)
+                }
             }
-            guestDisplay = state
             guestWaits = nil
+            guard linux else {
+                guestDisplay = state
+                return .done(state)
+            }
+            guard state.width == display.width, state.height == display.height else {
+                return .failed(
+                    "The desktop keeps its \(state.width) x \(state.height) mode: the guest did not take the new size.")
+            }
             return .done(state)
         } catch ServiceError.guestFeatureUnavailable {
             guestWaits = nil
@@ -384,12 +407,42 @@ actor DisplayResizing {
         }
     }
 
+    // A Linux step counts the display as between two sizes until the agent answers (ADR-0136).
+    private func marking(_ linux: Bool, _ call: () async throws -> GuestDisplayState) async throws
+        -> GuestDisplayState
+    {
+        guard linux else { return try await call() }
+        await machine.guestStepBegan(within: timing.guestStep)
+        do {
+            let state = try await call()
+            await machine.guestStepEnded(answered: true)
+            return state
+        } catch {
+            await machine.guestStepEnded(answered: false)
+            throw error
+        }
+    }
+
     // The result names the step; the agent's words go to the worker's log only (ADR-0102).
-    static let setFailed = "Windows' display/set failed; the worker log has the guest agent's answer"
+    static func setFailed(_ system: GuestOperatingSystem?) -> String {
+        "\(possessive(system)) display/set failed; the worker log has the guest agent's answer"
+    }
+
+    private static func name(_ system: GuestOperatingSystem?) -> String {
+        switch system {
+        case .linux?: "Linux"
+        case .macOS?: "macOS"
+        case .windows?, nil: "Windows"
+        }
+    }
+
+    private static func possessive(_ system: GuestOperatingSystem?) -> String {
+        system == .linux || system == .macOS ? "\(name(system))'s" : "Windows'"
+    }
 
     private func failed(_ answer: String) -> GuestStep {
-        log("Windows' display/set failed: \(answer)")
-        return .failed(Self.setFailed)
+        log("\(Self.possessive(system)) display/set failed: \(answer)")
+        return .failed(Self.setFailed(system))
     }
 
     // Nil once the display shows it, or what it shows instead when the time is up or the guest is held, which shows

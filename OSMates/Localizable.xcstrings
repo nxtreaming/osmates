@@ -212,8 +212,28 @@
     "%@ was not reverted" : {
 
     },
+    "%@ · About %@ of packages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · About %2$@ of packages"
+          }
+        }
+      }
+    },
     "%@ · Downloaded" : {
 
+    },
+    "%@ · Downloaded, then about %@ of packages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · Downloaded, then about %2$@ of packages"
+          }
+        }
+      }
     },
     "%@ · Downloads %@" : {
       "localizations" : {
@@ -221,6 +241,16 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ · Downloads %2$@"
+          }
+        }
+      }
+    },
+    "%@ · Downloads %@, then about %@ of packages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · Downloads %2$@, then about %3$@ of packages"
           }
         }
       }
@@ -307,6 +337,9 @@
 
     },
     "%@, paused" : {
+
+    },
+    "%@, signs in by itself, for agents and you" : {
 
     },
     "%@, until %@" : {
@@ -432,6 +465,15 @@
     "A file changed meanwhile, so nothing was written to it. This is the change now." : {
 
     },
+    "cloud-init applies it at the first boot with OSMates' account and agent, before the desktop is installed; where both set a value, yours wins." : {
+
+    },
+    "Installing the desktop" : {
+
+    },
+    "Installing the desktop, %lld%%" : {
+
+    },
     "It sends crash reports and usage statistics only if you turn them on, here or in Settings > Privacy." : {
 
     },
@@ -475,6 +517,9 @@
 
     },
     "Show Reports…" : {
+
+    },
+    "Signs in by itself at the screen; the account has no password. OSMates also gives the machine a key of its own, for `osmates ssh %@`." : {
 
     },
     "The agent's profile did not change" : {

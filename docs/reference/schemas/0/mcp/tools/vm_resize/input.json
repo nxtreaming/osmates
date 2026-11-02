@@ -20,7 +20,7 @@
       "type": "string"
     },
     "width": {
-      "description": "Pixels; on the Hypervisor.framework engine a multiple of 8 from 640 to 4088, and for Windows at least 1024 times the scale.",
+      "description": "Pixels, a multiple of 8 for Linux and on the engine; on the Hypervisor.framework engine from 640 to 4088, and for Windows at least 1024 times the scale.",
       "maximum": 8192,
       "minimum": 320,
       "type": "integer"

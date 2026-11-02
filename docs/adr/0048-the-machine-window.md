@@ -83,6 +83,9 @@
   Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md):
   Start with Basic Display is Start's Option alternate, and the window's subtitle says Basic Display and Installing
   Windows Drivers.
+  Point 11 is amended by [ADR-0136](0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md): a Linux X11
+  desktop takes the window's size through the agent, the display counts as resizing until the agent answers, at most
+  10 seconds, and a Linux display on Virtualization.framework takes widths in steps of 8.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

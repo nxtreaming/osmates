@@ -1,7 +1,7 @@
 mod record;
 mod spawn;
 #[cfg(unix)]
-mod unix;
+pub mod unix;
 #[cfg(windows)]
 pub mod windows;
 // The pure parts of the Windows path, unit-tested on macOS CI.

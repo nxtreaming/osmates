@@ -23,6 +23,10 @@
   - points 5, 10 and 13 of [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md) and the input and
     screenshot details of [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): they keep
     the frame id, and a video takes a frame when the frame id changes.
+  Points 1 and 4 are amended by
+  [ADR-0136](0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md): on Virtualization.framework a
+  Linux X11 desktop's guest step counts as resizing from the agent's request to its answer, for at most the host's
+  10-second wait, and an answer starts an epoch at the same size.
 - Date: 2026-10-29
 - Evidence: `FrameIDTests`, `InputFrameTests` (`aPointerActionKeepsToItsFramesEpoch`,
   `noFramePassesWhileTheDisplayResizes`), `MachineDisplayTests` (`aNewSizeStartsAnEpoch`,

@@ -71,6 +71,10 @@ public protocol RunningMachine: Sendable {
     func releaseHeldInput() async
     // A new size and scale for the display of the running machine, of the display rule (ADR-0044).
     func resizeDisplay(to display: DisplaySpec) async throws -> DisplayDeviceResult
+    // From the agent's request for the mode to its answer, for at most `limit`, the display is between two sizes. An
+    // answer starts a new epoch even at the same size; a refusal or a timeout does not (ADR-0108, ADR-0136).
+    func guestStepBegan(within limit: Duration) async
+    func guestStepEnded(answered: Bool) async
     // Pauses, saves memory if asked, flushes and clones the disks, then resumes (ADR-0013); a machine the person paused
     // stays paused. Memory goes into the folder's SavedStateFiles on either engine (ADR-0064).
     func snapshot(into directory: URL, includingMemory: Bool) async throws
@@ -100,6 +104,10 @@ extension RunningMachine {
     public func perform(_ actions: [InputAction]) async throws {
         try await perform(actions, shown: nil)
     }
+
+    // An engine whose display follows only its own device has no guest step.
+    public func guestStepBegan(within limit: Duration) async {}
+    public func guestStepEnded(answered: Bool) async {}
 }
 
 // What the person's use of the machine's window sends; agents' input is never one of these (ADR-0113).

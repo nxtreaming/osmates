@@ -69,7 +69,10 @@ final class CreatorUITests: XCTestCase {
     func testListsEverySystem() throws {
         openCreator()
 
-        for choice in ["debian-13", "ubuntu-26.04", "fedora-44", "linux", "macos", "macos-file", "windows"] {
+        let choices = [
+            "debian-13", "debian-13-desktop", "ubuntu-26.04", "fedora-44", "linux", "macos", "macos-file", "windows",
+        ]
+        for choice in choices {
             XCTAssertTrue(app.sheets.firstMatch.descendants(matching: .any)["creator.choice.\(choice)"].exists, choice)
         }
         app.typeKey(.escape, modifierFlags: [])

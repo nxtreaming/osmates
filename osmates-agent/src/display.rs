@@ -4,16 +4,28 @@
 // `display` command does the same with the monitor's preferred mode. The machine also has the framebuffer its firmware
 // drew on, which Windows' basic display driver keeps as a monitor of its own. The API takes a change only from a
 // program on the user's desktop, not from a service, so the session helper makes it.
+//
+// In Linux the kernel gives the connector the new size as its preferred mode, which an X11 desktop such as Xfce does
+// not take by itself: `display/set` applies it with xrandr as the session's user and answers with the mode the
+// desktop shows, within 6 seconds. It opens no DRM device, whose first opener would become its master while the
+// display server has none (ADR-0136).
 
 use std::ops::RangeInclusive;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
 use crate::protocol::RpcError;
 
+#[cfg(any(not(target_os = "linux"), test))]
 pub const WIDTHS: RangeInclusive<u32> = 640..=8192;
+#[cfg(any(not(target_os = "linux"), test))]
 pub const HEIGHTS: RangeInclusive<u32> = 480..=8192;
+#[cfg(any(not(target_os = "linux"), test))]
 pub const SCALES: RangeInclusive<u32> = 1..=2;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+pub const LINUX_SIDES: RangeInclusive<u32> = 320..=8192;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -24,6 +36,7 @@ pub struct Params {
 }
 
 impl Params {
+    #[cfg(any(not(target_os = "linux"), test))]
     pub fn checked(self) -> Result<Self, RpcError> {
         if WIDTHS.contains(&self.width)
             && HEIGHTS.contains(&self.height)
@@ -91,12 +104,244 @@ pub fn plan(
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(any(target_os = "linux", all(test, unix)))]
+impl Params {
+    pub fn checked_for_linux(self) -> Result<Self, RpcError> {
+        if self.scale != 1 {
+            return Err(RpcError::invalid_params("Linux draws at scale 1"));
+        }
+        if LINUX_SIDES.contains(&self.width) && LINUX_SIDES.contains(&self.height) {
+            return Ok(self);
+        }
+        Err(RpcError::invalid_params(format!(
+            "a Linux display is {} to {} pixels each way, not {} x {}",
+            LINUX_SIDES.start(),
+            LINUX_SIDES.end(),
+            self.width,
+            self.height
+        )))
+    }
+}
+
+#[cfg(target_os = "macos")]
 pub fn set(params: Params) -> Result<Shown, RpcError> {
     params.checked()?;
     Err(RpcError::unavailable(
-        "the agent sets the display in Windows guests only",
+        "the agent sets the display in Windows and Linux guests only",
     ))
+}
+
+// One deadline from the request bounds every step, inside the host's 10 seconds; the kernel lists the new preferred
+// mode by about 2 seconds after the device's change.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+const LINUX_DEADLINE: Duration = Duration::from_secs(6);
+#[cfg(any(target_os = "linux", all(test, unix)))]
+const PREFERRED_WAIT: Duration = Duration::from_secs(4);
+#[cfg(any(target_os = "linux", all(test, unix)))]
+const POLL: Duration = Duration::from_millis(200);
+
+#[cfg(any(target_os = "linux", all(test, unix)))]
+const WAYLAND: &str =
+    "the compositor follows its display by itself; the agent reads no Wayland mode";
+#[cfg(any(target_os = "linux", all(test, unix)))]
+const CONSOLE: &str = "a Linux console keeps the mode it chose at its start";
+
+// The X11 session whose mode the agent applies: a Wayland desktop and a console answer -32007, as before; the greeter,
+// or nobody while a display manager is enabled, -32008, so that the host waits for the autologin.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn x11_screen(
+    at_screen: crate::desktop::AtScreen,
+    display_manager: bool,
+) -> Result<crate::desktop::Screen, RpcError> {
+    use crate::desktop::{AtScreen, SessionType};
+    match at_screen {
+        AtScreen::User(screen) if screen.session_type == SessionType::X11 => Ok(screen),
+        AtScreen::User(_) => Err(RpcError::unavailable(WAYLAND)),
+        AtScreen::Greeter => Err(RpcError::new(
+            RpcError::NOT_SIGNED_IN,
+            crate::desktop::LOGIN_SCREEN,
+        )),
+        AtScreen::Nobody if display_manager => Err(RpcError::not_signed_in(None)),
+        AtScreen::Nobody => Err(RpcError::unavailable(CONSOLE)),
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn set(params: Params) -> Result<Shown, RpcError> {
+    let params = params.checked_for_linux()?;
+    let deadline = Instant::now() + LINUX_DEADLINE;
+    let screen = x11_screen(
+        crate::desktop::screen(deadline)?,
+        crate::desktop::display_manager_enabled(deadline),
+    )?;
+    let (account, environment) =
+        crate::desktop::session(&screen, &std::collections::BTreeMap::new(), deadline)?;
+    apply_mode(
+        &mut SessionXrandr {
+            account,
+            environment,
+        },
+        params,
+        deadline,
+    )
+}
+
+// xrandr in the session, and the clock its waits run on, which tests replace.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+trait Xrandr {
+    fn run(&mut self, arguments: &[&str], deadline: Instant) -> Result<String, RpcError>;
+    fn now(&self) -> Instant;
+    fn sleep(&mut self, duration: Duration);
+}
+
+#[cfg(target_os = "linux")]
+struct SessionXrandr {
+    account: crate::users::Account,
+    environment: std::collections::BTreeMap<String, String>,
+}
+
+#[cfg(target_os = "linux")]
+impl Xrandr for SessionXrandr {
+    fn run(&mut self, arguments: &[&str], deadline: Instant) -> Result<String, RpcError> {
+        let mut argv = vec!["xrandr"];
+        argv.extend_from_slice(arguments);
+        crate::desktop::run_as(&self.account, &self.environment, &argv, deadline)
+    }
+
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn sleep(&mut self, duration: Duration) {
+        std::thread::sleep(duration);
+    }
+}
+
+// Waits for a connected output to prefer the size, which the query also has the X server probe for, applies it, and
+// answers with the mode the output shows once it is the size or the deadline is near. Without such an output in time
+// the answer is the mode shown, which the host reports as kept.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn apply_mode(
+    xrandr: &mut impl Xrandr,
+    params: Params,
+    deadline: Instant,
+) -> Result<Shown, RpcError> {
+    let wanted = (params.width, params.height);
+    let preferred_by = (xrandr.now() + PREFERRED_WAIT).min(deadline);
+    let output = loop {
+        let outputs = xrandr_outputs(&xrandr.run(&["--query"], deadline)?);
+        if let Some(output) = outputs
+            .into_iter()
+            .find(|output| output.connected && output.preferred == Some(wanted))
+        {
+            break Some(output.name);
+        }
+        if xrandr.now() + POLL > preferred_by {
+            break None;
+        }
+        xrandr.sleep(POLL);
+    };
+    let Some(output) = output else {
+        let outputs = xrandr_outputs(&xrandr.run(&["--current"], deadline)?);
+        let shown = outputs
+            .iter()
+            .find(|output| output.connected && output.current.is_some());
+        return shown_mode(shown.and_then(|output| output.current));
+    };
+    xrandr.run(&["--output", &output, "--auto"], deadline)?;
+    loop {
+        let outputs = xrandr_outputs(&xrandr.run(&["--current"], deadline)?);
+        let mode = outputs
+            .iter()
+            .find(|shown| shown.name == output)
+            .and_then(|shown| shown.current);
+        if mode == Some(wanted) || xrandr.now() + POLL >= deadline {
+            return shown_mode(mode);
+        }
+        xrandr.sleep(POLL);
+    }
+}
+
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn shown_mode(mode: Option<(u32, u32)>) -> Result<Shown, RpcError> {
+    let (width, height) = mode.ok_or_else(|| {
+        RpcError::new(
+            RpcError::SYSTEM_ERROR,
+            "xrandr shows no connected output with a mode",
+        )
+    })?;
+    Ok(Shown {
+        width,
+        height,
+        dpi: 96,
+        scale: 1,
+    })
+}
+
+// An output of `xrandr --query` or `--current`: its current mode from its line's geometry, which stays when the mode
+// has left the list, and the first mode the list marks preferred.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+#[derive(Debug, PartialEq)]
+struct XrandrOutput {
+    name: String,
+    connected: bool,
+    current: Option<(u32, u32)>,
+    preferred: Option<(u32, u32)>,
+}
+
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn xrandr_outputs(text: &str) -> Vec<XrandrOutput> {
+    let mut outputs: Vec<XrandrOutput> = Vec::new();
+    for line in text.lines() {
+        if line.starts_with("Screen ") {
+            continue;
+        }
+        let mut words = line.split_whitespace();
+        if !line.starts_with(char::is_whitespace) {
+            let Some(name) = words.next() else { continue };
+            let rest: Vec<&str> = words.take_while(|word| !word.starts_with('(')).collect();
+            outputs.push(XrandrOutput {
+                name: name.to_string(),
+                connected: rest.first() == Some(&"connected"),
+                current: rest.iter().find_map(|word| geometry(word)),
+                preferred: None,
+            });
+            continue;
+        }
+        let Some(output) = outputs.last_mut() else {
+            continue;
+        };
+        let Some(size) = words.next().and_then(mode_size) else {
+            continue;
+        };
+        let rates: Vec<&str> = words.collect();
+        if rates.first().is_some_and(|word| word.starts_with('(')) {
+            continue;
+        }
+        if output.preferred.is_none() && rates.iter().any(|word| word.contains('+')) {
+            output.preferred = Some(size);
+        }
+    }
+    outputs
+}
+
+// `1280x800+0+0`.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn geometry(word: &str) -> Option<(u32, u32)> {
+    let (size, _) = word.split_once('+')?;
+    mode_size(size)
+}
+
+// `1600x900`, or `1920x1080i` for an interlaced mode.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn mode_size(word: &str) -> Option<(u32, u32)> {
+    let (width, height) = word.split_once('x')?;
+    let height = height.strip_suffix('i').unwrap_or(height);
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    if !digits(width) || !digits(height) {
+        return None;
+    }
+    Some((width.parse().ok()?, height.parse().ok()?))
 }
 
 // Nobody signed in at the screen is -32008, and so is a secure desktop that refuses the change.
@@ -504,6 +749,309 @@ mod windows {
             assert_eq!(changed.map_err(|error| error.message), Ok(Some(other)));
             assert_eq!(restored.map_err(|error| error.message), Ok(Some(shown)));
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod linux_tests {
+    use super::*;
+    use crate::desktop::{AtScreen, Screen, SessionType};
+
+    // Probe 2 (2026-11-02): 2 s after the device's 1600 x 900 the connector prefers it, and Xfce still shows 1280 x 800,
+    // a mode no longer in the list, which xrandr then prints apart.
+    const PREFERS_1600: &str = "\
+Screen 0: minimum 320 x 200, current 1280 x 800, maximum 8192 x 8192
+Virtual-1 connected 1280x800+0+0 (normal left inverted right x axis y axis) 0mm x 0mm
+   1600x900      59.99 +  60.00  
+   4096x2160     60.00    59.94  
+   1920x1200     59.88    59.95  
+   1280x800      59.81    59.91  
+   1024x768      60.00  
+  1280x800 (0x41) 83.707MHz -HSync +VSync
+        h: width  1280 start 1352 end 1480 total 1680 skew    0 clock  49.83KHz
+        v: height  800 start  803 end  809 total  831           clock  59.96Hz
+Virtual-2 disconnected (normal left inverted right x axis y axis)
+";
+
+    const BEFORE: &str = "\
+Screen 0: minimum 320 x 200, current 1280 x 800, maximum 8192 x 8192
+Virtual-1 connected 1280x800+0+0 (normal left inverted right x axis y axis) 0mm x 0mm
+   1280x800      59.96*+  59.81    59.91  
+   1600x900      60.00  
+";
+
+    const AFTER_AUTO: &str = "\
+Screen 0: minimum 320 x 200, current 1600 x 900, maximum 8192 x 8192
+Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm x 0mm
+   1600x900      59.99*+  60.00  
+   1280x800      59.81    59.91  
+";
+
+    fn screen(session_type: SessionType) -> Screen {
+        Screen {
+            user: "dat".into(),
+            session_type,
+            display: Some(":0".into()),
+        }
+    }
+
+    type Answer = Box<dyn FnMut(&str, Duration) -> Result<String, RpcError>>;
+
+    // A clock that moves only when the agent sleeps or runs xrandr, and xrandr answering from the time asked.
+    struct FakeXrandr {
+        start: Instant,
+        now: Instant,
+        calls: Vec<(String, Duration, Instant)>,
+        answer: Answer,
+    }
+
+    impl FakeXrandr {
+        fn new(answer: impl FnMut(&str, Duration) -> Result<String, RpcError> + 'static) -> Self {
+            let start = Instant::now();
+            FakeXrandr {
+                start,
+                now: start,
+                calls: Vec::new(),
+                answer: Box::new(answer),
+            }
+        }
+
+        fn deadline(&self) -> Instant {
+            self.start + LINUX_DEADLINE
+        }
+
+        fn arguments(&self) -> Vec<&str> {
+            self.calls.iter().map(|call| call.0.as_str()).collect()
+        }
+    }
+
+    impl Xrandr for FakeXrandr {
+        fn run(&mut self, arguments: &[&str], deadline: Instant) -> Result<String, RpcError> {
+            let joined = arguments.join(" ");
+            let elapsed = self.now - self.start;
+            self.calls.push((joined.clone(), elapsed, deadline));
+            self.now += Duration::from_millis(10);
+            (self.answer)(&joined, elapsed)
+        }
+
+        fn now(&self) -> Instant {
+            self.now
+        }
+
+        fn sleep(&mut self, duration: Duration) {
+            self.now += duration;
+        }
+    }
+
+    fn wanted() -> Params {
+        Params {
+            width: 1600,
+            height: 900,
+            scale: 1,
+        }
+    }
+
+    #[test]
+    fn linux_takes_320_to_8192_at_scale_1() {
+        for good in [(320, 320), (1600, 900), (8192, 8192), (1603, 900)] {
+            let params = Params {
+                width: good.0,
+                height: good.1,
+                scale: 1,
+            };
+            assert_eq!(params.checked_for_linux().unwrap(), params);
+        }
+        for bad in [
+            (319, 900, 1),
+            (1600, 8193, 1),
+            (1600, 900, 2),
+            (1600, 900, 0),
+        ] {
+            let error = Params {
+                width: bad.0,
+                height: bad.1,
+                scale: bad.2,
+            }
+            .checked_for_linux()
+            .unwrap_err();
+            assert_eq!(error.code, RpcError::INVALID_PARAMS, "{bad:?}");
+        }
+        let two = Params {
+            scale: 2,
+            ..wanted()
+        }
+        .checked_for_linux()
+        .unwrap_err();
+        assert_eq!(two.message, "Linux draws at scale 1");
+    }
+
+    #[test]
+    fn picks_the_output_that_prefers_the_size() {
+        let outputs = xrandr_outputs(PREFERS_1600);
+        assert_eq!(
+            outputs,
+            [
+                XrandrOutput {
+                    name: "Virtual-1".into(),
+                    connected: true,
+                    current: Some((1280, 800)),
+                    preferred: Some((1600, 900)),
+                },
+                XrandrOutput {
+                    name: "Virtual-2".into(),
+                    connected: false,
+                    current: None,
+                    preferred: None,
+                },
+            ]
+        );
+        assert_eq!(xrandr_outputs("").len(), 0);
+        let primary = "Virtual-1 connected primary 1920x1080+0+0 (normal) 0mm x 0mm\n   1920x1080i    60.00*+\n";
+        assert_eq!(
+            xrandr_outputs(primary)[0]
+                .current
+                .zip(xrandr_outputs(primary)[0].preferred),
+            Some(((1920, 1080), (1920, 1080)))
+        );
+    }
+
+    #[test]
+    fn reads_the_current_mode() {
+        assert_eq!(xrandr_outputs(BEFORE)[0].current, Some((1280, 800)));
+        assert_eq!(xrandr_outputs(BEFORE)[0].preferred, Some((1280, 800)));
+        assert_eq!(xrandr_outputs(AFTER_AUTO)[0].current, Some((1600, 900)));
+    }
+
+    #[test]
+    fn applies_the_preferred_mode_and_answers_with_the_one_shown() {
+        let mut applied = false;
+        let mut xrandr = FakeXrandr::new(move |arguments, _| {
+            Ok(match arguments {
+                "--query" => PREFERS_1600.to_string(),
+                "--output Virtual-1 --auto" => {
+                    applied = true;
+                    String::new()
+                }
+                "--current" if applied => AFTER_AUTO.to_string(),
+                _ => PREFERS_1600.to_string(),
+            })
+        });
+        let deadline = xrandr.deadline();
+        let shown = apply_mode(&mut xrandr, wanted(), deadline).unwrap();
+        assert_eq!(
+            shown,
+            Shown {
+                width: 1600,
+                height: 900,
+                dpi: 96,
+                scale: 1
+            }
+        );
+        assert_eq!(
+            xrandr.arguments(),
+            ["--query", "--output Virtual-1 --auto", "--current"]
+        );
+    }
+
+    #[test]
+    fn waits_up_to_4_s_for_the_preferred_mode() {
+        let mut xrandr = FakeXrandr::new(|arguments, elapsed| {
+            Ok(match arguments {
+                "--query" if elapsed >= Duration::from_secs(1) => PREFERS_1600.to_string(),
+                "--current" => AFTER_AUTO.to_string(),
+                _ => BEFORE.to_string(),
+            })
+        });
+        let deadline = xrandr.deadline();
+        assert_eq!(
+            apply_mode(&mut xrandr, wanted(), deadline).unwrap().width,
+            1600
+        );
+        let queries = xrandr
+            .arguments()
+            .iter()
+            .filter(|call| **call == "--query")
+            .count();
+        assert!((5..=7).contains(&queries), "{queries} queries");
+
+        let mut never = FakeXrandr::new(|_, _| Ok(BEFORE.to_string()));
+        let deadline = never.deadline();
+        let kept = apply_mode(&mut never, wanted(), deadline).unwrap();
+        assert_eq!(
+            (kept.width, kept.height),
+            (1280, 800),
+            "the mode shown, which the host reports as kept"
+        );
+        let last_query = never
+            .calls
+            .iter()
+            .filter(|call| call.0 == "--query")
+            .map(|call| call.1)
+            .max()
+            .unwrap();
+        assert!(last_query <= PREFERRED_WAIT, "{last_query:?}");
+        assert_eq!(never.arguments().last(), Some(&"--current"));
+        assert!(!never.arguments().iter().any(|call| call.contains("--auto")));
+    }
+
+    #[test]
+    fn the_deadline_bounds_every_step() {
+        let mut xrandr = FakeXrandr::new(|arguments, _| {
+            Ok(match arguments {
+                "--query" => PREFERS_1600.to_string(),
+                _ => BEFORE.to_string(),
+            })
+        });
+        let deadline = xrandr.deadline();
+        let kept = apply_mode(&mut xrandr, wanted(), deadline).unwrap();
+        assert_eq!((kept.width, kept.height), (1280, 800));
+        assert!(xrandr.calls.iter().all(|call| call.2 == deadline));
+        let last = xrandr.calls.last().unwrap().1;
+        assert!(last < LINUX_DEADLINE, "{last:?}");
+
+        let mut failing = FakeXrandr::new(|_, _| {
+            Err(RpcError::new(
+                RpcError::SYSTEM_ERROR,
+                "xrandr did not answer in time",
+            ))
+        });
+        let deadline = failing.deadline();
+        assert_eq!(
+            apply_mode(&mut failing, wanted(), deadline)
+                .unwrap_err()
+                .code,
+            RpcError::SYSTEM_ERROR
+        );
+        assert_eq!(failing.calls.len(), 1);
+    }
+
+    #[test]
+    fn wayland_and_console_are_not_available() {
+        let wayland = x11_screen(AtScreen::User(screen(SessionType::Wayland)), true).unwrap_err();
+        assert_eq!(
+            (wayland.code, wayland.message.as_str()),
+            (RpcError::UNAVAILABLE, WAYLAND)
+        );
+        let console = x11_screen(AtScreen::Nobody, false).unwrap_err();
+        assert_eq!(
+            (console.code, console.message.as_str()),
+            (RpcError::UNAVAILABLE, CONSOLE)
+        );
+        assert_eq!(
+            x11_screen(AtScreen::User(screen(SessionType::X11)), false).unwrap(),
+            screen(SessionType::X11)
+        );
+    }
+
+    #[test]
+    fn a_display_manager_without_a_user_is_32008() {
+        let nobody = x11_screen(AtScreen::Nobody, true).unwrap_err();
+        assert_eq!((nobody.code, nobody.data), (RpcError::NOT_SIGNED_IN, None));
+        let greeter = x11_screen(AtScreen::Greeter, true).unwrap_err();
+        assert_eq!(
+            (greeter.code, greeter.message.as_str()),
+            (RpcError::NOT_SIGNED_IN, crate::desktop::LOGIN_SCREEN)
+        );
     }
 }
 

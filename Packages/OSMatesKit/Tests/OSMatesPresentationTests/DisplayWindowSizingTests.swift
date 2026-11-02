@@ -93,7 +93,7 @@ import Testing
     @Test func incrementsFollowTheScale() {
         #expect(windows().resizeIncrements == Size(width: 4, height: 1))
         #expect(windows(1920, 1200, scale: 1).resizeIncrements == Size(width: 8, height: 1))
-        #expect(linux().resizeIncrements == Size(width: 1, height: 1))
+        #expect(linux().resizeIncrements == Size(width: 8, height: 1), "Linux's widths go in steps of 8 (ADR-0136)")
     }
 
     // After zoom the width is rounded down to a multiple of 8 pixels, and the window letterboxes the rest.

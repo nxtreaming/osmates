@@ -314,7 +314,8 @@ import Testing
         }
         let client = try await agent.connect()
 
-        let shown = try await client.setDisplay(DisplaySpec(width: 2880, height: 1800, scale: 2))
+        let shown = try await client.setDisplay(
+            DisplaySpec(width: 2880, height: 1800, scale: 2), mayShowAnotherSize: false)
 
         #expect(shown == GuestDisplayState(width: 2880, height: 1800, dpi: 96, scale: 2))
         #expect(!shown.isScaleInEffect)
@@ -331,11 +332,54 @@ import Testing
         let client = try await agent.connect()
 
         await #expect {
-            _ = try await client.setDisplay(DisplaySpec(width: 2880, height: 1800, scale: 2))
+            _ = try await client.setDisplay(DisplaySpec(width: 2880, height: 1800, scale: 2), mayShowAnotherSize: false)
         } throws: { error in
             if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
         }
         #expect(!client.isConnected)
+    }
+
+    // A Linux desktop answers with the mode it shows, at one pixel a point (ADR-0136).
+    @Test func aLinuxDisplayAnswerMayDifferFromTheRequest() async throws {
+        let agent = try ScriptedAgent { id, _, _, _ in
+            .send([ScriptedAgent.result(id, ["width": 1280, "height": 800, "dpi": 96, "scale": 1])])
+        }
+        let client = try await agent.connect()
+
+        let shown = try await client.setDisplay(DisplaySpec(width: 1600, height: 900), mayShowAnotherSize: true)
+
+        #expect(shown == GuestDisplayState(width: 1280, height: 800, dpi: 96, scale: 1))
+    }
+
+    @Test(arguments: [
+        ["width": 1280, "height": 800, "dpi": 192, "scale": 1],
+        ["width": 1280, "height": 800, "dpi": 96, "scale": 2],
+        ["width": 100, "height": 800, "dpi": 96, "scale": 1],
+        ["width": 1280, "height": 9000, "dpi": 96, "scale": 1],
+    ])
+    func aLinuxAnswerOutOfRangeClosesTheConnection(reply: [String: Int]) async throws {
+        let agent = try ScriptedAgent { id, _, _, _ in .send([ScriptedAgent.result(id, reply)]) }
+        let client = try await agent.connect()
+
+        await #expect {
+            _ = try await client.setDisplay(DisplaySpec(width: 1600, height: 900), mayShowAnotherSize: true)
+        } throws: { error in
+            if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
+        }
+        #expect(!client.isConnected)
+    }
+
+    @Test func aWindowsAnswerStillMustMatch() async throws {
+        let agent = try ScriptedAgent { id, _, _, _ in
+            .send([ScriptedAgent.result(id, ["width": 1280, "height": 800, "dpi": 96, "scale": 1])])
+        }
+        let client = try await agent.connect()
+
+        await #expect {
+            _ = try await client.setDisplay(DisplaySpec(width: 1600, height: 900), mayShowAnotherSize: false)
+        } throws: { error in
+            if case .guestAgentUnavailable = error as? ServiceError { true } else { false }
+        }
     }
 
     @Test func mapsMinus32007AndMinus32008() async throws {
@@ -347,12 +391,12 @@ import Testing
         let client = try await agent.connect()
 
         await #expect(throws: ServiceError.guestFeatureUnavailable("Windows guests only")) {
-            try await client.setDisplay(DisplaySpec(width: 1600, height: 1000))
+            try await client.setDisplay(DisplaySpec(width: 1600, height: 1000), mayShowAnotherSize: false)
         }
         await #expect(
             throws: ServiceError.guestNotSignedIn(machine: nil, atScreen: nil, reason: "a secure desktop shows")
         ) {
-            try await client.setDisplay(DisplaySpec(width: 2880, height: 1800, scale: 2))
+            try await client.setDisplay(DisplaySpec(width: 2880, height: 1800, scale: 2), mayShowAnotherSize: false)
         }
         #expect(client.isConnected)
     }

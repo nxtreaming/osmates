@@ -52,11 +52,39 @@ import Testing
 
         #expect(
             model.choices.map(\.id) == [
-                "debian-13", "ubuntu-26.04", "fedora-44", "linux", "macos", "macos-file", "windows", "windows-import",
+                "debian-13", "ubuntu-26.04", "fedora-44", "debian-13-desktop", "linux", "macos", "macos-file",
+                "windows", "windows-import",
             ])
         #expect(model.choices.filter(\.takesFile).map(\.template.id) == ["macos", "windows"])
         #expect(model.latestRestoreImage == FakeRestoreImageCatalog.latest)
-        #expect(model.downloadSizes.keys.sorted() == ["debian-13", "fedora-44", "ubuntu-26.04"])
+        #expect(
+            model.downloadSizes.keys.sorted() == ["debian-13", "debian-13-desktop", "fedora-44", "ubuntu-26.04"])
+    }
+
+    // A desktop needs its display, so the form offers no None (ADR-0136).
+    @Test func theDesktopChoiceTakesItsDisplay() async throws {
+        let model = try await makeModel()
+        try choose("debian-13-desktop", in: model)
+
+        #expect(model.display == DisplaySpec(width: 1280, height: 800))
+        #expect(!model.presets.contains(DisplayPreset(nil)))
+        #expect(model.presets.first == DisplayPreset(DisplaySpec(width: 1280, height: 800)))
+        #expect(model.request?.display == DisplaySpec(width: 1280, height: 800))
+        #expect(model.request?.image == "debian-13-desktop")
+        #expect(model.template?.takesPassword == false && model.template?.takesUserData == true)
+    }
+
+    // The detail names Debian's image download, the same as debian-13's, and the packages that follow it.
+    @Test func theDesktopDetailNamesThePackages() async throws {
+        let model = try await makeModel()
+        await model.load()
+
+        #expect(model.downloadSizes["debian-13-desktop"] == model.downloadSizes["debian-13"])
+        let desktop = try #require(model.choices.first { $0.id == "debian-13-desktop" }?.template.desktop)
+        #expect(desktop.packagesDownload == 331_225_732 && desktop.title == "Xfce")
+        await images.cache("debian-13")
+        await model.load()
+        #expect(model.downloadSizes["debian-13-desktop"] == 0, "Debian's image is cached for both")
     }
 
     @Test func fillsTheTemplatesDefaults() async throws {

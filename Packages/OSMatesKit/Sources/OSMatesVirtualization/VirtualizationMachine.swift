@@ -832,6 +832,14 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         return .acknowledged
     }
 
+    func guestStepBegan(within limit: Duration) async {
+        displayStream?.guestStepBegan(within: limit)
+    }
+
+    func guestStepEnded(answered: Bool) async {
+        displayStream?.guestStepEnded(answered: answered)
+    }
+
     // One folder of the Mac per share under the device's tag, each checked as the engine's file server checks it,
     // off the main actor since macOS may ask the person about it (ADR-0082). Set before the start, at a restore and
     // while the machine runs.

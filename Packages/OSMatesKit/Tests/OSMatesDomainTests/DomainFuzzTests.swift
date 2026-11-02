@@ -11,12 +11,12 @@ import Testing
 // reads of a handed Windows ISO: its UDF volume and its WIM's image list (ADR-0115); what the app reads of the
 // person's crash reports for a summary (ADR-0126); the boot check of another app's disk and of an unpacked image
 // (ADR-0117); checksums and user-data a person or an MCP client gives; the cast osmatesd writes of a program's output;
-// and the console text diagnostics keep.
+// the console text diagnostics keep; and a desktop creation's console lines (ADR-0136).
 enum DomainFuzzTargets {
     static let all: [FuzzTarget] = [
         WorkspaceStreamFuzz.target, SSHHostKeyFuzz.target, GPTFuzz.target, AsciicastTextFuzz.target, UDFFuzz.target,
         WIMListFuzz.target, CrashSummaryFuzz.target, EFIBootCheckFuzz.target, ImageChecksumFuzz.target,
-        UserDataFuzz.target, CastWriterFuzz.target, DiagnosticsTextFuzz.target,
+        UserDataFuzz.target, CastWriterFuzz.target, DiagnosticsTextFuzz.target, DesktopSetUpConsoleFuzz.target,
     ]
     static let names = all.map(\.name)
 

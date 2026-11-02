@@ -19,6 +19,9 @@
   are pixels of the frame it names.
   Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a
   run on the basic display has no display resizing, and `vm resize` says why.
+  Point 5 is amended by [ADR-0136](0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md): the Linux
+  agent answers `display/set` in an X11 session, applying the mode with xrandr and answering with the one shown; Wayland
+  and consoles still answer `-32007`.
 - Date: 2026-10-11
 - Evidence: `EDIDTests`, `VirtioGPUTests`, `MachineDisplayTests`, `USBInputTests`, `DisplayWindowSizingTests`,
   `DisplayTests`, `InputActionTests`, `MachineConfigurationTests`, `WindowsAnswerFileTests`, `MachineLibraryTests`,
