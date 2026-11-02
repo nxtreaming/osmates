@@ -7,6 +7,9 @@ rust-version = "1.98"
 license = "MIT"
 publish = false
 
+[lib]
+path = "src/lib.rs"
+
 [features]
 # The protocol of another build, which `make integration` installs for the host to replace (ADR-0040).
 other-protocol = []
@@ -72,6 +75,9 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 [profile.release]
 lto = true

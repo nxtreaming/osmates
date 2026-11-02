@@ -96,6 +96,11 @@ import Testing
         }
     }
 
+    // SF-10's three parts are in, and its parsers have their rows (ADR-0103).
+    @Test func notYetFuzzedHasNoSF10() {
+        #expect(!section("Not yet fuzzed").contains { $0.contains("**SF-10**") })
+    }
+
     @Test func notYetFuzzedNamesItsItem() {
         let bullets = section("Not yet fuzzed").filter { $0.hasPrefix("- ") }
         #expect(!bullets.isEmpty)
@@ -109,7 +114,7 @@ import Testing
         #expect(section("Trust boundaries").contains("### Guest programs to the guest agent"))
         #expect(
             section("Parsers").contains {
-                $0.contains("`osmates-agent/src/host.rs`") && $0.contains("agent_host_request")
+                $0.contains("`osmates-agent/src/host_request.rs`") && $0.contains("`agent_host_request`")
             })
     }
 }

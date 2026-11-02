@@ -121,8 +121,8 @@ let package = Package(
         .testTarget(
             name: "OSMatesPresentationTests",
             dependencies: [
-                "OSMatesPresentation", "OSMatesApplication", "OSMatesClients", "OSMatesDomain", "OSMatesMCP",
-                "OSMatesSBOM", "OSMatesTesting",
+                "OSMatesPresentation", "OSMatesApplication", "OSMatesClients", "OSMatesContracts", "OSMatesDomain",
+                "OSMatesMCP", "OSMatesSBOM", "OSMatesTesting",
             ]),
         .testTarget(
             name: "OSMatesGuestAgentTests",

@@ -30,16 +30,16 @@ public final class UpdateModel {
 
     // What a click on the call to finish opens in this copy of the app: the library with the update's sheet. It shares
     // the app's scheme with a question's link, under a host of its own (ADR-0111).
-    public static let link: URL = {
+    public nonisolated static let link: URL = {
         var components = URLComponents()
         components.scheme = ApprovalID.scheme
         components.host = linkHost
         guard let url = components.url else { preconditionFailure("The update's link is made of known parts.") }
         return url
     }()
-    static let linkHost = "update"
+    nonisolated static let linkHost = "update"
 
-    public static func isLink(_ url: URL) -> Bool {
+    public nonisolated static func isLink(_ url: URL) -> Bool {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
         return components.scheme?.lowercased() == ApprovalID.scheme && components.host == linkHost
             && components.path.isEmpty && components.query == nil && components.fragment == nil

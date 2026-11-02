@@ -33,6 +33,11 @@
   Point 1 is amended by [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md): a session
   of `osmates agent` commands, keyed by the client's process, is an agent's session and is recorded as one; its
   recordings close when that process exits.
+  Points 10 and 16 are amended by [ADR-0103](0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md) (SF-10 part
+  3): an index line whose file is not one `RecordingFiles` names, `screens/<SHA-256>.png`, `trees/<seq>.json`,
+  `exec/<job>.cast` or `video-<n>.mp4`, is left out of the trajectory and the export, with a problem; the next
+  `osmatesd` ends a cast only as `exec/<job>.cast` of its own job and a video only under such a name; and the store
+  reads, measures and appends only a plain file, without a link at its name and without waiting on a pipe.
 - Date: 2026-10-28
 - Evidence: `AsciicastTests` (`filtersBothStreamsAsOne`, `leavesOutWhatATerminalTakesAsAString`,
   `dropsAnESCBeforeACharacterBeyondASCII`, `keepsATitleByItsNumbersValue`), `TrajectoryBuilderTests`

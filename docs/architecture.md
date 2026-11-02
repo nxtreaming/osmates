@@ -553,7 +553,8 @@ Packages/OSMatesKit/     local Swift package, a folder of the project: Sources/<
                          Fuzz/<target>, the fuzz targets' corpus: seeds and fixed findings (ADR-0103)
 osmates-agent/           the guest agent, a Rust crate built for arm64 Linux, macOS and Windows (ADR-0016, 0019, 0028,
                          0032); macos/ holds OSMates Agent.app's Info.plist, its launchd jobs and the package's scripts
-                         (ADR-0081)
+                         (ADR-0081); src/lib.rs, the parsers the fuzz crate reads; fuzz/, the cargo-fuzz crate on a
+                         pinned nightly that nothing shipped builds (ADR-0103)
 plugins/osmates/         the Claude Code plugin: a skill for `osmates agent`; .claude-plugin/ is its marketplace
 ThirdParty/              one folder per component the app links, carries or downloads: its license and notices
                          unchanged, a README and component.json, the one place for its facts (ADR-0087)
@@ -569,9 +570,9 @@ docs/                    roadmap, architecture, threat model, ADRs, spike report
                          cask's check when its files change; the nightly client contract tests on a self-hosted
                          runner; the release on a v* tag, which moves the branch site to it (ADR-0083, ADR-0092,
                          ADR-0127, ADR-0130)
-Makefile                 build, build-tests, test, fuzz, integration, windows-base, macos-base, uitest, contract, soak,
-                         format, lint, check, clean, agent, agent-variant, update-variant, libtpms, release, sbom,
-                         publish, cask-check, docs-reference, api-baseline
+Makefile                 build, build-tests, test, fuzz, fuzz-swift, fuzz-agent, integration, windows-base, macos-base,
+                         uitest, contract, soak, format, lint, check, clean, agent, agent-variant, update-variant,
+                         libtpms, release, sbom, publish, cask-check, docs-reference, api-baseline
 ```
 
 Each target folder is named after its target. Entitlements sit in the target's folder as
@@ -621,7 +622,8 @@ that a module never shadows an Apple framework of the same name.
   ([ADR-0120](adr/0120-the-tool-list-has-a-size-budget-that-ci-holds.md)).
   Every parser of untrusted bytes has a fuzz target and a row in the [threat model](threat-model.md): `make test`
   replays each target's corpus and runs a fixed count of seeded mutations in a second `swift test` after the unit
-  tests, and `make fuzz` runs the targets for longer, driven by libFuzzer under AddressSanitizer
+  tests, and `cargo test` replays the guest agent's corpus; `make fuzz` runs the Swift targets for longer, driven by
+  libFuzzer under AddressSanitizer, and the agent's through cargo-fuzz on the nightly `osmates-agent/fuzz` pins
   ([ADR-0103](adr/0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md)).
   `make integration` builds and signs the app, builds the Linux test guest and runs
   `OSMatesIntegrationTests` against real VMs. It, `make windows-base`, `make macos-base`, `make contract`,
@@ -804,3 +806,4 @@ but for vmnet's offloads, which spike S8's probe (`docs/spikes/probes/s8`) check
 | Microsoft does not publish what activation's hardware ID covers | OSMates never changes a machine's identifier, SMBIOS serials, MAC address or processor, never activates Windows, and says what each change does ([ADR-0114](adr/0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md)) |
 | A scheduled wake needs root | Real sleeps run after one `sudo scripts/schedule-wakes.sh` that schedules a night's wakes ([ADR-0109](adr/0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md)) |
 | A lid, the Apple menu and a low battery sleep the Mac whatever an assertion asks, and `PreventUserIdleSystemSleep` lets the display sleep | Every sleep pauses the machine; the keep-awake option only keeps the Mac from sleeping on its own ([ADR-0109](adr/0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md)) |
+| cargo-fuzz needs a nightly Rust for `-Zsanitizer`, which stable takes only from a release not yet out | `osmates-agent/fuzz` pins a nightly in its own `rust-toolchain.toml`, and only `make fuzz` builds there; `make test`, `make lint` and CI stay on the pinned stable and replay the agent's corpus with `cargo test` ([ADR-0103](adr/0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md)) |

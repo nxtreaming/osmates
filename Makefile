@@ -53,6 +53,20 @@ FUZZ_SECONDS  ?= 60
 FUZZ_TARGETS  ?=
 FUZZ_JOBS     ?= 4
 LIBFUZZER_DIR := .build/fuzz/libfuzzer
+# The guest agent's targets, agent_*, run through cargo-fuzz on the nightly osmates-agent/fuzz pins.
+CARGO_FUZZ    := .build/cargo-fuzz/bin/cargo-fuzz
+AGENT_FUZZ    := .build/fuzz/agent
+comma         := ,
+empty         :=
+space         := $(empty) $(empty)
+FUZZ_NAMES    := $(subst $(comma), ,$(FUZZ_TARGETS))
+SWIFT_FUZZ_NAMES := $(filter-out agent_%,$(FUZZ_NAMES))
+AGENT_FUZZ_NAMES := $(if $(FUZZ_NAMES),$(filter agent_%,$(FUZZ_NAMES)),$(notdir $(wildcard $(AGENT)/fuzz/corpus/agent_*)))
+REPLAY_TARGET := $(firstword $(subst :, ,$(OSMATES_FUZZ_REPLAY)))
+REPLAY_FILE   := $(patsubst $(REPLAY_TARGET):%,%,$(OSMATES_FUZZ_REPLAY))
+# Both halves without names; else the half of each name, or of the replayed target.
+FUZZ_HALVES   := $(if $(OSMATES_FUZZ_REPLAY),$(if $(filter agent_%,$(REPLAY_TARGET)),agent,swift),$(if $(FUZZ_NAMES),\
+	$(if $(SWIFT_FUZZ_NAMES),swift) $(if $(filter agent_%,$(FUZZ_NAMES)),agent),swift agent))
 # A Swift trap is a SIGTRAP; children of an exit test need the runtime that DYLD_INSERT_LIBRARIES names; an allocation
 # over 512 MiB is a finding.
 FUZZ_ASAN_OPTIONS := handle_sigtrap=1:strip_env=0:max_allocation_size_mb=512:allocator_may_return_null=0
@@ -61,7 +75,8 @@ FUZZ_ASAN_OPTIONS := handle_sigtrap=1:strip_env=0:max_allocation_size_mb=512:all
 DMG           ?=
 SBOM_OUTPUT   ?= $(dir $(DMG))
 
-.PHONY: all build build-tests agent agent-variant update-variant libtpms test fuzz integration windows-base macos-base \
+.PHONY: all build build-tests agent agent-variant update-variant libtpms test fuzz fuzz-names fuzz-swift fuzz-agent \
+	integration windows-base macos-base \
 	uitest contract soak format lint check clean integration-locked windows-base-locked macos-base-locked uitest-locked \
 	contract-locked soak-locked release publish sbom docs-reference api-baseline cask-check
 
@@ -124,7 +139,7 @@ $(LIBTPMS): scripts/build-libtpms.sh ThirdParty/openssl/component.json ThirdPart
 	scripts/build-libtpms.sh $@
 
 ## The unit tests, then on the same build the fuzz targets' corpus and fixed mutations, whose children then have the
-## processors to themselves; a child that traps prints where (ADR-0103).
+## processors to themselves; a child that traps prints where; cargo test replays the agent's fuzz corpus (ADR-0103).
 test: $(LIBTPMS)
 	swift test --package-path $(PACKAGE) --skip OSMatesIntegrationTests --skip FuzzTests
 	SWIFT_BACKTRACE=enable=yes swift test --package-path $(PACKAGE) --filter FuzzTests
@@ -133,18 +148,49 @@ test: $(LIBTPMS)
 	scripts/test-cask.sh
 
 ## Every fuzz target for FUZZ_SECONDS, driven by libFuzzer with coverage under AddressSanitizer, findings in
-## .build/fuzz/findings; with OSMATES_FUZZ_REPLAY, that input alone (ADR-0103). A name in FUZZ_TARGETS needs its corpus
-## folder; UnpackerFuzzTests, which takes no names until SF-10 part 3 makes it targets, runs only without them.
-fuzz: $(LIBTPMS) $(LIBFUZZER_DIR)/libFuzzer.a
-	@for target in $$(echo "$(FUZZ_TARGETS)" | tr ',' ' '); do \
-		[ -d "$(PACKAGE)/Fuzz/$$target" ] || { echo "make fuzz: no fuzz target named $$target" >&2; exit 1; }; \
+## .build/fuzz/findings and .build/fuzz/agent/findings; with OSMATES_FUZZ_REPLAY, that input alone (ADR-0103). A name in
+## FUZZ_TARGETS needs its corpus folder; agent_* names are the guest agent's, which cargo-fuzz runs on a pinned nightly.
+fuzz: fuzz-names $(addprefix fuzz-,$(FUZZ_HALVES))
+
+fuzz-swift fuzz-agent: fuzz-names
+
+fuzz-names:
+	@for target in $(FUZZ_NAMES); do \
+		case $$target in \
+		agent_*) folder="$(AGENT)/fuzz/corpus/$$target" ;; \
+		*) folder="$(PACKAGE)/Fuzz/$$target" ;; \
+		esac; \
+		[ -d "$$folder" ] || { echo "make fuzz: no fuzz target named $$target" >&2; exit 1; }; \
 	done
-	OSMATES_FUZZ_ENGINE=libfuzzer OSMATES_FUZZ_SECONDS=$(FUZZ_SECONDS) OSMATES_FUZZ_TARGETS="$(FUZZ_TARGETS)" \
+
+fuzz-swift: $(LIBTPMS) $(LIBFUZZER_DIR)/libFuzzer.a
+	OSMATES_FUZZ_ENGINE=libfuzzer OSMATES_FUZZ_SECONDS=$(FUZZ_SECONDS) \
+		OSMATES_FUZZ_TARGETS="$(subst $(space),$(comma),$(strip $(SWIFT_FUZZ_NAMES)))" \
 		OSMATES_FUZZ_JOBS=$(FUZZ_JOBS) OSMATES_FUZZ_OUTPUT="$(abspath .build/fuzz)" ASAN_OPTIONS=$(FUZZ_ASAN_OPTIONS) \
 		swift test --package-path $(PACKAGE) --scratch-path .build/fuzz/swift --sanitize address \
 		-Xswiftc -sanitize-coverage=edge,inline-8bit-counters,pc-table,trace-cmp \
 		-Xlinker -force_load -Xlinker "$(abspath $(LIBFUZZER_DIR)/libFuzzer.a)" -Xlinker -lc++ \
-		--filter $(if $(OSMATES_FUZZ_REPLAY),FuzzTests/replays,FuzzTests) $(if $(FUZZ_TARGETS),--skip UnpackerFuzzTests)
+		--filter $(if $(OSMATES_FUZZ_REPLAY),FuzzTests/replays,FuzzTests)
+
+## The agent's targets one after another, the committed corpus read only: libFuzzer writes new inputs to the first
+## folder it is given. rustup takes the nightly from osmates-agent/fuzz/rust-toolchain.toml.
+fuzz-agent: $(CARGO_FUZZ)
+	cd $(AGENT)/fuzz && rustup toolchain install --no-self-update
+ifneq ($(OSMATES_FUZZ_REPLAY),)
+	cd $(AGENT)/fuzz && PATH="$(abspath .build/cargo-fuzz/bin):$$PATH" cargo fuzz run \
+		--target-dir "$(abspath $(AGENT_FUZZ)/target)" $(REPLAY_TARGET) "$(abspath $(REPLAY_FILE))"
+else
+	@for target in $(AGENT_FUZZ_NAMES); do \
+		mkdir -p "$(abspath $(AGENT_FUZZ))/corpus/$$target" "$(abspath $(AGENT_FUZZ))/findings/$$target" && \
+		(cd $(AGENT)/fuzz && PATH="$(abspath .build/cargo-fuzz/bin):$$PATH" cargo fuzz run \
+			--target-dir "$(abspath $(AGENT_FUZZ)/target)" $$target "$(abspath $(AGENT_FUZZ))/corpus/$$target" \
+			corpus/$$target -- -max_total_time=$(FUZZ_SECONDS) -timeout=10 -malloc_limit_mb=512 -max_len=16384 \
+			-artifact_prefix="$(abspath $(AGENT_FUZZ))/findings/$$target/") || exit 1; \
+	done
+endif
+
+$(CARGO_FUZZ):
+	cd $(AGENT) && cargo install cargo-fuzz --version 0.13.2 --locked --root ../.build/cargo-fuzz
 
 $(LIBFUZZER_DIR)/libFuzzer.a: scripts/fetch-libfuzzer.sh
 	scripts/fetch-libfuzzer.sh $(LIBFUZZER_DIR)
@@ -341,12 +387,15 @@ FORCE:
 format:
 	xcrun swift-format format --in-place --recursive --parallel $(SWIFT_SOURCES)
 	cd $(AGENT) && cargo fmt
+	cd $(AGENT) && rustfmt --edition 2024 fuzz/fuzz_targets/*.rs
 
 ## The Windows agent's build script compiles its version resource with llvm-mingw's windres (ADR-0089).
 lint:
 	xcrun swift-format lint --strict --recursive --parallel $(SWIFT_SOURCES)
 	scripts/fetch-llvm-mingw.sh .build/llvm-mingw
 	cd $(AGENT) && cargo fmt --check
+	cd $(AGENT) && rustfmt --edition 2024 --check fuzz/fuzz_targets/*.rs
+	cd $(AGENT) && cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null
 	cd $(AGENT) && cargo clippy --locked --all-targets -- -D warnings
 	cd $(AGENT) && cargo clippy --locked --all-targets --features build-variant -- -D warnings
 	cd $(AGENT) && cargo clippy --locked --release --target aarch64-unknown-linux-musl -- -D warnings

@@ -407,11 +407,14 @@ public enum DiagnosticsText {
         }
     }
 
-    // The newest lines within `limit` bytes, cut at a line's start.
+    // The newest lines within `limit` bytes, cut at a line's start, or within a last line too long at a character's.
     public static func newest(_ text: String, limit: Int) -> (text: String, cut: Bool) {
         let bytes = text.utf8
         guard bytes.count > limit else { return (text, false) }
         var start = bytes.index(bytes.endIndex, offsetBy: -limit)
+        while start < bytes.endIndex, bytes[start] & 0xC0 == 0x80 {
+            start = bytes.index(after: start)
+        }
         if let newline = bytes[start...].firstIndex(of: UInt8(ascii: "\n")) {
             start = bytes.index(after: newline)
         }

@@ -46,8 +46,9 @@
     refusal), `ImageChecksumTests`, `GuestUserDataTests`, `CloudInitSeedTests`, `QCOW2ReaderTests` (fixtures for
     extended L2 entries, zstd, an external data file, internal snapshots, 4 KiB compressed clusters and a resized
     image, each equal to `qemu-img convert -O raw` of it; encryption, the corrupt bit and subcluster bitmaps set in a
-    copy; crafted headers and tables), `TarReaderTests`, `UnpackerFuzzTests` (20,000 seeded mutations of qcow2
-    tables, tar headers and sparse maps, and an xz stream, that end in a disk or an error, never a trap),
+    copy; crafted headers and tables), `TarReaderTests`, the `qcow2`, `tar` and `xz` fuzz targets of
+    [ADR-0103](0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md), with the same 10,000, 5,000 and 5,000
+    seeded mutations in `make test` and their seeds in `Packages/OSMatesKit/Fuzz`,
     `ImageUnpackerTests` (also the child, `OSMatesUnpackerProbe`, through its parent: its line and status, and a
     cancel that ends it and the `diskutil` it runs), `ASIFImageTests` (diskutil only, no machine), `ImageCacheTests`,
     `ImageDownloadTests`, `MachineRequestValidationTests`,

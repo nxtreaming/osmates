@@ -1,0 +1,6 @@
+{"by":{"client":"claude-code","clientKind":"team","kind":"agent","session":"500@1"},"machine":{"engine":"virtualization","height":800,"id":"6F1C0000-0000-0000-0000-000000000001","name":"dev","setting":"video","system":"linux","width":1280},"seq":1,"time":"2027-01-15T08:00:00.000Z","type":"open"}
+{"bytes":3,"cause":"agent","file":"screens/8f8cbb7dcf46e0bc7d53265749a6c17d116093a6ba95e442764060c76fd4a86c.png","frame":"00000001-1","height":800,"seq":2,"sha256":"8f8cbb7dcf46e0bc7d53265749a6c17d116093a6ba95e442764060c76fd4a86c","time":"2027-01-15T08:00:00.000Z","type":"screen","width":1280}
+{"bytes":2,"file":"trees/3.json","seq":3,"sha256":"8f8cbb7dcf46e0bc7d53265749a6c17d116093a6ba95e442764060c76fd4a86c","time":"2027-01-15T08:00:00.000Z","type":"tree"}
+{"file":"exec/job-0123456789ab.cast","job":"job-0123456789ab","seq":4,"time":"2027-01-15T08:00:00.000Z","type":"cast"}
+{"end":"exit 0","job":"job-0123456789ab","kept":9,"removed":0,"seen":9,"seq":4,"sha256":"8f8cbb7dcf46e0bc7d53265749a6c17d116093a6ba95e442764060c76fd4a86c","time":"2027-01-15T08:00:00.000Z","type":"castEnd"}
+{"bytes":9,"calls":3,"files":3,"reason":"sessionEnded","time":"2027-01-15T08:00:00.000Z","type":"close"}

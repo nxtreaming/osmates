@@ -5,9 +5,9 @@ import OSMatesTesting
 import Synchronization
 import Testing
 
-// What the use cases read of a guest's own output (ADR-0073, ADR-0103).
+// What the use cases read of a guest's own output (ADR-0073, ADR-0103), and of a recording's index (ADR-0101).
 enum ApplicationFuzzTargets {
-    static let all: [FuzzTarget] = [ConsoleFaultsFuzz.target]
+    static let all: [FuzzTarget] = [ConsoleFaultsFuzz.target, RecordingIndexFuzz.target]
     static let names = all.map(\.name)
 
     static func named(_ name: String) -> FuzzTarget {

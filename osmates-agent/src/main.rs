@@ -9,7 +9,6 @@ mod disks;
 mod display;
 mod dragdrop;
 mod files;
-mod gitignore;
 mod grow;
 #[cfg(any(windows, target_os = "macos", test))]
 mod helper;
@@ -27,7 +26,6 @@ mod power;
 #[cfg(windows)]
 mod privilege;
 mod process;
-mod protocol;
 mod rosetta;
 #[cfg(windows)]
 mod serial;
@@ -49,6 +47,8 @@ mod vsock;
 mod workspace;
 
 use std::process::ExitCode;
+
+use osmates_agent::{gitignore, protocol};
 
 // Without an argument it serves on vsock; `workspace changes <root>` lists a workspace's changes for the host
 // (ADR-0082), and `host` asks OSMates for the machine's snapshots, reverts and restarts (ADR-0131). In Linux, `rosetta`

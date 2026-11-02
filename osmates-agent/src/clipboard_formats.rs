@@ -1,6 +1,6 @@
 // Windows' clipboard formats as bytes, apart from the system calls so that cargo test checks them on any system.
 
-use super::fits;
+use crate::clipboard_limits::fits;
 
 const BI_RGB: u32 = 0;
 const BI_BITFIELDS: u32 = 3;

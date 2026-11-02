@@ -48,6 +48,20 @@ import Testing
         }
     }
 
+    // An index another process wrote may name any file; only the names osmatesd writes are read (ADR-0101 point 16).
+    @Test(arguments: [
+        "screens/../../outside.png", "screens/x.png", "screens/\(String(repeating: "A", count: 64)).png",
+        "trees/../7.json", "/trees/7.json", "other/7.json",
+    ])
+    func refusesANameNoRecordingMakes(_ name: String) throws {
+        var line = screen(Data("png".utf8))
+        line.file = name
+        put(Data("png".utf8), at: name)
+        #expect(throws: RecordingFileProblem.notPlain(name)) {
+            try RecordingFileReader(files: files).screen(line, in: folder)
+        }
+    }
+
     @Test func refusesAScreenPastItsSizeBeforeReading() throws {
         let limit = try #require(RecordingFileReader.screenLimit(width: 4, height: 2))
         let line = screen(Data(repeating: 7, count: Int(limit) + 1))
@@ -89,33 +103,37 @@ import Testing
 
     @Test func hashesAWholeCastAndKeepsItsFirst8MiB() async throws {
         let cast = Data(repeating: UInt8(ascii: "a"), count: (8 << 20) + 300)
-        put(cast, at: "exec/job.cast")
+        put(cast, at: "exec/job-0123456789ab.cast")
         let read = try await RecordingFileReader(files: files).cast(
-            "exec/job.cast", sha256: AuditDigest.sha256Hex(cast), in: folder)
+            "exec/job-0123456789ab.cast", sha256: AuditDigest.sha256Hex(cast), in: folder)
         #expect(read.data.count == 8 << 20 && read.isCut)
-        await #expect(throws: RecordingFileProblem.differs("exec/job.cast")) {
-            try await RecordingFileReader(files: files).cast("exec/job.cast", sha256: "00", in: folder)
+        await #expect(throws: RecordingFileProblem.differs("exec/job-0123456789ab.cast")) {
+            try await RecordingFileReader(files: files).cast("exec/job-0123456789ab.cast", sha256: "00", in: folder)
         }
         let small = try await RecordingFileReader(files: files, castShown: 1 << 30).cast(
-            "exec/job.cast", sha256: nil, in: folder)
+            "exec/job-0123456789ab.cast", sha256: nil, in: folder)
         #expect(small.data == cast && !small.isCut)
     }
 
     @Test func refusesACastPastTheWritersCap() async throws {
-        put(Data(repeating: 1, count: 1024 + Int(RecordingFileReader.castTrailer) + 1), at: "exec/job.cast")
+        put(
+            Data(repeating: 1, count: 1024 + Int(RecordingFileReader.castTrailer) + 1), at: "exec/job-0123456789ab.cast"
+        )
         await #expect(
-            throws: RecordingFileProblem.tooLarge("exec/job.cast", limit: 1024 + RecordingFileReader.castTrailer)
+            throws: RecordingFileProblem.tooLarge(
+                "exec/job-0123456789ab.cast", limit: 1024 + RecordingFileReader.castTrailer)
         ) {
-            try await RecordingFileReader(files: files, castLimit: 1024).cast("exec/job.cast", sha256: nil, in: folder)
+            try await RecordingFileReader(files: files, castLimit: 1024).cast(
+                "exec/job-0123456789ab.cast", sha256: nil, in: folder)
         }
     }
 
     // The writer's cut marker and its end's events follow the cap.
     @Test func readsACastCutAtItsCapWithItsMarkers() async throws {
         let cast = Data(repeating: UInt8(ascii: "a"), count: 1024 + 90)
-        put(cast, at: "exec/job.cast")
+        put(cast, at: "exec/job-0123456789ab.cast")
         let read = try await RecordingFileReader(files: files, castLimit: 1024, castShown: 512).cast(
-            "exec/job.cast", sha256: AuditDigest.sha256Hex(cast), in: folder)
+            "exec/job-0123456789ab.cast", sha256: AuditDigest.sha256Hex(cast), in: folder)
         #expect(read.data == cast.prefix(512) && read.isCut)
     }
 

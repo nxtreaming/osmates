@@ -15,11 +15,9 @@ const _: () = assert!(SETUP_PORT >= 1024 && SETUP_PORT != PORT);
 
 // The product string of the USB serial port the agent serves in Windows. It finds the port by it, whatever the
 // port's vendor and product IDs are (ADR-0040, ADR-0057).
-#[cfg(any(windows, test))]
 pub const SERIAL_PORT_PRODUCT: &str = "OSMates Serial Port";
 
 // The first of the COM ports whose bus-reported description is that string exactly; never another port.
-#[cfg(any(windows, test))]
 pub fn serial_port<P>(ports: impl IntoIterator<Item = (P, Option<String>)>) -> Option<P> {
     ports.into_iter().find_map(|(port, description)| {
         (description.as_deref() == Some(SERIAL_PORT_PRODUCT)).then_some(port)
@@ -142,13 +140,9 @@ impl RpcError {
     pub const DISCARDED: i64 = -32005;
     pub const INPUT_CLOSED: i64 = -32006;
     pub const UNAVAILABLE: i64 = -32007;
-    #[cfg_attr(target_os = "linux", expect(dead_code))]
     pub const NOT_SIGNED_IN: i64 = -32008;
-    #[cfg_attr(not(windows), expect(dead_code))]
     pub const CLIPBOARD_CHANGED: i64 = -32009;
-    #[cfg_attr(target_os = "linux", expect(dead_code))]
     pub const STALE: i64 = -32010;
-    #[cfg_attr(not(any(target_os = "macos", test)), expect(dead_code))]
     pub const PERMISSION: i64 = -32011;
     pub const CONNECT_FAILED: i64 = -32012;
     pub const NO_SUCH_TUNNEL: i64 = -32013;
@@ -170,7 +164,6 @@ impl RpcError {
     }
 
     // The clipboard is no longer the one whose sequence a read names.
-    #[cfg_attr(not(windows), expect(dead_code))]
     pub fn clipboard_changed(sequence: u64) -> Self {
         RpcError::new(
             Self::CLIPBOARD_CHANGED,
@@ -179,7 +172,6 @@ impl RpcError {
     }
 
     // Nobody is signed in at the screen, or `at_screen` is and not the account the request names.
-    #[cfg_attr(target_os = "linux", expect(dead_code))]
     pub fn not_signed_in(at_screen: Option<&str>) -> Self {
         match at_screen {
             None => RpcError::new(Self::NOT_SIGNED_IN, "no one is signed in at the screen"),
@@ -191,7 +183,6 @@ impl RpcError {
         }
     }
 
-    #[cfg_attr(target_os = "linux", expect(dead_code))]
     pub fn screen_locked(user: &str) -> Self {
         RpcError {
             code: Self::NOT_SIGNED_IN,
@@ -201,7 +192,6 @@ impl RpcError {
     }
 
     // A User Account Control prompt shows on the secure desktop, which no program of the user's can read (ADR-0058).
-    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
     pub fn prompt_shows(user: &str) -> Self {
         RpcError {
             code: Self::NOT_SIGNED_IN,
@@ -212,7 +202,6 @@ impl RpcError {
     }
 
     // macOS has not let the session helper use accessibility features; a person allows it in the guest (ADR-0081).
-    #[cfg_attr(not(any(target_os = "macos", test)), expect(dead_code))]
     pub fn permission_missing() -> Self {
         RpcError {
             code: Self::PERMISSION,
@@ -223,7 +212,6 @@ impl RpcError {
     }
 
     // The ref names no element the session helper holds now.
-    #[cfg_attr(target_os = "linux", expect(dead_code))]
     pub fn stale(reference: &str, reason: &str) -> Self {
         RpcError {
             code: Self::STALE,

@@ -469,8 +469,10 @@ public actor SessionRecorder: SessionRecording {
                 after = next
             }
             let ended = Set(lines.filter { $0.type == .castEnd }.compactMap(\.job))
+            // The index is a file another process of the person's may have written: only the names osmatesd gives.
             for cast in lines where cast.type == .cast {
-                guard let job = cast.job, !ended.contains(job), let file = cast.file else { continue }
+                guard let job = cast.job, !ended.contains(job), let file = cast.file, file == RecordingFiles.cast(job)
+                else { continue }
                 let seconds = now().timeIntervalSince(cast.date ?? now())
                 try? store.append(
                     AsciicastWriter.marker("recording closed", at: seconds), to: file, of: recording.id,
@@ -486,7 +488,7 @@ public actor SessionRecorder: SessionRecording {
             }
             let videoEnds = Set(lines.filter { $0.type == .videoEnd }.compactMap(\.file))
             for video in lines where video.type == .video {
-                guard let file = video.file, !videoEnds.contains(file) else { continue }
+                guard let file = video.file, !videoEnds.contains(file), RecordingFiles.isOwn(file) else { continue }
                 let bytes = try? store.size(of: file, of: recording.id, machine: recording.machine)
                 let sha256 = bytes.flatMap { _ in
                     try? store.sha256(of: file, of: recording.id, machine: recording.machine)

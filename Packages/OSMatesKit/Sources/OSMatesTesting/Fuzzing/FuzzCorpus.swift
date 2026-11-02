@@ -34,14 +34,15 @@ public enum FuzzCorpus {
         ],
         "FUSEFuzzTests": ["virtio-fs"],
         "TPMFuzzTests": ["tpm-commands"],
-        "ApplicationFuzzTests": ["console-faults"],
+        "ApplicationFuzzTests": ["console-faults", "recording-index"],
         "GuestAgentFuzzTests": ["agent-frames", "agent-replies"],
         "DomainFuzzTests": [
             "workspace-stream", "ssh-host-key", "gpt", "cast-text", "udf", "wim-image-list", "crash-summary",
-            "efi-boot-check",
+            "efi-boot-check", "image-checksums", "user-data", "cast-writer", "diagnostics-text",
         ],
-        "MCPFuzzTests": ["guest-data"],
-        "ImagesFuzzTests": ["vmdk", "expanding-disk", "machine-bundle"],
+        "MCPFuzzTests": ["guest-data", "mcp-messages"],
+        "ImagesFuzzTests": ["vmdk", "expanding-disk", "machine-bundle", "qcow2", "tar", "xz", "openpgp"],
+        "PresentationFuzzTests": ["app-links"],
     ]
 
     // The folders no suite names.

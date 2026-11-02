@@ -774,6 +774,33 @@ import Testing
         #expect(sha256 == AuditDigest.sha256Hex(index))
     }
 
+    // Another process of the person's may have written the index: osmatesd ends a cast or a video only under the name it
+    // gives it, so a `..` or another job's cast is left alone (ADR-0101 point 10).
+    @Test func closesOnlyTheCastsAndVideosUnderTheirOwnNames() async throws {
+        let id = RecordingID()
+        let (job, outside, other) = (JobID(), JobID(), JobID())
+        let index = [
+            RecordingIndexLine.open(at: clock.now, seq: 3, by: Self.actor, machine: Self.machine),
+            .cast(at: clock.now, seq: 4, job: job, file: RecordingFiles.cast(job)),
+            .cast(at: clock.now, seq: 5, job: outside, file: "../x"),
+            .cast(at: clock.now, seq: 6, job: other, file: RecordingFiles.cast(job)),
+            .video(at: clock.now, file: "../y.mp4"),
+        ]
+        store.seed(
+            id, machine: Self.machine.id,
+            files: [
+                RecordingFiles.index: try index.reduce(Data()) { $0 + (try $1.line) },
+                RecordingFiles.cast(job): Data("{\"version\":2}\n".utf8),
+            ])
+        await recorder().start()
+        #expect(store.files(of: id) == [RecordingFiles.cast(job), RecordingFiles.index])
+        let lines = store.lines(of: id)
+        #expect(lines.filter { $0.type == .castEnd }.map(\.job) == [job])
+        #expect(!lines.contains { $0.type == .videoEnd } && lines.last?.closeReason == .leftOpen)
+        let cast = String(decoding: try #require(store.data(RecordingFiles.cast(job), of: id)), as: UTF8.self)
+        #expect(cast.components(separatedBy: "recording closed").count == 2, "one marker")
+    }
+
     @Test func goesOnWhenTheStoreFails() async throws {
         let recorder = recorder()
         hold()

@@ -338,6 +338,8 @@ public actor MCPServer {
     // Watches for questions a 2025-11-25 client was sent to, which end with the connection.
     private var completions: [Task<Void, Never>] = []
     private var running: [JSONValue: Task<Void, Never>] = [:]
+    // Requests cancelled whose tasks have not ended: their ids stay taken until then, so an id has one task at most.
+    private var cancelled: Set<JSONValue> = []
     // A legacy client's subscriptions, which belong to its connection.
     private var subscribed: Set<String> = []
     private var subscriptionStream: Task<Void, Never>?
@@ -380,6 +382,20 @@ public actor MCPServer {
             return
         }
         guard let method = message.method else { return }  // Clients do not answer requests; ignore responses.
+        // MCP forbids reusing an id in a session; a second request under a running one's id, cancelled or not, would
+        // take its place.
+        if let id = message.id, running[id] != nil || cancelled.contains(id) {
+            let shown =
+                id.stringValue ?? id.intValue.map(String.init)
+                ?? String(decoding: (try? JSONEncoder().encode(id)) ?? Data(), as: UTF8.self)
+            await send(
+                JSONRPCMessage.error(
+                    JSONRPCError(
+                        code: JSONRPCError.invalidRequest,
+                        message: "Request \(shown) is still running; each request needs an id of its own."),
+                    id: id))
+            return
+        }
         keep(data, method: method, id: message.id, params: message.params)
         guard let id = message.id else {
             notify(method, params: message.params)
@@ -424,6 +440,7 @@ public actor MCPServer {
 
     private func finished(_ id: JSONValue) {
         running[id] = nil
+        cancelled.remove(id)
         checkHandoff()
     }
 
@@ -456,6 +473,11 @@ public actor MCPServer {
 
     private func refuse(_ data: Data, id: JSONValue) {
         running[id] = nil
+        // The client cancelled it, so the next process does not run it.
+        guard cancelled.remove(id) == nil else {
+            checkHandoff()
+            return
+        }
         if handoff == nil {
             handoff = ([], [])
         }
@@ -562,7 +584,10 @@ public actor MCPServer {
 
     private func notify(_ method: String, params: JSONValue?) {
         if method == "notifications/cancelled", let id = params?["requestId"] {
-            running.removeValue(forKey: id)?.cancel()
+            if let task = running.removeValue(forKey: id) {
+                task.cancel()
+                cancelled.insert(id)
+            }
             listening.remove(id)
         }
         // notifications/initialized and others need no action.

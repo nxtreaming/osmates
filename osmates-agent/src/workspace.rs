@@ -24,13 +24,15 @@ const MAX_HEADER: usize = 64 << 10;
 const PROGRESS_EVERY: Duration = Duration::from_secs(5);
 // The manifest's and the settings' lines.
 const MAX_LINE: usize = 1 << 20;
+// git's PATTERN_MAX_FILE_SIZE: a larger `.gitignore` adds no rules.
+const MAX_RULES: u64 = 100 << 20;
 
 pub fn run(arguments: &[&str]) -> io::Result<()> {
     match arguments {
         ["changes", root] => {
             let input = read_input(&mut io::stdin().lock())?;
             let mut output = BufWriter::with_capacity(1 << 20, io::stdout().lock());
-            changes(Path::new(root), &input, &mut output)?;
+            changes(Path::new(root), &input, &mut output, MAX_RULES)?;
             output.flush()
         }
         _ => Err(invalid("usage: osmates-agent workspace changes <root>")),
@@ -223,7 +225,12 @@ enum Item {
     Other,
 }
 
-fn changes(root: &Path, input: &Input, output: &mut impl Write) -> io::Result<()> {
+fn changes(
+    root: &Path,
+    input: &Input,
+    output: &mut impl Write,
+    rules_limit: u64,
+) -> io::Result<()> {
     if !fs::symlink_metadata(root).is_ok_and(|metadata| metadata.is_dir()) {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -256,7 +263,11 @@ fn changes(root: &Path, input: &Input, output: &mut impl Write) -> io::Result<()
     let mut matcher = Matcher::new(cfg!(any(windows, target_os = "macos")));
     if input.settings.ignores {
         matcher.push(Rules::parse("", input.settings.excludes.as_bytes()));
-        if let Ok(text) = fs::read(root.join(".git").join("info").join("exclude")) {
+        // Only through plain folders: the walk follows no link, though git follows one to info/exclude.
+        if matches!(item(root, ".git/info/exclude"), Item::File { .. })
+            && let Ok(Some(text)) =
+                read_rules(&root.join(".git").join("info").join("exclude"), rules_limit)
+        {
             matcher.push(Rules::parse("", &text));
         }
     }
@@ -266,6 +277,7 @@ fn changes(root: &Path, input: &Input, output: &mut impl Write) -> io::Result<()
         holders: &holders,
         ignores: input.settings.ignores,
         matcher,
+        rules_limit,
         scanned: &mut scanned,
     };
     walk.folder("", false, &mut writer)?;
@@ -460,6 +472,17 @@ fn open_plain(path: &Path) -> io::Result<Option<File>> {
     Ok(file.metadata()?.is_file().then_some(file))
 }
 
+// A rules file as git reads a `.gitignore`: never through a link at the last name, only a plain file, and None past
+// `limit` bytes; open_plain's O_NONBLOCK keeps a FIFO from blocking the walk.
+fn read_rules(path: &Path, limit: u64) -> io::Result<Option<Vec<u8>>> {
+    let Some(file) = open_plain(path)? else {
+        return Ok(None);
+    };
+    let mut text = Vec::new();
+    file.take(limit + 1).read_to_end(&mut text)?;
+    Ok((text.len() as u64 <= limit).then_some(text))
+}
+
 // A path of the manifest in the system's form below the root.
 fn native(path: &str) -> PathBuf {
     path.split('/').collect()
@@ -548,6 +571,7 @@ struct Walk<'a> {
     holders: &'a BTreeSet<&'a str>,
     ignores: bool,
     matcher: Matcher,
+    rules_limit: u64,
     scanned: &'a mut u64,
 }
 
@@ -581,7 +605,7 @@ impl Walk<'_> {
         names.sort();
         let mut pushed = false;
         if self.ignores
-            && let Ok(text) = fs::read(folder.join(".gitignore"))
+            && let Ok(Some(text)) = read_rules(&folder.join(".gitignore"), self.rules_limit)
         {
             let rules = Rules::parse(prefix, &text);
             if !rules.is_empty() {
@@ -715,6 +739,15 @@ mod tests {
 
     // The records of the stream: each header, with a file's bytes after it as "body".
     fn stream(root: &Path, settings: Value, manifest: &[Value]) -> io::Result<Vec<Value>> {
+        stream_within(root, settings, manifest, MAX_RULES)
+    }
+
+    fn stream_within(
+        root: &Path,
+        settings: Value,
+        manifest: &[Value],
+        rules_limit: u64,
+    ) -> io::Result<Vec<Value>> {
         let mut text = serde_json::to_vec(&settings).unwrap();
         text.push(b'\n');
         for entry in manifest {
@@ -723,7 +756,7 @@ mod tests {
         }
         let input = read_input(&mut text.as_slice())?;
         let mut output = Vec::new();
-        changes(root, &input, &mut output)?;
+        changes(root, &input, &mut output, rules_limit)?;
         let mut records = Vec::new();
         let mut rest = output.as_slice();
         while !rest.is_empty() {
@@ -992,6 +1025,87 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
         fs::remove_dir_all(&outside).unwrap();
     }
+
+    // git does not follow a link at a `.gitignore` in the working tree, and the walk follows none (ADR-0082 point 8).
+    #[test]
+    fn a_linked_gitignore_is_not_read() {
+        let root = folder("linked-rules");
+        let outside = folder("linked-rules-outside");
+        fs::write(outside.join("rules"), b"*.txt\n").unwrap();
+        std::os::unix::fs::symlink(outside.join("rules"), root.join(".gitignore")).unwrap();
+        fs::write(root.join("a.txt"), b"a\n").unwrap();
+        let records = stream(&root, json!({ "excludes": "", "ignores": true }), &[]).unwrap();
+        assert_eq!(paths(&records, "added"), [".gitignore", "a.txt"]);
+        fs::remove_dir_all(&root).unwrap();
+        fs::remove_dir_all(&outside).unwrap();
+    }
+
+    #[test]
+    fn a_linked_git_folder_keeps_its_exclude_unread() {
+        let root = folder("linked-git");
+        let outside = folder("linked-git-outside");
+        fs::create_dir_all(outside.join("info")).unwrap();
+        fs::write(outside.join("info/exclude"), b"*.txt\n").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join(".git")).unwrap();
+        fs::write(root.join("a.txt"), b"a\n").unwrap();
+        let records = stream(&root, json!({ "excludes": "", "ignores": true }), &[]).unwrap();
+        assert_eq!(paths(&records, "added"), ["a.txt"]);
+        fs::remove_file(root.join(".git")).unwrap();
+
+        fs::create_dir_all(root.join(".git")).unwrap();
+        std::os::unix::fs::symlink(outside.join("info"), root.join(".git/info")).unwrap();
+        let records = stream(&root, json!({ "excludes": "", "ignores": true }), &[]).unwrap();
+        assert_eq!(paths(&records, "added"), ["a.txt"]);
+        fs::remove_file(root.join(".git/info")).unwrap();
+
+        fs::create_dir_all(root.join(".git/info")).unwrap();
+        std::os::unix::fs::symlink(outside.join("info/exclude"), root.join(".git/info/exclude"))
+            .unwrap();
+        let records = stream(&root, json!({ "excludes": "", "ignores": true }), &[]).unwrap();
+        assert_eq!(paths(&records, "added"), ["a.txt"]);
+
+        fs::remove_file(root.join(".git/info/exclude")).unwrap();
+        fs::write(root.join(".git/info/exclude"), b"*.txt\n").unwrap();
+        let records = stream(&root, json!({ "excludes": "", "ignores": true }), &[]).unwrap();
+        assert!(paths(&records, "added").is_empty(), "{records:?}");
+        fs::remove_dir_all(&root).unwrap();
+        fs::remove_dir_all(&outside).unwrap();
+    }
+
+    // A FIFO in a rules file's place held the walk until the host's minute of silence ended the diff.
+    #[test]
+    fn a_fifo_gitignore_does_not_block() {
+        let root = folder("fifo-rules");
+        let fifo = std::ffi::CString::new(root.join(".gitignore").to_str().unwrap()).unwrap();
+        // SAFETY: a path the test made, as a NUL-terminated string.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o644) }, 0);
+        fs::write(root.join("a.txt"), b"a\n").unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let walked = root.clone();
+        std::thread::spawn(move || {
+            let records = stream(&walked, json!({ "excludes": "", "ignores": true }), &[]);
+            let _ = sender.send(records.map(|records| paths(&records, "added")));
+        });
+        let added = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the walk ended within 10 seconds")
+            .unwrap();
+        assert_eq!(added, ["a.txt"]);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn rules_past_the_limit_are_not_read() {
+        let root = folder("large-rules");
+        fs::write(root.join(".gitignore"), b"*.txt\n").unwrap();
+        fs::write(root.join("a.txt"), b"a\n").unwrap();
+        let settings = json!({ "excludes": "", "ignores": true });
+        let records = stream_within(&root, settings.clone(), &[], 4).unwrap();
+        assert_eq!(paths(&records, "added"), [".gitignore", "a.txt"]);
+        let records = stream_within(&root, settings, &[], 6).unwrap();
+        assert_eq!(paths(&records, "added"), [".gitignore"]);
+        fs::remove_dir_all(&root).unwrap();
+    }
 }
 
 // Run in a Windows guest, where `archive extract --links-as-files` left a workspace's links (ADR-0082).
@@ -1019,7 +1133,7 @@ mod windows_tests {
         let text = format!("{{\"excludes\":\"\",\"ignores\":true}}\n{manifest}\n");
         let input = read_input(&mut text.as_bytes()).unwrap();
         let mut output = Vec::new();
-        changes(&root, &input, &mut output).unwrap();
+        changes(&root, &input, &mut output, MAX_RULES).unwrap();
         let mut records = Vec::new();
         let mut rest = output.as_slice();
         while !rest.is_empty() {

@@ -17,12 +17,13 @@
   - point 4 of [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md): a guest snapshot's name
     and account are guest fields;
   - point 7 of [ADR-0103](0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md): the agent's target
-    `agent_host_request`, among part 3's; until part 3's crate exists, `cargo test` replays its corpus in
-    `osmates-agent/tests/fixtures/host-requests`, and `agent-replies` gains the host's `host/next` replies;
+    `agent_host_request`, among part 3's, whose corpus in `osmates-agent/fuzz/corpus/agent_host_request` `cargo test`
+    replays, and `agent-replies` gains the host's `host/next` replies;
   - point 6 of [ADR-0107](0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md):
     a machine's Agents pane gains Programs in This Machine.
 - Date: 2026-10-31
-- Evidence: the agent's tests (`host::tests` queue, notice and corpus tests, `host::listen_windows::tests` and
+- Evidence: the agent's tests (`host::tests` queue and notice tests, `fuzzing::tests::replays_every_corpus` over
+  `osmates-agent/fuzz/corpus/agent_host_request`, `host::listen_windows::tests` and
   `host::listen_unix` admission, `protocol::tests::read_message_within_refuses_a_large_header_before_allocating`,
   `main::tests::main_takes_host_verbs`, `install::tests::windows_install_*`, `local_folder::tests`),
   `GuestHostCallTests`, `GuestNoticeTests`, `GuestCallRateTests`, `GuestSnapshotRoomTests`,

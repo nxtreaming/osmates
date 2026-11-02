@@ -29,15 +29,9 @@ public struct RecordingTrajectory: Sendable {
             query.after = page.next ?? query.after
         } while page.next != nil
         let folder = page.folder
-        var problems: [String] = []
-        var lines: [(number: Int, line: RecordingIndexLine)] = []
-        for (index, data) in raw.enumerated() {
-            if let line = try? RecordingIndexLine.parse(data) {
-                lines.append((index + 1, line))
-            } else {
-                problems.append("Line \(index + 1) of the index is not a line of a recording.")
-            }
-        }
+        let parsed = Self.lines(of: raw)
+        let lines = parsed.lines
+        var problems = parsed.problems
         guard let open = lines.first(where: { $0.line.type == .open })?.line, let machine = open.machine else {
             throw ServiceError.invalidInput("Recording \(id) has no open line.")
         }
@@ -144,8 +138,29 @@ public struct RecordingTrajectory: Sendable {
         return nil
     }
 
+    // The index's lines that parse and name only a file a recording makes, by their number from 1, before the document
+    // and the files are made of them.
+    static func lines(of raw: [Data]) -> (lines: [(number: Int, line: RecordingIndexLine)], problems: [String]) {
+        var lines: [(number: Int, line: RecordingIndexLine)] = []
+        var problems: [String] = []
+        for (index, data) in raw.enumerated() {
+            guard let line = try? RecordingIndexLine.parse(data) else {
+                problems.append("Line \(index + 1) of the index is not a line of a recording.")
+                continue
+            }
+            if let file = line.file, !RecordingFiles.isOwn(file) {
+                problems.append(
+                    "Line \(index + 1) of the index names \(GuestText.escaped(file)), which is not a file of a "
+                        + "recording, so it is left out.")
+                continue
+            }
+            lines.append((index + 1, line))
+        }
+        return (lines, problems)
+    }
+
     // Each screen once, each tree, cast and video, with the SHA-256 the index gives it.
-    private static func files(of index: [RecordingIndexLine]) -> [RecordingFile] {
+    static func files(of index: [RecordingIndexLine]) -> [RecordingFile] {
         var files: [RecordingFile] = []
         var named = Set<String>()
         let ends = Dictionary(

@@ -3,6 +3,9 @@
 - Status: accepted. The last consequence is superseded by
   [ADR-0077](0077-agent-permissions-approvals-and-leases.md): osmatesd holds each agent's session to what the person
   allowed its client.
+  Amended by [ADR-0103](0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md) (SF-10 part 3): a request whose id
+  is still running gets JSON-RPC's -32600 and does not run, as MCP forbids reusing an id in a session; a cancelled
+  request's id stays taken until its call ends, and the next build does not run a cancelled call.
 - Date: 2026-10-07
 - Evidence: [spike S5](../spikes/2026-10-07-s5-mcp.md), `IntegrationTests.AgentProtocol`, `OSMatesMCPTests`
 

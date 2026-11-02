@@ -1,0 +1,9 @@
+Content-Type: multipart/mixed; boundary="b"
+MIME-Version: 1.0
+
+--b
+Content-Type: text/cloud-config
+
+#cloud-config
+hostname: dev
+--b--

@@ -13,10 +13,13 @@ enum ClipboardPixels {
         CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
     }
 
-    // The Mac's own image, which may be in another color space, drawn in sRGB.
+    // The Mac's own image, which may be in another color space, drawn in sRGB. An MCP client's bytes reach ImageIO's
+    // PNG reader alone.
     static func bgra(fromPNG png: Data) throws -> (pixels: Data, width: Int, height: Int) {
-        guard let source = CGImageSourceCreateWithData(png as CFData, nil),
-            let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        let options = [kCGImageSourceAllowableTypes: [UTType.png.identifier as CFString]] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(png as CFData, options),
+            CGImageSourceGetType(source) as String? == UTType.png.identifier, CGImageSourceGetCount(source) >= 1,
+            let image = CGImageSourceCreateImageAtIndex(source, 0, options)
         else { throw ClipboardError.notAPNG }
         guard ClipboardLimits.imageFits(width: image.width, height: image.height) else {
             throw ClipboardError.imageTooLarge(width: image.width, height: image.height)

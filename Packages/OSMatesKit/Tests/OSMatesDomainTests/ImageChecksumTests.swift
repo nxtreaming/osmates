@@ -46,6 +46,22 @@ import Testing
             ImageChecksum.digest(of: image, in: alone, list: list) == nil, "a lone digest in SHA256SUMS is no file's")
     }
 
+    // Character.isHexDigit takes U+FF10 to U+FF19 and the fullwidth A to F; a digest is ASCII.
+    @Test func refusesFullwidthDigits() throws {
+        let image = try #require(URL(string: "https://mirror.example/a/os.qcow2"))
+        let list = try #require(URL(string: "https://mirror.example/a/SHA256SUMS"))
+        let fullwidth = "\u{FF10}" + Self.sha256.dropFirst()
+        #expect(ImageChecksum.digest(of: image, in: "\(fullwidth)  os.qcow2\n", list: list) == nil)
+        #expect(ImageChecksum.digest(of: image, in: "SHA256 (os.qcow2) = \(fullwidth)\n", list: list) == nil)
+        let digits = String(repeating: "\u{FF11}", count: 64)
+        #expect(throws: MachineRequestProblem.Reason.checksumInvalid) { try ImageChecksum(parsing: "sha256:\(digits)") }
+        #expect(throws: MachineRequestProblem.Reason.checksumInvalid) { try ImageChecksum(parsing: digits) }
+        #expect(!FileDigest(algorithm: .sha256, hex: digits).isWellFormed)
+        #expect(
+            ImageChecksum.digest(of: image, in: "\(Self.sha256.uppercased())  os.qcow2\n", list: list)
+                == FileDigest(algorithm: .sha256, hex: Self.sha256))
+    }
+
     @Test func offersCandidatesBesideTheImageWithoutItsQuery() throws {
         let image = try #require(URL(string: "https://mirror.example/a/os.qcow2?sig=1"))
         #expect(

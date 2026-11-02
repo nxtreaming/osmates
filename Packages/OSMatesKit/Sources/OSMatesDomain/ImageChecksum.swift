@@ -84,9 +84,9 @@ public enum ImageURL {
 }
 
 extension FileDigest {
-    // Lowercase hex of its algorithm's length.
+    // Lowercase ASCII hex of its algorithm's length.
     public var isWellFormed: Bool {
-        hex.count == (algorithm == .sha256 ? 64 : 128) && hex.allSatisfy { $0.isHexDigit && !$0.isUppercase }
+        FileDigest.isHex(hex, of: algorithm, allowingUppercase: false)
     }
 }
 

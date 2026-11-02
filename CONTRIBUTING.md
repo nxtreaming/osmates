@@ -30,7 +30,7 @@ make windows-base   # the Windows suite's base install, made once per change of 
 make macos-base     # the macOS suite's base install, made once per image, set-up, install code or host update
 make uitest         # the app's UI tests; needs Automation Mode
 make contract       # real MCP clients against a machine; they call models
-make fuzz           # every fuzz target for FUZZ_SECONDS, with libFuzzer, under AddressSanitizer
+make fuzz           # every fuzz target for FUZZ_SECONDS, with libFuzzer, under AddressSanitizer, the agent's too
 make soak           # the release soak of Windows on the engine, one night (ADR-0118)
 make cask-check     # the Homebrew cask through brew style, brew audit and livecheck; needs Homebrew (ADR-0127)
 ```
@@ -436,13 +436,15 @@ downloaded, and `runsTheFixtureOnFedoraWithSELinux` installs podman, an arm64 pa
 
 The agent's Windows tests need a Windows guest with a user signed in, and LocalSystem outside the agent's job: a
 process in that job cannot start one in the user's session. Build them with
-`cargo test --no-run --target aarch64-pc-windows-gnullvm`, copy the test executable into one folder of the guest
-beside the agent's `osmates-agent.exe`, which the tests start as the session helper, and start it with
+`cargo test --no-run --target aarch64-pc-windows-gnullvm`, copy the executable's test executable, the one it names for
+`src/main.rs`, into one folder of the guest beside the agent's `osmates-agent.exe`, which the tests start as the
+session helper, and start it with
 `Invoke-CimMethod -ClassName Win32_Process -MethodName Create` from `vm exec`, its output redirected to a file. The
 tests marked `#[ignore]` need the user's desktop, where Windows delivers a drop and a drag and
 `display::windows::set_mode_reads_back_the_source_mode` changes the display mode: run them with `--ignored` from
 `vm exec --desktop`. The accessibility tests among them open windows of their own, and two hang PowerShell forms for
-10 and 20 seconds, then end them ([ADR-0058](docs/adr/0058-windows-accessibility-tree.md)).
+10 and 20 seconds, then end them ([ADR-0058](docs/adr/0058-windows-accessibility-tree.md)). The library's tests, for
+`src/lib.rs`, read the fuzz corpus from the checkout and run on the Mac.
 
 Suites that start `osmates mcp` first allow the test runner on their machine with `osmates agents allow <runner>
 --for 24h`, on every run: the runner is signed ad hoc, and Xcode changes its code. `IntegrationTests.AgentSafety` also
@@ -504,6 +506,15 @@ with `swift test --package-path Packages/OSMatesKit --filter FuzzTests/replays` 
 `make fuzz`. A fixed finding's input joins the corpus as `crash-<12 hex digits>`, which is never rewritten;
 `OSMATES_FUZZ_WRITE_SEEDS=1 swift test --package-path Packages/OSMatesKit --filter FuzzTests/writesSeeds` writes the
 `seed-*` files again once a target's encoding changes.
+
+The guest agent's targets, `agent_*`, live in `osmates-agent/fuzz`, a cargo-fuzz crate on the nightly its
+`rust-toolchain.toml` pins, with their bodies in `osmates-agent/src/fuzzing.rs`. `make fuzz` installs cargo-fuzz into
+`.build/cargo-fuzz` and that nightly through rustup, and runs them after the Swift targets; `make fuzz-agent` runs only
+the agent's targets and `make fuzz-swift` only the Swift ones. `make fuzz FUZZ_TARGETS=agent_gitignore` runs one, and
+its findings land in `.build/fuzz/agent/findings/<target>/`; `make fuzz OSMATES_FUZZ_REPLAY=agent_<target>:<file>`
+runs one input again through `cargo fuzz run`. `cargo test` replays their corpus in
+`osmates-agent/fuzz/corpus` on the pinned stable, so `make test` and CI need no nightly;
+`OSMATES_FUZZ_WRITE_SEEDS=1 cargo test writes_seeds` in `osmates-agent` writes their seeds again.
 
 Signing uses the development team in `Configs/Shared.xcconfig`. To build without signing, run
 `make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO`, as CI does.

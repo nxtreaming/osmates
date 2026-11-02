@@ -1,0 +1,55 @@
+[package]
+name = "osmates-agent-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# A workspace of its own, on the nightly rust-toolchain.toml pins; nothing OSMates ships builds it (ADR-0103).
+[workspace]
+members = ["."]
+
+[dependencies]
+# The version scripts/fetch-libfuzzer.sh builds for the Swift targets.
+libfuzzer-sys = "=0.4.13"
+osmates-agent = { path = ".." }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "agent_frame"
+path = "fuzz_targets/agent_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "agent_helper_wire"
+path = "fuzz_targets/agent_helper_wire.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "agent_gitignore"
+path = "fuzz_targets/agent_gitignore.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "agent_dib"
+path = "fuzz_targets/agent_dib.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "agent_host_request"
+path = "fuzz_targets/agent_host_request.rs"
+test = false
+doc = false
+bench = false

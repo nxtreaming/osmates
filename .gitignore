@@ -14,5 +14,7 @@ xcuserdata/
 
 .DS_Store
 
-# Rust build output (osmates-agent)
+# Rust build output (osmates-agent), and what cargo-fuzz leaves beside its crate
 /osmates-agent/target/
+/osmates-agent/fuzz/target/
+/osmates-agent/fuzz/artifacts/
