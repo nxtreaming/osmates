@@ -20,7 +20,8 @@ pub const VALUE_CHARS: usize = 1024;
 pub const NATIVE_CHARS: usize = 64;
 const ID_CHARS: usize = 256;
 const APP_CHARS: usize = 256;
-// A row without a name takes the name of the first text listed this many levels below it at most.
+// A row without a name takes the name of the first text listed this many levels below it at most, else, once
+// its children end, of the first named button or link there.
 const NAMING_DEPTH: u32 = 3;
 
 // WAI-ARIA 1.2 role names; text, titlebar and thumb have no ARIA role.
@@ -346,7 +347,8 @@ pub trait Source {
     fn set_deadline(&mut self, deadline: Instant);
     // The elements a request walks at most; AX reads children in chunks within it.
     fn set_budget(&mut self, _elements: u32) {}
-    // AX names an unnamed row, tree item, list item or tab by the first text listed below it.
+    // AX names an unnamed row, tree item, list item or tab by the first text listed below it, else by the first named
+    // button or link.
     fn names_rows(&self) -> bool {
         false
     }
@@ -605,6 +607,16 @@ struct Frame<N> {
     listed: Option<usize>,
 }
 
+// A listed row without a name: the first text below it names it at once, the first named button or link once its
+// children end without one.
+struct Unnamed {
+    index: usize,
+    depth: u32,
+    control: Option<String>,
+    // The walk gave up on elements within NAMING_DEPTH levels below it, where a text may have been.
+    unfinished: bool,
+}
+
 struct Walker<'a, S: Source> {
     source: &'a mut S,
     refs: &'a mut Refs<S::Node>,
@@ -620,8 +632,8 @@ struct Walker<'a, S: Source> {
     stopped: bool,
     // The window handles of the roots this request walks.
     roots: HashSet<usize>,
-    // Listed rows without a name, by index and depth, waiting for the first text below them.
-    unnamed: Vec<(usize, u32)>,
+    // Listed rows without a name, waiting for one from below them.
+    unnamed: Vec<Unnamed>,
     // The error that ends the request, as a lock or a permission taken away during it.
     refused: Option<RpcError>,
 }
@@ -667,7 +679,7 @@ impl<S: Source> Walker<'_, S> {
             self.listing.pop();
             self.size = self.size.saturating_sub(Self::size_of(&element));
             let index = self.elements.len();
-            self.unnamed.retain(|(waiting, _)| *waiting != index);
+            self.unnamed.retain(|row| row.index != index);
         }
     }
 
@@ -729,28 +741,55 @@ impl<S: Source> Walker<'_, S> {
         read_once(self.source, node, props)
     }
 
-    // The first text listed within NAMING_DEPTH levels below an unnamed row names it, its bytes counted.
-    fn name_rows(&mut self, text: usize) {
-        let (depth, name) = (self.elements[text].depth, self.elements[text].name.clone());
-        let waiting: Vec<usize> = self
-            .unnamed
-            .iter()
-            .filter(|(_, row)| depth > *row && depth <= row + NAMING_DEPTH)
-            .map(|(index, _)| *index)
-            .collect();
-        for index in waiting {
-            let before = Self::size_of(&self.elements[index]);
-            let mut named = self.elements[index].clone();
-            named.name = name.clone();
-            let grows = Self::size_of(&named).saturating_sub(before);
-            if self.size.saturating_add(grows) > MAX_ANSWER {
-                self.stop(Truncation::Size);
+    // The first text listed within NAMING_DEPTH levels below an unnamed row names it, its bytes counted; a named button
+    // or link there is kept for when the row's children end.
+    fn name_rows(&mut self, listed: usize) {
+        let element = &self.elements[listed];
+        let (depth, name, text) = (
+            element.depth,
+            element.name.clone(),
+            element.role == Role::Text,
+        );
+        let mut named = Vec::new();
+        for row in &mut self.unnamed {
+            if depth <= row.depth || depth > row.depth + NAMING_DEPTH {
+                continue;
+            }
+            if text {
+                named.push(row.index);
+            } else if row.control.is_none() {
+                row.control = Some(name.clone());
+            }
+        }
+        for index in named {
+            self.unnamed.retain(|row| row.index != index);
+            if !self.rename(index, name.clone()) {
                 return;
             }
-            self.size += grows;
-            self.elements[index] = named;
-            self.unnamed.retain(|(waiting, _)| *waiting != index);
         }
+    }
+
+    // The walk gave up on elements from `depth` down; every row still waiting is above them.
+    fn unfinished(&mut self, depth: u32) {
+        for row in &mut self.unnamed {
+            if depth <= row.depth + NAMING_DEPTH {
+                row.unfinished = true;
+            }
+        }
+    }
+
+    fn rename(&mut self, index: usize, name: String) -> bool {
+        let before = Self::size_of(&self.elements[index]);
+        let mut named = self.elements[index].clone();
+        named.name = name;
+        let grows = Self::size_of(&named).saturating_sub(before);
+        if self.size.saturating_add(grows) > MAX_ANSWER {
+            self.stop(Truncation::Size);
+            return false;
+        }
+        self.size += grows;
+        self.elements[index] = named;
+        true
     }
 
     // Visits one element and lists it when it is worth listing; the frame to walk its children with, if any.
@@ -817,7 +856,10 @@ impl<S: Source> Walker<'_, S> {
             let index = self.list(element, entry, number)?;
             listed = Some(index);
             process = props.process;
-            if self.source.names_rows() && props.role == Role::Text && !name.trim().is_empty() {
+            if self.source.names_rows()
+                && matches!(props.role, Role::Text | Role::Button | Role::Link)
+                && !name.trim().is_empty()
+            {
                 self.name_rows(index);
             }
             if self.stopped {
@@ -832,6 +874,7 @@ impl<S: Source> Walker<'_, S> {
             if self.in_time() && matches!(self.source.first_child(&node), Ok(Some(_))) {
                 self.mark(listed, None, true);
                 self.truncated.get_or_insert(Truncation::Depth);
+                self.unfinished(children);
             }
             return None;
         }
@@ -843,7 +886,12 @@ impl<S: Source> Walker<'_, S> {
                 Role::Row | Role::Treeitem | Role::Listitem | Role::Tab
             )
         {
-            self.unnamed.push((index, depth));
+            self.unnamed.push(Unnamed {
+                index,
+                depth,
+                control: None,
+                unfinished: false,
+            });
         }
         Some(Frame {
             node,
@@ -859,8 +907,15 @@ impl<S: Source> Walker<'_, S> {
     }
 
     fn close(&mut self, frame: &Frame<S::Node>) {
-        if let Some(index) = frame.listed {
-            self.unnamed.retain(|(waiting, _)| *waiting != index);
+        let Some(index) = frame.listed else { return };
+        let Some(at) = self.unnamed.iter().position(|row| row.index == index) else {
+            return;
+        };
+        let row = self.unnamed.remove(at);
+        if let Some(name) = row.control
+            && !row.unfinished
+        {
+            self.rename(index, name);
         }
     }
 
@@ -919,6 +974,7 @@ impl<S: Source> Walker<'_, S> {
                 Err(fault) => {
                     let (listed, first) = (top.listed, top.cursor.is_none());
                     if let Some(frame) = stack.pop() {
+                        self.unfinished(frame.depth);
                         self.close(&frame);
                     }
                     self.failed(listed, first, fault);

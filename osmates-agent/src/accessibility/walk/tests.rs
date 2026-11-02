@@ -1710,6 +1710,14 @@ fn a_derived_name_is_dropped_at_the_size_limit() {
     let params = params(Scope::Screen);
     let elements = vec![listed("", 0), listed("mg04 alpha.txt", 1)];
     let size: usize = elements.iter().map(Walker::<FakeSource>::size_of).sum();
+    let waiting = || {
+        vec![Unnamed {
+            index: 0,
+            depth: 0,
+            control: None,
+            unfinished: false,
+        }]
+    };
     let mut walker = Walker {
         deadline: source.clock + Duration::from_secs(5),
         source: &mut source,
@@ -1724,7 +1732,7 @@ fn a_derived_name_is_dropped_at_the_size_limit() {
         truncated: None,
         stopped: false,
         roots: HashSet::new(),
-        unnamed: vec![(0, 0)],
+        unnamed: waiting(),
         refused: None,
     };
     walker.name_rows(1);
@@ -1737,13 +1745,87 @@ fn a_derived_name_is_dropped_at_the_size_limit() {
     assert!(walker.unnamed.is_empty());
 
     walker.elements[0].name.clear();
-    walker.unnamed = vec![(0, 0)];
+    walker.unnamed = waiting();
     walker.size = MAX_ANSWER - 4;
     walker.name_rows(1);
     assert_eq!(walker.elements[0].name, "");
     assert_eq!(walker.size, MAX_ANSWER - 4);
     assert_eq!(walker.truncated, Some(Truncation::Size));
     assert!(walker.stopped);
+
+    walker.elements[1].role = Role::Button;
+    walker.size = walker
+        .elements
+        .iter()
+        .map(Walker::<FakeSource>::size_of)
+        .sum();
+    let before = walker.size;
+    (walker.truncated, walker.stopped) = (None, false);
+    walker.unnamed = waiting();
+    walker.name_rows(1);
+    assert_eq!(
+        (walker.elements[0].name.as_str(), walker.size),
+        ("", before),
+        "a button names its row once the row's children end"
+    );
+    let row = Frame {
+        node: 0,
+        cursor: None,
+        before: None,
+        children: 1,
+        resumed: None,
+        depth: 1,
+        process: 10,
+        in_menu: false,
+        listed: Some(0),
+    };
+    walker.close(&row);
+    assert_eq!(walker.elements[0].name, "mg04 alpha.txt");
+    assert_eq!(
+        walker.size,
+        before + named - Walker::<FakeSource>::size_of(&listed("", 0))
+    );
+
+    walker.elements[0].name.clear();
+    walker.unnamed = waiting();
+    walker.size = MAX_ANSWER - 4;
+    walker.name_rows(1);
+    walker.close(&row);
+    assert_eq!(walker.elements[0].name, "");
+    assert_eq!(walker.size, MAX_ANSWER - 4);
+    assert_eq!(walker.truncated, Some(Truncation::Size));
+    assert!(walker.stopped);
+}
+
+#[test]
+fn rows_take_a_buttons_name_only_from_a_source_that_names_rows() {
+    let mut source = FakeSource::new(Instant::now());
+    let window = source.window(1, 10, "Settings", rect(0, 0, 600, 600));
+    source.focus = Some(window);
+    let mut item = button("", 10);
+    item.control_type = control::LIST_ITEM;
+    item.patterns = Patterns {
+        selection_item: true,
+        ..Default::default()
+    };
+    let item = source.add(Some(window), item);
+    source.add(Some(item), button("Appearance", 10));
+    let mut refs = Refs::new(1);
+    let tree = read(&mut source, &mut refs, &params(Scope::Focused));
+    assert_eq!(
+        names(&tree),
+        [(0, "Settings"), (1, ""), (2, "Appearance")],
+        "UI Automation's providers name their own items"
+    );
+
+    source.names_rows = true;
+    let tree = read(&mut source, &mut refs, &params(Scope::Focused));
+    assert_eq!(
+        names(&tree),
+        [(0, "Settings"), (1, "Appearance"), (2, "Appearance")]
+    );
+    assert_eq!(tree.elements[1].role, Role::Listitem);
+    assert_eq!(tree.elements[2].role, Role::Button);
 }
 
 #[test]

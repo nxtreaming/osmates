@@ -669,6 +669,316 @@ fn an_unnamed_row_takes_the_name_of_its_first_text() {
     );
 }
 
+fn sidebar(title: &str) -> (Fake, usize) {
+    let mut fake = Fake::new();
+    let app = fake.app(100, "System Settings");
+    let window = fake.window(app, title, frame(350.0, 112.0, 740.0, 625.0));
+    let outline = fake.control(
+        window,
+        "AXOutline",
+        "Sidebar",
+        frame(350.0, 210.0, 232.0, 527.0),
+    );
+    fake.focus(Some(app), None);
+    (fake, outline)
+}
+
+fn outline_row(fake: &mut Fake, outline: usize, frame: Frame) -> usize {
+    let row = fake.control(outline, "AXRow", "", frame);
+    fake.set_value(row, attribute::SUBROLE, Value::Text("AXOutlineRow".into()));
+    let mut rows = fake.elements[outline]
+        .values
+        .get(attribute::VISIBLE_ROWS)
+        .cloned()
+        .map(Value::into_elements)
+        .unwrap_or_default();
+    rows.push(row);
+    fake.list(outline, attribute::VISIBLE_ROWS, rows);
+    row
+}
+
+fn static_text(fake: &mut Fake, parent: usize, text: &str, frame: Frame) {
+    let element = fake.control(parent, "AXStaticText", "", frame);
+    fake.set_value(element, attribute::VALUE, Value::Text(text.into()));
+}
+
+// System Settings' sidebar on macOS 27.2 (26B123) as group run 8 read it, in points. Whether a cell holds the button
+// does not show in a listing, so General's row holds it directly and Appearance's through a cell.
+#[test]
+fn an_unnamed_row_without_text_takes_its_first_named_buttons_name() {
+    let (mut fake, outline) = sidebar("");
+    fake.elements[outline]
+        .settable
+        .insert(attribute::SELECTED_ROWS);
+    let general = outline_row(&mut fake, outline, frame(350.0, 442.0, 232.0, 32.0));
+    fake.set_value(general, attribute::SELECTED, Value::Flag(true));
+    let general_button = fake.control(
+        general,
+        "AXButton",
+        "General",
+        frame(367.0, 446.0, 78.5, 24.0),
+    );
+    fake.set_value(
+        general_button,
+        attribute::IDENTIFIER,
+        Value::Text("com.apple.settings.general".into()),
+    );
+    fake.elements[general_button].actions = vec![action::PRESS.into()];
+    let appearance = outline_row(&mut fake, outline, frame(350.0, 506.0, 232.0, 32.0));
+    fake.set_value(appearance, attribute::SELECTED, Value::Flag(false));
+    let cell = fake.control(appearance, "AXCell", "", frame(350.0, 506.0, 232.0, 32.0));
+    let appearance_button = fake.control(
+        cell,
+        "AXButton",
+        "Appearance",
+        frame(367.0, 510.0, 102.0, 24.0),
+    );
+    fake.set_value(
+        appearance_button,
+        attribute::IDENTIFIER,
+        Value::Text("com.apple.settings.appearance".into()),
+    );
+    fake.elements[appearance_button].actions = vec![action::PRESS.into()];
+    let mut ax = Ax::new(fake);
+    let tree = ax.read(Scope::Screen);
+    let at = tree
+        .elements
+        .iter()
+        .position(|element| element.role == Role::Treeitem && element.name == "Appearance")
+        .unwrap_or_else(|| panic!("{tree:#?}"));
+    let row = &tree.elements[at];
+    assert_eq!(
+        (row.native.as_str(), row.depth, row.bounds),
+        ("AXRow:AXOutlineRow", 2, Some([700, 1012, 464, 64]))
+    );
+    assert_eq!(row.actions, [Action::Invoke, Action::Select]);
+    let button = &tree.elements[at + 1];
+    assert_eq!(
+        (
+            button.role,
+            button.name.as_str(),
+            button.depth,
+            button.id.as_str()
+        ),
+        (
+            Role::Button,
+            "Appearance",
+            3,
+            "com.apple.settings.appearance"
+        )
+    );
+    let general_row = tree
+        .elements
+        .iter()
+        .find(|element| element.role == Role::Treeitem && element.name == "General")
+        .unwrap_or_else(|| panic!("{tree:#?}"));
+    assert!(general_row.states.contains(&State::Selected));
+    let reference = row.reference.clone();
+    assert_eq!(
+        ax.refs.find(&reference).unwrap().1.name,
+        "",
+        "the ref keeps the row's own name"
+    );
+    let result = ax.act(&reference, Action::Invoke, None).unwrap();
+    assert_eq!(result.pattern, Pattern::SelectionItem);
+    let read_again = result.element.unwrap();
+    assert_eq!(
+        (read_again.reference.as_str(), read_again.name.as_str()),
+        (reference.as_str(), ""),
+        "not stale, and read again without the derived name"
+    );
+    assert_eq!(
+        ax.fake().set,
+        [(
+            outline,
+            attribute::SELECTED_ROWS,
+            Setting::Elements(vec![appearance])
+        )]
+    );
+}
+
+#[test]
+fn a_text_below_a_row_names_it_before_a_button() {
+    let (mut fake, outline) = sidebar("Music");
+    let song = outline_row(&mut fake, outline, frame(350.0, 220.0, 232.0, 32.0));
+    let cell = fake.control(song, "AXCell", "", frame(350.0, 220.0, 232.0, 32.0));
+    fake.control(cell, "AXButton", "Play", frame(355.0, 224.0, 24.0, 24.0));
+    static_text(&mut fake, cell, "Song", frame(385.0, 224.0, 150.0, 24.0));
+    let network = outline_row(&mut fake, outline, frame(350.0, 252.0, 232.0, 32.0));
+    static_text(
+        &mut fake,
+        network,
+        "Wi-Fi",
+        frame(367.0, 256.0, 100.0, 24.0),
+    );
+    fake.control(
+        network,
+        "AXButton",
+        "Details",
+        frame(520.0, 256.0, 50.0, 24.0),
+    );
+    let mut ax = Ax::new(fake);
+    let tree = ax.read(Scope::Screen);
+    let rows: Vec<_> = tree
+        .elements
+        .iter()
+        .filter(|element| element.depth >= 2)
+        .map(|element| (element.depth, element.role, element.name.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (2, Role::Treeitem, "Song"),
+            (3, Role::Button, "Play"),
+            (3, Role::Text, "Song"),
+            (2, Role::Treeitem, "Wi-Fi"),
+            (3, Role::Text, "Wi-Fi"),
+            (3, Role::Button, "Details"),
+        ]
+    );
+}
+
+#[test]
+fn a_button_names_no_row_past_the_naming_depth_or_without_a_name() {
+    let (mut fake, outline) = sidebar("Rows");
+    let mut parent = outline_row(&mut fake, outline, frame(350.0, 220.0, 232.0, 32.0));
+    for name in ["a", "b", "c"] {
+        parent = fake.control(parent, "AXGroup", name, frame(350.0, 220.0, 232.0, 32.0));
+    }
+    fake.control(parent, "AXButton", "Deep", frame(360.0, 224.0, 40.0, 24.0));
+    let untitled = outline_row(&mut fake, outline, frame(350.0, 252.0, 232.0, 32.0));
+    fake.control(untitled, "AXButton", "", frame(360.0, 256.0, 24.0, 24.0));
+    fake.control(untitled, "AXImage", "", frame(390.0, 256.0, 24.0, 24.0));
+    let docs = outline_row(&mut fake, outline, frame(350.0, 284.0, 232.0, 32.0));
+    fake.control(docs, "AXLink", "Docs", frame(360.0, 288.0, 60.0, 24.0));
+    let network = outline_row(&mut fake, outline, frame(350.0, 316.0, 232.0, 32.0));
+    fake.control(
+        network,
+        "AXDisclosureTriangle",
+        "",
+        frame(352.0, 320.0, 12.0, 24.0),
+    );
+    for (name, x) in [("Wi-Fi", 367.0), ("Details", 520.0)] {
+        fake.control(network, "AXButton", name, frame(x, 320.0, 50.0, 24.0));
+    }
+    let mut parent = outline_row(&mut fake, outline, frame(350.0, 348.0, 232.0, 32.0));
+    for name in ["d", "e"] {
+        parent = fake.control(parent, "AXGroup", name, frame(350.0, 348.0, 232.0, 32.0));
+    }
+    fake.control(parent, "AXButton", "Three", frame(360.0, 352.0, 40.0, 24.0));
+    let mut ax = Ax::new(fake);
+    let tree = ax.read(Scope::Screen);
+    let rows: Vec<_> = tree
+        .elements
+        .iter()
+        .filter(|element| element.role == Role::Treeitem)
+        .map(|element| element.name.as_str())
+        .collect();
+    assert_eq!(rows, ["", "", "Docs", "Wi-Fi", "Three"], "{tree:#?}");
+    assert_eq!(
+        named(&tree, "Deep").depth,
+        6,
+        "four listed levels below its row"
+    );
+    assert_eq!(named(&tree, "Docs").depth, 2);
+    let three = tree
+        .elements
+        .iter()
+        .find(|element| element.role == Role::Button && element.name == "Three")
+        .unwrap_or_else(|| panic!("{tree:#?}"));
+    assert_eq!(three.depth, 5, "three listed levels below its row");
+}
+
+#[test]
+fn a_row_the_walk_does_not_finish_takes_no_buttons_name() {
+    let build = || {
+        let (mut fake, outline) = sidebar("Settings");
+        let row = outline_row(&mut fake, outline, frame(350.0, 220.0, 232.0, 32.0));
+        fake.control(
+            row,
+            "AXButton",
+            "Appearance",
+            frame(367.0, 224.0, 102.0, 24.0),
+        );
+        let image = fake.control(row, "AXImage", "x", frame(480.0, 224.0, 24.0, 24.0));
+        (fake, image)
+    };
+    let row = |tree: &Tree| {
+        tree.elements
+            .iter()
+            .find(|element| element.role == Role::Treeitem)
+            .cloned()
+            .unwrap_or_else(|| panic!("{tree:#?}"))
+    };
+
+    let (fake, _) = build();
+    let mut ax = Ax::new(fake);
+    let whole = ax.read(Scope::Screen);
+    assert_eq!(row(&whole).name, "Appearance");
+    assert_eq!(
+        whole.elements.last().map(|element| element.name.as_str()),
+        Some("x"),
+        "the image is walked last"
+    );
+    let mut fewer = params(Scope::Screen);
+    fewer.max_elements = whole.walked - 1;
+    let stopped = ax.tree(&fewer).unwrap();
+    assert_eq!(stopped.truncated, Some(Truncation::Elements));
+    assert_eq!(row(&stopped).name, "", "the walk stopped inside the row");
+    assert_eq!(named(&stopped, "Appearance").role, Role::Button);
+
+    let (mut fake, image) = build();
+    fake.failing.insert(image, error::CANNOT_COMPLETE);
+    let mut ax = Ax::new(fake);
+    let faulted = ax.read(Scope::Screen);
+    let cut = row(&faulted);
+    assert_eq!(cut.name, "", "a child's read failed");
+    assert!(
+        cut.states.contains(&State::Unresponsive) && cut.cut,
+        "{cut:?}"
+    );
+    assert_eq!(named(&faulted, "Appearance").role, Role::Button);
+    assert_eq!(faulted.truncated, None);
+
+    let (mut fake, outline) = sidebar("Settings");
+    let wrapped = outline_row(&mut fake, outline, frame(350.0, 220.0, 232.0, 32.0));
+    let cell = fake.control(wrapped, "AXCell", "", frame(350.0, 220.0, 232.0, 32.0));
+    fake.control(
+        cell,
+        "AXButton",
+        "Appearance",
+        frame(367.0, 224.0, 102.0, 24.0),
+    );
+    let image = fake.control(cell, "AXImage", "x", frame(480.0, 224.0, 24.0, 24.0));
+    fake.failing.insert(image, error::CANNOT_COMPLETE);
+    let mut ax = Ax::new(fake);
+    let in_cell = ax.read(Scope::Screen);
+    assert_eq!(
+        row(&in_cell).name,
+        "",
+        "a read failed in the row's unlisted cell"
+    );
+    assert_eq!(named(&in_cell, "Appearance").depth, 3);
+
+    let (mut fake, outline) = sidebar("Music");
+    let song = outline_row(&mut fake, outline, frame(350.0, 220.0, 232.0, 32.0));
+    fake.control(song, "AXButton", "Play", frame(355.0, 224.0, 24.0, 24.0));
+    let track = fake.control(song, "AXGroup", "Track", frame(385.0, 224.0, 150.0, 24.0));
+    static_text(&mut fake, track, "Song", frame(385.0, 224.0, 150.0, 24.0));
+    let mut ax = Ax::new(fake);
+    assert_eq!(row(&ax.read(Scope::Screen)).name, "Song");
+    let mut shallow = params(Scope::Screen);
+    shallow.max_depth = 3;
+    let deep_cut = ax.tree(&shallow).unwrap();
+    assert_eq!(deep_cut.truncated, Some(Truncation::Depth));
+    assert_eq!(
+        row(&deep_cut).name,
+        "",
+        "the text below the group was past the depth"
+    );
+    assert!(named(&deep_cut, "Track").cut);
+}
+
 #[test]
 fn windows_take_the_order_of_the_window_list() {
     let mut fake = Fake::new();
