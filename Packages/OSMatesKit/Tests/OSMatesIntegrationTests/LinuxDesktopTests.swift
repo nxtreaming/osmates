@@ -1,0 +1,528 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import OSMatesDomain
+import Synchronization
+import Testing
+
+// LX-03: desktop machines for computer use, one guest at a time, each deleted at its end (ADR-0136). Xfce on X11 is the
+// product row, made from the catalog with no step by hand; GNOME on Ubuntu 26.04 and KDE Plasma on Fedora 44, both on
+// Wayland, are made through the user-data fixtures, and a desktop there that keeps its mode is a known issue with what
+// was measured. The MCP rows read the screen and click and type in the guest only, never on the Mac.
+extension IntegrationTests {
+    @Suite(.serialized) struct LinuxDesktop {
+        let environment = IntegrationEnvironment.current
+
+        static let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(
+            path: "Fixtures", directoryHint: .isDirectory)
+        static let account = "osmates"
+        static let activeSession = "loginctl show-session \"$(loginctl show-seat seat0 -p ActiveSession --value)\""
+
+        static var decoder: JSONDecoder {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return decoder
+        }
+
+        struct Created {
+            var machine: MachineConfiguration
+            var steps: [CreationStep]
+            var seconds: Double
+            var setUpWorkerFound: Bool
+            var windows: Int
+        }
+
+        final class Finished: Sendable {
+            private let value = Mutex(false)
+
+            var isSet: Bool { value.withLock { $0 } }
+
+            func set() {
+                value.withLock { $0 = true }
+            }
+        }
+
+        // `vm create` in a task of its own while the library's listing gives the creation's steps and the install
+        // worker's windows on the Mac's screen.
+        func create(_ arguments: [String], name: String, timeout: Duration, in environment: IntegrationEnvironment)
+            async throws -> Created
+        {
+            let started = ContinuousClock.now
+            let finished = Finished()
+            let creating = Task.detached {
+                defer { finished.set() }
+                return try IntegrationEnvironment.run(
+                    environment.cli, ["vm", "create", name, "--json"] + arguments, timeout: timeout)
+            }
+            var steps: [CreationStep] = []
+            var setUpWorkerFound = false
+            var windows = 0
+            while !finished.isSet {
+                if let creation = try? environment.listing().creations.first(where: { $0.name == name }),
+                    case .inProgress(let step, _) = creation.state
+                {
+                    if steps.last != step {
+                        steps.append(step)
+                    }
+                    for worker in environment.workers(of: creation.id) {
+                        if case .installingDesktop = step {
+                            setUpWorkerFound = true
+                        }
+                        windows = max(windows, IntegrationTests.StartAtLogin.windows(of: worker))
+                    }
+                }
+                try await Task.sleep(for: .seconds(1))
+            }
+            let json = try await creating.value
+            let machine = try Self.decoder.decode(MachineConfiguration.self, from: Data(json.utf8))
+            let seconds = Double((ContinuousClock.now - started).components.seconds)
+            return Created(
+                machine: machine, steps: steps, seconds: seconds, setUpWorkerFound: setUpWorkerFound, windows: windows)
+        }
+
+        func screenshot(of name: String, in environment: IntegrationEnvironment) throws -> CGImage {
+            let file = environment.workDirectory.appending(path: "\(name).png")
+            try environment.run(environment.cli, "vm", "screenshot", name, "--output", file.path)
+            let source = try #require(CGImageSourceCreateWithURL(file as CFURL, nil))
+            return try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        }
+
+        // Most pixels of the outer `columns` on both sides are not black: the desktop reaches the edges, without a
+        // pillarbox around a smaller mode.
+        static func edgesDrawn(_ image: CGImage, columns: Int = 8) -> Bool {
+            let (width, height) = (image.width, image.height)
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            guard
+                let context = CGContext(
+                    data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            var drawn = 0
+            for y in 0..<height {
+                for x in Array(0..<columns) + Array((width - columns)..<width) {
+                    let index = (y * width + x) * 4
+                    if pixels[index] > 8 || pixels[index + 1] > 8 || pixels[index + 2] > 8 {
+                        drawn += 1
+                    }
+                }
+            }
+            return drawn * 10 >= height * columns * 2 * 9
+        }
+
+        func guest(_ name: String, _ script: String, in environment: IntegrationEnvironment) throws -> String {
+            try environment.guestOutput(name, "sh", "-c", script)
+        }
+
+        func desktop(_ name: String, _ script: String, in environment: IntegrationEnvironment) throws -> String {
+            try environment.guestOutput(name, options: ["--desktop"], "sh", "-c", script)
+        }
+
+        // MARK: - Xfce on X11
+
+        @Test(.timeLimit(.minutes(45))) func xfce() async throws {
+            let environment = try #require(environment)
+            let name = "lx03-xfce-\(UUID().uuidString.prefix(6).lowercased())"
+            defer { environment.remove(name) }
+            let created = try await create(
+                [
+                    "--image", "debian-13-desktop", "--user", Self.account, "--memory", "4G", "--user-data",
+                    Self.fixtures.appending(path: "desktop-zenity.yaml").path,
+                ], name: name, timeout: .seconds(2700), in: environment)
+            print("LX-03 Xfce creation: \(created.seconds) s, steps \(created.steps.map(\.description))")
+            let machine = created.machine
+            #expect(machine.source?.image == "debian-13-desktop")
+            #expect(machine.display == DisplaySpec(width: 1280, height: 800))
+            #expect(created.setUpWorkerFound, "the set-up's worker, looked for while the desktop installs")
+            #expect(created.windows == 0, "the set-up's worker opens no window")
+            #expect(created.steps.contains(.installingDesktop(fraction: 1)), "\(created.steps)")
+            // finishing lasts less than one sample; the unit tests prove the order through it.
+            #expect(
+                [CreationStep.finishing, .installingDesktop(fraction: 1)].contains(created.steps.last),
+                "\(created.steps)")
+            #expect(created.seconds < 15 * 60, "with the image cached")
+            let info = try environment.info(of: name)
+            #expect(info.status.state == .stopped)
+            #expect(try #require(info.disk).allocated < 4_000_000_000, "\(String(describing: info.disk))")
+
+            let started = ContinuousClock.now
+            try environment.run(environment.cli, "vm", "start", name, "--no-window", "--wait", "agent")
+            let signedIn = try await environment.eventually(timeout: .seconds(90)) {
+                try environment.info(of: name).agent?.session?.user == Self.account
+            }
+            #expect(signedIn, "the account's session within 90 s")
+            print("LX-03 Xfce start to the account's session: \((ContinuousClock.now - started).components.seconds) s")
+            try checkTheSession(of: name, in: environment)
+            try await checkTheAgentAtTheScreen(of: name, in: environment)
+            try await checkTheAccessibilityBus(of: name, in: environment)
+            try await checkLockAndLogOut(of: name, in: environment)
+            try await checkResize(of: name, in: environment)
+            try await environment.stopsAndWaits(name)
+            try environment.run(environment.cli, "vm", "start", name, "--no-window", "--wait", "agent")
+            #expect(
+                try await environment.eventually(timeout: .seconds(90)) {
+                    try desktop(name, "xrandr --current | head -1", in: environment).contains("current 1600 x 900")
+                }, "back at 1600 x 900 after a stop and a start")
+            try await environment.stopsAndWaits(name)
+
+            let run = try environment.run(environment.cli, "run", "--desktop", name, "--", "id", "-un")
+            #expect(run.split(separator: "\n").contains(Substring(Self.account)), "\(run)")
+        }
+
+        func checkTheSession(of name: String, in environment: IntegrationEnvironment) throws {
+            let session = try guest(
+                name,
+                "\(Self.activeSession) -p Type -p Class -p Name",
+                in: environment)
+            #expect(session.contains("Type=x11") && session.contains("Class=user"), "\(session)")
+            #expect(try guest(name, "getent shadow \(Self.account) | cut -d: -f2", in: environment) == "*")
+            let unit = try guest(name, "journalctl -b -u osmates-desktop-setup.service --no-pager", in: environment)
+            #expect(unit.contains("skipped, unmet condition check"), "\(unit)")
+            #expect(
+                try guest(name, "journalctl -b --no-pager | grep -c 'ordering cycle' || true", in: environment) == "0")
+            let cloudInit = try guest(
+                name, "timeout 120 cloud-init status --wait | sed -n 's/^status: //p'", in: environment)
+            #expect(cloudInit == "done", "\(cloudInit)")
+            let lockers = try guest(
+                name,
+                "dpkg-query -W -f='${Package} ${Status}\\n' light-locker xfce4-screensaver xscreensaver "
+                    + "mate-screensaver 2>/dev/null | grep -c 'install ok installed' || true", in: environment)
+            #expect(lockers == "0")
+            #expect(
+                try guest(
+                    name, "pgrep -c -f '[l]ight-locker|[x]fce4-screensaver|[x]screensaver' || true", in: environment)
+                    == "0")
+            let xset = try desktop(name, "xset q", in: environment)
+            #expect(xset.contains("timeout:  0") && xset.contains("DPMS is Disabled"), "\(xset)")
+            #expect(try guest(name, "systemctl is-enabled suspend.target || true", in: environment) == "masked")
+            let suspend = try guest(
+                name,
+                "busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanSuspend",
+                in: environment)
+            #expect(suspend.contains("\"no\""), "\(suspend)")
+            #expect(try guest(name, "systemctl is-enabled apt-daily.timer || true", in: environment) == "enabled")
+        }
+
+        func checkTheAgentAtTheScreen(of name: String, in environment: IntegrationEnvironment) async throws {
+            let session = try MCPSession(environment: environment, machine: name)
+            defer { session.close() }
+            #expect(try await screenFinds("Applications", on: name, session: session, in: environment) != nil)
+            _ = try await checkTheDialog(on: name, session: session, in: environment)
+
+            let who = try desktop(name, "id -un; echo $DISPLAY", in: environment)
+            #expect(who == "\(Self.account)\n:0", "\(who)")
+            let root = environment.failure(["vm", "exec", name, "--desktop", "--user", "root", "--", "true"])
+            #expect(root?.contains(Self.account) == true, "\(root ?? "it ran")")
+            _ = try guest(name, "systemctl stop lightdm", in: environment)
+            let nobody = environment.failure(["vm", "exec", name, "--desktop", "--", "true"])
+            #expect(nobody?.contains("Nobody is signed in") == true, "\(nobody ?? "it ran")")
+            _ = try guest(name, "systemctl start lightdm", in: environment)
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    try environment.info(of: name).agent?.session?.user == Self.account
+                })
+        }
+
+        // zenity's entry as an agent works it over `osmates mcp`. With `typingFirst`, the answer is whether keys typed
+        // before any click reached it (probe 3); Select All then replaces them.
+        func checkTheDialog(
+            on name: String, typingFirst: Bool = false, session: MCPSession, in environment: IntegrationEnvironment
+        ) async throws -> Bool? {
+            let (prompt, typed, early) = ("lx03 click and type", "hello from lx03", "typed before a click")
+            let started = try session.call(
+                "vm_exec",
+                [
+                    "vm": name, "desktop": true, "background": true,
+                    "argv": ["zenity", "--entry", "--title", "LX03", "--text", prompt],
+                ])
+            let job = try #require(
+                (started["structuredContent"] as? [String: Any])?["job"] as? String, "\(MCPSession.text(of: started))")
+            _ = try session.call("screen_wait", ["vm": name, "until": "changed", "timeout_seconds": 10])
+            guard let shown = try await screenFinds(prompt, on: name, session: session, in: environment) else {
+                Issue.record("the dialog's prompt on the screen")
+                return nil
+            }
+            let inTheDialog: (CGRect) -> Bool = { $0.midY > shown.maxY }
+            var keysWithoutAClick: Bool?
+            if typingFirst {
+                _ = try session.call("type_text", ["vm": name, "text": early])
+                keysWithoutAClick =
+                    try await screenLine(early, on: name, session: session, in: environment, where: inTheDialog) != nil
+            }
+            try act(session, name, ["action": "left_click", "coordinate": [shown.midX, shown.maxY + 30]])
+            try act(session, name, ["action": "key", "text": "ctrl+a"])
+            _ = try session.call("type_text", ["vm": name, "text": typed])
+            #expect(
+                try await screenLine(typed, on: name, session: session, in: environment, where: inTheDialog) != nil,
+                "the typed text in the entry")
+            guard try await click("OK", on: name, session: session, in: environment, where: inTheDialog) else {
+                Issue.record("the dialog's OK on the screen")
+                return keysWithoutAClick
+            }
+            let output = try await jobOutput(job, session: session, in: environment)
+            #expect(output.contains(typed) && !output.contains(early), "\(output)")
+            return keysWithoutAClick
+        }
+
+        func act(_ session: MCPSession, _ name: String, _ action: [String: Any]) throws {
+            let result = try session.call("input_actions", ["vm": name, "actions": [action]])
+            #expect(result["isError"] as? Bool != true, "\(result)")
+        }
+
+        // A click on `word` in the first line that holds it, at the word's share of the line's characters: OCR may read
+        // neighbours, such as the panel's clock and the account's name or two buttons, as one line.
+        func click(
+            _ word: String, on name: String, session: MCPSession, in environment: IntegrationEnvironment,
+            where accepted: (CGRect) -> Bool = { _ in true }
+        ) async throws -> Bool {
+            guard let line = try await screenLine(word, on: name, session: session, in: environment, where: accepted),
+                let range = line.words.range(of: word)
+            else { return false }
+            let start = line.words.distance(from: line.words.startIndex, to: range.lowerBound)
+            let middle = (Double(start) + Double(word.count) / 2) / Double(line.words.count)
+            try act(
+                session, name,
+                ["action": "left_click", "coordinate": [line.box.minX + line.box.width * middle, line.box.midY]])
+            return true
+        }
+
+        // The box of the first line that holds `text`, within 30 seconds.
+        func screenFinds(
+            _ text: String, on name: String, session: MCPSession, in environment: IntegrationEnvironment
+        ) async throws -> CGRect? {
+            try await screenLine(text, on: name, session: session, in: environment)?.box
+        }
+
+        func screenLine(
+            _ text: String, on name: String, session: MCPSession, in environment: IntegrationEnvironment,
+            where accepted: (CGRect) -> Bool = { _ in true }
+        ) async throws -> (words: String, box: CGRect)? {
+            var found: (words: String, box: CGRect)?
+            _ = try await environment.eventually(timeout: .seconds(30)) {
+                let read = try session.call("screen_text", ["vm": name])
+                let lines =
+                    ((read["structuredContent"] as? [String: Any])?["lines"] as? [String: Any])?["guest_data"]
+                    as? [[String: Any]] ?? []
+                for line in lines {
+                    guard let words = line["text"] as? String, words.contains(text),
+                        let box = line["box"] as? [Double], box.count == 4
+                    else { continue }
+                    let rect = CGRect(x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1])
+                    guard accepted(rect) else { continue }
+                    found = (words, rect)
+                    return true
+                }
+                return false
+            }
+            return found
+        }
+
+        func jobOutput(_ job: String, session: MCPSession, in environment: IntegrationEnvironment) async throws
+            -> String
+        {
+            var output = ""
+            _ = try await environment.eventually(timeout: .seconds(30)) {
+                let status = try session.call("job_status", ["job": job, "wait_seconds": 5])
+                let state = (status["structuredContent"] as? [String: Any])?["state"] as? String
+                guard state != "running" else { return false }
+                output = MCPSession.text(of: try session.call("job_output", ["job": job]))
+                return true
+            }
+            return output
+        }
+
+        // IsEnabled, and the registry's applications as the session's user reads them over the bus's address.
+        func checkTheAccessibilityBus(of name: String, in environment: IntegrationEnvironment) async throws {
+            // The session's autostart sets IsEnabled after the panel and xfdesktop start, after the host sees the sign-in.
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    (try? desktop(
+                        name, "busctl --user get-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled",
+                        in: environment)) == "b true"
+                }, "IsEnabled")
+            let names = """
+                address=$(busctl --user call org.a11y.Bus /org/a11y/bus org.a11y.Bus GetAddress | sed 's/^s "//; s/"$//')
+                set -- $(busctl --address="$address" call org.a11y.atspi.Registry /org/a11y/atspi/accessible/root \\
+                    org.a11y.atspi.Accessible GetChildren | tr -d '"')
+                echo "children $2"
+                shift 2
+                while [ $# -ge 2 ]; do
+                    busctl --address="$address" get-property "$1" "$2" org.a11y.atspi.Accessible Name 2>/dev/null || true
+                    shift 2
+                done
+                """
+            var applications = ""
+            _ = try await environment.eventually(timeout: .seconds(30)) {
+                applications = (try? desktop(name, names, in: environment)) ?? ""
+                return applications.contains("xfce4-panel") && applications.contains("xfdesktop")
+            }
+            #expect(!applications.hasPrefix("children 0"), "the registry lists applications: \(applications)")
+            #expect(applications.contains("xfce4-panel") && applications.contains("xfdesktop"), "\(applications)")
+            _ = try environment.detach(name, ["firefox-esr"], options: ["--desktop"])
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try desktop(name, names, in: environment).lowercased().contains("firefox")
+                }, "Firefox on the bus")
+            _ = try? guest(name, "pkill -f firefox-esr", in: environment)
+        }
+
+        func checkLockAndLogOut(of name: String, in environment: IntegrationEnvironment) async throws {
+            try environment.run(environment.cli, "vm", "key", name, "ctrl+alt+l")
+            try await checkStillUnlocked(name, after: "ctrl+alt+l", in: environment)
+            try await lockFromTheUserMenu(of: name, in: environment)
+            try await checkStillUnlocked(name, after: "the user menu's Lock Screen", in: environment)
+
+            _ = try environment.detach(name, ["xfce4-session-logout", "--logout"], options: ["--desktop"])
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try environment.run(environment.cli, "vm", "info", name).contains("the login screen shows")
+                })
+            let refused = environment.failure(["vm", "exec", name, "--desktop", "--", "id", "-un"])
+            #expect(refused?.contains("signs in by itself at its next start") == true, "\(refused ?? "it ran")")
+            let pending = try Self.decoder.decode(
+                DisplayResizeResult.self,
+                from: Data(environment.run(environment.cli, "vm", "resize", name, "1440x900", "--json").utf8))
+            #expect(pending.outcome == .pending(reason: .noDesktop), "\(pending)")
+            _ = try guest(name, "systemctl restart lightdm", in: environment)
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try desktop(name, "xrandr --current | head -1", in: environment).contains("current 1440 x 900")
+                }, "the waiting resize ran at the sign-in")
+            try environment.run(environment.cli, "vm", "resize", name, "1280x800")
+        }
+
+        func checkStillUnlocked(_ name: String, after lock: String, in environment: IntegrationEnvironment)
+            async throws
+        {
+            try await Task.sleep(for: .seconds(30))
+            let locked = try guest(
+                name, "\(Self.activeSession) -p LockedHint",
+                in: environment)
+            #expect(locked == "LockedHint=no", "\(lock): \(locked)")
+            #expect(try environment.screenText(of: name).contains("Applications"), "\(lock)")
+        }
+
+        // The panel's user menu, opened by the account's name as an agent finds it.
+        func lockFromTheUserMenu(of name: String, in environment: IntegrationEnvironment) async throws {
+            let session = try MCPSession(environment: environment, machine: name)
+            defer { session.close() }
+            guard try await click(Self.account, on: name, session: session, in: environment, where: { $0.midY < 40 })
+            else {
+                Issue.record("the account's name in the panel")
+                return
+            }
+            let lock = try await screenFinds("Lock Screen", on: name, session: session, in: environment)
+            print("LX-03 Xfce user menu: \(try environment.screenText(of: name))")
+            guard let lock else {
+                Issue.record("Lock Screen in the user menu")
+                try environment.run(environment.cli, "vm", "key", name, "esc")
+                return
+            }
+            try act(session, name, ["action": "left_click", "coordinate": [lock.midX, lock.midY]])
+        }
+
+        func checkResize(of name: String, in environment: IntegrationEnvironment) async throws {
+            let started = ContinuousClock.now
+            let shown = try Self.decoder.decode(
+                DisplayResizeResult.self,
+                from: Data(environment.run(environment.cli, "vm", "resize", name, "1600x900", "--json").utf8))
+            #expect(shown.outcome == .shown, "\(shown)")
+            #expect(ContinuousClock.now - started < .seconds(5))
+            #expect(try desktop(name, "xrandr --current | head -1", in: environment).contains("current 1600 x 900"))
+            let shot = try screenshot(of: name, in: environment)
+            #expect(shot.width == 1600 && shot.height == 900)
+            #expect(Self.edgesDrawn(shot), "the desktop reaches both edges")
+            #expect(try environment.screenText(of: name).contains("Applications"))
+            try await Task.sleep(for: .seconds(10))
+            #expect(try desktop(name, "xrandr --current | head -1", in: environment).contains("current 1600 x 900"))
+            let odd = environment.failure(["vm", "resize", name, "1603x900"])
+            #expect(odd?.contains("in steps of 8") == true, "\(odd ?? "it took 1603")")
+        }
+
+        // MARK: - GNOME and KDE Plasma on Wayland
+
+        enum WaylandRow: String, CaseIterable, Sendable {
+            case gnome, kde
+
+            var image: String { self == .gnome ? "ubuntu-26.04" : "fedora-44" }
+            var fixture: String { "desktop-\(rawValue).yaml" }
+
+            // OSMATES_LINUX_DESKTOP_ROWS=gnome or kde runs one row, so that each fits a lane hold.
+            static var selected: [WaylandRow] {
+                let named = ProcessInfo.processInfo.environment["OSMATES_LINUX_DESKTOP_ROWS"]?.split(separator: ",")
+                return named.map { names in allCases.filter { names.contains(Substring($0.rawValue)) } } ?? allCases
+            }
+        }
+
+        // Probe 3's runs: the time to a session, the display manager, the session's type and user, first-login windows,
+        // lock or blank after 10 idle minutes, the dialog, the resize and the power key's stop.
+        @Test(.timeLimit(.minutes(75)), arguments: WaylandRow.selected)
+        func wayland(_ row: WaylandRow) async throws {
+            let environment = try #require(environment)
+            let name = "lx03-\(row.rawValue)-\(UUID().uuidString.prefix(6).lowercased())"
+            defer { environment.remove(name) }
+            let created = try await create(
+                [
+                    "--image", row.image, "--user", Self.account, "--memory", "6G", "--display", "1280x800",
+                    "--user-data", Self.fixtures.appending(path: row.fixture).path,
+                ], name: name, timeout: .seconds(600), in: environment)
+            print("LX-03 \(row.rawValue) creation: \(created.seconds) s")
+            let started = ContinuousClock.now
+            // The fixture installs the desktop before cloud-final installs the agent, then reboots.
+            try environment.run(environment.cli, "vm", "start", name, "--no-window")
+            let signedIn = try await environment.eventually(timeout: .seconds(2400), every: .seconds(10)) {
+                try environment.info(of: name).agent?.session?.user == Self.account
+            }
+            print("LX-03 \(row.rawValue) start to a session: \((ContinuousClock.now - started).components.seconds) s")
+            #expect(signedIn, "\(row.rawValue): the account's session")
+            guard signedIn else { return }
+            let manager = try guest(
+                name, "systemctl status display-manager.service --no-pager | head -3", in: environment)
+            print("LX-03 \(row.rawValue) display manager: \(manager)")
+            let seat = try guest(
+                name,
+                "\(Self.activeSession) -p Type -p Name; id -u \(Self.account)",
+                in: environment)
+            #expect(seat.contains("Type=wayland") && seat.contains("Name=\(Self.account)"), "\(seat)")
+            print("LX-03 \(row.rawValue) session: \(seat)")
+            print("LX-03 \(row.rawValue) first screen: \(try environment.screenText(of: name))")
+            #expect(try desktop(name, "echo $WAYLAND_DISPLAY", in: environment).isEmpty == false)
+
+            let session = try MCPSession(environment: environment, machine: name)
+            defer { session.close() }
+            let keysWithoutAClick = try await checkTheDialog(
+                on: name, typingFirst: true, session: session, in: environment)
+            print(
+                "LX-03 \(row.rawValue) the dialog takes keys without a click: "
+                    + "\(keysWithoutAClick.map { "\($0)" } ?? "the dialog did not show")")
+
+            try environment.run(environment.cli, "vm", "resize", name, "1600x900")
+            for (wait, sleep) in [(2, 2), (5, 3)] {
+                try await Task.sleep(for: .seconds(sleep))
+                let shot = try screenshot(of: name, in: environment)
+                print(
+                    "LX-03 \(row.rawValue) \(wait) s after 1600x900: \(shot.width)x\(shot.height), edges drawn "
+                        + "\(Self.edgesDrawn(shot))")
+            }
+            let mode =
+                row == .kde
+                ? try? desktop(name, "kscreen-doctor -o", in: environment)
+                : try? desktop(
+                    name,
+                    "gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path "
+                        + "/org/gnome/Mutter/DisplayConfig --method org.gnome.Mutter.DisplayConfig.GetCurrentState",
+                    in: environment)
+            print("LX-03 \(row.rawValue) mode: \(mode ?? "unread")")
+            let follows = Self.edgesDrawn(try screenshot(of: name, in: environment))
+            withKnownIssue("\(row.rawValue) keeps its mode after a resize: \(mode ?? "unread")", isIntermittent: true) {
+                #expect(follows)
+            }
+
+            try await Task.sleep(for: .seconds(600))
+            print("LX-03 \(row.rawValue) after 10 idle minutes: \(try environment.screenText(of: name))")
+            let stopped = ContinuousClock.now
+            try environment.run(environment.cli, "vm", "stop", name, timeout: .seconds(180))
+            print("LX-03 \(row.rawValue) vm stop: \((ContinuousClock.now - stopped).components.seconds) s")
+        }
+    }
+}

@@ -1,0 +1,5 @@
+#cloud-config
+# LX-03's Xfce row: the dialog program the MCP rows open, from the person's part, which runs before the desktop's set-up.
+package_update: true
+packages:
+  - zenity

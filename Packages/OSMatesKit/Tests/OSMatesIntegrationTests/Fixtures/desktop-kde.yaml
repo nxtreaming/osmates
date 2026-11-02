@@ -1,0 +1,44 @@
+#cloud-config
+# LX-03's KDE Plasma row on Fedora 44: Plasma on Wayland under Plasma Login Manager, or SDDM where it is missing, signed
+# in by itself as the test's account `osmates`, without lock, blanking, sleep or Plasma Welcome, then a reboot into it.
+# The row's first group run measures it (probe 3); its answers change this file.
+write_files:
+  - path: /etc/xdg/kscreenlockerrc
+    content: |
+      [Daemon]
+      Autolock=false
+      LockOnResume=false
+      Timeout=0
+  - path: /etc/xdg/powerdevilrc
+    content: |
+      [AC][SuspendAndShutdown]
+      AutoSuspendAction=0
+      PowerButtonAction=8
+
+      [AC][Display]
+      DimDisplayWhenIdle=false
+      TurnOffDisplayWhenIdle=false
+  - path: /usr/local/sbin/osmates-autologin
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      set -eu
+      if systemctl cat plasmalogin.service > /dev/null 2>&1; then
+          manager=plasmalogin
+      else
+          manager=sddm
+      fi
+      mkdir -p "/etc/$manager.conf.d"
+      printf '[Autologin]\nUser=osmates\nSession=plasma.desktop\n\n[Users]\nMinimumUid=500\n' \
+          > "/etc/$manager.conf.d/osmates.conf"
+      systemctl enable "$manager.service"
+runcmd:
+  - [dnf, -y, group, install, kde-desktop]
+  - [dnf, -y, install, zenity]
+  - [dnf, -y, remove, plasma-welcome]
+  - [/usr/local/sbin/osmates-autologin]
+  - [systemctl, mask, sleep.target, suspend.target, hibernate.target, hybrid-sleep.target, suspend-then-hibernate.target]
+  - [systemctl, set-default, graphical.target]
+power_state:
+  mode: reboot
+  condition: true

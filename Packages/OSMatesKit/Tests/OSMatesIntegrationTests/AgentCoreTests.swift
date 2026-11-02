@@ -65,7 +65,11 @@ extension IntegrationTests {
                     try environment.run(environment.cli, "job", "status", job).contains("cancelled")
                 })
             #expect(try environment.exec(name, ["pgrep", "-f", "sleep 300"]).exitCode == 1, "the program was killed")
-            environment.expectsNoDesktopOrArchitecture(in: name)
+            // LX-03: a headless Linux machine has nobody at its screen, and chooses no architecture (ADR-0136).
+            let desktop = environment.failure(["vm", "exec", name, "--desktop", "--", "true"])
+            #expect(desktop?.contains("Nobody is signed in") == true, "\(desktop ?? "it ran")")
+            let architecture = environment.failure(["vm", "exec", name, "--arch", "x64", "--", "true"])
+            #expect(architecture?.contains("The guest cannot do that") == true, "\(architecture ?? "it ran")")
         }
 
         // AG-13: files and folders move both ways, checked at the other end. SF-13: what comes to the Mac is

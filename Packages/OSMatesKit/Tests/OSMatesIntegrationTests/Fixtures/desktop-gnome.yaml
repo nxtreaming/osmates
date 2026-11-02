@@ -1,0 +1,46 @@
+#cloud-config
+# LX-03's GNOME row on Ubuntu 26.04: GNOME on Wayland under GDM, signed in by itself as the test's account `osmates`,
+# without lock, blanking, sleep or first-login windows, then a reboot into it. The row's first group run measures it
+# (probe 3); its answers change this file.
+package_update: true
+packages:
+  - ubuntu-desktop-minimal
+  - zenity
+write_files:
+  - path: /etc/gdm3/custom.conf
+    defer: true
+    content: |
+      [daemon]
+      AutomaticLoginEnable=true
+      AutomaticLogin=osmates
+      WaylandEnable=true
+  - path: /etc/dconf/profile/user
+    defer: true
+    content: |
+      user-db:user
+      system-db:local
+  - path: /etc/dconf/db/local.d/00-osmates
+    defer: true
+    content: |
+      [org/gnome/desktop/session]
+      idle-delay=uint32 0
+
+      [org/gnome/desktop/screensaver]
+      lock-enabled=false
+      idle-activation-enabled=false
+
+      [org/gnome/desktop/lockdown]
+      disable-lock-screen=true
+
+      [org/gnome/settings-daemon/plugins/power]
+      sleep-inactive-ac-type='nothing'
+      power-button-action='interactive'
+runcmd:
+  - [dconf, update]
+  - [install, -d, -o, osmates, -g, osmates, /home/osmates/.config]
+  - [sudo, -u, osmates, touch, /home/osmates/.config/gnome-initial-setup-done]
+  - [systemctl, mask, sleep.target, suspend.target, hibernate.target, hybrid-sleep.target, suspend-then-hibernate.target]
+  - [systemctl, set-default, graphical.target]
+power_state:
+  mode: reboot
+  condition: true
