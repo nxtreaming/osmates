@@ -56,6 +56,48 @@ osmates vm create box --image ~/Downloads/alpine.qcow2
 
 [The app](app.md#create-a-machine) makes these machines too.
 
+## Move Linux from another app
+
+Bring an arm64 Linux machine over from another Mac app, with its system, accounts, host keys and files. OSMates reads VMDK disks with a VMX file, `.hdd` folders, bundles with a `config.plist` and qcow2, RAW or ASIF disks, and a RAW, qcow2 or VMDK disk file alone. It converts the disks' current state and never changes the original.
+
+```sh
+osmates vm import --check ~/Machines/Debian
+osmates vm import ~/Machines/Debian --user dat
+osmates vm start debian --wait agent
+```
+
+- The disk must start from `\EFI\BOOT\BOOTAA64.EFI`: OSMates' firmware starts with new settings and doesn't see the old app's boot entries. Debian 13, Ubuntu and Fedora's installers write that loader. A Debian 12 or older, or a hand-made install, may not: in the machine, in its app, run `sudo grub-install --force-extra-removable` once, then import it again. OSMates refuses such a disk and says so.
+- A disk on SATA, SCSI or IDE in its app is on virtio here. An initramfs built only for its own hardware may not find it, as Fedora's dracut builds it: run `sudo dracut -f --regenerate-all --no-hostonly` in the old app first. NVMe stays NVMe.
+- The machine keeps the MAC address its settings give, unless a machine of yours has it; `--new-identity` gives it a new one. A network set up for an old interface name or MAC stays down until you change it in the guest.
+- It gets no cloud-init seed: its host keys, accounts and network settings stay as they were. `--user` names its account; without it, the account is the first one that signs in to its desktop.
+- Its other disks come along as disk 2 and on, unless `--without-other-disks`.
+
+Its agent comes from the OSMATES disc, which the machine gets at each start until its agent answers. Install it in the old app first, so it answers at the first start here: save the disc with `osmates vm import --preparation-disc ~/Desktop/OSMates.iso`, attach it to the machine in its app, and run as root:
+
+```sh
+d=$(findfs LABEL=OSMATES) && mount -o ro "$d" /mnt && sh /mnt/osmates-install; umount /mnt
+```
+
+The same command works here once the machine runs; `osmates vm info` and the library give it. `osmates-install` installs the agent and its systemd unit or OpenRC script and touches no account. An x86_64 disk, or a machine its app starts from a kernel file, is refused. A machine with snapshot layers beside its disk comes in once its app merged them.
+
+To set a Linux disk up anew instead, with cloud-init, OSMates' account and a new instance, make it [from the disk image](#make-one-from-any-disk-image): `osmates vm create <name> --image <file>`, or Use as Disk Image… in the import form.
+
+## Export a disk
+
+`osmates vm export` writes a shut-down machine's disk into a file, as RAW or qcow2, which other apps and QEMU read:
+
+```sh
+osmates vm export debian ~/Desktop/debian.qcow2 --format qcow2
+osmates vm export debian ~/Desktop/data.img --disk 2
+```
+
+- The file is new; `--replace` writes over one that exists. OSMates never writes into its own library.
+- It reads a clone of the disk, so the machine can start again right away. A cancelled or failed export leaves no file it made; a file it was replacing is left empty.
+- RAW takes only what the disk holds on a volume that keeps holes, such as APFS; on exFAT it takes the disk's whole size. A FAT32 volume doesn't take a file over 4 GB.
+- Bring it back with `osmates vm import <file>`, with a new MAC address, or with `osmates vm create <name> --image <file>`, as a new instance.
+
+The app's Export Disk… in the Machine menu does the same.
+
 ## Add your own user-data
 
 `--user-data` hands cloud-init your own user-data, on any Linux machine:

@@ -3,12 +3,11 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 
-// Another app's Windows machine read in osmatesd's fourth child, `osmatesd --import-machine`, which holds only the
-// handed descriptors, from 3 on, and reads a manifest of their entries on standard input. It prints one line that
-// the parent decodes with the same bounds, keeping a name only when it is one of the entries it sent (ADR-0117).
+// Runs in `osmatesd --import-machine` with only the handed descriptors, from 3 on (ADR-0117, ADR-0147).
 public struct MachineImportReader: MachineImporter {
     public static let argument = "--import-machine"
     static let diskName = "disk.img"
+    static let asifCopyName = ".source.asif"
     // Above what HandedSource.checked lets through: 4,096 entries and 1,024 files of 1,024 bytes and a folder's path,
     // each escaped to at most six times its size.
     static let largestManifest = 32 << 20
@@ -53,23 +52,32 @@ public struct MachineImportReader: MachineImporter {
     }
 
     public func convert(
-        _ source: HandedSource, into folder: URL, limit: UInt64, progress: @escaping @Sendable (UInt64) -> Void
+        _ source: HandedSource, into folder: URL, limit: UInt64, options: ImportConversion,
+        progress: @escaping @Sendable (UInt64) -> Void
     ) async throws -> ImportSurvey {
         let source = try source.checked()
         let before = try Self.stamps(source)
-        let disk = folder.appending(path: Self.diskName)
+        var arguments = ["--output", folder.path, "--limit", String(limit)]
+        if !options.otherDisks { arguments.append("--without-other-disks") }
+        if !options.macIdentifier { arguments.append("--new-mac-identifier") }
         do {
-            let outcome = try await run(
-                source, arguments: ["--output", folder.path, "--limit", String(limit)], output: folder,
-                progress: progress)
-            if outcome == .volumeFilled { throw OutOfSpace.filled(writing: disk) }
+            let outcome = try await run(source, arguments: arguments, output: folder, progress: progress)
+            if outcome == .volumeFilled { throw OutOfSpace.filled(writing: folder.appending(path: Self.diskName)) }
             try Self.unchanged(source, since: before)
             guard case .converted(let survey, _) = outcome else { throw ImageError.importFailed("wrote no disk") }
             return survey
         } catch {
-            try? FileManager.default.removeItem(at: disk)
+            for file in Self.written(in: folder) {
+                try? FileManager.default.removeItem(at: file)
+            }
             throw error
         }
+    }
+
+    static func written(in folder: URL) -> [URL] {
+        let bundle = MachineBundle(url: folder)
+        return [bundle.rootDisk, folder.appending(path: asifCopyName)]
+            + (2...(1 + ImportSurvey.mostOtherDisks)).map(bundle.dataDisk) + MacPlatformFiles.files(in: folder)
     }
 
     private func run(
@@ -82,9 +90,13 @@ public struct MachineImportReader: MachineImporter {
         try await allow()
         let watcher = output.map { folder in
             Task {
+                let disks =
+                    [MachineBundle(url: folder).rootDisk, folder.appending(path: Self.asifCopyName)]
+                    + (2...(1 + ImportSurvey.mostOtherDisks)).map(MachineBundle(url: folder).dataDisk)
                 while !Task.isCancelled {
                     try? await Task.sleep(for: Self.progressEvery)
-                    if let written = Self.taken(folder.appending(path: Self.diskName)) { progress?(written) }
+                    let taken = disks.compactMap(Self.taken)
+                    if !taken.isEmpty { progress?(taken.reduce(0, +)) }
                 }
             }
         }
@@ -136,7 +148,9 @@ public struct MachineImportReader: MachineImporter {
         func survey(_ survey: ImportSurvey) throws -> ImportSurvey {
             var survey = try survey.checked()
             let expected = manifest.chosen ?? manifest.folder.map { ($0 as NSString).lastPathComponent }
-            guard names.contains(survey.disk.file), expected.map({ $0 == survey.sourceName }) ?? true else {
+            guard survey.disks.allSatisfy({ names.contains($0.file) }),
+                expected.map({ $0 == survey.sourceName }) ?? true
+            else {
                 throw ImportProblem.malformed(.survey)
             }
             survey.leftBehind = try survey.leftBehind.map { item in
@@ -156,7 +170,7 @@ public struct MachineImportReader: MachineImporter {
             case .stillOpen(let file): return .refused(.stillOpen(file: known(file)))
             case .outsideFolder(let file): return .refused(.outsideFolder(file: known(file)))
             case .missingFile(let name): return .refused(.missingFile(known(name)))
-            case .notWindows(let hint, let file): return .refused(.notWindows(hint, file: file.map(known)))
+            case .nothingStarts(let file): return .refused(.nothingStarts(file: file.map(known)))
             case .changedWhileRead(let file): return .refused(.changedWhileRead(file: known(file)))
             case .identityInUse, .librarySource, .otherMachine: return .refused(.malformed(.survey))
             case .tooManyFiles(let count) where count > ImportProblem.maximumFiles: return outcome
@@ -172,6 +186,10 @@ public struct MachineImportReader: MachineImporter {
 
     // `arguments` follow `--import-machine`. Returns the exit status.
     public static func answer(_ arguments: [String]) -> Int32 {
+        answer(arguments, diskutil: ASIFImage.diskutil)
+    }
+
+    public static func answer(_ arguments: [String], diskutil: URL) -> Int32 {
         let stop = StopSignal()
         signal(SIGTERM, SIG_IGN)
         let terminated = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
@@ -187,7 +205,8 @@ public struct MachineImportReader: MachineImporter {
             outcome = .refused(.malformed(.survey))
         } else if let manifest = try? JSONDecoder().decode(Manifest.self, from: data) {
             let descriptors = manifest.files.indices.map { Int32(3 + $0) }
-            outcome = Self.outcome(manifest, descriptors: descriptors, arguments: arguments, stop: stop)
+            outcome = Self.outcome(
+                manifest, descriptors: descriptors, arguments: arguments, diskutil: diskutil, stop: stop)
         } else {
             outcome = .refused(.malformed(.survey))
         }
@@ -202,7 +221,10 @@ public struct MachineImportReader: MachineImporter {
         }
     }
 
-    static func outcome(_ manifest: Manifest, descriptors: [Int32], arguments: [String], stop: StopSignal) -> Outcome {
+    static func outcome(
+        _ manifest: Manifest, descriptors: [Int32], arguments: [String], diskutil: URL = ASIFImage.diskutil,
+        stop: StopSignal
+    ) -> Outcome {
         var inputs: [String: ImageInput] = [:]
         for (name, descriptor) in zip(manifest.files, descriptors) {
             guard let input = try? ImageInput(FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)) else {
@@ -215,18 +237,26 @@ public struct MachineImportReader: MachineImporter {
             sourceName: manifest.chosen ?? manifest.folder.map { ($0 as NSString).lastPathComponent } ?? "",
             chosen: manifest.chosen, entries: manifest.entries, inputs: inputs)
         do {
-            let found = try MachineImportSurveyor.survey(files)
+            var found = try MachineImportSurveyor.survey(files)
             guard let output = value(of: "--output", in: arguments) else { return .surveyed(found.survey) }
             guard let limit = value(of: "--limit", in: arguments).flatMap(UInt64.init) else { return .failed }
-            if found.survey.disk.sparseOnly, found.survey.disk.estimate > limit {
-                return .roomExceeded(needed: found.survey.disk.estimate, available: limit)
+            // Left out, the other disks stay in the survey, which the machine lists as staying behind.
+            let disks = arguments.contains("--without-other-disks") ? [found.survey.disk] : found.survey.disks
+            if arguments.contains("--without-other-disks") {
+                found.others = []
+            }
+            // What the sparse disks take is exact; the others' writers stop at the limit.
+            let room = disks.filter(\.sparseOnly).map(\.room).saturatingSum
+            if room > limit {
+                return .roomExceeded(needed: room, available: limit)
             }
             let folder = URL(filePath: output, directoryHint: .isDirectory)
-            let writer = try SparseFileWriter(
-                creating: folder.appending(path: diskName), stop: stop, limit: limit)
-            try found.disk.copy(
-                into: writer, size: max(found.survey.disk.virtualSize, MachineConfiguration.minimumDiskSize))
-            return .converted(found.survey, written: writer.written)
+            let written = try convert(&found, into: folder, limit: limit, diskutil: diskutil, stop: stop)
+            if let platform = found.platform {
+                try MacPlatformFiles.write(
+                    platform, into: folder, identifier: !arguments.contains("--new-mac-identifier"))
+            }
+            return .converted(found.survey, written: written)
         } catch let problem as ImportProblem {
             return .refused(problem)
         } catch ImageError.roomExceeded(let needed, let available) {
@@ -239,6 +269,64 @@ public struct MachineImportReader: MachineImporter {
             FileHandle.standardError.write(Data(String(describing: error).utf8))
             return .failed
         }
+    }
+
+    // disk.img, then disk-2.img and on, within `limit` together. A disk smaller than 4 GiB takes the machine's smallest
+    // size; an ASIF disk goes through diskutil, then its system's check, which gives the survey its size and boot.
+    private static func convert(
+        _ found: inout MachineImportSurveyor.Found, into folder: URL, limit: UInt64, diskutil: URL, stop: StopSignal
+    ) throws -> UInt64 {
+        let bundle = MachineBundle(url: folder)
+        var written: UInt64 = 0
+        for (index, source) in ([found.disk] + found.others).enumerated() {
+            let target = index == 0 ? bundle.rootDisk : bundle.dataDisk(index + 1)
+            let smallest = index == 0 ? MachineConfiguration.minimumDiskSize : 0
+            switch source {
+            case .disk(let disk):
+                let writer = try SparseFileWriter(creating: target, stop: stop, limit: limit - min(written, limit))
+                try disk.copy(into: writer, size: max(disk.size, smallest))
+                written += writer.written
+            case .asif(let input):
+                // The copy and its RAW, before either is written.
+                let left = limit - min(written, limit)
+                let room = [input.size, input.size].saturatingSum
+                guard room <= left else {
+                    throw ImageError.roomExceeded(needed: [written, room].saturatingSum, available: limit)
+                }
+                try ASIFImage.convert(
+                    from: input, copy: folder.appending(path: asifCopyName), to: target, diskutil: diskutil,
+                    limit: left, stop: stop)
+                let size = try converted(target, at: index, of: &found)
+                if size < smallest {
+                    guard truncate(target.path, off_t(smallest)) == 0 else {
+                        throw ImageError.writeFailed(target.path, String(cString: strerror(errno)))
+                    }
+                }
+                written += taken(target) ?? 0
+                guard written <= limit else { throw ImageError.roomExceeded(needed: written, available: limit) }
+            }
+        }
+        return written
+    }
+
+    // A converted ASIF disk's size, and for the machine's disk the check of the system its settings named.
+    private static func converted(_ disk: URL, at index: Int, of found: inout MachineImportSurveyor.Found) throws
+        -> UInt64
+    {
+        let handle = try FileHandle(forReadingFrom: disk)
+        defer { try? handle.close() }
+        let input = try ImageInput(handle)
+        if index == 0 {
+            let name = found.survey.disk.file
+            found.survey.boot = try ImportBootCheck.check(
+                found.survey.system, size: input.size, read: { try input.read(exactly: $1, at: $0) }, file: name)
+            found.survey.disk.virtualSize = input.size
+            found.survey.disk.estimate = min(found.survey.disk.estimate, input.size)
+        } else {
+            found.survey.otherDisks[index - 1].virtualSize = input.size
+            found.survey.otherDisks[index - 1].estimate = min(found.survey.otherDisks[index - 1].estimate, input.size)
+        }
+        return input.size
     }
 
     private static func value(of option: String, in arguments: [String]) -> String? {

@@ -92,6 +92,9 @@
   [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md): origins `guest` and
   `beforeGuestRevert`, each kept by the policy's Keep on its own, and `config.json`'s `guestNotice`, which every revert
   raises.
+  Point 1 is amended by
+  [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
+  on 2026-11-03: a snapshot and a revert take every disk an import brought, `disk-2.img` and on.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

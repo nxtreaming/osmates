@@ -125,3 +125,15 @@ Workaround: use an image from the library, whose kernels have the driver, or a k
 With cloud-init, OSMates points the kernel's console at the console log on images that set their kernel's options with grubby or update-grub, as Debian, Ubuntu and Fedora do. That takes effect from the second boot. On other images, such as openSUSE and Alpine, `osmates vm logs --source console` has no kernel messages. A kernel panic then doesn't show in `osmates vm info`, and doesn't leave the machine `failed`. It keeps running, or ends `stopped` if the guest restarts.
 
 Workaround: add `console=hvc0 console=tty0`, in that order, to the kernel's options with the image's own boot loader tools, then restart the machine.
+
+## A Linux machine from another app can come up without its network
+
+The machine gets a new network card, and keeps its MAC address only when its old app's settings gave one. Network settings that name the old interface, or match a MAC the machine no longer has, leave the network down. An export brought back with `osmates vm import` gets a new MAC address the same way.
+
+Workaround: the guest agent still answers, so change the guest's network settings to the new interface with `osmates vm exec`, or make the machine anew from its disk with `osmates vm create <name> --image <file>`, where cloud-init sets the network up.
+
+## A machine imported from another app may still run there
+
+OSMates sees a machine that runs on Virtualization.framework in its app, which holds its disk, and refuses it. A machine under QEMU holds no lock OSMates sees, and one saved deeper in its folder than OSMates reads isn't seen as saved.
+
+Workaround: shut the machine down in its app before you import it.

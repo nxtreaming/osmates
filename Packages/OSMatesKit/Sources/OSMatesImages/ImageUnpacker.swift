@@ -254,7 +254,7 @@ public struct ImageUnpacker: Sendable {
             let allocated = extents.reduce(0) { $0 + ($1.upperBound - $1.lowerBound) }
             try checkRoom(allocated, options.limit)
             if options.check {
-                let boot = try EFIBootCheck.check(size: input.size) { try input.read(exactly: $1, at: $0) }
+                let boot = try EFIBootCheck.check(size: input.size) { try input.read(exactly: $1, at: $0) }.description
                 return DiskImageInfo(format: .raw, virtualSize: input.size, allocated: allocated, bootLoader: boot)
             }
             let writer = try SparseFileWriter(creating: disk, stop: stop, limit: options.limit)
@@ -275,6 +275,7 @@ public struct ImageUnpacker: Sendable {
             try checkRoom(allocated, options.limit)
             if options.check {
                 let boot = try EFIBootCheck.check(size: reader.header.size) { try reader.read(at: $0, count: $1) }
+                    .description
                 return DiskImageInfo(
                     format: .qcow2, virtualSize: reader.header.size, allocated: allocated, bootLoader: boot)
             }
@@ -291,18 +292,8 @@ public struct ImageUnpacker: Sendable {
             guard !options.check else { return DiskImageInfo(format: .asif) }
             // The copy and the RAW's data.
             try checkRoom(input.size * 2, options.limit)
-            let copy = folder.appending(path: asifCopyName)
-            let writer = try SparseFileWriter(creating: copy, stop: stop)
-            var offset: UInt64 = 0
-            while offset < input.size {
-                let chunk = try input.read(at: offset, count: 1 << 20)
-                guard !chunk.isEmpty else { throw DiskImageProblem.truncated }
-                try writer.write(chunk, at: offset)
-                offset += UInt64(chunk.count)
-            }
-            try writer.finish(size: input.size)
-            defer { try? FileManager.default.removeItem(at: copy) }
-            try ASIFImage.convert(copy, to: disk, diskutil: diskutil, stop: stop)
+            try ASIFImage.convert(
+                from: input, copy: folder.appending(path: asifCopyName), to: disk, diskutil: diskutil, stop: stop)
             return try checked(disk, format: .asif, allocated: nil)
         }
     }
@@ -316,7 +307,7 @@ public struct ImageUnpacker: Sendable {
         let handle = try FileHandle(forReadingFrom: disk)
         defer { try? handle.close() }
         let input = try ImageInput(handle)
-        let boot = try EFIBootCheck.check(size: input.size) { try input.read(exactly: $1, at: $0) }
+        let boot = try EFIBootCheck.check(size: input.size) { try input.read(exactly: $1, at: $0) }.description
         var status = stat()
         let taken = fstat(handle.fileDescriptor, &status) == 0 ? UInt64(status.st_blocks) * 512 : nil
         return DiskImageInfo(format: format, virtualSize: input.size, allocated: allocated ?? taken, bootLoader: boot)

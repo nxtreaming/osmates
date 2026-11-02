@@ -290,6 +290,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var shares: [ShareStatus]?
     // A library machine's root disk.
     public var disk: DiskUsage?
+    // The disks an import brought, disk 2 and on (ADR-0147 point 7).
+    public var dataDisks: [DataDiskUsage]?
     // The job compacting that disk (ADR-0053), or growing it (ADR-0088).
     public var compaction: JobID?
     public var diskGrowth: JobID?
@@ -321,8 +323,10 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         shares: [ShareStatus]? = nil, disk: DiskUsage? = nil, compaction: JobID? = nil, diskGrowth: JobID? = nil,
         access: MachineAccess? = nil, control: MachineLease? = nil, activity: MachineActivity? = nil,
         forwards: [ForwardStatus]? = nil, agentNeverAnswered: Bool = false, sound: SoundStatus? = nil,
-        space: MachineSpace? = nil, basicDisplay: BasicDisplayCause? = nil, rosetta: RosettaStatus? = nil
+        space: MachineSpace? = nil, basicDisplay: BasicDisplayCause? = nil, rosetta: RosettaStatus? = nil,
+        dataDisks: [DataDiskUsage]? = nil
     ) {
+        self.dataDisks = dataDisks
         self.status = status
         self.configuration = configuration
         self.display = display

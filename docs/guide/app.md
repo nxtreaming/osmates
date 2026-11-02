@@ -19,6 +19,7 @@ Each machine shows its system, its state and the newest picture of its screen. A
 - Search the sidebar by name, system or state.
 - Start (⌘R), Shut Down (⇧⌘R) and Show Window act on the selected machine. They're in the Machine menu, the toolbar and the machine's context menu. For a headless machine the toolbar has Open in Terminal instead of Show Window.
 - Delete… (⌘⌫) is in the Machine menu and the context menu.
+- Export Disk…, in the Machine menu and the context menu of a shut-down machine, writes its disk into a RAW or qcow2 file you choose; a machine whose import brought other disks lets you pick one. Its progress and Cancel show in the machine's detail, and the machine can start meanwhile. [Linux machines](linux.md#export-a-disk) says how to bring it back.
 - Return, or a double-click, starts a stopped machine. On a running one it brings the window forward, or opens a terminal if the machine is headless.
 
 The sidebar marks a machine Headless when it has no display, Temporary when it's deleted as it stops, and Not in Library when it was started from a spec file. Every library machine has an SSH section with its address and the command that reaches it:
@@ -65,7 +66,7 @@ New Machine… (⌘N) asks which system you want:
 - Linux from a disk image: a file you choose or drop, or an https URL with its checksum;
 - macOS from Apple, or from an IPSW file;
 - Windows 11 for Arm, from Microsoft's ISO image;
-- Windows from Another App…, which imports a Windows 11 for Arm machine from another Mac app. File > Import Machine… opens the same form. [Windows machines](windows.md#move-windows-from-another-app) has the steps.
+- From Another App…, which imports a Windows 11 for Arm, Linux for Arm or macOS machine from another Mac app. File > Import Machine… opens the same form, whose sections follow the system it reads. [Windows machines](windows.md#move-windows-from-another-app), [Linux machines](linux.md#move-linux-from-another-app) and [macOS machines](macos.md#move-macos-from-another-app) have the steps. A Linux disk handed alone also offers Use as Disk Image…, which sets it up anew with cloud-init.
 
 The form takes the name, CPUs, memory, disk, display and account. A macOS or Windows machine also takes its language, region, keyboard and time zone, and Windows its edition ([macOS machines](macos.md#language-region-time-zone-and-keyboard), [Windows machines](windows.md#choose-the-edition-language-region-keyboards-and-time-zone)). It says what's wrong as you type. It also shows how much room the machine needs on the library's volume.
 

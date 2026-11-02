@@ -36,7 +36,7 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
         }
     }
 
-    private static func gigabytes(_ bytes: UInt64) -> String {
+    static func gigabytes(_ bytes: UInt64) -> String {
         (Double(bytes) / 1e9).formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "en_US_POSIX")))
     }
 

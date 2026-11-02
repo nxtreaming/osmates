@@ -31,7 +31,7 @@ struct SystemChoiceView: View {
             }
             List(creator.choices, selection: $selection) { choice in
                 HStack(spacing: 12) {
-                    Image(systemName: CreationText.symbol(choice.template))
+                    Image(systemName: CreationText.symbol(choice))
                         .font(.title2)
                         .frame(width: 32)
                         .foregroundStyle(.secondary)
@@ -73,7 +73,7 @@ struct SystemChoiceView: View {
         case (.installationMedia, _): String(localized: "\(choice.template.title) from an ISO File…")
         case (.cloudImage, _): choice.template.title
         case (.diskImage, _): String(localized: "Linux from a Disk Image…")
-        case (.otherApp, _): String(localized: "Windows from Another App…")
+        case (.otherApp, _): String(localized: "From Another App…")
         }
     }
 
@@ -103,7 +103,8 @@ struct SystemChoiceView: View {
         case (.diskImage, _):
             return String(localized: "An arm64 cloud image, qcow2, RAW or ASIF, from a file or a URL")
         case (.otherApp, _):
-            return String(localized: "A Windows 11 for Arm machine another Mac app made, from its folder or a disk")
+            return String(
+                localized: "A Windows, Linux or macOS machine another Mac app made, from its folder or a disk")
         }
     }
 

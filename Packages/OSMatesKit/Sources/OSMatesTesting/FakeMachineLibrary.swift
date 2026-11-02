@@ -233,9 +233,11 @@ public actor FakeMachineStore: MachineStore {
     }
 
     // Imports' stagings, by machine: the boot option and the clock (ADR-0117).
+    // What an import staged beside its disk: Windows' boot option and clock, and whether it has the OSMATES disc.
     public struct ImportStaging: Hashable, Sendable {
-        public var boot: WindowsBoot
-        public var clock: RealTimeClockOffset
+        public var boot: WindowsBoot?
+        public var clock: RealTimeClockOffset?
+        public var agentDisc: Bool
     }
 
     public private(set) var importStagings: [VirtualMachineID: ImportStaging] = [:]
@@ -248,11 +250,12 @@ public actor FakeMachineStore: MachineStore {
         libraryNames.withLock { _ = $0.insert(name) }
     }
 
-    public func stageImport(
-        _ configuration: MachineConfiguration, firmware: UEFIFirmware, boot: WindowsBoot, clock: RealTimeClockOffset
-    ) async throws -> MachineBundle {
+    public func stageImport(_ configuration: MachineConfiguration, windows: WindowsImportFirmware?) async throws
+        -> MachineBundle
+    {
         if let failure { throw failure }
-        importStagings[configuration.id] = ImportStaging(boot: boot, clock: clock)
+        importStagings[configuration.id] = ImportStaging(
+            boot: windows?.boot, clock: windows?.clock, agentDisc: configuration.operatingSystem != .macOS)
         return try await stage(configuration)
     }
 
@@ -717,6 +720,39 @@ public actor FakeMachineStore: MachineStore {
 
     public func diskUsage(of id: VirtualMachineID) async -> DiskUsage? {
         diskUsages[id]
+    }
+
+    public func dataDiskUsage(of id: VirtualMachineID, _ disks: [DataDisk]) async -> [DataDiskUsage] {
+        disks.enumerated().map { DataDiskUsage(number: $0 + 2, size: $1.size, allocated: $1.size / 2, from: $1.from) }
+    }
+
+    // MARK: - Exports (ADR-0147)
+
+    // Each export's clone by the disk it cloned, opened over a file the test writes, already unlinked.
+    public private(set) var exportClones: [(id: VirtualMachineID, disk: Int, job: JobID)] = []
+    public var exportCloneContents = Data(repeating: 0x5A, count: 1 << 20)
+    private var holdsExportClones = false
+    private var heldExportClones: [CheckedContinuation<Void, Never>] = []
+
+    public func holdExportClones() {
+        holdsExportClones = true
+    }
+
+    public func releaseExportClones() {
+        holdsExportClones = false
+        for clone in heldExportClones { clone.resume() }
+        heldExportClones = []
+    }
+
+    public var waitingExportClones: Int { heldExportClones.count }
+
+    public func cloneDiskForExport(of id: VirtualMachineID, disk: Int, job: JobID) async throws -> FileHandle {
+        if let failure { throw failure }
+        if holdsExportClones {
+            await withCheckedContinuation { heldExportClones.append($0) }
+        }
+        exportClones.append((id, disk, job))
+        return try FakeHandedFiles.make(exportCloneContents, named: "disk-\(disk)").handle
     }
 
     // MARK: - Space and backups (ADR-0124)
@@ -1433,11 +1469,13 @@ extension MachineLibrary {
         hostBuild: String? = nil, gate: UpdateGate = UpdateGate(), protecting: [URL] = [],
         settings: FakeLibrarySettings = FakeLibrarySettings(), hostLocale: FakeHostLocale = FakeHostLocale(),
         importer: FakeMachineImporter = FakeMachineImporter(),
+        exporter: FakeDiskExporter = FakeDiskExporter(),
         log: @escaping @Sendable (String) -> Void = { _ in }
     ) -> MachineLibrary {
         MachineLibrary(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
-            bundleLock: bundleLock, settings: settings, hostLocale: hostLocale, importer: importer, host: host,
+            bundleLock: bundleLock, settings: settings, hostLocale: hostLocale, importer: importer,
+            exporter: exporter, host: host,
             defaultUser: defaultUser,
             sshCommand: FakeSSHKeys.command,
             personSSH: personSSH, macName: macName, hostBuild: hostBuild, appBuild: appBuild, gate: gate,

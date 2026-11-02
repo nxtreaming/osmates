@@ -90,7 +90,33 @@ struct MachineDetailView: View {
                             Button("Compact Disk…") { Task { await Confirmation.compact(item, in: model) } }
                         }
                     }
+                    if let export = item.export {
+                        LabeledContent("Exporting") {
+                            HStack {
+                                ProgressView(value: export.fraction)
+                                    .frame(maxWidth: 160)
+                                    .help(export.message)
+                                Button("Cancel") { Task { await model.cancelExport(item) } }
+                            }
+                        }
+                        .accessibilityIdentifier("library.export.progress")
+                    }
                     LabeledContent("Display", value: CreationText.display(item.display))
+                }
+                if let disks = info?.dataDisks, !disks.isEmpty {
+                    // The disks an import brought besides the machine's own (ADR-0147 point 7).
+                    Section("Disks") {
+                        LabeledContent("Disk 1", value: disk(machine))
+                        ForEach(disks, id: \.number) { other in
+                            LabeledContent(String(localized: "Disk \(other.number)")) {
+                                Text(
+                                    verbatim:
+                                        "\(CreationText.bytes(other.allocated)) of \(CreationText.size(other.size)), from \(ImportProblem.shown(other.from))"
+                                )
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("library.disks")
                 }
                 Section("Account") {
                     LabeledContent("User", value: machine.account.user)
@@ -99,12 +125,17 @@ struct MachineDetailView: View {
                     MachineSSHSection(item: item)
                 }
                 if info?.agentNeverAnswered == true {
-                    NeverAnsweredSection(system: machine.operatingSystem)
+                    NeverAnsweredSection(system: machine.operatingSystem, imported: machine.imported != nil)
                 }
                 if let imported = machine.imported {
                     Section("Origin") {
                         Text(verbatim: imported.line)
                             .accessibilityIdentifier("library.imported")
+                        if let warning = imported.identityWarning {
+                            Text(verbatim: warning)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     Section("Stays Behind") {
                         ForEach(imported.leftBehindLines, id: \.self) { line in
@@ -255,35 +286,47 @@ struct MachineDetailView: View {
     }
 }
 
-// A machine whose agent never answered: a Linux machine with the command that installs it from the seed (ADR-0090),
-// an imported Windows machine with its OSMATES disc (ADR-0117).
+// A machine whose agent never answered: Windows with its OSMATES disc (ADR-0117), macOS with OSMates Agent.pkg in My
+// Shared Files, an imported Linux machine with the command that installs from its OSMATES disc (ADR-0147), and a Linux
+// machine with the one that installs from its seed (ADR-0090).
 private struct NeverAnsweredSection: View {
     let system: GuestOperatingSystem
+    let imported: Bool
 
     var body: some View {
-        if system == .windows {
+        switch (system, imported) {
+        case (.windows, _):
             Section("Guest Agent") {
-                Text(WindowsAgentDisc.neverAnsweredHint)
+                Text(AgentDisc.windowsNeverAnsweredHint)
                     .accessibilityIdentifier("library.agentInstallWindows")
             }
-        } else {
-            linux
+        case (.macOS, _):
+            Section("Guest Agent") {
+                Text(AgentDisc.macOSNeverAnsweredHint)
+                    .accessibilityIdentifier("library.agentInstallMacOS")
+            }
+        case (.linux, true):
+            // An imported Linux machine's agent is on its OSMATES disc (ADR-0147 point 3).
+            command(
+                "The guest agent is not installed. Run this as root in the guest:", AgentDisc.linuxInstallCommand)
+        case (.linux, false):
+            command(
+                "The guest agent has never answered: the image may lack cloud-init, or systemd and OpenRC. Run this as root in the guest:",
+                CloudInitSeed.manualInstallCommand)
         }
     }
 
-    private var linux: some View {
+    private func command(_ explanation: LocalizedStringKey, _ command: String) -> some View {
         Section("Guest Agent") {
-            Text(
-                "The guest agent has never answered: the image may lack cloud-init, or systemd and OpenRC. Run this as root in the guest:"
-            )
+            Text(explanation)
             LabeledContent {
                 Button("Copy") {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(CloudInitSeed.manualInstallCommand, forType: .string)
+                    NSPasteboard.general.setString(command, forType: .string)
                 }
                 .help("Copy the command, to type it in the guest")
             } label: {
-                Text(verbatim: CloudInitSeed.manualInstallCommand)
+                Text(verbatim: command)
                     .font(.callout.monospaced())
                     .textSelection(.enabled)
             }

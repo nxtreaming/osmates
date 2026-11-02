@@ -3,6 +3,7 @@ import OSMatesApplication
 import OSMatesDomain
 import OSMatesTesting
 import Testing
+import Virtualization
 
 @testable import OSMatesImages
 
@@ -99,20 +100,21 @@ import Testing
         let output = folder.root.appending(path: "out", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         let source = try folder.source()
-        let survey = try await reader.convert(source, into: output, limit: 1 << 30) { _ in }
+        let survey = try await reader.convert(source, into: output, limit: 1 << 30, options: ImportConversion()) { _ in
+        }
         // The disk is the machine's smallest, 4 GiB, and holds only the source's data.
         let file = try FileHandle(forReadingFrom: output.appending(path: "disk.img"))
         defer { try? file.close() }
         let windows = SyntheticDisk.windowsDisk()
         #expect(try file.read(upToCount: windows.count) == windows)
-        #expect(try file.seekToEnd() == max(survey.disk.virtualSize, MachineConfiguration.minimumDiskSize))
+        #expect(try file.seekToEnd() == max(survey.disk.virtualSize ?? 0, MachineConfiguration.minimumDiskSize))
     }
 
     @Test func aRefusalComesBackWithNamesOnlyFromTheEntries() async throws {
         let folder = try ImportTestFolder()
         try folder.write("a.vmdk", ImportFixtures.sparseVMDK(SyntheticDisk.windowsDisk(), name: "a.vmdk"))
         try folder.write("b.vmdk", ImportFixtures.sparseVMDK(SyntheticDisk.windowsDisk(), name: "b.vmdk"))
-        await #expect(throws: ImportProblem.severalWindowsDisks) { try await reader.survey(folder.source()) }
+        await #expect(throws: ImportProblem.severalSystemDisks) { try await reader.survey(folder.source()) }
         let manifest = MachineImportReader.Manifest(folder: nil, chosen: nil, entries: ["a.vmdk"], files: ["a.vmdk"])
         let checked = try MachineImportReader.checked(.refused(.stillOpen(file: "/etc/passwd")), sent: manifest)
         #expect(checked == .refused(.stillOpen(file: "a file")))
@@ -131,7 +133,10 @@ import Testing
         unknownOther.leftBehind.append(.otherDisks(["/etc/hosts"]))
         var otherSource = found
         otherSource.sourceName = "Another Machine"
-        for survey in [unknownDisk, unknownOther, otherSource] {
+        var foreignOtherDisk = found
+        foreignOtherDisk.otherDisks = [found.disk]
+        foreignOtherDisk.otherDisks[0].file = "/etc/hosts"
+        for survey in [unknownDisk, unknownOther, otherSource, foreignOtherDisk] {
             #expect(throws: ImportProblem.malformed(.survey)) {
                 try MachineImportReader.checked(.surveyed(survey), sent: manifest)
             }
@@ -165,6 +170,190 @@ import Testing
         #expect(throws: ImportProblem.changedWhileRead(file: "Windows 11.vmdk")) {
             try MachineImportReader.unchanged(source, since: grown)
         }
+    }
+}
+
+// Linux and macOS machines, their other disks and ASIF through the child (ADR-0147).
+extension ImportChildTests {
+    func output(_ folder: ImportTestFolder) throws -> URL {
+        let output = folder.root.appending(path: "out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        return output
+    }
+
+    @Test func convertsALinuxQCOW2Bundle() async throws {
+        let folder = try ImportTestFolder()
+        let linux = SyntheticDisk.linuxDisk()
+        try folder.write(
+            "config.plist",
+            ImportFixtures.machinePlist(
+                name: "Debian", drives: [.init("disk.qcow2", interface: "VirtIO")], macAddress: "52:54:00:12:34:56"))
+        try folder.write("Data/disk.qcow2", SyntheticImages.qcow2(linux))
+        let output = try output(folder)
+
+        let survey = try await reader.convert(
+            try folder.source(), into: output, limit: 1 << 30, options: ImportConversion()
+        ) { _ in }
+
+        #expect(survey.system == .linux && survey.macAddress == MACAddress("52:54:00:12:34:56"))
+        let file = try FileHandle(forReadingFrom: output.appending(path: "disk.img"))
+        defer { try? file.close() }
+        #expect(try file.read(upToCount: linux.count) == linux)
+    }
+
+    @Test func writesOtherDisksInOrder() async throws {
+        let folder = try ImportTestFolder()
+        try folder.write(
+            "Debian.vmx",
+            ImportFixtures.vmx(disks: [.init("nvme0:0", "Debian.vmdk"), .init("nvme0:1", "data.vmdk")], tpm: false))
+        try folder.write("Debian.vmdk", ImportFixtures.sparseVMDK(SyntheticDisk.linuxDisk(), name: "Debian.vmdk"))
+        let data = Data((0..<(1 << 20)).map { UInt8(truncatingIfNeeded: $0 * 7 + 1) })
+        try folder.write("data.vmdk", ImportFixtures.sparseVMDK(data, name: "data.vmdk"))
+        let output = try output(folder)
+
+        let survey = try await reader.convert(
+            try folder.source(), into: output, limit: 1 << 30, options: ImportConversion()
+        ) { _ in }
+
+        #expect(survey.otherDisks.map(\.file) == ["data.vmdk"])
+        #expect(try Data(contentsOf: output.appending(path: "disk-2.img")) == data)
+        let left = try ImportTestFolder()
+        try left.write(
+            "Debian.vmx",
+            ImportFixtures.vmx(disks: [.init("nvme0:0", "Debian.vmdk"), .init("nvme0:1", "data.vmdk")], tpm: false))
+        try left.write("Debian.vmdk", ImportFixtures.sparseVMDK(SyntheticDisk.linuxDisk(), name: "Debian.vmdk"))
+        try left.write("data.vmdk", ImportFixtures.sparseVMDK(data, name: "data.vmdk"))
+        let without = try self.output(left)
+        _ = try await reader.convert(
+            try left.source(), into: without, limit: 1 << 30, options: ImportConversion(otherDisks: false)
+        ) { _ in }
+        #expect(!FileManager.default.fileExists(atPath: without.appending(path: "disk-2.img").path))
+    }
+
+    // A model this Mac runs, from a macOS machine of the library, and an identifier the framework makes.
+    static let hardwareModel: Data? = {
+        let machines = URL.applicationSupportDirectory.appending(path: "OSMates/Machines", directoryHint: .isDirectory)
+        let bundles =
+            (try? FileManager.default.contentsOfDirectory(at: machines, includingPropertiesForKeys: nil)) ?? []
+        return bundles.lazy.compactMap { try? Data(contentsOf: $0.appending(path: "hardware-model.bin")) }.first {
+            VZMacHardwareModel(dataRepresentation: $0)?.isSupported == true
+        }
+    }()
+
+    @Test(.enabled(if: hardwareModel != nil, "a macOS machine in this Mac's library gives a hardware model"))
+    func writesTheMacFilesBesideTheDisk() async throws {
+        let folder = try ImportTestFolder()
+        let identifier = VZMacMachineIdentifier().dataRepresentation
+        try folder.write("HardwareModel", try #require(Self.hardwareModel))
+        try folder.write("MachineIdentifier", identifier)
+        try folder.write("AuxiliaryStorage", Data(repeating: 0xA1, count: 1 << 20))
+        try folder.write("Disk.img", SyntheticDisk.macOSDisk())
+        let output = try output(folder)
+
+        let survey = try await reader.convert(
+            try folder.source(), into: output, limit: 1 << 30, options: ImportConversion()
+        ) { _ in }
+
+        let bundle = MachineBundle(url: output)
+        #expect(survey.system == .macOS && survey.platformDigest?.count == 64)
+        #expect(try Data(contentsOf: bundle.machineIdentifier) == identifier)
+        #expect(try Data(contentsOf: bundle.hardwareModel) == Self.hardwareModel)
+        #expect(try Data(contentsOf: bundle.auxiliaryStorage) == Data(repeating: 0xA1, count: 1 << 20))
+        let fresh = try ImportTestFolder()
+        try fresh.write("HardwareModel", try #require(Self.hardwareModel))
+        try fresh.write("MachineIdentifier", identifier)
+        try fresh.write("AuxiliaryStorage", Data(repeating: 0xA1, count: 1 << 20))
+        try fresh.write("Disk.img", SyntheticDisk.macOSDisk())
+        let renewed = try self.output(fresh)
+        _ = try await reader.convert(
+            try fresh.source(), into: renewed, limit: 1 << 30, options: ImportConversion(macIdentifier: false)
+        ) { _ in }
+        #expect(!FileManager.default.fileExists(atPath: MachineBundle(url: renewed).machineIdentifier.path))
+    }
+
+    // An ESP diskutil keeps, as ASIFImageTests builds it, with or without the arm64 loader.
+    func asif(in folder: ImportTestFolder, loader: Bool) throws -> URL {
+        let esp = SyntheticDisk.fat(
+            sectors: 8 << 11, kind: .fat12,
+            files: (loader ? [SyntheticDisk.arm64Loader] : [])
+                + [SyntheticDisk.File("EFI/BOOT/extra.bin", Data(repeating: 0x77, count: 1 << 20))]
+        ).bytes
+        let disk = SyntheticDisk.gpt(
+            size: 64 << 20,
+            partitions: [SyntheticDisk.Partition(type: PartitionType.efiSystem, start: 2048, volume: esp)])
+        let raw = folder.root.appending(path: "source.raw")
+        try SyntheticImages.writeSparse(disk, to: raw)
+        try FileManager.default.createDirectory(
+            at: folder.root.appending(path: "Data", directoryHint: .isDirectory), withIntermediateDirectories: true)
+        let asif = folder.root.appending(path: "Data/disk.asif")
+        let tool = Process()
+        tool.executableURL = ASIFImage.diskutil
+        tool.arguments = ["image", "create", "from", "--format", "ASIF", raw.path, asif.path]
+        tool.standardOutput = FileHandle.nullDevice
+        tool.standardError = FileHandle.nullDevice
+        try tool.run()
+        tool.waitUntilExit()
+        try #require(tool.terminationStatus == 0)
+        try FileManager.default.removeItem(at: raw)
+        return asif
+    }
+
+    @Test func convertsAnASIFThroughDiskutilAndChecksItsSystem() async throws {
+        let folder = try ImportTestFolder()
+        try folder.write("config.plist", ImportFixtures.applePlist(system: "Linux", drives: [.init("disk.asif")]))
+        _ = try asif(in: folder, loader: true)
+        let output = try output(folder)
+        let surveyed = try await reader.survey(try folder.source())
+        #expect(surveyed.disk.format == .asif && surveyed.disk.virtualSize == nil && surveyed.boot == nil)
+
+        let survey = try await reader.convert(
+            try folder.source(), into: output, limit: 1 << 30, options: ImportConversion()
+        ) { _ in }
+
+        #expect(survey.disk.virtualSize == 64 << 20)
+        guard case .linux(let boot)? = survey.boot else {
+            Issue.record("no Linux boot")
+            return
+        }
+        #expect(boot.firstLBA == 2048)
+        #expect(!FileManager.default.fileExists(atPath: output.appending(path: ".source.asif").path))
+        var status = stat()
+        #expect(stat(output.appending(path: "disk.img").path, &status) == 0)
+        #expect(UInt64(status.st_size) == MachineConfiguration.minimumDiskSize, "the machine's smallest disk")
+    }
+
+    // A RAW disk's writer stops at the limit as it goes; the ASIF disk beside it, its copy and its RAW, is checked
+    // before anything is written.
+    @Test func theASIFDiskOfAMixedSetIsCheckedUpFront() async throws {
+        let folder = try ImportTestFolder()
+        try folder.write(
+            "config.plist",
+            ImportFixtures.applePlist(system: "Linux", drives: [.init("disk.img"), .init("disk.asif")]))
+        try folder.write("Data/disk.img", SyntheticDisk.linuxDisk())
+        let asif = try asif(in: folder, loader: true)
+        let size = UInt64(try #require(try asif.resourceValues(forKeys: [.fileSizeKey]).fileSize))
+        let output = try output(folder)
+
+        await #expect(throws: ImportRoomExceeded(needed: size * 2, available: 1 << 20)) {
+            _ = try await reader.convert(
+                try folder.source(), into: output, limit: 1 << 20, options: ImportConversion()
+            ) { _ in }
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: output.path).isEmpty)
+    }
+
+    @Test func aConvertedASIFThatStartsNothingIsRefusedAndLeavesNoFile() async throws {
+        let folder = try ImportTestFolder()
+        try folder.write("config.plist", ImportFixtures.applePlist(system: "Linux", drives: [.init("disk.asif")]))
+        _ = try asif(in: folder, loader: false)
+        let output = try output(folder)
+
+        await #expect(throws: ImportProblem.nothingStarts(file: "Data/disk.asif")) {
+            _ = try await reader.convert(
+                try folder.source(), into: output, limit: 1 << 30, options: ImportConversion()
+            ) { _ in }
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: output.path).isEmpty)
     }
 }
 

@@ -201,6 +201,9 @@ extension VirtualMachineToolbox {
                             + "\(compaction.extentsAfter) after.")
                 ],
                 structuredContent: (try? JSONValue(encoding: compaction)) ?? [:])
+        case .exported(let export):
+            return MCPToolResult(
+                content: [.text(export.line)], structuredContent: (try? JSONValue(encoding: export)) ?? [:])
         }
     }
 

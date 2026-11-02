@@ -420,10 +420,36 @@
       ],
       "type": "object"
     },
+    "DataDisk": {
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file",
+        "from",
+        "size"
+      ],
+      "type": "object"
+    },
     "DigestAlgorithm": {
       "enum": [
         "sha256",
         "sha512"
+      ],
+      "type": "string"
+    },
+    "DiskBus": {
+      "enum": [
+        "nvme"
       ],
       "type": "string"
     },
@@ -778,7 +804,8 @@
         "hddExpanding",
         "hddPlain",
         "qcow2",
-        "raw"
+        "raw",
+        "asif"
       ],
       "type": "string"
     },
@@ -833,6 +860,7 @@
         "vmx",
         "machinePlist",
         "hddFolder",
+        "vmBundle",
         "disk"
       ],
       "type": "string"
@@ -856,6 +884,9 @@
             "$ref": "#/$defs/LeftBehind"
           },
           "type": "array"
+        },
+        "system": {
+          "$ref": "#/$defs/GuestOperatingSystem"
         }
       },
       "required": [
@@ -863,7 +894,8 @@
         "format",
         "from",
         "identity",
-        "leftBehind"
+        "leftBehind",
+        "system"
       ],
       "type": "object"
     },
@@ -877,7 +909,7 @@
     "ImportSurvey": {
       "properties": {
         "boot": {
-          "$ref": "#/$defs/WindowsBoot"
+          "$ref": "#/$defs/ImportedBoot"
         },
         "cpuCount": {
           "type": "integer"
@@ -894,9 +926,21 @@
           },
           "type": "array"
         },
+        "macAddress": {
+          "$ref": "#/$defs/MACAddress"
+        },
         "memorySize": {
           "minimum": 0,
           "type": "integer"
+        },
+        "otherDisks": {
+          "items": {
+            "$ref": "#/$defs/ImportedDisk"
+          },
+          "type": "array"
+        },
+        "platformDigest": {
+          "type": "string"
         },
         "savedStates": {
           "type": "integer"
@@ -910,6 +954,9 @@
         "suggestedName": {
           "type": "string"
         },
+        "system": {
+          "$ref": "#/$defs/GuestOperatingSystem"
+        },
         "systemUUID": {
           "format": "uuid",
           "type": "string"
@@ -919,16 +966,78 @@
         }
       },
       "required": [
-        "boot",
         "disk",
         "layout",
         "leftBehind",
+        "otherDisks",
         "savedStates",
         "settingsEncrypted",
         "sourceName",
-        "suggestedName"
+        "suggestedName",
+        "system"
       ],
       "type": "object"
+    },
+    "ImportedBoot": {
+      "oneOf": [
+        {
+          "properties": {
+            "windows": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/WindowsBoot"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "windows"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "linux": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/LinuxBoot"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "linux"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "macOS": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/MacBoot"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "macOS"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "ImportedDisk": {
       "properties": {
@@ -961,8 +1070,7 @@
         "file",
         "format",
         "snapshotsBelow",
-        "sparseOnly",
-        "virtualSize"
+        "sparseOnly"
       ],
       "type": "object"
     },
@@ -1110,6 +1218,35 @@
         }
       ]
     },
+    "LinuxBoot": {
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "firstLBA": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "partition": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "partitionGUID": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "sectors": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "description",
+        "firstLBA",
+        "sectors"
+      ],
+      "type": "object"
+    },
     "ListedMachine": {
       "properties": {
         "compaction": {
@@ -1158,6 +1295,37 @@
     },
     "MACAddress": {
       "type": "string"
+    },
+    "MacBoot": {
+      "properties": {
+        "blocks": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "container": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "firstLBA": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hasRecovery": {
+          "type": "boolean"
+        },
+        "partitionGUID": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "blocks",
+        "container",
+        "firstLBA",
+        "hasRecovery",
+        "partitionGUID"
+      ],
+      "type": "object"
     },
     "MacOSLocale": {
       "properties": {
@@ -1258,6 +1426,15 @@
         },
         "creator": {
           "type": "string"
+        },
+        "dataDisks": {
+          "items": {
+            "$ref": "#/$defs/DataDisk"
+          },
+          "type": "array"
+        },
+        "diskBus": {
+          "$ref": "#/$defs/DiskBus"
         },
         "diskSize": {
           "minimum": 0,
@@ -1531,6 +1708,9 @@
         },
         "importIdentity": {
           "$ref": "#/$defs/ImportIdentity"
+        },
+        "importOtherDisks": {
+          "type": "boolean"
         },
         "installationFileName": {
           "type": "string"

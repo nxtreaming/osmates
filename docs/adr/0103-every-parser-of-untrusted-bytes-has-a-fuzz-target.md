@@ -53,6 +53,11 @@
   Point 7 is amended by
   [ADR-0141](0141-the-license-file-is-withdrawn-and-osmates-says-nothing-about-payment-until-paid-editions-are-decided.md):
   part 3 has no `license-file` target, as no license file is read.
+  Point 7 is amended by
+  [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
+  on 2026-11-03: `machine-bundle` takes an Apple backend's config.plist, the VM.bundle layout, other disks, saved states
+  and layers beside a disk, with Virtualization.framework's initializers stubbed out, and `efi-boot-check` runs the
+  import's whole detection order, a macOS disk among its seeds.
 - Date: 2026-10-28
 - Evidence:
   - Xcode 27.1 (27A9275): its toolchain's `usr/lib/clang/21.0.0/lib/darwin` has no `libclang_rt.fuzzer_osx.a`, and

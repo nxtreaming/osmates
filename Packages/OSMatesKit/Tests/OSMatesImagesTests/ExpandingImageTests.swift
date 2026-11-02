@@ -130,7 +130,8 @@ import Testing
                     ImportFixtures.XMLImage(guid: baseGUID, file: "base.hds"),
                     ImportFixtures.XMLImage(guid: ImportFixtures.topGUID, file: "top.hds", parent: baseGUID),
                 ], files: files)
-            let (disk, format) = try MachineImportSurveyor.open("Windows.hdd/DiskDescriptor.xml", folder.named())
+            let (source, format) = try MachineImportSurveyor.open("Windows.hdd/DiskDescriptor.xml", folder.named())
+            let disk = try #require(source.reader)
             #expect(format == .hddExpanding)
             #expect(try disk.contents() == changed)
             #expect((disk as? ExpandingDisk)?.snapshotsBelow == 1)
@@ -148,7 +149,8 @@ import Testing
                 ImportFixtures.XMLImage(guid: ImportFixtures.topGUID, file: "top.hds", parent: baseGUID),
             ],
             files: ["base.hds": Self.disk, "top.hds": ImportFixtures.expandingImage(Self.disk, topOptions)])
-        let (disk, _) = try MachineImportSurveyor.open("Windows.hdd/DiskDescriptor.xml", folder.named())
+        let disk = try #require(
+            try MachineImportSurveyor.open("Windows.hdd/DiskDescriptor.xml", folder.named()).0.reader)
         #expect(try disk.contents() == Self.disk)
     }
 

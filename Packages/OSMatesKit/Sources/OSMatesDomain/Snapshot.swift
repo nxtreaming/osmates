@@ -296,6 +296,8 @@ public struct SnapshotFiles: Hashable, Sendable {
     public var auxiliaryStorage: URL { url.appending(path: "auxiliary-storage.bin") }
     public var tpmState: URL { url.appending(path: "tpm", directoryHint: .isDirectory) }
     public var realTimeClock: URL { url.appending(path: "clock") }
+    // A disk an import brought, from 2 on (ADR-0147 point 7).
+    public func dataDisk(_ number: Int) -> URL { url.appending(path: MachineBundle.dataDiskName(number)) }
     // The display when it was taken, in the host's encoding (ADR-0079).
     public var screen: URL { url.appending(path: "screen.png") }
 }

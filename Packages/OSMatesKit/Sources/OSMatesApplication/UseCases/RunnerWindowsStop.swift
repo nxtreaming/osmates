@@ -412,10 +412,10 @@ extension VirtualMachineRunner {
             var detail = Self.loopDetail(
                 inARow, quickBoot: restarts.quickBoot, code: code, readsLate: installation == nil)
             // An imported Windows that never reached its agent and stops at 0x7B lacks the preparation (ADR-0117).
-            if code?.code == WindowsAgentDisc.inaccessibleBootDevice, let spec = assignment?.spec,
+            if code?.code == AgentDisc.inaccessibleBootDevice, let spec = assignment?.spec,
                 spec.guestToolsDisc != nil, spec.guestTools == true
             {
-                detail += " " + WindowsAgentDisc.inaccessibleBootDeviceHint
+                detail += " " + AgentDisc.inaccessibleBootDeviceHint
             }
             await turnOffAsFailed(detail)
         }

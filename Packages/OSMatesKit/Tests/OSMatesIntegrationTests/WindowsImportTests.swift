@@ -387,7 +387,7 @@ struct ImportCase {
         try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
         do {
             for file in [
-                WindowsAgentDisc.agentFileName, WindowsAgentDisc.prepareFileName, WindowsAgentDisc.installFileName,
+                AgentDisc.agentFileName, AgentDisc.prepareFileName, AgentDisc.installFileName,
             ] {
                 try FileManager.default.copyItem(at: mounted.appending(path: file), to: files.appending(path: file))
             }

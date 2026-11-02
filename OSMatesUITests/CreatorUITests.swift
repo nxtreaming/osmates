@@ -249,7 +249,7 @@ final class CreatorUITests: XCTestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !self.app.row(machine).exists })
     }
 
-    // ADR-0117: a tiny VMX folder of a synthetic Windows disk comes in from the creator's Windows from Another App….
+    // ADR-0117: a tiny VMX folder of a synthetic Windows disk comes in from the creator's From Another App….
     @MainActor
     func testImportsAMachineFolder() throws {
         let machine = UITestSupport.uniqueName()
@@ -264,7 +264,7 @@ final class CreatorUITests: XCTestCase {
             .write(to: folder.appending(path: "Windows 11.vmx"))
 
         openCreator()
-        let row = app.sheets.firstMatch.descendants(matching: .any)["creator.choice.windows-import"]
+        let row = app.sheets.firstMatch.descendants(matching: .any)["creator.choice.import"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.click()
         app.buttons["creator.continue"].click()
@@ -291,6 +291,55 @@ final class CreatorUITests: XCTestCase {
         app.row(machine).click()
         XCTAssertTrue(app.descendants(matching: .any)["library.imported"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["library.staysBehind"].exists)
+    }
+
+    // ADR-0147: a VMX folder of a synthetic Linux disk on NVMe comes in as Linux, with its MAC address and an account.
+    @MainActor
+    func testImportsALinuxFolder() throws {
+        let machine = UITestSupport.uniqueName()
+        made.append(machine)
+        let folder = FileManager.default.temporaryDirectory.appending(path: machine, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try ImportFixtures.sparseVMDK(SyntheticDisk.linuxDisk(), name: "Debian.vmdk").write(
+            to: folder.appending(path: "Debian.vmdk"))
+        try ImportFixtures.vmx(
+            name: "Debian", disks: [ImportFixtures.VMXDisk("nvme0:0", "Debian.vmdk")], tpm: false,
+            generatedMACAddress: "00:0c:29:3e:4f:51"
+        ).write(to: folder.appending(path: "Debian.vmx"))
+
+        openCreator()
+        let row = app.sheets.firstMatch.descendants(matching: .any)["creator.choice.import"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.click()
+        app.buttons["creator.continue"].click()
+        XCTAssertTrue(app.buttons["creator.import.choose"].waitForExistence(timeout: 5))
+        app.buttons["creator.import.choose"].click()
+        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        app.typeText(folder.path + "\n")
+        app.typeKey(.return, modifierFlags: [])
+
+        let survey = app.descendants(matching: .any)["creator.import.survey"]
+        XCTAssertTrue(survey.waitForExistence(timeout: 30))
+        XCTAssertTrue(UITestSupport.text(of: survey).hasPrefix("Linux for Arm"))
+        XCTAssertTrue(app.textFields["creator.import.user"].exists)
+        XCTAssertFalse(app.textFields["creator.import.pastedUUID"].exists)
+        try UITestSupport.audit(app)
+        let user = app.textFields["creator.import.user"]
+        user.click()
+        user.typeText("dat")
+        let field = app.textFields["creator.import.name"]
+        field.click()
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText(machine)
+        create(machine)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 120) { UITestSupport.status(of: machine) != nil })
+        XCTAssertTrue(app.row(machine).waitForExistence(timeout: 10))
+        app.row(machine).click()
+        let imported = app.descendants(matching: .any)["library.imported"]
+        XCTAssertTrue(imported.waitForExistence(timeout: 10))
+        XCTAssertTrue(UITestSupport.text(of: imported).hasSuffix("it keeps its MAC address."))
     }
 
     @MainActor

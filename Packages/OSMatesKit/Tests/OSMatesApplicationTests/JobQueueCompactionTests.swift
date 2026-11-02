@@ -124,3 +124,51 @@ extension JobQueueTests {
         #expect(await store.growths.isEmpty)
     }
 }
+
+// `osmates vm export` and Export Disk… run as a job, with the client's file as its one handed file (ADR-0147).
+extension JobQueueTests {
+    func exportFile() throws -> (HandedSource, URL) {
+        let url = FileManager.default.temporaryDirectory.appending(path: "osmates-export-\(UUID().uuidString).img")
+        try Data().write(to: url)
+        return (HandedSource(HandedFile(handle: try FileHandle(forUpdating: url), name: url.lastPathComponent)), url)
+    }
+
+    @Test func exportsAsAJob() async throws {
+        _ = try await stoppedMachine()
+        let (file, url) = try exportFile()
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let job = try await jobs.startJob(
+            .exportDisk(DiskExportRequest(machine: "dev", format: .raw)), media: file)
+        #expect(job.kind == .exportDisk && job.summary == "Export disk 1 of dev as RAW" && job.machine == "dev")
+
+        let finished = try await finished(job)
+        #expect(finished.state == .succeeded)
+        guard case .exported(let result) = finished.result else {
+            Issue.record("\(String(describing: finished.result))")
+            return
+        }
+        #expect(result.machine == "dev" && result.format == .raw && result.written == 1 << 20)
+        #expect(try Data(contentsOf: url).count == 1 << 20)
+        #expect(
+            DiskExportResult.progress(7_100_000_000, of: 13_200_000_000).description
+                == "Exporting the disk, 7.1 of 13.2 GB")
+    }
+
+    @Test func cancelsAnExport() async throws {
+        _ = try await stoppedMachine()
+        await store.holdExportClones()
+        let (file, url) = try exportFile()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let job = try await jobs.startJob(.exportDisk(DiskExportRequest(machine: "dev")), media: file)
+        for _ in 0..<200 where await store.waitingExportClones == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        try await jobs.cancelJob(job.id)
+        await store.releaseExportClones()
+
+        #expect(try await finished(job).state == .cancelled)
+        _ = try await supervisor.startMachine(named: "dev")
+    }
+}

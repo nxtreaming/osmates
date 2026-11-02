@@ -17,9 +17,12 @@ public enum HandedFiles {
         return target.resolvingSymlinksInPath()
     }
 
-    // The files an import may read, by name; the chosen file is handed whatever its name (ADR-0117).
-    static let importedSuffixes = [".vmx", ".vmdk", ".qcow2", ".img", ".raw"]
-    static let importedNames = ["config.plist", "DiskDescriptor.xml"]
+    // The files an import may read, by name; the chosen file is handed whatever its name (ADR-0117). A VM.bundle's
+    // platform files and ASIF disks too (ADR-0147 point 4).
+    static let importedSuffixes = [".vmx", ".vmdk", ".qcow2", ".img", ".raw", ".asif"]
+    static let importedNames = [
+        "config.plist", "DiskDescriptor.xml", "HardwareModel", "MachineIdentifier", "AuxiliaryStorage",
+    ]
     static let deepest = 2
 
     public static func isImported(_ name: String) -> Bool {
@@ -106,6 +109,25 @@ public enum HandedFiles {
                 }
             }
         }
+    }
+
+    // The file a disk is exported into, which osmatesd writes through the descriptor alone and empties only once it
+    // checked it: never truncated here, made new unless `replacing`, and no link followed (ADR-0147 point 8). `created`
+    // says whether this call made it, so that a failed export deletes only a file it made.
+    public static func create(_ url: URL, replacing: Bool) throws -> (file: HandedFile, created: Bool) {
+        let flags = O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC
+        var descriptor = Darwin.open(url.path, flags | O_EXCL, 0o644)
+        var created = descriptor >= 0
+        if descriptor < 0, errno == EEXIST, replacing {
+            descriptor = Darwin.open(url.path, O_WRONLY | O_NOFOLLOW | O_CLOEXEC)
+            created = false
+        }
+        guard descriptor >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        return (
+            HandedFile(
+                handle: FileHandle(fileDescriptor: descriptor, closeOnDealloc: true), name: url.lastPathComponent),
+            created
+        )
     }
 
     // A source of up to 1,024 descriptors needs more than macOS's default soft limit of 256; the limit is the

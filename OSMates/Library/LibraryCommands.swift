@@ -78,6 +78,10 @@ struct LibraryCommands: Commands {
                 }
             }
             .disabled(selected?.canCompact != true)
+            Button("Export Disk…") {
+                if let library, let selected { ExportDiskPanel.run(for: selected, in: library.model) }
+            }
+            .disabled(selected?.canExport != true)
             Divider()
             // A machine's snapshots and settings are windows of their own (ADR-0079).
             Button("Take Snapshot…") {

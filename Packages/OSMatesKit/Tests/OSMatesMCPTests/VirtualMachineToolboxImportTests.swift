@@ -5,7 +5,7 @@ import OSMatesMCP
 import OSMatesTesting
 import Testing
 
-// vm_import reads another app's machine, says what stays behind, and imports it as a job (ADR-0117).
+// vm_import reads another app's machine, says what stays behind, and imports it as a job (ADR-0117, ADR-0147).
 @Suite(.timeLimit(.minutes(1))) struct VirtualMachineToolboxImportTests {
     let store = FakeMachineStore()
     let importer = FakeMachineImporter()
@@ -53,6 +53,38 @@ import Testing
             said.contains("Imported from Windows 11 (VMDK in 2 GB pieces); Windows sees the same PC.\nStays behind:"))
         #expect(
             said.contains("- The firmware's settings and keys.") && said.contains("- " + ImportSurvey.bitLockerText))
+    }
+
+    @Test func describesLinuxAndMacOSSurveys() async throws {
+        importer.setSurvey(.linuxSample(controller: .sata))
+        let linux = text(try await harness.callTool("vm_import", ["path": .string(disk.path), "check": true]))
+        #expect(linux.contains("Linux for Arm, VMDK in 2 GB pieces; 32 GiB disk, 6 GiB used; 1 other disk, 64 MiB."))
+        #expect(linux.contains("MAC address 00:0c:29:3e:4f:51, from its settings."))
+        #expect(linux.contains("dracut -f --regenerate-all --no-hostonly"))
+        #expect(linux.contains(AgentDisc.linuxInstallCommand) && !linux.contains("Windows Hello"))
+        importer.setSurvey(.macOSSample())
+        let mac = text(try await harness.callTool("vm_import", ["path": .string(disk.path), "check": true]))
+        #expect(mac.contains(ImportSurvey.macIdentityText(kept: true)))
+        #expect(!mac.contains("Before the import") && !mac.contains("preparation disc"))
+    }
+
+    @Test func importsLinuxWithItsUserAndWithoutItsOtherDisks() async throws {
+        importer.setSurvey(.linuxSample())
+        let result = try await harness.callTool(
+            "vm_import", ["path": .string(disk.path), "user": "dat", "other_disks": false, "wait_seconds": 10])
+        #expect(result["isError"] != true, "\(text(result))")
+        let machine = try #require(await store.configurations.values.first)
+        #expect(machine.operatingSystem == .linux && machine.account.user == "dat" && machine.dataDisks == nil)
+        #expect(importer.conversions.last?.options.otherDisks == false)
+    }
+
+    @Test func vmInfoListsDataDisks() async throws {
+        importer.setSurvey(.linuxSample())
+        let imported = try await harness.callTool("vm_import", ["path": .string(disk.path), "wait_seconds": 10])
+        #expect(imported["isError"] != true, "\(text(imported))")
+        let said = text(try await harness.callTool("vm_info", ["vm": "debian"]))
+        #expect(said.contains("Imported from Debian (VMDK in 2 GB pieces); it keeps its MAC address."))
+        #expect(said.contains("Disk 2 takes 32 MiB of 64 MiB on the Mac, from Debian-1.vmdk."))
     }
 
     @Test func refusesBothIdentitiesAndARelativePath() async throws {

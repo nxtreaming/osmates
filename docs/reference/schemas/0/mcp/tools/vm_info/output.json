@@ -125,6 +125,57 @@
       ],
       "type": "object"
     },
+    "DataDisk": {
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file",
+        "from",
+        "size"
+      ],
+      "type": "object"
+    },
+    "DataDiskUsage": {
+      "properties": {
+        "allocated": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "from": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "allocated",
+        "from",
+        "number",
+        "size"
+      ],
+      "type": "object"
+    },
+    "DiskBus": {
+      "enum": [
+        "nvme"
+      ],
+      "type": "string"
+    },
     "DiskImageFormat": {
       "enum": [
         "qcow2",
@@ -719,7 +770,8 @@
         "hddExpanding",
         "hddPlain",
         "qcow2",
-        "raw"
+        "raw",
+        "asif"
       ],
       "type": "string"
     },
@@ -742,6 +794,9 @@
             "$ref": "#/$defs/LeftBehind"
           },
           "type": "array"
+        },
+        "system": {
+          "$ref": "#/$defs/GuestOperatingSystem"
         }
       },
       "required": [
@@ -749,7 +804,8 @@
         "format",
         "from",
         "identity",
-        "leftBehind"
+        "leftBehind",
+        "system"
       ],
       "type": "object"
     },
@@ -3270,6 +3326,15 @@
         "creator": {
           "type": "string"
         },
+        "dataDisks": {
+          "items": {
+            "$ref": "#/$defs/DataDisk"
+          },
+          "type": "array"
+        },
+        "diskBus": {
+          "$ref": "#/$defs/DiskBus"
+        },
         "diskSize": {
           "minimum": 0,
           "type": "integer"
@@ -3506,6 +3571,12 @@
     },
     "control": {
       "$ref": "#/$defs/MachineLease"
+    },
+    "dataDisks": {
+      "items": {
+        "$ref": "#/$defs/DataDiskUsage"
+      },
+      "type": "array"
     },
     "disk": {
       "$ref": "#/$defs/DiskUsage"

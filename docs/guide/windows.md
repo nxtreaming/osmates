@@ -31,7 +31,7 @@ Prepare the old machine first:
 3. Open the OSMATES drive and run Prepare for OSMates. It installs OSMates' agent, has the NVMe driver start at boot, turns hibernation off, suspends BitLocker for one start, prints the system UUID and copies it, then shuts Windows down.
 4. Don't start the machine in its app again.
 
-Then import it with File > Import Machine…, Windows from Another App… in New Machine…, by dropping its folder on the library, or:
+Then import it with File > Import Machine…, From Another App… in New Machine…, by dropping its folder on the library, or:
 
 ```sh
 osmates vm import --check ~/Machines/Windows-11

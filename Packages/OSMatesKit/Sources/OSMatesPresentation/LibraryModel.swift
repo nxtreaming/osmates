@@ -52,6 +52,8 @@ public final class LibraryModel {
 
     public enum Action: Hashable, Sendable {
         case start, shutDown, forceStop, delete, cancel, resume, create, compact
+        // A disk written into a file of the person's (ADR-0147 point 8).
+        case export
         // The person's pause and its resume, and a suspend (ADR-0111).
         case pause, resumeMachine, suspend
         // Pausing, resuming or ending an agent's session, and undoing it (ADR-0077).
@@ -213,6 +215,8 @@ public final class LibraryModel {
     private var compactions: [VirtualMachineID: LibraryEntry.Compaction] = [:]
     private var followedCompactions: Set<JobID> = []
     private var compactionsStartedHere: Set<JobID> = []
+    // Exports started here, with their progress, while their jobs run.
+    private var exports: [VirtualMachineID: LibraryEntry.Export] = [:]
 
     // `reconnections` yields when the connection to osmatesd ended, as `DaemonConnection.interruptions` does.
     public init(
@@ -379,6 +383,7 @@ public final class LibraryModel {
                 followCompaction(listed.job, of: item.id)
             }
             item.compaction = compactions[item.id]
+            item.export = exports[item.id]
             item.network = guestNetworks[item.id]
             item.microphone = microphones[item.id]
             return item
@@ -936,6 +941,66 @@ public final class LibraryModel {
         compactions[id] = compaction
         if let index = items.firstIndex(where: { $0.id == id }) {
             items[index].compaction = compaction
+        }
+    }
+
+    // MARK: - Exports (ADR-0147 point 8)
+
+    // Into a file the app opened from the save panel, which osmatesd checks and empties. Returns whether the file holds
+    // the disk: when it does not, the export failed, was cancelled or ended with osmatesd, and the app deletes a file
+    // it made, as the command line does.
+    @discardableResult
+    public func exportDisk(_ item: LibraryEntry, as format: DiskExportFormat, disk: Int, into file: HandedFile) async
+        -> Bool
+    {
+        let request = DiskExportRequest(machine: item.name, disk: disk, format: format)
+        let job: JobStatus
+        do {
+            job = try await jobs.startJob(.exportDisk(request), media: HandedSource(file))
+        } catch {
+            try? file.handle.close()
+            fail(.export, item, error)
+            return false
+        }
+        // osmatesd holds its own descriptor now.
+        try? file.handle.close()
+        setExport(LibraryEntry.Export(job: job.id), of: item.id)
+        defer { setExport(nil, of: item.id) }
+        var status = job
+        while !status.state.isFinal {
+            do {
+                status = try await jobs.job(job.id, waiting: timing.creationPoll)
+            } catch {
+                // osmatesd ended, or no longer knows the job after a restart, which loses it.
+                fail(.export, item, error)
+                return false
+            }
+            if let progress = status.progress, !status.state.isFinal {
+                setExport(
+                    LibraryEntry.Export(
+                        job: job.id, fraction: progress.fraction ?? 0, message: progress.message.description),
+                    of: item.id)
+            }
+        }
+        if status.state == .failed, let failure = status.failure {
+            report(.export, machine: item.name, error: failure)
+        }
+        return status.state == .succeeded
+    }
+
+    public func cancelExport(_ item: LibraryEntry) async {
+        guard let export = exports[item.id] else { return }
+        do {
+            try await jobs.cancelJob(export.job)
+        } catch {
+            fail(.export, item, error)
+        }
+    }
+
+    private func setExport(_ export: LibraryEntry.Export?, of id: VirtualMachineID) {
+        exports[id] = export
+        if let index = items.firstIndex(where: { $0.id == id }) {
+            items[index].export = export
         }
     }
 

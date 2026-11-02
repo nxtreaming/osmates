@@ -14,8 +14,9 @@ public enum EFIBootCheck {
     // The boot entry folders a refusal names.
     static let namedFolders = 8
 
-    // Where the firmware finds the loader, such as "\EFI\BOOT\BOOTAA64.EFI on partition 1 (EFI system)".
-    public static func check(size: UInt64, read: @escaping Read) throws -> String {
+    // Where the firmware finds the loader: its volume, described as "\EFI\BOOT\BOOTAA64.EFI on partition 1 (EFI
+    // system)".
+    public static func check(size: UInt64, read: @escaping Read) throws -> LinuxBoot {
         let reader = DiskReader(size: size, read: read)
         let volumes = try candidates(reader)
         var findings: [Finding] = []
@@ -43,7 +44,10 @@ public enum EFIBootCheck {
             }
             foundFAT = true
             if case .loader(let machine) = finding, machine == machineArm64 {
-                return "\\EFI\\BOOT\\BOOTAA64.EFI on \(volume.name)"
+                return LinuxBoot(
+                    partition: volume.entry.map { UInt32($0.index + 1) }, firstLBA: volume.start / 512,
+                    sectors: volume.length / 512, partitionGUID: volume.entry?.unique,
+                    description: "\\EFI\\BOOT\\BOOTAA64.EFI on \(volume.name)")
             }
             findings.append(finding)
         }

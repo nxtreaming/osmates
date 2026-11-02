@@ -8,6 +8,10 @@
     Apple Account again;
   - points 1 and 16 of [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): a new service
     error, `hardwareModelUnsupported`, and a worker's start failure of the same name.
+  - Point 7 is amended by
+    [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
+    on 2026-11-03: an imported macOS machine that keeps its machine identifier is a copy, and its survey, form and `vm
+    info` give this point's warning; whether the start of a second copy is refused stays roadmap MG-10's decision.
 - Date: 2026-10-31
 - Evidence: `MacICloudTests`, `ServiceErrorTextTests` (`aModelThisMacDoesNotRunIsWordedByTheVersions`,
   `aModelThisMacDoesNotRunComparesVersionsAsNumbersWithoutBuilds`), `ExplanationTextTests`

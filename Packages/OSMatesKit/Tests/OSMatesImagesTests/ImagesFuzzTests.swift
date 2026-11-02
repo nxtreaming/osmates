@@ -94,9 +94,13 @@ enum FuzzFiles {
         }
         let named = NamedFiles(
             folder: folder.path, sourceName: "machine", chosen: chosen, entries: files.keys.sorted(), inputs: inputs)
-        guard let found = try? MachineImportSurveyor.survey(named) else { return }
+        // Virtualization.framework's initializers are Apple's code: the platform files' bounds stand in (ADR-0147).
+        guard let found = try? MachineImportSurveyor.survey(named, macPlatform: MacPlatformFiles.checkBounds) else {
+            return
+        }
         guard (try? found.survey.checked()) != nil else { fatalError("import: a survey out of its bounds") }
-        let disk = found.disk
+        guard found.survey.otherDisks.count == found.others.count else { fatalError("import: other disks miscounted") }
+        guard case .disk(let disk) = found.disk else { return }
         let tail = disk.size >= 65536 ? disk.size - 65536 : 0
         for offset in [0, tail] {
             if let data = try? disk.read(at: offset, count: Int(min(65536, disk.size - offset))) {
@@ -273,6 +277,9 @@ enum ExpandingDiskFuzz {
 // A VMX file or a config.plist beside a small Windows disk: the settings' bytes mutated.
 enum MachineBundleFuzz {
     static let disk = [UInt8](SyntheticDisk.windowsDisk())
+    static let linux = [UInt8](SyntheticDisk.linuxDisk(size: 2 << 20))
+    static let mac = [UInt8](SyntheticDisk.macOSDisk())
+    static let asif = Array("shdw".utf8) + [UInt8](repeating: 0, count: 4092)
 
     struct Built {
         var files: [String: [UInt8]]
@@ -290,17 +297,66 @@ enum MachineBundleFuzz {
         let binary =
             (try? ImportFixtures.machinePlist(drives: [ImportFixtures.PlistDrive("disk.img")], binary: true))
             .map { [UInt8]($0) } ?? []
+        func apple(_ data: Data?) -> [UInt8] { data.map { [UInt8]($0) } ?? [] }
+        let macPlist = apple(try? ImportFixtures.applePlist())
+        let linuxPlist = apple(
+            try? ImportFixtures.applePlist(
+                system: "Linux",
+                drives: [.init("disk.img", nvme: true), .init("installer.img", readOnly: true), .init(nil)],
+                macAddress: "52:54:00:12:34:56"))
+        let leaving = apple(try? ImportFixtures.applePlist(auxiliaryStorage: "../AuxiliaryStorage"))
+        let asifPlist = apple(try? ImportFixtures.applePlist(system: "Linux", drives: [.init("disk.asif")]))
+        let platform: [String: [UInt8]] = [
+            "HardwareModel": Array("model".utf8), "MachineIdentifier": Array("identifier".utf8),
+            "AuxiliaryStorage": [UInt8](repeating: 1, count: 1024),
+        ]
+        let disks = [UInt8](
+            ImportFixtures.vmx(
+                disks: [ImportFixtures.VMXDisk("nvme0:0", "disk.img"), ImportFixtures.VMXDisk("nvme0:1", "data.img")],
+                macAddress: "00:50:56:00:00:01", generatedMACAddress: "00:0c:29:3e:4f:51"))
+        // The first four are the seeds' as they were; new layouts come after them (ADR-0103 point 7 as ADR-0147 amends
+        // it).
         return [
             Built(files: ["W.vmx": vmx, "disk.img": disk], mutated: "W.vmx"),
             Built(files: ["W.vmx": encrypted, "disk.img": disk], mutated: "W.vmx"),
             Built(files: ["config.plist": plist, "Data/disk.img": disk], mutated: "config.plist"),
             Built(files: ["config.plist": binary, "Data/disk.img": disk], mutated: "config.plist"),
+            Built(
+                files: [
+                    "config.plist": macPlist, "Data/disk.img": mac,
+                    "Data/AuxiliaryStorage": [UInt8](repeating: 1, count: 1024),
+                ],
+                mutated: "config.plist"),
+            Built(
+                files: ["config.plist": linuxPlist, "Data/disk.img": linux, "Data/installer.img": linux],
+                mutated: "config.plist"),
+            Built(files: ["config.plist": leaving, "Data/disk.img": mac], mutated: "config.plist"),
+            Built(files: platform.merging(["Disk.img": mac]) { $1 }, mutated: "HardwareModel"),
+            Built(files: ["L.vmx": disks, "disk.img": linux, "data.img": linux], mutated: "L.vmx"),
+            Built(
+                files: ["config.plist": linuxPlist, "Data/disk.img": linux, "Data/vmstate": [0]],
+                mutated: "config.plist"),
+            Built(
+                files: platform.merging(["Disk.img": mac, "SaveFile.vzvmsave": [0]]) { $1 },
+                mutated: "MachineIdentifier"),
+            Built(
+                files: ["config.plist": linuxPlist, "Data/disk.img": linux, "Data/disk.img.current.asif": asif],
+                mutated: "config.plist"),
+            Built(files: ["config.plist": asifPlist, "Data/disk.asif": asif], mutated: "Data/disk.asif"),
+            Built(
+                files: ["Disk.img": linux, "data-1.img": linux, "data-2.raw": [UInt8](repeating: 0, count: 1 << 20)],
+                mutated: "data-2.raw"),
         ]
     }()
 
     static let target = FuzzTarget(
         name: "machine-bundle", maximumSize: 2048,
-        tokens: ["uuid.bios", "fileName", "present", "|22", "-uuid", "<key>Drive</key>", "bplist00"].map {
+        tokens: [
+            "uuid.bios", "fileName", "present", "|22", "-uuid", "<key>Drive</key>", "bplist00", "ethernet0.address",
+            "<key>Backend</key>", "<string>Apple</string>", "<key>OperatingSystem</key>", "<key>MacPlatform</key>",
+            "<key>AuxiliaryStoragePath</key>", "<key>ReadOnly</key>", "<key>Nvme</key>", "<key>MacAddress</key>",
+            "shdw",
+        ].map {
             Array($0.utf8)
         },
         seeds: seeds
@@ -329,6 +385,16 @@ enum MachineBundleFuzz {
             FuzzSeed("vmx-encrypted", program(built: 1, [])),
             FuzzSeed("plist-xml", program(built: 2, [])),
             FuzzSeed("plist-binary", program(built: 3, [])),
+            FuzzSeed("apple-macos", program(built: 4, [])),
+            FuzzSeed("apple-linux-drives", program(built: 5, [])),
+            FuzzSeed("apple-auxiliary-outside", program(built: 6, [])),
+            FuzzSeed("vm-bundle", program(built: 7, [])),
+            FuzzSeed("vmx-other-disks", program(built: 8, [])),
+            FuzzSeed("apple-vmstate", program(built: 9, [])),
+            FuzzSeed("vm-bundle-saved", program(built: 10, [])),
+            FuzzSeed("layer-beside-raw", program(built: 11, [])),
+            FuzzSeed("asif-from-settings", program(built: 12, [])),
+            FuzzSeed("loose-other-disks", program(built: 13, [])),
         ]
     }
 }

@@ -446,8 +446,8 @@ import Testing
         try await world.supervisor.report(.running, detail: nil, for: machine.id)
 
         let error = await world.supervisor.agentWaitEnded(machine.id, .guestAgentUnavailable("Nothing answered."))
-        #expect(error == .guestAgentNeverAnswered(machine: "win", system: .windows))
-        #expect(error.description.hasSuffix(WindowsAgentDisc.neverAnsweredHint))
+        #expect(error == .guestAgentNeverAnswered(machine: "win", system: .windows, imported: true))
+        #expect(error.description.hasSuffix(AgentDisc.windowsNeverAnsweredHint))
         #expect(try await world.supervisor.info(of: "win").agentNeverAnswered)
     }
 
@@ -466,6 +466,93 @@ import Testing
         _ = try await world.supervisor.checkIn(machine.id, worker: 8, control: FakeMachineControl())
 
         #expect(try await world.supervisor.info(of: "win").agentNeverAnswered == false)
+    }
+
+    // ADR-0147: an imported Linux machine's disc is a read-only disk on Virtualization.framework, until its agent
+    // answered in a run, and macOS' agent comes from the share.
+    static func importedLinux(_ store: FakeMachineStore, answered: Bool?) async throws -> MachineConfiguration {
+        var machine = MachineConfiguration(
+            name: "deb", operatingSystem: .linux, cpuCount: 2, memorySize: 2 << 30, diskSize: 32 << 30,
+            network: .nat(macAddress: MACAddress.randomLocallyAdministered()), account: GuestAccount(user: ""),
+            imported: ImportRecord(.linuxSample(), identity: .kept))
+        machine.agentAnsweredInLastRun = answered
+        try await store.update(machine)
+        return machine
+    }
+
+    static func importedMac(_ store: FakeMachineStore) async throws -> MachineConfiguration {
+        let machine = MachineConfiguration(
+            name: "mac", operatingSystem: .macOS, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+            network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
+            display: DisplaySpec(width: 1920, height: 1200), account: GuestAccount(user: ""),
+            imported: ImportRecord(.macOSSample(), identity: .kept))
+        try await store.update(machine)
+        return machine
+    }
+
+    @Test func anImportedLinuxGetsItsDiscUntilItsAgentAnswers() async throws {
+        let machine = try await Self.importedLinux(world.store, answered: nil)
+        let disc = world.library.bundle(of: machine).agentDisc
+
+        _ = try await world.supervisor.startMachine(named: "deb", options: StartOptions())
+        let first = try await world.supervisor.checkIn(machine.id, worker: 7, control: FakeMachineControl())
+        #expect(first.spec.guestTools == true && first.spec.disks.last == DiskSpec(image: disc, readOnly: true))
+        #expect(!first.spec.disks.contains { $0.image == world.library.bundle(of: machine).seed })
+        try await world.supervisor.report(.running, detail: nil, for: machine.id)
+        try await world.supervisor.record(.agentConnected(agent: "osmates-agent 0.2.0"), for: machine.id)
+        try await world.eventually {
+            await world.store.configurations[machine.id]?.agentAnsweredInLastRun == true
+        }
+        try await world.supervisor.report(.stopped, detail: nil, for: machine.id)
+
+        _ = try await world.supervisor.startMachine(named: "deb", options: StartOptions())
+        let second = try await world.supervisor.checkIn(machine.id, worker: 8, control: FakeMachineControl())
+        #expect(second.spec.guestTools == false && !second.spec.disks.contains { $0.image == disc })
+        #expect(await world.store.rewrittenSeeds[machine.id] == nil, "no seed, now or later")
+    }
+
+    @Test func anImportedLinuxIsToldOfOSMATES() async throws {
+        let machine = try await Self.importedLinux(world.store, answered: nil)
+        let control = FakeMachineControl()
+        control.reportedAgentStatus = GuestAgentStatus(problem: "The guest agent has not answered.")
+        _ = try await world.supervisor.startMachine(named: "deb", options: StartOptions())
+        _ = try await world.supervisor.checkIn(machine.id, worker: 7, control: control)
+        try await world.supervisor.report(.running, detail: nil, for: machine.id)
+
+        let error = await world.supervisor.agentWaitEnded(machine.id, .guestAgentUnavailable("Nothing answered."))
+        #expect(error == .guestAgentNeverAnswered(machine: "deb", system: .linux, imported: true))
+        #expect(error.description.hasSuffix(AgentDisc.linuxInstallCommand))
+        #expect(try await world.supervisor.info(of: "deb").agentNeverAnswered)
+    }
+
+    @Test func anImportedMacOSIsToldOfThePackage() async throws {
+        let machine = try await Self.importedMac(world.store)
+        _ = try await world.supervisor.startMachine(named: "mac", options: StartOptions())
+        let run = try await world.supervisor.checkIn(machine.id, worker: 7, control: FakeMachineControl())
+        #expect(run.spec.guestTools == true && run.spec.guestToolsDisc == nil)
+        try await world.supervisor.report(.running, detail: nil, for: machine.id)
+
+        let error = await world.supervisor.agentWaitEnded(machine.id, .guestAgentUnavailable("Nothing answered."))
+        #expect(error == .guestAgentNeverAnswered(machine: "mac", system: .macOS, imported: true))
+        #expect(error.description.hasSuffix(AgentDisc.macOSNeverAnsweredHint))
+    }
+
+    // Each system's rule: a Windows user name for Windows, POSIX's portable one for Linux and macOS (ADR-0147 point 3).
+    @Test func accountFillsByEachSystemsRule() async throws {
+        let machine = try await Self.importedLinux(world.store, answered: nil)
+        _ = try await world.supervisor.startMachine(named: "deb", options: StartOptions())
+        _ = try await world.supervisor.checkIn(machine.id, worker: 7, control: FakeMachineControl())
+        try await world.supervisor.report(.running, detail: nil, for: machine.id)
+
+        try await world.supervisor.record(.signedIn(user: "John Smith"), for: machine.id)
+        try await world.supervisor.record(.signedIn(user: "dat"), for: machine.id)
+        try await world.eventually { await world.store.configurations[machine.id]?.account.user == "dat" }
+        try await world.supervisor.record(.signedIn(user: "other"), for: machine.id)
+        try await world.supervisor.record(.agentConnected(agent: "osmates-agent 0.2.0"), for: machine.id)
+        try await world.eventually {
+            await world.store.configurations[machine.id]?.agentAnsweredInLastRun == true
+        }
+        #expect(await world.store.configurations[machine.id]?.account.user == "dat", "once")
     }
 
     // A clone takes no import record and no disc, and one made before the first sign-in fills its account as the

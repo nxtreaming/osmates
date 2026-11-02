@@ -5,8 +5,8 @@ import OSMatesTesting
 import Synchronization
 import Testing
 
-// Another app's Windows machine through the library: identity, room, staging, the Keychain and the preparation disc
-// (ADR-0117).
+// Another app's machine through the library: its system's template, identity, room, staging, the Keychain and the
+// preparation disc (ADR-0117, ADR-0147).
 @Suite(.timeLimit(.minutes(1))) struct MachineLibraryImportTests {
     let store = FakeMachineStore()
     let secrets = FakeSecretStore()
@@ -54,7 +54,7 @@ import Testing
         #expect(try await library.machine(named: machine.name).imported == machine.imported)
         #expect(machine.account.user.isEmpty && machine.windowsDrivers == nil)
         let staging = try #require(await store.importStagings[machine.id])
-        #expect(staging.boot == ImportSurvey.sample().boot)
+        #expect(staging.boot == ImportSurvey.sample().windowsBoot && staging.agentDisc)
         #expect(try secrets.secret(for: machine.id.description) == "secret")
         #expect(importer.conversions.count == 1 && importer.conversions[0].files.count == 2)
         #expect(try await library.machines().map(\.id) == [machine.id])
@@ -116,6 +116,23 @@ import Testing
         let machine = try await importMachine(request(name: "flat"))
         #expect(importer.conversions.last?.limit ?? 0 < 10 << 30)
         #expect(machine.name == "flat")
+    }
+
+    // Beside a flat disk, whose copy's own bound decides, an ASIF disk still has to fit up front (ADR-0147 point 7).
+    @Test func theSparseDisksOfAMixedSetAreCheckedUpFront() async throws {
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 10 << 30, free: 10 << 30))
+        var survey = ImportSurvey.linuxSample()
+        survey.disk.sparseOnly = false
+        survey.otherDisks[0] = ImportedDisk(
+            format: .asif, file: "Data/data.asif", snapshotsBelow: 0, virtualSize: nil, estimate: 6 << 30,
+            sparseOnly: true, controller: .nvme)
+        importer.setSurvey(survey)
+        await #expect(
+            throws: ServiceError.insufficientSpace(
+                needed: 12 << 30, available: 10 << 30, volume: "Macintosh HD", purpose: .creation)
+        ) {
+            _ = try await library.beginCreation(importRequest(), source: try source())
+        }
     }
 
     @Test func clampsItsSettingsToThisMac() async throws {
@@ -196,7 +213,10 @@ import Testing
     @Test func aResumeWithAnotherMachinesFilesIsRefused() async throws {
         let creation = try await library.beginCreation(request(), source: try source())
         var otherPartition = ImportSurvey.sample()
-        otherPartition.boot.partitionGUID = UUID()
+        if case .windows(var boot)? = otherPartition.boot {
+            boot.partitionGUID = UUID()
+            otherPartition.boot = .windows(boot)
+        }
         var otherUUID = ImportSurvey.sample()
         otherUUID.systemUUID = UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")
         var otherSize = ImportSurvey.sample()
@@ -234,6 +254,222 @@ import Testing
         let made = await [first, second].compactMap { $0 }
         #expect(made.count == 1)
         #expect(try await library.creations().count == 1)
+    }
+
+    // MARK: - Linux and macOS (ADR-0147)
+
+    func importRequest(
+        _ identity: ImportIdentity = .keep, name: String = "", user: String? = nil, otherDisks: Bool? = nil
+    ) -> MachineRequest {
+        var request = MachineRequest(
+            name: name, image: MachineTemplate.importID, cpuCount: 0, memorySize: 0, diskSize: 0)
+        request.importIdentity = identity
+        request.user = user
+        request.importOtherDisks = otherDisks
+        return request
+    }
+
+    func importAny(_ request: MachineRequest) async throws -> MachineConfiguration {
+        let source = try source()
+        let creation = try await library.beginCreation(request, source: source)
+        return try await library.finishImport(creation, source: source) { _ in }
+    }
+
+    @Test func anImportTakesItsSystemsTemplate() async throws {
+        importer.setSurvey(.linuxSample())
+        let source = try source()
+        let creation = try await library.beginCreation(importRequest(), source: source)
+        #expect(creation.request.image == MachineTemplate.linuxImport.id)
+        #expect(creation.request.display == nil, "the template's display joins at the machine")
+        let machine = try await library.finishImport(creation, source: source) { _ in }
+        #expect(machine.operatingSystem == .linux && machine.engine == .virtualization)
+        #expect(machine.display == MachineTemplate.linuxImport.display && machine.sound == nil)
+        #expect(machine.clipboard == .standard(for: .linux) && machine.diskBus == .nvme)
+        #expect(machine.dataDisks == [DataDisk(file: "disk-2.img", size: 64 << 20, from: "Debian-1.vmdk")])
+        #expect(machine.imported?.system == .linux && machine.imported?.identity == .kept)
+        importer.setSurvey(.macOSSample())
+        let mac = try await importAny(importRequest(name: "mac"))
+        #expect(mac.operatingSystem == .macOS && mac.display == MachineTemplate.macOSImport.display)
+        #expect(try await library.creations().isEmpty)
+    }
+
+    @Test func aLinuxImportHasNoSeedAndCarriesTheDisc() async throws {
+        importer.setSurvey(.linuxSample())
+        let machine = try await importAny(importRequest(user: "dat"))
+        #expect(await store.seeds[machine.id] == nil)
+        #expect(await store.importStagings[machine.id]?.agentDisc == true)
+        #expect(await store.importStagings[machine.id]?.boot == nil)
+        let spec = machine.spec(in: store.bundle(for: machine.id))
+        #expect(!spec.disks.contains { $0.image == store.bundle(for: machine.id).seed })
+        #expect(
+            spec.guestTools == true
+                && spec.disks.last == DiskSpec(image: store.bundle(for: machine.id).agentDisc, readOnly: true))
+        #expect(spec.disks.first?.bus == .nvme && spec.disks[1].bus == .nvme)
+        #expect(machine.account.user == "dat")
+    }
+
+    @Test func aLinuxImportKeepsItsSettingsMAC() async throws {
+        importer.setSurvey(.linuxSample())
+        let machine = try await importAny(importRequest())
+        #expect(machine.network?.macAddress == MACAddress("00:0c:29:3e:4f:51"))
+        #expect(machine.imported?.line.hasSuffix("it keeps its MAC address.") == true)
+        let fresh = try await importAny(importRequest(.new, name: "fresh"))
+        #expect(fresh.network?.macAddress != MACAddress("00:0c:29:3e:4f:51"))
+        #expect(fresh.imported?.identity == .new)
+    }
+
+    @Test func aLinuxMACAnotherMachineHasIsReplaced() async throws {
+        var other = MachineConfiguration(
+            name: "other", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30,
+            network: .nat(macAddress: MACAddress("00:0c:29:3e:4f:51")!), account: GuestAccount(user: "dat"))
+        other.createdAt = .now
+        try await store.update(other)
+        importer.setSurvey(.linuxSample())
+        let machine = try await importAny(importRequest())
+        #expect(machine.network?.macAddress != MACAddress("00:0c:29:3e:4f:51"))
+        #expect(machine.imported?.identity == .new)
+    }
+
+    @Test func aSystemUUIDIsRefusedForLinuxAndMacOS() async throws {
+        for survey in [ImportSurvey.linuxSample(), .macOSSample()] {
+            importer.setSurvey(survey)
+            await #expect(
+                throws: ServiceError.machineRequestRefused(MachineRequestProblem(.identity, .identityNotForSystem))
+            ) {
+                _ = try await library.beginCreation(importRequest(.systemUUID(Self.uuid)), source: try source())
+            }
+        }
+    }
+
+    @Test func aMacOSImportKeepsItsIdentifier() async throws {
+        importer.setSurvey(.macOSSample())
+        let machine = try await importAny(importRequest(user: "Dat"))
+        #expect(importer.conversions.last?.options == ImportConversion(otherDisks: true, macIdentifier: true))
+        #expect(machine.imported?.identity == .kept && machine.account.user == "Dat")
+        #expect(machine.imported?.identityWarning == ImportSurvey.macIdentityText(kept: true))
+        #expect(machine.id.rawValue != Self.uuid && machine.requirements == nil)
+        #expect(await store.importStagings[machine.id]?.agentDisc == false)
+    }
+
+    // Refusing a second copy's start is roadmap MG-10's decision (ADR-0132 point 7).
+    @Test func aKeptMacIdentifierIsNeverRefused() async throws {
+        importer.setSurvey(.macOSSample())
+        let first = try await importAny(importRequest(name: "first"))
+        let second = try await importAny(importRequest(name: "second"))
+        #expect(first.id != second.id && second.imported?.identity == .kept)
+    }
+
+    @Test func newIdentityWritesNoIdentifier() async throws {
+        importer.setSurvey(.macOSSample())
+        let machine = try await importAny(importRequest(.new))
+        #expect(importer.conversions.last?.options.macIdentifier == false)
+        #expect(machine.imported?.line.hasSuffix("it has a new machine identifier.") == true)
+    }
+
+    @Test func anASIFImportTakesItsSizeFromTheConversion() async throws {
+        importer.setSurvey(.linuxSample(asif: true, otherDisks: 0))
+        let source = try source()
+        let creation = try await library.beginCreation(importRequest(), source: source)
+        #expect(creation.request.diskSize == MachineConfiguration.minimumDiskSize)
+        let machine = try await library.finishImport(creation, source: source) { _ in }
+        #expect(machine.diskSize == ImportSurvey.convertedASIFSize)
+        #expect(try await library.machine(named: machine.name).diskSize == ImportSurvey.convertedASIFSize)
+    }
+
+    // diskutil's ASIF file of a full disk is larger than the disk; its conversion lowers the estimate, and a resume
+    // still reads the same machine.
+    @Test func anASIFFileLargerThanItsDiskIsTheSameMachine() async throws {
+        var survey = ImportSurvey.linuxSample(asif: true, otherDisks: 0)
+        survey.disk.estimate = ImportSurvey.convertedASIFSize + (2 << 20)
+        importer.setSurvey(survey)
+        let machine = try await importAny(importRequest())
+        #expect(machine.diskSize == ImportSurvey.convertedASIFSize)
+    }
+
+    // The machine staged before the conversion lists no disk until an ASIF disk's size is known; once converted it
+    // lists them all, in the settings' order.
+    @Test func anASIFOtherDiskBeforeARawOneKeepsTheOrder() async throws {
+        var survey = ImportSurvey.linuxSample(otherDisks: 2)
+        survey.otherDisks[0].format = .asif
+        survey.otherDisks[0].file = "Data/data.asif"
+        survey.otherDisks[0].virtualSize = nil
+        importer.setSurvey(survey)
+        let machine = try await importAny(importRequest())
+        #expect(
+            machine.dataDisks == [
+                DataDisk(file: "disk-2.img", size: ImportSurvey.convertedASIFSize, from: "Data/data.asif"),
+                DataDisk(file: "disk-3.img", size: 64 << 20, from: "Debian-2.vmdk"),
+            ])
+    }
+
+    @Test func roomCountsEveryDiskAndASIFTwice() async throws {
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 12 << 30, free: 12 << 30))
+        importer.setSurvey(.linuxSample(asif: true))
+        await #expect(
+            throws: ServiceError.insufficientSpace(
+                needed: (12 << 30) + (64 << 20), available: 12 << 30, volume: "Macintosh HD", purpose: .creation)
+        ) {
+            _ = try await library.beginCreation(importRequest(), source: try source())
+        }
+        let machine = try await importAny(importRequest(name: "alone", otherDisks: false))
+        #expect(machine.dataDisks == nil && importer.conversions.last?.options.otherDisks == false)
+        #expect(machine.imported?.leftBehind.contains(.otherDisks(["Debian-1.vmdk"])) == true)
+    }
+
+    @Test func aResumeComparesEveryDisk() async throws {
+        importer.setSurvey(.linuxSample())
+        let creation = try await library.beginCreation(importRequest(), source: try source())
+        var otherSize = ImportSurvey.linuxSample()
+        otherSize.otherDisks[0].virtualSize = 128 << 20
+        var fewer = ImportSurvey.linuxSample(otherDisks: 0)
+        fewer.sourceName = "Debian"
+        var otherBoot = ImportSurvey.linuxSample()
+        otherBoot.boot = .linux(
+            LinuxBoot(partition: 2, firstLBA: 2048, sectors: 262_144, partitionGUID: UUID(), description: "x"))
+        for other in [otherSize, fewer, otherBoot] {
+            importer.convertAs(other)
+            await #expect(throws: ServiceError.importRefused(.otherMachine)) {
+                _ = try await library.finishImport(creation, source: try source()) { _ in }
+            }
+        }
+        var mac = ImportSurvey.macOSSample()
+        importer.setSurvey(mac)
+        importer.convertAs(nil)
+        let macCreation = try await library.beginCreation(importRequest(name: "mac"), source: try source())
+        mac.platformDigest = String(repeating: "cd", count: 32)
+        importer.convertAs(mac)
+        await #expect(throws: ServiceError.importRefused(.otherMachine)) {
+            _ = try await library.finishImport(macCreation, source: try source()) { _ in }
+        }
+    }
+
+    @Test func refreshSeedSkipsAnImport() async throws {
+        importer.setSurvey(.linuxSample())
+        let machine = try await importAny(importRequest(user: "dat"))
+        try await library.refreshSeed(of: machine)
+        #expect(await store.rewrittenSeeds[machine.id] == nil)
+    }
+
+    // A clone is a new machine: a new MAC and a seed, whose account needs a name (ADR-0147 point 2).
+    @Test func aCloneOfALinuxImportIsAPlainLinuxMachineWithASeed() async throws {
+        importer.setSurvey(.linuxSample())
+        let machine = try await importAny(importRequest())
+        let clone = try await library.clone(
+            machine, files: nil, snapshot: nil, as: "clone", isEphemeral: false, owner: nil)
+        #expect(clone.imported == nil && clone.network?.macAddress != machine.network?.macAddress)
+        #expect(clone.account.user == "dat" && clone.dataDisks == machine.dataDisks)
+        let seed = try #require(await store.seeds[clone.id])
+        #expect(seed.user == "dat" && seed.macAddress == clone.network?.macAddress)
+        #expect(
+            !clone.spec(in: store.bundle(for: clone.id)).disks.contains {
+                $0.image == store.bundle(for: clone.id).agentDisc
+            })
+    }
+
+    @Test func aUserIsRefusedForAWindowsImport() async throws {
+        await #expect(throws: ServiceError.machineRequestRefused(MachineRequestProblem(.user, .notForImport))) {
+            _ = try await library.beginCreation(importRequest(user: "dat"), source: try source())
+        }
     }
 
     @Test func writesThePreparationDiscIntoTheHandedFile() async throws {

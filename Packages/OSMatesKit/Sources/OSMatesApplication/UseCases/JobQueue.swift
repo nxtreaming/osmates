@@ -201,7 +201,37 @@ public actor JobQueue {
                 try await service.pushWorkspace(request, to: machine, replace: replace, progress: progress))
         case .workspaceDiff(let machine, let output):
             return .workspaceDiff(try await service.diffWorkspace(of: machine, output: output, progress: progress))
+        case .exportDisk(let request):
+            return .exported(try await exportDisk(request, job: id, into: media, progress: progress))
         }
+    }
+
+    // The client's file comes as the job's one handed file, kept open for the job's life (ADR-0147 point 8).
+    private func exportDisk(
+        _ request: DiskExportRequest, job: JobID, into media: HandedSource?,
+        progress: @escaping FileTransfers.Progress
+    ) async throws -> DiskExportResult {
+        defer { media?.closeAll() }
+        guard let destination = media?.file else {
+            throw ServiceError.invalidInput("An export writes into one file the client opened.")
+        }
+        let message: HostText = "Exporting disk \(request.disk) of \(host: request.machine)"
+        await progress(JobProgress(fraction: 0, message: message))
+        let (reads, reporter) = AsyncStream.makeStream(
+            of: (UInt64, UInt64).self, bufferingPolicy: .bufferingNewest(1))
+        let reporting = Task {
+            for await (read, total) in reads {
+                let fraction = total == 0 ? 1 : min(1, Double(read) / Double(total))
+                await progress(JobProgress(fraction: fraction, message: DiskExportResult.progress(read, of: total)))
+            }
+        }
+        defer { reporting.cancel() }
+        let result = try await service.exportDisk(request, into: destination, job: job) {
+            reporter.yield(($0, $1))
+        }
+        reporter.finish()
+        await reporting.value
+        return result
     }
 
     // Only a macOS disk's recovery container reports a fraction (ADR-0088).
@@ -432,6 +462,12 @@ extension JobQueue: JobService {
         try await gate.allowJob()
         switch request {
         case .createMachine, .resumeCreation: break
+        // The file a disk is written into, which the client opened (ADR-0147 point 8).
+        case .exportDisk:
+            guard media?.file != nil else {
+                media?.closeAll()
+                throw ServiceError.invalidInput("An export writes into one file the client opened.")
+            }
         default:
             guard media == nil else { throw ServiceError.invalidInput("Only a creation takes an installation file.") }
         }

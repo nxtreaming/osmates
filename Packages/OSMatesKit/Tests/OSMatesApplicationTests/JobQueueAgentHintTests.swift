@@ -22,7 +22,7 @@ extension JobQueueTests {
         #expect(status.state == .failed)
         #expect(
             status.failure?.description
-                == ServiceError.guestAgentNeverAnswered(machine: "dev", system: .linux).description)
+                == ServiceError.guestAgentNeverAnswered(machine: "dev", system: .linux, imported: false).description)
         #expect(try await supervisor.info(of: "dev").agentNeverAnswered)
     }
 }

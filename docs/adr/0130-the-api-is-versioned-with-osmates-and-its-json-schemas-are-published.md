@@ -44,6 +44,10 @@
   `screen_capture`, `input_actions`, `vm_stop` and `control_release` included; an `osmates agent` command prints its
   tool's structured content as one line, ends a failure with MCP's error object on standard error's last line and exits
   by its kind; `api.json` names each one's tool.
+  Amended by
+  [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
+  on 2026-11-03: `ServiceError.exportRefused` with `DiskExportProblem`, `SpacePurpose.export`, `JobResult.exported` and
+  `vm export --json` printing `DiskExportResult` join `api.json` and its schemas.
 - Date: 2026-10-31; part 2 2026-11-01
 - Evidence, part 1: `CommandLineFailureTests` (every failure in text and JSON, its status, the error object as one line,
   a guest's U+2028, `namesEveryExitStatus`, `aProgramsEndFitsAnExitStatus` with 256, 381, a negative status, signal 40

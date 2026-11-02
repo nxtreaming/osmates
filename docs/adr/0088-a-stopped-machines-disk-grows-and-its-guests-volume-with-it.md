@@ -36,6 +36,9 @@
     grown yet answers so, and the extend, create and format steps run.
   Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a
   start's partition growth comes after the driver pass, once the agent serves.
+  - Amended by
+    [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
+    on 2026-11-03: growth stays with the root disk; the disks an import brought keep their size.
 - Date: 2026-10-26
 - Evidence:
   - Unit tests: `DiskGrowthTests`, `GUIDPartitionTableTests` (with the first 34 sectors and the backup header of

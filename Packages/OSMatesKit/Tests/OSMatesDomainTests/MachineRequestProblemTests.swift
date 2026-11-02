@@ -54,6 +54,34 @@ struct MachineRequestProblemTests {
             problems(request, template: .windowsImport) == [MachineRequestProblem(.language, .notForImport)])
     }
 
+    // A Linux or macOS import names its account by POSIX's rule, keeps its identity or takes a new one, and a Windows
+    // import takes no account name (ADR-0147 points 3 and 5).
+    @Test func anImportsAccountAndIdentityFollowItsSystem() {
+        var linux = MachineRequest(template: .linuxImport, name: "deb")
+        linux.importIdentity = .keep
+        linux.user = "Dat.Ngo"
+        #expect(problems(linux, template: .linuxImport).isEmpty)
+        linux.user = "-dat"
+        #expect(problems(linux, template: .linuxImport) == [MachineRequestProblem(.user, .invalidUser)])
+        linux.user = nil
+        linux.importIdentity = .systemUUID(UUID())
+        #expect(problems(linux, template: .linuxImport) == [MachineRequestProblem(.identity, .identityNotForSystem)])
+        var mac = MachineRequest(template: .macOSImport, name: "mac")
+        mac.importIdentity = .new
+        mac.password = "abc"
+        #expect(problems(mac, template: .macOSImport).isEmpty)
+        var windows = MachineRequest(template: .windowsImport, name: "win")
+        windows.importIdentity = .keep
+        windows.user = "dat"
+        #expect(problems(windows, template: .windowsImport) == [MachineRequestProblem(.user, .notForImport)])
+        var other = MachineRequest(template: .linuxImage, name: "deb")
+        other.installationFileName = "debian.qcow2"
+        other.importOtherDisks = false
+        #expect(
+            problems(other, template: .linuxImage).contains(
+                MachineRequestProblem(.otherDisks, .otherDisksNotForTemplate)))
+    }
+
     // Setup Assistant asks an image older than macOS 27: a value given is refused once the copy tells the version.
     @Test func anIPSWBeforeMacOS27RefusesOnlyGivenValues() {
         var request = mac(file: "UniversalMac_26.4.ipsw")

@@ -27,6 +27,7 @@ extension ServiceError: EncodedCases {
         case otherBuild, serviceUnreachable, machineInUse, auditUnavailable, macOSMachineLimit, installationMediaRefused
         case notTypeable, restoreImageRefused, volumeFilled, suspensionNotRestored, hardwareModelUnsupported
         case rosettaNotOnThisMachine, rosettaNeededBySavedMemory, importRefused, machineRequestRefused
+        case exportRefused
     }
 
     public var encodedCase: EncodedCase {
@@ -150,6 +151,7 @@ extension ServiceError: EncodedCases {
         case .rosettaNeededBySavedMemory: .rosettaNeededBySavedMemory
         case .importRefused: .importRefused
         case .machineRequestRefused: .machineRequestRefused
+        case .exportRefused: .exportRefused
         }
     }
 }

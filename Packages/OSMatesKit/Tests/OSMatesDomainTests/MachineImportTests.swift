@@ -23,7 +23,7 @@ import Testing
         #expect(MachineImportName.from("Windows 11") == "windows-11")
         #expect(MachineImportName.from("Windows 11.bundle") == "windows-11-bundle")
         #expect(MachineImportName.from("  ARM64 · Work PC!! ") == "arm64-work-pc")
-        #expect(MachineImportName.from("Ωμέγα") == MachineImportName.fallback)
+        #expect(MachineImportName.from("Ωμέγα") == MachineImportName.fallback(for: .windows))
         #expect(MachineImportName.from(String(repeating: "a", count: 80)).count == 59)
         #expect(MachineImportName.unique("windows-11", taken: ["windows-11", "windows-11-2"]) == "windows-11-3")
         #expect(MachineImportName.unique("windows", taken: []) == "windows")
@@ -41,11 +41,13 @@ import Testing
     @Test func refusalsNameNoOSMatesCommandAndAtMostTwoActions() {
         let problems: [ImportProblem] = [
             .stillOpen(file: "Windows 11.vmx.lck"), .suspended, .encrypted, .outsideFolder(file: "base.vmdk"),
-            .missingFile("disk-s001.vmdk"), .branchingSnapshots, .severalMachines, .severalWindowsDisks,
-            .notWindows(nil, file: nil), .notWindows(.linux, file: "d.img"),
-            .notWindows(.convertThenLinux, file: "d.vmdk"), .x64Windows, .unsupported(.seSparse),
-            .malformed(.grainTable), .tooLarge(4 << 40), .changedWhileRead(file: "d.vmdk"), .librarySource,
-            .identityInUse(machine: "win11"), .systemUUIDUnknown, .tooManyFiles(2000), .otherMachine,
+            .missingFile("disk-s001.vmdk"), .branchingSnapshots, .severalMachines, .severalSystemDisks,
+            .nothingStarts(file: nil), .nothingStarts(file: "d.img"), .x86System(.windows), .x86System(.linux),
+            .linuxBootEntryOnly, .macOSFilesMissing, .hardwareModelUnsupported, .unsupported(.seSparse),
+            .unsupported(.layeredImage), .unsupported(.kernelBoot), .unsupported(.asifAlone), .malformed(.grainTable),
+            .malformed(.macPlatform), .malformed(.auxiliaryStorage), .tooLarge(4 << 40),
+            .changedWhileRead(file: "d.vmdk"), .librarySource, .identityInUse(machine: "win11"), .systemUUIDUnknown,
+            .tooManyFiles(2000), .otherMachine,
         ]
         for problem in problems {
             let explanation = problem.explanation
@@ -56,6 +58,37 @@ import Testing
         #expect(ImportProblem.identityInUse(machine: "win11").explanation.kind == .failed)
         #expect(ImportProblem.changedWhileRead(file: "x").explanation.kind == .temporary)
         #expect(ImportProblem.suspended.explanation.kind == .wrongInput)
+        #expect(!ImportProblem.suspended.explanation.description.contains("Windows"))
+        #expect(ImportProblem.hardwareModelUnsupported.explanation.kind == .failed)
+    }
+
+    // ADR-0147 point 9: an unsupported detail says what to do about it, and only some point at qemu-img.
+    @Test func unsupportedSuggestionsFollowTheDetail() {
+        let suggestion = { (detail: ImportDetail) in ImportProblem.unsupported(detail).explanation.suggestion ?? "" }
+        #expect(suggestion(.layeredImage).hasPrefix("Delete its snapshots in its app"))
+        #expect(suggestion(.kernelBoot).contains("UEFI"))
+        #expect(suggestion(.asifAlone).contains("Linux from a Disk Image"))
+        #expect(suggestion(.vhdx).contains("qemu-img convert"))
+        #expect(ImportProblem.x86System(.linux).explanation.description.contains("BOOTX64.EFI"))
+        #expect(ImportProblem.linuxBootEntryOnly.explanation.description.contains("--force-extra-removable"))
+    }
+
+    // POSIX's portable user name, for an imported Linux or macOS account (ADR-0147 point 3).
+    @Test func takesPortableUserNamesForLinuxAndMacOS() {
+        for name in ["dat", "Dat.Ngo", "build_01", "a-b", String(repeating: "x", count: 32)] {
+            #expect(PosixAccountName.isValid(name), "\(name)")
+        }
+        for name in ["", "-dat", "d at", "dät", "a/b", String(repeating: "x", count: 33), "a:b"] {
+            #expect(!PosixAccountName.isValid(name), "\(name)")
+        }
+        #expect(GuestOperatingSystem.windows.acceptsImportedAccount("John Smith"))
+        #expect(!GuestOperatingSystem.linux.acceptsImportedAccount("John Smith"))
+        #expect(!GuestOperatingSystem.macOS.acceptsImportedAccount("John Smith"))
+    }
+
+    @Test func fallbackNamesFollowTheSystem() {
+        #expect(MachineImportName.from("Ωμέγα", system: .linux) == "linux")
+        #expect(MachineImportName.from("Ωμέγα", system: .macOS) == "macos")
     }
 
     @Test func namesAreEscapedAndCut() {
@@ -74,8 +107,62 @@ import Testing
         bad.suggestedName = "Not A Name"
         #expect(throws: ImportProblem.malformed(.survey)) { try bad.checked() }
         var estimate = survey
-        estimate.disk.estimate = estimate.disk.virtualSize + 1
+        estimate.disk.estimate = (estimate.disk.virtualSize ?? 0) + 1
         #expect(throws: ImportProblem.malformed(.survey)) { try estimate.checked() }
+    }
+
+    // ADR-0147 points 1, 4, 5 and 7: a boot only with its system, a size missing only for ASIF, a digest only for
+    // macOS, a MAC address only for Linux, and at most 15 other disks.
+    @Test func aSurveyOfEachSystemKeepsItsOwnFields() throws {
+        #expect(try ImportSurvey.linuxSample().checked() == .linuxSample())
+        #expect(try ImportSurvey.linuxSample(asif: true).checked() == .linuxSample(asif: true))
+        #expect(try ImportSurvey.macOSSample().checked() == .macOSSample())
+        var otherSystem = ImportSurvey.linuxSample()
+        otherSystem.system = .windows
+        #expect(throws: ImportProblem.malformed(.survey)) { try otherSystem.checked() }
+        var unsized = ImportSurvey.linuxSample()
+        unsized.disk.virtualSize = nil
+        #expect(throws: ImportProblem.malformed(.survey)) { try unsized.checked() }
+        var unbooted = ImportSurvey.linuxSample()
+        unbooted.boot = nil
+        #expect(throws: ImportProblem.malformed(.survey)) { try unbooted.checked() }
+        var digestless = ImportSurvey.macOSSample()
+        digestless.platformDigest = nil
+        #expect(throws: ImportProblem.malformed(.survey)) { try digestless.checked() }
+        var upper = ImportSurvey.macOSSample()
+        upper.platformDigest = String(repeating: "AB", count: 32)
+        #expect(throws: ImportProblem.malformed(.survey)) { try upper.checked() }
+        var windowsMAC = ImportSurvey.sample()
+        windowsMAC.macAddress = MACAddress("00:0c:29:3e:4f:51")
+        #expect(throws: ImportProblem.malformed(.survey)) { try windowsMAC.checked() }
+        #expect(throws: ImportProblem.malformed(.survey)) { try ImportSurvey.linuxSample(otherDisks: 16).checked() }
+        #expect(try ImportSurvey.linuxSample(otherDisks: 15).checked().otherDisks.count == 15)
+    }
+
+    @Test func linuxAndMacOSSayWhatCameAndTheirIdentity() {
+        let linux = ImportSurvey.linuxSample()
+        #expect(
+            linux.sourceLine
+                == "Linux for Arm, VMDK in 2 GB pieces; 32 GiB disk, 6 GiB used; 1 other disk, 64 MiB")
+        #expect(linux.identityLine == "MAC address 00:0c:29:3e:4f:51, from its settings.")
+        #expect(ImportSurvey.linuxSample(macAddress: nil).identityLine.contains("gets a new one"))
+        #expect(!linux.leftBehindLines.contains { $0.contains("Windows Hello") })
+        #expect(linux.leftBehindLines.contains("The firmware's boot entries and settings."))
+        #expect(linux.leftBehindLines.contains("The other app's tools in Linux, until you uninstall them there."))
+        #expect(ImportSurvey.linuxSample(controller: .sata).preparationNotes == [.initramfs(.sata)])
+        #expect(ImportSurvey.linuxSample().preparationNotes.isEmpty)
+        #expect(linux.preparationSteps[1].contains(AgentDisc.linuxInstallCommand))
+        let asif = ImportSurvey.linuxSample(asif: true)
+        #expect(asif.sourceLine.contains("ASIF; a 6 GiB file: its disk's size shows once converted"))
+        #expect(asif.room == (12 << 30) + (64 << 20))
+        let mac = ImportSurvey.macOSSample()
+        #expect(mac.identityLine == ImportSurvey.macIdentityText(kept: true))
+        #expect(mac.preparationSteps.isEmpty && mac.preparationNotes.isEmpty)
+        #expect(!mac.leftBehindLines.contains { $0.contains("firmware") })
+        #expect(ImportRecord(mac, identity: .kept).line.hasSuffix("it keeps its machine identifier."))
+        #expect(ImportRecord(mac, identity: .kept).identityWarning == ImportSurvey.macIdentityText(kept: true))
+        #expect(ImportRecord(linux, identity: .new).line.hasSuffix("it has a new MAC address."))
+        #expect(ImportRecord(linux, identity: .new).identityWarning == nil)
     }
 
     @Test func saysWhatCameAndWhatStaysBehind() {
@@ -97,10 +184,21 @@ import Testing
     }
 }
 
-// The OSMATES disc's scripts, which another app's Windows runs (ADR-0117).
-@Suite struct WindowsAgentDiscTests {
+// The OSMATES disc's scripts, which another app's Windows or Linux runs (ADR-0117, ADR-0147).
+@Suite struct AgentDiscTests {
+    @Test func holdsBothAgentsAndTheScripts() throws {
+        let names = AgentDisc.scripts.map(\.name)
+        #expect(names == [AgentDisc.prepareFileName, AgentDisc.installFileName, AgentDisc.linuxInstallFileName])
+        let linux = try #require(AgentDisc.scripts.last.map { String(decoding: $0.contents, as: UTF8.self) })
+        #expect(linux == CloudInitSeed.installScript(user: nil))
+        #expect(AgentDisc.agentFileName != AgentDisc.linuxAgentFileName)
+        #expect(AgentDisc.linuxInstallCommand.hasPrefix("d=$(findfs LABEL=OSMATES)"))
+        #expect(AgentDisc.neverAnsweredHint(for: .linux).hasSuffix(AgentDisc.linuxInstallCommand))
+        #expect(AgentDisc.neverAnsweredHint(for: .macOS).contains("OSMates Agent.pkg"))
+    }
+
     @Test func bothScriptsAreASCIIWithCRLFAndNoEmDash() {
-        for script in [WindowsAgentDisc.prepareScript, WindowsAgentDisc.installScript] {
+        for script in [AgentDisc.prepareScript, AgentDisc.installScript] {
             let ascii = script.unicodeScalars.allSatisfy(\.isASCII)
             #expect(ascii)
             #expect(!script.unicodeScalars.contains("\u{2014}"))
@@ -110,7 +208,7 @@ import Testing
     }
 
     @Test func eachElevatesItselfAndInstallsTheAgentOnlyWithoutItsService() {
-        for script in [WindowsAgentDisc.prepareScript, WindowsAgentDisc.installScript] {
+        for script in [AgentDisc.prepareScript, AgentDisc.installScript] {
             #expect(script.contains("fltmc >nul 2>&1") && !script.contains("net session"))
             #expect(script.contains("Start-Process -FilePath '%~f0' -Verb RunAs"))
             #expect(script.contains("sc.exe query OSMatesAgent"))
@@ -124,7 +222,7 @@ import Testing
     }
 
     @Test func prepareAddsTheMoveStepsInOrder() throws {
-        let script = WindowsAgentDisc.prepareScript
+        let script = AgentDisc.prepareScript
         let steps = [
             "sc.exe config stornvme start= boot", "ProtectionStatus -eq 1",
             "manage-bde.exe -protectors -disable %SystemDrive% -RebootCount 1", "Win32_ComputerSystemProduct",
@@ -132,7 +230,7 @@ import Testing
         ]
         let positions = try steps.map { try #require(script.range(of: $0)?.lowerBound, "\($0)") }
         #expect(positions == positions.sorted())
-        let install = WindowsAgentDisc.installScript
+        let install = AgentDisc.installScript
         for step in steps where step != "pause" {
             #expect(!install.contains(step), "\(step)")
         }
@@ -186,6 +284,18 @@ import Testing
             name: "mac", operatingSystem: .macOS, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30, network: nil,
             display: DisplaySpec(width: 1920, height: 1080), account: GuestAccount(user: "dat"))
         #expect(mac.spec(in: Self.bundle).guestTools == true && mac.spec(in: Self.bundle).guestToolsDisc == nil)
+    }
+
+    // ADR-0147 point 3: Virtualization.framework has no optical drive, so the disc is a read-only disk there.
+    @Test func theAgentDiscOnVirtualizationIsAReadOnlyDisk() throws {
+        let linux = MachineConfiguration(
+            name: "deb", operatingSystem: .linux, cpuCount: 2, memorySize: 2 << 30, diskSize: 32 << 30, network: nil,
+            account: GuestAccount(user: ""), imported: ImportRecord(.linuxSample(), identity: .kept))
+        let spec = linux.spec(in: Self.bundle)
+        #expect(spec.guestTools == true)
+        #expect(spec.disks.last == DiskSpec(image: Self.bundle.agentDisc, readOnly: true))
+        #expect(!spec.disks.contains { $0.image == Self.bundle.seed })
+        try spec.validate()
     }
 
     @Test func aVirtualizationBootTakesNoDisc() {

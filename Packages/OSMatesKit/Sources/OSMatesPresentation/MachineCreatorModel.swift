@@ -17,7 +17,13 @@ public final class MachineCreatorModel {
         public var template: MachineTemplate
         public var takesFile: Bool
 
-        public var id: String { takesFile && !template.needsInstallationFile ? "\(template.id)-file" : template.id }
+        public var id: String {
+            if isImport { return MachineTemplate.importID }
+            return takesFile && !template.needsInstallationFile ? "\(template.id)-file" : template.id
+        }
+
+        // Another app's machine of any system, which takes its template from the survey.
+        public var isImport: Bool { template.source == .otherApp }
 
         public var fileKind: InstallationFileKind? {
             switch template.source {
@@ -128,11 +134,13 @@ public final class MachineCreatorModel {
     public private(set) var isCreating = false
     public var failure: (any Error)?
 
-    // Another app's machine (ADR-0117): what the person chose, what osmatesd read of it or why it was refused, and the
-    // identity it gets.
+    // Another app's machine (ADR-0117, ADR-0147): what the person chose, what osmatesd read of it or why it was
+    // refused, the identity it gets and whether its other disks come along.
     public enum IdentityChoice: Hashable, Sendable {
         case keep, new
     }
+
+    public var bringsOtherDisks = true { didSet { refresh() } }
 
     public private(set) var importSource: HandedSource?
     public private(set) var importLocation: URL?
@@ -171,8 +179,10 @@ public final class MachineCreatorModel {
             switch template.source {
             case .cloudImage, .installationMedia, .diskImage:
                 [Choice(template: template, takesFile: template.needsInstallationFile)]
+            // One choice for every system, carried by the first import template: the survey says which template the
+            // import takes (ADR-0147 point 1).
             case .otherApp:
-                [Choice(template: template, takesFile: false)]
+                template.id == MachineTemplate.imports.first?.id ? [Choice(template: template, takesFile: false)] : []
             case .restoreImage:
                 [Choice(template: template, takesFile: false), Choice(template: template, takesFile: true)]
             }
@@ -200,6 +210,17 @@ public final class MachineCreatorModel {
     }
 
     public var template: MachineTemplate? { choice?.template }
+
+    // The template the form checks against: an import has one only once its survey says its system.
+    private var formTemplate: MachineTemplate? {
+        guard let template, template.source == .otherApp else { return template }
+        return importSurvey.map { MachineTemplate.imported(for: $0.system) }
+    }
+
+    // A Linux disk handed alone may also make a Linux machine from a Disk Image, set up anew with cloud-init.
+    public var offersDiskImage: Bool {
+        importSurvey?.system == .linux && importSurvey?.layout == .disk && importSource?.file != nil
+    }
 
     public func choose(_ choice: Choice) {
         self.choice = choice
@@ -263,22 +284,22 @@ public final class MachineCreatorModel {
     }
 
     public var presets: [DisplayPreset] {
-        template.map(DisplayPreset.presets(for:)) ?? []
+        formTemplate.map(DisplayPreset.presets(for:)) ?? []
     }
 
     // What the steppers allow: the rule osmatesd checks the request and the machine's later changes with (ADR-0079).
     public var cpuRange: ClosedRange<Int> {
-        guard let template else { return 1...1 }
+        guard let template = formTemplate else { return 1...1 }
         return ResourceLimits(of: template, restoreImage: restoreImage, host: host).cpuCounts
     }
 
     public var memoryRange: ClosedRange<UInt64> {
-        guard let template else { return 1...1 }
+        guard let template = formTemplate else { return 1...1 }
         return ResourceLimits(of: template, restoreImage: restoreImage, host: host).memorySizes
     }
 
     public var minimumDiskSize: UInt64 {
-        template?.minimums.diskSize ?? MachineConfiguration.minimumDiskSize
+        formTemplate?.minimums.diskSize ?? MachineConfiguration.minimumDiskSize
     }
 
     // Apple's newest for macOS from Apple. An IPSW is checked once its creation has copied it, so its form takes
@@ -288,7 +309,7 @@ public final class MachineCreatorModel {
     }
 
     public var request: MachineRequest? {
-        guard let template else { return nil }
+        guard let template = formTemplate else { return nil }
         if template.source == .otherApp {
             return importRequest(template)
         }
@@ -327,13 +348,14 @@ public final class MachineCreatorModel {
 
     // MARK: - Imports (ADR-0117)
 
-    // The UUID the settings give, the one pasted, or a new one; nil while none is usable.
+    // Windows: the UUID the settings give, the one pasted, or a new one; nil while none is usable. Linux and macOS keep
+    // their identity or take a new one (ADR-0147 point 5).
     public var importIdentity: ImportIdentity? {
         switch identityChoice {
         case .new:
             return .new
         case .keep:
-            if importSurvey?.systemUUID != nil { return .keep }
+            if importSurvey?.systemUUID != nil || importSurvey.map({ $0.system != .windows }) == true { return .keep }
             let text = pastedUUID.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let uuid = UUID(uuidString: text), uuid.isUsableSystemUUID else { return nil }
             return .systemUUID(uuid)
@@ -342,20 +364,25 @@ public final class MachineCreatorModel {
 
     // A pasted UUID that does not read as one.
     public var pastedUUIDIsInvalid: Bool {
-        guard identityChoice == .keep, importSurvey?.systemUUID == nil else { return false }
+        guard identityChoice == .keep, importSurvey?.system == .windows, importSurvey?.systemUUID == nil else {
+            return false
+        }
         let text = pastedUUID.trimmingCharacters(in: .whitespacesAndNewlines)
         return !text.isEmpty && importIdentity == nil
     }
 
+    // Checked against the system's template here; osmatesd takes that template from its own survey.
     private func importRequest(_ template: MachineTemplate) -> MachineRequest {
         var request = MachineRequest(template: template, name: name)
         request.cpuCount = cpuCount
         request.memorySize = memorySize
         request.diskSize = max(importSurvey?.disk.virtualSize ?? 0, MachineConfiguration.minimumDiskSize)
         request.display = display
-        request.password = password.isEmpty ? nil : password
+        request.password = template.takesPassword && !password.isEmpty ? password : nil
+        request.user = template.system != .windows && !user.isEmpty ? user : nil
         request.installationFileName = importSource?.name
         request.importIdentity = importIdentity
+        request.importOtherDisks = bringsOtherDisks ? nil : false
         return request
     }
 
@@ -376,7 +403,7 @@ public final class MachineCreatorModel {
             guard inspection == inspections else { return }
             importSurvey = survey
             name = Self.unique(survey.suggestedName, avoiding: takenNames)
-            if let template {
+            if let template = formTemplate {
                 let limits = ResourceLimits(of: template, host: host)
                 cpuCount = min(
                     max(survey.cpuCount ?? template.defaults.cpuCount, limits.cpuCounts.lowerBound),
@@ -387,12 +414,27 @@ public final class MachineCreatorModel {
                 memorySize = min(max(memory, limits.memorySizes.lowerBound), limits.memorySizes.upperBound)
             }
             identityChoice = .keep
+            bringsOtherDisks = true
+            user = ""
+            display = MachineTemplate.imported(for: survey.system).display
         } catch {
             guard inspection == inspections else { return }
             importRefusal = Explanation(error)
         }
         isInspecting = false
         refresh()
+    }
+
+    // The Linux disk handed alone, as Linux from a Disk Image takes it: set up anew with cloud-init (ADR-0147 point 1).
+    public func useAsDiskImage() async {
+        guard offersDiskImage, let file = importSource?.file,
+            let linux = choices.first(where: { $0.template.id == MachineTemplate.linuxImage.id })
+        else { return }
+        // The descriptor goes on to the disk image's check.
+        importSource = nil
+        forgetImport()
+        choose(linux)
+        await chooseFile(file)
     }
 
     // What the preparation does for the machine read beyond its steps, as every surface words it.
@@ -565,7 +607,7 @@ public final class MachineCreatorModel {
     }
 
     private func refreshProblems() {
-        guard let template, let request else {
+        guard let template = formTemplate, let request else {
             problems = []
             return
         }

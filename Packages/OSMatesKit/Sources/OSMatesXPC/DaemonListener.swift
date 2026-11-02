@@ -382,7 +382,7 @@ struct Router: Sendable {
             return HandedSource(try MessageEnvelope.handedFile(from: attachment, name: name))
         case .writePreparationDisc:
             return HandedSource(
-                try MessageEnvelope.handedFile(from: attachment, name: WindowsAgentDisc.defaultSaveName))
+                try MessageEnvelope.handedFile(from: attachment, name: AgentDisc.defaultSaveName))
         default:
             guard attachment == nil else {
                 throw XPCTransportError.malformedMessage("the request carries an attachment it does not take")

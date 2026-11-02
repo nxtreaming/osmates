@@ -2,8 +2,9 @@ import Foundation
 import OSMatesDomain
 
 // A VMX file's `key = "value"` lines, read for the identity, the resources, the disks and which state is current
-// (ADR-0117). Keys compare without case and values decode their |XX escapes. A partly encrypted file gives only its
-// plaintext keys: `encryption.data` has no public format and is never decrypted.
+// (ADR-0117), and the first network card's MAC address (ADR-0147 point 2). Keys compare without case and values decode
+// their |XX escapes. A partly encrypted file gives only its plaintext keys: `encryption.data` has no public format and
+// is never decrypted.
 struct VMXFile: Equatable {
     struct Disk: Equatable {
         var controller: ImportController
@@ -27,6 +28,8 @@ struct VMXFile: Equatable {
     var isEncrypted: Bool
     // Whether any device key was read, which a fully encrypted device list lacks.
     var namesDevices: Bool
+    // ethernet0.address, a static one, else ethernet0.generatedAddress; a multicast address is none.
+    var macAddress: MACAddress?
 
     init(_ data: Data) throws(ImportProblem) {
         guard data.count <= Self.largestFile else { throw .malformed(.vmxFile) }
@@ -53,6 +56,8 @@ struct VMXFile: Equatable {
         }
         checkpointState = values["checkpoint.vmstate"].flatMap { $0.isEmpty ? nil : $0 }
         hasTPM = values["vtpm.present"]?.lowercased() == "true"
+        macAddress = [values["ethernet0.address"], values["ethernet0.generatedaddress"]].lazy
+            .compactMap { $0.flatMap(MACAddress.init) }.first { !$0.isMulticast }
         isEncrypted = values["encryption.keysafe"] != nil || values["encryption.data"] != nil
         var disks: [Disk] = []
         var namesDevices = false

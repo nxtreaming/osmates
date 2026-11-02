@@ -671,7 +671,7 @@ extension VirtualMachineRunnerTests {
         await run.value
 
         #expect(coordinator.reports.last?.state == .failed)
-        #expect(coordinator.reports.last?.detail?.hasSuffix(WindowsAgentDisc.inaccessibleBootDeviceHint) == true)
+        #expect(coordinator.reports.last?.detail?.hasSuffix(AgentDisc.inaccessibleBootDeviceHint) == true)
     }
 
     // OSMates' cut is no stop the window's Shut Down asked for, and keeps the loop's detail (ADR-0072).

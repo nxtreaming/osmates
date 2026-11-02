@@ -58,6 +58,11 @@
   Point 13 is amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): the first-run
   tools are a macOS machine's share or an imported Windows machine's disc, and every launch, a resume and a revert
   included, begins the run its agent's answer marks.
+  - Point 13 is amended by
+    [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
+    on 2026-11-03: an imported Linux machine carries the OSMATES disc as its first-run tools, a read-only virtio disk on
+    Virtualization.framework, and an imported macOS machine the guest tools share, each until its agent answered in the
+    run before.
 - Date: 2026-10-27
 - Evidence: `AppBuildTests`, `AppSignatureTests` (`OSMatesSignatureProbe` run from `Contents/Helpers` of an ad hoc
   signed bundle, which is swapped with `renamex_np(RENAME_SWAP)` for another build and for a copy of the same build and

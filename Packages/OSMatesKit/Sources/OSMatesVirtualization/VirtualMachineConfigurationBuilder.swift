@@ -247,6 +247,8 @@ struct VirtualMachineConfigurationBuilder {
             let attachment = try VZDiskImageStorageDeviceAttachment(
                 url: disk.image, readOnly: disk.readOnly, cachingMode: caching, synchronizationMode: .full)
             switch disk.media {
+            // An imported Linux machine's disks stay on NVMe when they were there (ADR-0147 point 2).
+            case .disk where disk.bus == .nvme: return VZNVMExpressControllerDeviceConfiguration(attachment: attachment)
             case .disk: return VZVirtioBlockDeviceConfiguration(attachment: attachment)
             // Virtualization has no optical drive; an installer's image goes on a USB disk, as Apple's samples do.
             case .opticalDisc: return VZUSBMassStorageDeviceConfiguration(attachment: attachment)

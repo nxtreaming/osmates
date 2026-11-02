@@ -1,5 +1,13 @@
 {
   "$defs": {
+    "GuestOperatingSystem": {
+      "enum": [
+        "linux",
+        "macOS",
+        "windows"
+      ],
+      "type": "string"
+    },
     "ImportController": {
       "enum": [
         "nvme",
@@ -21,7 +29,8 @@
         "hddExpanding",
         "hddPlain",
         "qcow2",
-        "raw"
+        "raw",
+        "asif"
       ],
       "type": "string"
     },
@@ -30,9 +39,71 @@
         "vmx",
         "machinePlist",
         "hddFolder",
+        "vmBundle",
         "disk"
       ],
       "type": "string"
+    },
+    "ImportedBoot": {
+      "oneOf": [
+        {
+          "properties": {
+            "windows": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/WindowsBoot"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "windows"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "linux": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/LinuxBoot"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "linux"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "macOS": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/MacBoot"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "macOS"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "ImportedDisk": {
       "properties": {
@@ -65,8 +136,7 @@
         "file",
         "format",
         "snapshotsBelow",
-        "sparseOnly",
-        "virtualSize"
+        "sparseOnly"
       ],
       "type": "object"
     },
@@ -186,6 +256,69 @@
         }
       ]
     },
+    "LinuxBoot": {
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "firstLBA": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "partition": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "partitionGUID": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "sectors": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "description",
+        "firstLBA",
+        "sectors"
+      ],
+      "type": "object"
+    },
+    "MACAddress": {
+      "type": "string"
+    },
+    "MacBoot": {
+      "properties": {
+        "blocks": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "container": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "firstLBA": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hasRecovery": {
+          "type": "boolean"
+        },
+        "partitionGUID": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "blocks",
+        "container",
+        "firstLBA",
+        "hasRecovery",
+        "partitionGUID"
+      ],
+      "type": "object"
+    },
     "UUIDOrigin": {
       "enum": [
         "vmx",
@@ -242,7 +375,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "boot": {
-      "$ref": "#/$defs/WindowsBoot"
+      "$ref": "#/$defs/ImportedBoot"
     },
     "cpuCount": {
       "type": "integer"
@@ -259,9 +392,21 @@
       },
       "type": "array"
     },
+    "macAddress": {
+      "$ref": "#/$defs/MACAddress"
+    },
     "memorySize": {
       "minimum": 0,
       "type": "integer"
+    },
+    "otherDisks": {
+      "items": {
+        "$ref": "#/$defs/ImportedDisk"
+      },
+      "type": "array"
+    },
+    "platformDigest": {
+      "type": "string"
     },
     "savedStates": {
       "type": "integer"
@@ -275,6 +420,9 @@
     "suggestedName": {
       "type": "string"
     },
+    "system": {
+      "$ref": "#/$defs/GuestOperatingSystem"
+    },
     "systemUUID": {
       "format": "uuid",
       "type": "string"
@@ -284,14 +432,15 @@
     }
   },
   "required": [
-    "boot",
     "disk",
     "layout",
     "leftBehind",
+    "otherDisks",
     "savedStates",
     "settingsEncrypted",
     "sourceName",
-    "suggestedName"
+    "suggestedName",
+    "system"
   ],
   "type": "object"
 }

@@ -85,7 +85,7 @@ osmates vm delete dev
 - Pass `--iso`, `--ipsw` or `--image` with its path again with `--resume` when `osmatesd` needs that file again.
 - Stopping an installing machine, with `vm stop` or from its window, fails the creation the same way.
 
-`vm import` brings in a Windows 11 for Arm machine from another Mac app: [Windows machines](windows.md#move-windows-from-another-app) has the preparation and what stays behind.
+`vm import` brings in a machine from another Mac app: [Windows machines](windows.md#move-windows-from-another-app), [Linux machines](linux.md#move-linux-from-another-app) and [macOS machines](macos.md#move-macos-from-another-app) have the preparation and what stays behind.
 
 ```sh
 osmates vm import --preparation-disc ~/Desktop/OSMates.iso
@@ -94,6 +94,8 @@ osmates vm import ~/Machines/Windows-11 --name win11 --cpus 4 --memory 8G --pass
 osmates vm import ~/Machines/Windows-11.hdd --system-uuid B6D43842-9000-753E-9406-B310EAFA2B1E
 osmates vm import ~/Machines/Windows-11 --new-identity
 osmates vm import --resume win11 ~/Machines/Windows-11
+osmates vm import ~/Machines/Debian --user dat --without-other-disks
+osmates vm import ~/Machines/VM.bundle --new-identity
 ```
 
 The command line opens the file `--iso`, `--ipsw` or `--image` names, and hands it to `osmatesd`, which reads a Windows ISO before it copies it. `vm import` hands the machine's folder the same way: what it holds, and the files the import reads. [Windows machines](windows.md#choose-the-edition-language-region-keyboards-and-time-zone) has `--edition`, `--product-key-stdin`, `--language`, `--region`, `--keyboard` and `--time-zone`, and [macOS machines](macos.md#language-region-time-zone-and-keyboard) has the last four for macOS. [Linux machines](linux.md#make-one-from-any-disk-image) has `--image` with a file or a URL, and `--user-data`.
@@ -137,6 +139,13 @@ osmates vm elements win --since 3f9a0c21
 ```
 
 Coordinates are guest pixels from the top-left corner, as in screenshots. `vm scroll` turns whole notches one detent each; on OSMates' own engine a part of a notch scrolls that part, in a guest that scrolls by parts. With `--frame`, the frame `vm screenshot` printed, a click is refused once the display has shown another size, or the machine started again, since that screenshot. `vm type` types at the keyboard's pace, on a Windows or macOS machine on the layout the guest uses ([Windows machines](windows.md#type-on-the-guests-keyboard-layout), [macOS machines](macos.md#language-region-time-zone-and-keyboard)), and `vm key` sends a letter held with ⌘ or Control on macOS to the key that gives it there. `--method paste` goes through the guest's clipboard, and `auto` pastes what the layout cannot type. `vm elements` and `vm act` read and use the controls of a Windows or macOS machine. `--mode interactive` lists the ones that take an action, `--mode skeleton` 3 levels with each element's count of children, which `--ref` reads further, and `--since` the read id a read printed lists only what changed since that read.
+
+`vm export` writes a shut-down machine's disk into a RAW or qcow2 file, as a job you can follow and cancel; [Linux machines](linux.md#export-a-disk) says how to bring it back:
+
+```sh
+osmates vm export dev ~/Desktop/dev.qcow2 --format qcow2
+osmates vm export dev ~/Desktop/dev.img --replace
+```
 
 `vm start --no-window` starts a machine with its window closed. Screenshots and input still work, and its Dock icon opens the window. A snapshot revert that starts the machine again keeps the window closed.
 

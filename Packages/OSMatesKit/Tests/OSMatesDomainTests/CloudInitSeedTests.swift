@@ -71,7 +71,8 @@ import Testing
     // ADR-0090: systemd or OpenRC, the account's shell and doas rule, and the seed found by blkid or findfs.
     @Test func installScriptCoversSystemdOpenRCAndNeither() {
         let script = CloudInitSeed.installScript(user: "dat")
-        #expect(script.hasPrefix("#!/bin/sh\nset -eu\nuser='dat'\n"))
+        #expect(script.hasPrefix("#!/bin/sh\nset -eu\nagent=/usr/local/bin/osmates-agent\n"))
+        #expect(script.contains("\nuser='dat'\nif id \"$user\""))
         #expect(script.contains("if [ -d /run/systemd/system ]; then"))
         #expect(
             script.contains("cat > /etc/systemd/system/osmates-agent.service << 'EOF'\n\(CloudInitSeed.agentUnit)EOF\n")
@@ -82,7 +83,7 @@ import Testing
         #expect(script.contains("rc-update add osmates-agent default"))
         #expect(script.contains("the guest agent needs systemd or OpenRC\" > /dev/console\n    exit 1\n"))
         #expect(script.contains("blkid -L cidata") && script.contains("findfs LABEL=CIDATA"))
-        #expect(script.contains(#"if [ -f "$here/meta-data" ] && [ -f "$here/osmates-agent" ]; then"#))
+        #expect(script.contains(#"if [ "$(basename "$0")" = osmates-install ] && [ -f "$here/osmates-agent" ]; then"#))
         #expect(CloudInitSeed.openRCScript.contains("supervisor=supervise-daemon\n"))
         #expect(CloudInitSeed.openRCScript.contains("respawn_max=0\n"))
         #expect(CloudInitSeed.openRCScript.contains("modprobe -q vmw_vsock_virtio_transport"))
@@ -134,19 +135,48 @@ import Testing
         #expect(CloudInitSeed.installScript(user: "a'b").contains(#"user='a'\''b'"#))
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func installScriptIsValidShell() throws {
+    @Test(.timeLimit(.minutes(1)), arguments: ["dat", nil])
+    func installScriptIsValidShell(_ user: String?) throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-install-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let script = folder.appending(path: "osmates-install")
-        try Data(CloudInitSeed.installScript(user: "dat").utf8).write(to: script)
+        try Data(CloudInitSeed.installScript(user: user).utf8).write(to: script)
         let shell = Process()
         shell.executableURL = URL(filePath: "/bin/sh")
         shell.arguments = ["-n", script.path]
         try shell.run()
         shell.waitUntilExit()
         #expect(shell.terminationStatus == 0)
+    }
+
+    // The OSMATES disc's copy, for an imported machine: no account is touched (ADR-0147 point 3).
+    @Test func aScriptWithoutAccountLeavesAccountsAlone() {
+        let script = CloudInitSeed.installScript(user: nil)
+        for account in ["user=", "usermod", "doas", "getent"] {
+            #expect(!script.contains(account), "\(account)")
+        }
+        #expect(script.contains("systemctl enable osmates-agent.service"))
+        #expect(script.contains("systemctl enable osmates-rosetta.service"))
+        #expect(script.contains("rc-update add osmates-agent default"))
+    }
+
+    // Run as osmates-install from a disc, the agent beside it is the one; no meta-data is needed there.
+    @Test func findsItsFilesBesideItselfWithoutMetaData() {
+        let script = CloudInitSeed.installScript(user: nil)
+        #expect(script.contains(#"if [ "$(basename "$0")" = osmates-install ] && [ -f "$here/osmates-agent" ]; then"#))
+        #expect(script.contains("    source=$here\n"))
+        #expect(!script.contains("meta-data"))
+        #expect(CloudInitSeed.agentInstallScriptPath.hasSuffix("/osmates-agent"), "the per-boot copy always mounts")
+    }
+
+    // Else the OSMATES disc, then the seed as before.
+    @Test func findsItsFilesOnOSMATES() throws {
+        let script = CloudInitSeed.installScript(user: "dat")
+        let osmates = try #require(script.range(of: "blkid -L OSMATES"))
+        let cidata = try #require(script.range(of: "blkid -L cidata"))
+        #expect(osmates.lowerBound < cidata.lowerBound)
+        #expect(script.contains("findfs LABEL=OSMATES"))
     }
 
     @Test func hintRunsTheSeedsScript() {

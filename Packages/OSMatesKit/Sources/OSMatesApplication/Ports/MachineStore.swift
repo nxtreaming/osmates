@@ -1,6 +1,19 @@
 import Foundation
 import OSMatesDomain
 
+// What an imported Windows machine's firmware starts from (ADR-0117).
+public struct WindowsImportFirmware: Sendable {
+    public var firmware: UEFIFirmware
+    public var boot: WindowsBoot
+    public var clock: RealTimeClockOffset
+
+    public init(firmware: UEFIFirmware, boot: WindowsBoot, clock: RealTimeClockOffset) {
+        self.firmware = firmware
+        self.boot = boot
+        self.clock = clock
+    }
+}
+
 public protocol MachineStore: Sendable {
     var library: URL { get }
     func machines() async throws -> [MachineConfiguration]
@@ -43,12 +56,12 @@ public protocol MachineStore: Sendable {
         _ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile,
         clock: RealTimeClockOffset
     ) async throws -> MachineBundle
-    // An imported Windows machine's disk and configuration, the firmware, its variables with Windows Boot Manager
-    // first, an empty TPM folder, its clock, and the OSMATES disc, which the machine keeps unchanged for its life
-    // (ADR-0117). The import's child then writes its disk.
-    func stageImport(
-        _ configuration: MachineConfiguration, firmware: UEFIFirmware, boot: WindowsBoot, clock: RealTimeClockOffset
-    ) async throws -> MachineBundle
+    // An imported machine's disk and configuration; for Windows the firmware, its variables with Windows Boot Manager
+    // first, an empty TPM folder and its clock; for Windows and Linux the OSMATES disc, which the machine keeps
+    // unchanged for its life (ADR-0117, ADR-0147). The import's child then writes its disks and a macOS machine's
+    // platform files.
+    func stageImport(_ configuration: MachineConfiguration, windows: WindowsImportFirmware?) async throws
+        -> MachineBundle
     // The OSMATES disc, built in osmatesd's temporary folder and copied into a file a client opened for writing
     // (ADR-0117).
     func writeAgentDisc(into file: FileHandle) async throws
@@ -115,6 +128,11 @@ public protocol MachineStore: Sendable {
 
     // What the root disk takes, from one stat; nil when it is missing.
     func diskUsage(of id: VirtualMachineID) async -> DiskUsage?
+    // What each disk an import brought takes, from one stat each (ADR-0147 point 7).
+    func dataDiskUsage(of id: VirtualMachineID, _ disks: [DataDisk]) async -> [DataDiskUsage]
+    // A clone of a stopped machine's disk, 1 for `disk.img` and 2 and on for `disk-2.img` and on, in its bundle, opened
+    // read-only and unlinked at once, so that nothing of it stays once the descriptor closes (ADR-0147 point 8).
+    func cloneDiskForExport(of id: VirtualMachineID, disk: Int, job: JobID) async throws -> FileHandle
     // What the bundle and each snapshot in it take, from a walk that opens no file; nil when an entry cannot be read
     // (ADR-0124).
     func space(of id: VirtualMachineID) async -> MachineSpace?

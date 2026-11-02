@@ -13,10 +13,11 @@ import Testing
     let secrets = FakeSecretStore()
     let processes = FakeProcessMonitor(running: [4242])
     let bundleLock = FakeBundleLock()
+    let exporter = FakeDiskExporter()
     let library: MachineLibrary
 
     init() {
-        library = .fake(store: store, images: images, secrets: secrets, bundleLock: bundleLock)
+        library = .fake(store: store, images: images, secrets: secrets, bundleLock: bundleLock, exporter: exporter)
     }
 
     // `launcher` stands for a daemon of its own, as one that died before the test's restart (ADR-0063).

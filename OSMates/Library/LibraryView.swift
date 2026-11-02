@@ -452,6 +452,7 @@ struct LibraryView: View {
         case .resume: String(localized: "The creation of \(name) could not resume")
         case .create: String(localized: "\(name) could not be created")
         case .compact: String(localized: "The disk of \(name) could not be compacted")
+        case .export: String(localized: "The disk of \(name) could not be exported")
         case .ssh: String(localized: "\(name) could not be reached with ssh")
         case .sshSetup: String(localized: "The Include could not be added to ~/.ssh/config")
         case .renewHostKey: String(localized: "The host key of \(name) changed")
@@ -499,6 +500,9 @@ struct ItemActions: View {
         }
         if item.canResume, !item.needsInstallationFile {
             Button("Resume") { Task { await model.resume(item) } }
+        }
+        if item.canExport {
+            Button("Export Disk…") { ExportDiskPanel.run(for: item, in: model) }
         }
         if item.canDelete {
             Divider()

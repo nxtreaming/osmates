@@ -32,10 +32,12 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public var forwards: [PortForward]?
     // The disk size the guest's system volume is to fill, which the worker asks its agent for (ADR-0088).
     public var partitionGrowth: UInt64?
-    // Whether this run carries the first-run tools: a macOS guest's MacGuestTools share, or an imported Windows
-    // machine's OSMATES disc. A spec file may leave it out, which gives a macOS guest the share (ADR-0093, ADR-0117).
+    // Whether this run carries the first-run tools: a macOS guest's MacGuestTools share, or an imported Windows or
+    // Linux machine's OSMATES disc. A spec file may leave it out, which gives a macOS guest the share (ADR-0093,
+    // ADR-0117, ADR-0147).
     public var guestTools: Bool?
-    // The disc an imported Windows machine carries while `guestTools` is on, last of its disks (ADR-0117).
+    // The disc an imported Windows or Linux machine carries while `guestTools` is on, last of its disks: an optical
+    // disc on the engine, a read-only disk on Virtualization.framework (ADR-0117, ADR-0147).
     public var guestToolsDisc: URL?
     // The engine's only; a spec file may leave it out, which is muted with the microphone off (ADR-0099).
     public var sound: SoundSettings?
@@ -190,9 +192,20 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
             throw VirtualMachineSpecError.invalidRosetta(.notOnThisMachine)
         }
         try validateWindowsDisplayAndDrivers()
-        if guestToolsDisc != nil, boot.engine != .hypervisor {
+        if guestToolsDisc != nil, boot.engine != .hypervisor, !isLinuxOnUEFI {
             throw VirtualMachineSpecError.guestToolsDiscNotHere
         }
+        // Virtualization.framework's NVMe controller is its generic platform's only.
+        if disks.contains(where: { $0.bus == .nvme }) {
+            switch boot {
+            case .uefi, .linuxKernel: break
+            case .macOS, .firmware: throw VirtualMachineSpecError.nvmeNotHere
+            }
+        }
+    }
+
+    private var isLinuxOnUEFI: Bool {
+        if case .uefi = boot { guestSystem == .linux } else { false }
     }
 
     private func validateWindowsDisplayAndDrivers() throws {
@@ -212,9 +225,12 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     public mutating func setGuestTools(_ value: Bool?) {
         guestTools = value
         guard let guestToolsDisc else { return }
-        disks.removeAll { $0.media == .opticalDisc && $0.image == guestToolsDisc }
+        disks.removeAll { $0.image == guestToolsDisc }
         if value == true {
-            disks.append(.opticalDisc(guestToolsDisc))
+            // Virtualization.framework has no optical drive: the disc is a read-only disk, as the seed is.
+            disks.append(
+                boot.engine == .hypervisor
+                    ? .opticalDisc(guestToolsDisc) : DiskSpec(image: guestToolsDisc, readOnly: true))
         }
     }
 
@@ -432,11 +448,14 @@ public struct DiskSpec: Codable, Hashable, Sendable {
     public var image: URL
     public var readOnly: Bool
     public var media: DiskMedia
+    // Virtualization.framework's bus for a disk; nil is virtio. The engine puts every disk on NVMe (ADR-0147).
+    public var bus: DiskBus?
 
-    public init(image: URL, readOnly: Bool = false, media: DiskMedia = .disk) {
+    public init(image: URL, readOnly: Bool = false, media: DiskMedia = .disk, bus: DiskBus? = nil) {
         self.image = image
         self.readOnly = readOnly
         self.media = media
+        self.bus = bus
     }
 
     public static func opticalDisc(_ image: URL) -> DiskSpec {
@@ -492,6 +511,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case driversOnBasicDisplay
     case invalidRosetta(RosettaError)
     case guestToolsDiscNotHere
+    case nvmeNotHere
 }
 
 extension VirtualMachineSpecError: CustomStringConvertible {
@@ -545,7 +565,9 @@ extension VirtualMachineSpecError: CustomStringConvertible {
         case .invalidRosetta(let error):
             error.description
         case .guestToolsDiscNotHere:
-            "Only a machine on OSMates' engine carries the guest tools' disc."
+            "Only a machine on OSMates' engine, or Linux on Virtualization.framework, carries the guest tools' disc."
+        case .nvmeNotHere:
+            "Virtualization.framework's NVMe controller is for Linux machines only."
         }
     }
 }

@@ -46,6 +46,10 @@
   license of its own.
   Point 6 is amended by [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md):
   `bind_to_session` makes the agent's session's process the owner, which `osmatesd` sets; only the person names a pid.
+  Point 1 is amended by
+  [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
+  on 2026-11-03: a clone copies every disk an import brought; a clone of an imported Linux machine is a plain Linux
+  machine with a seed, whose account takes the default name when the import named none.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

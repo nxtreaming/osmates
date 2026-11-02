@@ -251,8 +251,9 @@ public struct AgentOperation: Hashable, Sendable {
                 switch request.image {
                 case MachineTemplate.linuxImage.id: "becomes the disk of \(request.name)"
                 // An import without a name takes the one its survey suggests, after this question.
-                case MachineTemplate.windowsImport.id where request.name.isEmpty: "is imported as a new machine"
-                case MachineTemplate.windowsImport.id: "is imported as \(request.name)"
+                case let image where MachineTemplate.isImport(image) && request.name.isEmpty:
+                    "is imported as a new machine"
+                case let image where MachineTemplate.isImport(image): "is imported as \(request.name)"
                 default: "installs \(request.name)"
                 }
             return [.makeMachine(.create)] + (media.map { [.hostFile($0, for: use)] } ?? [])
@@ -319,6 +320,13 @@ public struct AgentOperation: Hashable, Sendable {
             ]
         case .workspaceDiff(let name, let output):
             return [.copy(.toMac, on: try machine(name), host: output ?? diffs, guest: "the workspace")]
+        // The file is the one the client's descriptor names, asked about each time (ADR-0147 point 8).
+        case .exportDisk(let request):
+            return [
+                .copy(
+                    .toMac, on: try machine(request.machine), host: media ?? "a file of this Mac",
+                    guest: "disk \(request.disk)")
+            ]
         }
     }
 }

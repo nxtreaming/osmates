@@ -27,6 +27,10 @@
   a start also takes up a cut clone's staging bundle, staged snapshots and a half-saved suspension, takes up a revert's,
   a compaction's or a growth's copy only when born before that start, and no layout is counted while a worker of any
   build holds the machine.
+  Amended by
+  [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
+  on 2026-11-03: compaction stays with the root disk; an export clones a disk in its bundle, opens and unlinks the
+  clone, and copies it without the machine's turn.
 - Date: 2026-10-14
 - Evidence: `DiskImageFileTests`, `FileMachineStoreTests`; `LibraryTrashTests`, `MachineHoldsTests`, `PausedTimeTests`
   and `DiskImageCopierTests`, also under Thread Sanitizer with `NVMeTests` and `BlockStorageTests`;

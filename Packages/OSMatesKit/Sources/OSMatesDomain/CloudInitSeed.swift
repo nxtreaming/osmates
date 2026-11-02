@@ -184,49 +184,29 @@ public struct CloudInitSeed: Hashable, Sendable {
         "Its guest agent has never answered: the image may lack cloud-init, or systemd and OpenRC. As root in the "
         + "guest: \(manualInstallCommand)"
 
-    // The account comes first: useradd only warns about a missing shell, which sshd then refuses (ADR-0090).
-    static func installScript(user: String) -> String {
+    // The account comes first: useradd only warns about a missing shell, which sshd then refuses (ADR-0090). Without
+    // a user, as on the OSMATES disc of an imported machine, no account is touched (ADR-0147 point 3). The files are
+    // beside the script when it runs as osmates-install from a disc, else on the OSMATES disc, else on the seed; the
+    // per-boot copy is named after the agent, so it always mounts.
+    public static func installScript(user: String?) -> String {
         """
         #!/bin/sh
         set -eu
-        user=\(shellWord(user))
         agent=\(agentPath)
         here=$(dirname "$0")
         mounted=
-        if [ -f "$here/meta-data" ] && [ -f "$here/\(agentFileName)" ]; then
+        if [ "$(basename "$0")" = \(installScriptName) ] && [ -f "$here/\(agentFileName)" ]; then
             source=$here
         else
-            volume=$(blkid -L cidata 2> /dev/null || blkid -L CIDATA 2> /dev/null || findfs LABEL=cidata 2> /dev/null \\
+            volume=$(blkid -L \(AgentDisc.volumeName) 2> /dev/null || findfs LABEL=\(AgentDisc.volumeName) 2> /dev/null \\
+                || blkid -L cidata 2> /dev/null || blkid -L CIDATA 2> /dev/null || findfs LABEL=cidata 2> /dev/null \\
                 || findfs LABEL=CIDATA 2> /dev/null || true)
             [ -n "$volume" ] || exit 0
             source=$(mktemp -d)
             mount -o ro "$volume" "$source"
             mounted=1
         fi
-        if id "$user" > /dev/null 2>&1; then
-            shell=$(getent passwd "$user" | cut -d: -f7)
-            if [ ! -x "$shell" ] && command -v usermod > /dev/null; then
-                usermod -s /bin/sh "$user"
-            fi
-            # sshd without PAM refuses a key for an account whose password is locked with "!", as Alpine's does.
-            case $(getent shadow "$user" | cut -d: -f2) in
-            '!' | '!!' | '!*')
-                if command -v usermod > /dev/null; then usermod -p '*' "$user"; fi
-                ;;
-            esac
-            if command -v doas > /dev/null; then
-                rule="permit nopass $user"
-                if [ -d /etc/doas.d ]; then
-                    if [ ! -f /etc/doas.d/osmates.conf ]; then
-                        printf '%s\\n' "$rule" > /etc/doas.d/osmates.conf
-                        chmod 0400 /etc/doas.d/osmates.conf
-                    fi
-                elif ! grep -qxF "$rule" /etc/doas.conf 2> /dev/null; then
-                    printf '%s\\n' "$rule" >> /etc/doas.conf
-                fi
-            fi
-        fi
-        status=unchanged
+        \(user.map(accountBlock) ?? "")status=unchanged
         new="$source/\(agentFileName)"
         if [ -f "$new" ] && { [ ! -f "$agent" ] || [ "$(sha256sum < "$new")" != "$(sha256sum < "$agent")" ]; }; then
             install -m 0755 "$new" "$agent.new"
@@ -264,6 +244,37 @@ public struct CloudInitSeed: Hashable, Sendable {
         else
             echo "osmates: the guest agent needs systemd or OpenRC" > /dev/console
             exit 1
+        fi
+
+        """
+    }
+
+    // The account's shell, password lock and doas rule, when the seed names its user.
+    static func accountBlock(_ user: String) -> String {
+        """
+        user=\(shellWord(user))
+        if id "$user" > /dev/null 2>&1; then
+            shell=$(getent passwd "$user" | cut -d: -f7)
+            if [ ! -x "$shell" ] && command -v usermod > /dev/null; then
+                usermod -s /bin/sh "$user"
+            fi
+            # sshd without PAM refuses a key for an account whose password is locked with "!", as Alpine's does.
+            case $(getent shadow "$user" | cut -d: -f2) in
+            '!' | '!!' | '!*')
+                if command -v usermod > /dev/null; then usermod -p '*' "$user"; fi
+                ;;
+            esac
+            if command -v doas > /dev/null; then
+                rule="permit nopass $user"
+                if [ -d /etc/doas.d ]; then
+                    if [ ! -f /etc/doas.d/osmates.conf ]; then
+                        printf '%s\\n' "$rule" > /etc/doas.d/osmates.conf
+                        chmod 0400 /etc/doas.d/osmates.conf
+                    fi
+                elif ! grep -qxF "$rule" /etc/doas.conf 2> /dev/null; then
+                    printf '%s\\n' "$rule" >> /etc/doas.conf
+                fi
+            fi
         fi
 
         """

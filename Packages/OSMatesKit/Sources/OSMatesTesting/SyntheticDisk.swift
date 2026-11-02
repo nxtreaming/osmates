@@ -322,6 +322,39 @@ public enum SyntheticDisk {
             ])
     }
 
+    // An arm64 Linux disk: an EFI system partition with the removable-media loader, or, `removable` false, with only
+    // its distribution's folder, which a boot entry names, and a Linux file system (ADR-0090, ADR-0147). An x86_64
+    // one has BOOTX64.EFI alone.
+    public static func linuxDisk(size: Int = 4 << 20, removable: Bool = true, x86: Bool = false) -> Data {
+        let files =
+            x86
+            ? [x86Loader]
+            : removable
+                ? [arm64Loader, File("EFI/debian/grubaa64.efi", program(machine: 0xAA64))]
+                : [File("EFI/debian/grubaa64.efi", program(machine: 0xAA64))]
+        let esp = fat(sectors: 2048, kind: .fat12, files: files, sectorsPerCluster: 1).bytes
+        return gpt(
+            size: size,
+            partitions: [
+                Partition(type: PartitionType.efiSystem, start: 64, volume: esp),
+                Partition(type: PartitionType.linuxFilesystem, start: 2112, volume: Data(count: 64 * sector)),
+            ])
+    }
+
+    // A macOS disk as Virtualization.framework installs it: Apple_APFS_ISC, Apple_APFS and Apple_APFS_Recovery, whose
+    // containers are not read (ADR-0147 point 1).
+    public static func macOSDisk(size: Int = 4 << 20, isc: Bool = true) -> Data {
+        var partitions = [
+            Partition(type: PartitionType.appleAPFS, start: 2112, volume: Data(count: 2048 * sector)),
+            Partition(type: PartitionType.appleAPFSRecovery, start: 4160, volume: Data(count: 512 * sector)),
+        ]
+        if isc {
+            partitions.insert(
+                Partition(type: PartitionType.appleAPFSISC, start: 64, volume: Data(count: 1024 * sector)), at: 0)
+        }
+        return gpt(size: size, partitions: partitions)
+    }
+
     public struct Partition: Sendable {
         public var type: UUID
         public var start: Int

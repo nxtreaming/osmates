@@ -53,6 +53,26 @@ import Testing
         #expect(!source.entries.contains("Data/disk.qcow2"))
     }
 
+    // A VM.bundle's platform files and ASIF disks too; a save file and a layer are entries only (ADR-0147 points 4
+    // and 6).
+    @Test func handsAVMBundlesFilesAndASIFDisks() throws {
+        let bundle = root.deletingLastPathComponent().appending(path: "VM.bundle", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+        for name in ["HardwareModel", "MachineIdentifier", "AuxiliaryStorage", "Disk.img", "SaveFile.vzvmsave"] {
+            try Data(name.utf8).write(to: bundle.appending(path: name))
+        }
+        try FileManager.default.createDirectory(
+            at: bundle.appending(path: "Data", directoryHint: .isDirectory), withIntermediateDirectories: true)
+        try Data("shdw".utf8).write(to: bundle.appending(path: "Data/disk.asif"))
+        let source = try HandedFiles.openSource(bundle)
+        defer { source.closeAll() }
+        #expect(
+            source.files.map(\.name).sorted() == [
+                "AuxiliaryStorage", "Data/disk.asif", "Disk.img", "HardwareModel", "MachineIdentifier",
+            ])
+        #expect(source.entries.contains("SaveFile.vzvmsave"))
+    }
+
     @Test func aLinkIsNotFollowed() throws {
         #expect(throws: (any Error).self) { try HandedFiles.openSource(root.appending(path: "linked.vmdk")) }
     }

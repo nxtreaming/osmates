@@ -68,6 +68,10 @@
   content, which the server leaves out of a result that holds an image, except a failure, which keeps its `error`
   (ADR-0130); a session's profile is the narrower of `--profile` and the client's; the plugin carries the
   `osmates agent` skill and no server.
+  Point 1 is amended by
+  [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
+  on 2026-11-03: `vm_import` takes Windows, Linux and macOS machines, with `user` and `other_disks`, and `vm_info` lists
+  the disks an import brought; no tool exports a disk.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests` (with `everyToolWithAnImageTakesItsSizeAndFormat`), `MCPServerTests`,
   `MCPApprovalTests` (`refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`),

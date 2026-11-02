@@ -29,6 +29,10 @@
   [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md):
   `config.json` has `windowsDrivers`, the app's Windows driver set the guest got, and `windowsDriversUndone`, a set a
   revert took away.
+  Point 1 is amended by
+  [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
+  on 2026-11-03: an imported machine's bundle holds `disk-2.img` and on for the disks its import brought, which
+  `config.json` lists as `dataDisks`, and an export's clone, `.export-<job>.img`, only between its clone and its unlink.
 - Date: 2026-10-07
 - Evidence: the bundle layouts of four open-source tools on Virtualization.framework; probe [P1](../spikes/probes/p1); `IntegrationTests.CloudImages`, `OSMatesStorageTests`
 

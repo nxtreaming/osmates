@@ -76,3 +76,19 @@ public struct DiskCompaction: Codable, Hashable, Sendable {
         self.elapsed = elapsed
     }
 }
+
+// A disk an import brought: its number, counted from the root disk's 1, its size, what it takes by `stat`'s blocks, and
+// the source's entry it came from (ADR-0147 point 7).
+public struct DataDiskUsage: Codable, Hashable, Sendable {
+    public var number: Int
+    public var size: UInt64
+    public var allocated: UInt64
+    public var from: String
+
+    public init(number: Int, size: UInt64, allocated: UInt64, from: String) {
+        self.number = number
+        self.size = size
+        self.allocated = allocated
+        self.from = from
+    }
+}
