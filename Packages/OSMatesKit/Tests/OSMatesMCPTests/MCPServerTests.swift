@@ -5,6 +5,7 @@ import OSMatesApplication
 import OSMatesDomain
 import OSMatesMCP
 import OSMatesTesting
+import Synchronization
 import Testing
 
 actor Client {
@@ -60,7 +61,10 @@ struct Harness {
         control: FakeMachineControl = FakeMachineControl(), recognizer: FakeTextRecognizer = FakeTextRecognizer(),
         profile: AgentProfile = .full, store: FakeMachineStore = FakeMachineStore(),
         images: FakeImageProvider = FakeImageProvider(), importer: FakeMachineImporter = FakeMachineImporter(),
-        instructions: String = "Test server."
+        instructions: String = "Test server.",
+        openFile: @escaping @Sendable (String) throws -> HandedFile = Harness.openFile,
+        openSource: @escaping @Sendable (String) throws -> HandedSource = { HandedSource(try Harness.openFile($0)) },
+        wrap: (any MCPToolbox) -> any MCPToolbox = { $0 }
     ) {
         let client = client
         supervisor = VirtualMachineSupervisor(
@@ -73,20 +77,16 @@ struct Harness {
                 forceQuitTimeout: .milliseconds(100)))
         jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
         server = MCPServer(
-            toolbox: VirtualMachineToolbox(
-                service: supervisor, jobs: jobs, recognizer: recognizer, profile: profile,
-                openFile: { path in
-                    HandedFile(
-                        handle: try FileHandle(forReadingFrom: URL(filePath: path)),
-                        name: URL(filePath: path).lastPathComponent)
-                },
-                openSource: { path in
-                    HandedSource(
-                        HandedFile(
-                            handle: try FileHandle(forReadingFrom: URL(filePath: path)),
-                            name: URL(filePath: path).lastPathComponent))
-                }),
+            toolbox: wrap(
+                VirtualMachineToolbox(
+                    service: supervisor, jobs: jobs, recognizer: recognizer, profile: profile,
+                    openFile: openFile, openSource: openSource)),
             name: "osmates", version: "1.0", instructions: instructions, send: { await client.send($0) })
+    }
+
+    static let openFile: @Sendable (String) throws -> HandedFile = { path in
+        HandedFile(
+            handle: try FileHandle(forReadingFrom: URL(filePath: path)), name: URL(filePath: path).lastPathComponent)
     }
 
     func request(_ id: Int, _ method: String, _ params: JSONValue? = nil) async throws -> JSONValue {
@@ -399,5 +399,152 @@ struct Harness {
 extension JSONValue {
     var numberValue: Double? {
         if case .number(let value) = self { value } else { nil }
+    }
+}
+
+// A toolbox whose calls wait to be cancelled, and say how each ended; a cancelled call ends once the toolbox is
+// released, which it is from the start unless it holds them.
+final class HeldToolbox: MCPToolbox {
+    private let ended = Mutex<[String]>([])
+    private let started = Mutex(0)
+    private let gate: Mutex<(released: Bool, waiting: [CheckedContinuation<Void, Never>])>
+
+    init(holdingCancelled: Bool = false) {
+        gate = Mutex((released: !holdingCancelled, waiting: []))
+    }
+
+    var endings: [String] { ended.withLock { $0 } }
+    var calls: Int { started.withLock { $0 } }
+
+    let tools = [
+        MCPTool(name: "held", title: "held", description: "held", inputSchema: ["type": "object"], annotations: [:])
+    ]
+
+    func release() {
+        let waiting = gate.withLock { gate in
+            gate.released = true
+            let waiting = gate.waiting
+            gate.waiting = []
+            return waiting
+        }
+        for continuation in waiting {
+            continuation.resume()
+        }
+    }
+
+    func call(_ name: String, arguments: [String: JSONValue], context: MCPCallContext) async -> MCPToolOutcome {
+        started.withLock { $0 += 1 }
+        do {
+            try await Task.sleep(for: .seconds(60))
+            ended.withLock { $0.append("done") }
+        } catch {
+            ended.withLock { $0.append("cancelled") }
+            await withCheckedContinuation { continuation in
+                let released = gate.withLock { gate in
+                    if !gate.released {
+                        gate.waiting.append(continuation)
+                    }
+                    return gate.released
+                }
+                if released {
+                    continuation.resume()
+                }
+            }
+        }
+        return .result(MCPToolResult(content: [.text("held")]))
+    }
+
+    func task(_ id: String) async -> MCPTask? { nil }
+    func cancelTask(_ id: String) async -> MCPTask? { nil }
+    func tasks() async -> [MCPTask] { [] }
+    var resourceTemplates: [MCPResourceTemplate] { [] }
+    func resources() async -> [MCPResource] { [] }
+
+    func readResource(_ uri: String) async throws -> [MCPResourceContents] {
+        throw MCPResourceNotFound(uri: uri)
+    }
+
+    func changes(of uris: [String]) -> AsyncStream<String> {
+        AsyncStream { $0.finish() }
+    }
+}
+
+// MCP 2025-11-25: an id is never reused in a session, so a request under a running one's id is refused (ADR-0012).
+@Suite(.timeLimit(.minutes(1))) struct MCPRequestIDTests {
+    static let call = Data(
+        #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"held","arguments":{}}}"#.utf8)
+    static let cancel = Data(#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7}}"#.utf8)
+
+    static func initialized(_ toolbox: HeldToolbox) async throws -> (MCPServer, Client) {
+        let client = Client()
+        let server = MCPServer(
+            toolbox: toolbox, name: "osmates", version: "1.0", instructions: "Test server.",
+            send: { await client.send($0) })
+        await server.receive(
+            Data(
+                #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"c"}}}"#
+                    .utf8))
+        await server.receive(Data(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.utf8))
+        _ = try await client.response(to: 1)
+        return (server, client)
+    }
+
+    @Test func refusesARequestWhoseIDIsStillRunning() async throws {
+        let toolbox = HeldToolbox()
+        let (server, client) = try await Self.initialized(toolbox)
+        await server.receive(Self.call)
+        for _ in 0..<200 where toolbox.calls == 0 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        await server.receive(Self.call)
+        let refused = try await client.response(to: 7)
+        #expect(refused["error"]?["code"] == -32600)
+        #expect(refused["error"]?["message"] == "Request 7 is still running; each request needs an id of its own.")
+        #expect(toolbox.calls == 1)
+
+        await server.receive(Self.cancel)
+        for _ in 0..<200 where toolbox.endings.isEmpty {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(toolbox.endings == ["cancelled"])
+        await server.finish()
+        #expect(await client.sent.filter { $0["id"] == 7 }.count == 1)
+    }
+
+    // A cancelled call keeps its id until it ends; the first call's end then cannot drop a second call's place.
+    @Test func refusesARequestWhoseCancelledCallHasNotEnded() async throws {
+        let toolbox = HeldToolbox(holdingCancelled: true)
+        let (server, client) = try await Self.initialized(toolbox)
+        await server.receive(Self.call)
+        for _ in 0..<200 where toolbox.calls == 0 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        await server.receive(Self.cancel)
+        for _ in 0..<200 where toolbox.endings.isEmpty {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        await server.receive(Self.call)
+        let refused = try await client.response(to: 7)
+        #expect(refused["error"]?["code"] == -32600)
+        #expect(toolbox.calls == 1)
+
+        toolbox.release()
+        for _ in 0..<200 where toolbox.calls == 1 {
+            await server.receive(Self.call)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(toolbox.calls == 2, "the id is free once the cancelled call ended")
+        let answered = await client.sent.filter { $0["id"] == 7 }.count
+        await server.receive(Self.call)
+        #expect(await client.sent.filter { $0["id"] == 7 }.count == answered + 1)
+        #expect(toolbox.calls == 2)
+
+        await server.receive(Self.cancel)
+        for _ in 0..<200 where toolbox.endings.count < 2 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(toolbox.endings == ["cancelled", "cancelled"], "the cancel reached the second call")
+        await server.finish()
+        #expect(await client.sent.filter { $0["id"] == 7 }.allSatisfy { $0["error"]?["code"] == -32600 })
     }
 }
