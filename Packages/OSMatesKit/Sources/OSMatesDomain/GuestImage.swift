@@ -134,20 +134,19 @@ public struct FileDigest: Codable, Hashable, Sendable, CustomStringConvertible {
     public static func find(
         _ fileName: String, in checksums: String, algorithm: DigestAlgorithm, acceptingDigestAlone: Bool = false
     ) -> FileDigest? {
-        let length = algorithm == .sha256 ? 64 : 128
         let bsdPrefix = "\(algorithm.rawValue.uppercased()) (\(fileName)) = "
         if acceptingDigestAlone {
             let lines = checksums.split(whereSeparator: \.isNewline)
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty && !$0.hasPrefix("#") }
-            if lines.count == 1, lines[0].count == length, lines[0].allSatisfy(\.isHexDigit) {
+            if lines.count == 1, isHex(lines[0], of: algorithm, allowingUppercase: true) {
                 return FileDigest(algorithm: algorithm, hex: lines[0])
             }
         }
         for line in checksums.split(whereSeparator: \.isNewline) {
             if line.hasPrefix(bsdPrefix) {
                 let hex = line.dropFirst(bsdPrefix.count).trimmingCharacters(in: .whitespaces)
-                guard hex.count == length, hex.allSatisfy(\.isHexDigit) else { continue }
+                guard isHex(hex, of: algorithm, allowingUppercase: true) else { continue }
                 return FileDigest(algorithm: algorithm, hex: hex)
             }
             let fields = line.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
@@ -155,9 +154,13 @@ public struct FileDigest: Codable, Hashable, Sendable, CustomStringConvertible {
             let rest = fields[1].drop { $0 == " " }
             let name = rest.hasPrefix("*") ? rest.dropFirst() : rest
             let hex = fields[0]
-            guard name == fileName, hex.count == length, hex.allSatisfy(\.isHexDigit) else { continue }
+            guard name == fileName, isHex(hex, of: algorithm, allowingUppercase: true) else { continue }
             return FileDigest(algorithm: algorithm, hex: String(hex))
         }
         return nil
+    }
+
+    static func isHex(_ text: some StringProtocol, of algorithm: DigestAlgorithm, allowingUppercase: Bool) -> Bool {
+        text.isASCIIHex(count: algorithm == .sha256 ? 64 : 128, allowingUppercase: allowingUppercase)
     }
 }

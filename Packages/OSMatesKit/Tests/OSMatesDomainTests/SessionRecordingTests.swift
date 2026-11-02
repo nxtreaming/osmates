@@ -74,6 +74,27 @@ import Testing
         #expect(RecordingFiles.exported(RecordingFiles.index) == RecordingFiles.index)
     }
 
+    // The names osmatesd writes, and no other: the index is read as another process may have written it (ADR-0101
+    // point 16).
+    @Test func isOwnTakesTheFourForms() {
+        let sha256 = String(repeating: "0a", count: 32)
+        for file in [
+            RecordingFiles.screen(sha256), RecordingFiles.tree(0), RecordingFiles.tree(UInt64.max),
+            RecordingFiles.cast(JobID()), RecordingFiles.video(1), RecordingFiles.video(12),
+        ] {
+            #expect(RecordingFiles.isOwn(file), "\(file)")
+        }
+        for file in [
+            "screens/\(sha256.uppercased()).png", "screens/\(sha256.dropLast()).png", "screens/../../outside.png",
+            "/screens/\(sha256).png", "images/\(sha256).png", "trees/007.json", "trees/-1.json", "trees/.json",
+            "trees/1/../2.json", "exec/job-0123456789AB.cast", "exec/job.cast", "exec/../job-0123456789ab.cast",
+            "video-.mp4", "video-1.mp4/..", "video/video-1.mp4", RecordingFiles.index, "", "..",
+            "exec/job-\u{FF10}123456789ab.cast",
+        ] {
+            #expect(!RecordingFiles.isOwn(file), "\(file)")
+        }
+    }
+
     // The export's files and its trajectory's videos both come from here (ADR-0101 point 13).
     @Test func namesEachVideoThatLeftAFile() {
         let date = Self.date

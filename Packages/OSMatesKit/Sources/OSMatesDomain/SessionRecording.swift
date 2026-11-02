@@ -86,6 +86,25 @@ public enum RecordingFiles {
     public static func cast(_ job: JobID) -> String { "exec/\(job).cast" }
     public static func video(_ number: Int) -> String { "video-\(number).mp4" }
 
+    // One of the four names above, as osmatesd writes them; any other name, `..` among them, is no recording's.
+    public static func isOwn(_ file: String) -> Bool {
+        func decimal(_ text: Substring) -> Bool {
+            guard let value = UInt64(text) else { return false }
+            return String(value) == text
+        }
+        func between(_ prefix: String, _ suffix: String) -> Substring? {
+            guard file.hasPrefix(prefix), file.hasSuffix(suffix),
+                file.utf8.count > prefix.utf8.count + suffix.utf8.count
+            else { return nil }
+            return file.dropFirst(prefix.count).dropLast(suffix.count)
+        }
+        if let sha256 = between("screens/", ".png") { return sha256.isASCIIHex(count: 64, allowingUppercase: false) }
+        if let seq = between("trees/", ".json") { return decimal(seq) }
+        if let job = between("exec/job-", ".cast") { return job.isASCIIHex(count: 12, allowingUppercase: false) }
+        if let number = between("video-", ".mp4") { return decimal(number) }
+        return false
+    }
+
     public static func exported(_ file: String) -> String {
         guard let slash = file.firstIndex(of: "/") else {
             return file.hasPrefix("video-") ? "video/" + file : file

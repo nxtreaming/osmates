@@ -257,6 +257,10 @@ import Testing
     // MARK: - Pixels
 
     static func png(red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8) throws -> Data {
+        try image(type: "public.png", red: red, green: green, blue: blue, alpha: alpha)
+    }
+
+    static func image(type: String, red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8) throws -> Data {
         let pixel = Data([red, green, blue, alpha])
         let provider = try #require(CGDataProvider(data: pixel as CFData))
         let sRGB = try #require(CGColorSpace(name: CGColorSpace.sRGB))
@@ -267,7 +271,7 @@ import Testing
                 bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: provider, decode: nil,
                 shouldInterpolate: false, intent: .defaultIntent))
         let data = NSMutableData()
-        let destination = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+        let destination = try #require(CGImageDestinationCreateWithData(data, type as CFString, 1, nil))
         CGImageDestinationAddImage(destination, image, nil)
         #expect(CGImageDestinationFinalize(destination))
         return data as Data
@@ -300,6 +304,13 @@ import Testing
 
         let transparent = try ClipboardPixels.bgra(fromPNG: try Self.png(red: 9, green: 9, blue: 9, alpha: 0))
         #expect([UInt8](transparent.pixels) == [0, 0, 0, 0])
+    }
+
+    @Test(arguments: ["public.tiff", "com.compuserve.gif", "public.jpeg"])
+    func refusesAnImageThatIsNotAPNG(_ type: String) throws {
+        let image = try Self.image(type: type, red: 255, green: 0, blue: 0, alpha: 255)
+        #expect(throws: ClipboardError.notAPNG) { try ClipboardPixels.bgra(fromPNG: image) }
+        #expect(try ClipboardPixels.bgra(fromPNG: try Self.png(red: 255, green: 0, blue: 0, alpha: 255)).width == 1)
     }
 
     // The guest gets the image's pixels and a PNG encoded from them, which decodes to the same pixels.

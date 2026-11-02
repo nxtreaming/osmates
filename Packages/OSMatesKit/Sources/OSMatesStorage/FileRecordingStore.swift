@@ -61,11 +61,14 @@ public final class FileRecordingStore: RecordingStore, Sendable {
     // A torn last line, from a short write or a power loss, is ended first, so this one stays whole.
     public func append(_ data: Data, to file: String, of id: RecordingID, machine: VirtualMachineID) throws {
         let path = folder(of: id, machine: machine).appending(path: file).path(percentEncoded: false)
-        let descriptor = open(path, O_RDWR | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        let descriptor = open(path, O_RDWR | O_APPEND | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else { throw Self.failure(path) }
         defer { close(descriptor) }
         var status = stat()
         guard fstat(descriptor, &status) == 0 else { throw Self.failure(path) }
+        guard status.st_mode & S_IFMT == S_IFREG else {
+            throw StorageError.writeFailed(path, String(cString: strerror(EFTYPE)))
+        }
         var last: UInt8 = 0x0A
         if status.st_size > 0, pread(descriptor, &last, 1, status.st_size - 1) != 1 {
             throw Self.failure(path)
@@ -104,25 +107,37 @@ public final class FileRecordingStore: RecordingStore, Sendable {
         return true
     }
 
+    // A process of the person's may have left a pipe, a device or a link at a name the index gives: only a plain file
+    // is read, and its open never waits.
+    private static func plainFile(_ path: String) throws -> FileHandle {
+        let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { throw StorageError.readFailed(path, String(cString: strerror(errno))) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var status = stat()
+        guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG else {
+            throw StorageError.readFailed(path, String(cString: strerror(EFTYPE)))
+        }
+        return handle
+    }
+
     public func sha256(of file: String, of id: RecordingID, machine: VirtualMachineID) throws -> String {
-        try Self.sha256(of: folder(of: id, machine: machine).appending(path: file))
+        let handle = try Self.plainFile(
+            folder(of: id, machine: machine).appending(path: file).path(percentEncoded: false))
+        var digest = SHA256()
+        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+            digest.update(data: chunk)
+        }
+        return digest.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     public func size(of file: String, of id: RecordingID, machine: VirtualMachineID) throws -> UInt64 {
         let path = folder(of: id, machine: machine).appending(path: file).path(percentEncoded: false)
         var status = stat()
         guard lstat(path, &status) == 0 else { throw StorageError.readFailed(path, String(cString: strerror(errno))) }
-        return UInt64(status.st_size)
-    }
-
-    static func sha256(of url: URL) throws -> String {
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        var digest = SHA256()
-        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
-            digest.update(data: chunk)
+        guard status.st_mode & S_IFMT == S_IFREG else {
+            throw StorageError.readFailed(path, String(cString: strerror(EFTYPE)))
         }
-        return digest.finalize().map { String(format: "%02x", $0) }.joined()
+        return UInt64(status.st_size)
     }
 
     public func list() throws -> [StoredRecording] {
@@ -162,7 +177,7 @@ public final class FileRecordingStore: RecordingStore, Sendable {
     }
 
     private static func edgeLines(of index: URL) -> (first: Data?, last: Data?) {
-        guard let handle = try? FileHandle(forReadingFrom: index) else { return (nil, nil) }
+        guard let handle = try? plainFile(index.path(percentEncoded: false)) else { return (nil, nil) }
         defer { try? handle.close() }
         let head = (try? handle.read(upToCount: edge)) ?? Data()
         let first = head.firstIndex(of: 0x0A).map { head[head.startIndex..<$0] }
@@ -181,7 +196,9 @@ public final class FileRecordingStore: RecordingStore, Sendable {
             throw ServiceError.noSuchRecording(id.description)
         }
         let recording = folder(of: id, machine: machine)
-        let data = try Data(contentsOf: recording.appending(path: RecordingFiles.index))
+        let data =
+            try Self.plainFile(recording.appending(path: RecordingFiles.index).path(percentEncoded: false))
+            .readToEnd() ?? Data()
         var lines = data.split(separator: 0x0A, omittingEmptySubsequences: false).map { Data($0) }
         // Only whole lines.
         lines.removeLast()

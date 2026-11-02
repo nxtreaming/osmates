@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesStorage
@@ -80,8 +81,39 @@ import Testing
         #expect(try store.size(of: "video-1.mp4", of: id, machine: Self.machine.id) == 1234)
         try FileManager.default.createSymbolicLink(
             at: recording.appending(path: "video-2.mp4"), withDestinationURL: recording.appending(path: "video-1.mp4"))
-        #expect(try store.size(of: "video-2.mp4", of: id, machine: Self.machine.id) != 1234)
+        #expect(throws: (any Error).self) { try store.size(of: "video-2.mp4", of: id, machine: Self.machine.id) }
         #expect(throws: (any Error).self) { try store.size(of: "video-3.mp4", of: id, machine: Self.machine.id) }
+    }
+
+    // A process of the person's can put a pipe or a link where the index names a file; osmatesd's close of a recording
+    // left open then neither waits nor reads elsewhere (ADR-0101 point 10).
+    @Test func readsAndAppendsOnlyPlainFiles() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = store
+        let id = try open(store)
+        let machine = Self.machine.id
+        let recording = store.folder(of: id, machine: machine)
+        let cast = "exec/\(JobID()).cast"
+        #expect(mkfifo(recording.appending(path: cast).path(percentEncoded: false), 0o600) == 0)
+        try Data("outside".utf8).write(to: folder.appending(path: "outside"))
+        try FileManager.default.createSymbolicLink(
+            at: recording.appending(path: "video-1.mp4"), withDestinationURL: folder.appending(path: "outside"))
+        let refused = Locked<[Bool]?>(nil)
+        Thread {
+            let marker = Data("[1,\"m\",\"recording closed\"]\n".utf8)
+            let calls: [() throws -> Void] = [
+                { _ = try store.sha256(of: cast, of: id, machine: machine) },
+                { _ = try store.size(of: cast, of: id, machine: machine) },
+                { try store.append(marker, to: cast, of: id, machine: machine) },
+                { _ = try store.sha256(of: "video-1.mp4", of: id, machine: machine) },
+            ]
+            let outcomes = calls.map { (try? $0()) == nil }
+            refused.withLock { $0 = outcomes }
+        }.start()
+        let done = try await Waiting.until(on: ContinuousClock(), timeout: .seconds(10), every: .milliseconds(10)) {
+            refused.value != nil
+        }
+        #expect(done && refused.value == [true, true, true, true])
     }
 
     @Test func appendsWholeLines() throws {

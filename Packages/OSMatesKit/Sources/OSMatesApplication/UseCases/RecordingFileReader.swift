@@ -97,7 +97,7 @@ public struct RecordingFileReader: Sendable {
             base.removeLast()
         }
         let path = folder.appending(path: file).path(percentEncoded: false)
-        guard !file.split(separator: "/").contains(".."), let plain = files.plainPath(path, inside: base),
+        guard RecordingFiles.isOwn(file), let plain = files.plainPath(path, inside: base),
             let status = files.status(of: plain), status.kind == .file
         else { throw RecordingFileProblem.notPlain(file) }
         guard status.size <= limit else { throw RecordingFileProblem.tooLarge(file, limit: limit) }

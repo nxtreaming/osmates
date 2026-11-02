@@ -179,6 +179,36 @@ import Testing
             ])
     }
 
+    // An index line naming a file no recording makes reaches neither the export's files nor its document
+    // (ADR-0101 point 16).
+    @Test func leavesOutFilesNoRecordingMakes() async throws {
+        await trail.open()
+        let id = RecordingID()
+        let date = Date.now
+        let png = Data("png".utf8)
+        let shot = Screenshot(
+            png: png, width: 1, height: 1, frame: FrameID(epoch: DisplayEpoch(rawValue: 1), number: 1))
+        var index = try RecordingIndexLine.open(at: date, seq: 1, by: Self.actor, machine: Self.machine).line
+        for (seq, file) in [(2, "screens/../../outside.png"), (3, "screens/x.png")] {
+            index += try RecordingIndexLine.screen(
+                at: date, seq: UInt64(seq), cause: .agent, screenshot: shot, file: file,
+                sha256: AuditDigest.sha256Hex(png)
+            ).line
+        }
+        store.seed(id, machine: Self.machine.id, files: [RecordingFiles.index: index])
+        let export = try await trajectory.build(id, paths: .relative)
+        #expect(export.files.isEmpty)
+        #expect(export.index.allSatisfy { $0.file == nil })
+        let document = String(decoding: try JSONEncoder().encode(export.document), as: UTF8.self)
+        #expect(!document.contains("images/"), "\(document)")
+        for (line, file) in [(2, "screens/../../outside.png"), (3, "screens/x.png")] {
+            #expect(
+                export.problems.contains(
+                    "Line \(line) of the index names \(file), which is not a file of a recording, so it is left out."),
+                "\(export.problems)")
+        }
+    }
+
     @Test func buildsAnOpenRecordingWithThatProblem() async throws {
         await trail.open()
         try await request("vm_info", "1", "info")
