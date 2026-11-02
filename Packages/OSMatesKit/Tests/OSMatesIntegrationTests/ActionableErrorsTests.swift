@@ -2,11 +2,12 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesStorage
+import OSMatesTesting
 import Testing
 
-// ADR-0104 on the signed build: a wrong installation file is refused after its copy with what to get, a copy that
-// fills its volume says so, and a third macOS machine waits for one of the two that run. Synthetic files only, made
-// with hdiutil in the test's own folder; nothing is downloaded.
+// ADR-0104 on the signed build: a wrong installation file is refused with what to get, before its copy when the read of
+// ADR-0115 shows it and after it otherwise, a copy that fills its volume says so, and a third macOS machine waits for
+// one of the two that run. Synthetic files only, made with hdiutil in the test's own folder; nothing is downloaded.
 extension IntegrationTests.Library {
     static let downloadPage = "https://www.microsoft.com/software-download/windows11arm64"
 
@@ -34,10 +35,12 @@ extension IntegrationTests.Library {
         return iso
     }
 
-    // Setup's boot files but the boot image an Arm64 PC's firmware boots from.
+    // Setup's boot files and an Arm64 install.wim, which the read before the copy takes, but not the boot image an Arm64
+    // PC's firmware boots from.
     static let setupWithoutItsBootImage: [String: Data] = [
         "bootmgr.efi": Data(repeating: 1, count: 4096), "efi/boot/bootaa64.efi": Data(repeating: 2, count: 4096),
         "boot/bcd": Data(repeating: 3, count: 4096), "sources/boot.wim": Data(repeating: 4, count: 4096),
+        "sources/install.wim": Data(WindowsMediaSamples.wim()),
     ]
 
     func create(_ name: String, from iso: URL, in environment: IntegrationEnvironment, resuming: Bool = false)
@@ -71,8 +74,9 @@ extension IntegrationTests.Library {
         #expect(environment.workers(of: status.id).isEmpty, "no worker ran", sourceLocation: sourceLocation)
     }
 
-    // A file macOS mounts no volume from, and a UDF without Setup's boot image, each exit 65 after their copy; the
-    // creation waits for another file, which a resume copies.
+    // A UDF without Setup's boot image exits 65 after its copy, and the creation waits for another file. A resume with
+    // a file that has no UDF volume is refused before its copy, and the creation goes on waiting. A resume with another
+    // disc the read takes copies that disc, whose staged copy lacks the boot image in turn.
     @Test(.timeLimit(.minutes(10)))
     func refusesWrongWindowsMedia() async throws {
         let environment = try #require(environment)
@@ -83,20 +87,36 @@ extension IntegrationTests.Library {
         let noBootImage = try disc(
             Self.setupWithoutItsBootImage, named: "Win11_noboot.iso", in: folder,
             environment: environment)
+        let another = folder.appending(path: "Win11_again.iso")
+        try FileManager.default.copyItem(at: noBootImage, to: another)
         let name = "it-wrong-\(UUID().uuidString.prefix(5).lowercased())"
         defer { environment.remove(name) }
 
-        try expectRefused(try create(name, from: zeros, in: environment), name, file: zeros, in: environment)
-        let resumed = try create(name, from: noBootImage, in: environment, resuming: true)
-        try expectRefused(resumed, name, file: noBootImage, in: environment)
-        #expect(resumed.errors.contains("efi/microsoft/boot/efisys_noprompt.bin"), "\(resumed.errors)")
+        let created = try create(name, from: noBootImage, in: environment)
+        try expectRefused(created, name, file: noBootImage, in: environment)
+        #expect(created.errors.contains("efi/microsoft/boot/efisys_noprompt.bin"), "\(created.errors)")
+
+        let resumed = try create(name, from: zeros, in: environment, resuming: true)
+        try expectRefused(resumed, name, file: zeros, in: environment)
+        #expect(resumed.errors.contains("no UDF volume"), "\(resumed.errors)")
+        // The record names a file only once its read passed, so the refused one left it as it was.
+        let waiting = try #require(try creation(name, in: environment))
+        #expect(waiting.creation.installationFile?.name == noBootImage.lastPathComponent, "win.iso was copied")
+        #expect(waiting.creation.failure?.problem.description.contains("no UDF volume") == true)
+
+        // Only the staged copy is read for the boot image: without the copy, staging fails for missing media instead.
+        let again = try create(name, from: another, in: environment, resuming: true)
+        try expectRefused(again, name, file: another, in: environment)
+        #expect(again.errors.contains("efi/microsoft/boot/efisys_noprompt.bin"), "\(again.errors)")
+        #expect(try creation(name, in: environment)?.creation.installationFile?.name == another.lastPathComponent)
 
         try environment.run(environment.cli, "vm", "delete", name)
         #expect(try creation(name, in: environment) == nil)
     }
 
     // An ISO laid out as Microsoft's x64 media: its boot image is a FAT12 floppy with only \EFI\BOOT\BOOTX64.EFI,
-    // which Arm64 firmware does not boot, so Setup does not start; the firmware alone runs, in one engine worker.
+    // which Arm64 firmware does not boot, so Setup does not start; the firmware alone runs, in one engine worker. Its
+    // install.wim stays Arm64's, since the read before the copy refuses an x64 one.
     @Test(.timeLimit(.minutes(10)))
     func refusesX64WindowsMedia() async throws {
         let environment = try #require(environment)
@@ -105,7 +125,6 @@ extension IntegrationTests.Library {
         var layout = Self.setupWithoutItsBootImage
         layout["efi/boot/bootaa64.efi"] = nil
         layout["efi/boot/bootx64.efi"] = Data(repeating: 5, count: 4096)
-        layout["sources/install.wim"] = Data(repeating: 6, count: 4096)
         layout["efi/microsoft/boot/efisys_noprompt.bin"] = try x64BootImage(in: folder, environment: environment)
         let iso = try disc(layout, named: "Win11_x64.iso", in: folder, environment: environment)
         let name = "it-x64-\(UUID().uuidString.prefix(5).lowercased())"
