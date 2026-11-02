@@ -693,16 +693,16 @@ impl Source for Uia {
         self.apps = None;
     }
 
-    fn display(&mut self) -> Result<Bounds, Fault> {
+    fn display(&mut self) -> Result<Option<Bounds>, Fault> {
         if let Some((x, y, width, height)) =
             crate::display::gpu_bounds().map_err(|error| Fault::Other(error.to_string()))?
         {
-            return Ok(Bounds {
+            return Ok(Some(Bounds {
                 x,
                 y,
                 width,
                 height,
-            });
+            }));
         }
         // Only the firmware's framebuffer shows, before display/set or the first logon's `display`.
         let mut info = MONITORINFO {
@@ -720,20 +720,21 @@ impl Source for Uia {
             return Err(Fault::Other("Windows names no monitor".into()));
         }
         let monitor = info.rcMonitor;
-        Ok(Bounds {
+        Ok(Some(Bounds {
             x: monitor.left,
             y: monitor.top,
             width: (monitor.right - monitor.left).max(0) as u32,
             height: (monitor.bottom - monitor.top).max(0) as u32,
-        })
+        }))
     }
 
     fn roots(
         &mut self,
         scope: Scope,
-        display: &Bounds,
+        display: Option<&Bounds>,
         _offscreen: bool,
     ) -> Result<(Vec<Root<IUIAutomationElement, Detail>>, Scope), Fault> {
+        let display = display.ok_or_else(|| Fault::Other("Windows names no monitor".into()))?;
         Ok(uia::roots(self, scope, display))
     }
 

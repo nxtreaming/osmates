@@ -366,7 +366,7 @@ fn reads_standard_controls_with_their_boxes() {
     aware();
     let form = Form::standard();
     let mut uia = Uia::new().unwrap();
-    let display = uia.display().unwrap();
+    let display = uia.display().unwrap().unwrap();
     let mut refs = Refs::new(1);
     let started = Instant::now();
     let tree = read(&mut uia, &mut refs, &params(Scope::Screen, 5000));
@@ -587,7 +587,7 @@ fn an_unaware_window_has_physical_boxes() {
     let button =
         shown(|| unsafe { FindWindowExW(window, ptr::null_mut(), ptr::null(), name.as_ptr()) });
     let mut uia = Uia::new().unwrap();
-    let display = uia.display().unwrap();
+    let display = uia.display().unwrap().unwrap();
     let mut refs = Refs::new(3);
     let tree = read(&mut uia, &mut refs, &params(Scope::Screen, 5000));
     let elements = window_elements(&tree, "OSMates unaware test").to_vec();
@@ -645,7 +645,7 @@ fn a_hung_window_is_unresponsive_in_time() {
     let window = opened("OSMates hung test");
     let start = Instant::now();
     let mut uia = Uia::new().unwrap();
-    let display = uia.display().unwrap();
+    let display = uia.display().unwrap().unwrap();
     let mut refs = Refs::new(5);
     let mut answers = Vec::new();
     for at in [Duration::from_secs(1), Duration::from_secs(6)] {
@@ -785,7 +785,7 @@ fn a_ghosted_window_is_listed_as_windows_shows_it() {
     let window = opened("OSMates hang probe form");
     let start = Instant::now();
     let mut uia = Uia::new().unwrap();
-    let display = uia.display().unwrap();
+    let display = uia.display().unwrap().unwrap();
     let frame = super::dwm::<RECT>(
         window as usize,
         windows_sys::Win32::Graphics::Dwm::DWMWA_EXTENDED_FRAME_BOUNDS,

@@ -33,6 +33,9 @@ pub struct Screen {
     pub session_type: SessionType,
     // logind's Display, an X11 session's, such as ":0".
     pub display: Option<String>,
+    // logind's Id, which the accessibility helper is started for (ADR-0146).
+    pub session: String,
+    pub locked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -47,7 +50,16 @@ pub enum AtScreen {
 pub const LOGIN_SCREEN: &str =
     "the login screen shows; a Linux desktop signs in by itself at its next start";
 
-// `loginctl show-session` with Name, Class, Type, State, Remote and Display.
+// A greeter at seat0, which the host tells from nobody yet before the autologin by `loginScreen` (ADR-0146).
+pub fn login_screen() -> RpcError {
+    RpcError {
+        code: RpcError::NOT_SIGNED_IN,
+        message: LOGIN_SCREEN.to_string(),
+        data: Some(serde_json::json!({ "loginScreen": true })),
+    }
+}
+
+// `loginctl show-session` with Id, Name, Class, Type, State, Remote, Display and LockedHint.
 pub fn at_screen_of(properties: &str) -> AtScreen {
     let property = |name: &str| {
         properties
@@ -70,6 +82,8 @@ pub fn at_screen_of(properties: &str) -> AtScreen {
                 display: property("Display")
                     .filter(|display| !display.is_empty())
                     .map(str::to_string),
+                session: property("Id").unwrap_or_default().to_string(),
+                locked: property("LockedHint") == Some("yes"),
             }),
             _ => AtScreen::Nobody,
         },
@@ -84,7 +98,7 @@ pub fn expect<'a>(at_screen: &'a AtScreen, expected: Option<&str>) -> Result<&'a
             Some(name) if name != screen.user => Err(RpcError::not_signed_in(Some(&screen.user))),
             _ => Ok(screen),
         },
-        AtScreen::Greeter => Err(RpcError::new(RpcError::NOT_SIGNED_IN, LOGIN_SCREEN)),
+        AtScreen::Greeter => Err(login_screen()),
         AtScreen::Nobody => Err(RpcError::not_signed_in(None)),
     }
 }
@@ -208,6 +222,8 @@ mod platform {
                 "show-session",
                 &session,
                 "-p",
+                "Id",
+                "-p",
                 "Name",
                 "-p",
                 "Class",
@@ -219,6 +235,8 @@ mod platform {
                 "Remote",
                 "-p",
                 "Display",
+                "-p",
+                "LockedHint",
             ],
             deadline,
         )
@@ -387,10 +405,12 @@ mod tests {
             user: "dat".into(),
             session_type: SessionType::X11,
             display: Some(":0".into()),
+            session: "2".into(),
+            locked: false,
         }
     }
 
-    const XFCE: &str = "Name=dat\nClass=user\nType=x11\nState=active\nRemote=no\nDisplay=:0\n";
+    const XFCE: &str = "Id=2\nName=dat\nClass=user\nType=x11\nState=active\nRemote=no\nDisplay=:0\nLockedHint=no\n";
 
     #[test]
     fn parses_a_session() {
@@ -403,7 +423,17 @@ mod tests {
             AtScreen::User(Screen {
                 user: "dat".into(),
                 session_type: SessionType::Wayland,
-                display: None
+                display: None,
+                session: "2".into(),
+                locked: false,
+            })
+        );
+        let locked = XFCE.replace("LockedHint=no", "LockedHint=yes");
+        assert_eq!(
+            at_screen_of(&locked),
+            AtScreen::User(Screen {
+                locked: true,
+                ..x11()
             })
         );
     }
@@ -442,6 +472,7 @@ mod tests {
         let error = expect(&AtScreen::Greeter, Some("dat")).unwrap_err();
         assert_eq!(error.code, RpcError::NOT_SIGNED_IN);
         assert_eq!(error.message, LOGIN_SCREEN);
+        assert_eq!(error.data, Some(serde_json::json!({ "loginScreen": true })));
     }
 
     #[test]
@@ -509,6 +540,8 @@ mod tests {
             user: "dat".into(),
             session_type: SessionType::Wayland,
             display: None,
+            session: "2".into(),
+            locked: false,
         };
         let socket = |path: &str| path == "/run/user/501/wayland-0";
         let with = environment(&wayland, &account(), None, &socket, &BTreeMap::new());

@@ -104,6 +104,14 @@ pub fn header(json: &[u8], data: &[u8]) -> [u8; 8] {
     header
 }
 
+pub fn frame(json: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut frame = Vec::with_capacity(8 + json.len() + data.len());
+    frame.extend_from_slice(&header(json, data));
+    frame.extend_from_slice(json);
+    frame.extend_from_slice(data);
+    frame
+}
+
 // The JSON and bytes of each frame that carries a call.
 pub fn call_frames<'a>(
     id: u64,

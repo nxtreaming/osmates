@@ -864,7 +864,7 @@ impl<S: System> Source for AxSource<S> {
         true
     }
 
-    fn display(&mut self) -> Result<Bounds, Fault> {
+    fn display(&mut self) -> Result<Option<Bounds>, Fault> {
         let screen = self
             .system
             .screen()
@@ -872,12 +872,12 @@ impl<S: System> Source for AxSource<S> {
         let (scale, (width, height)) = pixels(&screen);
         self.scale = scale;
         self.points = screen.points;
-        Ok(Bounds {
+        Ok(Some(Bounds {
             x: 0,
             y: 0,
             width,
             height,
-        })
+        }))
     }
 
     // The lock screen covers every app: no scope reads and no action reaches what is behind it.
@@ -897,7 +897,7 @@ impl<S: System> Source for AxSource<S> {
     fn roots(
         &mut self,
         scope: Scope,
-        _: &Bounds,
+        _: Option<&Bounds>,
         offscreen: bool,
     ) -> Result<(Vec<Root<Self::Node, Detail>>, Scope), Fault> {
         self.offscreen = offscreen;

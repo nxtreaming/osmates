@@ -886,9 +886,10 @@ mod tests {
         host.call("process/release", json!({ "process": process }));
     }
 
-    // Linux reads AT-SPI in LX-05; macOS answers through its session helper, which helper::macos's tests serve.
+    // Linux answers before its helper without a desktop (ADR-0146); macOS answers through its session helper, which
+    // helper::macos's tests serve.
     #[test]
-    fn accessibility_checks_its_params_and_is_unavailable_in_linux() {
+    fn accessibility_checks_its_params_and_needs_a_desktop_in_linux() {
         let mut host = Host::connect();
         host.call("hello", json!({ "version": 2 }));
         let epoch = "0123456789abcdef";
@@ -901,11 +902,10 @@ mod tests {
             ),
         ] {
             let response = host.call(method, params);
-            assert_eq!(response["error"]["code"], RpcError::UNAVAILABLE, "{method}");
-            assert_eq!(
-                response["error"]["message"],
-                "the agent cannot read the accessibility tree in Linux guests",
-                "{method}"
+            let code = response["error"]["code"].as_i64();
+            assert!(
+                code == Some(RpcError::UNAVAILABLE) || code == Some(RpcError::NOT_SIGNED_IN),
+                "{method}: {response}"
             );
         }
         for (method, params) in [

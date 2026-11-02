@@ -367,7 +367,7 @@ pub fn kept(window: &Window, display: &Bounds) -> bool {
     window.visible
         && !window.minimized
         && !window.cloaked
-        && boxed(Some(window.frame), display).0.is_some()
+        && boxed(Some(window.frame), Some(display)).0.is_some()
 }
 
 // The window the focus is in: the child of UIA's root that holds the focused element, or, when the foreground window
@@ -437,7 +437,7 @@ pub fn merge<N>(
     let mut roots: Vec<Candidate<N>> = uia
         .into_iter()
         .filter(|(_, props)| props.handle == 0 || !handles.contains(&props.handle))
-        .filter(|(_, props)| boxed(props.rect, display).0.is_some())
+        .filter(|(_, props)| boxed(props.rect, Some(display)).0.is_some())
         .map(|(node, props)| Candidate::of_element(node, props))
         .collect();
     roots.extend(
@@ -521,7 +521,7 @@ pub fn roots<D: Desktop>(
                         .as_ref()
                         .is_some_and(|(other, _)| desktop.same(other, &node))
             });
-            if focused.is_none() && boxed(props.rect, display).0.is_some() {
+            if focused.is_none() && boxed(props.rect, Some(display)).0.is_some() {
                 roots.insert(0, Candidate::of_element(node, props));
                 focused = Some(0);
             }

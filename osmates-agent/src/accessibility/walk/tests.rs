@@ -2,10 +2,12 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::accessibility::Action;
+use crate::accessibility::refs::Refs;
 use crate::accessibility::uia::{
     self, Call, Desktop, Detail, Focus, Patterns, RangeProps, Raw, Window, control,
 };
+use crate::accessibility::{ActParams, Action, Scope, TreeParams};
+use crate::protocol::RpcError;
 
 pub const EPOCH: &str = "00000000000000aa";
 
@@ -50,6 +52,8 @@ pub struct FakeSource {
     pub probed: Vec<usize>,
     pub apps: HashMap<u32, String>,
     pub display: Bounds,
+    // A desktop without screen positions, as a Wayland one.
+    pub no_positions: bool,
     pub clock: Instant,
     pub per_call: Duration,
     pub faults: HashMap<(usize, Op), Fault>,
@@ -94,6 +98,7 @@ impl FakeSource {
                 width: 2880,
                 height: 1800,
             },
+            no_positions: false,
             clock: start,
             per_call: Duration::from_millis(1),
             faults: HashMap::new(),
@@ -283,17 +288,18 @@ impl Source for FakeSource {
         self.names_rows
     }
 
-    fn display(&mut self) -> Result<Bounds, Fault> {
-        Ok(self.display)
+    fn display(&mut self) -> Result<Option<Bounds>, Fault> {
+        Ok((!self.no_positions).then_some(self.display))
     }
 
     fn roots(
         &mut self,
         scope: Scope,
-        display: &Bounds,
+        display: Option<&Bounds>,
         _: bool,
     ) -> Result<(Vec<Root<usize, Detail>>, Scope), Fault> {
-        Ok(uia::roots(self, scope, display))
+        let display = display.copied().unwrap_or(self.display);
+        Ok(uia::roots(self, scope, &display))
     }
 
     fn read_focus(&mut self) {
@@ -516,10 +522,10 @@ fn lists_a_window_in_preorder_with_refs_and_boxes() {
     assert_eq!(tree.scope, Scope::Focused);
     assert_eq!(
         tree.display,
-        DisplaySize {
+        Some(DisplaySize {
             width: 2880,
             height: 1800
-        }
+        })
     );
     let window = &tree.elements[0];
     assert_eq!(window.role, Role::Window);
@@ -962,24 +968,31 @@ fn boxes_are_display_pixels_clipped_to_the_display() {
         height: 1000,
     };
     assert_eq!(
-        boxed(Some(rect(-1024, 0, 100, 50)), &display),
+        boxed(Some(rect(-1024, 0, 100, 50)), Some(&display)),
         (Some([0, 0, 100, 50]), false)
     );
     assert_eq!(
-        boxed(Some(rect(-1100, -20, 200, 100)), &display),
+        boxed(Some(rect(-1100, -20, 200, 100)), Some(&display)),
         (Some([0, 0, 124, 80]), false)
     );
     assert_eq!(
-        boxed(Some(rect(500, 900, 200, 200)), &display),
+        boxed(Some(rect(500, 900, 200, 200)), Some(&display)),
         (Some([1524, 900, 76, 100]), false)
     );
-    assert_eq!(boxed(Some(rect(600, 0, 100, 100)), &display), (None, true));
     assert_eq!(
-        boxed(Some(rect(-2000, 0, 100, 100)), &display),
+        boxed(Some(rect(600, 0, 100, 100)), Some(&display)),
         (None, true)
     );
-    assert_eq!(boxed(Some(rect(0, 0, 0, 10)), &display), (None, false));
-    assert_eq!(boxed(None, &display), (None, false));
+    assert_eq!(
+        boxed(Some(rect(-2000, 0, 100, 100)), Some(&display)),
+        (None, true)
+    );
+    assert_eq!(
+        boxed(Some(rect(0, 0, 0, 10)), Some(&display)),
+        (None, false)
+    );
+    assert_eq!(boxed(None, Some(&display)), (None, false));
+    assert_eq!(boxed(Some(rect(0, 0, 10, 10)), None), (None, false));
 
     let mut source = FakeSource::new(Instant::now());
     source.display = display;
@@ -1680,121 +1693,36 @@ fn perform_names_the_pattern_that_ran() {
     }
 }
 
-fn listed(name: &str, depth: u32) -> Element {
-    Element {
-        reference: format!("abcde{}", depth + 1),
-        depth,
-        role: if depth == 0 {
-            Role::Listitem
-        } else {
-            Role::Text
-        },
-        native: "ListItem".into(),
-        name: name.into(),
-        id: String::new(),
-        value: None,
-        value_cut: false,
-        bounds: Some([0, 0, 10, 10]),
-        states: Vec::new(),
-        actions: Vec::new(),
-        app: None,
-        cut: false,
-    }
-}
-
 #[test]
-fn a_derived_name_is_dropped_at_the_size_limit() {
+fn a_source_without_screen_positions_lists_no_box_and_no_display() {
     let mut source = FakeSource::new(Instant::now());
-    let display = source.display;
+    notepad(&mut source);
+    source.no_positions = true;
     let mut refs = Refs::new(1);
-    let params = params(Scope::Screen);
-    let elements = vec![listed("", 0), listed("mg04 alpha.txt", 1)];
-    let size: usize = elements.iter().map(Walker::<FakeSource>::size_of).sum();
-    let waiting = || {
-        vec![Unnamed {
-            index: 0,
-            depth: 0,
-            control: None,
-            unfinished: false,
-        }]
-    };
-    let mut walker = Walker {
-        deadline: source.clock + Duration::from_secs(5),
-        source: &mut source,
-        refs: &mut refs,
-        params: &params,
-        display,
-        apps: HashMap::new(),
-        elements,
-        listing: Vec::new(),
-        walked: 2,
-        size,
-        truncated: None,
-        stopped: false,
-        roots: HashSet::new(),
-        unnamed: waiting(),
-        refused: None,
-    };
-    walker.name_rows(1);
-    assert_eq!(walker.elements[0].name, "mg04 alpha.txt");
-    let named = Walker::<FakeSource>::size_of(&walker.elements[0]);
-    assert_eq!(
-        walker.size,
-        named + Walker::<FakeSource>::size_of(&walker.elements[1])
+    let tree = read(&mut source, &mut refs, &params(Scope::Screen));
+    assert_eq!(tree.display, None);
+    assert!(!tree.elements.is_empty());
+    assert!(tree.elements.iter().all(|element| element.bounds.is_none()));
+    assert!(
+        tree.elements
+            .iter()
+            .all(|element| !element.states.contains(&State::Offscreen)),
+        "no display leaves nothing off it"
     );
-    assert!(walker.unnamed.is_empty());
-
-    walker.elements[0].name.clear();
-    walker.unnamed = waiting();
-    walker.size = MAX_ANSWER - 4;
-    walker.name_rows(1);
-    assert_eq!(walker.elements[0].name, "");
-    assert_eq!(walker.size, MAX_ANSWER - 4);
-    assert_eq!(walker.truncated, Some(Truncation::Size));
-    assert!(walker.stopped);
-
-    walker.elements[1].role = Role::Button;
-    walker.size = walker
+    let json = serde_json::to_value(&tree).unwrap();
+    assert!(json.get("display").is_none());
+    let file = tree
         .elements
         .iter()
-        .map(Walker::<FakeSource>::size_of)
-        .sum();
-    let before = walker.size;
-    (walker.truncated, walker.stopped) = (None, false);
-    walker.unnamed = waiting();
-    walker.name_rows(1);
-    assert_eq!(
-        (walker.elements[0].name.as_str(), walker.size),
-        ("", before),
-        "a button names its row once the row's children end"
-    );
-    let row = Frame {
-        node: 0,
-        cursor: None,
-        before: None,
-        children: 1,
-        resumed: None,
-        depth: 1,
-        process: 10,
-        in_menu: false,
-        listed: Some(0),
-    };
-    walker.close(&row);
-    assert_eq!(walker.elements[0].name, "mg04 alpha.txt");
-    assert_eq!(
-        walker.size,
-        before + named - Walker::<FakeSource>::size_of(&listed("", 0))
-    );
-
-    walker.elements[0].name.clear();
-    walker.unnamed = waiting();
-    walker.size = MAX_ANSWER - 4;
-    walker.name_rows(1);
-    walker.close(&row);
-    assert_eq!(walker.elements[0].name, "");
-    assert_eq!(walker.size, MAX_ANSWER - 4);
-    assert_eq!(walker.truncated, Some(Truncation::Size));
-    assert!(walker.stopped);
+        .find(|element| element.name == "File")
+        .unwrap();
+    assert!(file.actions.contains(&Action::Focus));
+    let reference = file.reference.clone();
+    let result = act_on(&mut source, &mut refs, &reference, Action::Focus, None).unwrap();
+    assert_eq!(result.effect, Effect::Changed);
+    let element = result.element.unwrap();
+    assert_eq!(element.bounds, None);
+    assert!(!element.states.contains(&State::Offscreen));
 }
 
 #[test]

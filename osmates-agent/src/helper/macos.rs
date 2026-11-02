@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
@@ -18,7 +18,8 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::wire::{Answer, Call, Calls, Inbox, call_frames, header};
+use super::wire::{Answer, Call, Calls, Inbox, call_frames};
+use super::{failed, write_frame};
 use crate::accessibility::queue::Queue;
 use crate::accessibility::walk::{Job, KEEP};
 use crate::accessibility::{ActParams, TreeParams};
@@ -59,20 +60,8 @@ struct TrustChecks {
     recheck: Duration,
 }
 
-fn failed(message: String) -> RpcError {
-    RpcError::new(RpcError::SYSTEM_ERROR, message)
-}
-
 fn not_running(user: &str) -> RpcError {
     failed(format!("the session helper of {user} is not running"))
-}
-
-fn write_frame(stream: &mut UnixStream, json: &[u8], data: &[u8]) -> io::Result<()> {
-    let mut frame = Vec::with_capacity(8 + json.len() + data.len());
-    frame.extend_from_slice(&header(json, data));
-    frame.extend_from_slice(json);
-    frame.extend_from_slice(data);
-    stream.write_all(&frame)
 }
 
 fn write_call(

@@ -219,7 +219,7 @@ mod pipe {
     use crate::clipboard::{ReadParams, SetParams, WatchParams};
     use crate::display;
     use crate::dragdrop;
-    use crate::helper::wire::{Answer, Calls, Inbox, ReplyError, call_frames, header};
+    use crate::helper::wire::{Answer, Calls, Inbox, ReplyError, call_frames, frame, header};
     use crate::process::windows::create;
     use crate::protocol::{MAX_MESSAGE, RpcError};
     use crate::service::wide;
@@ -1063,14 +1063,6 @@ mod pipe {
         }
         // SAFETY: CreateFileW opened the handle.
         Ok(unsafe { OwnedHandle::from_raw_handle(pipe) })
-    }
-
-    fn frame(json: &[u8], data: &[u8]) -> Vec<u8> {
-        let mut frame = Vec::with_capacity(8 + json.len() + data.len());
-        frame.extend_from_slice(&header(json, data));
-        frame.extend_from_slice(json);
-        frame.extend_from_slice(data);
-        frame
     }
 
     // A helper for one request, a start, the display, a drop or a drag, then exit.

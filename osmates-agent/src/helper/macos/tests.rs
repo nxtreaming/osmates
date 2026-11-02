@@ -1,9 +1,11 @@
+use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicUsize;
 
 use super::*;
 use crate::accessibility::walk::Accessibility;
 use crate::accessibility::walk::tests::{FakeSource, button, rect};
+use crate::helper::wire::header;
 use crate::local_folder::prepare;
 
 const EPOCH: &str = "0123456789abcdef";

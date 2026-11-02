@@ -157,10 +157,7 @@ fn x11_screen(
     match at_screen {
         AtScreen::User(screen) if screen.session_type == SessionType::X11 => Ok(screen),
         AtScreen::User(_) => Err(RpcError::unavailable(WAYLAND)),
-        AtScreen::Greeter => Err(RpcError::new(
-            RpcError::NOT_SIGNED_IN,
-            crate::desktop::LOGIN_SCREEN,
-        )),
+        AtScreen::Greeter => Err(crate::desktop::login_screen()),
         AtScreen::Nobody if display_manager => Err(RpcError::not_signed_in(None)),
         AtScreen::Nobody => Err(RpcError::unavailable(CONSOLE)),
     }
@@ -323,6 +320,18 @@ fn xrandr_outputs(text: &str) -> Vec<XrandrOutput> {
         }
     }
     outputs
+}
+
+// The X screen's size, `current W x H` on the Screen line of `xrandr --current`, which is the screenshot's at scale 1
+// (ADR-0146).
+#[cfg(any(target_os = "linux", all(test, unix)))]
+pub fn xrandr_screen(text: &str) -> Option<(u32, u32)> {
+    let line = text.lines().find(|line| line.starts_with("Screen "))?;
+    let current = line
+        .split(',')
+        .find_map(|part| part.trim().strip_prefix("current "))?;
+    let (width, height) = current.split_once(" x ")?;
+    mode_size(&format!("{}x{}", width.trim(), height.trim()))
 }
 
 // `1280x800+0+0`.
@@ -792,6 +801,8 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
             user: "dat".into(),
             session_type,
             display: Some(":0".into()),
+            session: "2".into(),
+            locked: false,
         }
     }
 
@@ -923,6 +934,18 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
     }
 
     #[test]
+    fn reads_the_x_screens_size() {
+        assert_eq!(xrandr_screen(PREFERS_1600), Some((1280, 800)));
+        assert_eq!(xrandr_screen(AFTER_AUTO), Some((1600, 900)));
+        assert_eq!(xrandr_screen("Virtual-1 connected 1280x800+0+0"), None);
+        assert_eq!(
+            xrandr_screen("Screen 0: minimum 320 x 200, current 12 x"),
+            None
+        );
+        assert_eq!(xrandr_screen(""), None);
+    }
+
+    #[test]
     fn applies_the_preferred_mode_and_answers_with_the_one_shown() {
         let mut applied = false;
         let mut xrandr = FakeXrandr::new(move |arguments, _| {
@@ -1048,10 +1071,7 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
         let nobody = x11_screen(AtScreen::Nobody, true).unwrap_err();
         assert_eq!((nobody.code, nobody.data), (RpcError::NOT_SIGNED_IN, None));
         let greeter = x11_screen(AtScreen::Greeter, true).unwrap_err();
-        assert_eq!(
-            (greeter.code, greeter.message.as_str()),
-            (RpcError::NOT_SIGNED_IN, crate::desktop::LOGIN_SCREEN)
-        );
+        assert_eq!(greeter, crate::desktop::login_screen());
     }
 }
 

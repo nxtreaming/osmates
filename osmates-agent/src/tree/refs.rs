@@ -48,12 +48,10 @@ impl<N> Refs<N> {
         }
     }
 
-    #[cfg(test)]
     pub fn tag(&self) -> &str {
         &self.tag
     }
 
-    #[cfg_attr(not(any(windows, test)), expect(dead_code))]
     pub fn holds(&self) -> bool {
         !self.entries.is_empty()
     }

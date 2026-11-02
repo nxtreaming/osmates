@@ -3,6 +3,8 @@
 
 use std::ops::Range;
 
+pub mod atspi;
+
 use crate::clipboard_formats::{self, DibLayout};
 use crate::clipboard_limits::{MAX_PIXELS, MAX_STAGE};
 use crate::gitignore::{self, Matcher, Rules};
@@ -12,12 +14,13 @@ use crate::protocol::{self, MAX_MESSAGE};
 
 pub type Target = fn(&[u8]);
 
-pub const TARGETS: [(&str, Target); 5] = [
+pub const TARGETS: [(&str, Target); 6] = [
     ("agent_frame", frame),
     ("agent_helper_wire", helper_wire),
     ("agent_gitignore", gitignore),
     ("agent_dib", dib),
     ("agent_host_request", host_request),
+    ("agent_atspi_replies", atspi::replies),
 ];
 
 // The host's frames as the agent reads them, whole and within a caller's limits.
@@ -546,6 +549,7 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
         ),
     ];
     seeds.extend(requests);
+    seeds.extend(atspi::seeds());
     seeds
 }
 

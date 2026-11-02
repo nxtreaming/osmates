@@ -1,241 +1,50 @@
-// The controls of the user's windows, through the session helper: UI Automation in Windows (ADR-0058) and AX in macOS
-// (ADR-0081). `accessibility/tree` lists them in one flat preorder array, each with a ref; `accessibility/act` acts on
-// a ref.
+// The controls of the user's windows, through the session helper: UI Automation in Windows (ADR-0058), AX in macOS
+// (ADR-0081) and AT-SPI on a Linux desktop (ADR-0146). `accessibility/tree` lists them in one flat preorder array,
+// each with a ref; `accessibility/act` acts on a ref. The walk, refs and AT-SPI's rules are the library's (tree.rs).
 
 #[cfg(any(target_os = "macos", test))]
 pub mod ax;
+#[cfg(target_os = "linux")]
+pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
-#[cfg(any(windows, target_os = "macos", test))]
 pub mod queue;
-#[cfg(any(windows, target_os = "macos", test))]
-pub mod refs;
 #[cfg(any(windows, test))]
 pub mod uia;
-#[cfg(any(windows, target_os = "macos", test))]
-pub mod walk;
 #[cfg(windows)]
 pub mod windows;
 
-use serde::{Deserialize, Serialize};
+#[cfg(test)]
+pub use osmates_agent::tree::refs;
+pub use osmates_agent::tree::{ActParams, TreeParams};
+#[cfg(any(windows, target_os = "macos", test))]
+pub use osmates_agent::tree::{Action, Scope};
+
+pub mod walk {
+    pub use osmates_agent::tree::walk::*;
+
+    #[cfg(test)]
+    pub mod tests;
+}
+
 use serde_json::Value;
 
 use crate::protocol::RpcError;
 
-pub const MAX_DEPTH: u32 = 100;
-pub const MAX_ELEMENTS: u32 = 2000;
-pub const TIMEOUTS_MS: std::ops::RangeInclusive<u64> = 500..=20_000;
-pub const MAX_SET_VALUE: usize = 256 * 1024;
-const DEFAULT_DEPTH: u32 = 30;
-const DEFAULT_ELEMENTS: u32 = 500;
-const DEFAULT_TIMEOUT_MS: u64 = 5000;
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Scope {
-    #[default]
-    Focused,
-    Screen,
-    Element,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct TreeParams {
-    #[serde(default)]
-    pub scope: Scope,
-    #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
-    pub reference: Option<String>,
-    #[serde(default = "default_depth")]
-    pub max_depth: u32,
-    #[serde(default = "default_elements")]
-    pub max_elements: u32,
-    #[serde(default)]
-    pub offscreen: bool,
-    #[serde(default = "default_timeout")]
-    pub timeout_ms: u64,
-    // The worker's, renewed at each connection and each restore of the machine's memory.
-    pub epoch: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Action {
-    Invoke,
-    Toggle,
-    Expand,
-    Collapse,
-    Select,
-    SetValue,
-    Focus,
-    ScrollIntoView,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ActParams {
-    #[serde(rename = "ref")]
-    pub reference: String,
-    pub action: Action,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<String>,
-    #[serde(default = "default_timeout")]
-    pub timeout_ms: u64,
-    pub epoch: String,
-}
-
-fn default_depth() -> u32 {
-    DEFAULT_DEPTH
-}
-
-fn default_elements() -> u32 {
-    DEFAULT_ELEMENTS
-}
-
-fn default_timeout() -> u64 {
-    DEFAULT_TIMEOUT_MS
-}
-
-// Five lowercase letters, the helper's tag, and a number.
-pub fn is_ref(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    (6..=15).contains(&bytes.len())
-        && bytes[..5].iter().all(u8::is_ascii_lowercase)
-        && bytes[5..].iter().all(u8::is_ascii_digit)
-}
-
-fn check_epoch(epoch: &str) -> Result<u64, RpcError> {
-    if epoch.len() != 16 || !epoch.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(RpcError::invalid_params("epoch is 16 hex digits"));
-    }
-    u64::from_str_radix(epoch, 16).map_err(|_| RpcError::invalid_params("epoch is 16 hex digits"))
-}
-
-fn check_timeout(timeout_ms: u64) -> Result<(), RpcError> {
-    if !TIMEOUTS_MS.contains(&timeout_ms) {
-        return Err(RpcError::invalid_params(format!(
-            "timeoutMs is {} to {}",
-            TIMEOUTS_MS.start(),
-            TIMEOUTS_MS.end()
-        )));
-    }
-    Ok(())
-}
-
-fn check_ref(reference: &str) -> Result<(), RpcError> {
-    if !is_ref(reference) {
-        return Err(RpcError::invalid_params(format!(
-            "{reference:?} is not a ref: five lowercase letters and a number"
-        )));
-    }
-    Ok(())
-}
-
-impl TreeParams {
-    pub fn check(&self) -> Result<u64, RpcError> {
-        if !(1..=MAX_DEPTH).contains(&self.max_depth) {
-            return Err(RpcError::invalid_params(format!(
-                "maxDepth is 1 to {MAX_DEPTH}"
-            )));
-        }
-        if !(1..=MAX_ELEMENTS).contains(&self.max_elements) {
-            return Err(RpcError::invalid_params(format!(
-                "maxElements is 1 to {MAX_ELEMENTS}"
-            )));
-        }
-        check_timeout(self.timeout_ms)?;
-        match (&self.scope, &self.reference) {
-            (Scope::Element, Some(reference)) => check_ref(reference)?,
-            (Scope::Element, None) => {
-                return Err(RpcError::invalid_params("scope element takes a ref"));
-            }
-            (_, Some(_)) => {
-                return Err(RpcError::invalid_params("a ref goes with scope element"));
-            }
-            (_, None) => {}
-        }
-        check_epoch(&self.epoch)
-    }
-}
-
-impl ActParams {
-    pub fn check(&self) -> Result<u64, RpcError> {
-        check_ref(&self.reference)?;
-        check_timeout(self.timeout_ms)?;
-        match (self.action, &self.value) {
-            (Action::SetValue, None) => {
-                return Err(RpcError::invalid_params("setValue takes a value"));
-            }
-            (Action::SetValue, Some(value)) if value.len() > MAX_SET_VALUE => {
-                return Err(RpcError::invalid_params(format!(
-                    "a value is at most {MAX_SET_VALUE} bytes"
-                )));
-            }
-            (Action::SetValue, Some(_)) => {}
-            (_, Some(_)) => {
-                return Err(RpcError::invalid_params("only setValue takes a value"));
-            }
-            (_, None) => {}
-        }
-        check_epoch(&self.epoch)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[cfg_attr(not(test), expect(dead_code))]
-pub enum System {
-    Linux,
-    MacOS,
-    Windows,
-}
-
-#[cfg(target_os = "linux")]
-const SYSTEM: System = System::Linux;
-#[cfg(target_os = "macos")]
-const SYSTEM: System = System::MacOS;
-#[cfg(windows)]
-const SYSTEM: System = System::Windows;
-
-// Linux reads AT-SPI in LX-05, with the same two methods.
-pub fn refusal(system: System) -> Option<RpcError> {
-    match system {
-        System::Windows | System::MacOS => None,
-        System::Linux => Some(RpcError::unavailable(
-            "the agent cannot read the accessibility tree in Linux guests",
-        )),
-    }
-}
-
 pub fn tree(params: TreeParams) -> Result<Value, RpcError> {
     params.check()?;
-    if let Some(refused) = refusal(SYSTEM) {
-        return Err(refused);
-    }
-    #[cfg(any(windows, target_os = "macos"))]
-    {
-        let timeout = params.timeout_ms;
-        ask("tree", serde_json::to_value(&params)?, timeout)
-    }
-    #[cfg(target_os = "linux")]
-    unreachable!("Linux's agent does not read the accessibility tree")
+    let timeout = params.timeout_ms;
+    ask("tree", serde_json::to_value(&params)?, timeout)
 }
 
 pub fn act(params: ActParams) -> Result<Value, RpcError> {
     params.check()?;
-    if let Some(refused) = refusal(SYSTEM) {
-        return Err(refused);
-    }
-    #[cfg(any(windows, target_os = "macos"))]
-    {
-        let timeout = params.timeout_ms;
-        ask("act", serde_json::to_value(&params)?, timeout)
-    }
-    #[cfg(target_os = "linux")]
-    unreachable!("Linux's agent does not act on accessibility elements")
+    let timeout = params.timeout_ms;
+    ask("act", serde_json::to_value(&params)?, timeout)
 }
 
-// A lock or a prompt keeps the refs the helper holds: in Windows the request answers -32008 before it reaches the
-// helper, and in macOS the helper answers it, since no public API tells a daemon the screen is locked.
+// A lock or a prompt keeps the refs the helper holds: in Windows and Linux the request answers -32008 before it reaches
+// the helper, and in macOS the helper answers it, since no public API tells a daemon the screen is locked.
 #[cfg(windows)]
 fn ask(method: &str, params: Value, timeout_ms: u64) -> Result<Value, RpcError> {
     crate::session::require_unlocked()?;
@@ -259,131 +68,110 @@ fn ask(method: &str, params: Value, timeout_ms: u64) -> Result<Value, RpcError> 
     Ok(result)
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+// seat0's screen, checked at every request; the helper runs as its user (ADR-0146 point 2 and 3).
+#[cfg(target_os = "linux")]
+fn ask(method: &str, params: Value, timeout_ms: u64) -> Result<Value, RpcError> {
+    let deadline = std::time::Instant::now() + SCREEN_WAIT;
+    let at_screen = crate::desktop::screen(deadline)?;
+    let screen = desktop_screen(at_screen, || {
+        crate::desktop::display_manager_enabled(deadline)
+    })?;
+    let (result, _) =
+        crate::helper::linux::helpers().ask(&screen, method, params, helper_wait(timeout_ms))?;
+    Ok(result)
+}
+
+#[cfg(target_os = "linux")]
+const SCREEN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 fn helper_wait(timeout_ms: u64) -> std::time::Duration {
     std::time::Duration::from_millis(timeout_ms) + std::time::Duration::from_secs(3)
 }
 
-#[cfg(test)]
+#[cfg(any(target_os = "linux", all(test, unix)))]
+pub const NO_DESKTOP: &str = "a Linux guest without a desktop has no accessibility tree";
+#[cfg(any(target_os = "linux", all(test, unix)))]
+pub const NO_SESSION_BUS: &str = "the desktop has no session bus; it needs dbus-user-session";
+
+// A user's graphical session at seat0, or why there is no tree: -32007 without a desktop, -32008 at a login screen or
+// before the autologin while a display manager is enabled.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+pub fn desktop_screen(
+    at_screen: crate::desktop::AtScreen,
+    display_manager: impl FnOnce() -> bool,
+) -> Result<crate::desktop::Screen, RpcError> {
+    use crate::desktop::AtScreen;
+    match at_screen {
+        AtScreen::User(screen) => Ok(screen),
+        AtScreen::Greeter => Err(crate::desktop::login_screen()),
+        AtScreen::Nobody if display_manager() => Err(RpcError::not_signed_in(None)),
+        AtScreen::Nobody => Err(RpcError::unavailable(NO_DESKTOP)),
+    }
+}
+
+// The session's environment names its bus, from the socket at /run/user/<uid>/bus or the user's manager.
+#[cfg(any(target_os = "linux", all(test, unix)))]
+pub fn session_bus(
+    environment: &std::collections::BTreeMap<String, String>,
+) -> Result<(), RpcError> {
+    if environment.contains_key("DBUS_SESSION_BUS_ADDRESS") {
+        Ok(())
+    } else {
+        Err(RpcError::unavailable(NO_SESSION_BUS))
+    }
+}
+
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use crate::desktop::{AtScreen, Screen, SessionType};
+    use std::collections::BTreeMap;
 
-    fn tree_params(json: Value) -> Result<TreeParams, RpcError> {
-        let params: TreeParams = serde_json::from_value(json)?;
-        params.check()?;
-        Ok(params)
+    fn xfce(locked: bool) -> Screen {
+        Screen {
+            user: "dat".into(),
+            session_type: SessionType::X11,
+            display: Some(":0".into()),
+            session: "2".into(),
+            locked,
+        }
     }
-
-    fn act_params(json: Value) -> Result<ActParams, RpcError> {
-        let params: ActParams = serde_json::from_value(json)?;
-        params.check()?;
-        Ok(params)
-    }
-
-    const EPOCH: &str = "00ff00ff00ff00ff";
 
     #[test]
-    fn tree_params_have_defaults_and_bounds() {
-        let params = tree_params(json!({ "epoch": EPOCH })).unwrap();
+    fn a_linux_guest_without_a_desktop_has_no_tree() {
+        let error = desktop_screen(AtScreen::Nobody, || false).unwrap_err();
+        assert_eq!(error.code, RpcError::UNAVAILABLE);
+        assert_eq!(error.message, NO_DESKTOP);
+    }
+
+    #[test]
+    fn nobody_at_a_linux_screen_is_32008() {
+        let before_autologin = desktop_screen(AtScreen::Nobody, || true).unwrap_err();
         assert_eq!(
-            params,
-            TreeParams {
-                scope: Scope::Focused,
-                reference: None,
-                max_depth: 30,
-                max_elements: 500,
-                offscreen: false,
-                timeout_ms: 5000,
-                epoch: EPOCH.into(),
-            }
+            (before_autologin.code, before_autologin.data),
+            (RpcError::NOT_SIGNED_IN, None)
         );
-        for wrong in [
-            json!({ "epoch": EPOCH, "maxDepth": 0 }),
-            json!({ "epoch": EPOCH, "maxDepth": 101 }),
-            json!({ "epoch": EPOCH, "maxElements": 0 }),
-            json!({ "epoch": EPOCH, "maxElements": 2001 }),
-            json!({ "epoch": EPOCH, "timeoutMs": 499 }),
-            json!({ "epoch": EPOCH, "timeoutMs": 20001 }),
-            json!({ "epoch": EPOCH, "scope": "element" }),
-            json!({ "epoch": EPOCH, "scope": "element", "ref": "abc1" }),
-            json!({ "epoch": EPOCH, "scope": "screen", "ref": "kqzxw41" }),
-            json!({ "epoch": EPOCH, "ref": "kqzxw41" }),
-            json!({ "epoch": "00ff" }),
-            json!({ "epoch": "00ff00ff00ff00fg" }),
-            json!({}),
-            json!({ "epoch": EPOCH, "scope": "window" }),
-            json!({ "epoch": EPOCH, "depth": 3 }),
-        ] {
-            assert_eq!(
-                tree_params(wrong.clone()).unwrap_err().code,
-                RpcError::INVALID_PARAMS,
-                "{wrong}"
-            );
-        }
-        let element =
-            tree_params(json!({ "epoch": EPOCH, "scope": "element", "ref": "kqzxw41" })).unwrap();
-        assert_eq!(element.reference.as_deref(), Some("kqzxw41"));
-        assert_eq!(check_epoch(EPOCH).unwrap(), 0x00ff_00ff_00ff_00ff);
-    }
-
-    #[test]
-    fn act_params_take_a_value_only_for_set_value() {
-        let params = act_params(
-            json!({ "ref": "kqzxw41", "action": "setValue", "value": "Xin chào", "epoch": EPOCH }),
-        )
-        .unwrap();
-        assert_eq!(params.action, Action::SetValue);
-        assert_eq!(params.timeout_ms, 5000);
-        assert!(
-            act_params(json!({ "ref": "kqzxw41", "action": "scrollIntoView", "epoch": EPOCH }))
-                .is_ok()
-        );
-        let long = "x".repeat(MAX_SET_VALUE + 1);
-        for wrong in [
-            json!({ "ref": "kqzxw41", "action": "setValue", "epoch": EPOCH }),
-            json!({ "ref": "kqzxw41", "action": "invoke", "value": "x", "epoch": EPOCH }),
-            json!({ "ref": "kqzxw41", "action": "setValue", "value": long, "epoch": EPOCH }),
-            json!({ "ref": "KQZXW41", "action": "invoke", "epoch": EPOCH }),
-            json!({ "ref": "kqzxw", "action": "invoke", "epoch": EPOCH }),
-            json!({ "ref": "kqzxw41", "action": "press", "epoch": EPOCH }),
-            json!({ "ref": "kqzxw41", "action": "invoke" }),
-            json!({ "ref": "kqzxw41", "action": "invoke", "epoch": EPOCH, "x": 1 }),
-            json!({ "ref": "kqzxw41", "action": "invoke", "epoch": EPOCH, "timeoutMs": 100 }),
-        ] {
-            assert_eq!(
-                act_params(wrong.clone()).unwrap_err().code,
-                RpcError::INVALID_PARAMS,
-                "{wrong}"
-            );
-        }
-    }
-
-    #[test]
-    fn refs_are_a_tag_and_a_number() {
-        assert!(is_ref("kqzxw41"));
-        assert!(is_ref("abcde1234567890"));
-        for wrong in [
-            "kqzxw",
-            "kqzx41",
-            "kqzxW41",
-            "kqzxw4a",
-            "kqzxw12345678901",
-            "kqzxw-1",
-        ] {
-            assert!(!is_ref(wrong), "{wrong}");
-        }
-    }
-
-    #[test]
-    fn linux_cannot_read_the_tree() {
-        assert!(refusal(System::Windows).is_none());
-        assert!(refusal(System::MacOS).is_none());
-        let linux = refusal(System::Linux).unwrap();
-        assert_eq!(linux.code, RpcError::UNAVAILABLE);
+        let greeter = desktop_screen(AtScreen::Greeter, || unreachable!()).unwrap_err();
+        assert_eq!(greeter.code, RpcError::NOT_SIGNED_IN);
+        assert_eq!(greeter.message, crate::desktop::LOGIN_SCREEN);
+        assert_eq!(greeter.data.unwrap()["loginScreen"], true);
         assert_eq!(
-            linux.message,
-            "the agent cannot read the accessibility tree in Linux guests"
+            desktop_screen(AtScreen::User(xfce(false)), || unreachable!()).unwrap(),
+            xfce(false)
         );
+    }
+
+    #[test]
+    fn a_desktop_without_a_session_bus_says_so() {
+        let error = session_bus(&BTreeMap::new()).unwrap_err();
+        assert_eq!(
+            (error.code, error.message.as_str()),
+            (RpcError::UNAVAILABLE, NO_SESSION_BUS)
+        );
+        let with = BTreeMap::from([(
+            "DBUS_SESSION_BUS_ADDRESS".to_string(),
+            "unix:path=/run/user/501/bus".to_string(),
+        )]);
+        assert!(session_bus(&with).is_ok());
     }
 }

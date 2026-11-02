@@ -1686,7 +1686,8 @@ fn boxes_use_the_native_modes_pixels_per_point() {
     fake.screen = more_space;
     let mut ax = Ax::new(fake);
     let tree = ax.read(Scope::Screen);
-    assert_eq!((tree.display.width, tree.display.height), (2880, 1800));
+    let display = tree.display.unwrap();
+    assert_eq!((display.width, display.height), (2880, 1800));
     let [x, y, width, height] = named(&tree, "MG04").bounds.unwrap();
     assert_eq!((x, y), (171, 171));
     assert_eq!((width, height), (1372, 858));
