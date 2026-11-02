@@ -1,12 +1,12 @@
 {
   "name": "osmates",
   "version": "0.1.0",
-  "description": "Run and operate macOS, Linux and Windows virtual machines on this Mac with OSMates.",
+  "description": "Drive macOS, Linux and Windows virtual machines on this Mac with the osmates agent commands.",
   "author": {
     "name": "Ngo Quoc Dat"
   },
   "homepage": "https://github.com/osmates/osmates",
   "repository": "https://github.com/osmates/osmates",
   "license": "MIT",
-  "keywords": ["virtual-machines", "macos", "mcp", "computer-use"]
+  "keywords": ["virtual-machines", "macos", "cli", "computer-use", "skill"]
 }

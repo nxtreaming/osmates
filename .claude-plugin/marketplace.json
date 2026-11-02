@@ -4,13 +4,13 @@
     "name": "Ngo Quoc Dat"
   },
   "metadata": {
-    "description": "OSMates' plugin for Claude Code: its MCP server and a skill for operating virtual machines."
+    "description": "OSMates' plugin for Claude Code: a skill that drives virtual machines with the osmates agent commands."
   },
   "plugins": [
     {
       "name": "osmates",
       "source": "./plugins/osmates",
-      "description": "Run and operate macOS, Linux and Windows virtual machines on this Mac with OSMates."
+      "description": "Drive macOS, Linux and Windows virtual machines on this Mac with the osmates agent commands."
     }
   ]
 }

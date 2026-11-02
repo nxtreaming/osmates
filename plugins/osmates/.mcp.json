@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "osmates": {
-      "command": "/Applications/OSMates.app/Contents/Helpers/osmates",
-      "args": ["mcp"]
-    }
-  }
-}
