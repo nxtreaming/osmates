@@ -275,7 +275,6 @@ final class ReleaseSoakRun {
         if try windows.configuration().diskSize < Plan.diskSize {
             try environment.run(environment.cli, "vm", "set", name, "--disk", "\(Plan.diskSize >> 30)G")
         }
-        try windows.reload()
         try await windows.answers()
         try environment.run(environment.cli, "vm", "set", name, "--keep-awake")
         try await windows.checksTheHardware()

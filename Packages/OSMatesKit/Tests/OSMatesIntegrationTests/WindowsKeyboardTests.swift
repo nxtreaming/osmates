@@ -208,10 +208,14 @@ extension IntegrationTests.Windows {
         #expect(active.hasSuffix(language), "the recorder's layout: \(active)")
     }
 
+    // The file's bytes: the console's code page would mangle what is not ASCII, and guestOutput's trim the text's own
+    // spaces.
     func recorded(_ name: String, in environment: IntegrationEnvironment) throws -> String {
-        try environment.guestOutput(
+        let encoded = try environment.guestOutput(
             name, "powershell.exe", "-NoProfile", "-Command",
-            "if (Test-Path \(Self.recordedText)) { Get-Content -Raw -Encoding UTF8 \(Self.recordedText) }")
+            "if (Test-Path \(Self.recordedText)) { $b = Get-Content -Raw -Encoding Byte \(Self.recordedText); "
+                + "if ($b) { [Convert]::ToBase64String([byte[]]$b) } }")
+        return String(decoding: try #require(Data(base64Encoded: encoded), "\(encoded)"), as: UTF8.self)
     }
 
     // The keys the recorder's hook saw, and the layouts its form had in the foreground.

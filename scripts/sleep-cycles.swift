@@ -35,7 +35,7 @@ func say(_ message: String) {
     fflush(stdout)
 }
 
-// The script runs on one thread; the stream's handler keeps to its own state.
+// Set while parsing, before any other thread starts; the stream's handler and the exit handlers only read it.
 nonisolated(unsafe) var options = Options()
 var arguments = CommandLine.arguments.dropFirst()
 while let argument = arguments.popFirst() {
@@ -65,6 +65,34 @@ while let argument = arguments.popFirst() {
 }
 guard !options.machines.isEmpty else { fail("name at least one machine", status: 64) }
 guard !(options.injected && options.dryRun) else { fail("--injected and --dry-run do not go together", status: 64) }
+
+// fail(), the end, SIGINT, SIGTERM and SIGHUP leave the worker's defaults as they were.
+func forgetTestHostSleep() {
+    guard options.injected else { return }
+    let process = Process()
+    process.executableURL = URL(filePath: "/usr/bin/defaults")
+    process.arguments = ["delete", "com.osmates.OSMates.Worker", "TestHostSleep"]
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    if (try? process.run()) != nil {
+        process.waitUntilExit()
+    }
+}
+atexit { forgetTestHostSleep() }
+signal(SIGINT, SIG_IGN)
+signal(SIGTERM, SIG_IGN)
+var endingSignals = [SIGINT, SIGTERM]
+// A dispatch source fires even for an ignored signal, so SIGHUP gets one only at its default action (nil), not under
+// nohup.
+if options.injected, signal(SIGHUP, SIG_IGN) == nil {
+    endingSignals.append(SIGHUP)
+}
+let signalSources = endingSignals.map { number in
+    let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+    source.setEventHandler { exit(128 + number) }
+    source.resume()
+    return source
+}
 
 // pmset's log, the worker's log and `vm info` date what they say in whole seconds.
 func wholeSecond(_ date: Date) -> Date {
@@ -323,25 +351,40 @@ final class GuestStream: @unchecked Sendable {
     private let lock = NSLock()
     private var buffer = Data()
     private var received: [StreamLine] = []
+    private var unparsedTail = ""
 
-    // Windows PowerShell's .NET has no TickCount64; TickCount's 32 bits hold 24 days of uptime.
-    init(machine: String, windows: Bool, osmates: String) {
+    init(machine: String, system: String, osmates: String) {
         let script =
-            windows
-            ? ["powershell.exe", "-NoProfile", "-Command",
-                "$i = 0; while ($true) { $i++; [Console]::Out.WriteLine(\"$i "
-                    + "$(([Environment]::TickCount -band 0xFFFFFFFFL) / 1000) "
-                    + "$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000)\"); [Console]::Out.Flush(); "
-                    + "Start-Sleep -Seconds 1 }"]
-            : ["sh", "-c",
-                #"i=0; while :; do i=$((i+1)); echo "$i $(cut -d' ' -f1 /proc/uptime) $(date -u +%s.%N)"; sleep 1; done"#]
+            switch system {
+            // Windows PowerShell's .NET has no TickCount64; TickCount's 32 bits hold 24 days of uptime.
+            case "windows":
+                ["powershell.exe", "-NoProfile", "-Command",
+                    "$i = 0; while ($true) { $i++; [Console]::Out.WriteLine(\"$i "
+                        + "$(([Environment]::TickCount -band 0xFFFFFFFFL) / 1000) "
+                        + "$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000)\"); [Console]::Out.Flush(); "
+                        + "Start-Sleep -Seconds 1 }"]
+            // macOS has neither /proc/uptime nor date's %N: uptime is the clock less kern.boottime, read each round
+            // because setting the clock moves kern.boottime by the same step.
+            case "macOS":
+                ["/bin/zsh", "-c",
+                    #"zmodload zsh/datetime; i=0; while :; do i=$((i+1)); b=$(/usr/sbin/sysctl -n kern.boottime); "#
+                        + #"s=${${b#*sec = }%%,*}; u=${${b#*usec = }%% *}; t=$EPOCHREALTIME; "#
+                        + #"printf '%d %.3f %s\n' $i $((t - s - u / 1000000.0)) $t; sleep 1; done"#]
+            default:
+                ["sh", "-c",
+                    #"i=0; while :; do i=$((i+1)); echo "$i $(cut -d' ' -f1 /proc/uptime) $(date -u +%s.%N)"; sleep 1; done"#]
+            }
         process.executableURL = URL(filePath: "/usr/bin/env")
         process.arguments = [osmates, "vm", "exec", machine, "--"] + script
         let output = Pipe()
         process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
+        process.standardError = output
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            self?.receive(handle.availableData)
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+            }
+            self?.receive(data)
         }
         do {
             try process.run()
@@ -356,12 +399,15 @@ final class GuestStream: @unchecked Sendable {
         defer { lock.unlock() }
         buffer += data
         while let end = buffer.firstIndex(of: UInt8(ascii: "\n")) {
-            let fields = String(decoding: buffer[..<end], as: UTF8.self).split(separator: " ")
+            let line = String(decoding: buffer[..<end], as: UTF8.self)
+            let fields = line.split(separator: " ")
             buffer.removeSubrange(...end)
             if fields.count == 3, let sequence = Int(fields[0]), let uptime = Double(fields[1]),
                 let utc = Double(fields[2])
             {
                 received.append(StreamLine(arrived: now, sequence: sequence, uptime: uptime, utc: utc))
+            } else {
+                unparsedTail = String((unparsedTail + line + "\n").suffix(400))
             }
         }
     }
@@ -370,6 +416,13 @@ final class GuestStream: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return received
+    }
+
+    // What the stream printed that is not three numbers, standard error included.
+    var unparsed: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return unparsedTail
     }
 
     var isRunning: Bool { process.isRunning }
@@ -474,9 +527,6 @@ func stopEverything(_ reason: String) -> Never {
     if let running {
         _ = run(options.osmates, ["vm", "stop", running], checked: false)
     }
-    if options.injected {
-        _ = run("/usr/bin/defaults", ["delete", "com.osmates.OSMates.Worker", "TestHostSleep"], checked: false)
-    }
     print(summary())
     run("/usr/bin/pmset", ["displaysleepnow"], checked: false)
     exit(results.allSatisfy(\.passed) && !reason.hasPrefix("a person") ? 0 : 1)
@@ -520,12 +570,13 @@ if !options.injected {
 
 for (index, machine) in options.machines.enumerated() {
     let plan = plans[index]
-    let windows = (info(of: machine)["configuration"] as? [String: Any])?["operatingSystem"] as? String == "windows"
+    let system = (info(of: machine)["configuration"] as? [String: Any])?["operatingSystem"] as? String ?? "linux"
+    let windows = system == "windows"
     osmates("vm", "start", machine, "--no-window", "--wait", "agent")
     running = machine
     let id = status(of: machine)["id"] as? String ?? machine
     let worker = Int32(status(of: machine)["workerProcessIdentifier"] as? Int ?? 0)
-    let stream = GuestStream(machine: machine, windows: windows, osmates: options.osmates)
+    let stream = GuestStream(machine: machine, system: system, osmates: options.osmates)
     Thread.sleep(forTimeInterval: 5)
     var slots = plan.slots
 
@@ -622,8 +673,9 @@ for (index, machine) in options.machines.enumerated() {
         if cycle.keepAwake == "on" {
             cycle.keepAwake = keepsAwake(worker) ? "on, held after the wake" : "on, NOT held after the wake"
         }
+        // Numbered from the first without a gap; a stream that printed no line is broken too.
         let numbers = stream.lines.map(\.sequence)
-        let unbroken = numbers == Array((numbers.first ?? 1)...(numbers.last ?? 0)) && stream.isRunning
+        let unbroken = (numbers.first.map { numbers == Array($0..<$0 + numbers.count) } ?? false) && stream.isRunning
         cycle.passed =
             (cycle.answerMilliseconds ?? .max) < 5000 && cycle.outcome == "held" && cycle.linesWhileHeld == 0
             && (cycle.runningAfter ?? .infinity) <= 10 && cycle.clockSynced && abs(cycle.streamOffset ?? 99) < 1
@@ -636,6 +688,9 @@ for (index, machine) in options.machines.enumerated() {
         }
     }
     stream.stop()
+    if stream.lines.isEmpty {
+        say("\(machine)'s stream printed no line: \(stream.unparsed.debugDescription)")
+    }
     let events = osmates("vm", "events", machine)
     if events.contains("stopped answering") || events.contains("is not responding") {
         say("\(machine)'s events say its agent stopped answering or its guest did not respond")
@@ -649,9 +704,6 @@ for (index, machine) in options.machines.enumerated() {
     if keepsAwake(worker) {
         say("an OSMates assertion is left for worker \(worker)")
     }
-}
-if options.injected {
-    run("/usr/bin/defaults", ["delete", "com.osmates.OSMates.Worker", "TestHostSleep"], checked: false)
 }
 print(summary())
 run("/usr/bin/pmset", ["displaysleepnow"], checked: false)

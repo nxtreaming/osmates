@@ -5,8 +5,9 @@ import OSMatesTesting
 import Testing
 
 // WG-11 (ADR-0117): Windows 11 for Arm from another app comes in by its disk and keeps its system UUID. Each test makes
-// the other app's machine from a throwaway clone of the Windows suite's base without the virtio drivers and the agent,
-// deletes the clone before the import and the import at its end: one guest at a time, and the base is only cloned.
+// the other app's machine from a throwaway clone of the Windows suite's base with BitLocker protecting C: and without
+// the virtio drivers and the agent, deletes the clone before the import and the import at its end: one guest at a
+// time, and the base is only cloned.
 enum WindowsImportSettings {
     static let base = IntegrationEnvironment.setting("OSMATES_WINDOWS_BASE")
     static let runsQEMU = IntegrationEnvironment.setting("OSMATES_IMPORT_QEMU") == "1"
@@ -33,6 +34,8 @@ extension IntegrationTests {
             // Get-BitLockerVolume's ProtectionStatus: 0 off, 1 on.
             var bitLocker: Int?
             var tpmProtector: Bool
+            // Only the probe under QEMU reads it.
+            var tpmReady: Bool?
 
             var identity: [String?] {
                 [uuid.uppercased(), licenseStatus.map { String($0) }, partialProductKey, clientMachineID]
@@ -95,11 +98,13 @@ extension IntegrationTests {
             $f = "ApplicationID='55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL"
             $r = @(Get-CimInstance SoftwareLicensingProduct -Filter $f)
             $b = Get-BitLockerVolume -MountPoint C: -ErrorAction SilentlyContinue
+            $t = Get-Tpm -ErrorAction SilentlyContinue
             [pscustomobject]@{uuid=[string](Get-CimInstance Win32_ComputerSystemProduct).UUID;
               licenseStatus=$r[0].LicenseStatus;partialProductKey=$r[0].PartialProductKey;
               clientMachineID=(Get-CimInstance SoftwareLicensingService).ClientMachineID;
               bitLocker=[int]$b.ProtectionStatus;
-              tpmProtector=(@($b.KeyProtector | ? KeyProtectorType -eq 'Tpm').Count -gt 0)} | ConvertTo-Json -Compress |
+              tpmProtector=(@($b.KeyProtector | ? KeyProtectorType -eq 'Tpm').Count -gt 0);
+              tpmReady=[bool]$t.TpmReady} | ConvertTo-Json -Compress |
               Set-Content -Path ("C:\ProgramData\OSMatesImportProbe\" + (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmss') + '.json')
             if ($b.ProtectionStatus -eq 1) { & manage-bde.exe -protectors -disable C: -RebootCount 1 }
             & shutdown.exe /s /t 0
@@ -325,7 +330,17 @@ struct ImportCase {
         let base = try #require(Suite.base)
         let clone = name("clone")
         try environment.run(environment.cli, "vm", "clone", base, clone)
+        let cloned = try environment.lastEvent(of: clone)
         try await startsAlone(clone, "--wait", "agent")
+        let windows = IntegrationTests.Windows()
+        try await windows.settlesAfterItsFirstStart(clone, after: cloned, in: environment)
+        // The base's C: is encrypted without a protector; the other app's Windows has BitLocker on with its TPM
+        // (ADR-0117).
+        let encryption = try await windows.turnsBitLockerOn(clone, in: environment)
+        try #require(encryption?.protectors.contains("Tpm") == true, "\(String(describing: encryption))")
+        print(
+            "WG-11 \(clone): BitLocker on, "
+                + "\(WindowsLibrary.unsharedBytes(of: try disk(of: clone)).map(String.init) ?? "-") bytes of its own")
         return clone
     }
 
@@ -434,7 +449,8 @@ struct ImportCase {
         try await answered
         print("WG-11 \(name): the display's sources from the start to the pass's end: \(sources)")
         #expect(passed, "no pass ended")
-        #expect(sources.first == .firmware, "\(sources)")
+        // Before the firmware gives the ramfb a mode, the display shows the GPU's scanout, which nothing drew on.
+        #expect(sources.contains(.firmware), "the firmware framebuffer before the pass ended: \(sources)")
         #expect(
             try await environment.eventually(timeout: .seconds(60)) {
                 try environment.info(of: name).display?.source == .gpu

@@ -1,8 +1,9 @@
 import Foundation
 import Testing
 
-// Windows on Homebrew's QEMU with a software TPM, as a machine bundle's own app starts it: `-uuid` sets SMBIOS type 1,
-// the firmware's variables start from Homebrew's template, and the guest may restart until it powers off (ADR-0117).
+// Windows on Homebrew's QEMU with a software TPM on the FIFO, as a machine bundle's own app starts it: `-uuid` sets
+// SMBIOS type 1, the firmware's variables start from Homebrew's template, and the guest may restart until it powers off
+// (ADR-0117).
 struct QEMURun {
     static let homebrew = URL(filePath: "/opt/homebrew", directoryHint: .isDirectory)
     static let qemu = homebrew.appending(path: "bin/qemu-system-aarch64")
@@ -31,7 +32,13 @@ struct QEMURun {
     func run() throws -> Ended {
         let state = folder.appending(path: "tpm", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
-        let socket = folder.appending(path: "swtpm.sock")
+        // sun_path holds 104 bytes, which a test's work folder can pass.
+        let sockets = URL(
+            filePath: "/private/tmp/osm-\(UUID().uuidString.prefix(6).lowercased())", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(
+            at: sockets, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: sockets) }
+        let socket = sockets.appending(path: "swtpm.sock")
         let vars = folder.appending(path: "vars.fd")
         try? FileManager.default.removeItem(at: vars)
         try FileManager.default.copyItem(at: Self.variables, to: vars)
@@ -65,7 +72,8 @@ struct QEMURun {
             "-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-tablet", "-device", "ramfb",
             "-uuid", uuid.uuidString,
             "-chardev", "socket,id=chrtpm,path=\(socket.path)", "-tpmdev", "emulator,id=tpm0,chardev=chrtpm",
-            "-device", "tpm-crb-device,tpmdev=tpm0",
+            // virt has a FIFO TPM only (ADR-0105).
+            "-device", "tpm-tis-device,tpmdev=tpm0",
             "-nic", "none", "-display", "none",
         ]
         machine.standardOutput = logHandle

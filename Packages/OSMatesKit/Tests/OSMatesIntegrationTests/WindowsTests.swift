@@ -1086,8 +1086,23 @@ extension IntegrationTests {
             return try JSONDecoder().decode(Encryption.self, from: Data(output.utf8))
         }
 
-        // WE-12: BitLocker binds PCR 7 and 11 to Secure Boot when it can (ADR-0051).
-        func checksBitLocker(_ name: String, in environment: IntegrationEnvironment) async throws {
+        // A clone's first start restarts Windows once after its agent first answered, the driver set's pass included
+        // (ADR-0114), and then the account signs in by itself (ADR-0055 point 1).
+        func settlesAfterItsFirstStart(_ name: String, after mark: UInt64, in environment: IntegrationEnvironment)
+            async throws
+        {
+            try #require(
+                try await environment.eventually(timeout: .seconds(600), every: .seconds(2)) {
+                    let events = try environment.events(of: name, after: mark)
+                    guard let restarted = events.lastIndex(where: { $0.contains("the guest restarted") }) else {
+                        return false
+                    }
+                    return events[restarted...].contains { $0.contains(" is signed in") }
+                        && (try? environment.guestOutput(name, options: ["--desktop"], "whoami.exe")) != nil
+                }, "the clone's first start restarts Windows, signs in and runs a desktop program")
+        }
+
+        func turnsBitLockerOn(_ name: String, in environment: IntegrationEnvironment) async throws -> Encryption? {
             _ = try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", Self.turnsOnBitLocker)
             var encryption: Encryption?
             #expect(
@@ -1095,6 +1110,12 @@ extension IntegrationTests {
                     encryption = try self.encryption(of: name, in: environment)
                     return encryption?.protection == "On" && encryption?.encrypted == 100
                 }, "\(String(describing: encryption))")
+            return encryption
+        }
+
+        // WE-12: BitLocker binds PCR 7 and 11 to Secure Boot when it can (ADR-0051).
+        func checksBitLocker(_ name: String, in environment: IntegrationEnvironment) async throws {
+            let encryption = try await turnsBitLockerOn(name, in: environment)
             #expect(encryption?.protectors.contains("Tpm") == true, "\(String(describing: encryption))")
             let protector = encryption?.tpmProtector ?? ""
             #expect(
@@ -1499,7 +1520,6 @@ extension IntegrationTests {
             // cannot put the guest's clipboard on the Mac's pasteboard.
             #expect(machine.clipboard == .both)
             try environment.run(environment.cli, "vm", "set", run.name, "--clipboard", "off")
-            try run.reload()
         }
 
         // WE-11: Setup's servicing may have added to db and dbx already (ADR-0051).

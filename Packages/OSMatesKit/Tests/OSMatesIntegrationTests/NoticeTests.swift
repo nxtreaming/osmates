@@ -3,9 +3,9 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// ADR-0110 on a library Debian 13 machine with a display, while OSMates is quit: a quick creation says nothing, a guest
-// whose agent stops is told by an OSMates that osmatesd opened hidden, also through a pause, and the volume's warning
-// comes and goes. A Debug build: the app's TestNoticeLog and osmatesd's TestLibraryFree defaults.
+// ADR-0110 on a library Debian 13 machine with a display and its console still, while OSMates is quit: a quick creation
+// says nothing, a guest whose agent stops is told by an OSMates that osmatesd opened hidden, also through a pause, and
+// the volume's warning comes and goes. A Debug build: the app's TestNoticeLog and osmatesd's TestLibraryFree defaults.
 extension IntegrationTests {
     @Suite(.serialized) struct Notices {
         let environment = IntegrationEnvironment.current
@@ -50,15 +50,23 @@ extension IntegrationTests {
 
             // (b) The agent stops; the machine pauses at the worker's report and resumes 60 s later, still silent.
             try environment.run(environment.cli, "vm", "start", name, "--no-window", "--wait", "agent")
+            try environment.stillsTheConsole(of: name)
             try await IntegrationEnvironment.quitTheApp()
             let mark = try environment.lastEvent(of: name)
             try environment.run(
                 environment.cli, "vm", "exec", "--detach", name, "--", "sh", "-c", Self.stopsTheAgent(for: 300))
             let stopped = Date.now
+            var frames: Set<FrameID> = []
+            var undrawn: String?
+            // A screen that keeps changing, or is not drawn, never counts as still (ADR-0071 point 5).
             #expect(
                 try await environment.eventually(timeout: .seconds(75)) {
-                    try environment.event("the guest is not responding", of: name, after: mark) != nil
-                })
+                    if let shown = try? environment.info(of: name).display {
+                        frames.insert(shown.frame)
+                        undrawn = shown.undrawn ?? undrawn
+                    }
+                    return try environment.event("the guest is not responding", of: name, after: mark) != nil
+                }, "\(frames.count) frames in the wait, undrawn: \(undrawn ?? "never")")
             #expect(Date.now.timeIntervalSince(stopped) < 62, "within 60 s of the stop")
             try environment.run(environment.cli, "vm", "pause", name)
             try await Task.sleep(for: .seconds(60))

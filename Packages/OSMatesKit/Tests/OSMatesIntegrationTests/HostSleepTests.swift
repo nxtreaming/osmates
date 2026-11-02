@@ -258,6 +258,7 @@ final class GuestStream: @unchecked Sendable {
     private struct State {
         var buffer = Data()
         var text = ""
+        var errors = ""
         var lines: [Line] = []
     }
 
@@ -282,11 +283,25 @@ final class GuestStream: @unchecked Sendable {
         process.executableURL = environment.cli
         process.arguments = ["vm", "exec", machine, "--"] + arguments
         let output = Pipe()
+        let errors = Pipe()
         process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
+        process.standardError = errors
         self.process = process
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            self?.receive(handle.availableData, at: .now)
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+            }
+            self?.receive(data, at: .now)
+        }
+        errors.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+            }
+            self?.state.withLock { state in
+                state.errors = String((state.errors + String(decoding: data, as: UTF8.self)).suffix(2000))
+            }
         }
         try process.run()
     }
@@ -324,9 +339,11 @@ final class GuestStream: @unchecked Sendable {
     }
 
     var summary: String {
-        let lines = lines
-        return "\(lines.count) lines, \(lines.first?.sequence ?? 0) to \(lines.last?.sequence ?? 0); its output ends "
-            + String(output.suffix(200)).debugDescription
+        let (lines, errors) = state.withLock { ($0.lines, $0.errors) }
+        let ended = process.isRunning ? "vm exec still runs" : "vm exec exited \(process.terminationStatus)"
+        return "\(lines.count) lines, \(lines.first?.sequence ?? 0) to \(lines.last?.sequence ?? 0); \(ended); "
+            + "its output ends \(String(output.suffix(200)).debugDescription); "
+            + "its standard error ends \(String(errors.suffix(400)).debugDescription)"
     }
 
     // The exit status once the command ended, or nil after `limit`.

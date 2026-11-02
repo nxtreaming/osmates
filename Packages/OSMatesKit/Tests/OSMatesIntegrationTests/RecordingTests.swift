@@ -23,12 +23,7 @@ extension IntegrationTests {
                 "--display", "1280x800")
             try IntegrationEnvironment.run(
                 environment.cli, ["vm", "start", name] + (window ? [] : ["--no-window"]) + ["--wait", "agent"])
-            // A console cursor blinks every 200 ms, so its display is never still (ADR-0071 point 5). The stall and
-            // lockup warnings a busy Mac brings would change it too: the lockup detectors are off (their warnings are
-            // emergencies), and other messages stay off the console. A panic still shows.
-            _ = try environment.guestOutput(
-                name, "/bin/sh", "-c",
-                "echo 0 > /sys/class/graphics/fbcon/cursor_blink && echo 0 > /proc/sys/kernel/watchdog && dmesg -n 1")
+            try environment.stillsTheConsole(of: name)
             if recording {
                 try environment.run(environment.cli, "vm", "set", name, "--record", "on")
             }
