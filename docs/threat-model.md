@@ -292,13 +292,15 @@ document against the fuzz corpus.
 ### Inside the guest
 
 - What crosses: the host's frames to the agent, the session helper's frames, a workspace's gitignore files, clipboard
-  bitmaps that guest programs put on the clipboard, and the tar the host sends for `archive extract`.
+  bitmaps that guest programs put on the clipboard, the tar the host sends for `archive extract`, and the replies of
+  the desktop's apps on the accessibility bus to the Linux session helper.
 - Entry points: `osmates-agent/src/protocol.rs` and `server.rs`; `vsock.rs`, which takes connections from the host's
   CID only; `serial.rs`, which opens the Windows COM port with share mode 0; `helper_wire.rs` and `helper/windows.rs`,
-  whose pipe takes the first instance, no remote client and the helper's process; `gitignore.rs` and `workspace.rs`;
-  `clipboard_formats.rs`; `archive.rs`. `protocol.rs`, `helper_wire.rs`, `gitignore.rs`, `clipboard_formats.rs`,
-  `clipboard_limits.rs` and `host_request.rs` are the crate's library, which the fuzz crate in `osmates-agent/fuzz`
-  reads.
+  whose pipe takes the first instance, no remote client and the helper's process; `helper/linux.rs`, a socket pair
+  the agent makes for the helper it starts, where nothing listens; `gitignore.rs` and `workspace.rs`;
+  `clipboard_formats.rs`; `archive.rs`; in the Linux helper `tree/atspi/replies.rs`, through `accessibility/linux.rs`.
+  `protocol.rs`, `helper_wire.rs`, `gitignore.rs`, `clipboard_formats.rs`, `clipboard_limits.rs`, `host_request.rs`
+  and `tree/` are the crate's library, which the fuzz crate in `osmates-agent/fuzz` reads.
 - Process: the agent, root or LocalSystem; the helper as the signed-in user.
 - A crash costs the agent's requests in flight; its service manager starts it again.
 - Code execution runs as root or LocalSystem in that guest, which matters to the guest's own users, not to the Mac.
@@ -306,7 +308,11 @@ document against the fuzz corpus.
   ([ADR-0032](adr/0032-agent-protocol-2.md)); the helper's pipe and socket take only the helper. A workspace's
   `.gitignore` and `.git/info/exclude` are read without a link at the last name, `info/exclude` only through plain
   folders, only as a plain file, never waiting on a FIFO, and not past 100 MiB, git's limit; the wildmatch stops a
-  star's retries where git's does ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md) point 8).
+  star's retries where git's does ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md) point 8). The
+  Linux session helper runs as the user at the screen, whose session bus admits only that user; it decodes the apps'
+  replies as plain D-Bus types, checks every reference, string, extent and count, and answers root only through the
+  helper's sized frames, which the host checks again
+  ([ADR-0146](adr/0146-agents-read-a-linux-desktops-controls-through-at-spi-in-a-helper-that-runs-as-the-signed-in-user.md)).
 - Left: the root or LocalSystem agent works on paths unprivileged guest users can write: `archive extract --owner`,
   the workspace walk, file reads and writes, drag and drop. A race between a check and a use there is a risk fuzzing
   cannot find. During an update the Windows COM port is free between the old agent's stop and the new agent's open; a
@@ -409,6 +415,8 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | `osmates://` links: a question's, the update's and a machine window's | `OSMatesDomain/Approval.swift`, `OSMatesPresentation/UpdateModel.swift`, `OSMatesContracts/AppLink.swift`, through `LibraryView.open(_:)` | any local app | `OSMates.app` | its windows | `app-links` |
 | The host's frames to the agent | `osmates-agent/src/protocol.rs` (`read_message`, `read_message_within`) | the host, or whatever holds the channel | the agent | its requests in flight | `agent_frame` |
 | The session helper's wire: frames, calls and their bytes, answers | `osmates-agent/src/helper_wire.rs` | the session helper, and the agent's answers to it | the agent, the helper | that session's requests | `agent_helper_wire` |
+| AT-SPI replies from the session's apps: references, roles, states, interface names, properties, texts, values, extents, action names ([ADR-0146](adr/0146-agents-read-a-linux-desktops-controls-through-at-spi-in-a-helper-that-runs-as-the-signed-in-user.md)) | `osmates-agent/src/tree/atspi/replies.rs`, then `tree/atspi.rs`, `tree/atspi/source.rs` and `tree/walk.rs` | the session's apps | the Linux session helper, as the signed-in user | the read in flight | `agent_atspi_replies` |
+| D-Bus message headers from the accessibility bus | zbus, in `osmates-agent/src/accessibility/linux.rs` | the bus daemon and the session's apps | the Linux session helper | the helper | none: a parser that runs as the account whose programs write its bytes; what it gives root crosses the helper's wire (`agent_helper_wire`) and the host's checks |
 | A workspace's gitignore rules and the paths they match | `osmates-agent/src/gitignore.rs`, through `workspace.rs` | guest users' files in the workspace | the agent's `workspace changes` | that diff | `agent_gitignore` |
 | Clipboard bitmaps: a DIB's header, masks, color table and the rows GDI reads | `osmates-agent/src/clipboard_formats.rs`, through `clipboard/windows.rs` | guest programs, through the clipboard | the Windows session helper | that read | `agent_dib` |
 | A VMX file and a config.plist beside a disk, an Apple backend's boot system, MacPlatform and drives, the VM.bundle layout, other disks, saved states and layers beside a disk, the folder's layout and state, and the survey's line | `OSMatesImages/VMXFile.swift`, `MachinePlist.swift`, `MachineImportSurvey.swift`, and `MachineImportReader`'s decoder in `osmatesd` | the person, another app's machine | `osmatesd --import-machine`, then `osmatesd` | one import | `machine-bundle` |
@@ -461,7 +469,6 @@ Notices reach the app's service alone, never the command line or an agent's sess
 - **WE-16**: real devices' USB descriptors, the request policy, the asynchronous xHCI path.
 - **LX-02**: autoinstall, kickstart and preseed ISOs.
 - **LX-04**: X11 and Wayland clipboard data in the agent.
-- **LX-05**: AT-SPI trees in the agent.
 - **LX-09**: the agent's DNS forwarder.
 
 ## Residual risks

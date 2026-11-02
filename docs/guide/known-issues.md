@@ -137,3 +137,21 @@ Workaround: the guest agent still answers, so change the guest's network setting
 OSMates sees a machine that runs on Virtualization.framework in its app, which holds its disk, and refuses it. A machine under QEMU holds no lock OSMates sees, and one saved deeper in its folder than OSMates reads isn't seen as saved.
 
 Workaround: shut the machine down in its app before you import it.
+
+## Controls on a Linux Wayland desktop or in GTK 4 apps have no position
+
+Wayland doesn't tell an app where its windows are, and GTK 4 apps, also on X11, give a control's position within its own window where its position on the screen is asked for. So `screen_elements` and `osmates vm elements` list these controls without boxes. On Wayland the whole read has no positions. Acting by ref works as on X11.
+
+Workaround: act on them by ref, or click the boxes `screen_text` gives.
+
+## Check boxes in GTK 4 apps can't be toggled by ref
+
+GTK 4 gives a check box no accessibility action of its own. `screen_elements` and `osmates vm elements` list GTK 4 check boxes without `toggle`, so `element_action` can't change them.
+
+Workaround: click the check box's label at the box `screen_text` gives.
+
+## Xfce Settings Manager's icons and Thunar's icon view aren't listed
+
+Xfce draws these views with exo, whose accessibility support doesn't load with GTK 3. Their items don't show in `screen_elements` or `osmates vm elements`, so they can't be selected or opened by ref.
+
+Workaround: in Thunar, View > Detailed List lists the files. In Settings Manager, set its search field with `set_value` until one item is left, then press Return with `input_actions`, or click the item's box from `screen_text`.

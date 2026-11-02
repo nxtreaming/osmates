@@ -27,10 +27,10 @@ machine.
 
 1. `osmates agent screenshot dev` writes a JPEG and names it on standard error as `image: <path>`; read that file to
    see it. The output gives the `frame_id` and the scale.
-2. `osmates agent text dev` reads the screen's text with boxes. On Windows and macOS, `osmates agent elements dev
-   --mode interactive` lists controls with refs, and `osmates agent act dev <ref> invoke` acts on one. `--mode
-   skeleton` then `--scope element --ref <ref>` finds a region; `--since <read_id>` after an action lists only what
-   changed, and unchanged elements keep their refs.
+2. `osmates agent text dev` reads the screen's text with boxes. On Windows, macOS and a Linux desktop,
+   `osmates agent elements dev --mode interactive` lists controls with refs, and `osmates agent act dev <ref> invoke`
+   acts on one; a Linux Wayland desktop gives no boxes. `--mode skeleton` then `--scope element --ref <ref>` finds a
+   region; `--since <read_id>` after an action lists only what changed, and unchanged elements keep their refs.
 3. `osmates agent click dev 640 400 --frame-id <frame_id>` clicks in display pixels; with a scaled screenshot add
    `--coordinate-space screenshot --screenshot-width <width>`. Also `move`, `drag`, `scroll --dy 3`,
    `key dev ctrl+s`, and `type dev "text" --submit`.

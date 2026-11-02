@@ -17,6 +17,10 @@
   - points 1 and 4 of [ADR-0108](0108-input-names-the-frame-its-points-come-from.md): a Linux guest step counts as
     resizing from the agent's request to its answer, for at most 10 seconds, and an answer starts an epoch at the
     same size.
+
+  Point 9 is amended by
+  [ADR-0146](0146-agents-read-a-linux-desktops-controls-through-at-spi-in-a-helper-that-runs-as-the-signed-in-user.md):
+  the greeter's `-32008` carries `loginScreen` in its data, and the host says to restart the machine only then.
 - Date: 2026-11-02
 - Evidence: `MachineTemplateTests.theDesktopTemplateDownloadsDebiansImage`,
   `DisplayTests.linuxWidthsOnVirtualizationGoInStepsOfEight`, `DisplayPresetTests.aDesktopHasNoHeadlessPreset`,

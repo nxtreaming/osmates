@@ -45,7 +45,9 @@
   The `tools/list` sizes and digests in its evidence are those after
   [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)'s `vm_import`,
   [ADR-0142](0142-element-reads-come-interactive-as-a-skeleton-or-as-changes-within-a-budget.md)'s `mode` and `since`
-  of `screen_elements`, and
+  of `screen_elements`,
+  [ADR-0146](0146-agents-read-a-linux-desktops-controls-through-at-spi-in-a-helper-that-runs-as-the-signed-in-user.md)'s
+  `screen_elements`, `element_action` and instructions naming AT-SPI on a Linux desktop, and
   [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)'s
   `vm_import` for three systems with `user` and `other_disks`.
 - Date: 2026-10-28
@@ -63,10 +65,10 @@
   (`cutsWhatGuestInfoNames`, `cutsAnAgentsErrorMessage`, `cutsAHellosErrorMessage`), `GuestAgentClientNetworkTests`;
   `IntegrationTests.GuestData` on a Debian 13 machine of the library and the Windows suite's `guest-data` step on a
   clone of `winbase-dd8add0`, both through `osmates mcp`. `tools/list` as a 2025-06-18 client gets it, which carries no
-  server version, is 57,861 bytes for the full profile (SHA-256
-  `0842e759b88ce160975fe53f6f2007836e2a40b4c84ac31d9e406c7031e09b1c`), 44,966 for operator
-  (`207a6f37e04dfe7c9cc560040afb8f8b325a88088cad44af6a8ec5b73b63e2f8`) and 15,208 for read-only
-  (`279e3fdae7dac030888672ffec0751328ab11a0d6819b68485ca7e594b377d16`), the same bytes before and after the hostile
+  server version, is 57,922 bytes for the full profile (SHA-256
+  `4018097bdca5b37fb7f1c4bf0d71289b5c157ce40c8be4cc20e246382183f853`), 45,027 for operator
+  (`cc465c93042b8f6c11ceed038be68a769463bdcec7129a2aad3e09d4db09ada8`) and 15,242 for read-only
+  (`4715d11d50eb0e3d2c4ddecf6c0e41ee23166ec7c48d9c7af9fc39a1e0458594`), the same bytes before and after the hostile
   guest. `MCPFuzzTests` with the `guest-data` target, whose seven seeds put a result together as the tools do, from a
   program's streams, a file's pages, the clipboard, the screen's lines, guest/info, a log, a spent budget, bytes that
   are not UTF-8 and cut quotes, and read it back as `GuestMarkupScan` and a client do. Its first run stopped on

@@ -33,6 +33,8 @@ osmates vm start desk
 - `osmates vm exec desk --desktop -- firefox-esr` runs a program on the desktop, as the signed-in user, with the session's display. A program that hands its window to one already open, such as a second Firefox, exits at once.
 - `osmates vm resize desk 1600x900`, and resizing its window, change the desktop's mode. Widths go in steps of 8.
 - A second desktop is fastest as a clone: `osmates vm clone desk desk-2` takes seconds and installs nothing.
+- Agents read and use its controls with `screen_elements` and `element_action`, and you with `osmates vm elements desk` and `osmates vm act`. GTK apps are always there; Qt apps and Firefox appear while the desktop has its accessibility bus on, which the image turns on at each sign-in. Thunar lists its files in View > Detailed List, and Settings Manager lists no items of its icon views ([known issue](known-issues.md#xfce-settings-managers-icons-and-thunars-icon-view-arent-listed)). Only Firefox's controls take `scroll_into_view`.
+- A desktop on Wayland, such as GNOME or KDE Plasma from your user-data, and GTK 4 apps give no positions, so their controls have no boxes ([known issue](known-issues.md#controls-on-a-linux-wayland-desktop-or-in-gtk-4-apps-have-no-position)). GTK 4's check boxes take no action by ref ([known issue](known-issues.md#check-boxes-in-gtk-4-apps-cant-be-toggled-by-ref)).
 
 Your user-data runs before the desktop is installed. To undo what the image sets, as root in the guest: `rm /etc/apt/preferences.d/osmates-desktop` lets a screen locker install, and `systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target` brings sleep back.
 

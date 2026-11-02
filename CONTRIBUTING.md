@@ -184,7 +184,11 @@ from the catalog, with Xfce on X11, in about 25 minutes, and GNOME on Ubuntu 26.
 Wayland, from the plain images with the user-data fixtures in `Tests/OSMatesIntegrationTests/Fixtures`, about 45 minutes
 each, about 115 in all. Each creation downloads its packages from Debian's, Ubuntu's or Fedora's mirror. Its MCP rows
 read the screen with text recognition and click and type in the guest only, never on the Mac
-([ADR-0136](docs/adr/0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md)).
+([ADR-0136](docs/adr/0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md)). Its tree rows read and
+act on the desktops' controls over AT-SPI, about 10 minutes more on Xfce and 5 on each Wayland desktop
+([ADR-0146](docs/adr/0146-agents-read-a-linux-desktops-controls-through-at-spi-in-a-helper-that-runs-as-the-signed-in-user.md)).
+`OSMATES_LINUX_DESKTOP_ROWS=gnome` or `kde` runs one Wayland row, and `OSMATES_LINUX_DESKTOP_KEEP=1` keeps each row's
+machine, stopped, instead of deleting it, for runs that read it afterwards and then delete it.
 `IntegrationTests.WindowsImport` makes another app's Windows machine from a throwaway clone of the base
 `OSMATES_WINDOWS_BASE` names, with BitLocker protecting C: and the virtio drivers and the agent removed, deletes the
 clone before its import and the import at its end: a prepared VMDK folder with a VMX file, an unprepared `.hdd` folder,
