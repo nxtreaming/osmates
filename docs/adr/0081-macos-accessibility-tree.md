@@ -17,6 +17,12 @@
   start the next. That amendment also amends [ADR-0054](0054-keyboard-shortcuts-and-layouts.md) point 8: the
   worker's alert names the host's list the same way, Device Control and Data Access, since every host runs macOS 27
   or later.
+  Roadmap QA-10 measured `objc2-core-foundation` 0.3.2 for `cf.rs` on 2026-11-02 and kept `cf.rs`: the crate's
+  package has no license file, so the build stops ([ADR-0087](0087-open-source-notices-and-sbom.md) point 4), and
+  upstream does not plan one (madsmtm/objc2#836). Without default features it links only CoreFoundation and adds
+  `bitflags`, and it would replace about 280 lines; the read bounded by `MAX_UNITS` would stay. Nothing was ported, so
+  there is no size or `otool -L`. A release that carries its license files reopens the trial, with servo's
+  `core-foundation`, which carries them and was not measured.
 - Date: 2026-10-26
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`): the tests ADR-0058 lists for a fake tree, the UI
   Automation ones through `uia.rs`; its Windows tests (as LocalSystem and with `--ignored`) only compile here, in clippy
@@ -48,7 +54,9 @@
   `ToolSchemaTests.theElementToolsNameWindowsAndMacOS`. On guests: `IntegrationTests.MacOS` (`elementsOnMacOS`,
   `updatesKeepingTheGrant`, the lock and resize steps, `cloneIsAllowed`) from `OSMATES_MACOS_IPSW=latest`, and
   `IntegrationTests.Windows` (`agent`, `clipboard`, `elements`) on a clone of `winbase-dd8add0`, whose counts, times and
-  the day-0 probe's findings the group run adds here.
+  the day-0 probe's findings the group run adds here. Roadmap QA-10: `cargo tree` and `cargo metadata` on a scratch
+  copy of the agent's manifest with `objc2-core-foundation` 0.3.2 without default features, which added only
+  `bitflags` 2.13.2 and whose package holds no license file.
 
 ## Context
 

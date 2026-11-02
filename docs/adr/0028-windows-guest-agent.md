@@ -14,10 +14,17 @@
   Amended by [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md):
   `install` puts the agent's folder on the machine's `Path`, and the service serves `\\.\pipe\osmates-agent-host` for
   `osmates-agent host`.
+  Roadmap QA-10 measured `windows-service` 0.8.1 for the service control manager part of `service.rs` on 2026-11-02
+  and kept `service.rs`. The crate takes `windows-sys` 0.61, as the agent does, but adds three crates
+  (`windows-service`, `bitflags`, `widestring`; 24,064 lines of source) to replace about 130 of about 440 lines, and
+  lacks two things [ADR-0040](0040-guest-agent-updates-itself.md) point 8's restore uses: a reader for the service's
+  description, and a way to set back the command it read, which `change_config` quotes again.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.Windows` (opt-in), `USBSerialPortTests`, `GuestFileTests`, `FileMachineStoreTests`,
   `WindowsAnswerFileTests`, the agent's own tests; Windows 11 running commands, copying 50 MB each way and updating
-  its agent through itself
+  its agent through itself. Roadmap QA-10: `cargo tree` on a scratch copy of the agent's manifest with
+  `windows-service` 0.8.1, which showed one `windows-sys`, 0.61.2, with the features it had, and no crate that
+  compiles C
 
 ## Context
 
