@@ -34,10 +34,13 @@
   `anUpdateRegistersBothAgentsAgain`, `waitsForApprovalAndLeavesTheMarkers`),
   `MachineSettingsModelTests.setsStartsAtLoginAndSaysWhenTheLoginItemIsMissing`,
   `VirtualMachineToolboxPowerTests.saysWhenAMachineStartsAtLogin`; `MachineSettingsUITests.testPowerPaneStartsAtLogin`
-  and `LibraryUITests.testDetailShowsStartAtLogin` (compiled; run in `make uitest`). To come, one guest at a time in the
-  group run after the merge: `IntegrationTests.StartAtLogin` on a library Debian 13 machine, a throwaway clone of the
-  Windows suite's base and, when a macOS base is set, a clone of it; `IntegrationTests.Update`'s check that an update
-  starts nothing; and `IntegrationTests.ReleaseInstall`'s logout and login at its macOS guest's login window.
+  and `LibraryUITests.testDetailShowsStartAtLogin` (compiled; run in `make uitest`). Group runs 8 and 9:
+  `StartAtLogin.startsALinuxMachineAtLogin` on a library Debian 13 machine; in group run 9 on main `bcc43a5b`,
+  `Update.savesAStoppedMachineAndGoesBackToTheEarlierVersion`, where the new build's login job exited 0 after
+  2,336 ms, logged that it already ran in this login session, and the stopped machine stayed stopped. To come, one
+  guest at a time: `IntegrationTests.StartAtLogin` on a throwaway clone of the Windows suite's base and, when a macOS
+  base is set, a clone of it; and `IntegrationTests.ReleaseInstall`'s logout and login at its macOS guest's login
+  window.
 
 ## Context
 

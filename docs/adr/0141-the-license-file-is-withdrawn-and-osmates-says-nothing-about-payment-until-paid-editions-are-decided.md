@@ -1,7 +1,6 @@
 # ADR-0141: The license file is withdrawn, and OSMates says nothing about payment until paid editions are decided
 
-- Status: proposed. Roadmap RL-03. Accepted once `SettingsUITests` passes under `make uitest` and
-  `IntegrationTests.APIOutputs.theHostsOutputs` passes in the group run. Supersedes
+- Status: proposed. Roadmap RL-03. Accepted once `SettingsUITests` passes under `make uitest`. Supersedes
   [ADR-0095](0095-companies-pay-per-user-for-official-builds-and-a-license-file-locks-nothing.md), but for the Settings
   window that keeps the tab it shows, which point 4 restates. Amends:
   - [ADR-0006](0006-project-structure-and-tooling.md): `OSMates/Info.plist` holds no type of a license file, and
@@ -29,9 +28,10 @@
   `api.json` without `license`; `GuideTests` (`commandsAreInTheReference`, `everyPageIsInTheNavigation`,
   `siteLinksResolve`, `siteLinkProblemsAreTheSitesPages`), `ReferenceVocabularyTests`, `ThreatModelTests`,
   `APIBaselineTests` (no release to compare with); `git grep` for the withdrawn names finds only the third-party license
-  code, the ADRs' history and the roadmap's line on this item. Still to run:
-  `SettingsUITests.testAKeptTabThatIsGoneOpensGeneral` under `make uitest` (owner), and
-  `IntegrationTests.APIOutputs.theHostsOutputs` in the group run.
+  code, the ADRs' history and the roadmap's line on this item. Group run 9 on main `bcc43a5b`:
+  `IntegrationTests.APIOutputs.theHostsOutputs` passes with no `license` output; the built CLI exits 64 on
+  `osmates license`, and the app's Info.plist exports no type. Still to run:
+  `SettingsUITests.testAKeptTabThatIsGoneOpensGeneral` under `make uitest` (owner).
 
 ## Context
 
