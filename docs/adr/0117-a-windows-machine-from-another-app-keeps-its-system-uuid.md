@@ -39,6 +39,14 @@
   [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md): `vm import --check --json`
   prints `ImportSurvey` as the command's declared alternative, `vm_import`'s check gives it as structured content, and
   `--preparation-disc` takes no `--json`.
+  Points 1, 3, 6, 16 and 18 are amended by
+  [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
+  on 2026-11-03: an import is a Windows, Linux or macOS machine, told by its boot disk or, for an ASIF disk, by its
+  settings; the settings also give a Linux machine's MAC address, a macOS machine's platform files and the other disks,
+  which come along as `disk-2.img` and on; a disk another process locks is still open, a `*.vzvmsave` or `Data/vmstate`
+  is suspended, and layers beside a disk are refused; `notWindows`, `x64Windows` and `severalWindowsDisks` become
+  `nothingStarts`, `x86System` and `severalSystemDisks`. The OSMATES disc also holds Linux's agent, so
+  `WindowsAgentDisc` and `WindowsAgentDiscTests` are now `AgentDisc` and `AgentDiscTests`.
 - Date: 2026-10-31; amended on 2026-11-01 after review: the drop goes through ADR-0122's router, a resume's source
   must read as the same machine, the kept source moved behind a port, and the points below marked so. Amended again on
   2026-11-01: what stayed behind is kept with the machine and said after the import too (point 16), and a machine's
@@ -60,7 +68,7 @@
     agent only polls for OSMates' serial port.
   - Unit tests: `VMDKDescriptorTests`, `VMDKReaderTests`, `ExpandingImageTests`, `VMXFileTests`,
     `MachinePlistTests`, `MachineImportSurveyTests`, `ImageChildTests`, `ImportChildTests`, `WindowsBootTests`,
-    `UEFIBootOptionTests`, `MachineImportTests`, `WindowsAgentDiscTests`, `GuestToolsDiscTests`,
+    `UEFIBootOptionTests`, `MachineImportTests`, `AgentDiscTests`, `GuestToolsDiscTests`,
     `VirtualMachineSupervisorBringBackTests` (`anImportGetsItsDiscAtColdStartsUntilARunWithItsAgent`,
     `aResumeAfterTheAgentAnsweredKeepsTheDiscItWasSavedWith`, `aMemorySnapshotFromBeforeTheAgentRevertsWithTheDisc`,
     `anImportsAccountIsTheFirstWindowsUserItsAgentReports`, `anImportWhoseAgentNeverAnsweredIsToldOfTheDisc`,

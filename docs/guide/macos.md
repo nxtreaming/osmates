@@ -15,6 +15,21 @@ For macOS 27 or later, `--password-stdin` is required. The machine then boots on
 
 Remote Login stays off unless you pass `--remote-login`.
 
+## Move macOS from another app
+
+Bring a macOS machine over from another Mac app built on Virtualization.framework. OSMates reads a folder with `HardwareModel`, `MachineIdentifier`, `AuxiliaryStorage` and `Disk.img`, as Apple's sample code writes it, and a bundle whose `config.plist` has the Apple backend. Other layouts aren't read.
+
+```sh
+osmates vm import --check ~/Machines/VM.bundle
+echo "$PASSWORD" | osmates vm import ~/Machines/VM.bundle --password-stdin --user dat
+```
+
+- Your Mac must run the hardware model the machine was installed with; OSMates checks it before anything is copied.
+- The machine keeps its machine identifier. Don't run it in its app, or another copy of it here, while it runs: the one that starts second gets a new identity, and iCloud in it asks you to sign in again. `--new-identity` gives it a new identifier, and iCloud asks for your Apple Account again.
+- An ASIF disk converts with the rest; its size shows once converted. A suspended machine, or one with snapshot layers beside its disk, is refused until its app resumes and shuts it down, or merges them.
+- Its agent installs from My Shared Files: sign in and run OSMates Agent.pkg. macOS 12 doesn't mount that share; copy `OSMates Agent.pkg` from `OSMates.app/Contents/Resources/MacGuestTools` into the machine another way, such as a download or AirDrop, and run it there.
+- The password is optional, for `osmates vm sign-in`.
+
 ## Language, region, time zone and keyboard
 
 A new machine of macOS 27 or later starts in your Mac's languages, region and time zone, with your Mac's keyboard layouts from Apple, the one you used last selected. Choose others in the creator's Language & Region section, or when you create it:

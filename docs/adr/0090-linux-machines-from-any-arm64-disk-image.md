@@ -41,6 +41,11 @@
   - Point 10 is amended by [ADR-0136](0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md): a desktop
     template's parts join OSMates' part of the seed after the person's, and the desktop's set-up runs after their
     `runcmd`.
+  - Points 8 and 11 are amended by
+    [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
+    on 2026-11-03: an imported Linux disk passes the same boot check, its boot entry only refused with the command to
+    add the removable loader; `osmates-install` also runs from the OSMATES disc, finds its files beside itself when run
+    by that name, and without an account name touches no account.
 - Date: 2026-10-27
 - Evidence:
   - Unit tests: `DiskImageFormatTests`, `EFIBootCheckTests` (disks built in memory: GPT, MBR, hybrid MBR, logical

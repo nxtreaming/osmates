@@ -68,6 +68,10 @@
   describes `vm_create`, so only the CLI's help and `vm_create` speak of macOS's download.
   Point 10 is amended by [ADR-0136](0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md): the creator
   offers Debian 13 Desktop, whose display has no None and whose detail names the packages its creation downloads.
+  Point 11 is amended by
+  [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
+  on 2026-11-03: the creator's choice is From Another App…, whose form follows the system the survey found, and the
+  Machine menu and the library's context menu have Export Disk…, a save panel with the format and the disk.
 - Date: 2026-10-12
 - Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,

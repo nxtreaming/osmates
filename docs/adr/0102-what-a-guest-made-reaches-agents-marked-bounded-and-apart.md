@@ -43,9 +43,11 @@
   Point 3 is amended by [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md): JSON
   escapes U+2028 and U+2029 too, so a guest's string forges no line.
   The `tools/list` sizes and digests in its evidence are those after
-  [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)'s `vm_import` and
+  [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)'s `vm_import`,
   [ADR-0142](0142-element-reads-come-interactive-as-a-skeleton-or-as-changes-within-a-budget.md)'s `mode` and `since`
-  of `screen_elements`.
+  of `screen_elements`, and
+  [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)'s
+  `vm_import` for three systems with `user` and `other_disks`.
 - Date: 2026-10-28
 - Evidence: `HostTextTests`, `GuestMarkupTests`, `GuestFieldsTests`, `GuestTextTests`, `ServiceErrorTextTests`,
   `IPv6AddressTests`, `TrajectoryBuilderTests` (`marksAFailuresWords`), `VirtualMachineRunnerTests`
@@ -61,8 +63,8 @@
   (`cutsWhatGuestInfoNames`, `cutsAnAgentsErrorMessage`, `cutsAHellosErrorMessage`), `GuestAgentClientNetworkTests`;
   `IntegrationTests.GuestData` on a Debian 13 machine of the library and the Windows suite's `guest-data` step on a
   clone of `winbase-dd8add0`, both through `osmates mcp`. `tools/list` as a 2025-06-18 client gets it, which carries no
-  server version, is 57,521 bytes for the full profile (SHA-256
-  `df953757ca462ef59a947ac1156639de6a56ec327baad3d328ec71e4852e3887`), 44,966 for operator
+  server version, is 57,861 bytes for the full profile (SHA-256
+  `0842e759b88ce160975fe53f6f2007836e2a40b4c84ac31d9e406c7031e09b1c`), 44,966 for operator
   (`207a6f37e04dfe7c9cc560040afb8f8b325a88088cad44af6a8ec5b73b63e2f8`) and 15,208 for read-only
   (`279e3fdae7dac030888672ffec0751328ab11a0d6819b68485ca7e594b377d16`), the same bytes before and after the hostile
   guest. `MCPFuzzTests` with the `guest-data` target, whose seven seeds put a result together as the tools do, from a

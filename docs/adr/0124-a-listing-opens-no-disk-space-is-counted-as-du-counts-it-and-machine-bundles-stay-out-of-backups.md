@@ -15,6 +15,10 @@
   [ADR-0075](0075-disks-give-freed-blocks-back.md): `vm list`, the bundle and each snapshot get sizes. Amends point 9
   of [ADR-0079](0079-snapshots-and-machine-settings.md): `vm_snapshots` gives what each snapshot's files take, still
   not what deleting it frees, and `snapshot list` gives what deleting frees in GiB.
+  Amended by
+  [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
+  on 2026-11-03: the start's sweep also takes an export's clone, `.export-<job>.img`, left between its clone and its
+  unlink, and `vm info` lists each disk an import brought with what it takes.
 - Date: 2026-10-30
 - Evidence: `BundleSpaceTests` (`countsAllocatedAsDuDoes`, `countsLogicalAsTheSumOfSizes`, `givesEachSnapshotItsPart`,
   `skipsAnEntryThatWentAway`, `aSnapshotThatWentMidWalkLeavesTheRestCounted`, `anUnreadableFolderLeavesNoFigure`,

@@ -58,6 +58,12 @@
     and removes what it wrote.
   Point 2 is amended by [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md): the tool
   names an agent's errors keep run as `osmates agent call <tool>` on the command line.
+  Amended by
+  [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
+  on 2026-11-03: `ImportProblem` gains `nothingStarts`, `x86System`, `severalSystemDisks`, `linuxBootEntryOnly`,
+  `macOSFilesMissing` and `hardwareModelUnsupported`, and an unsupported disk's suggestion follows its detail;
+  `ServiceError.exportRefused` and `SpacePurpose.export` are new, and `guestAgentNeverAnswered` says whether the machine
+  was imported.
 - Date: 2026-10-28
 - Evidence: `ExplanationTextTests`, `ServiceWordsScanTests`, `ExplanationTests`, `ServiceErrorTextTests`,
   `MacOSSlotsTests`, `HostNetworkProblemTests`, `WindowsMediaTests`, `RestoreImageProblemTests`, `MacOSQueueTests`,
