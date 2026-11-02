@@ -133,10 +133,10 @@ enum AgentFramesFuzz {
 
 // The client in the worker over a connection to an agent whose answers the input gives: its hello, then each
 // request's reply, message or bytes, until the input ends and the agent hangs up. A program of calls as the host makes
-// them for one feature: guest info, files, a process, the clipboard's text and image, an accessibility tree, a tunnel,
-// shares, a disk's growth, a network check, USB controllers, the session, a drag, the keyboard's layout and Rosetta's
-// registration, then again as after a restore. Every call returns or throws ServiceError, and the input ends once the
-// connection closed and the agent's thread ended.
+// them for one feature: guest info, files, a process, the clipboard's text and image, an accessibility tree and the
+// worker's reads of it, a tunnel, shares, a disk's growth, a network check, USB controllers, the session, a drag, the
+// keyboard's layout and Rosetta's registration, then again as after a restore. Every call returns or throws
+// ServiceError, and the input ends once the connection closed and the agent's thread ended.
 enum AgentRepliesFuzz {
     typealias Message = GuestAgentChannel.Message
 
@@ -310,7 +310,13 @@ enum AgentRepliesFuzz {
         case .tree:
             [
                 Call(name: "accessibility/tree") {
-                    _ = try await $0.accessibilityTree(AccessibilityTreeRequest(), epoch: 1)
+                    let tree = try await $0.accessibilityTree(AccessibilityTreeRequest(), epoch: 1)
+                    // The worker's reads of a checked tree, and comparisons that pair, add, remove and change
+                    // (ADR-0142).
+                    let interactive = tree.interactive()
+                    let skeleton = tree.skeleton(depth: AccessibilityReadLimits.defaultSkeletonDepth)
+                    _ = tree.compared(with: interactive, since: "00000000")
+                    _ = skeleton.compared(with: tree, since: "00000000")
                 }
             ]
         case .tunnel:

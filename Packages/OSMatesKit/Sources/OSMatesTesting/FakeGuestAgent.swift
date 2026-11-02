@@ -1687,7 +1687,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             if let refusal = state.accessibility.refusal { throw refusal }
             state.accessibility.trees.append((request, epoch))
             state.accessibility.epoch = epoch
-            var tree = state.accessibility.tree
+            var tree = state.accessibility.tree.listing(for: request)
             if let display = state.accessibility.displays.first {
                 (tree.displayWidth, tree.displayHeight) = display
                 if state.accessibility.displays.count > 1 {
@@ -1763,6 +1763,39 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     private func checkConnected() throws {
         guard isConnected else { throw ServiceError.guestAgentUnavailable("The connection is closed.") }
+    }
+}
+
+extension AccessibilityTree {
+    // As the guest walks it: a ref's subtree from depth 0, and an element with children past the depth cut.
+    fileprivate func listing(for request: AccessibilityTreeRequest) -> AccessibilityTree {
+        guard request.scope == .element || elements.contains(where: { $0.depth > request.maximumDepth }) else {
+            return self
+        }
+        var tree = self
+        if request.scope == .element, let start = elements.firstIndex(where: { $0.ref == request.ref }) {
+            let top = elements[start].depth
+            let end = elements[(start + 1)...].firstIndex { $0.depth <= top } ?? elements.endIndex
+            tree.elements = elements[start..<end].map { element in
+                var element = element
+                element.depth -= top
+                return element
+            }
+        }
+        var listed: [AccessibilityElement] = []
+        for (index, element) in tree.elements.enumerated() where element.depth <= request.maximumDepth {
+            var element = element
+            let next = index + 1 < tree.elements.count ? tree.elements[index + 1] : nil
+            if element.depth == request.maximumDepth, let next, next.depth > element.depth {
+                element.isCut = true
+                tree.truncation = tree.truncation ?? .depth
+            }
+            listed.append(element)
+        }
+        tree.elements = listed
+        tree.listed = listed.count
+        tree.walked = max(tree.walked, listed.count)
+        return tree
     }
 }
 

@@ -279,7 +279,8 @@ extension DaemonReply {
         case .fileDigest(let digest): ["size": AuditValue(digest.size)]
         case .clipboardChunk(let chunk): ["bytes": AuditValue(chunk.data.count)]
         case .clipboardSequence(let sequence): ["sequence": AuditValue(sequence)]
-        case .accessibilityTree, .elementAction, .info, .session, .clipboardState, .done: [:]
+        case .accessibilityTree(let read): ["read": AuditValue(read.id)]
+        case .elementAction, .info, .session, .clipboardState, .done: [:]
         }
     }
 }

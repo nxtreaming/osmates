@@ -34,10 +34,12 @@ extension VirtualMachineToolboxTests {
         let result = try await harness.callTool("screen_elements", ["vm": "alpine"])
 
         let text = self.text(result)
+        let id = try #require(result["structuredContent"]?["read_id"]?.stringValue)
         #expect(
             text.contains(
-                "Elements of alpine at frame_id 5e0c9b21-1, boxes [x0, y0, x1, y1] in display coordinates, "
-                    + "scope focused: 3 listed of 9 walked in 84 ms:\n<guest-data source=\"elements\" bytes=\""),
+                "Elements of alpine at frame_id 5e0c9b21-1, boxes [x0, y0, x1, y1] in display coordinates, mode full, "
+                    + "read \(id), scope focused: 3 listed of 9 walked in 84 ms:\n<guest-data source=\"elements\" "
+                    + "bytes=\""),
             "\(text)")
         #expect(text.hasSuffix("\n</guest-data>"))
         #expect(
@@ -317,5 +319,259 @@ extension VirtualMachineToolboxTests {
                 && !VirtualMachineToolbox.allows(.readOnly, "element_action"))
         #expect(VirtualMachineToolbox.allows(.operator, "element_action"))
         #expect(VirtualMachineToolbox.allTools.map(\.name).filter { $0.contains("element") }.count == 2)
+    }
+
+    // MARK: - Modes and changes (ADR-0142)
+
+    func read(_ arguments: [String: JSONValue]) async throws -> JSONValue {
+        var arguments = arguments
+        arguments["vm"] = "alpine"
+        return try await harness.callTool("screen_elements", .object(arguments))
+    }
+
+    func readID(_ result: JSONValue) throws -> String {
+        try #require(result["structuredContent"]?["read_id"]?.stringValue, "\(text(result))")
+    }
+
+    func listed(_ result: JSONValue, _ key: String = "elements") -> [JSONValue] {
+        result["structuredContent"]?[key]?["guest_data"]?.arrayValue ?? []
+    }
+
+    static let regions = AccessibilityTree(
+        displayWidth: 1024, displayHeight: 768, scope: .focused,
+        elements: [
+            AccessibilityElement(
+                ref: "kqzxw1", depth: 0, role: .window, native: "Window", name: "Settings", actions: [.focus],
+                app: "ApplicationFrameHost.exe"),
+            AccessibilityElement(
+                ref: "kqzxw2", depth: 1, role: .group, native: "Pane", name: "Navigation", states: [.focusable],
+                actions: [.focus]),
+            AccessibilityElement(ref: "kqzxw3", depth: 2, role: .list, native: "List", name: "Pages"),
+            AccessibilityElement(
+                ref: "kqzxw4", depth: 3, role: .listitem, native: "ListItem", name: "System",
+                actions: [.select, .scrollIntoView]),
+            AccessibilityElement(
+                ref: "kqzxw5", depth: 3, role: .listitem, native: "ListItem", name: "Apps",
+                actions: [.select, .scrollIntoView]),
+            AccessibilityElement(
+                ref: "kqzxw6", depth: 3, role: .listitem, native: "ListItem", name: "Accounts",
+                actions: [.select, .scrollIntoView]),
+            AccessibilityElement(ref: "kqzxw7", depth: 1, role: .group, native: "Group", name: "Content"),
+            AccessibilityElement(
+                ref: "kqzxw8", depth: 2, role: .text, native: "Text", name: "Display", actions: [.scrollIntoView]),
+            AccessibilityElement(
+                ref: "kqzxw9", depth: 2, role: .button, native: "Button", name: "Apply", states: [.disabled],
+                actions: [.invoke]),
+        ], walked: 9, elapsed: .milliseconds(40))
+
+    @Test func listsInteractiveElementsAmongThemselves() async throws {
+        try await withElements(Self.regions)
+
+        let result = try await read(["mode": "interactive"])
+
+        let items = listed(result)
+        #expect(items.map { $0["ref"] } == ["kqzxw1", "kqzxw4", "kqzxw5", "kqzxw6", "kqzxw9"])
+        #expect(items.map { $0["depth"] } == [0, 1, 1, 1, 1])
+        #expect(result["structuredContent"]?["mode"] == "interactive" && result["structuredContent"]?["listed"] == 5)
+        let text = self.text(result)
+        #expect(text.contains("\n  button \"Apply\" ref kqzxw9 disabled actions invoke"), "\(text)")
+        #expect(!text.contains("Navigation") && !text.contains("\"Display\""), "\(text)")
+    }
+
+    @Test func aSkeletonCountsChildrenAndItsRefsReadFurther() async throws {
+        try await withElements(Self.regions)
+
+        let skeleton = try await read(["mode": "skeleton", "max_depth": 2])
+
+        #expect(control.guest.treeRequests.last?.request.maximumDepth == 3, "one level more than it shows")
+        let items = listed(skeleton)
+        #expect(items.map { $0["ref"] } == ["kqzxw1", "kqzxw2", "kqzxw3", "kqzxw7", "kqzxw8", "kqzxw9"])
+        #expect(items.map { $0["children"] } == [2, 1, 3, 2, 0, 0])
+        #expect(skeleton["structuredContent"]?["truncated"] == nil, "the depth cut is the skeleton's own")
+        let text = self.text(skeleton)
+        #expect(text.contains("\n    list \"Pages\" ref kqzxw3 3 children\n"), "\(text)")
+        #expect(text.contains("\n  group \"Navigation\" ref kqzxw2 focusable actions focus 1 child\n"), "\(text)")
+
+        let region = try await read(["scope": "element", "ref": "kqzxw3", "max_depth": 1])
+        let under = listed(region).filter { $0["depth"] == 1 }
+        #expect(under.count == 3 && listed(region).first?["ref"] == "kqzxw3")
+    }
+
+    @Test func sinceListsOnlyTheChanges() async throws {
+        try await withElements()
+        let first = try await read([:])
+        let id = try readID(first)
+        var tree = Self.elements
+        tree.elements[1].value = "bluetooth"
+        tree.elements.remove(at: 2)
+        tree.elements.append(
+            AccessibilityElement(
+                ref: "kqzxw4", depth: 1, role: .button, native: "Button", name: "Pair", actions: [.invoke]))
+        control.guest.accessibilityTree = tree
+
+        let changes = try await read(["since": .string(id)])
+
+        let structured = try #require(changes["structuredContent"])
+        let newID = try readID(changes)
+        #expect(newID != id && structured["since"] == .string(id) && structured["mode"] == "full")
+        #expect(structured["unchanged"] == 1)
+        let entries = listed(changes)
+        #expect(entries.map { $0["change"] } == ["changed", "added"])
+        #expect(entries.first?["fields"] == ["value"] && entries.first?["before"] == ["value": "display"])
+        #expect(entries.last?["ref"] == "kqzxw4" && entries.last?["fields"] == nil)
+        let removed = listed(changes, "removed")
+        #expect(removed.map { $0["ref"] } == ["kqzxw3"] && removed.first?["inside"] == 0)
+        let text = self.text(changes)
+        #expect(
+            text.contains("mode full, read \(newID), since \(id): 1 added, 1 changed, 1 removed, 1 unchanged; scope "),
+            "\(text)")
+        #expect(text.contains("; more changed than not, so a read without since may be smaller:\n"), "\(text)")
+        #expect(structured["since_truncated"] == nil)
+        #expect(
+            text.contains(
+                "\n~   textbox \"Search box, Find a setting\" value \"bluetooth\" ref kqzxw2 [300, 40, 816, 72] "
+                    + "focusable actions set_value, focus app \"SystemSettings.exe\" (was: value \"display\")\n"),
+            "\(text)")
+        #expect(text.contains("\n+   button \"Pair\" ref kqzxw4 actions invoke\n"), "\(text)")
+        #expect(text.contains("\n-   listitem \"Bluetooth & devices\" ref kqzxw3 [10, 200, 210, 240]"), "\(text)")
+        #expect(text.contains(" (0 inside)\n</guest-data>"), "\(text)")
+        #expect(control.guest.treeRequests.last?.request == AccessibilityTreeRequest(), "the first read's request")
+
+        let again = try await read(["since": .string(newID)])
+        #expect(self.text(again).hasSuffix(":\n(no changes)"), "\(self.text(again))")
+        #expect(!self.text(again).contains("more changed than not"), "\(self.text(again))")
+        #expect(
+            listed(again).isEmpty && listed(again, "removed").isEmpty && again["structuredContent"]?["unchanged"] == 3)
+    }
+
+    @Test func sinceTakesNoScopeOrLimits() async throws {
+        try await withElements()
+        let id = try readID(try await read([:]))
+        let asked = control.guest.treeRequests.count
+
+        for extra: [String: JSONValue] in [
+            ["scope": "screen"], ["ref": "kqzxw1"], ["max_depth": 3], ["max_elements": 500],
+            ["include_offscreen": false], ["mode": "full"],
+        ] {
+            let result = try await read(extra.merging(["since": .string(id)]) { $1 })
+            #expect(result["isError"] == true, "\(extra)")
+            #expect(text(result).contains("since reads again with that read's scope"), "\(text(result))")
+        }
+        for wrong: [String: JSONValue] in [
+            ["since": "3F9A0C21"], ["since": "3f9a0c2"], ["mode": "tree"], ["mode": "skeleton", "max_depth": 100],
+            ["since": 30_000_000], ["scope": 1], ["mode": false],
+        ] {
+            #expect(try await read(wrong)["isError"] == true, "\(wrong)")
+        }
+        #expect(control.guest.treeRequests.count == asked)
+        // A null is an argument not given.
+        let nulls = try await read([
+            "since": .string(id), "scope": .null, "mode": .null, "ref": .null, "max_depth": .null,
+        ])
+        #expect(nulls["structuredContent"]?["since"] == .string(id), "\(text(nulls))")
+        let plain = try await read(["since": .null, "scope": .null, "mode": .null])
+        #expect(plain["structuredContent"]?["mode"] == "full" && plain["structuredContent"]?["scope"] == "focused")
+        let timed = try await read(["since": .string(id), "timeout_seconds": 9, "coordinate_space": "normalized_1000"])
+        #expect(timed["isError"] != true && control.guest.treeRequests.last?.request.timeout == .seconds(9))
+    }
+
+    @Test func sinceSaysWhereTheEarlierReadStopped() async throws {
+        var stopped = Self.elements
+        stopped.elements.removeLast()
+        stopped.listed = 2
+        stopped.truncation = .time
+        try await withElements(stopped)
+        let id = try readID(try await read([:]))
+        control.guest.accessibilityTree = Self.elements
+
+        let result = try await read(["since": .string(id)])
+
+        #expect(result["structuredContent"]?["since_truncated"] == "time")
+        #expect(result["structuredContent"]?["truncated"] == nil)
+        #expect(
+            text(result).contains(
+                "; the earlier read stopped at the time limit, so elements past it may show as added or removed"),
+            "\(text(result))")
+        #expect(listed(result).map { $0["change"] } == ["added"])
+    }
+
+    @Test func aReadNoLongerKeptSaysToReadAgain() async throws {
+        try await withElements()
+
+        let result = try await read(["since": "3f9a0c21"])
+
+        #expect(result["isError"] == true)
+        #expect(result["structuredContent"]?["error"]?["code"] == "noSuchElementRead")
+        #expect(text(result).contains("Element read 3f9a0c21 cannot be compared with"), "\(text(result))")
+        #expect(text(result).contains("Read the elements again without naming an earlier read."))
+        #expect(control.guest.treeRequests.isEmpty)
+    }
+
+    @Test func resultsCarryReadIDAndMode() async throws {
+        try await withElements(Self.regions)
+        var ids: Set<String> = []
+
+        for mode in AccessibilityReadMode.allCases {
+            let result = try await read(["mode": .string(mode.rawValue)])
+            let id = try readID(result)
+            #expect(AccessibilityReadLimits.isReadID(id) && ids.insert(id).inserted)
+            #expect(result["structuredContent"]?["mode"] == .string(mode.rawValue))
+            #expect(text(result).contains(", mode \(mode.rawValue), read \(id), scope focused: "), "\(text(result))")
+        }
+        #expect(Set(control.elementReadIDs.suffix(3)) == ids, "each kept by the worker")
+    }
+
+    @Test func aCutResultHasNoReadID() async throws {
+        try await withElements(HostileGuest.tree(elements: 300, atTheLimits: true))
+
+        let result = try await read([:])
+
+        #expect(result["structuredContent"]?["truncated"] == "budget")
+        #expect(result["structuredContent"]?["read_id"] == nil && result["structuredContent"]?["mode"] == "full")
+        let header = String(self.text(result).prefix { $0 != "\n" })
+        #expect(header.contains("and no read_id, as the result was cut"), "\(header)")
+        #expect(header.contains("or read with mode interactive or skeleton"), "\(header)")
+        #expect(header.contains("display coordinates, mode full, scope focused: "), "\(header)")
+    }
+
+    // A changes read the budget cut is no base: the read before it still lists what the agent did not see.
+    @Test func aChangeCutByTheBudgetIsNotLost() async throws {
+        try await withElements()
+        let id = try readID(try await read([:]))
+        var grown = HostileGuest.tree(elements: 300, atTheLimits: true)
+        grown.elements =
+            Self.elements.elements
+            + grown.elements.map { element in
+                var element = element
+                element.depth += 1
+                return element
+            }
+        control.guest.accessibilityTree = grown
+
+        let cut = try await read(["since": .string(id)])
+        #expect(cut["structuredContent"]?["truncated"] == "budget" && cut["structuredContent"]?["read_id"] == nil)
+        let shown = listed(cut).count
+
+        let again = try await read(["since": .string(id)])
+        #expect(again["structuredContent"]?["since"] == .string(id))
+        #expect(listed(again).count == shown, "the same changes, from the same read")
+        #expect(listed(again).allSatisfy { $0["change"] == "added" })
+    }
+
+    @Test func beforeValuesAreEscapedAsNames() async throws {
+        var tree = Self.elements
+        tree.elements[1].value = "\u{1B}[2J\"quoted\" \u{202E}"
+        try await withElements(tree)
+        let id = try readID(try await read([:]))
+        tree.elements[1].value = "plain"
+        control.guest.accessibilityTree = tree
+
+        let result = try await read(["since": .string(id)])
+
+        let text = self.text(result)
+        #expect(text.contains(#"(was: value "\u{1b}[2J\"quoted\" \u{202e}")"#), "\(text)")
+        #expect(!text.unicodeScalars.contains { $0.value == 0x1B || $0.value == 0x202E })
+        let before = try #require(listed(result).first?["before"]?["value"]?.stringValue)
+        #expect(before == #"\u{1b}[2J"quoted" \u{202e}"#, "\(before)")
     }
 }

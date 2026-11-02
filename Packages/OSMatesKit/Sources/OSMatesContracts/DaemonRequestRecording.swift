@@ -40,7 +40,8 @@ extension DaemonRequest {
 }
 
 extension DaemonReply {
-    // A refusal or a question keeps nothing; a screenshot and a guest's tree are kept as they are.
+    // A refusal or a question keeps nothing; a screenshot and a guest's tree in its read's mode are kept as they are,
+    // and a read of changes keeps none, as its agent received no tree (ADR-0142).
     public var recorded: RecordedReply {
         switch auditOutcome(keepingText: false).0.result {
         case .refused, .asked: return .refused
@@ -49,7 +50,7 @@ extension DaemonReply {
         }
         switch self {
         case .screenshot(let screenshot): return .screenshot(screenshot)
-        case .guest(.accessibilityTree(let tree)): return .tree(tree)
+        case .guest(.accessibilityTree(let read)): return read.tree.map(RecordedReply.tree) ?? .ok
         default: return .ok
         }
     }

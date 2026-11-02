@@ -90,7 +90,8 @@ let package = Package(
             dependencies: ["OSMatesXPC", "OSMatesContracts", "OSMatesApplication", "OSMatesMCP", "OSMatesTesting"],
             resources: [.copy("Fixtures")]),
         .testTarget(
-            name: "OSMatesMCPTests", dependencies: ["OSMatesMCP", "OSMatesApplication", "OSMatesTesting"]),
+            name: "OSMatesMCPTests", dependencies: ["OSMatesMCP", "OSMatesApplication", "OSMatesTesting"],
+            resources: [.copy("Fixtures")]),
         .testTarget(
             name: "OSMatesClientsTests",
             dependencies: ["OSMatesClients", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),

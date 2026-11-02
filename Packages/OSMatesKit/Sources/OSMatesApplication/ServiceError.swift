@@ -65,6 +65,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case guestAccessibilityNotAllowed(MacAccessibilityPane?)
     // The ref names no element the guest holds now, and why (ADR-0058).
     case staleElement(ref: String, reason: String)
+    // A read id the worker no longer keeps, or that the asking session did not get (ADR-0142).
+    case noSuchElementRead(String)
     case noSuchJob(String)
     // A followed job someone cancelled, or the command's own Control-C (ADR-0031).
     case jobCancelled(JobID)
@@ -516,6 +518,13 @@ extension ServiceError: CustomStringConvertible {
                 problem: "Element \(host: ref) is no longer in the guest's accessibility tree: "
                     + "\(guest: Self.ending(reason)).",
                 suggestion: "Read the elements again.")
+        case .noSuchElementRead(let read):
+            Explanation(
+                problem: "Element read \(host: read) cannot be compared with: a machine keeps its last "
+                    + "\(AccessibilityReadLimits.kept) element reads, each for the session that made it, until 10 "
+                    + "minutes pass without an element request, its display changes size or its guest agent connects "
+                    + "again.",
+                suggestion: "Read the elements again without naming an earlier read.")
         case .noSuchJob(let job):
             Self.said("There is no job \(job); jobs are kept for an hour after they end, and until osmatesd restarts.")
         case .jobCancelled(let job):

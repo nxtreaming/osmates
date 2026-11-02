@@ -2345,7 +2345,7 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "focused: the window with the focus and its menus and popups; screen: every window.",
+                "abstract": "focused, the default: the window with the focus and its menus and popups; screen: every window.",
                 "allValues": [
                   "focused",
                   "screen"
@@ -2358,7 +2358,6 @@
                     ]
                   }
                 },
-                "defaultValue": "focused",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -2396,8 +2395,7 @@
                 "valueName": "ref"
               },
               {
-                "abstract": "Levels to read, 1 to 100.",
-                "defaultValue": "30",
+                "abstract": "Levels to read, 1 to 100; 30 by default. With --mode skeleton 1 to 99, 3 by default.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -2416,8 +2414,7 @@
                 "valueName": "depth"
               },
               {
-                "abstract": "Elements to read at most, also those not listed, 1 to 2000.",
-                "defaultValue": "500",
+                "abstract": "Elements to read at most, also those not listed, 1 to 2000; 500 by default.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -2453,6 +2450,58 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "offscreen"
+              },
+              {
+                "abstract": "full, the default: every element; interactive: windows, the focused element and those that take an action other than focus and scroll-into-view; skeleton: the first levels, each element with its count of children.",
+                "allValues": [
+                  "full",
+                  "interactive",
+                  "skeleton"
+                ],
+                "completionKind": {
+                  "list": {
+                    "values": [
+                      "full",
+                      "interactive",
+                      "skeleton"
+                    ]
+                  }
+                },
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "mode"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "mode"
+                },
+                "shouldDisplay": true,
+                "valueName": "mode"
+              },
+              {
+                "abstract": "A read id: list only what was added, removed or changed since that read, read again with its scope, mode and limits.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "since"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "since"
+                },
+                "shouldDisplay": true,
+                "valueName": "since"
               },
               {
                 "abstract": "Seconds the guest may take, 1 to 20.",
@@ -2495,7 +2544,7 @@
               }
             ],
             "commandName": "elements",
-            "discussion": "Each line is an element, indented by depth: its role, name, value, ref, box [x0, y0, x1, y1], states and actions. Refs are new at every read; act on them with `osmates vm act`. The guest's text is printed with its control characters escaped. Windows reads them through UI Automation, macOS through AX once a person at the machine allows OSMates Agent in its Privacy & Security settings, which clones of the machine keep.",
+            "discussion": "Each line is an element, indented by depth: its role, name, value, ref, box [x0, y0, x1, y1], states and actions. Refs are new at every read; act on them with `osmates vm act`. --mode interactive lists what takes an action, --mode skeleton 3 levels with each element's count of children, whose refs read further with --ref, and --since a read id lists only what changed since that read: + added, ~ changed, - removed. The guest's text is printed with its control characters escaped. Windows reads them through UI Automation, macOS through AX once a person at the machine allows OSMates Agent in its Privacy & Security settings, which clones of the machine keep.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -5490,7 +5539,7 @@
                 "valueName": "ref"
               },
               {
-                "abstract": "30 by default.",
+                "abstract": "30 by default. With --mode skeleton 3 by default, at most 99.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -5545,6 +5594,44 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "include-offscreen"
+              },
+              {
+                "abstract": "full (the default); interactive: windows, the focused element and those that take an action other than focus and scroll_into_view; skeleton: 3 levels by default, each element with its count of children.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "mode"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "mode"
+                },
+                "shouldDisplay": true,
+                "valueName": "mode"
+              },
+              {
+                "abstract": "A read_id this session got: list only what was added, removed or changed since that read, read again with its scope, mode and limits.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "since"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "since"
+                },
+                "shouldDisplay": true,
+                "valueName": "since"
               },
               {
                 "abstract": "display (the default), screenshot or normalized_1000.",

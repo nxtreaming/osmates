@@ -25,6 +25,8 @@ extension IntegrationTests.Windows {
         // AG-06 leaves a Notepad open with what it pasted.
         _ = try? environment.exec(name, ["taskkill.exe", "/f", "/im", "Notepad.exe"])
 
+        try await readsLean(name, in: environment)
+
         // Notepad: its document takes the value, which the next read and the screen show inside its box.
         // notepad.exe as the job's own program leaves no Notepad running, so the shell starts it.
         _ = try environment.exec(
@@ -179,5 +181,64 @@ extension IntegrationTests.Windows {
             try await environment.eventually(timeout: .seconds(30)) {
                 !(try isRunning("winver.exe", in: name, environment))
             }, "the elevated program outlived its job")
+    }
+
+    // Every File Explorer window of the user, without ending the shell that taskkill would end with them.
+    static let closesExplorer = [
+        "powershell.exe", "-NoProfile", "-Command",
+        "(New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Quit() }",
+    ]
+
+    // AG-26: File Explorer at This PC and Settings at its home, in each mode and as changes (ADR-0142).
+    func readsLean(_ name: String, in environment: IntegrationEnvironment) async throws {
+        let session = try MCPSession(environment: environment, machine: name)
+        defer { session.close() }
+        let lean = LeanElementReads(environment: environment, machine: name, session: session)
+        _ = try? environment.exec(name, Self.closesExplorer, options: ["--desktop"])
+        defer { _ = try? environment.exec(name, Self.closesExplorer, options: ["--desktop"]) }
+
+        // The base labels its C: volume Windows, so This PC lists "Windows (C:)".
+        func drive(_ tree: AccessibilityTree) -> AccessibilityElement? {
+            tree.window(of: "explorer.exe")?.first {
+                $0.role == .listitem && $0.name.hasSuffix("(C:)") && $0.actions.contains(.select)
+            }
+        }
+        // explorer.exe hands the window to the shell and exits 1.
+        _ = try environment.exec(name, ["explorer.exe", "shell:MyComputerFolder"], options: ["--desktop"])
+        var read = try environment.elements(of: name)
+        #expect(
+            try await environment.eventually(timeout: .seconds(45)) {
+                read = try environment.elements(of: name)
+                return drive(read.tree) != nil
+            }, "This PC's C: drive: \(read.tree.elements.prefix(10))")
+        try await lean.check("this-pc") { tree in
+            let item = try #require(drive(tree), "the C: drive")
+            let selected = try environment.act(name, item.ref, "select")
+            #expect(selected.hasPrefix("Verified"), "\(selected)")
+            return { changes in
+                changes.entries.contains { $0.element.name == item.name && $0.fields.contains(.states) }
+            }
+        }
+        _ = try? environment.exec(name, Self.closesExplorer, options: ["--desktop"])
+
+        _ = try? environment.exec(name, ["taskkill.exe", "/f", "/im", "SystemSettings.exe"])
+        defer { _ = try? environment.exec(name, ["taskkill.exe", "/f", "/im", "SystemSettings.exe"]) }
+        func search(_ tree: AccessibilityTree) -> AccessibilityElement? {
+            tree.elements.first { $0.role == .textbox && $0.name.hasPrefix("Search box") }
+        }
+        _ = try environment.exec(name, ["explorer.exe", "ms-settings:"], options: ["--desktop"])
+        #expect(
+            try await environment.eventually(timeout: .seconds(30)) {
+                read = try environment.elements(of: name)
+                return search(read.tree) != nil
+            }, "Settings' search box: \(read.tree.elements.prefix(10))")
+        try await lean.check("settings") { tree in
+            let box = try #require(search(tree), "the search box")
+            let set = try environment.act(name, box.ref, "set-value", "display")
+            #expect(set.hasPrefix("Verified"), "\(set)")
+            return { changes in
+                changes.entries.contains { $0.element.name == box.name && $0.fields.contains(.value) }
+            }
+        }
     }
 }

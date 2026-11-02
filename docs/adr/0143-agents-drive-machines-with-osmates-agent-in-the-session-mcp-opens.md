@@ -30,6 +30,9 @@
   - the last consequence of [ADR-0047](0047-library-window-and-machine-creator.md): the skill no longer describes
     `vm_create`.
   Point 5 of ADR-0120 is kept (point 14).
+  Point 7 is amended by [ADR-0142](0142-element-reads-come-interactive-as-a-skeleton-or-as-changes-within-a-budget.md):
+  what `osmatesd` holds for a session includes the ids of the element reads it got, in `AgentAccess` beside its
+  processes and jobs, so every command of the session may compare with them.
 - Date: 2026-11-02
 - Evidence: `AgentAccessTests` (`aCommandSessionIsTheClientsProcess`, `aCommandSessionEndsWithItsClient`,
   `anUnidentifiedCommandIsRefused`, `aHelloFromAnotherProgramIsRefused`, `anEndedSessionActsOnNothing`,

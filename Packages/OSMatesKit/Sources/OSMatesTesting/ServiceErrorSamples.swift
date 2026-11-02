@@ -83,6 +83,7 @@ public enum ServiceErrorSamples {
         case .guestPromptShows: [.guestPromptShows(machine: machine, user: user)]
         case .guestAccessibilityNotAllowed: [.guestAccessibilityNotAllowed(.accessibility)]
         case .staleElement: [.staleElement(ref: "kqzxw41", reason: "the window closed")]
+        case .noSuchElementRead: [.noSuchElementRead("3f9a0c21")]
         case .noSuchJob: [.noSuchJob(job.description)]
         case .jobCancelled: [.jobCancelled(job)]
         case .noSuchRecording: [.noSuchRecording("r-1")]

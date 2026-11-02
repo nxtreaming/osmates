@@ -28,10 +28,12 @@ public actor AgentAccess {
         var subject: ApprovalSubject
     }
 
-    // What a session started, which only it follows, feeds, signals and cancels, whichever connection asks (ADR-0143).
+    // What a session started, which only it follows, feeds, signals and cancels, whichever connection asks (ADR-0143),
+    // and the ids of the element reads it got, the last of each machine, which only it compares with (ADR-0142).
     private struct SessionWork {
         var processes: Set<String> = []
         var jobs: Set<JobID> = []
+        var reads: [VirtualMachineID: [String]] = [:]
     }
 
     private let store: any PermissionStore
@@ -185,6 +187,17 @@ public actor AgentAccess {
 
     public func owns(_ job: JobID, by session: AgentSession) -> Bool {
         work[session.process]?.jobs.contains(job) ?? false
+    }
+
+    public func received(read: String, on machine: VirtualMachineID, by session: AgentSession) {
+        guard sessions[session.process] != nil else { return }
+        var reads = work[session.process]?.reads[machine] ?? []
+        reads.append(read)
+        work[session.process, default: SessionWork()].reads[machine] = Array(reads.suffix(AccessibilityReadLimits.kept))
+    }
+
+    public func got(read: String, on machine: VirtualMachineID, by session: AgentSession) -> Bool {
+        work[session.process]?.reads[machine]?.contains(read) ?? false
     }
 
     // The narrower of the session's own profile and the one the person set for its client, read at each call

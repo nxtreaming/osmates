@@ -11,6 +11,12 @@
   UI Automation's rules moved to `uia.rs`.
   [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md) adds that `screen_elements` stops
   listing at a result's 32 KiB of the guest's text, as `budget`, and cuts its structured strings as its text does.
+  Points 8, 10 and 12 are amended by
+  [ADR-0142](0142-element-reads-come-interactive-as-a-skeleton-or-as-changes-within-a-budget.md): the guest's methods
+  and refs stay as they are; the host compares two reads by role, native type, name and id to list what changed, never
+  to name an element; the machine's worker keeps its last 8 reads and answers interactive, skeleton and changes reads,
+  each with a `read_id`; `screen_elements` takes `mode` and `since`, `osmates vm elements` and `osmates agent elements`
+  `--mode` and `--since`.
 - Date: 2026-10-17
 - Evidence: the agent's tests on a fake tree (`cd osmates-agent && cargo test`:
   `lists_a_window_in_preorder_with_refs_and_boxes`, `a_deep_tree_is_flat_and_cut_at_its_depth`,

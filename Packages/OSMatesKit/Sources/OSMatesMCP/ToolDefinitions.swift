@@ -766,9 +766,20 @@ extension VirtualMachineToolbox {
                             + "front to back. element: the subtree of ref.",
                         ["focused", "screen", "element"]),
                     "ref": string("With scope element: the ref whose subtree to read."),
-                    "max_depth": integer("Default 30.", 1...100),
+                    "max_depth": integer("Default 30. With mode skeleton default 3, at most 99.", 1...100),
                     "max_elements": integer("Every element read counts, also unlisted ones; default 500.", 1...2000),
                     "include_offscreen": boolean("List elements scrolled or collapsed out of view; default false."),
+                    "mode": string(
+                        "full (default): every element listed. interactive: windows, the focused element and the "
+                            + "elements that take an action other than focus and scroll_into_view, nested as they "
+                            + "sit. skeleton: max_depth levels, 3 by default, each element with its count of "
+                            + "children; read further with scope element and its ref.",
+                        AccessibilityReadMode.allCases.map(\.rawValue)),
+                    "since": string(
+                        "A read_id this session got: list only the elements added, removed or changed since then, "
+                            + "read again with that read's scope, mode and limits, so leave those out. Unchanged "
+                            + "elements keep their earlier refs. A machine keeps its last 8 reads, until 10 minutes "
+                            + "pass without an element request."),
                     "coordinate_space": coordinateSpace, "screenshot_width": screenshotWidth,
                     "timeout_seconds": elementTimeout,
                 ], required: ["vm"]),

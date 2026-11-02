@@ -196,7 +196,7 @@ The tools cover machines, snapshots, programs, files, workspaces and the clipboa
 - Computer-use actions from Anthropic, OpenAI or Gemini go straight into `input_actions`. Each result says verified, unverified or failed.
 - An agent passes the `frame_id` of the screenshot its coordinates come from. Once the display has shown another size, or the machine started again, its clicks are refused instead of landing in the wrong place, and it takes a new screenshot.
 - Verified means the screen changed. Unverified means the input arrived but the screen didn't change within a second.
-- In a Windows or macOS guest, `screen_elements` lists the controls of its windows, with refs and boxes. `element_action` acts on a ref.
+- In a Windows or macOS guest, `screen_elements` lists the controls of its windows, with refs and boxes. `element_action` acts on a ref. `mode` `interactive` lists only what takes an action, `skeleton` the first levels with their counts of children, and `since` a `read_id` only what changed since that read. A full read of a large window can come cut at 32 KiB, without a `read_id`.
 - A long call waits up to its `wait_seconds`, 20 by default and at most 30, then comes back as a job.
 - An error result says what failed and what to do, in its text and as `error.message`. Its `error` lists `actions`: the calls that may fix it, with the arguments the agent gives itself as `needs`. One marked `destructive` discards something, such as saved memory, so agents run it only when you asked.
 - A macOS machine's `vm_start` and `vm_run` wait while two macOS machines run, and the job's progress says for which. `queue: false` refuses instead.

@@ -170,7 +170,6 @@ struct AgentReadText: AgentToolCommand {
     }
 }
 
-// The options AG-26 adds to screen_elements go here as it adds them.
 struct AgentElements: AgentToolCommand {
     static let configuration = CommandConfiguration(
         commandName: "elements", abstract: "List the controls on the screen, with refs and boxes, in Windows and macOS."
@@ -185,7 +184,7 @@ struct AgentElements: AgentToolCommand {
     @Option(help: "With --scope element: the ref whose subtree to read.")
     var ref: String?
 
-    @Option(help: "30 by default.")
+    @Option(help: "30 by default. With --mode skeleton 3 by default, at most 99.")
     var maxDepth: Int?
 
     @Option(help: "Every element read counts, also unlisted ones; 500 by default.")
@@ -193,6 +192,20 @@ struct AgentElements: AgentToolCommand {
 
     @Flag(help: "List elements scrolled or collapsed out of view.")
     var includeOffscreen = false
+
+    @Option(
+        help: """
+            full (the default); interactive: windows, the focused element and those that take an action other than \
+            focus and scroll_into_view; skeleton: 3 levels by default, each element with its count of children.
+            """)
+    var mode: String?
+
+    @Option(
+        help: """
+            A read_id this session got: list only what was added, removed or changed since that read, read again \
+            with its scope, mode and limits.
+            """)
+    var since: String?
 
     @OptionGroup var coordinates: AgentCoordinates
 
@@ -206,7 +219,8 @@ struct AgentElements: AgentToolCommand {
             "screen_elements",
             AgentCommandLine.elements(
                 target.machine, scope: scope, ref: ref, maxDepth: maxDepth, maxElements: maxElements,
-                includeOffscreen: includeOffscreen, coordinates: coordinates.value, timeoutSeconds: timeoutSeconds)
+                includeOffscreen: includeOffscreen, mode: mode, since: since, coordinates: coordinates.value,
+                timeoutSeconds: timeoutSeconds)
         )
     }
 }

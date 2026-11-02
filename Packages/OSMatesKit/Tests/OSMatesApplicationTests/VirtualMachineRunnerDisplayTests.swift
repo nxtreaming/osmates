@@ -34,7 +34,8 @@ import Testing
     func running(
         _ spec: VirtualMachineSpec = spec(), guestStep: Duration = .seconds(2),
         shownWithin: Duration = .milliseconds(300), heartbeat: Duration = .milliseconds(20),
-        gpuDrawsAfterLogin: Duration = .seconds(10), prepare: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
+        gpuDrawsAfterLogin: Duration = .seconds(10), prepare: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in },
+        programClock: @escaping @Sendable () -> SuspendingClock.Instant = { .now }
     ) async throws -> (runner: VirtualMachineRunner, coordinator: FakeWorkerCoordinator, run: Task<Void, Never>) {
         let system = spec.guestSystem ?? .linux
         engine.prepareGuest = { guest in
@@ -48,7 +49,8 @@ import Testing
             retryDelays: [.milliseconds(1)],
             timing: VirtualMachineRunner.Timing(
                 guestAgentWait: .seconds(5), heartbeatInterval: heartbeat, heartbeatTimeout: .milliseconds(200),
-                agentLostAfter: .seconds(10), unresponsiveAfter: .seconds(20), displayGuestStep: guestStep,
+                programClock: programClock, agentLostAfter: .seconds(10), unresponsiveAfter: .seconds(20),
+                displayGuestStep: guestStep,
                 displayShownWithin: shownWithin, gpuDrawsAfterLogin: gpuDrawsAfterLogin),
             guestAgents: .success(FakeGuestAgent.packages), log: { line in log.lines.withLock { $0.append(line) } })
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }

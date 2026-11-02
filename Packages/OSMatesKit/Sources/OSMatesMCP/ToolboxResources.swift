@@ -231,9 +231,12 @@ extension VirtualMachineToolbox {
         - In Windows and macOS, `screen_elements` lists the window with the focus as controls with roles, names, \
         values, refs and boxes, which is exacter than pixels for buttons, fields, lists and menus; `element_action` \
         invokes, toggles, expands, selects, sets a value or focuses one by its ref, without keys or clicks. Refs are \
-        new at every read; read again after the window changes. A canvas, a game or a drag still needs \
-        `input_actions`. macOS asks a person once per machine to allow OSMates Agent, and clones keep it; until then \
-        the call fails saying so, and you leave macOS's request on the screen to the person.
+        new at every read; read again after the window changes, with `since` the last `read_id` to list only what \
+        was added, removed or changed, whose unchanged elements keep their refs. Read `mode` `interactive` to act, \
+        and `skeleton` to find a region, then read it with `scope` `element` and its ref. A full read of a large \
+        window can come cut at 32 KiB, without a `read_id`. A canvas, a game or a drag still needs `input_actions`. \
+        macOS asks a person once per machine to allow OSMates Agent, and clones keep it; until then the call fails \
+        saying so, and you leave macOS's request on the screen to the person.
         - `vm_sign_in` types the account's password at a login or lock screen; you never see the password.
 
         ## The guest's clipboard

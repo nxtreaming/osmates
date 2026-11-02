@@ -718,6 +718,40 @@ import Testing
             .startProcess(GuestProcessRequest(["sleep", "5"]), id: id, again: true), in: machine.id)
     }
 
+    func read(_ gate: some VirtualMachineService, _ request: AccessibilityReadRequest, on machine: VirtualMachineID)
+        async throws -> AccessibilityRead
+    {
+        guard case .accessibilityTree(let read) = try await gate.guest(.accessibilityTree(request), in: machine) else {
+            throw TestFailure(description: "no read")
+        }
+        return read
+    }
+
+    // Another session's read holds the screen as it was, perhaps before this session's grant (ADR-0142).
+    @Test func aSessionComparesOnlyWithItsOwnReads() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine)
+        try await world.grant([.observe], on: .machine("dev"), for: .always)
+        let gate = world.gate(try await world.session())
+        let other = world.gate(try await world.session(600))
+        let first = try await read(gate, .tree(AccessibilityTreeRequest(), mode: .full), on: machine.id)
+        let asked = world.control.guest.treeRequests.count
+
+        await #expect(throws: ServiceError.noSuchElementRead(first.id)) {
+            try await read(other, .changes(since: first.id, timeout: .seconds(5)), on: machine.id)
+        }
+        #expect(world.control.guest.treeRequests.count == asked, "the worker is not asked")
+
+        let own = try await read(gate, .changes(since: first.id, timeout: .seconds(5)), on: machine.id)
+        #expect(own.changes?.since == first.id)
+        let persons = try await read(
+            world.supervisor, .changes(since: own.id, timeout: .seconds(5)), on: machine.id)
+        #expect(persons.changes?.since == own.id, "the person's command line names any kept read")
+        await #expect(throws: ServiceError.noSuchElementRead(persons.id)) {
+            try await read(gate, .changes(since: persons.id, timeout: .seconds(5)), on: machine.id)
+        }
+    }
+
     @Test func listsJobsOfObservedMachinesAndCancelsOnlyItsOwn() async throws {
         let machine = try await world.machine()
         try await world.run(machine)

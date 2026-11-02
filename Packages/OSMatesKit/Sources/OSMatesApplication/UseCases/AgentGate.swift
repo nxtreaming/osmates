@@ -176,6 +176,12 @@ extension AgentGate: VirtualMachineService {
             guard await access.owns(process, on: id, by: session) else {
                 throw ServiceError.notThisSessionsProcess(process)
             }
+        // An earlier read holds the screen as it was, which another session may not have been allowed to see
+        // (ADR-0142).
+        case .accessibilityTree(.changes(let since, _)):
+            guard await access.got(read: since, on: id, by: session) else {
+                throw ServiceError.noSuchElementRead(since)
+            }
         default:
             break
         }
@@ -184,7 +190,11 @@ extension AgentGate: VirtualMachineService {
         if case .startProcess(_, let process, false) = request {
             await access.started(process, on: id, by: session)
         }
-        return try await supervisor.guest(request, in: id)
+        let reply = try await supervisor.guest(request, in: id)
+        if case .accessibilityTree(let read) = reply {
+            await access.received(read: read.id, on: id, by: session)
+        }
+        return reply
     }
 
     public func waitForGuestAgent(of id: VirtualMachineID, upTo wait: Duration) async throws -> GuestAgentWait {

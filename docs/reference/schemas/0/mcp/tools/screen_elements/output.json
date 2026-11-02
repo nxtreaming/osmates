@@ -1,5 +1,20 @@
 {
   "$defs": {
+    "AccessibilityChange.Kind": {
+      "enum": [
+        "added",
+        "changed"
+      ],
+      "type": "string"
+    },
+    "AccessibilityReadMode": {
+      "enum": [
+        "full",
+        "interactive",
+        "skeleton"
+      ],
+      "type": "string"
+    },
     "AccessibilityRole": {
       "enum": [
         "button",
@@ -110,6 +125,57 @@
               "app": {
                 "type": "string"
               },
+              "before": {
+                "properties": {
+                  "actions": {
+                    "items": {
+                      "enum": [
+                        "invoke",
+                        "toggle",
+                        "expand",
+                        "collapse",
+                        "select",
+                        "set_value",
+                        "focus",
+                        "scroll_into_view"
+                      ],
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "app": {
+                    "type": "string"
+                  },
+                  "box": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "maxItems": 4,
+                    "minItems": 4,
+                    "type": "array"
+                  },
+                  "children": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "cut": {
+                    "type": "boolean"
+                  },
+                  "states": {
+                    "items": {
+                      "$ref": "#/$defs/AccessibilityState"
+                    },
+                    "type": "array"
+                  },
+                  "value": {
+                    "type": "string"
+                  },
+                  "value_cut": {
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              },
               "box": {
                 "items": {
                   "type": "integer"
@@ -118,12 +184,35 @@
                 "minItems": 4,
                 "type": "array"
               },
+              "change": {
+                "$ref": "#/$defs/AccessibilityChange.Kind"
+              },
+              "children": {
+                "minimum": 0,
+                "type": "integer"
+              },
               "cut": {
                 "type": "boolean"
               },
               "depth": {
                 "minimum": 0,
                 "type": "integer"
+              },
+              "fields": {
+                "items": {
+                  "enum": [
+                    "value",
+                    "value_cut",
+                    "box",
+                    "states",
+                    "actions",
+                    "app",
+                    "cut",
+                    "children"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
               },
               "id": {
                 "type": "string"
@@ -179,8 +268,121 @@
       "minimum": 0,
       "type": "integer"
     },
+    "mode": {
+      "$ref": "#/$defs/AccessibilityReadMode"
+    },
+    "read_id": {
+      "type": "string"
+    },
+    "removed": {
+      "properties": {
+        "guest_data": {
+          "items": {
+            "properties": {
+              "actions": {
+                "items": {
+                  "enum": [
+                    "invoke",
+                    "toggle",
+                    "expand",
+                    "collapse",
+                    "select",
+                    "set_value",
+                    "focus",
+                    "scroll_into_view"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "app": {
+                "type": "string"
+              },
+              "box": {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              "children": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "cut": {
+                "type": "boolean"
+              },
+              "depth": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "type": "string"
+              },
+              "inside": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "native": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/$defs/AccessibilityRole"
+              },
+              "states": {
+                "items": {
+                  "$ref": "#/$defs/AccessibilityState"
+                },
+                "type": "array"
+              },
+              "value": {
+                "type": "string"
+              },
+              "value_cut": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "actions",
+              "depth",
+              "inside",
+              "name",
+              "native",
+              "ref",
+              "role",
+              "states"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "guest_data"
+      ],
+      "type": "object"
+    },
     "scope": {
       "$ref": "#/$defs/AccessibilityScope"
+    },
+    "since": {
+      "type": "string"
+    },
+    "since_truncated": {
+      "enum": [
+        "depth",
+        "elements",
+        "time",
+        "size"
+      ],
+      "type": "string"
     },
     "truncated": {
       "enum": [
@@ -191,6 +393,10 @@
         "size"
       ],
       "type": "string"
+    },
+    "unchanged": {
+      "minimum": 0,
+      "type": "integer"
     },
     "walked": {
       "minimum": 0,
@@ -203,6 +409,7 @@
     "elements",
     "frame_id",
     "listed",
+    "mode",
     "scope",
     "walked"
   ],

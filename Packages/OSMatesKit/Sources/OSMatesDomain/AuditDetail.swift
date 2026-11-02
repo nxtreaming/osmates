@@ -445,7 +445,9 @@ public enum AuditDetail {
                 "textBytes": AuditValue(set.text?.length ?? 0), "imageBytes": AuditValue(set.png?.length ?? 0),
                 "files": AuditValue(set.files?.count ?? 0),
             ]
-        case .accessibilityTree(let tree): ["scope": AuditValue(String(describing: tree.scope))]
+        case .accessibilityTree(.tree(let tree, let mode)):
+            ["scope": AuditValue(String(describing: tree.scope)), "mode": AuditValue(mode.rawValue)]
+        case .accessibilityTree(.changes(let since, _)): ["since": AuditValue(since)]
         case .elementAction(let action):
             ["ref": AuditValue(action.ref), "action": AuditValue(String(describing: action.kind))]
                 .merging(action.value.map { ["valueCharacters": AuditValue($0.count)] } ?? [:]) { _, new in new }

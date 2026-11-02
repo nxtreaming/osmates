@@ -134,13 +134,24 @@ public enum ToolOutputs {
                 ["method": .enumeration(["keys", "paste"]), "verification": try parts.plain(Verification.self)],
                 required: ["method", "verification"])
         case "screen_elements":
+            let truncations = JSONSchema.enumeration(AccessibilityTruncation.allCases.map(\.rawValue))
             root = .object(
                 [
                     "frame_id": .string, "coordinate_space": Self.coordinateSpace,
                     "scope": try parts.plain(AccessibilityScope.self), "walked": .unsigned, "listed": .unsigned,
-                    "elapsed_ms": .unsigned, "elements": Self.guestData(.array(try parts.element())),
+                    "elapsed_ms": .unsigned, "elements": Self.guestData(.array(try parts.readElement())),
                     "truncated": .enumeration(["budget"] + AccessibilityTruncation.allCases.map(\.rawValue)),
-                ], required: ["frame_id", "coordinate_space", "scope", "walked", "listed", "elapsed_ms", "elements"])
+                    "read_id": .string, "mode": try parts.plain(AccessibilityReadMode.self), "since": .string,
+                    "removed": Self.guestData(
+                        .array(
+                            try parts.element().adding("children", .unsigned, required: false)
+                                .adding("inside", .unsigned, required: true))),
+                    "unchanged": .unsigned, "since_truncated": truncations,
+                ],
+                required: [
+                    "frame_id", "coordinate_space", "scope", "walked", "listed", "elapsed_ms", "elements", "mode",
+                ]
+            )
         case "element_action":
             root = .object(
                 [
@@ -474,6 +485,20 @@ public enum ToolOutputs {
                     "id": .string, "value": .string, "value_cut": .boolean, "box": ToolOutputs.box, "app": .string,
                     "cut": .boolean,
                 ], required: ["ref", "depth", "role", "native", "name", "states", "actions"])
+        }
+
+        // A read's element: a skeleton's has `children`, a changes read's `change`, and a changed one `fields` and
+        // what they held in `before`.
+        func readElement() throws -> JSONSchema {
+            let element = try element().adding("children", .unsigned, required: false)
+            let fields = AccessibilityField.allCases.map(\.toolName)
+            var before: [String: JSONSchema] = [:]
+            for name in fields {
+                before[name] = element.properties?[name]
+            }
+            return try element.adding("change", plain(AccessibilityChange.Kind.self), required: false)
+                .adding("fields", .array(.enumeration(fields)), required: false)
+                .adding("before", .object(before), required: false)
         }
 
         // Each its own document: a revert's status is in the agents' form, a suspend's as `JSONValue` writes it.

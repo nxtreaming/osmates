@@ -99,11 +99,13 @@ public struct AccessibilityElement: Codable, Hashable, Sendable {
     public var app: String?
     // Its children were not walked.
     public var isCut: Bool
+    // A skeleton's count of its listed children, the host's own (ADR-0142).
+    public var children: Int?
 
     public init(
         ref: String, depth: Int, role: AccessibilityRole, native: String, name: String, identifier: String? = nil,
         value: String? = nil, isValueCut: Bool = false, box: ElementBox? = nil, states: [AccessibilityState] = [],
-        actions: [ElementActionKind] = [], app: String? = nil, isCut: Bool = false
+        actions: [ElementActionKind] = [], app: String? = nil, isCut: Bool = false, children: Int? = nil
     ) {
         self.ref = ref
         self.depth = depth
@@ -118,6 +120,7 @@ public struct AccessibilityElement: Codable, Hashable, Sendable {
         self.actions = actions
         self.app = app
         self.isCut = isCut
+        self.children = children
     }
 
     public static func isRef(_ text: String) -> Bool {
@@ -266,6 +269,9 @@ public struct AccessibilityTree: Codable, Hashable, Sendable {
             let allowed = previous.map { 0...min($0 + 1, AccessibilityLimits.depths.upperBound) } ?? 0...0
             guard allowed.contains(element.depth) else {
                 throw AccessibilityError.invalidTree("\(element.ref) at depth \(element.depth)")
+            }
+            if let children = element.children, !(0...AccessibilityLimits.elementCounts.upperBound).contains(children) {
+                throw AccessibilityError.invalidTree("\(element.ref) with \(children) children")
             }
             previous = element.depth
         }

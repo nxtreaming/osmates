@@ -180,6 +180,31 @@ extension AgentAccessTests {
         #expect(try await access.permissions().clients.map(\.profile) == [.readOnly], "a path records the program")
     }
 
+    // The ids of the element reads a session got, the last 8 a machine, while it lives (ADR-0142).
+    @Test func aSessionKeepsItsLastEightReadsAMachine() async throws {
+        let ended = Mutex<[AgentSession]>([])
+        access.whenSessionEnds { session in ended.withLock { $0.append(session) } }
+        let session = try await world.session()
+        let (dev, other) = (VirtualMachineID(), VirtualMachineID())
+        let ids = (0...AccessibilityReadLimits.kept).map { String(format: "%08x", $0) }
+        for id in ids {
+            await access.received(read: id, on: dev, by: session)
+        }
+        await access.received(read: ids[0], on: other, by: session)
+
+        #expect(await !access.got(read: ids[0], on: dev, by: session))
+        #expect(await access.got(read: ids[1], on: dev, by: session))
+        #expect(await access.got(read: ids[8], on: dev, by: session))
+        #expect(await access.got(read: ids[0], on: other, by: session), "each machine its own")
+
+        world.processes.exit(500)
+        try await eventually { !ended.withLock { $0 }.isEmpty }
+        await access.received(read: "0000000f", on: dev, by: session)
+
+        #expect(await !access.got(read: "0000000f", on: dev, by: session), "a session that ended records nothing")
+        #expect(await !access.got(read: ids[8], on: dev, by: session))
+    }
+
     func eventually(_ condition: () async -> Bool) async throws {
         for _ in 0..<500 where !(await condition()) {
             try await Task.sleep(for: .milliseconds(5))
