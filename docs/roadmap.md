@@ -71,9 +71,9 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
 | M7 | 1 | 9 | 1 | 4 | 0 | 15 |
 | M8 | 1 | 0 | 8 | 4 | 0 | 13 |
 | M9 | 0 | 0 | 0 | 4 | 0 | 4 |
-| Lỗi và nợ kỹ thuật | 25 | 24 | 2 | 9 | 3 | 63 |
+| Lỗi và nợ kỹ thuật | 25 | 25 | 2 | 9 | 3 | 64 |
 | Chân trời | 0 | 0 | 0 | 16 | 0 | 16 |
-| Tổng | 62 | 91 | 23 | 76 | 3 | 255 |
+| Tổng | 62 | 92 | 23 | 76 | 3 | 256 |
 
 - Task tạm dừng tính vào "Chưa làm".
 
@@ -93,7 +93,7 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
   - Còn chờ Actions: CI của docs và osmates.com (RL-04), `cask.yml` (RL-10), license policy trong CI và attestation (RL-06).
 - Lượt chạy nhóm 8 chạy ngày 2026-11-01 và 02 trên main `64cf02b`: 164 bước kiểm, 80 qua, 48 hỏng, 16 chưa chạy, 6 bị chặn, 14 là kiểm tay của chủ dự án; bước hỏng nào cũng đã có hướng sửa.
   - Tick ST-04, WG-10, WG-12 và FX-42; PR nào trong #125 tới #141 cũng còn bước hỏng, bị chặn, chưa chạy hay chờ kiểm tay.
-  - Lỗi lộ ra có mã FX-72 tới FX-79, FX-90 và FX-100 tới FX-102.
+  - Lỗi lộ ra có mã FX-72 tới FX-79, FX-90, FX-99 và FX-100 tới FX-102.
   - ISO Windows mất từ 2026-11-01 21:29, nên các bước cài từ ISO và các hold soak của WE-14 chưa chạy.
   - PR #142 (DV-09 phần 2) và #143 (ước lượng dung lượng cài macOS) chờ lượt chạy nhóm 9.
   - Mac kiểm có 24 GiB nên mỗi lúc chỉ chạy một guest.
@@ -453,10 +453,10 @@ Engine:
   - Đã làm: PR #115.
   - Đã kiểm lượt chạy nhóm 7: `IntegrationTests.HostSleep` qua 5/5 trên máy Debian 13 của thư viện, connected 16,9 giây sau khi thức; giữ thức qua 3 chu kỳ ngủ giả.
   - Còn lại:
-    - Bước `host-sleep` của Windows trượt hai lần ở lượt chạy nhóm 8: luồng của guest không trả dòng nào, rồi test crash ở `Array(1...0)` (`WindowsHostSleepTests.swift:91`) và để lại defaults của nó. Crash là lỗi của test (FX-90); vì sao luồng rỗng thì chưa rõ.
+    - Bước `host-sleep` của Windows trượt hai lần ở lượt chạy nhóm 8: luồng của guest không trả dòng nào, rồi test crash ở `Array(1...0)` (`WindowsHostSleepTests.swift:91`) và để lại defaults của nó. Crash là lỗi của test (FX-90); vì sao luồng rỗng thì chưa rõ; FX-99 cho thông báo hỏng in standard error của luồng và trạng thái của `vm exec`. Chờ chạy lại ở lượt chạy nhóm kế.
     - Một đêm 50 lần Mac ngủ thật với mỗi máy, sau dòng `sudo scripts/schedule-wakes.sh` của chủ dự án.
     - Chủ dự án chạy `make uitest` cho `MachineSettingsUITests.testPowerPaneSaysTheLidStillSleepsTheMac` và `VirtualizationHostSleepWindowUITests.testResumesAPauseForTheMacsSleepFromTheWindow`.
-    - Bước M1 trên máy macOS hỏng hai lần ở lượt chạy nhóm 8: `scripts/sleep-cycles.swift` dùng lệnh stream của Linux (`/proc/uptime`, `date +%N`) cho guest macOS nên không có dòng nào, rồi trap ở `Array(1...0)` (dòng 626) và để lại `TestHostSleep`.
+    - Bước M1 trên máy macOS hỏng hai lần ở lượt chạy nhóm 8: `scripts/sleep-cycles.swift` dùng lệnh stream của Linux (`/proc/uptime`, `date +%N`) cho guest macOS nên không có dòng nào, rồi trap ở `Array(1...0)` (dòng 626) và để lại `TestHostSleep`. Script đã sửa ở FX-99 (luồng riêng cho macOS, kiểm không trap, xóa `TestHostSleep` khi `fail()`, khi xong và khi nhận SIGINT, SIGTERM hay SIGHUP); chờ chạy lại ở lượt chạy nhóm kế.
     - Số đo vào Measurements của ADR-0109 và mục này.
 - [ ] **WE-09** (P1, L, chờ kiểm) Cuộn mượt, trackpad, Control-click và chuột tương đối cho máy engine ([ADR-0113](adr/0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md)):
   - Tablet USB và chuột USB khai Resolution Multiplier cho Wheel và AC Pan theo mẫu Enhanced Wheel Support của Microsoft; mỗi đơn vị là 1/120 nấc; guest không đặt thì vẫn nấc nguyên.
@@ -603,7 +603,7 @@ Engine:
   - Đã làm: PR #95, `ProcessorModel`, `vm set --processor-name`.
   - Đã kiểm lượt chạy nhóm 6: Ubuntu đọc trực tiếp `0x610f0001` ở cả hai CPU trước và sau suspend; Windows qua `smbios`, `processors`, `stops`; Linux từ chối tên CPU.
   - Đã kiểm lượt chạy nhóm 8: `smbios`, `processors`, `snapshot-revert`, `memory-snapshot`, `bitlocker` và `moved-bundle` qua trên clone của base hiện tại, base này mang sẵn `processor`; clone `we21-speed` đổi tên CPU thì Windows thấy tên mới; log trap lúc Windows boot không có thanh ghi PMU (`S3_3_C9`, `S3_3_C14`).
-  - Còn lại: `smbios` từ ISO chưa chạy ở lượt chạy nhóm 8 (ISO mất); bản update-variant: `suspendsAWindowsCloneAcrossABuild` hỏng hai lần ở lượt chạy nhóm 8, test đọc plan trước khi thay bundle (`UpdateTests.swift:493`) và tiến trình sleeper mất sau resume (`:507`, chưa rõ nguyên nhân).
+  - Còn lại: `smbios` từ ISO chưa chạy ở lượt chạy nhóm 8 (ISO mất); bản update-variant: `suspendsAWindowsCloneAcrossABuild` hỏng hai lần ở lượt chạy nhóm 8, đều lỗi của test: test đọc plan trước khi thay bundle (`UpdateTests.swift:493`), và sleeper chạy trong job của `vm exec` đã start nó nên chết khi exec kết thúc (`:507`). Test đã sửa ở FX-99; chờ chạy lại ở lượt chạy nhóm kế.
   - Còn lại (chủ dự án): `MachineSettingsUITests`, pane Hardware của clone Windows, alert của revert nêu tên CPU.
 - [ ] **WE-22** (P1, S, chờ kiểm) RAM của guest trên engine cấp bằng `hv_vm_allocate` thay cho `mmap` (`GuestRAM`, dùng ở `HypervisorMachine` và `OSMatesStateProbe`) ([ADR-0097](adr/0097-the-engines-guest-memory-counts-once.md)).
   - Vùng `mmap` rồi `hv_vm_map` tính hai lần trong `phys_footprint` của worker, số Activity Monitor hiện, mỗi trang cả host lẫn guest đã chạm; vùng của `hv_vm_allocate` chỉ tính một lần.
@@ -706,7 +706,7 @@ Windows guest:
   - Đã kiểm ngày 0 (2026-10-30): `changepk.exe` nâng Pro lên Education, Enterprise, Pro Education, Pro for Workstations trong 4 đến 8 giây, không restart, giữ sau stop và start.
   - Đã kiểm lượt chạy nhóm 8: `reportsISOAndJISKeysToUbuntu` và `keysSendLongerTextInParts` qua; fuzz `udf`, `wim-image-list`, `agent-replies` không có finding; base hiện tại làm với lựa chọn đã ghim; bước `keyboard-layouts`, `lock-and-sign-out`, `typing`, `paste`, `clock` và `display` qua.
   - Còn lại:
-    - Bước `typing-layouts` hỏng hai lần ở lượt chạy nhóm 8 với 5 lỗi, đều của test: thứ tự scan code mong đợi sai (FX-90), test đọc lại qua PowerShell không đặt UTF-8 nên `é`, `ê`, `ß` thành U+FFFD, và `guestOutput` cắt khoảng trắng đầu của chữ German.
+    - Bước `typing-layouts` hỏng hai lần ở lượt chạy nhóm 8 với 5 lỗi, đều của test: thứ tự scan code mong đợi sai (FX-90), test đọc lại qua PowerShell không đặt UTF-8 nên `é` và `ß` thành U+FFFD và `ê` thành `e^`, và `guestOutput` cắt khoảng trắng đầu của chữ German. Phần đọc lại đã sửa ở FX-99 (`recorded()` đọc nguyên byte của file qua base64); chờ chạy lại ở lượt chạy nhóm kế.
     - Đăng nhập với layout khác (W2) hỏng hai lần ở lượt chạy nhóm 8: cả hai dòng layout là `04090409 from default`, không có `from system` ở màn hình đăng nhập, `shutdown.exe /l` thoát 1; chưa rõ lần sign-out có xảy ra không.
     - `install-choices` và lần cài từ ISO với lựa chọn đã ghim: chưa chạy ở lượt chạy nhóm 8 vì ISO mất.
 - [ ] **WG-06** (P1, M, chờ kiểm) ISO do người dùng tự tải:
@@ -753,9 +753,9 @@ Windows guest:
   - Đã kiểm ngày 0: tắt GPU thì ramfb hiện sau 2,7 giây, agent vẫn trả lời; cài lại bộ driver mất 50 giây.
   - Đã kiểm lượt chạy nhóm 8 trên clone của `winbase-d692b89`: bước `agent`, `device-ids`, `display`, `display-fallback` (hai lần), `bitlocker`, `snapshot-revert`, `clone`, `keyboard-bugcheck` (hai lần) và `moved-bundle` qua; các lần shut down không có sự kiện fallback (W2); máy VZ từ chối cả hai lựa chọn (W3).
   - Còn lại:
-    - Bước `windows-drivers` hỏng ở cả hai lần và khi chạy lại riêng ở lượt chạy nhóm 8, dù pass cài đúng: test đọc `WindowsRun.machine` lưu từ đầu lượt (`WindowsDriverStepsTests.swift:102` tới `:105`, `:125`, `:126`), và `vm start --install-drivers` không in dòng "Installing Windows drivers" vì long poll của job chỉ trả về khi job xong hay hết giờ (`:124`, FX-100).
-    - Bước `basic-display` hỏng hai lần ở lượt chạy nhóm 8, lỗi của test: `vm resize 1600x1000` nằm ngoài luật cỡ màn hình, và `showsTheDesktop` chờ chữ "Search" mà taskbar 1024x768 không có, bấm Shift tới khi Sticky Keys hiện.
-    - Bản update-variant: `suspendsAWindowsCloneAcrossABuild` hỏng hai lần ở lượt chạy nhóm 8 (`UpdateTests.swift:493` và `:507`, xem WE-21).
+    - Bước `windows-drivers` hỏng ở cả hai lần và khi chạy lại riêng ở lượt chạy nhóm 8, dù pass cài đúng: test đọc `WindowsRun.machine` lưu từ đầu lượt (`WindowsDriverStepsTests.swift:102` tới `:105`, `:125`, `:126`), và `vm start --install-drivers` không in dòng "Installing Windows drivers" vì long poll của job chỉ trả về khi job xong hay hết giờ (`:124`). Phần đọc cấu hình đã sửa ở FX-99 (`configuration()` đọc config.json mỗi lần); chờ chạy lại ở lượt chạy nhóm kế, còn `:124` chờ FX-100.
+    - Bước `basic-display` hỏng hai lần ở lượt chạy nhóm 8, lỗi của test: `vm resize 1600x1000` nằm ngoài luật cỡ màn hình, và `showsTheDesktop` chờ chữ "Search" mà taskbar 1024x768 không có, bấm Shift tới khi Sticky Keys hiện. Đã sửa ở FX-99 (resize về đúng cỡ của máy, `showsTheDesktop` di chuột thay vì nhấn phím); chờ chạy lại ở lượt chạy nhóm kế.
+    - Bản update-variant: `suspendsAWindowsCloneAcrossABuild` hỏng hai lần ở lượt chạy nhóm 8 (`UpdateTests.swift:493` và `:507`, xem WE-21); test đã sửa ở FX-99, chờ chạy lại.
     - `first-desktop` và lần cài từ ISO: chưa chạy ở lượt chạy nhóm 8 vì ISO mất.
   - Còn lại (chủ dự án): Start with Basic Display, subtitle, chữ của snapshot "Before Windows drivers".
 - [x] **WG-10** (P1, S) Kiểm D3D9, D3D11 và D3D12 trên WARP với viogpudo (dxdiag, WebView2 trong WPF, Edge), và OpenGL của một app x64 qua lớp OpenGL trên D3D12 của Microsoft nếu có cho Arm64, rồi ghi kết quả:
@@ -810,7 +810,7 @@ Windows guest:
   - Còn lại:
     - `IntegrationTests.Library.importTakesOneIdentityAndSavesThePreparationDisc` trượt hai lần ở lượt chạy nhóm 8: volume ID `OSMATES` của đĩa agent đệm 0x00, test chỉ cắt khoảng trắng (FX-78).
     - Kiểm chéo trên host với RAW 2 GiB trượt ở lượt chạy nhóm 8: test đọc qua FileHandle đã đóng (EBADF, FX-78).
-    - `IntegrationTests.WindowsImport`: cả ba test hỏng hai lần ở lượt chạy nhóm 8. W1 và W2 dò danh tính ngay sau lần start đầu của clone, lúc Windows restart cho thiết bị; W1 còn chờ nguồn màn hình đầu là firmware và BitLocker bật lại, mà base có BitLocker tắt; W3 không tới Windows vì `qemu-system-aarch64` 11.1.2 không có `tpm-crb-device`.
+    - `IntegrationTests.WindowsImport`: cả ba test hỏng hai lần ở lượt chạy nhóm 8, đều lỗi của test. W1 và W2 dò danh tính ngay sau lần start đầu của clone, lúc Windows restart cho thiết bị; W1 còn chờ nguồn màn hình đầu là firmware và BitLocker bật lại, mà C: của base được mã hóa không có protector; W3 không tới Windows vì `virt` của QEMU chưa bao giờ có `tpm-crb-device`, rồi vì đường dẫn socket của swtpm dài quá. Test đã sửa ở FX-99 (chờ lần restart đầu của clone, protector TPM trước khi chuyển đi, firmware trước khi lượt cài driver xong, `tpm-tis-device`); chờ chạy lại ở lượt chạy nhóm kế.
   - Còn lại (chủ dự án): `CreatorUITests.testImportsAMachineFolder`.
   - Còn lại (chủ dự án, nếu có): máy do chính từng app viết (trước hết máy Windows 11 có file cấu hình mã hóa một phần), một Windows đăng nhập bằng tài khoản Microsoft chỉ cho Windows Hello, và một Windows đã kích hoạt trong app đó. Mỗi máy import rồi kiểm UUID, đăng nhập và `slmgr /dli`.
 - [x] **WG-12** (P2, S) Ghi rõ về activation: OSMates không kích hoạt hộ; clone và di chuyển ảnh hưởng ra sao.
@@ -969,7 +969,7 @@ Chung:
   - Từ S lên M theo thiết kế, 6 ngày.
   - Xong khi: plan UnitTests pass `NoticeTests`, `HostRoomTests`, `NoticesTests`, `NoticeModelTests`, `SupervisorNoticeSourceTests`, `VirtualMachineRunnerTests.recordsUnresponsiveAgainAfterAHold`, `VirtualMachineSupervisorTests.pushesEveryEventToItsNoticeSink`, `PeerRoleTests.onlyTheAppFollowsNotices` và `DaemonRequestAuditTests.recordsNoNoticeRequest`, `MCPStaticSurfaceTests` không đổi, `docs/reference/mcp.json` và `cli.json` không đổi; `make uitest` pass `NotificationsUITests` theo log `TestNoticeLog` của app và phản hồi của fixture (chỉ đăng khi người không nhìn, máy treo có cửa sổ ở trước không đăng, đĩa đăng cả khi app ở trước, chỉ có action không phá hủy mà thư viện làm được, Start start máy và click đưa đúng cửa sổ lên; test banner trong Notification Center được skip) và `AppLinkUITests` (câu hỏi của agent vào thread của máy); `IntegrationTests.Notices` trên một máy Debian 13 của thư viện: tạo nhanh không thông báo và không mở app; app đã quit, agent bị SIGSTOP và máy pause lúc `guestUnresponsive` thì không đăng gì tới 100 giây sau resume, rồi `osmatesd` mở app ẩn và "<máy> Is Not Responding" được đăng 115 đến 140 giây sau resume trong khi app còn ẩn, rút lại trong 10 giây sau khi agent trả lời; `TestLibraryFree` 12 GiB thì thông báo đĩa có trong 20 giây, 20 GiB thì rút lại trong 20 giây, máy tắt thì không có.
   - Đã làm: PR #116.
-  - Còn lại: `IntegrationTests.Notices` fail hai lần ở lượt chạy nhóm 8: `tellsWhatNobodyWatches` không thấy `guestUnresponsive` trong 75 giây sau SIGSTOP; nguyên nhân chưa rõ, log chỉ tới `VirtualMachineRunner.noticeSilence` cần màn hình đứng yên 30 giây. `make uitest` cho `NotificationsUITests` (lần đầu trên main: 1 pass, 3 fail, 1 skip) và `AppLinkUITests.testAQuestionGoesToItsMachinesThread` (fail), xem QA-09; bước tay với thông báo thật.
+  - Còn lại: `IntegrationTests.Notices` fail hai lần ở lượt chạy nhóm 8: `tellsWhatNobodyWatches` không thấy `guestUnresponsive` trong 75 giây sau SIGSTOP; test không tắt con trỏ nhấp nháy của console Debian, nên màn hình không bao giờ đứng yên 30 giây (FX-99, đã sửa; chờ chạy lại ở lượt chạy nhóm kế). `make uitest` cho `NotificationsUITests` (lần đầu trên main: 1 pass, 3 fail, 1 skip) và `AppLinkUITests.testAQuestionGoesToItsMachinesThread` (fail), xem QA-09; bước tay với thông báo thật.
 - [ ] **UI-10** (P1, M, chờ kiểm) "Thu thập chẩn đoán": log, panic report, phiên bản; không screenshot, kể cả `thumbnail.png` trong bundle (ADR-0047).
   - Cùng gói qua `osmates diagnostics [<máy>]`; không có tool MCP.
   - Thiết kế ([ADR-0100](adr/0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md)): app (Help > Collect Diagnostics…) và CLI chạy cùng `DiagnosticsCollector` nên ra cùng gói, một file zip chỉ có text, tối đa 20 MiB; "Hide personal details" bật sẵn; không đọc nguồn nào có ảnh, dòng giống ảnh bị thay và được đếm; `osmatesd` không trả lời trong 10 giây thì phần cần nó bị bỏ và manifest nói lý do. Làm phần đầu của QA-07.
@@ -1633,7 +1633,7 @@ Chung:
   - Đã sửa sau lượt chạy nhóm 5, chỉ trong test (PR #102): `suspendsAWindowsCloneAcrossABuild` chờ lần start đầu của clone khởi động lại Windows, tự đăng nhập và `vm exec --desktop` trả lời rồi mới mở Notepad, và tìm nút Settings của Notepad trong 30 giây như tìm document.
   - Đã kiểm: các test Debian của RL-02 trong `IntegrationTests.Update` ở lượt chạy nhóm 5 và 6; `aWorkerOfAnotherBuildIsSeenAndSuspended` và `suspendsAMacOSMachineAcrossABuild` (máy macOS có agent qua cập nhật, 167 giây) ở lượt chạy nhóm 8; bước suspend và memory snapshot của suite Windows ở lượt chạy nhóm 5.
   - Còn lại:
-    - `suspendsAWindowsCloneAcrossABuild` trên clone mới của base Windows hiện tại hỏng hai lần ở lượt chạy nhóm 8: test đọc plan trước khi thay bundle (`UpdateTests.swift:493`), và tiến trình sleeper mất sau resume (`:507`, chưa rõ nguyên nhân).
+    - `suspendsAWindowsCloneAcrossABuild` trên clone mới của base Windows hiện tại hỏng hai lần ở lượt chạy nhóm 8, đều lỗi của test: test đọc plan trước khi thay bundle (`UpdateTests.swift:493`), và sleeper chạy trong job của `vm exec` đã start nó nên chết khi exec kết thúc (`:507`). Test đã sửa ở FX-99; chờ chạy lại ở lượt chạy nhóm kế.
     - `IntegrationTests.MacOS` trên build này hỏng ở lượt chạy nhóm 8 tại bước Accessibility (xem MG-04).
     - `UpdateSheetUITests`: 3/5 fail trong `make uitest` ngày 2026-10-31 (QA-09).
     - `updatesThroughSparkle`: cần hai bản trên feed beta build từ main sau ADR-0093.
@@ -1779,7 +1779,7 @@ Chung:
   - Đã kiểm ở lượt chạy nhóm 6: máy Debian 13 suspend qua cập nhật; máy Debian tắt trước cập nhật rồi quay về bản trước; phần còn lại của `IntegrationTests.Update` trên Debian; `IntegrationTests.Snapshots` 10/10. Lượt 8: clone máy macOS 27 có agent qua cập nhật (`suspendsAMacOSMachineAcrossABuild`, 167 giây).
   - Còn lại:
     - Lượt chạy nhóm 8: `savesAStoppedMachineAndGoesBackToTheEarlierVersion` fail hai lần ở `UpdateTests.swift:161`; đó là phép kiểm login job của DV-12 trong test này: test đọc `launchctl print` lúc lần chạy của login job chưa kết thúc (FX-76, lỗi ở test).
-    - Clone của base Windows hiện tại qua cập nhật: `suspendsAWindowsCloneAcrossABuild` hỏng hai lần ở lượt chạy nhóm 8 (`UpdateTests.swift:493` và `:507`, xem RL-02).
+    - Clone của base Windows hiện tại qua cập nhật: `suspendsAWindowsCloneAcrossABuild` hỏng hai lần ở lượt chạy nhóm 8 (`UpdateTests.swift:493` và `:507`, xem RL-02); test đã sửa ở FX-99, chờ chạy lại.
 
 ### M8. 1.0
 
@@ -2212,7 +2212,7 @@ FX-47 tới FX-61 được giữ chỗ cho các lượt implement và không dù
   - WG-05: bước `typing-layouts` chờ scan code 10 1E 11 2C cho "azqw" trên AZERTY, trong khi đúng là 10 11 1E 2C.
   - DV-09: bước C của kế hoạch kiểm chép 3 GiB vào `/tmp` (tmpfs bằng nửa RAM 2 GiB) của Debian 13 nên hết chỗ; `vm exec` ngay sau `vm stop`, vốn trả về ngay, nhận `machineStopping`; lần chép bị `job cancel` chỉ được kiểm bằng exit 1, mà lần chép hỏng cũng exit 1.
   - Đã làm (PR #146, cùng FX-74 và FX-78; sản phẩm giữ nguyên): `GuestStream.isUnbroken` không trap, nên luồng rỗng làm test hỏng kèm thông báo có phần cuối đầu ra của luồng, và defer xóa `TestHostSleep` chạy; `IntegrationEnvironment.delete` tắt cứng máy rồi xóa lại sau mỗi lần bị từ chối, tối đa 2 phút, rồi tắt cứng máy lần cuối, và bước install-choices dùng helper này; tập mong đợi thêm `usb 1209:0006 OSMates USB Mouse`; test chờ 10 11 1E 2C; script kiểm của DV-09 (ngoài repo) chép vào `/var/tmp`, đòi "was cancelled" ở lần `job cancel`, chờ `vm info` báo máy đã dừng rồi mới `vm exec`, và tắt cứng máy trước khi xóa.
-  - Câu hỏi sản phẩm để sau: luồng PowerShell của WE-08 W1 không ra dòng nào; é đọc lại thành U+FFFD trên French; dòng tiếng Đức mất dấu cách đầu; tắt cứng máy lúc đang revert có nên hủy lần khởi động lại của revert không.
+  - Câu hỏi sản phẩm để sau: luồng PowerShell của WE-08 W1 không ra dòng nào; tắt cứng máy lúc đang revert có nên hủy lần khởi động lại của revert không. `é` đọc lại thành U+FFFD trên French và dòng tiếng Đức mất dấu cách đầu là lỗi của test (FX-99).
   - Xong khi: các kiểm trên qua ở lượt chạy nhóm; luồng rỗng làm bước `host-sleep` fail kèm lý do thay vì crash, và bước không để lại defaults; không còn issue "was not deleted", không còn máy `it-guest-*` hay `wg05-choices` nào sót lại, và không lúc nào có hai guest cùng chạy; DV-09 Hold C in `PASS: DV-09 part 1 guest check`.
   - Còn lại: các kiểm trên ở lượt chạy nhóm kế trên main.
 - [ ] **FX-95** (P1, S, chờ kiểm) Pipe stdin của `TarProcess` (`HostFiles.swift`) không có `F_SETNOSIGPIPE`, trong khi pipe stdin của `ImageChild` có. Khi bsdtar thôi đọc trước khi luồng của guest hết, lần ghi kế tiếp của `GuestCopySink` làm process đang ghi chết bởi SIGPIPE: `osmatesd` với `vm copy` và `vm_pull` một thư mục, `run --copy-out`, `vm clipboard read --files`; worker, chết cùng máy của nó, với clipboard của cửa sổ và file kéo ra.
@@ -2236,6 +2236,30 @@ FX-47 tới FX-61 được giữ chỗ cho các lượt implement và không dù
   - Xong khi: `make test` qua với `HostFilesFromGuestTests.complaintsPastAPipesRoomDoNotHoldTheCopy`: luồng 3.000 member có `..`, thêm một member tên có byte 0xFF không phải UTF-8, kết thúc trong 30 giây với `tarFailed` có "Path contains '..'" và đúng 65.536 byte đầu của lời, byte 0xFF thành U+FFFD, không còn staging; và `complaintsPastAPipesRoomDoNotHoldThePacking`: `archive(items:under:)` với 1.500 tên không có trên đĩa kết thúc trong 30 giây với `tarFailed` có "Cannot stat" và đúng 65.536 byte lời; với code của main lần chép và lần gói hết 30 giây và hai test hỏng; bước `clipboard` của bộ Windows qua ở lượt chạy nhóm kế trên main (lần chép về Mac đi qua `TarProcess`).
   - Đã kiểm (2026-11-02, trước khi merge): `complaintsPastAPipesRoomDoNotHoldTheCopy` qua sau 0,19 giây, `complaintsPastAPipesRoomDoNotHoldThePacking` sau 0,11 giây; đọc stderr sau khi bsdtar thoát như main (thử tạm) thì cả hai hỏng sau 32 giây vì `DeadlineExceeded`; bỏ giới hạn 64 KiB thì test chép hỏng vì lời dài 184.939 byte; đọc lời bằng `String(data:encoding:)` như main thì test chép hỏng vì lời thành "wait status 256".
   - Còn lại: bước `clipboard` của bộ Windows trên clone của base Windows ở lượt chạy nhóm kế trên main.
+- [ ] **FX-99** (P1, M, chờ kiểm) Thêm lỗi của chính test ở lượt chạy nhóm 8, đợt hai; sản phẩm đúng ở cả bảy chỗ:
+  - WG-05: `typing-layouts` đọc file của recorder qua powershell mà không đặt `[Console]::OutputEncoding` là UTF-8, nên `é` và `ß` ra U+FFFD, còn `ê` (Process của test truyền thành e + U+0302) ra `e^`; `guestOutput` cắt khoảng trắng, nên chuỗi ASCII của German mất dấu cách đầu. Hai điều FX-90 để làm câu hỏi sản phẩm là lỗi của test.
+  - WG-09: `windows-drivers` đọc cấu hình mà `WindowsRun` giữ từ lúc nhận máy, nên không thấy bản ghi driver mới trong config.json, và còn ghi bản cũ đó đè lên config.json. `basic-display` xin `vm resize 1600x1000`, ngoài luật kích thước ở scale 2 (2048 đến 4088 x 1440 đến 4095), nên lời từ chối về kích thước tới trước lời về basic display; `showsTheDesktop` chờ chữ "Search" mà taskbar 1024 x 768 không hiện, và nhấn Shift mỗi 20 giây tới khi Windows hỏi bật Sticky Keys.
+  - RL-16: `suspendsAWindowsCloneAcrossABuild` đọc kế hoạch cập nhật trước khi thay bundle, lúc nó chỉ liệt kê máy của build khác. Sleeper chạy bằng `Start-Process` trong một `vm exec`, nên chết cùng job của exec đó khi exec kết thúc, trước lần suspend.
+  - WG-11: `cloneTheBase` trả về sau `--wait agent`, trong khi lần start đầu của clone khởi động lại Windows khoảng 18 giây sau. W1 đòi mẫu màn hình đầu là firmware, nhưng trước khi firmware đặt mode cho ramfb màn hình báo `gpu`. Ổ C: của base được OOBE mã hóa mà không có protector, nên BitLocker không bảo vệ gì và W1 đến W3 không có gì để kiểm. QEMU chưa bao giờ có `tpm-crb-device` cho `virt` ([ADR-0105](adr/0105-the-engines-tpm-is-a-crb-except-for-windows.md)), và đường dẫn socket của swtpm dài quá 104 byte.
+  - UI-09: `tellsWhatNobodyWatches` cần màn hình đứng yên 30 giây, mà con trỏ console của Debian nhấp nháy mỗi 200 ms; `RecordingTests` đã tắt nó, test này thì không.
+  - WE-08: `GuestStream` bỏ standard error, nên luồng Windows rỗng không nói gì. `scripts/sleep-cycles.swift` gửi máy macOS luồng của Linux (`/proc/uptime`, `date +%N`), trap ở `Array(1...0)` và để `TestHostSleep` lại.
+  - Đã làm (sản phẩm giữ nguyên, không ADR nào đổi):
+    - `recorded()` đọc nguyên byte của file qua base64.
+    - `WindowsRun.configuration()` đọc config.json mỗi lần gọi; bỏ `reload()`.
+    - `basic-display` resize về đúng kích thước của máy. `showsTheDesktop` nhận desktop khi `vm info` báo đã đăng nhập, màn hình có chữ và explorer chạy trong phiên; nó đánh thức màn hình bằng cách di chuột, không nhấn phím.
+    - Kế hoạch được đọc sau khi thay bundle. Sleeper chạy qua `Win32_Process` như `startsAProcess`, và một kiểm ngay sau khi start cho biết exec hay lần resume làm mất nó.
+    - Một helper chờ lần khởi động lại đầu của clone, dùng ở `UpdateTests` và `ImportCase`. Clone thêm protector TPM cho BitLocker trước khi chuyển đi và in số byte riêng của đĩa. W1 đòi firmware hiện trước khi lượt cài driver xong. QEMU dùng `tpm-tis-device`, socket nằm trong một thư mục ngắn dưới `/private/tmp`, và probe ghi Windows có TPM sẵn sàng dưới QEMU không.
+    - `stillsTheConsole` dùng chung cho `RecordingTests` và `NoticeTests`; khi hỏng, `NoticeTests` nêu số frame và lý do màn hình không được vẽ, nếu có, trong lúc chờ.
+    - `GuestStream.summary` có standard error và việc `vm exec` còn chạy hay đã thoát. `sleep-cycles.swift` có luồng riêng cho macOS (`$EPOCHREALTIME` của zsh trừ `kern.boottime` đọc lại mỗi vòng, vì đặt giờ dời `kern.boottime` cùng một bước), kiểm không trap, và xóa `TestHostSleep` khi `fail()`, khi xong và khi nhận SIGINT, SIGTERM hay SIGHUP (dưới nohup, SIGHUP không dừng script).
+  - Xong khi: `make test` qua; `swift scripts/sleep-cycles.swift --help` chạy; dòng luồng macOS chạy trong zsh của host ra ba số mỗi dòng. Ở lượt chạy nhóm kế trên main:
+    - `typing-layouts` qua, kể cả `é`, `êß` dán vào và dấu cách đầu của German; `keyboard-layouts` vẫn qua;
+    - `windows-drivers` qua ở :102 đến :105 và :125, :126 trong cả hai ca (:124 chờ FX-100); `basic-display` qua hai lần, không có hộp hỏi Sticky Keys;
+    - `suspendsAWindowsCloneAcrossABuild` thấy clone trong kế hoạch sau khi thay bundle, và sleeper còn sau exec đã start nó và sau lần resume;
+    - WG-11 W1 và W2 qua; W3 chạy được Windows dưới QEMU, ghi probe JSON và import giữ danh tính;
+    - `tellsWhatNobodyWatches` có "the guest is not responding" trong 62 giây sau SIGSTOP và lại 28 đến 45 giây sau lần resume;
+    - bước `host-sleep` của Windows qua, hay hỏng kèm standard error và trạng thái của `vm exec`, không crash và không để `TestHostSleep`; `sleep-cycles` trên clone macOS ghi một dòng CSV mỗi chu kỳ, không trap, không để `TestHostSleep`.
+  - Đã kiểm (2026-11-02, trước khi merge): `make lint`, `make test` và bản build không ký qua. Hai lần `make test` trước đó chỉ hỏng ở test thời gian ngoài thay đổi, mỗi test qua khi chạy riêng: `DisplayStreamTests.aVideoCapturesAWindowNotOnScreenAtItsOwnPace` ở host load khoảng 400 (phần còn lại của `make test` khi ấy chạy riêng đều qua), rồi hai test của `FSEventsFolderWatcherTests` ở load khoảng 70; plan UnitTests qua xcodebuild một lần chỉ hỏng `SystemHostNetworkTests.givesUpOnAFirewallThatDoesNotAnswer` (3,47 giây so với giới hạn 2,5 giây), chạy riêng qua sau 2,0 giây. Integration test compile. `swift scripts/sleep-cycles.swift --help` thoát 0, bản `swiftc -O` cũng vậy. Dòng luồng macOS chạy ba vòng trong zsh của Mac này ra ba số mỗi dòng, số thứ hai kém `date +%s` trừ `kern.boottime` dưới 1 giây. Với một bản script đổi tên domain defaults, `TestHostSleep` bị xóa khi `fail()` (thoát 1), SIGTERM (143), SIGINT (130) và SIGHUP (129); dưới nohup SIGHUP không dừng script; bỏ nguồn SIGHUP thì `TestHostSleep` còn lại sau SIGHUP. `qemu-system-aarch64` 11.1.2 có `tpm-tis-device` cho `virt`.
+  - Còn lại: các kiểm ở lượt chạy nhóm kế trên main, mỗi lúc một guest: `typing-layouts` và `keyboard-layouts`; `windows-drivers` và `basic-display`, mỗi bước hai lần; mọi bước Windows qua `showsTheDesktop`; `suspendsAWindowsCloneAcrossABuild`; WG-11 W1 đến W3; `IntegrationTests.Notices` và `IntegrationTests.Recording`; bước `host-sleep` của Windows, `IntegrationTests.HostSleep` trên Debian và `sleep-cycles --injected` trên clone macOS.
 - [ ] **FX-100** (P1, S, chờ kiểm) `vm start --install-drivers --wait agent` không in dòng "Installing Windows drivers <bộ> after snapshot …" (WG-09, bước `windows-drivers`, `WindowsDriverStepsTests.swift:124`; lượt chạy nhóm 8, w-j3 và w-j6: standard error chỉ có dòng kết quả), dù event "installing Windows drivers … after snapshot" có.
   - Nguyên nhân: `follow()` của CLI hỏi job với lần chờ 30 giây, mà `job(_:waiting:)` chỉ trả khi job xong hay hết lần chờ ([ADR-0031](adr/0031-jobs.md) điểm 3), nên bước tiến độ ngắn hơn 30 giây không tới CLI. MCP và app đều hỏi mỗi giây.
   - Đã làm (ADR-0031 điểm 8, dòng sửa đổi ngày 2026-11-02): CLI theo job như MCP và app, hỏi mỗi giây, in mỗi dòng tiến độ mới một lần; vòng theo dời vào `OSMatesClients` (`CommandLineJobFollower`) để có unit test. `job(_:waiting:)`, MCP và app giữ nguyên; không thêm case `ServiceError`, không đổi schema.

@@ -114,9 +114,10 @@ reads the worker's keep-awake assertion from `pmset -g assertions`. Real sleeps 
 scripts/schedule-wakes.sh HH:MM`, the only root step, schedules 135 wakes from that time, and
 `swift scripts/sleep-cycles.swift --cycles 50 --keep-awake-from 26 <machine>...`, started in the background, sleeps the
 Mac with `pmset sleepnow` between them, 50 short sleeps and a long one a machine, one machine at a time, and stops at the
-first key or click; with `--injected` it holds the machines through `TestHostSleep` instead, at any time, and with
-`--dry-run` it prints the plan for the `pmset -g sched` lines on its input, which `schedule-wakes.sh --dry-run HH:MM`
-prints without root ([ADR-0109](docs/adr/0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md)).
+first key or click; with `--injected` it holds the machines through `TestHostSleep` instead, at any time, and deletes
+it when it fails, ends or gets SIGINT, SIGTERM or SIGHUP, and with `--dry-run` it prints the plan for the
+`pmset -g sched` lines on its input, which `schedule-wakes.sh --dry-run HH:MM` prints without root
+([ADR-0109](docs/adr/0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md)).
 `make integration` also builds the state probe, `OSMatesStateProbe`, into `.build/state-probe` and signs it ad hoc with
 the hypervisor entitlement: `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC` saves a small machine's
 vCPUs and GIC with it in one process and restores them in another
@@ -179,10 +180,11 @@ qcow2 fixtures with Homebrew's `qemu-img` and `qemu-io`; the fixtures are commit
 another major version; with a folder and a size in MiB it makes the host cross-check's set outside the repository,
 which `ImportCrossCheckTests` reads when `OSMATES_IMPORT_CROSSCHECK` names that folder.
 `IntegrationTests.WindowsImport` makes another app's Windows machine from a throwaway clone of the base
-`OSMATES_WINDOWS_BASE` names, with the virtio drivers and the agent removed, deletes the clone before its import and the
-import at its end: a prepared VMDK folder with a VMX file, an unprepared `.hdd` folder, and with `OSMATES_IMPORT_QEMU=1`
-a `config.plist` bundle that Homebrew's QEMU and `swtpm` run first. It needs Homebrew's `qemu-img` 11 and about 60 GB
-free ([ADR-0117](docs/adr/0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)).
+`OSMATES_WINDOWS_BASE` names, with BitLocker protecting C: and the virtio drivers and the agent removed, deletes the
+clone before its import and the import at its end: a prepared VMDK folder with a VMX file, an unprepared `.hdd` folder,
+and with `OSMATES_IMPORT_QEMU=1` a `config.plist` bundle that Homebrew's QEMU and `swtpm` run first. It needs
+Homebrew's `qemu-img` 11 and about 60 GB free
+([ADR-0117](docs/adr/0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)).
 FX-20's probe runs only on request, overnight: `OSMATES_MEMORY_PROBE=1 INTEGRATION_FILTER=IntegrationTests/GuestMemory
 make integration`. It makes an 8 GiB machine of each Linux image, and a control one of Ubuntu whose disks are attached
 as the framework does by default, one at a time, runs each 8 times (`OSMATES_MEMORY_PROBE_RUNS`), and pushes about 3 GiB
