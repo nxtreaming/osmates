@@ -284,7 +284,15 @@
     plain-file reads undone, `OSMATES_FUZZ_REPLAY` of `crash-1f22c65a92c6` ran into the 10-second watchdog three times
     in three, and the three tests named for them failed, as did `FileRecordingStoreTests.measuresAVideoTheWorkerWrote`,
     which now expects a link at a video's name to be refused.
-  - Part 3's guest checks: to come in the group run after this part merges.
+  - Part 3's guest checks, group run 9 on main `bcc43a5b` (2026-11-02), one guest at a time: on library Debian 13
+    machines, `IntegrationTests.AgentCore` 18 of 18 in 1,083 seconds, its workspace tests among them;
+    `AgentProtocol` 2 of 2 when run again alone, after one failure of `aModernClientSeesAndDrivesAMachine` at
+    `AgentProtocolTests.swift:98` (the yellow square at y 69, not 50); `Recording/recordsAnAgentsSessionAndExportsIt`
+    and `Diagnostics/escapesTheConsole` pass. On a fresh clone of `winbase-d692b89`, the steps `agent`,
+    `agent-update` (the agent went from 4622b3bf to fcf00dc1), `clipboard` and `workspace` pass, `workspace` with its
+    known issue for a clone without Git for Windows; the agent's Windows unit tests on that clone: 293 passed, 0
+    failed, 11 ignored, `clipboard::windows::tests` (14), `host::listen_windows::tests` (10) and
+    `workspace::windows_tests::a_link_file_holding_its_target_is_unchanged` among them.
 
 ## Context
 
