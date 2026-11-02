@@ -53,10 +53,13 @@
   throughout; the ASIF image's file was 4,194,304 bytes; `du -A` rounded each entry up to 512 bytes; `tmutil isexcluded`
   printed `[Included]` for a folder in the home folder, `[Excluded]` once `NSURLIsExcludedFromBackupKey` was set on it,
   for its files and folders too, after a rename and on a `cp -R` copy, and `[Included]` again once the key was cleared.
-  In the group run on main `<commit>`: a running Debian machine's `disk.img` refused an outside `flock` with EAGAIN
-  while `vm list`, `vm info`, `snapshot list`, `vm_list`, `vm_info` and `vm_snapshots` answered; the Debian bundle and
-  its 2 snapshots within <n>% of `du -sk` and `du -Ask`, the Windows clone's within <n>%; `vm list` took a median of <n>
-  ms with sizes, `vm info` <n> ms; the owned clone went <n> s and the run's clone <n> s after the successor started.
+  Group run 7 (2026-10-30, main `2bfb93d`), `IntegrationTests.LibrarySpace` 3/3: a running Debian machine's
+  `disk.img` refused an outside `flock` with EAGAIN (`shared 35, exclusive 35`) while `vm list`, `vm info`,
+  `snapshot list`, `vm_list`, `vm_info` and `vm_snapshots` answered; the Debian bundle's 3,561,795,584 bytes and its 2
+  snapshots' 1,298,780,160 and 1,131,008,000 bytes equal to `du`. Group run 8 (2026-11-01 and 02, main `64cf02b`):
+  `IntegrationTests.Leftovers` 3/3 on Debian 13, and the Windows step `RESULT 7/7` on a clone of `winbase-d692b89`
+  (sizes within 1% of `du`, `vm list`'s median under 200 ms); that run's figures for the Windows clone, the medians and
+  the clones' seconds were lost with its logs. Still to run: `BackupsUITests`.
 
 ## Context
 

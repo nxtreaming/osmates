@@ -50,9 +50,10 @@
     `FileDiagnosticReportsTests.readsTheHeadOfAFileOfAnySize`. Group run 6's other Diagnostics failure was the test's:
     it wrote to `/dev/console`, which is `tty0` on a library Linux machine
     ([ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md)), so the text never reached `console.log`; it
-    writes to `/dev/hvc0` now. To come, in the group run after the merge:
-    `IntegrationTests.Diagnostics.collectsALinuxMachine` on a Mac whose system report folder holds a resource report
-    over 4 MiB.
+    writes to `/dev/hvc0` now. Group run 8 (2026-11-01, main `64cf02b`): `IntegrationTests.Diagnostics` passed 5/5
+    with four resource reports over 4 MiB in the system folder (`logd` 9.6 MB, `ANECompilerService` 10.9 MB,
+    `mediaanalysisd` 8.6 MB, Virtualization 5.3 MB), and the Windows suite's `diagnostics` step passed on a clone of
+    `winbase-d692b89`. Still to run: `DiagnosticsUITests`.
 
 ## Context
 
