@@ -71,22 +71,9 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
 | M7 | 1 | 9 | 1 | 4 | 0 | 15 |
 | M8 | 1 | 0 | 8 | 4 | 0 | 13 |
 | M9 | 0 | 0 | 0 | 4 | 0 | 4 |
-| Lỗi và nợ kỹ thuật | 25 | 19 | 2 | 10 | 3 | 59 |
+| Lỗi và nợ kỹ thuật | 25 | 20 | 2 | 10 | 3 | 60 |
 | Chân trời | 0 | 0 | 0 | 16 | 0 | 16 |
-| Tổng | 62 | 86 | 23 | 77 | 3 | 251 |
-|---|---|---|---|---|---|---|
-| M1 | 21 | 2 | 1 | 2 | 0 | 26 |
-| M2 | 13 | 17 | 1 | 4 | 0 | 35 |
-| M3 | 0 | 12 | 2 | 2 | 0 | 16 |
-| M4 | 0 | 9 | 3 | 3 | 0 | 15 |
-| M5 | 0 | 6 | 0 | 7 | 0 | 13 |
-| M6 | 1 | 12 | 5 | 21 | 0 | 39 |
-| M7 | 1 | 9 | 1 | 4 | 0 | 15 |
-| M8 | 1 | 0 | 8 | 4 | 0 | 13 |
-| M9 | 0 | 0 | 0 | 4 | 0 | 4 |
-| Lỗi và nợ kỹ thuật | 25 | 17 | 2 | 10 | 3 | 57 |
-| Chân trời | 0 | 0 | 0 | 16 | 0 | 16 |
-| Tổng | 62 | 84 | 23 | 77 | 3 | 249 |
+| Tổng | 62 | 87 | 23 | 77 | 3 | 252 |
 
 - Task tạm dừng tính vào "Chưa làm".
 
@@ -2232,6 +2219,13 @@ FX-47 tới FX-61 được giữ chỗ cho các lượt implement và không dù
   - Xong khi: `make test` qua với `HostFilesFromGuestTests.aStreamTarCannotReadFailsWithTarsComplaint` (8 MiB không phải tar cho `tarFailed` có lời của bsdtar, không còn staging, process test vẫn sống) và `bytesAfterTheArchivesEndAreLeftUnread` (10.240 byte thêm sau khi bsdtar thoát ở dấu kết thúc không lỗi, bản chép đủ); bỏ dòng `fcntl` (thử tạm) thì lượt test chết bởi tín hiệu 13, bỏ lần chờ bsdtar thì hai test hỏng vì lỗi là `CocoaError` 512; ở lượt chạy nhóm kế trên main, bước `clipboard` của bộ Windows, mà `vm clipboard read --files` của nó chép về Mac qua bsdtar, qua trên clone của base Windows, và không có crash report SIGPIPE nào của `osmatesd` hay worker.
   - Đã kiểm (2026-11-02, trước khi merge): hai test qua; bỏ dòng `fcntl` (thử tạm) thì process test thoát với mã 141 (SIGPIPE) ở cả hai test; bỏ lần chờ bsdtar thì cả hai hỏng với `NSCocoaErrorDomain` 512 bọc EPIPE. `HostFilesFromGuestTests.everyWaiterHearsTarsEnd` (hai bên chờ một bsdtar lỗi, cả hai nhận `tarFailed` kèm lời của nó) và `PipeDrainTests.everyWaiterGetsWhatWasKept` qua; chỉ giữ một bên chờ như trước (thử tạm) thì mỗi test hỏng sau 32 giây vì `DeadlineExceeded`. Thiếu phần này, bỏ cách đọc stderr của FX-97 thì `cancel` của test chờ mãi thay vì hỏng sau 32 giây.
   - Còn lại: bước `clipboard` của bộ Windows (có `hole.bin` của FX-96) trên clone của base Windows ở lượt chạy nhóm kế trên main, và crash report sau lượt đó.
+- [ ] **FX-96** (P1, S, chờ kiểm) File có lỗ (sparse) chép từ Mac vào máy Windows tới với nội dung sai, có khi sai cả tên: clipboard, thả file lên cửa sổ máy ([ADR-0045](adr/0045-clipboard.md) điểm 5) và push workspace ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md) điểm 7).
+  - Thấy khi thiết kế QA-10 (đọc source libarchive 3.7.4). Đã xác nhận ngày 2026-11-02 trên macOS 27.0.1, bsdtar 3.5.3 (libarchive 3.7.4), với đúng dòng lệnh của `HostFiles`: file 1 MiB toàn lỗ thành entry 512 byte chỉ có map, file 16 MiB có 16 KiB data thành 16.900 byte; thêm `--no-read-sparse` thì file đi nguyên.
+  - Nguyên nhân: hai hàm `archive` của `HostFiles` gọi bsdtar không có `--no-read-sparse`. Mặc định bsdtar đọc lỗ của file và ghi định dạng pax sparse 1.0 của GNU: record `GNU.sparse.*`, entry đổi tên thành `GNUSparseFile.0/<tên>`, map nằm đầu phần data. `archive extract` của agent bỏ qua các record đó và ghi map cùng data làm nội dung file, dưới tên thật khi có record `path` (tên không phải ASCII hay dài quá 100 byte), dưới `GNUSparseFile.0/<tên>` khi không có. Guest macOS (bsdtar) và Linux của catalog (GNU tar) đọc đúng định dạng này; tar BusyBox của Alpine có lẽ hỏng như agent (suy ra, chưa chạy).
+  - Đã làm ([ADR-0032](adr/0032-agent-protocol-2.md) điểm 9, ADR-0045 điểm 5, ADR-0082 điểm 7): `HostFiles.packingForGuest`, một danh sách đối số chung có `--no-read-sparse`, cho cả hai hàm `archive`; mọi guest nhận file nguyên, lỗ thành số 0, như push một file vẫn làm. `archive extract` từ chối mọi record pax `GNU.sparse.*` (định dạng 0.0, 0.1 và 1.0) và entry kiểu `S`, báo lỗi nêu sparse trước khi ghi byte nào của entry. Phần từ chối là `refuse_sparse` cho từng khóa pax và một nhánh cho kiểu `S`, nên bản đọc bằng crate `tar` mà QA-10 thử mang theo được nguyên. Bước `clipboard` của bộ Windows gửi thêm `hole.bin` 1 MiB toàn lỗ; guide `files.md` ghi file có lỗ tới guest đủ kích thước.
+  - Xong khi: hai hàm `archive` của `HostFiles` gói với `--no-read-sparse` qua một danh sách đối số chung; `archive extract` từ chối entry có record `GNU.sparse.*` hay kiểu `S`, báo lỗi nêu rõ sparse và không ghi gì của entry đó; `HostFilesFromGuestTests.archivesAFileWithHolesWhole`, `refuses_sparse_entries` và `reads_what_bsdtar_writes` (đã mở rộng) hỏng với code của main và qua với bản sửa; bước `clipboard` của suite Windows, có thêm `hole.bin` 1 MiB toàn lỗ, qua trên clone của base Windows ở lượt chạy nhóm kế; dòng sửa đổi đã ghi vào ADR-0032 điểm 9, ADR-0045 điểm 5 và ADR-0082 điểm 7.
+  - Đã kiểm (2026-11-02, trước khi merge): `archivesAFileWithHolesWhole`, `refuses_sparse_entries` và `reads_what_bsdtar_writes` qua; bỏ `--no-read-sparse` (thử tạm) thì `archivesAFileWithHolesWhole` hỏng (có `GNU.sparse.`, `GNUSparseFile.`, archive nhỏ hơn 2 MiB); bỏ hai nhánh từ chối của agent thì `refuses_sparse_entries` và `reads_what_bsdtar_writes` hỏng.
+  - Còn lại: bước `clipboard` của bộ Windows với `hole.bin` trên clone của base Windows ở lượt chạy nhóm kế trên main.
 - [ ] **FX-97** (P1, S, chờ kiểm) `TarProcess` chỉ đọc stderr của bsdtar sau khi bsdtar thoát. bsdtar báo lỗi quá sức chứa của pipe thì đứng ở lần ghi stderr và thôi đọc stdin, nên lần ghi của `GuestCopySink` đứng theo, lần chép treo, và hủy không tới được lần ghi đang đứng. Chiều gói file của Mac cũng vậy: bsdtar than nhiều thì thôi ghi stdout.
   - Reviewer của FX-95 thấy và tái hiện: 3.000 member có `..` làm bsdtar in 184.939 byte lời từ chối mà vẫn đọc tiếp; với stderr không ai đọc, bsdtar còn chạy sau 2 giây.
   - Đã làm (ADR-0129, cùng dòng sửa đổi với FX-95): `TarProcess` đọc stderr của bsdtar trong lúc nó chạy, bằng `PipeDrain` của `ImageChild`, dời từ `OSMatesImages` sang `OSMatesApplication` để `OSMatesPlatform` dùng chung. Lỗi giữ 64 KiB đầu, bằng lượng pipe đầy từng giữ, vì số lời từ chối do luồng của guest quyết.

@@ -23,6 +23,11 @@
   Point 5 is amended by
   [ADR-0129](0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md): the clipboard's copies to
   the Mac are quarantined, take only the listed names and replace nothing.
+  Point 5 is amended on 2026-11-02 (roadmap FX-96): the Mac's bsdtar packs a file with holes whole
+  ([ADR-0032](0032-agent-protocol-2.md) point 9), and `osmates-agent archive extract` refuses an entry with a
+  `GNU.sparse.*` pax record or of type `S` as a sparse file, before writing any of it, instead of writing its map and
+  data under the file's name. The refusal is a check of each pax key, `refuse_sparse`, and an arm for type `S`, which
+  a reader on the `tar` crate, QA-10's trial, keeps as they are.
 - Date: 2026-10-10
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `clipboard_methods_refuse_unknown_fields`,
   `every_method_refuses_unknown_fields`, `a_stage_fills_ranges_in_any_order`, `a_stage_stops_at_its_limit`,
@@ -33,7 +38,8 @@
   `linux_has_no_clipboard`, `macos_sets_text_only`, `a_locked_screen_names_its_user`, `errors_carry_their_data`,
   `a_call_crosses_the_pipe_in_frames`, `refuses_frames_that_do_not_fit`, and the archive's
   `files_and_folders_round_trip_with_any_name`, `names_are_made_windows_names`,
-  `refuses_entries_that_leave_the_folder_or_are_not_files`, `refuses_a_damaged_or_short_archive`,
+  `refuses_entries_that_leave_the_folder_or_are_not_files`, `refuses_sparse_entries`,
+  `refuses_a_damaged_or_short_archive`,
   `reads_numbers_and_pax_records_as_tar_writes_them`, `leaves_out_symbolic_links`, `reads_what_bsdtar_writes`,
   `bsdtar_reads_what_create_writes`, `takes_names_after_minus_c`); all 81 of the agent's tests built for Windows and run
   on windev (Windows 11 Pro 24H2, build 26100) as LocalSystem, outside the agent's job, with the user signed in, among
@@ -48,30 +54,31 @@
   `GuestRequestTests`, `ClipboardSyncTests`, `ClipboardFilesTests`, `GuestClipboardTransferTests`,
   `GuestArchiveStreamTests`, `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `MachineLibraryTests`,
   `JobQueueTests`, `GuestAgentClientClipboardTests`, `VirtualMachineToolboxTests`, `ToolSchemaTests`,
-  `SystemPasteboardTests`, `HostFilesTests`). By hand on windev, with ⌘V sent to the machine's window as key events:
-  multi-line Unicode text arrived with CR-LF and no alert showed; a PNG with alpha arrived as `PNG` and a premultiplied
-  `CF_DIBV5`; three files and a folder named with emoji and Vietnamese arrived composed, with matching SHA-256; a 1.1
-  GiB sparse file was left out at once with its reason; text, an image and files with such names copied in the guest
-  reached the Mac while the window was key, files when it stopped being key, and nothing while another app was in front;
-  ten .NET copies with flush in a row all succeeded while the window was key; each of `to-guest`, `to-mac` and `off`
-  kept the other way closed, and Edit > Paste was off without `to-guest`; a concealed Mac item was withheld from `vm
-  clipboard read` and carried `ExcludeClipboardContentFromMonitorProcessing`, and a guest item kept out of the monitors
-  arrived with `org.nspasteboard.ConcealedType`; the channel waited for sign-in after a sign-out, and the session helper
-  was gone 75 seconds after its last request. While the screen was locked, `vm clipboard read` and `write`, with and
-  without files, `vm type --method paste`, `vm_read_clipboard` and `vm_write_clipboard` answered that the user's screen
-  is locked, at once, also with no helper running; a write that waited for a clipboard another program held when the
-  lock came answered the same after the helper's 2 seconds; `vm info` and `vm_info` showed the channel waiting for the
-  unlock, and ready again after `vm sign-in`; nothing set while locked landed. With the earlier agent the same calls
-  failed with "cannot open the clipboard: Access is denied. (os error 5)" and the channel stayed ready. A UAC prompt on
-  the secure desktop does not keep the clipboard from the helper. Notepad pastes nothing when another program has the
-  clipboard open. `vm type --method paste` of 690 KB into Notepad: with the earlier helper, which read each set back for
-  the watch as the shortcut came in, none of 8 arrived while the window was key; the 2 made after it lost key, with no
-  watch open, did. With this one 10 in 10 arrived while the window was key, as did 5 ⌘V of the same text. On macdev
-  (macOS 27): `vm set --clipboard both` is refused, `vm clipboard write` and `vm_write_clipboard` arrive through
-  `pbcopy`, the second unverified, a read is not available, `vm type --method paste` works, and the window has no
-  Clipboard item or Edit menu. Still to run: `IntegrationTests.Windows` from the ISO image (`checksTheClipboard`, which
-  prints the throughput), and a person's ⌘V on a Mac that alerts on a read outside a paste, which shows whether macOS
-  takes it as a paste without an alert.
+  `SystemPasteboardTests`, `HostFilesTests`, `HostFilesFromGuestTests.archivesAFileWithHolesWhole`). By hand on
+  windev, with ⌘V sent to the machine's window as key events: multi-line Unicode text arrived with CR-LF and no alert
+  showed; a PNG with alpha arrived as `PNG` and a premultiplied `CF_DIBV5`; three files and a folder named with emoji
+  and Vietnamese arrived composed, with matching SHA-256; a 1.1 GiB sparse file was left out at once with its reason;
+  text, an image and files with such names copied in the guest reached the Mac while the window was key, files when it
+  stopped being key, and nothing while another app was in front; ten .NET copies with flush in a row all succeeded while
+  the window was key; each of `to-guest`, `to-mac` and `off` kept the other way closed, and Edit > Paste was off without
+  `to-guest`; a concealed Mac item was withheld from `vm clipboard read` and carried
+  `ExcludeClipboardContentFromMonitorProcessing`, and a guest item kept out of the monitors arrived with
+  `org.nspasteboard.ConcealedType`; the channel waited for sign-in after a sign-out, and the session helper was gone 75
+  seconds after its last request. While the screen was locked, `vm clipboard read` and `write`, with and without files,
+  `vm type --method paste`, `vm_read_clipboard` and `vm_write_clipboard` answered that the user's screen is locked, at
+  once, also with no helper running; a write that waited for a clipboard another program held when the lock came
+  answered the same after the helper's 2 seconds; `vm info` and `vm_info` showed the channel waiting for the unlock, and
+  ready again after `vm sign-in`; nothing set while locked landed. With the earlier agent the same calls failed with
+  "cannot open the clipboard: Access is denied. (os error 5)" and the channel stayed ready. A UAC prompt on the secure
+  desktop does not keep the clipboard from the helper. Notepad pastes nothing when another program has the clipboard
+  open. `vm type --method paste` of 690 KB into Notepad: with the earlier helper, which read each set back for the watch
+  as the shortcut came in, none of 8 arrived while the window was key; the 2 made after it lost key, with no watch open,
+  did. With this one 10 in 10 arrived while the window was key, as did 5 ⌘V of the same text. On macdev (macOS 27): `vm
+  set --clipboard both` is refused, `vm clipboard write` and `vm_write_clipboard` arrive through `pbcopy`, the second
+  unverified, a read is not available, `vm type --method paste` works, and the window has no Clipboard item or Edit
+  menu. Still to run: `IntegrationTests.Windows` from the ISO image (`checksTheClipboard`, which prints the throughput),
+  and a person's ⌘V on a Mac that alerts on a read outside a paste, which shows whether macOS takes it as a paste
+  without an alert.
 
 ## Context
 

@@ -35,9 +35,15 @@
   Point 9 is amended by
   [ADR-0129](0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md): the host's bsdtar unpacks
   without macOS metadata too, apart, and what it unpacks is quarantined before it moves in.
+  Point 9 is amended on 2026-11-02, after QA-10's design read libarchive's writer (roadmap FX-96): the host's bsdtar
+  packs with `--no-read-sparse` too, so a file with holes goes whole, its holes as zeros. By default bsdtar reads holes
+  and writes GNU's pax sparse 1.0 format, `GNU.sparse.*` records and the entry renamed `GNUSparseFile.0/<name>` with
+  its map at the start of the data, which the Windows agent's `archive extract` does not read. Measured with bsdtar
+  3.5.3 (libarchive 3.7.4) on macOS 27.0.1: a 1 MiB file of holes went as a 512-byte entry holding only the map.
 - Date: 2026-10-08
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`), `GuestAgentClientTests`, `XHCITests`,
-  `USBSerialPortTests`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`
+  `USBSerialPortTests`, `HostFilesFromGuestTests.archivesAFileWithHolesWhole`, `IntegrationTests.AgentCore`,
+  `IntegrationTests.Windows`, `IntegrationTests.MacOS`
 - Supersedes the protocol of ADR-0016; the channels of ADR-0016, ADR-0019 and ADR-0028 stay.
 
 ## Context

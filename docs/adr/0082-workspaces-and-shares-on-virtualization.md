@@ -40,6 +40,9 @@
   agent reads a folder's `.gitignore` as git does, never through a link, and `.git/info/exclude` only through plain
   folders and without a link, where git follows one; either is read only as a plain file and not past 100 MiB, and
   its rules are not applied otherwise. The wildmatch prunes as git's does.
+  Point 7 is amended on 2026-11-02 (roadmap FX-96): the baseline reaches the guest with its files' holes as zeros
+  ([ADR-0032](0032-agent-protocol-2.md) point 9). Before, Windows got a file with holes as its sparse map and data,
+  under `GNUSparseFile.0/<name>` for a short ASCII name, and the diff would have shown it changed.
 - Date: 2026-10-26
 - Evidence: `ReturnPathTests`, `WorkspaceCollisionsTests`, `GitPatchTests`, `Base85Tests` (lines of git 2.54.0's `git
   diff --binary`), `LineDiffTests`, `WorkspaceStreamTests` (`refusesAStreamPastWhatTheAgentSends`), `WorkspaceTests`,
@@ -60,24 +63,24 @@
   `aDiffOfAStoppedMachineThatStaysIsNeverForced`, `anOwnersEndTakesTheDiff`),
   `JobQueueWorkspaceTests` (`takesTheWorkspaceOutAfterTheCommand`, `keepsTheCloneWhenTheDiffFails`,
   `deletesTheCloneWhenItsStopTakesTheDiff`, `discardsTheWorkspaceWhenCancelled`, `deletesACloneThatNeverStarted`),
-  `MachineWindowModelWorkspaceTests`, `MachineSettingsModelTests` (`sharesOnEveryLibraryMachine`,
-  `showsWhyTheGuestHasNotMountedAShare`), `LibraryModelTests.announcesOnlyTheDiffsTakenAtAStop`, `GuestAgentClientTests`
-  (`mountsTheSharesAtTheMountPoint`, `refusesAMountElsewhere`, `replaysAndRefusesMoreAnswersThanItems`),
-  `SystemGitTests` (a `core.fsmonitor` program in the repository and its submodule that never runs,
-  `readsTheExcludesFileTheTreesGitReads`, `knowsASHA256RepositoryItsHooksPathAndAlternates`),
-  `GitPatchCompatibilityTests` (Xcode's `git apply` on every patch the writer makes for its corpus in both object
-  formats, and `refusesTheNamesGitApplyRefuses`), `FSEventsFolderWatcherTests`, `HostFilesTests`
-  (`clonesFilesAndLinksAndLeavesOutSpecialFiles`, `refusesAFolderSwappedForALink`, `buildsAGitFolderFromItsPlanOnly`,
-  `refusesALinkOnTheWayIntoTheGitFolder`, `renamesEntriesButNotLinkTargets`),
-  `FUSEServerTests.leavesATimeEqualAtAHundredNanoseconds`, `VirtualMachineConfigurationBuilderTests` (the assembled
-  configuration; its `validate()` needs the virtualization entitlement, so the guest suites' machines check it),
-  `VirtualMachineToolboxWorkspaceTests` (`escapesWhatTheGuestNamed`, `quotesThePatchForTheShell`,
-  `saysWhenTheGuestHasNotMountedASharesOrHearsNoEvents`), `WindowsSuitePlanTests`; the agent's tests (`cargo test`:
-  `ignores_as_gitignore_says`, `escapes_and_trailing_spaces`, `folds_case_when_the_guest_does`,
-  `cannot_reinclude_under_an_excluded_folder`, `checks_every_listed_path_even_if_ignored`,
-  `leaves_out_special_files_and_nested_repositories`, `leaves_out_names_that_are_not_utf8`,
-  `streams_changes_with_their_digests`, `fails_when_the_root_is_gone`, `links_and_modes`,
-  `a_folder_swapped_for_a_link_is_not_followed`, `a_file_gone_while_it_is_read_is_left_out`,
+  `HostFilesFromGuestTests.archivesAFileWithHolesWhole`, `MachineWindowModelWorkspaceTests`, `MachineSettingsModelTests`
+  (`sharesOnEveryLibraryMachine`, `showsWhyTheGuestHasNotMountedAShare`),
+  `LibraryModelTests.announcesOnlyTheDiffsTakenAtAStop`, `GuestAgentClientTests` (`mountsTheSharesAtTheMountPoint`,
+  `refusesAMountElsewhere`, `replaysAndRefusesMoreAnswersThanItems`), `SystemGitTests` (a `core.fsmonitor` program in
+  the repository and its submodule that never runs, `readsTheExcludesFileTheTreesGitReads`,
+  `knowsASHA256RepositoryItsHooksPathAndAlternates`), `GitPatchCompatibilityTests` (Xcode's `git apply` on every patch
+  the writer makes for its corpus in both object formats, and `refusesTheNamesGitApplyRefuses`),
+  `FSEventsFolderWatcherTests`, `HostFilesTests` (`clonesFilesAndLinksAndLeavesOutSpecialFiles`,
+  `refusesAFolderSwappedForALink`, `buildsAGitFolderFromItsPlanOnly`, `refusesALinkOnTheWayIntoTheGitFolder`,
+  `renamesEntriesButNotLinkTargets`), `FUSEServerTests.leavesATimeEqualAtAHundredNanoseconds`,
+  `VirtualMachineConfigurationBuilderTests` (the assembled configuration; its `validate()` needs the virtualization
+  entitlement, so the guest suites' machines check it), `VirtualMachineToolboxWorkspaceTests`
+  (`escapesWhatTheGuestNamed`, `quotesThePatchForTheShell`, `saysWhenTheGuestHasNotMountedASharesOrHearsNoEvents`),
+  `WindowsSuitePlanTests`; the agent's tests (`cargo test`: `ignores_as_gitignore_says`, `escapes_and_trailing_spaces`,
+  `folds_case_when_the_guest_does`, `cannot_reinclude_under_an_excluded_folder`,
+  `checks_every_listed_path_even_if_ignored`, `leaves_out_special_files_and_nested_repositories`,
+  `leaves_out_names_that_are_not_utf8`, `streams_changes_with_their_digests`, `fails_when_the_root_is_gone`,
+  `links_and_modes`, `a_folder_swapped_for_a_link_is_not_followed`, `a_file_gone_while_it_is_read_is_left_out`,
   `keeps_within_the_hosts_bounds_and_says_it_is_alive`, `replays_only_an_unchanged_time`,
   `refuses_a_path_outside_the_shares`, `mounts_again_when_the_generation_differs`,
   `a_mount_in_use_takes_a_new_set_it_lists`, `a_mount_names_a_bounded_set`, `a_replay_takes_a_bounded_batch`,
