@@ -539,6 +539,7 @@
     "memoryNotSaved",
     "networkUnavailable",
     "noPassword",
+    "noSuchElementRead",
     "noSuchGuestProcess",
     "noSuchGuestTunnel",
     "noSuchJob",

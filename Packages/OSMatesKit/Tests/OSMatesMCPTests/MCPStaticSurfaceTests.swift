@@ -55,11 +55,20 @@ import Testing
         // Each profile reads what it may; a tool it leaves out answers with an error.
         let calls: [(String, JSONValue)] = [
             ("vm_info", ["vm": "alpine"]), ("vm_exec", ["vm": "alpine", "argv": ["sh"]]),
-            ("screen_elements", ["vm": "alpine"]),
+            ("screen_elements", ["vm": "alpine"]), ("screen_elements", ["vm": "alpine", "mode": "interactive"]),
+            ("screen_elements", ["vm": "alpine", "mode": "skeleton"]),
         ]
         for (index, (tool, arguments)) in calls.enumerated() {
             _ = try await hostile.modern(100 + index, "tools/call", ["name": .string(tool), "arguments": arguments])
         }
+        // The changes since a read of another hostile tree (ADR-0142).
+        let read = try await hostile.modern(
+            110, "tools/call", ["name": "screen_elements", "arguments": ["vm": "alpine"]])
+        let id = try #require(read["result"]?["structuredContent"]?["read_id"])
+        control.guest.accessibilityTree = HostileGuest.tree(elements: 6)
+        let changes = try await hostile.modern(
+            111, "tools/call", ["name": "screen_elements", "arguments": ["vm": "alpine", "since": id]])
+        #expect(changes["result"]?["structuredContent"]?["since"] == id)
         let after = try await Self.listings(hostile)
 
         #expect(before == after)

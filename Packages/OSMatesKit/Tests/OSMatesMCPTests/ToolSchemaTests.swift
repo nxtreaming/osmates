@@ -92,6 +92,23 @@ enum ToolSchemaRules {
     }
 }
 
+// A screen_elements read's ceiling in each lean mode: the largest read recorded from a real window and a fifth more,
+// rounded up to a KiB, in bytes of the larger of its text and its structured content (ADR-0142 point 10). A full read
+// is held at GuestMarkup's 32 KiB already.
+enum ElementReadRules {
+    static let interactive = 24_576
+    static let skeleton = 11_264
+    static let changes = 21_504
+
+    static func ceiling(of mode: AccessibilityReadMode) -> Int? {
+        switch mode {
+        case .full: nil
+        case .interactive: interactive
+        case .skeleton: skeleton
+        }
+    }
+}
+
 @Suite struct ToolSchemaTests {
     @Test(arguments: VirtualMachineToolbox.allTools.map(\.name))
     func everyClientTakesTheTool(_ name: String) throws {

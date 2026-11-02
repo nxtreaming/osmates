@@ -12,49 +12,73 @@ extension VirtualMachineCommand {
             abstract: "Print the controls of a Windows or macOS machine, each with its ref and box in display pixels.",
             discussion: """
                 Each line is an element, indented by depth: its role, name, value, ref, box [x0, y0, x1, y1], states \
-                and actions. Refs are new at every read; act on them with `osmates vm act`. The guest's text is \
-                printed with its control characters escaped. Windows reads them through UI Automation, macOS through \
-                AX once a person at the machine allows OSMates Agent in its Privacy & Security settings, which \
-                clones of the machine keep.
+                and actions. Refs are new at every read; act on them with `osmates vm act`. --mode interactive lists \
+                what takes an action, --mode skeleton 3 levels with each element's count of children, whose refs \
+                read further with --ref, and --since a read id lists only what changed since that read: + added, ~ \
+                changed, - removed. The guest's text is printed with its control characters escaped. Windows reads \
+                them through UI Automation, macOS through AX once a person at the machine allows OSMates Agent in its \
+                Privacy & Security settings, which clones of the machine keep.
                 """)
 
         enum Scope: String, ExpressibleByArgument, CaseIterable {
             case focused, screen
         }
 
+        enum Mode: String, ExpressibleByArgument, CaseIterable {
+            case full, interactive, skeleton
+        }
+
         @OptionGroup var target: MachineArgument
 
-        @Option(help: "focused: the window with the focus and its menus and popups; screen: every window.")
-        var scope = Scope.focused
+        @Option(help: "focused, the default: the window with the focus and its menus and popups; screen: every window.")
+        var scope: Scope?
 
         @Option(help: "Read the subtree of this ref instead.")
         var ref: String?
 
-        @Option(help: "Levels to read, 1 to 100.")
-        var depth = AccessibilityLimits.defaultDepth
+        @Option(help: "Levels to read, 1 to 100; 30 by default. With --mode skeleton 1 to 99, 3 by default.")
+        var depth: Int?
 
-        @Option(help: "Elements to read at most, also those not listed, 1 to 2000.")
-        var elements = AccessibilityLimits.defaultElements
+        @Option(help: "Elements to read at most, also those not listed, 1 to 2000; 500 by default.")
+        var elements: Int?
 
         @Flag(help: "Also list elements scrolled or collapsed out of view.")
         var offscreen = false
 
+        @Option(
+            help: """
+                full, the default: every element; interactive: windows, the focused element and those that take an \
+                action other than focus and scroll-into-view; skeleton: the first levels, each element with its count \
+                of children.
+                """)
+        var mode: Mode?
+
+        @Option(
+            help: """
+                A read id: list only what was added, removed or changed since that read, read again with its scope, \
+                mode and limits.
+                """)
+        var since: String?
+
         @Option(help: "Seconds the guest may take, 1 to 20.")
         var timeout = 5
 
-        @OptionGroup var output: OutputOptions<AccessibilityTree>
+        @OptionGroup var output: OutputOptions<AccessibilityRead>
 
-        var request: AccessibilityTreeRequest {
-            AccessibilityTreeRequest(
-                scope: ref == nil ? (scope == .screen ? .screen : .focused) : .element, ref: ref,
-                maximumDepth: depth, maximumElements: elements, includesOffscreen: offscreen,
-                timeout: .seconds(timeout))
+        var request: AccessibilityReadRequest {
+            get throws {
+                try AccessibilityReadRequest.make(
+                    scope: ref == nil ? scope.map { $0 == .screen ? .screen : .focused } : .element, ref: ref,
+                    depth: depth, elements: elements, offscreen: offscreen ? true : nil,
+                    mode: mode.flatMap { AccessibilityReadMode(rawValue: $0.rawValue) }, since: since,
+                    timeout: .seconds(timeout))
+            }
         }
 
         func validate() throws {
             guard (1...20).contains(timeout) else { throw ValidationError("--timeout is 1 to 20 seconds.") }
             do {
-                try request.validate()
+                _ = try request
             } catch {
                 throw ValidationError(String(describing: error))
             }
@@ -63,14 +87,14 @@ extension VirtualMachineCommand {
         func run() async throws {
             let service = makeService()
             let machine = try await runningMachine(target.machine, in: service)
-            let tree = try await service.accessibilityTree(request, of: machine.id)
+            let read = try await service.accessibilityRead(try request, of: machine.id)
             if output.json {
-                try output.printJSON(tree)
+                try output.printJSON(read)
                 return
             }
             let outline = AccessibilityOutline.command
-            print("\(machine.name), \(outline.summary(of: tree)), boxes in display pixels:")
-            for line in outline.lines(of: tree) {
+            print("\(machine.name), \(outline.summary(of: read)), boxes in display pixels:")
+            for line in outline.lines(of: read) {
                 print(line)
             }
         }

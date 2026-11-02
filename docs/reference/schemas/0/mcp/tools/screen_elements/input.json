@@ -17,7 +17,7 @@
       "type": "boolean"
     },
     "max_depth": {
-      "description": "Default 30.",
+      "description": "Default 30. With mode skeleton default 3, at most 99.",
       "maximum": 100,
       "minimum": 1,
       "type": "integer"
@@ -27,6 +27,15 @@
       "maximum": 2000,
       "minimum": 1,
       "type": "integer"
+    },
+    "mode": {
+      "description": "full (default): every element listed. interactive: windows, the focused element and the elements that take an action other than focus and scroll_into_view, nested as they sit. skeleton: max_depth levels, 3 by default, each element with its count of children; read further with scope element and its ref.",
+      "enum": [
+        "full",
+        "interactive",
+        "skeleton"
+      ],
+      "type": "string"
     },
     "ref": {
       "description": "With scope element: the ref whose subtree to read.",
@@ -46,6 +55,10 @@
       "maximum": 8192,
       "minimum": 1,
       "type": "integer"
+    },
+    "since": {
+      "description": "A read_id this session got: list only the elements added, removed or changed since then, read again with that read's scope, mode and limits, so leave those out. Unchanged elements keep their earlier refs. A machine keeps its last 8 reads, until 10 minutes pass without an element request.",
+      "type": "string"
     },
     "timeout_seconds": {
       "description": "Seconds the guest may take; default 5.",

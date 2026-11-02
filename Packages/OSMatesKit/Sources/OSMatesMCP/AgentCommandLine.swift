@@ -103,7 +103,7 @@ public enum AgentCommandLine {
 
     public static func elements(
         _ vm: String, scope: String?, ref: String?, maxDepth: Int?, maxElements: Int?, includeOffscreen: Bool,
-        coordinates: Coordinates, timeoutSeconds: Int?
+        mode: String?, since: String?, coordinates: Coordinates, timeoutSeconds: Int?
     ) -> [String: JSONValue] {
         var arguments = machine(vm)
         arguments["scope"] = scope.map(JSONValue.string)
@@ -111,6 +111,8 @@ public enum AgentCommandLine {
         arguments["max_depth"] = maxDepth.map { .number(Double($0)) }
         arguments["max_elements"] = maxElements.map { .number(Double($0)) }
         arguments["include_offscreen"] = includeOffscreen ? true : nil
+        arguments["mode"] = mode.map(JSONValue.string)
+        arguments["since"] = since.map(JSONValue.string)
         coordinates.add(to: &arguments)
         arguments["timeout_seconds"] = timeoutSeconds.map { .number(Double($0)) }
         return arguments

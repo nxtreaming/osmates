@@ -1,5 +1,96 @@
 {
   "$defs": {
+    "AccessibilityChange": {
+      "properties": {
+        "before": {
+          "$ref": "#/$defs/AccessibilityFieldValues"
+        },
+        "change": {
+          "$ref": "#/$defs/AccessibilityChange.Kind"
+        },
+        "element": {
+          "$ref": "#/$defs/AccessibilityElement"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/AccessibilityField"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "change",
+        "element",
+        "fields"
+      ],
+      "type": "object"
+    },
+    "AccessibilityChange.Kind": {
+      "enum": [
+        "added",
+        "changed"
+      ],
+      "type": "string"
+    },
+    "AccessibilityChanges": {
+      "properties": {
+        "displayHeight": {
+          "type": "integer"
+        },
+        "displayWidth": {
+          "type": "integer"
+        },
+        "elapsed": {
+          "$ref": "#/$defs/Milliseconds"
+        },
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/AccessibilityChange"
+          },
+          "type": "array"
+        },
+        "listed": {
+          "type": "integer"
+        },
+        "removed": {
+          "items": {
+            "$ref": "#/$defs/AccessibilityRemoval"
+          },
+          "type": "array"
+        },
+        "scope": {
+          "$ref": "#/$defs/AccessibilityScope"
+        },
+        "since": {
+          "type": "string"
+        },
+        "sinceTruncation": {
+          "$ref": "#/$defs/AccessibilityTruncation"
+        },
+        "truncation": {
+          "$ref": "#/$defs/AccessibilityTruncation"
+        },
+        "unchanged": {
+          "type": "integer"
+        },
+        "walked": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "displayHeight",
+        "displayWidth",
+        "elapsed",
+        "entries",
+        "listed",
+        "removed",
+        "scope",
+        "since",
+        "unchanged",
+        "walked"
+      ],
+      "type": "object"
+    },
     "AccessibilityElement": {
       "properties": {
         "actions": {
@@ -13,6 +104,9 @@
         },
         "box": {
           "$ref": "#/$defs/ElementBox"
+        },
+        "children": {
+          "type": "integer"
         },
         "depth": {
           "type": "integer"
@@ -58,6 +152,77 @@
         "ref",
         "role",
         "states"
+      ],
+      "type": "object"
+    },
+    "AccessibilityField": {
+      "enum": [
+        "value",
+        "valueCut",
+        "box",
+        "states",
+        "actions",
+        "app",
+        "cut",
+        "children"
+      ],
+      "type": "string"
+    },
+    "AccessibilityFieldValues": {
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/ElementActionKind"
+          },
+          "type": "array"
+        },
+        "app": {
+          "type": "string"
+        },
+        "box": {
+          "$ref": "#/$defs/ElementBox"
+        },
+        "children": {
+          "type": "integer"
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "states": {
+          "items": {
+            "$ref": "#/$defs/AccessibilityState"
+          },
+          "type": "array"
+        },
+        "value": {
+          "type": "string"
+        },
+        "valueCut": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "AccessibilityReadMode": {
+      "enum": [
+        "full",
+        "interactive",
+        "skeleton"
+      ],
+      "type": "string"
+    },
+    "AccessibilityRemoval": {
+      "properties": {
+        "element": {
+          "$ref": "#/$defs/AccessibilityElement"
+        },
+        "inside": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "element",
+        "inside"
       ],
       "type": "object"
     },
@@ -131,6 +296,47 @@
       ],
       "type": "string"
     },
+    "AccessibilityTree": {
+      "properties": {
+        "displayHeight": {
+          "type": "integer"
+        },
+        "displayWidth": {
+          "type": "integer"
+        },
+        "elapsed": {
+          "$ref": "#/$defs/Milliseconds"
+        },
+        "elements": {
+          "items": {
+            "$ref": "#/$defs/AccessibilityElement"
+          },
+          "type": "array"
+        },
+        "listed": {
+          "type": "integer"
+        },
+        "scope": {
+          "$ref": "#/$defs/AccessibilityScope"
+        },
+        "truncation": {
+          "$ref": "#/$defs/AccessibilityTruncation"
+        },
+        "walked": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "displayHeight",
+        "displayWidth",
+        "elapsed",
+        "elements",
+        "listed",
+        "scope",
+        "walked"
+      ],
+      "type": "object"
+    },
     "AccessibilityTruncation": {
       "enum": [
         "depth",
@@ -183,42 +389,22 @@
   "$id": "https://osmates.com/schemas/0/cli/vm/elements.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
-    "displayHeight": {
-      "type": "integer"
+    "changes": {
+      "$ref": "#/$defs/AccessibilityChanges"
     },
-    "displayWidth": {
-      "type": "integer"
+    "id": {
+      "type": "string"
     },
-    "elapsed": {
-      "$ref": "#/$defs/Milliseconds"
+    "mode": {
+      "$ref": "#/$defs/AccessibilityReadMode"
     },
-    "elements": {
-      "items": {
-        "$ref": "#/$defs/AccessibilityElement"
-      },
-      "type": "array"
-    },
-    "listed": {
-      "type": "integer"
-    },
-    "scope": {
-      "$ref": "#/$defs/AccessibilityScope"
-    },
-    "truncation": {
-      "$ref": "#/$defs/AccessibilityTruncation"
-    },
-    "walked": {
-      "type": "integer"
+    "tree": {
+      "$ref": "#/$defs/AccessibilityTree"
     }
   },
   "required": [
-    "displayHeight",
-    "displayWidth",
-    "elapsed",
-    "elements",
-    "listed",
-    "scope",
-    "walked"
+    "id",
+    "mode"
   ],
   "type": "object"
 }

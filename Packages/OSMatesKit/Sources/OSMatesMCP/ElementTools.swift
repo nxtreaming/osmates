@@ -14,61 +14,109 @@ extension VirtualMachineToolbox {
         return .seconds(seconds)
     }
 
-    func readElements(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
-        let machine = try await machine(named: arguments)
-        _ = try display(of: machine)
-        guard let scope = AccessibilityScope(rawValue: arguments["scope"]?.stringValue ?? "focused") else {
-            throw ToolError("scope must be focused, screen or element.")
+    // What screen_elements was given, nil for what it was not, held to the rule set both surfaces share (ADR-0142).
+    static func elementRead(_ arguments: [String: JSONValue]) throws -> AccessibilityReadRequest {
+        // A null is not given, as for the other arguments.
+        func given<Value>(_ key: String, _ parse: (String) -> Value?, _ problem: String) throws -> Value? {
+            guard let value = arguments[key], value != .null else { return nil }
+            guard let parsed = value.stringValue.flatMap(parse) else { throw ToolError(problem) }
+            return parsed
         }
-        let request = AccessibilityTreeRequest(
-            scope: scope, ref: arguments["ref"]?.stringValue,
-            maximumDepth: arguments["max_depth"]?.intValue ?? AccessibilityLimits.defaultDepth,
-            maximumElements: arguments["max_elements"]?.intValue ?? AccessibilityLimits.defaultElements,
-            includesOffscreen: arguments["include_offscreen"]?.boolValue ?? false,
-            timeout: try Self.elementTimeout(arguments))
+        let scope = try given("scope", AccessibilityScope.init(rawValue:), "scope must be focused, screen or element.")
+        let mode = try given(
+            "mode", AccessibilityReadMode.init(rawValue:), "mode must be full, interactive or skeleton.")
+        let since = try given(
+            "since", { $0 }, "since must be a read id, 8 lowercase hexadecimal digits such as 3f9a0c21.")
+        let timeout = try elementTimeout(arguments)
         do {
-            try request.validate()
+            return try AccessibilityReadRequest.make(
+                scope: scope, ref: arguments["ref"]?.stringValue, depth: arguments["max_depth"]?.intValue,
+                elements: arguments["max_elements"]?.intValue, offscreen: arguments["include_offscreen"]?.boolValue,
+                mode: mode, since: since, timeout: timeout)
         } catch let error as AccessibilityError {
             throw ToolError(error.description)
         }
+    }
+
+    func readElements(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let machine = try await machine(named: arguments)
+        _ = try display(of: machine)
+        let request = try Self.elementRead(arguments)
         let kind = try CoordinateSpace.Kind(arguments)
         // The display before the tree: a resize between them can only leave the boxes a frame older than they are,
         // which pointer input refuses (ADR-0108).
         let shown = try await service.displayState(of: machine.id)
-        let tree = try await service.accessibilityTree(request, of: machine.id)
-        guard tree.displayWidth == shown.width, tree.displayHeight == shown.height else {
+        let read = try await service.accessibilityRead(request, of: machine.id)
+        guard read.displayWidth == shown.width, read.displayHeight == shown.height else {
             throw ServiceError.displayChangedSize
         }
         let frame = shown.frame
-        let space = CoordinateSpace(kind, width: tree.displayWidth, height: tree.displayHeight)
+        let space = CoordinateSpace(kind, width: read.displayWidth, height: read.displayHeight)
         let outline = AccessibilityOutline(box: { space.corners(of: $0) }, actionName: { $0.toolName })
         // Each element is charged its line and its object, OSMates' fields included, until the budget (ADR-0102).
-        let items = tree.elements.map { outline.structured($0) }
+        let entries: [(line: String, item: JSONValue)]
+        let removed: [(line: String, item: JSONValue)]
+        if let changes = read.changes {
+            entries = changes.entries.map { (outline.line($0), outline.structured($0)) }
+            removed = changes.removed.map { (outline.line($0), outline.structured($0)) }
+        } else {
+            entries = (read.tree?.elements ?? []).map { (outline.line($0), outline.structured($0)) }
+            removed = []
+        }
+        let all = entries + removed
         var budget = GuestMarkup.Budget()
         let listing = GuestMarkup.listing(
-            tree.elements.map(outline.line), jsonSizes: items.map(Self.jsonSize), source: .elements, budget: &budget)
-        let isCut = listing.shown < tree.elements.count
+            all.map(\.line), jsonSizes: all.map { Self.jsonSize($0.item) }, source: .elements, budget: &budget)
+        // A cut read has no id: a comparison with it would take what the agent never received as known.
+        let isCut = listing.shown < all.count
         var header =
             "Elements of \(machine.name) at frame_id \(frame), boxes [x0, y0, x1, y1] in \(space.name) coordinates, "
-            + "\(outline.summary(of: tree))"
+            + outline.summary(of: read, naming: !isCut)
         if isCut {
             header +=
                 "; \(listing.shown) shown, as \(GuestMarkup.resultBudget >> 10) KiB of the guest's text fill a "
-                + "result: read the rest with a region's scope element and the ref of a container"
+                + "result, and no read_id, as the result was cut: read the rest with a region's scope element and the "
+                + "ref of a container, or read with mode interactive or skeleton"
         }
         var fields: [String: JSONValue] = [
             "frame_id": .string(frame.description), "coordinate_space": .string(space.name),
-            "scope": .string(tree.scope.rawValue), "walked": .number(Double(tree.walked)),
-            "listed": .number(Double(tree.listed)), "elapsed_ms": .number(Double(tree.elapsed.count)),
-            "elements": GuestData.listing(Array(items.prefix(listing.shown))),
+            "mode": .string(read.mode.rawValue),
+            "elements": GuestData.listing(entries.prefix(listing.shown).map(\.item)),
         ]
-        // A tree that was not cut has no `truncated`: no structured content holds null (ADR-0130).
-        if let truncated = isCut ? "budget" : tree.truncation?.rawValue {
+        if !isCut {
+            fields["read_id"] = .string(read.id)
+        }
+        // What was not cut has no `truncated`: no structured content holds null (ADR-0130).
+        let truncation: AccessibilityTruncation?
+        if let changes = read.changes {
+            fields.merge(Self.counts(changes.scope, changes.walked, changes.listed, changes.elapsed)) { _, new in new }
+            fields["since"] = .string(changes.since)
+            fields["removed"] = GuestData.listing(removed.prefix(max(0, listing.shown - entries.count)).map(\.item))
+            fields["unchanged"] = .number(Double(changes.unchanged))
+            fields["since_truncated"] = changes.sinceTruncation.map { .string($0.rawValue) }
+            truncation = changes.truncation
+        } else if let tree = read.tree {
+            fields.merge(Self.counts(tree.scope, tree.walked, tree.listed, tree.elapsed)) { _, new in new }
+            truncation = tree.truncation
+        } else {
+            truncation = nil
+        }
+        if let truncated = isCut ? "budget" : truncation?.rawValue {
             fields["truncated"] = .string(truncated)
         }
+        let empty = read.changes == nil ? "(no elements)" : "(no changes)"
         return MCPToolResult(
-            content: [.text(header + ":\n" + (tree.elements.isEmpty ? "(no elements)" : listing.block))],
+            content: [.text(header + ":\n" + (all.isEmpty ? empty : listing.block))],
             structuredContent: .object(fields))
+    }
+
+    private static func counts(_ scope: AccessibilityScope, _ walked: Int, _ listed: Int, _ elapsed: Milliseconds)
+        -> [String: JSONValue]
+    {
+        [
+            "scope": .string(scope.rawValue), "walked": .number(Double(walked)), "listed": .number(Double(listed)),
+            "elapsed_ms": .number(Double(elapsed.count)),
+        ]
     }
 
     func actOnElement(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
@@ -128,6 +176,15 @@ extension ElementActionKind {
     }
 }
 
+extension AccessibilityField {
+    var toolName: String {
+        switch self {
+        case .valueCut: "value_cut"
+        default: rawValue
+        }
+    }
+}
+
 extension CoordinateSpace {
     // Both corners, as screen_text gives its boxes, so input_actions takes them as they are.
     func corners(of box: ElementBox) -> [Int] {
@@ -167,21 +224,53 @@ public struct AccessibilityOutline: Sendable {
     }
 
     public func summary(of tree: AccessibilityTree) -> String {
-        var text =
-            "scope \(tree.scope.rawValue): \(tree.listed) listed of \(tree.walked) walked in "
-            + "\(tree.elapsed)"
-        switch tree.truncation {
-        case nil: break
-        case .depth?: text += "; cut at the depth limit, where an element says so"
-        case .elements?: text += "; stopped at the element limit"
-        case .time?: text += "; stopped at the time limit"
-        case .size?: text += "; stopped at the size of an answer"
+        "scope \(tree.scope.rawValue): \(tree.listed) listed of \(tree.walked) walked in \(tree.elapsed)"
+            + Self.cut(by: tree.truncation)
+    }
+
+    // The mode, the read's id unless a cut result leaves it out, and for changes their counts (ADR-0142).
+    public func summary(of read: AccessibilityRead, naming: Bool = true) -> String {
+        var text = "mode \(read.mode.rawValue)" + (naming ? ", read \(read.id)" : "")
+        if let tree = read.tree {
+            return text + ", " + summary(of: tree)
+        }
+        guard let changes = read.changes else { return text }
+        text +=
+            ", since \(changes.since): \(changes.added) added, \(changes.changed) changed, "
+            + "\(changes.removed.count) removed, \(changes.unchanged) unchanged; scope \(changes.scope.rawValue): "
+            + "\(changes.listed) listed of \(changes.walked) walked in \(changes.elapsed)"
+            + Self.cut(by: changes.truncation)
+        if let earlier = changes.sinceTruncation {
+            let cut = earlier == .depth ? "was cut at the depth limit" : String(Self.cut(by: earlier).dropFirst(2))
+            text += "; the earlier read \(cut), so elements past it may show as added or removed"
+        }
+        if changes.entries.count + changes.removedElements > changes.unchanged {
+            text += "; more changed than not, so a read without since may be smaller"
         }
         return text
     }
 
+    private static func cut(by truncation: AccessibilityTruncation?) -> String {
+        switch truncation {
+        case nil: ""
+        case .depth?: "; cut at the depth limit, where an element says so"
+        case .elements?: "; stopped at the element limit"
+        case .time?: "; stopped at the time limit"
+        case .size?: "; stopped at the size of an answer"
+        }
+    }
+
     public func lines(of tree: AccessibilityTree) -> [String] {
         tree.elements.isEmpty ? ["(no elements)"] : tree.elements.map(line)
+    }
+
+    public func lines(of read: AccessibilityRead) -> [String] {
+        if let tree = read.tree {
+            return lines(of: tree)
+        }
+        guard let changes = read.changes else { return [] }
+        let lines = changes.entries.map(line) + changes.removed.map(line)
+        return lines.isEmpty ? ["(no changes)"] : lines
     }
 
     public func line(_ element: AccessibilityElement) -> String {
@@ -205,14 +294,72 @@ public struct AccessibilityOutline: Sendable {
         if let app = element.app {
             line += " app " + Self.quoted(app)
         }
-        if element.isCut {
+        if let children = element.children {
+            line += " " + Self.children(children) + (element.isCut ? " (cut)" : "")
+        } else if element.isCut {
             line += " (children not read)"
         }
         return line
     }
 
-    // The guest's strings cut and escaped as the text shows them, unquoted; the native role at 64 characters.
+    public func line(_ change: AccessibilityChange) -> String {
+        switch change.change {
+        case .added:
+            return "+ " + line(change.element)
+        case .changed:
+            let before = change.before ?? AccessibilityFieldValues()
+            return "~ " + line(change.element) + " (was: "
+                + change.fields.map { was($0, before) }.joined(separator: ", ") + ")"
+        }
+    }
+
+    public func line(_ removal: AccessibilityRemoval) -> String {
+        "- " + line(removal.element) + " (\(removal.inside) inside)"
+    }
+
+    private func was(_ field: AccessibilityField, _ before: AccessibilityFieldValues) -> String {
+        switch field {
+        case .value: before.value.map { "value " + Self.quoted($0) } ?? "no value"
+        case .valueCut: before.valueCut == true ? "value cut" : "value not cut"
+        case .box: before.box.map { "box [" + box($0).map(String.init).joined(separator: ", ") + "]" } ?? "no box"
+        case .states:
+            (before.states ?? []).isEmpty
+                ? "no states" : "states " + (before.states ?? []).map(\.rawValue).joined(separator: ", ")
+        case .actions:
+            (before.actions ?? []).isEmpty
+                ? "no actions" : "actions " + (before.actions ?? []).map(actionName).joined(separator: ", ")
+        case .app: before.app.map { "app " + Self.quoted($0) } ?? "no app"
+        case .cut: before.cut == true ? "children not read" : "children read"
+        case .children: before.children.map(Self.children) ?? "no count of children"
+        }
+    }
+
+    private static func children(_ count: Int) -> String {
+        count == 1 ? "1 child" : "\(count) children"
+    }
+
     func structured(_ element: AccessibilityElement) -> JSONValue {
+        .object(properties(of: element))
+    }
+
+    func structured(_ change: AccessibilityChange) -> JSONValue {
+        var fields = properties(of: change.element)
+        fields["change"] = .string(change.change.rawValue)
+        if change.change == .changed {
+            fields["fields"] = .array(change.fields.map { .string($0.toolName) })
+            fields["before"] = before(change.fields, change.before ?? AccessibilityFieldValues())
+        }
+        return .object(fields)
+    }
+
+    func structured(_ removal: AccessibilityRemoval) -> JSONValue {
+        var fields = properties(of: removal.element)
+        fields["inside"] = .number(Double(removal.inside))
+        return .object(fields)
+    }
+
+    // The guest's strings cut and escaped as the text shows them, unquoted; the native role at 64 characters.
+    private func properties(of element: AccessibilityElement) -> [String: JSONValue] {
         func shown(_ text: String, limit: Int = Self.textLimit) -> JSONValue {
             .string(GuestText.escaped(GuestMarkup.defused(Self.cut(text, limit: limit))))
         }
@@ -229,6 +376,30 @@ public struct AccessibilityOutline: Sendable {
         fields["box"] = element.box.map { .array(box($0).map { .number(Double($0)) }) }
         fields["app"] = element.app.map { shown($0) }
         fields["cut"] = element.isCut ? .bool(true) : nil
+        fields["children"] = element.children.map { .number(Double($0)) }
+        return fields
+    }
+
+    // A field absent before is named in `fields` and left out here.
+    private func before(_ changed: [AccessibilityField], _ values: AccessibilityFieldValues) -> JSONValue {
+        func shown(_ text: String) -> JSONValue {
+            .string(GuestText.escaped(GuestMarkup.defused(Self.cut(text))))
+        }
+        var fields: [String: JSONValue] = [:]
+        for field in changed {
+            let value: JSONValue? =
+                switch field {
+                case .value: values.value.map(shown)
+                case .valueCut: values.valueCut.map(JSONValue.bool)
+                case .box: values.box.map { .array(box($0).map { .number(Double($0)) }) }
+                case .states: values.states.map { .array($0.map { .string($0.rawValue) }) }
+                case .actions: values.actions.map { .array($0.map { .string(actionName($0)) }) }
+                case .app: values.app.map(shown)
+                case .cut: values.cut.map(JSONValue.bool)
+                case .children: values.children.map { .number(Double($0)) }
+                }
+            fields[field.toolName] = value
+        }
         return .object(fields)
     }
 

@@ -66,9 +66,21 @@ import Testing
             Row(
                 command: "elements alpine --scope screen --max-depth 3 --include-offscreen", tool: "screen_elements",
                 arguments: Line.elements(
-                    vm, scope: "screen", ref: nil, maxDepth: 3, maxElements: nil, includeOffscreen: true,
-                    coordinates: Line.Coordinates(), timeoutSeconds: nil),
+                    vm, scope: "screen", ref: nil, maxDepth: 3, maxElements: nil, includeOffscreen: true, mode: nil,
+                    since: nil, coordinates: Line.Coordinates(), timeoutSeconds: nil),
                 expected: ["vm": "alpine", "scope": "screen", "max_depth": 3, "include_offscreen": true]),
+            Row(
+                command: "elements alpine --mode skeleton --max-depth 2", tool: "screen_elements",
+                arguments: Line.elements(
+                    vm, scope: nil, ref: nil, maxDepth: 2, maxElements: nil, includeOffscreen: false,
+                    mode: "skeleton", since: nil, coordinates: Line.Coordinates(), timeoutSeconds: nil),
+                expected: ["vm": "alpine", "mode": "skeleton", "max_depth": 2]),
+            Row(
+                command: "elements alpine --since 3f9a0c21", tool: "screen_elements",
+                arguments: Line.elements(
+                    vm, scope: nil, ref: nil, maxDepth: nil, maxElements: nil, includeOffscreen: false, mode: nil,
+                    since: "3f9a0c21", coordinates: Line.Coordinates(), timeoutSeconds: nil),
+                expected: ["vm": "alpine", "since": "3f9a0c21"]),
             Row(
                 command: "act alpine kq1 set_value --value 42", tool: "element_action",
                 arguments: Line.act(
@@ -326,15 +338,15 @@ import Testing
         }
     }
 
-    // What differs between two runs of one call: when it ran and how long it took.
-    static let clockKeys: Set<String> = [
-        "elapsed_ms", "time", "date", "updatedAt", "createdAt", "startedAt", "checkedAt",
+    // What differs between two runs of one call: when it ran, how long it took and an element read's random id.
+    static let differingKeys: Set<String> = [
+        "elapsed_ms", "time", "date", "updatedAt", "createdAt", "startedAt", "checkedAt", "read_id",
     ]
 
     static func stable(_ value: JSONValue) -> JSONValue {
         switch value {
         case .object(let members):
-            .object(members.filter { !clockKeys.contains($0.key) }.mapValues(stable))
+            .object(members.filter { !differingKeys.contains($0.key) }.mapValues(stable))
         case .array(let items): .array(items.map(stable))
         default: value
         }

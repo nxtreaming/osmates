@@ -14,6 +14,9 @@
         "box": {
           "$ref": "#/$defs/ElementBox"
         },
+        "children": {
+          "type": "integer"
+        },
         "depth": {
           "type": "integer"
         },
