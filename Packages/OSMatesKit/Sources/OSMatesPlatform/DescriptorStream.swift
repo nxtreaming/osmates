@@ -14,25 +14,33 @@ public final class DescriptorStream: HostStream {
     private let writing: Readiness
     private let lifecycle: Lifecycle
 
-    // Whether the stream closed, and how many of its two sources ended; the second closes the descriptor.
+    // Whether the stream closed, whether its first close asked for a reset, and how many of its two sources ended; the
+    // second applies the reset and closes the descriptor.
     private final class Lifecycle: Sendable {
-        let state = Mutex((closed: false, cancelled: 0))
+        let state = Mutex((closed: false, reset: false, cancelled: 0))
     }
 
-    init(descriptor: Int32, peer: HostPeer) {
+    init(
+        descriptor: Int32, peer: HostPeer,
+        queue: DispatchQueue = DispatchQueue(label: "com.osmates.OSMates.forward.stream", qos: .userInitiated)
+    ) {
         self.descriptor = descriptor
         self.peer = peer
-        queue = DispatchQueue(label: "com.osmates.OSMates.forward.stream", qos: .userInitiated)
+        self.queue = queue
         let lifecycle = Lifecycle()
         self.lifecycle = lifecycle
         let cancelled: @Sendable () -> Void = {
-            let last = lifecycle.state.withLock { state in
+            let (last, reset) = lifecycle.state.withLock { state in
                 state.cancelled += 1
-                return state.cancelled == 2
+                return (state.cancelled == 2, state.reset)
             }
-            if last {
-                Darwin.close(descriptor)
+            guard last else { return }
+            if reset {
+                // SO_LINGER of 0 makes the close send RST.
+                var linger = Darwin.linger(l_onoff: 1, l_linger: 0)
+                setsockopt(descriptor, SOL_SOCKET, SO_LINGER, &linger, socklen_t(MemoryLayout<Darwin.linger>.size))
             }
+            Darwin.close(descriptor)
         }
         reading = Readiness(
             DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue), cancelled: cancelled)
@@ -105,22 +113,17 @@ public final class DescriptorStream: HostStream {
         _ = await onQueue { Darwin.shutdown(descriptor, SHUT_WR) }
     }
 
-    // SO_LINGER of 0 makes the close send RST.
+    // The first close decides. Its reset is kept under the lock, so a stream released at once still resets.
     public func close(reset: Bool) {
-        let (descriptor, lifecycle, reading, writing) = (descriptor, lifecycle, reading, writing)
-        queue.async {
-            let wasClosed = lifecycle.state.withLock { state in
-                defer { state.closed = true }
-                return state.closed
-            }
-            guard !wasClosed else { return }
-            if reset {
-                var linger = Darwin.linger(l_onoff: 1, l_linger: 0)
-                setsockopt(descriptor, SOL_SOCKET, SO_LINGER, &linger, socklen_t(MemoryLayout<Darwin.linger>.size))
-            }
-            reading.cancel()
-            writing.cancel()
+        let first = lifecycle.state.withLock { state in
+            guard !state.closed else { return false }
+            state.closed = true
+            state.reset = reset
+            return true
         }
+        guard first else { return }
+        reading.cancel()
+        writing.cancel()
     }
 
     // A source that is resumed only while someone waits, so that a socket nobody reads does not keep firing.

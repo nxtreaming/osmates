@@ -17,14 +17,21 @@
   - Adds `forward` and `unforward` to the `MachineSettingChange` of [ADR-0045](0045-clipboard.md).
   - Amends point 6 of [ADR-0079](0079-snapshots-and-machine-settings.md): `forward` and `unforward` are live setting
     changes, and the Network pane lists the forwards.
+  - Roadmap FX-75, 2026-11-02: in group runs 6 and 8 a Mac client of a forward to a closed Windows guest port read the
+    end instead of a reset, 3 times in 4 in run 8. `DescriptorStream.close(reset:)` set `SO_LINGER` 0 in a block on
+    the stream's queue only while the stream was open, and the forward released the stream at once, so its deinit
+    marked it closed before the block ran. On the Mac, with that close, a client of a stream closed with a reset and
+    released at once read the end 200 times in 200, in each of two runs. The first close now records under the
+    stream's lock whether to reset, and the cancel handler that closes the socket sets `SO_LINGER` 0 first. Point 6 is
+    unchanged.
 - Date: 2026-10-26
 - Evidence:
   - Unit tests: `PortForwardTests`, `IPv6AddressTests`, `GuestTunnelFramesTests`, `GuestTextTests`,
     `MachineSettingChangeTests` (`addsReplacesAndRemovesForwards`, `forwardsChangeLiveAndSayWhatTheyDo`),
     `MachineConfigurationTests` (`writesForwardsOnlyWhenThereAreSome`), `VirtualMachineSpecTests`
     (`aSpecFileMayForwardPorts`), `AgentOperationTests` (`forwardsNeedNetworkAndAskForEachAddition`),
-    `PortForwardingTests`, `LoopbackListenersTests`, `GuestAgentClientTunnelTests`, `VirtualMachineRunnerTests` (in
-    `VirtualMachineRunnerForwardTests.swift`), `VirtualMachineSupervisorTests` (in
+    `PortForwardingTests`, `LoopbackListenersTests`, `DescriptorStreamTests`, `GuestAgentClientTunnelTests`,
+    `VirtualMachineRunnerTests` (in `VirtualMachineRunnerForwardTests.swift`), `VirtualMachineSupervisorTests` (in
     `VirtualMachineSupervisorForwardTests.swift`, `changesASpecFileMachineOnlyWhileItRuns` and
     `clonesAndThrowawayRunsGetNoForwards` among them, and `answersAtOnceForAMachineWithoutANetworkDevice` and
     `answersAGuestWithoutAnIPv4AddressWithNone` in `VirtualMachineSupervisorSSHTests.swift`), `AgentGateTests`
