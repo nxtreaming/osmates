@@ -35,30 +35,29 @@ enum ToolResultCheck {
     static func check(
         structured: JSONValue?, isError: Bool, hasImage: Bool, tool: String?, sourceLocation: SourceLocation
     ) {
-        for path in structured.map({ nulls(in: $0, at: "structuredContent") }) ?? [] {
-            Issue.record("null at \(path)", sourceLocation: sourceLocation)
+        for problem in problems(structured: structured, isError: isError, hasImage: hasImage, tool: tool) {
+            Issue.record(Comment(rawValue: problem), sourceLocation: sourceLocation)
         }
+    }
+
+    // What `check` records, for a caller outside a test, such as the mcp-messages fuzz target.
+    static func problems(structured: JSONValue?, isError: Bool, hasImage: Bool, tool: String?) -> [String] {
+        var problems = structured.map { nulls(in: $0, at: "structuredContent").map { "null at \($0)" } } ?? []
         let schema: JSONSchema?
         do {
             schema = try tool.map(output(of:))
         } catch {
-            Issue.record("\(error)", sourceLocation: sourceLocation)
-            return
+            return problems + ["\(error)"]
         }
         guard isError else {
-            guard let schema else { return }
+            guard let schema else { return problems }
             guard let structured else {
-                if !hasImage {
-                    Issue.record("\(tool ?? "") answered without structured content", sourceLocation: sourceLocation)
-                }
-                return
+                return problems + (hasImage ? [] : ["\(tool ?? "") answered without structured content"])
             }
-            validate(structured, against: schema, sourceLocation: sourceLocation)
-            return
+            return problems + violations(of: structured, against: schema)
         }
         guard case .object(var fields)? = structured, case .object? = fields["error"] else {
-            Issue.record("an isError result without structuredContent.error", sourceLocation: sourceLocation)
-            return
+            return problems + ["an isError result without structuredContent.error"]
         }
         var failure: [String: JSONValue] = ["error": fields.removeValue(forKey: "error") ?? [:]]
         if Set(fields.keys).isSubset(of: ["job", "state"]) {
@@ -66,23 +65,23 @@ enum ToolResultCheck {
             fields = [:]
         }
         do {
-            validate(.object(failure), against: try ToolOutputs.errorSchema(), sourceLocation: sourceLocation)
+            problems += violations(of: .object(failure), against: try ToolOutputs.errorSchema())
         } catch {
-            Issue.record("\(error)", sourceLocation: sourceLocation)
+            problems.append("\(error)")
         }
         if !fields.isEmpty, let schema {
-            validate(.object(fields), against: schema, sourceLocation: sourceLocation)
+            problems += violations(of: .object(fields), against: schema)
         }
+        return problems
     }
 
-    static func validate(_ value: JSONValue, against schema: JSONSchema, sourceLocation: SourceLocation) {
+    static func violations(of value: JSONValue, against schema: JSONSchema) -> [String] {
         do {
-            let violations = try SchemaValidator(schema).violations(of: JSONEncoder().encode(value), mode: .strict)
-            for violation in violations {
-                Issue.record("structuredContent \(violation)", sourceLocation: sourceLocation)
+            return try SchemaValidator(schema).violations(of: JSONEncoder().encode(value), mode: .strict).map {
+                "structuredContent \($0)"
             }
         } catch {
-            Issue.record("\(error)", sourceLocation: sourceLocation)
+            return ["\(error)"]
         }
     }
 

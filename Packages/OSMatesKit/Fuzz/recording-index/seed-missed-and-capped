@@ -1,0 +1,3 @@
+{"by":{"client":"claude-code","clientKind":"team","kind":"agent","session":"500@1"},"machine":{"engine":"virtualization","height":800,"id":"6F1C0000-0000-0000-0000-000000000001","name":"dev","setting":"video","system":"linux","width":1280},"seq":1,"time":"2027-01-15T08:00:00.000Z","type":"open"}
+{"reason":"the display was off","seq":5,"time":"2027-01-15T08:00:00.000Z","type":"missed","what":"screen"}
+{"budget":"screens","seq":6,"time":"2027-01-15T08:00:00.000Z","type":"capped"}

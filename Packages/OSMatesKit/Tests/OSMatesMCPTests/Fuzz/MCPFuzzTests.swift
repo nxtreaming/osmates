@@ -2,9 +2,9 @@ import Foundation
 import OSMatesTesting
 import Testing
 
-// What `osmates mcp` makes of the guest's bytes (ADR-0102, ADR-0103).
+// What `osmates mcp` makes of the guest's bytes (ADR-0102, ADR-0103), and of an MCP client's lines (ADR-0012).
 enum MCPFuzzTargets {
-    static let all: [FuzzTarget] = [GuestDataFuzz.target]
+    static let all: [FuzzTarget] = [GuestDataFuzz.target, MCPMessagesFuzz.target]
     static let names = all.map(\.name)
 
     static func named(_ name: String) -> FuzzTarget {

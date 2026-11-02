@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fuzz"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"vm_events","arguments":{"wait_seconds":30,"after":1000000}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"vm_list","arguments":{}}}

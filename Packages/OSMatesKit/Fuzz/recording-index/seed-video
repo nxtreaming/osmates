@@ -1,0 +1,3 @@
+{"by":{"client":"claude-code","clientKind":"team","kind":"agent","session":"500@1"},"machine":{"engine":"virtualization","height":800,"id":"6F1C0000-0000-0000-0000-000000000001","name":"dev","setting":"video","system":"linux","width":1280},"seq":1,"time":"2027-01-15T08:00:00.000Z","type":"open"}
+{"file":"video-1.mp4","time":"2027-01-15T08:00:00.000Z","type":"video"}
+{"bytes":9,"end":"closed","file":"video-1.mp4","sha256":"8f8cbb7dcf46e0bc7d53265749a6c17d116093a6ba95e442764060c76fd4a86c","time":"2027-01-15T08:00:00.000Z","type":"videoEnd"}
