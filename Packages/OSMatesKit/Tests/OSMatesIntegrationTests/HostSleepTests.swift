@@ -310,7 +310,12 @@ final class GuestStream: @unchecked Sendable {
         state.withLock { state in
             state.buffer += data
             while let end = state.buffer.firstIndex(of: UInt8(ascii: "\n")) {
-                let line = String(decoding: state.buffer[..<end], as: UTF8.self)
+                var content = state.buffer[..<end]
+                // Windows PowerShell's WriteLine ends a line with CRLF.
+                if content.last == UInt8(ascii: "\r") {
+                    content.removeLast()
+                }
+                let line = String(decoding: content, as: UTF8.self)
                 state.buffer.removeSubrange(...end)
                 state.text += line + "\n"
                 let fields = line.split(separator: " ")
