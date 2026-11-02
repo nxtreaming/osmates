@@ -150,23 +150,38 @@ fn trim_trailing_spaces(line: &[u8]) -> &[u8] {
 // git's wildmatch with WM_PATHNAME: `*`, `?` and a bracket never match `/`; `**/` at the start or after a `/`
 // matches any folders or none, and a trailing `/**` everything below; any other `**` is a `*`.
 pub fn wildmatch(pattern: &[u8], text: &[u8], fold_case: bool) -> bool {
-    matches(pattern, 0, text, fold_case)
+    matches(pattern, 0, text, fold_case) == Outcome::Match
 }
 
-fn matches(pattern: &[u8], mut p: usize, text: &[u8], fold_case: bool) -> bool {
+// The outcomes of git's dowild: an abort tells the stars around it that no later start of theirs can match, which
+// keeps a pattern of many stars from trying every split of the text (wildmatch.c).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Outcome {
+    Match,
+    NoMatch,
+    // No later start of any star can match.
+    AbortAll,
+    // No later start can match without crossing a `/`, which only a `**/` does.
+    AbortToStarStar,
+}
+
+fn matches(pattern: &[u8], mut p: usize, text: &[u8], fold_case: bool) -> Outcome {
     let mut t = 0;
     while p < pattern.len() {
+        if t >= text.len() && pattern[p] != b'*' {
+            return Outcome::AbortAll;
+        }
         match pattern[p] {
             b'\\' if p + 1 < pattern.len() => {
-                if t >= text.len() || !same(pattern[p + 1], text[t], fold_case) {
-                    return false;
+                if !same(pattern[p + 1], text[t], fold_case) {
+                    return Outcome::NoMatch;
                 }
                 p += 2;
                 t += 1;
             }
             b'?' => {
-                if t >= text.len() || text[t] == b'/' {
-                    return false;
+                if text[t] == b'/' {
+                    return Outcome::NoMatch;
                 }
                 p += 1;
                 t += 1;
@@ -180,60 +195,85 @@ fn matches(pattern: &[u8], mut p: usize, text: &[u8], fold_case: bool) -> bool {
                 let after_slash = start == 0 || pattern[start - 1] == b'/';
                 if double && after_slash && (p == pattern.len() || pattern[p] == b'/') {
                     if p == pattern.len() {
-                        return true;
+                        return Outcome::Match;
                     }
                     // `**/`: none or any folders, each ending at a `/` of the text.
                     let rest = p + 1;
-                    if matches(pattern, rest, &text[t..], fold_case) {
-                        return true;
+                    if matches(pattern, rest, &text[t..], fold_case) == Outcome::Match {
+                        return Outcome::Match;
                     }
-                    return (t..text.len())
-                        .filter(|&index| text[index] == b'/')
-                        .any(|index| matches(pattern, rest, &text[index + 1..], fold_case));
+                    let slashes = text
+                        .iter()
+                        .enumerate()
+                        .skip(t)
+                        .filter(|(_, byte)| **byte == b'/');
+                    for (index, _) in slashes {
+                        match matches(pattern, rest, &text[index + 1..], fold_case) {
+                            Outcome::NoMatch | Outcome::AbortToStarStar => {}
+                            outcome => return outcome,
+                        }
+                    }
+                    return Outcome::AbortAll;
                 }
                 if p == pattern.len() {
-                    return !text[t..].contains(&b'/');
+                    return if text[t..].contains(&b'/') {
+                        Outcome::AbortToStarStar
+                    } else {
+                        Outcome::Match
+                    };
+                }
+                if pattern[p] == b'/' {
+                    // The star takes the rest of this folder's name, and the pattern's `/` the text's next one.
+                    let Some(slash) = text[t..].iter().position(|&byte| byte == b'/') else {
+                        return Outcome::AbortAll;
+                    };
+                    t += slash;
+                    continue;
                 }
                 for index in t..=text.len() {
-                    if matches(pattern, p, &text[index..], fold_case) {
-                        return true;
+                    match matches(pattern, p, &text[index..], fold_case) {
+                        Outcome::NoMatch => {}
+                        outcome => return outcome,
                     }
                     if index < text.len() && text[index] == b'/' {
-                        return false;
+                        return Outcome::AbortToStarStar;
                     }
                 }
-                return false;
+                return Outcome::AbortAll;
             }
             b'[' => {
                 // git's wildmatch gives up on a bracket that never closes, as at the end of the text.
-                let Some((matched, end)) = bracket(pattern, p, text.get(t).copied(), fold_case)
-                else {
-                    return false;
+                let Some((matched, end)) = bracket(pattern, p, Some(text[t]), fold_case) else {
+                    return Outcome::AbortAll;
                 };
                 if !matched {
-                    return false;
+                    return Outcome::NoMatch;
                 }
                 p = end;
                 t += 1;
             }
             byte => {
-                if t >= text.len() || !same(byte, text[t], fold_case) {
-                    return false;
+                if !same(byte, text[t], fold_case) {
+                    return Outcome::NoMatch;
                 }
                 p += 1;
                 t += 1;
             }
         }
     }
-    t == text.len()
+    if t == text.len() {
+        Outcome::Match
+    } else {
+        Outcome::NoMatch
+    }
 }
 
-fn same(a: u8, b: u8, fold_case: bool) -> bool {
+pub(crate) fn same(a: u8, b: u8, fold_case: bool) -> bool {
     a == b || (fold_case && a.eq_ignore_ascii_case(&b))
 }
 
 // Whether `byte` is in the bracket at `start`, and where the bracket ends; None when it does not close.
-fn bracket(
+pub(crate) fn bracket(
     pattern: &[u8],
     start: usize,
     byte: Option<u8>,
@@ -396,6 +436,21 @@ mod tests {
             "an unclosed bracket matches nothing"
         );
         assert!(!ignored(&[("", "*[ab")], "x[ab", false));
+    }
+
+    // Each star tried every split of the text before git's aborts: 16 `*a` and a `*b` against 200 `a` took
+    // C(200, 16) tries.
+    #[test]
+    fn many_stars_end_quickly() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let pattern = format!("{}*b", "*a".repeat(16));
+            let _ = sender.send(wildmatch(pattern.as_bytes(), &[b'a'; 200], false));
+        });
+        let matched = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the match ended within 10 seconds");
+        assert!(!matched);
     }
 
     #[test]

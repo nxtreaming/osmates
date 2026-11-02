@@ -501,29 +501,3 @@ fn the_host_methods_check_their_params() {
         assert!(crate::host::notice(&agent.host, serde_json::from_value(wrong).unwrap()).is_err());
     }
 }
-
-// osmates-agent/tests/fixtures/host-requests: each verb, oversize headers and bad names, read as a local caller's
-// frame (ADR-0103 point 7, agent_host_request).
-#[test]
-fn replays_the_host_request_corpus() {
-    let corpus =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/host-requests");
-    let mut seen = 0;
-    for entry in std::fs::read_dir(&corpus).unwrap() {
-        let path = entry.unwrap().path();
-        let bytes = std::fs::read(&path).unwrap();
-        let expected = path
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .starts_with("ok-");
-        let parsed = crate::protocol::read_message_within(&mut bytes.as_slice(), MAX_REQUEST, 0)
-            .ok()
-            .flatten()
-            .ok_or_else(|| "frame".to_string())
-            .and_then(|message| parse_request(&message.json));
-        assert_eq!(parsed.is_ok(), expected, "{}", path.display());
-        seen += 1;
-    }
-    assert!(seen >= 10, "{seen} seeds");
-}

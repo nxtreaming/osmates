@@ -1,0 +1,760 @@
+// The bodies of the fuzz crate's targets in fuzz/fuzz_targets, their seeds, and what `cargo test` replays of their
+// corpus in fuzz/corpus (ADR-0103 point 8). A failed check panics with the property it names.
+
+use std::ops::Range;
+
+use crate::clipboard_formats::{self, DibLayout};
+use crate::clipboard_limits::{MAX_PIXELS, MAX_STAGE};
+use crate::gitignore::{self, Matcher, Rules};
+use crate::helper_wire::{Answer, Calls, Inbox, Reply};
+use crate::host_request::{self, Action, MAX_REQUEST};
+use crate::protocol::{self, MAX_MESSAGE};
+
+pub type Target = fn(&[u8]);
+
+pub const TARGETS: [(&str, Target); 5] = [
+    ("agent_frame", frame),
+    ("agent_helper_wire", helper_wire),
+    ("agent_gitignore", gitignore),
+    ("agent_dib", dib),
+    ("agent_host_request", host_request),
+];
+
+// The host's frames as the agent reads them, whole and within a caller's limits.
+pub fn frame(data: &[u8]) {
+    let mut reader = data;
+    while let Ok(Some(message)) = protocol::read_message(&mut reader) {
+        let _ = serde_json::from_slice::<protocol::Request>(&message.json);
+        let mut written = Vec::new();
+        protocol::write_message(&mut written, &message.json, &message.data)
+            .expect("a message read is written");
+        let back = protocol::read_message(&mut written.as_slice())
+            .ok()
+            .flatten();
+        assert_eq!(
+            back.as_ref(),
+            Some(&message),
+            "a message reads back as written"
+        );
+    }
+    let mut reader = data;
+    while let Ok(Some(message)) = protocol::read_message_within(&mut reader, 1024, 16) {
+        assert!(
+            message.json.len() <= 1024 && message.data.len() <= 16,
+            "a message within its limits"
+        );
+    }
+}
+
+// The session helper's wire: the first byte sizes the pieces the rest arrives in.
+pub fn helper_wire(data: &[u8]) {
+    let Some((&size, rest)) = data.split_first() else {
+        return;
+    };
+    let mut inbox = Inbox::default();
+    let mut calls = Calls::default();
+    for piece in rest.chunks(usize::from(size).max(1)) {
+        inbox.push(piece);
+        loop {
+            let (json, bytes) = match inbox.next() {
+                Ok(Some(frame)) => frame,
+                Ok(None) => break,
+                Err(_) => return,
+            };
+            assert!(
+                json.len() <= MAX_MESSAGE && bytes.len() <= MAX_MESSAGE,
+                "a frame within MAX_MESSAGE"
+            );
+            let _ = serde_json::from_slice::<Reply>(&json);
+            if let Ok(answer) = serde_json::from_slice::<Answer>(&json) {
+                let _ = answer.outcome();
+            }
+            match calls.take(&json, bytes) {
+                Ok(Some((call, whole))) => {
+                    assert_eq!(whole.len() as u64, call.bytes, "a whole call has its bytes");
+                    assert!(call.bytes <= MAX_STAGE, "a call within MAX_STAGE");
+                }
+                Ok(None) => {}
+                Err(_) => return,
+            }
+        }
+    }
+}
+
+// Rules up to the first NUL, then paths a line each; the first byte's low bit folds case. Each rule line is also a
+// glob checked against each path by the reference below.
+pub fn gitignore(data: &[u8]) {
+    let Some((&first, rest)) = data.split_first() else {
+        return;
+    };
+    let fold_case = first & 1 != 0;
+    let (rules, paths) = match rest.iter().position(|&byte| byte == 0) {
+        Some(at) => (&rest[..at], &rest[at + 1..]),
+        None => (rest, &[][..]),
+    };
+    let paths: Vec<&[u8]> = paths.split(|&byte| byte == b'\n').take(64).collect();
+    let mut matcher = Matcher::new(fold_case);
+    matcher.push(Rules::parse("", rules));
+    matcher.push(Rules::parse("sub", rules));
+    for path in paths
+        .iter()
+        .filter_map(|path| std::str::from_utf8(path).ok())
+    {
+        matcher.is_ignored(path, false);
+        matcher.is_ignored(path, true);
+    }
+    let mut budget = REFERENCE_BUDGET;
+    for line in rules.split(|&byte| byte == b'\n').take(64) {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        for path in &paths {
+            if line.len() * path.len() > 1 << 16 {
+                continue;
+            }
+            let Some(expected) = reference_wildmatch(line, path, fold_case, &mut budget) else {
+                return;
+            };
+            assert_eq!(
+                gitignore::wildmatch(line, path, fold_case),
+                expected,
+                "the pruned wildmatch answers as the unpruned one"
+            );
+        }
+    }
+}
+
+// Steps of the reference's search an input may take, so that the reference itself stays within a fuzz run's limit.
+const REFERENCE_BUDGET: u64 = 1 << 24;
+
+// wildmatch as it was before git's aborts, every split tried, with each (pattern, text) offset searched once. None
+// once `budget` runs out.
+pub fn reference_wildmatch(
+    pattern: &[u8],
+    text: &[u8],
+    fold_case: bool,
+    budget: &mut u64,
+) -> Option<bool> {
+    let mut search = Reference {
+        pattern,
+        text,
+        fold_case,
+        memo: vec![0; (pattern.len() + 1) * (text.len() + 1)],
+        budget,
+    };
+    search.matches(0, 0)
+}
+
+struct Reference<'a> {
+    pattern: &'a [u8],
+    text: &'a [u8],
+    fold_case: bool,
+    // 0 not searched yet, 1 no match, 2 a match.
+    memo: Vec<u8>,
+    budget: &'a mut u64,
+}
+
+impl Reference<'_> {
+    fn spend(&mut self, steps: usize) -> Option<()> {
+        *self.budget = self.budget.checked_sub(steps as u64 + 1)?;
+        Some(())
+    }
+
+    fn matches(&mut self, p: usize, t: usize) -> Option<bool> {
+        let key = p * (self.text.len() + 1) + t;
+        if self.memo[key] != 0 {
+            return Some(self.memo[key] == 2);
+        }
+        let matched = self.search(p, t)?;
+        self.memo[key] = 1 + u8::from(matched);
+        Some(matched)
+    }
+
+    fn search(&mut self, mut p: usize, mut t: usize) -> Option<bool> {
+        let (pattern, text, fold_case) = (self.pattern, self.text, self.fold_case);
+        while p < pattern.len() {
+            self.spend(0)?;
+            match pattern[p] {
+                b'\\' if p + 1 < pattern.len() => {
+                    if t >= text.len() || !gitignore::same(pattern[p + 1], text[t], fold_case) {
+                        return Some(false);
+                    }
+                    p += 2;
+                    t += 1;
+                }
+                b'?' => {
+                    if t >= text.len() || text[t] == b'/' {
+                        return Some(false);
+                    }
+                    p += 1;
+                    t += 1;
+                }
+                b'*' => {
+                    let start = p;
+                    while p < pattern.len() && pattern[p] == b'*' {
+                        p += 1;
+                    }
+                    let double = p - start >= 2;
+                    let after_slash = start == 0 || pattern[start - 1] == b'/';
+                    if double && after_slash && (p == pattern.len() || pattern[p] == b'/') {
+                        if p == pattern.len() {
+                            return Some(true);
+                        }
+                        let rest = p + 1;
+                        if self.matches(rest, t)? {
+                            return Some(true);
+                        }
+                        for (index, &byte) in text.iter().enumerate().skip(t) {
+                            self.spend(0)?;
+                            if byte == b'/' && self.matches(rest, index + 1)? {
+                                return Some(true);
+                            }
+                        }
+                        return Some(false);
+                    }
+                    if p == pattern.len() {
+                        self.spend(text.len() - t)?;
+                        return Some(!text[t..].contains(&b'/'));
+                    }
+                    for index in t..=text.len() {
+                        self.spend(0)?;
+                        if self.matches(p, index)? {
+                            return Some(true);
+                        }
+                        if index < text.len() && text[index] == b'/' {
+                            return Some(false);
+                        }
+                    }
+                    return Some(false);
+                }
+                b'[' => {
+                    let parsed = gitignore::bracket(pattern, p, text.get(t).copied(), fold_case);
+                    self.spend(parsed.map_or(pattern.len(), |(_, end)| end) - p)?;
+                    let Some((matched, end)) = parsed else {
+                        return Some(false);
+                    };
+                    if !matched {
+                        return Some(false);
+                    }
+                    p = end;
+                    t += 1;
+                }
+                byte => {
+                    if t >= text.len() || !gitignore::same(byte, text[t], fold_case) {
+                        return Some(false);
+                    }
+                    p += 1;
+                    t += 1;
+                }
+            }
+        }
+        Some(t == text.len())
+    }
+}
+
+// A clipboard DIB as the Windows agent reads it, and the bytes GDI's StretchDIBits reads of one without alpha.
+pub fn dib(data: &[u8]) {
+    let Ok(layout) = clipboard_formats::dib_layout(data) else {
+        return;
+    };
+    let (info, pixels) = gdi_reads(data, layout.offset);
+    assert!(
+        info <= data.len() as u64 && pixels.end <= data.len() as u64,
+        "GDI reads only the DIB's bytes"
+    );
+    if !layout.alpha {
+        return;
+    }
+    let bgra = clipboard_formats::bgra_from_dib(data, &layout);
+    let size = u64::from(layout.width) * u64::from(layout.height) * 4;
+    assert!(
+        bgra.len() as u64 == size && size <= MAX_PIXELS,
+        "the pixels are width x height x 4 bytes within MAX_PIXELS"
+    );
+    let back = clipboard_formats::dibv5_from_bgra(layout.width, layout.height, &bgra);
+    let again = clipboard_formats::dib_layout(&back).expect("a DIB written reads back");
+    assert_eq!(
+        again,
+        DibLayout {
+            width: layout.width,
+            height: layout.height,
+            top_down: false,
+            offset: 124,
+            alpha: true,
+        },
+        "a DIB written reads back"
+    );
+    assert_eq!(
+        clipboard_formats::bgra_from_dib(&back, &again),
+        bgra,
+        "a DIB written reads back"
+    );
+}
+
+// What StretchDIBits reads, from the header alone: the BITMAPINFO from the start, which is the header, three masks
+// after a BITMAPINFOHEADER of BI_BITFIELDS, and the color table; and the rows at the bit count's stride from
+// `pixels`, where the caller points it.
+pub fn gdi_reads(dib: &[u8], pixels: usize) -> (u64, Range<u64>) {
+    let u32_at = |at: usize| {
+        dib.get(at..at + 4)
+            .map_or(0, |bytes| u32::from_le_bytes(bytes.try_into().unwrap()))
+    };
+    let size = u64::from(u32_at(0));
+    let width = u64::from(u32_at(4) as i32 as u32);
+    let height = u64::from((u32_at(8) as i32).unsigned_abs());
+    let bits = u64::from(u32_at(14) & 0xFFFF);
+    let masks = if u32_at(16) == 3 && size == 40 { 12 } else { 0 };
+    let used = u64::from(u32_at(32));
+    let colors = if bits <= 8 && used == 0 {
+        1 << bits
+    } else {
+        used
+    };
+    let stride = (width * bits).div_ceil(32) * 4;
+    let start = pixels as u64;
+    (size + masks + colors * 4, start..start + stride * height)
+}
+
+// A local caller's frame to `osmates-agent host`, as the listener reads it.
+pub fn host_request(data: &[u8]) {
+    let _ = request(data);
+}
+
+pub fn request(data: &[u8]) -> Result<Action, String> {
+    let message = protocol::read_message_within(&mut &data[..], MAX_REQUEST, 0)
+        .ok()
+        .flatten()
+        .ok_or_else(|| "a frame".to_string())?;
+    let action = host_request::parse_request(&message.json)?;
+    let names = match &action {
+        Action::Snapshot(params) => params.name.iter().collect(),
+        Action::Revert(params) => vec![&params.snapshot],
+        Action::Status | Action::List | Action::Restart => Vec::new(),
+    };
+    for name in names {
+        assert!(
+            host_request::check_name(name, "a name").is_ok(),
+            "an accepted request's names pass check_name"
+        );
+    }
+    let json = serde_json::to_vec(&action).expect("a request serialises");
+    assert_eq!(
+        host_request::parse_request(&json),
+        Ok(action.clone()),
+        "an accepted request's JSON parses back equal"
+    );
+    Ok(action)
+}
+
+fn header(json: u32, data: u32) -> Vec<u8> {
+    [json.to_be_bytes(), data.to_be_bytes()].concat()
+}
+
+fn framed(json: &[u8], data: &[u8]) -> Vec<u8> {
+    [
+        header(json.len() as u32, data.len() as u32),
+        json.to_vec(),
+        data.to_vec(),
+    ]
+    .concat()
+}
+
+// Each target's `seed-<label>` files, as the unit tests drive the code.
+pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
+    let mut seeds = Vec::new();
+    let mut seed = |target: &'static str, label: &str, bytes: Vec<u8>| {
+        seeds.push((target, label.to_string(), bytes));
+    };
+
+    let hello = br#"{"jsonrpc":"2.0","id":1,"method":"hello","params":{"versions":[2]}}"#;
+    let write =
+        br#"{"jsonrpc":"2.0","id":2,"method":"file/write","params":{"path":"/tmp/a","offset":0}}"#;
+    seed("agent_frame", "hello", framed(hello, b""));
+    seed("agent_frame", "with-data", framed(write, &[0, 1, 2, 255]));
+    seed(
+        "agent_frame",
+        "two",
+        [framed(hello, b""), framed(b"{}", b"x")].concat(),
+    );
+    seed("agent_frame", "cut", framed(hello, b"")[..20].to_vec());
+    seed("agent_frame", "empty-json", header(0, 0));
+
+    let call = |id: u64, method: &str, params: serde_json::Value, data: &[u8]| {
+        crate::helper_wire::call_frames(id, method, params, data)
+            .into_iter()
+            .flat_map(|(json, chunk)| framed(&json, chunk))
+            .collect::<Vec<u8>>()
+    };
+    let set = call(3, "set", serde_json::json!({ "origin": "mac" }), b"abc");
+    let watch = call(4, "watch", serde_json::json!({ "waitMs": 10 }), b"");
+    let answer = framed(br#"{"id":5,"result":{"allowed":true}}"#, b"");
+    let refused = framed(
+        br#"{"id":6,"error":{"code":-32011,"message":"no","data":{"permission":"accessibility"}}}"#,
+        b"",
+    );
+    let reply = framed(br#"{"result":{"sequence":2}}"#, b"");
+    seed(
+        "agent_helper_wire",
+        "call",
+        [&[255u8][..], &set[..]].concat(),
+    );
+    seed(
+        "agent_helper_wire",
+        "calls-in-pieces",
+        [&[7u8][..], &set[..], &watch[..]].concat(),
+    );
+    seed(
+        "agent_helper_wire",
+        "answers",
+        [&[1u8][..], &answer[..], &refused[..]].concat(),
+    );
+    seed(
+        "agent_helper_wire",
+        "reply",
+        [&[64u8][..], &reply[..]].concat(),
+    );
+
+    let rules = |fold: u8, rules: &str, paths: &str| {
+        [&[fold][..], rules.as_bytes(), &[0u8][..], paths.as_bytes()].concat()
+    };
+    seed(
+        "agent_gitignore",
+        "gitignore-examples",
+        rules(
+            0,
+            "*.log\n!keep.log\nbuild/\n/out\n**/node_modules\na/**/b\nfile[0-9].txt\n\\#notes\ndoc/frotz/\n",
+            "a.log\nkeep.log\nbuild\nsrc/out\nout\nx/node_modules\na/x/y/b\nfile7.txt\n#notes\ndoc/frotz",
+        ),
+    );
+    seed(
+        "agent_gitignore",
+        "folded",
+        rules(
+            1,
+            "Build/\n*.LOG\n[[:digit:]]x\nfile[!a-c].TXT\r\n",
+            "build\nx/a.log\n7x\nFILE7.txt",
+        ),
+    );
+    seed(
+        "agent_gitignore",
+        "stars",
+        rules(
+            0,
+            "foo/*\nabc/**\n*/x\n**\na**b\n*.tmp\nstar\\*\nspace\\ \n",
+            "foo/test.json\nfoo/bar/hello.c\nabc/x/y\na/x\naxyb\nsub/a.tmp\nstar*\nspace ",
+        ),
+    );
+
+    let pixels: [u8; 16] = [0, 0, 128, 128, 0, 255, 0, 255, 255, 0, 0, 255, 0, 0, 0, 0];
+    let v5 = clipboard_formats::dibv5_from_bgra(2, 2, &pixels);
+    seed("agent_dib", "v5-alpha", v5.clone());
+    let mut info = v5[..40].to_vec();
+    info[0] = 40;
+    info.extend_from_slice(&v5[40..52]);
+    info.extend_from_slice(&v5[124..]);
+    seed("agent_dib", "info-bitfields", info);
+    let bitmap = |bits: u16, colors: u32, rows: usize| {
+        let mut dib = Vec::new();
+        dib.extend_from_slice(&40u32.to_le_bytes());
+        dib.extend_from_slice(&2i32.to_le_bytes());
+        dib.extend_from_slice(&(-2i32).to_le_bytes());
+        dib.extend_from_slice(&1u16.to_le_bytes());
+        dib.extend_from_slice(&bits.to_le_bytes());
+        dib.extend_from_slice(&[0; 16]);
+        dib.extend_from_slice(&colors.to_le_bytes());
+        dib.extend_from_slice(&[0; 4]);
+        let table = if bits <= 8 && colors == 0 {
+            1 << bits
+        } else {
+            colors as usize
+        };
+        dib.extend(std::iter::repeat_n(0x7F, table * 4 + rows));
+        dib
+    };
+    seed("agent_dib", "rgb24", bitmap(24, 0, 16));
+    seed("agent_dib", "palette8", bitmap(8, 0, 8));
+    seed("agent_dib", "palette1-two-colors", bitmap(1, 2, 8));
+
+    let snapshot =
+        |name: &str| format!(r#"{{"action": "snapshot", "params": {{"name": "{name}"}}}}"#);
+    let host = |label: &str, bytes: Vec<u8>| ("agent_host_request", label.to_string(), bytes);
+    let requests = [
+        host("ok-list", framed(br#"{"action": "list"}"#, b"")),
+        host("ok-restart", framed(br#"{"action": "restart"}"#, b"")),
+        host(
+            "ok-revert",
+            framed(
+                br#"{"action": "revert", "params": {"snapshot": "before-tests"}}"#,
+                b"",
+            ),
+        ),
+        host(
+            "ok-snapshot",
+            framed(snapshot("before-tests").as_bytes(), b""),
+        ),
+        host(
+            "ok-snapshot-memory",
+            framed(
+                br#"{"action": "snapshot", "params": {"memory": true}}"#,
+                b"",
+            ),
+        ),
+        host("ok-status", framed(br#"{"action": "status"}"#, b"")),
+        host(
+            "bad-cut-short",
+            [header(20, 0), br#"{"action""#.to_vec()].concat(),
+        ),
+        host(
+            "bad-data-part",
+            [header(20, 1), br#"{"action": "status"}x"#.to_vec()].concat(),
+        ),
+        host("bad-empty-json", header(0, 0)),
+        host("bad-huge-header", vec![0xFF; 8]),
+        host(
+            "bad-name-bidi",
+            framed(snapshot("a\u{202E}b").as_bytes(), b""),
+        ),
+        host(
+            "bad-name-control",
+            framed(snapshot(r"a\u0007b").as_bytes(), b""),
+        ),
+        host("bad-name-empty", framed(snapshot("").as_bytes(), b"")),
+        host(
+            "bad-name-long",
+            framed(snapshot(&"a".repeat(101)).as_bytes(), b""),
+        ),
+        host(
+            "bad-name-tag",
+            framed(
+                "{\"action\": \"revert\", \"params\": {\"snapshot\": \"a\u{E0041}\"}}".as_bytes(),
+                b"",
+            ),
+        ),
+        host("bad-not-json", framed(b"not json", b"")),
+        host(
+            "bad-oversize-header",
+            [header(0x4001, 0), b"{".to_vec()].concat(),
+        ),
+        host(
+            "bad-unknown-action",
+            framed(br#"{"action": "shutdown"}"#, b""),
+        ),
+        host(
+            "bad-unknown-field",
+            framed(
+                br#"{"action": "snapshot", "params": {"name": "x", "size": 1}}"#,
+                b"",
+            ),
+        ),
+    ];
+    seeds.extend(requests);
+    seeds
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    fn corpus() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("fuzz/corpus")
+    }
+
+    // A target's run of one input, on a thread of its own, within 10 seconds, as `make fuzz` holds an input to.
+    fn run(target: Target, bytes: Vec<u8>, name: &str) {
+        let (sender, receiver) = mpsc::channel();
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || {
+                target(&bytes);
+                let _ = sender.send(());
+            })
+            .unwrap();
+        match receiver.recv_timeout(Duration::from_secs(10)) {
+            Ok(()) => {}
+            Err(mpsc::RecvTimeoutError::Timeout) => panic!("{name} ran for over 10 seconds"),
+            Err(mpsc::RecvTimeoutError::Disconnected) => panic!("{name} failed"),
+        }
+    }
+
+    // Every committed input of every target: seeds and the crash-* files of fixed findings. A local caller's ok-*
+    // frames parse and its bad-* frames do not (ADR-0131).
+    #[test]
+    fn replays_every_corpus() {
+        let mut folders: Vec<String> = std::fs::read_dir(corpus())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| !name.starts_with('.'))
+            .collect();
+        folders.sort();
+        let mut names: Vec<String> = TARGETS.iter().map(|(name, _)| name.to_string()).collect();
+        names.sort();
+        assert_eq!(
+            folders, names,
+            "a corpus folder for each target and no other"
+        );
+        for (target, body) in TARGETS {
+            let mut inputs: Vec<PathBuf> = std::fs::read_dir(corpus().join(target))
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|path| !path.file_name().unwrap().to_string_lossy().starts_with('.'))
+                .collect();
+            inputs.sort();
+            assert!(!inputs.is_empty(), "{target} has no corpus");
+            for path in inputs {
+                let bytes = std::fs::read(&path).unwrap();
+                let name = format!("{target}/{}", path.file_name().unwrap().to_string_lossy());
+                if target == "agent_host_request" {
+                    let label = path.file_name().unwrap().to_string_lossy().into_owned();
+                    if label.starts_with("seed-ok-") {
+                        assert!(request(&bytes).is_ok(), "{name} parses");
+                    } else if label.starts_with("seed-bad-") {
+                        assert!(request(&bytes).is_err(), "{name} is refused");
+                    }
+                }
+                run(body, bytes, &name);
+            }
+        }
+    }
+
+    // OSMATES_FUZZ_WRITE_SEEDS=1 cargo test writes_seeds: the seed-* files again, once an encoding changed; crash-*
+    // files stay.
+    #[test]
+    fn writes_seeds() {
+        if std::env::var("OSMATES_FUZZ_WRITE_SEEDS").as_deref() != Ok("1") {
+            return;
+        }
+        for (target, _) in TARGETS {
+            let folder = corpus().join(target);
+            std::fs::create_dir_all(&folder).unwrap();
+            for entry in std::fs::read_dir(&folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("seed-")
+                {
+                    std::fs::remove_file(path).unwrap();
+                }
+            }
+        }
+        for (target, label, bytes) in seeds() {
+            std::fs::write(corpus().join(target).join(format!("seed-{label}")), bytes).unwrap();
+        }
+    }
+
+    // The gitignore tests' patterns and paths, both ways of folding case.
+    #[test]
+    fn pruned_wildmatch_agrees_with_the_reference() {
+        let patterns = [
+            "doc/frotz",
+            "frotz",
+            "foo/*",
+            "**/foo",
+            "**/foo/bar",
+            "abc/**",
+            "a/**/b",
+            "a**b",
+            "a/x**/b",
+            "*.log",
+            "/*.log",
+            "file[0-9].txt",
+            "file[!0-9].txt",
+            "?.c",
+            "keep.log",
+            "*.tmp",
+            "out",
+            "\\#notes",
+            "\\!bang",
+            "a.txt",
+            "space\\ ",
+            "star\\*",
+            "[[:digit:]]x",
+            "foo[",
+            "*[ab",
+            "Build",
+            "*.LOG",
+            "**",
+            "*",
+            "**/",
+            "*/",
+            "a\\",
+            "[]a]",
+            "[!]a]",
+            "[a-]",
+            "*a*a*b",
+            "a/**/**/b",
+            "**/*",
+            "*/*/b",
+            "[[:alpha:]",
+            "x*/y",
+        ];
+        let paths = [
+            "doc/frotz",
+            "a/doc/frotz",
+            "foo/test.json",
+            "foo/bar/hello.c",
+            "a/b/foo",
+            "foo",
+            "x/foo/bar",
+            "x/foo/y/bar",
+            "abc/x/y",
+            "abc",
+            "a/b",
+            "a/x/b",
+            "a/x/y/b",
+            "a/xb",
+            "axyb",
+            "build/out/a.log",
+            "build/a.log",
+            "a.log",
+            "file7.txt",
+            "filex.txt",
+            "x.c",
+            "keep.log",
+            "sub/a.tmp",
+            "#notes",
+            "!bang",
+            "a.txt",
+            "space ",
+            "star*",
+            "starx",
+            "7x",
+            "foo[",
+            "x[ab",
+            "build",
+            "x/a.log",
+            "",
+            "a//b",
+            "/",
+            "]",
+            "aaab",
+            "aaa/b",
+            "xa/y",
+            "x/y",
+        ];
+        for fold_case in [false, true] {
+            for pattern in patterns {
+                for path in paths {
+                    let mut budget = REFERENCE_BUDGET;
+                    let expected = reference_wildmatch(
+                        pattern.as_bytes(),
+                        path.as_bytes(),
+                        fold_case,
+                        &mut budget,
+                    );
+                    assert_eq!(
+                        Some(gitignore::wildmatch(
+                            pattern.as_bytes(),
+                            path.as_bytes(),
+                            fold_case
+                        )),
+                        expected,
+                        "{pattern} {path} {fold_case}"
+                    );
+                }
+            }
+        }
+    }
+}

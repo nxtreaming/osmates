@@ -1,6 +1,6 @@
 // macOS's session helper and its channel (ADR-0081). The LaunchDaemon listens on a Unix socket in a folder only root
 // writes. The LaunchAgent com.osmates.agent.session runs the same executable with `session` in each Aqua session,
-// where AX answers it, and connects back with hello. The wire is the resident helper's of Windows (wire.rs).
+// where AX answers it, and connects back with hello. The wire is the resident helper's of Windows (helper_wire.rs).
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;

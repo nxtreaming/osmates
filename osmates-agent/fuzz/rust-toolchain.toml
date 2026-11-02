@@ -1,0 +1,4 @@
+# cargo-fuzz's sanitizers need -Zsanitizer, so only `make fuzz` builds here (ADR-0103).
+[toolchain]
+channel = "nightly-2026-11-01"
+profile = "minimal"

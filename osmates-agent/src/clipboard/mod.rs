@@ -1,7 +1,10 @@
 // The user's clipboard (ADR-0045): the session helper serves it in Windows, pbcopy takes text in macOS.
 
-#[cfg(any(windows, test))]
-pub mod formats;
+#[cfg(windows)]
+pub use osmates_agent::clipboard_formats as formats;
+pub use osmates_agent::clipboard_limits::{
+    MAX_PIXELS, MAX_PNG, MAX_SIDE, MAX_STAGE, MAX_TEXT, fits,
+};
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
@@ -17,15 +20,9 @@ use serde_json::Value;
 
 use crate::protocol::RpcError;
 
-pub const MAX_TEXT: u64 = 16 << 20;
-pub const MAX_SIDE: u32 = 16384;
-// Of 32-bit pixels.
-pub const MAX_PIXELS: u64 = 128 << 20;
-pub const MAX_PNG: u64 = 64 << 20;
 pub const MAX_FILES: usize = 1000;
 #[cfg_attr(not(windows), expect(dead_code))]
 pub const MAX_FILE_BYTES: u64 = 1 << 30;
-pub const MAX_STAGE: u64 = MAX_TEXT + MAX_PIXELS + MAX_PNG;
 pub const MAX_CHUNK: usize = 512 * 1024;
 pub const MAX_WAIT_MS: u64 = 10_000;
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n'];
@@ -252,12 +249,6 @@ fn named_lock<T>(outcome: Result<T, RpcError>) -> Result<T, RpcError> {
         }
         outcome => outcome,
     }
-}
-
-pub fn fits(width: u32, height: u32) -> bool {
-    (1..=MAX_SIDE).contains(&width)
-        && (1..=MAX_SIDE).contains(&height)
-        && u64::from(width) * u64::from(height) * 4 <= MAX_PIXELS
 }
 
 pub fn check_set(params: &SetParams, stage: Option<&Stage>) -> Result<(), RpcError> {
