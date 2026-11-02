@@ -146,12 +146,13 @@ extension IntegrationTests.MacOS {
         print("The sidebar's row: \(appearance.role) \(appearance.native) \(appearance.actions)")
         let invoked = try environment.act(name, appearance.ref, "invoke")
         #expect(invoked.hasPrefix("Verified"), "\(invoked)")
+        // System Settings' window has no title on macOS 27.2, so the row's selection tells the pane.
         #expect(
             try await environment.eventually(timeout: .seconds(10)) {
-                let tree = try environment.elements(of: name).tree
-                let window = settings(tree)
-                return window?.first?.name == "Appearance"
-                    && window?.contains { $0.name == "Appearance" && $0.states.contains(.selected) } == true
+                settings(try environment.elements(of: name).tree)?.contains {
+                    ($0.role == .treeitem || $0.role == .row) && $0.name == "Appearance"
+                        && $0.states.contains(.selected)
+                } == true
             }, "Appearance is not selected")
 
         read = try environment.elements(of: name)
