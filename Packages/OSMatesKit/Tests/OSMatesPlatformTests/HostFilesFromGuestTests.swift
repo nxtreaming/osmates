@@ -715,6 +715,35 @@ import Testing
         #expect(try files.contents(of: "\(unpacked)/missing").isEmpty)
     }
 
+    // Made empty, then extended: APFS keeps that whole range a hole.
+    @Test func archivesAFileWithHolesWhole() async throws {
+        defer { cleanUp() }
+        _ = try folder("src")
+        let hole = root.appending(path: "src/hole.bin")
+        let named = root.appending(path: "src/Ảnh 😀.bin")
+        for file in [hole, named] {
+            let descriptor = open(file.path, O_CREAT | O_WRONLY | O_CLOEXEC, 0o644)
+            try #require(descriptor >= 0)
+            defer { close(descriptor) }
+            try #require(ftruncate(descriptor, 1 << 20) == 0)
+            try #require(lseek(descriptor, 0, SEEK_HOLE) == 0)
+        }
+
+        for archive in [
+            try files.archive(root.appending(path: "src").path, as: "proj"),
+            try files.archive(items: [hole.path, named.path], under: "n"),
+        ] {
+            var bytes = Data()
+            while let data = try await archive.read(upTo: 65536) {
+                bytes.append(data)
+            }
+            _ = try await archive.finish()
+            #expect(bytes.range(of: Data("GNU.sparse.".utf8)) == nil)
+            #expect(bytes.range(of: Data("GNUSparseFile.".utf8)) == nil)
+            #expect(bytes.count >= 2 << 20)
+        }
+    }
+
     func unpack(_ archive: any HostByteSource, into folder: String) async throws {
         let sink = try files.extractFromGuest(into: folder, .tree)
         while let data = try await archive.read(upTo: 65536) {

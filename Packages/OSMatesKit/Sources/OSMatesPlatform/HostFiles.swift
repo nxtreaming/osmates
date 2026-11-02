@@ -8,6 +8,8 @@ import Synchronization
 // bsdtar. Both directions leave the AppleDouble files and extended attributes out (ADR-0129).
 public struct HostFiles: HostFileSystem {
     static let tar = URL(filePath: "/usr/bin/tar")
+    // By default bsdtar reads a file's holes and writes GNU's pax sparse format, which the Windows agent does not read.
+    static let packingForGuest = ["-c", "-f", "-", "--no-mac-metadata", "--no-xattrs", "--no-read-sparse"]
 
     let quarantine: GuestFileQuarantine
     let volumes: GuestCopyVolumes
@@ -51,7 +53,7 @@ public struct HostFiles: HostFileSystem {
     public func archive(_ folder: String, as name: String) throws -> any HostByteSource {
         let url = URL(filePath: folder)
         let original = url.lastPathComponent
-        var arguments = ["-c", "-f", "-", "--no-mac-metadata", "--no-xattrs"]
+        var arguments = Self.packingForGuest
         if name != original {
             // bsdtar takes any character as the delimiter of its substitution; file names never hold U+0001.
             let pattern = NSRegularExpression.escapedPattern(for: original)
@@ -65,9 +67,7 @@ public struct HostFiles: HostFileSystem {
 
     // A substitution puts every entry under `folder`, and leaves the targets of symbolic links as they are.
     public func archive(items: [String], under folder: String) throws -> any HostByteSource {
-        var arguments = [
-            "-c", "-f", "-", "--no-mac-metadata", "--no-xattrs", "-s", "\u{1}^\u{1}\(Self.replacement(folder))/\u{1}S",
-        ]
+        var arguments = Self.packingForGuest + ["-s", "\u{1}^\u{1}\(Self.replacement(folder))/\u{1}S"]
         var parent: String?
         for item in items {
             let url = URL(filePath: item)

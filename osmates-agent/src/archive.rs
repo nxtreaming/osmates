@@ -118,6 +118,7 @@ fn extract_with(input: &mut impl Read, folder: &Path, options: &Extraction) -> i
         match header[156] {
             b'x' => {
                 for (key, value) in pax_records(&data(input, size)?)? {
+                    refuse_sparse(&key)?;
                     match key.as_str() {
                         "path" => long_name = Some(utf8(&value)?),
                         "linkpath" => long_link = Some(utf8(&value)?),
@@ -197,6 +198,11 @@ fn extract_with(input: &mut impl Read, folder: &Path, options: &Extraction) -> i
                 }
                 skip(input, size + padding(size))?;
             }
+            b'S' => {
+                return Err(invalid(format!(
+                    "{name} is a sparse file, which the archive does not take"
+                )));
+            }
             _ => {
                 return Err(invalid(format!(
                     "{name} is a link or a special file, which the clipboard does not carry"
@@ -204,6 +210,16 @@ fn extract_with(input: &mut impl Read, folder: &Path, options: &Extraction) -> i
             }
         }
     }
+}
+
+// A GNU sparse entry would land as its map and data blocks; the Mac's bsdtar packs none (ADR-0045 point 5).
+fn refuse_sparse(key: &str) -> io::Result<()> {
+    if key.starts_with("GNU.sparse.") {
+        return Err(invalid(format!(
+            "a sparse file ({key}), which the archive does not take"
+        )));
+    }
+    Ok(())
 }
 
 // The folders above an entry that are not there yet, each owned as the entry is.
@@ -804,6 +820,56 @@ mod tests {
     }
 
     #[test]
+    fn refuses_sparse_entries() {
+        let records = |pairs: &[(&str, &str)]| -> Vec<u8> {
+            pairs
+                .iter()
+                .flat_map(|(key, value)| pax_record(key, value))
+                .collect()
+        };
+        let map = b"2\n0\n0\n1048576\n0\n";
+        let one = records(&[
+            ("GNU.sparse.major", "1"),
+            ("GNU.sparse.minor", "0"),
+            ("GNU.sparse.name", "a.bin"),
+            ("GNU.sparse.realsize", "1048576"),
+        ]);
+        let named = records(&[
+            ("path", "Ảnh 😀.bin"),
+            ("GNU.sparse.major", "1"),
+            ("GNU.sparse.minor", "0"),
+            ("GNU.sparse.name", "Ảnh 😀.bin"),
+            ("GNU.sparse.realsize", "1048576"),
+        ]);
+        let old = records(&[("GNU.sparse.map", "0,5"), ("GNU.sparse.size", "1048576")]);
+        let cases = [
+            archive(&[
+                ("PaxHeader/a.bin", b'x', &one[..]),
+                ("GNUSparseFile.0/a.bin", b'0', &map[..]),
+            ]),
+            archive(&[
+                ("PaxHeader/_ _.bin", b'x', &named[..]),
+                ("GNUSparseFile.0/_ _.bin", b'0', &map[..]),
+            ]),
+            archive(&[
+                ("PaxHeader/a.bin", b'x', &old[..]),
+                ("a.bin", b'0', b"hello"),
+            ]),
+            archive(&[("a.bin", b'S', b"")]),
+        ];
+        for (index, bytes) in cases.iter().enumerate() {
+            let target = scratch(&format!("sparse-{index}"));
+            let error = extract(&mut bytes.as_slice(), &target).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{index}");
+            assert!(error.to_string().contains("sparse"), "{index}: {error}");
+            assert!(
+                fs::read_dir(&target).unwrap().next().is_none(),
+                "{index}: nothing is written"
+            );
+        }
+    }
+
+    #[test]
     fn refuses_a_damaged_or_short_archive() {
         let mut bytes = archive(&[("a.txt", b'0', b"hello")]);
         bytes[0] ^= 1;
@@ -865,33 +931,54 @@ mod tests {
         assert!(fs::symlink_metadata(target.join("folder").join("link")).is_err());
     }
 
-    // The host's bsdtar, as it packs the Mac's files for the guest.
+    // An all-hole APFS file, which bsdtar packs as a sparse entry unless told not to (HostFiles.packingForGuest).
     #[cfg(target_os = "macos")]
     #[test]
     fn reads_what_bsdtar_writes() {
         let source = scratch("bsdtar");
         fs::create_dir_all(source.join("Thư mục 😀")).unwrap();
         fs::write(source.join("Thư mục 😀").join("😀 ảnh.txt"), "emoji").unwrap();
-        let packed = std::process::Command::new("/usr/bin/tar")
-            .args([
-                "-c",
-                "-f",
-                "-",
-                "--no-mac-metadata",
-                "-C",
-                source.to_str().unwrap(),
-                "Thư mục 😀",
-            ])
-            .env("LC_ALL", "en_US.UTF-8")
-            .output()
+        File::create(source.join("Thư mục 😀").join("rỗng.bin"))
+            .unwrap()
+            .set_len(1 << 20)
             .unwrap();
-        assert!(packed.status.success());
+        let pack = |sparse: &[&str]| {
+            let packed = std::process::Command::new("/usr/bin/tar")
+                .args(["-c", "-f", "-", "--no-mac-metadata", "--no-xattrs"])
+                .args(sparse)
+                .args(["-C", source.to_str().unwrap(), "Thư mục 😀"])
+                .env("LC_ALL", "en_US.UTF-8")
+                .output()
+                .unwrap();
+            assert!(packed.status.success());
+            packed.stdout
+        };
+        let has = |bytes: &[u8], text: &str| {
+            bytes
+                .windows(text.len())
+                .any(|window| window == text.as_bytes())
+        };
+
+        let whole = pack(&["--no-read-sparse"]);
+        assert!(!has(&whole, "GNU.sparse."));
         let target = scratch("bsdtar-target");
-        extract(&mut packed.stdout.as_slice(), &target).unwrap();
+        extract(&mut whole.as_slice(), &target).unwrap();
         assert_eq!(
             fs::read_to_string(target.join("Thư mục 😀").join("😀 ảnh.txt")).unwrap(),
             "emoji"
         );
+        assert_eq!(
+            fs::read(target.join("Thư mục 😀").join("rỗng.bin")).unwrap(),
+            vec![0u8; 1 << 20]
+        );
+
+        let sparse = pack(&[]);
+        assert!(has(&sparse, "GNU.sparse.major"), "bsdtar wrote no hole");
+        let refused = scratch("bsdtar-sparse");
+        let error = extract(&mut sparse.as_slice(), &refused).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("sparse"), "{error}");
+        assert!(!refused.join("Thư mục 😀").join("rỗng.bin").exists());
     }
 
     // The host's bsdtar, as it unpacks the guest's files on the Mac.
