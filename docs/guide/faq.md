@@ -1,6 +1,6 @@
 # FAQ
 
-The questions people ask first, about the Mac it needs, 3D, QEMU, Windows licenses, x64 systems, macOS machines and data.
+The questions people ask first, about the Mac it needs, 3D, QEMU, Windows licenses, x64 systems, macOS machines, other devices and data.
 
 ## Does it run on Linux or on an Intel Mac?
 
@@ -25,6 +25,20 @@ No. Every guest is an Arm64 system: Windows 11 on Arm, and arm64 Linux and macOS
 ## How many macOS machines can I run?
 
 Two at a time. That's Apple's limit. A third can wait for one to stop: [macOS machines](macos.md#run-two-macos-machines-at-once) says how.
+
+## Can I use my machines from another device?
+
+Yes, through what macOS already has. Turn on Screen Sharing, and Remote Login for ssh, in System Settings > General > Sharing.
+
+- From another Mac, connect with Screen Sharing. You see the whole screen of your Mac, machine windows included.
+- From an iPhone, an iPad or another computer, a VNC app connects to Screen Sharing.
+- Or `ssh` to your Mac and run `osmates` there.
+
+These work on the same network, or through a VPN you run yourself, such as Tailscale.
+
+Your machines run while your Mac is awake and you're logged in. After a restart with FileVault on, your Mac waits at the login screen. On a Mac with Apple silicon and macOS 26 or later, you can unlock FileVault over SSH while Remote Login is on. Then log in once through Screen Sharing.
+
+OSMates' own remote viewing is coming.
 
 ## What does OSMates collect?
 
